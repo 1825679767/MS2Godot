@@ -412,6 +412,7 @@ public partial class LiveSession
     {
         fishingVisuals.FishingGradeOf ??= FishingGradeOfOwner;
         fishingVisuals.LineEffect ??= CommonEffectPath("FISHING_LINE_EFFECT");
+        fishingVisuals.CommonResource ??= CommonEffectPath;
         if (Fishing.Guides.Count > 0 || fishingVisuals.ActiveVisualCount > 0 || fishingVisuals.CursorActive)
         {
             fishingVisuals.Sync(triggerField, Fishing, CharacterId, player, remote, fieldBuilder,

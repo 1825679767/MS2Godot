@@ -53,6 +53,8 @@ public sealed class LiveFishingVisuals
     /// <summary>PC::GetMasteryGrade(1) of a guide's owner (CFishingGuideObject::vfunc_124, cubecraft_1.cpp:972), read once when
     /// the guide's visual is made; 0 names no float model. Set by the session.</summary>
     public Func<long, int> FishingGradeOf;
+    /// <summary>A CommonResource value by its commonResource.xml key (the float model names, FISHING_FLOAT_ASSET_*); set by the live session.</summary>
+    public Func<string, string> CommonResource;
 
     /// <summary>The effect file of the line, FISHING_LINE_EFFECT (the common resource's m_strFishEffectA, requested once per guide
     /// object in CFishingGuideObject::vfunc_11 @0x1410a4a20, cubecraft_1.cpp:1034-1056); null makes no line. Set by the session.</summary>
@@ -105,7 +107,6 @@ public sealed class LiveFishingVisuals
             EnsureFloat(vis, builder, nowMs);
 
             var floatWorld = FieldBuilder.ToGodotPoint(new Vec3(g.Position.X, g.Position.Y, g.Position.Z));
-            if (vis.FloatModel == null) EnsureFloat(vis, builder, nowMs);
             vis.FloatRoot.GlobalPosition = floatWorld;
             if (vis.FloatModel != null && (g.Direction.X != 0f || g.Direction.Y != 0f))
                 vis.FloatRoot.Rotation = new Vector3(0f, Mathf.Atan2(g.Direction.X, -g.Direction.Y), 0f);
@@ -137,7 +138,8 @@ public sealed class LiveFishingVisuals
             if (vis.FloatModel != null && vis.FloatSub != g.SubState)
             {
                 vis.FloatSub = g.SubState;
-                vis.FloatModel.PlaySequence(FishingFloatModel.SequenceOf(g.SubState));
+                // the client plays a sequence for 0x7a..0x7c only (StateFishingFloat::vfunc_9); another sub leaves the float as it is
+                if (FishingFloatModel.SequenceOf(g.SubState) is { } sequence) vis.FloatModel.PlaySequence(sequence);
             }
 
             // CFishingGuideObject::FUN_1410a5690 (cubecraft_1.cpp:1206-1233) fills m_line; the effect's ribbon reads it each update
@@ -334,10 +336,10 @@ public sealed class LiveFishingVisuals
     const int MaxTries = 20, RetryMs = 500;
 
     /// <summary>CFishingGuideObject::vfunc_124 (@0x1410a4480, cubecraft_1.cpp:966-993): the float's kfm by the owner's fishing
-    /// grade (<see cref="FishingFloatModel.NameOf"/>); null when it names none or the model does not load.</summary>
+    /// grade, the model named by that grade's band in the CommonResource table (<see cref="FishingFloatModel.NameOf"/>); null when it names none or the model does not load.</summary>
     Mount LoadFloat(long ownerUid, ModelBuilder builder)
     {
-        string name = FishingFloatModel.NameOf(FishingGradeOf?.Invoke(ownerUid) ?? 0);
+        string name = FishingFloatModel.NameOf(FishingGradeOf?.Invoke(ownerUid) ?? 0, CommonResource);
         if (name == null || builder == null) return null;
         try
         {

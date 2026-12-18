@@ -3,13 +3,15 @@ namespace Ms2.Ui;
 /// <summary>
 /// The float of a fishing guide (CFishingGuideObject, class 0x06200064): which kfm model it wears and which sequence it plays.
 /// <list type="bullet">
-/// <item>The model is picked once, when the guide object is made: CFishingGuideObject::vfunc_124 (@0x1410a4480,
-/// cubecraft_1.cpp:966-993) reads the owner's PC::GetMasteryGrade(1) (fishing) and names the model
-/// <c>urn:gamebryo-animation:Eff_fishing_float_?01</c>: grades 1-4 A, 5-8 B, 9-12 C, 13-15 D, 16-18 E, 19-21 F. Any other
-/// grade names no model, so the guide has no body (nothing is drawn).</item>
+/// <item>The model names are CommonResource members: CommonResource::LoadMembers (commonresource.cpp:222-233) fills
+/// m_strFishingFloatAsset[1..21] from FISHING_FLOAT_ASSET_BEGINNER (grades 1-4), _INTERMEDIATE (5-8), _EXPERT (9-12), _MASTER
+/// (13-15), _PRO (16-18) and _CHAMPION (19-21), see <see cref="AssetKeys"/>. CFishingGuideObject::vfunc_124 (@0x1410a4480,
+/// cubecraft_1.cpp:966-993) only picks the band: it reads the owner's PC::GetMasteryGrade(1) (fishing) and takes that grade's
+/// entry (<see cref="BandOf"/>); any other grade names no model, so the guide has no body (nothing is drawn). The value is the
+/// kfm asset (<c>urn:gamebryo-animation:Eff_fishing_float_?01</c> in the shipped data), see <see cref="KfmNameOf"/>.</item>
 /// <item>The guide's StateFishingFloat plays a sequence by its sub state (StateFishingFloat::vfunc_9,
-/// statefishingdata.cpp:610-620): 0x7a float_Idle_A, 0x7b float_Fishing_A, 0x7c float_End_A. All six kfms carry the A01 kf
-/// files. The guide is made at the owner's feet position with no scale set (the kfm's own scale).</item>
+/// statefishingdata.cpp:610-620): 0x7a float_Idle_A, 0x7b float_Fishing_A, 0x7c float_End_A; no other sub plays anything.
+/// All six kfms carry the A01 kf files. The guide is made at the owner's feet position with no scale set (the kfm's own scale).</item>
 /// </list>
 /// STILL-OPEN: CFishingGuideObject::vfunc_24 (@0x1410a41c0, cubecraft_1.cpp:1124) hides the float and effects A/B on the
 /// owner's vfunc_25 flag; what that flag means is not recovered, so the float shows by <see cref="Shown"/> only.
@@ -22,34 +24,51 @@ public static class FishingFloatModel
     /// <summary>The lowest and highest fishing grade that picks a model (:975-990).</summary>
     public const int FirstGrade = 1, LastGrade = 21;
 
-    static readonly string[] Names =
+    /// <summary>The commonResource keys of the six bands (commonresource.cpp:222-233), lowest grades first.</summary>
+    public static readonly string[] AssetKeys =
     {
-        "Eff_fishing_float_A01", "Eff_fishing_float_B01", "Eff_fishing_float_C01",
-        "Eff_fishing_float_D01", "Eff_fishing_float_E01", "Eff_fishing_float_F01",
+        "FISHING_FLOAT_ASSET_BEGINNER", "FISHING_FLOAT_ASSET_INTERMEDIATE", "FISHING_FLOAT_ASSET_EXPERT",
+        "FISHING_FLOAT_ASSET_MASTER", "FISHING_FLOAT_ASSET_PRO", "FISHING_FLOAT_ASSET_CHAMPION",
     };
 
-    /// <summary>The float's kfm name (no extension) for a fishing grade; null when the client names none (grade outside 1..21).</summary>
-    public static string NameOf(int grade) => grade switch
+    /// <summary>The band (index into <see cref="AssetKeys"/>) of a fishing grade; -1 when the client names none (grade outside 1..21).</summary>
+    public static int BandOf(int grade) => grade switch
     {
-        >= 1 and <= 4 => Names[0],
-        >= 5 and <= 8 => Names[1],
-        >= 9 and <= 12 => Names[2],
-        >= 13 and <= 15 => Names[3],
-        >= 16 and <= 18 => Names[4],
-        >= 19 and <= 21 => Names[5],
-        _ => null,
+        >= 1 and <= 4 => 0,
+        >= 5 and <= 8 => 1,
+        >= 9 and <= 12 => 2,
+        >= 13 and <= 15 => 3,
+        >= 16 and <= 18 => 4,
+        >= 19 and <= 21 => 5,
+        _ => -1,
     };
 
-    /// <summary>Every model name the client can pick, for the whole-list check.</summary>
-    public static System.Collections.Generic.IReadOnlyList<string> AllNames => Names;
+    /// <summary>The commonResource key of a fishing grade's float; null when the client names none.</summary>
+    public static string AssetKeyOf(int grade) => BandOf(grade) is var b and >= 0 ? AssetKeys[b] : null;
 
-    /// <summary>The sequence the guide's sub state plays (StateFishingFloat::vfunc_9, statefishingdata.cpp:610-620); the idle
-    /// one for a sub state outside 0x7a..0x7c (the guide enters at 0x7a).</summary>
+    /// <summary>The kfm name (no extension) a commonResource value names: the value without its "urn:gamebryo-animation:" prefix
+    /// (the asset URN, as the item kfm names are read); null when the value is empty.</summary>
+    public static string KfmNameOf(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        string name = value.Trim().Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
+        int dot = name.LastIndexOf('.');
+        return dot > 0 && name.EndsWith(".kfm", System.StringComparison.OrdinalIgnoreCase) ? name[..dot] : name;
+    }
+
+    /// <summary>The float's kfm name for a fishing grade, read through <paramref name="commonResource"/> (the table's value of a key);
+    /// null when the grade names no band or the table has no value for it.</summary>
+    public static string NameOf(int grade, System.Func<string, string> commonResource) =>
+        AssetKeyOf(grade) is { } key ? KfmNameOf(commonResource?.Invoke(key)) : null;
+
+    /// <summary>The sequence the guide's sub state plays (StateFishingFloat::vfunc_9, statefishingdata.cpp:610-620); null for a sub
+    /// state outside 0x7a..0x7c, where the client plays nothing and the float keeps its current sequence.</summary>
     public static string SequenceOf(int guideSub) => guideSub switch
     {
+        FishingState.FloatIdle => "float_Idle_A",
         FishingState.FloatFishing => "float_Fishing_A",
         FishingState.FloatEnd => "float_End_A",
-        _ => "float_Idle_A",
+        _ => null,
     };
 
     /// <summary>The dummy the line ends on: the float's "End_Point01" (CFishingGuideObject::FUN_1410a5690, cubecraft_1.cpp:1218-1219).</summary>
