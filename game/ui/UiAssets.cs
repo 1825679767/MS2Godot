@@ -566,6 +566,7 @@ public sealed class UiAssets
     {
         get { var shared = SharedAtlases; lock (shared) { var k = Kept; return (k.Bytes, k.Held.Count); } }
     }
+
     /// <summary>Lets go of the kept atlases of this pack set past <see cref="AtlasKeepBudget"/> now (the checks, after they
     /// lower it); the ones something draws stay shared through the weak cache.</summary>
     public void TrimKeptAtlases()
