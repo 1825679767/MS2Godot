@@ -41,6 +41,8 @@ public sealed partial class FieldBuilder
     readonly ModelBuilder builder;
 
     public int Instances, MultiMeshes, Boxes, Meshes, Whiteboxes, Missing, OwnShells, SplitObjects;
+    /// <summary>The opaque map cubes not drawn because an earlier one at their position has their world box and shape (<see cref="Ms2.Ui.DoubledCubes"/>).</summary>
+    public int DoubledCubesLeftOut;
     /// <summary>The field's shimmer meshes (ModelMesh.Shimmer), each one draw on <see cref="Field.ShimmerLayer"/>.</summary>
     public int ShimmerDraws;
     /// <summary>Of those, the ones with a glow map, each also one draw on the glow layer (GitHub issue #191).</summary>
@@ -548,6 +550,8 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<int, MapCube> MapCubes = new();
     readonly Dictionary<FieldEntity, MapCube> cubeOf = new();
     readonly HashSet<(int, int, int)> cubeCells = new();
+    // the world boxes and shapes of the plain opaque map cubes drawn so far, by position: a later one a drawn one hides is not drawn (GitHub issue #211)
+    readonly Ms2.Ui.DoubledCubes doubledCubes = new();
 
     // the entity's MapCube when it is the first cube prop of its cell (Movement.CubeGrid.From / CubeCellMap.AddMapCube's rule)
     MapCube IndexCube(FieldEntity e)
@@ -578,6 +582,7 @@ public sealed partial class FieldBuilder
         public List<(ModelMesh mesh, Transform3D local)> Meshes;
         public List<(ModelMesh mesh, Transform3D local)> Lines;    // the line list meshes (ModelData.Lines), placed as Meshes
         public Aabb Bounds;              // union of the mesh bounds in model space
+        public Ms2.Ui.CubeShape? Shape;  // a map cube model's triangles and area (Ms2.Ui.DoubledCubes), once read
         public List<Shape3D> Collision;  // cooked PhysX meshes of the NIF, model space
         public List<Shape3D> Overlap;    // the same meshes for the overlap tests (TwoSidedSpace), by index
         public bool Elsewhere;           // DrawsInstance took it (per field)
@@ -1407,6 +1412,8 @@ public sealed partial class FieldBuilder
     {
         World = null;
         Load?.Begin(map.Entities.Count);
+        doubledCubes.Clear();
+        DoubledCubesLeftOut = 0;
         float freezeAt = FreezeAt = ModelBuilder.FreezeTimeNow();
         var world = new Node3D { Name = "World", Transform = ZupToYup };
         building = world;
@@ -1566,6 +1573,23 @@ public sealed partial class FieldBuilder
                     // Ms2.Ui.Tests/TriggerHiddenParticlesCensusTests).
                     // One drawn as an animated prop (Elsewhere) is built there too, and world/FieldTriggers.UseProps hides
                     // the ones loaded hidden.
+                    // an opaque map cube with the world box and shape of an earlier one at its position (a full block first,
+                    // or one shape turned one way): the client draws both and they z-fight; ours draws the first only, its
+                    // collision stays (Ms2.Ui.DoubledCubes). A blended one, a fluid or a model with an alpha blended mesh,
+                    // neither hides nor is hidden
+                    if (shown && e.HasMixin("MS2CubeProp"))
+                    {
+                        bool blended = fluid;
+                        foreach (var (mesh, _) in me.Meshes) blended |= mesh.AlphaBlendOn;
+                        var box = xf * me.Bounds;
+                        var (lo, hi) = (box.Position, box.End);
+                        me.Shape ??= Ms2.Ui.CubeShape.Of(me.Data);
+                        if (doubledCubes.Covers(e, new Vec3(lo.X, lo.Y, lo.Z), new Vec3(hi.X, hi.Y, hi.Z), blended, me.Shape.Value))
+                        {
+                            DoubledCubesLeftOut++;
+                            shown = false;
+                        }
+                    }
                     bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {
