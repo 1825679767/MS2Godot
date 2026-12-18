@@ -94,7 +94,7 @@ public partial class DialogCloseAllDriver : Node
     readonly List<string> passed = new();
     readonly SortedDictionary<string, string> listed = new();        // window -> why it is not (fully) checked
     readonly SortedDictionary<string, string> routeOf = new();       // controller type -> the routes that open it
-    readonly List<string> noX = new(), escPasses = new(), notClosable = new(), keptByMove = new();
+    readonly List<string> noX = new(), escPasses = new(), notClosable = new(), keptByMove = new(), onCloseUnwired = new();
     string only;
 
     void Fail(string what) { failures++; if (c != null) failedTypes.Add(c.GetType().Name); GD.Print("dialog close all: FAIL " + what); }
@@ -174,6 +174,49 @@ public partial class DialogCloseAllDriver : Node
             for (int i = 0; i < n; i++) queue.Enqueue(host.Invoke(o, "getChildAt", (double)i));
         }
         return null;
+    }
+
+    /// <summary>The windows whose OnCallback closes on "OnClose" (no BindCloseButton name): a shown button named like a close
+    /// is pressed as their X. In both data sets the movie wires no button to it, so they are listed apart from the no-X ones.</summary>
+    static readonly Dictionary<string, string> OnCloseX = new()
+    {
+        ["MaidDialogController"] = "uimaiddialog.cpp:209; MaidDialog.onClose calls it, but no listener is ever added (m_cancel runs onCancel)",
+        ["ManufactureDialogController"] = "uimanufacturedialog.cpp:283; ManufactureDialog.onClose calls it, but no listener is ever added",
+        ["PvPRankingDialogController"] = "uipvprankingdialog.cpp:191; the movie never calls OnClose",
+    };
+
+    /// <summary>The windows with no X whose movie has a cancel button instead (a cancel, not a close: it is no X way).</summary>
+    static readonly Dictionary<string, string> CancelNotX = new()
+    {
+        ["ItemMultiOpenBoxDialogController"] = "OnCancel, uiitemmultiopenboxdialog.cpp:118",
+        ["QuizOxCreateDialogController"] = "OnCancel, uiquizoxcreatedialog.cpp:130",
+        ["NametagSymbolSettingDialogController"] = "onCancel, uinametagsymbolsettingdialog.cpp:181",
+    };
+
+    /// <summary>The movie's first shown display object whose name holds "close" (the X of a movie that calls OnClose itself),
+    /// and the names of all such objects, shown or not.</summary>
+    static object FindNamedClose(MovieDialog md, List<string> names)
+    {
+        var host = md.Host;
+        var queue = new Queue<(object o, bool shown)>();
+        queue.Enqueue((host.Entity, true));
+        object found = null;
+        int seen = 0;
+        while (queue.Count > 0 && seen++ < 4000)
+        {
+            var (o, shown) = queue.Dequeue();
+            if (o == null || Ms2.Avm2.Rt.IsNullish(o)) continue;
+            bool vis = shown && (o == host.Entity || Ms2.Avm2.Rt.ToBoolean(host.Get(o, "visible")));
+            string name = host.Get(o, "name") as string ?? "";
+            if (o != host.Entity && name.Contains("close", StringComparison.OrdinalIgnoreCase))
+            {
+                names.Add(name + (vis ? "" : "(hidden)"));
+                if (vis && found == null) found = o;
+            }
+            int n = (int)Ms2.Avm2.Rt.ToNumber(host.Get(o, "numChildren"));
+            for (int i = 0; i < n; i++) queue.Enqueue((host.Invoke(o, "getChildAt", (double)i), vis));
+        }
+        return found;
     }
 
     static void Click(MovieDialog md, object button)
@@ -353,6 +396,12 @@ public partial class DialogCloseAllDriver : Node
         {
             case Close.X:
                 var x = FindX(m);
+                if (x == null && OnCloseX.TryGetValue(c.GetType().Name, out var cite))
+                {
+                    var names = new List<string>();
+                    x = FindNamedClose(m, names);
+                    if (x == null) { onCloseUnwired.Add($"{c.GetType().Name} ({cite}; named close: [{string.Join(", ", names)}])"); return false; }
+                }
                 if (x == null) return false;
                 xName = m.Host.Get(x, "name") as string;
                 Click(m, x);
@@ -504,7 +553,7 @@ public partial class DialogCloseAllDriver : Node
                     if (threw) return;
                     // no X: the next way runs on this same open (dropping the window here would unload a movie whose close
                     // is still running, e.g. the roulette's hide, uirewardnotify.cpp:882-893, closed by its onHideComplete)
-                    noX.Add(c.GetType().Name);
+                    if (!OnCloseX.ContainsKey(c.GetType().Name)) noX.Add(c.GetType().Name);
                     if (++ki >= k.Closes.Count) { DropWindow(); NextCase(); return; }
                     if (!TryClose(k.Closes[ki], out threw))
                     {
@@ -630,7 +679,8 @@ public partial class DialogCloseAllDriver : Node
     {
         if (exceptions != null) { OS.RemoveLogger(exceptions); exceptions = null; }
         Note($"routes: {string.Join("; ", routeOf.Select(kv => kv.Key + " <- " + kv.Value))}");
-        Note($"no X in the movie {noX.Distinct().Count()} [{string.Join(", ", noX.Distinct())}]");
+        Note($"no X in the movie {noX.Distinct().Count()} [{string.Join(", ", noX.Distinct().Select(n => CancelNotX.TryGetValue(n, out var cn) ? $"{n} (a cancel button only: {cn})" : n))}]");
+        Note($"OnClose handled, no movie button wired to it (closed by the other ways) {onCloseUnwired.Distinct().Count()} [{string.Join("; ", onCloseUnwired.Distinct())}]");
         Note($"Escape passed by its vfunc_13 (closed by the field's close-all) {escPasses.Distinct().Count()} [{string.Join(", ", escPasses.Distinct())}]");
         Note($"closes that ask first (answered by the box) {askBoxes.Distinct().Count()} [{string.Join(", ", askBoxes.Distinct())}]");
         Note($"not closable (flag 1) {notClosable.Distinct().Count()} [{string.Join(", ", notClosable.Distinct())}]");
