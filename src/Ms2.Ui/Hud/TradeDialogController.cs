@@ -203,6 +203,16 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         else InventoryWindowPos?.Invoke(UiId);
     }
 
+    /// <summary>The inventory that "openWindowPos" opened places itself beside this dialog (UIInventoryDialog::OnMessage,
+    /// uiinventorydialog.cpp:813-824, then its vfunc_66 @0x14199c020, :1569-1579: FUN_141275c30 with the asker found by id).
+    /// The answer never comes back to this dialog's vfunc_66: an inventory that did not open (the guide refuses it, no bag yet)
+    /// leaves this dialog where it is.</summary>
+    public void PlaceBesideOpenedInventory()
+    {
+        if (Host?.Entity == null || OpenInventory() is not { } inv) return;
+        PlaceSideBySide(this, OpenPosition(), inv);
+    }
+
     /// <summary>
     /// FUN_141b27580: the partner from the manager; no local player, nothing; initData with myName, targetName, myProfile,
     /// targetProfile, slotCount 5 and the two bag ids, then BindControls.

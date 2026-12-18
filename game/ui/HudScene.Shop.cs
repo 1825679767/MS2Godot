@@ -95,7 +95,7 @@ public partial class HudScene
         c.InventoryWindowPos += _ =>
         {
             if (inventory == null || inventory.IsClosed) OpenInventory();
-            if (inventory != null && shop != null) shop.PlaceBesideInventory(inventory, !inventory.IsClosed);
+            shop?.PlaceBesideOpenedInventory(inventory);
         };
         return c;
     }

@@ -886,6 +886,15 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         else PlaceSideBySide(this, place, inventory);
     }
 
+    /// <summary>The inventory that "openWindowPos" (uishopdialog.cpp:636-643) opened places itself beside this shop
+    /// (UIInventoryDialog::OnMessage, uiinventorydialog.cpp:813-824, then its vfunc_66 @0x14199c020, :1569-1579: FUN_141275c30
+    /// with the asker found by id). The answer never comes back to this shop's vfunc_66: an inventory that did not open (the
+    /// guide refuses it, no bag yet) leaves the shop where it is. A gacha shop keeps its inventory 180 lower (the open path's offset).</summary>
+    public void PlaceBesideOpenedInventory(UiController inventory)
+    {
+        if (inventory is { IsClosed: false }) PlaceBesideInventory(inventory, true);
+    }
+
     /// <summary>UIShopDialog::ArrangeInventory (@0x141b03620, uishopdialog.cpp:3262-3269): while this dialog and the
     /// inventory (0x4e2d) are both loaded and open (not closing mid-tween), places them side by side (FUN_141275c30 with zero offsets).</summary>
     public void ArrangeInventory()

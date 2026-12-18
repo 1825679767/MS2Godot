@@ -656,6 +656,22 @@ public class StoreDialogTests
         Assert.That(w.Sent, Is.Empty, "the inventory window is not open");
     }
 
+    /// <summary>UIStoreDialog::vfunc_66 (uistatuseventlistener.cpp:510-531) with the inventory closed sends "openWindowPos" once;
+    /// the inventory's answer (uiinventorydialog.cpp:813-824, :1569-1579) places it beside the store and never asks the store
+    /// again, so an inventory that does not open (the guide refuses it, no bag yet) leaves the store where it is.</summary>
+    [Test]
+    [GameData]
+    public void TheInventoryAnswerThatDidNotOpenTheInventoryDoesNotAskAgain()
+    {
+        var w = Rig();
+        w.C.OpenInventory = () => null;
+        Load(w.C, w.Model);
+        int asks = 0;
+        w.C.InventoryWindowPos += _ => { asks++; if (asks < 3) w.C.PlaceBesideOpenedInventory(); };
+        w.C.PlaceBesideInventory();
+        Assert.That(asks, Is.EqualTo(1), "one openWindowPos, the refused inventory's answer does not ask again");
+    }
+
     [Test]
     [GameData]
     public void TheStoreCountBoxCarriesTheItemTheSlotAndADigitLimitedInput()

@@ -110,7 +110,7 @@ public partial class HudScene
         {
             // the inventory's "openWindowPos": it opens beside the asking dialog
             if (inventory == null || inventory.IsClosed) OpenInventory();
-            trade?.PlaceBesideInventory();
+            trade?.PlaceBesideOpenedInventory();
         };
         c.InventoryTradeClosed += () => GD.Print("trade: the inventory's trade mode end (FUN_141999e00) is not ported");
         c.Button += name => GD.Print($"trade: {name} is not ported");

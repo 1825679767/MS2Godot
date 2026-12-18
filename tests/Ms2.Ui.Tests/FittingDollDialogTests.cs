@@ -439,6 +439,32 @@ public class FittingDollDialogTests
         Assert.That(posIds, Is.EqualTo(new[] { FittingDollDialogController.UiId }), "closed inventory gets openWindowPos 0x4e77");
     }
 
+    /// <summary>vfunc_66 (uifittingdolldialog.cpp:246-268) with the inventory closed sends "openWindowPos" once; the inventory's
+    /// answer (uiinventorydialog.cpp:813-824, :1569-1579) never asks the doll again, so an inventory that does not open leaves the
+    /// doll where it is.</summary>
+    [GameData]
+    [Test]
+    public void TheInventoryAnswerThatDidNotOpenTheInventoryDoesNotAskAgain()
+    {
+        var model = new UiModel(Tables()) { HasLocalPlayer = true };
+        var c = new FittingDollDialogController
+        {
+            DollId = 77,
+            HasPlayer = () => true,
+            OwnsPlot = _ => true,
+            Doll = id => id == 77 ? new FittingDollView(11000001, false, 1) : null,
+            OpenInventory = () => null,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720; p.Translate = k => k.TrimStart('$');
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        int asks = 0;
+        c.InventoryWindowPos += _ => { asks++; if (asks < 3) c.PlaceBesideOpenedInventory(); };
+        c.PlaceBesideInventory();
+        Assert.That(asks, Is.EqualTo(1), "one openWindowPos, the refused inventory's answer does not ask again");
+    }
+
     [GameData]
     [Test]
     public void BoundDollSlotsReceiveSlotTypeAndHighlightOnInventoryDrag()
