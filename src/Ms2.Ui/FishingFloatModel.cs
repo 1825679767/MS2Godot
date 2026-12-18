@@ -21,6 +21,12 @@ public static class FishingFloatModel
     /// <summary>The fishing mastery type PC::GetMasteryGrade is asked for (cubecraft_1.cpp:972).</summary>
     public const int MasteryType = 1;
 
+    /// <summary>PC::GetMasteryGrade(1) for a field user other than the own one (cubecraft_1.cpp:972): the grade of the fishing
+    /// entry of the user's mastery block, 0 when the user is not in the field (null block) or the block is too short to hold
+    /// the fishing entry.</summary>
+    public static int GradeOfBlock(Items.MasteryRecipeTable table, int[] block) =>
+        table != null && block != null && (uint)MasteryType < (uint)block.Length ? table.Grade(MasteryType, (uint)block[MasteryType]) : 0;
+
     /// <summary>The lowest and highest fishing grade that picks a model (:975-990).</summary>
     public const int FirstGrade = 1, LastGrade = 21;
 

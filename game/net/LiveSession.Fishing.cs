@@ -402,9 +402,7 @@ public partial class LiveSession
     int FishingGradeOfOwner(long ownerUid)
     {
         if (ownerUid == CharacterId) return MasteryGradeOf(Ms2.Ui.FishingFloatModel.MasteryType);
-        var block = OtherUserInField(ownerUid)?.Mastery;
-        int type = Ms2.Ui.FishingFloatModel.MasteryType;
-        return block != null && (uint)type < (uint)block.Length ? MasteryRecipesNow.Grade(type, (uint)block[type]) : 0;
+        return Ms2.Ui.FishingFloatModel.GradeOfBlock(MasteryRecipesNow, OtherUserInField(ownerUid)?.Mastery);
     }
 
     /// <summary>Update (:928) once per frame, plus zero-allocation sync of fishing guides, lines, tile preview cursor and auto-fishing bait.</summary>

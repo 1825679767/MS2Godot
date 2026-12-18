@@ -75,6 +75,22 @@ public class FishingFloatModelTests
         Assert.That(FishingFloatModel.Shown(false, false, FishingState.SubIdle), Is.False, "no owner in the field");
     }
 
+    [Test]
+    public void AFieldUsersGradeComesFromTheFishingEntryOfTheirMasteryBlock()
+    {
+        var table = new Ms2.Ui.Items.MasteryRecipeTable(null, System.Xml.Linq.XDocument.Parse(
+            "<ms2><mastery type='1'><v grade='1' value='0' /><v grade='2' value='100' /><v grade='3' value='300' /></mastery></ms2>"));
+        var block = new int[12];
+        block[FishingFloatModel.MasteryType] = 150;
+        Assert.That(FishingFloatModel.GradeOfBlock(table, block), Is.EqualTo(2), "a real grade");
+        block[FishingFloatModel.MasteryType] = 300;
+        Assert.That(FishingFloatModel.GradeOfBlock(table, block), Is.EqualTo(3));
+        Assert.That(FishingFloatModel.GradeOfBlock(table, null), Is.EqualTo(0), "the user is not in the field");
+        Assert.That(FishingFloatModel.GradeOfBlock(table, new int[1]), Is.EqualTo(0), "a block too short for the fishing entry");
+        Assert.That(FishingFloatModel.GradeOfBlock(table, System.Array.Empty<int>()), Is.EqualTo(0));
+        Assert.That(FishingFloatModel.GradeOfBlock(null, block), Is.EqualTo(0), "no table");
+    }
+
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]
