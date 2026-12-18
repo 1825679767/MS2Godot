@@ -107,7 +107,8 @@ public sealed class MovieSource
 
     /// <summary>About the bytes movie <paramref name="key"/> holds here: its parsed movie and ABC (~6 bytes per byte of ABC:
     /// the 493 KMS movies light-parsed, their ABC parsed, 5.7-6.1 for 80% of them) and its own layout
-    /// (<see cref="LayoutCodec.Held"/>; a built one counts as its file would).</summary>
+    /// (<see cref="LayoutCodec.Held"/>; a built one counts as its file would). It leaves out the pack's BlockCache and the
+    /// Godot side's caches of the movie: on the largest movies a let-go frees 1.06-1.4 times this (Held / freed 0.72-0.94).</summary>
     public long Held(string key)
     {
         key = Path.GetFileNameWithoutExtension(key);
@@ -117,6 +118,7 @@ public sealed class MovieSource
         return (m != null ? 6L * m.AbcBytes : 0) + (l == null ? 0 : LayoutCodec.Held(l) ?? builtHeld.GetValue(l, x => new(LayoutCodec.NodeBytesPerByte * (long)LayoutCodec.Write(x).Length)).Value);
     }
 
+    // a layout built here rather than read from its file (the MS2_UICACHE=off path only) is written once to measure it
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, System.Runtime.CompilerServices.StrongBox<long>> builtHeld = new();
 
     /// <summary>The bytes the movies under the budget hold (<see cref="Held"/>) and how many there are: those not in use
@@ -130,7 +132,9 @@ public sealed class MovieSource
         return (b, keys.Length - nu, u, nu);
     }
 
-    // after an open of `key`: lets go the least recently used movies not in use, other than it, until the rest fit the budget
+    // after an open of `key`: lets go the least recently used movies not in use, other than it, until the rest fit the budget.
+    // A Warm on another thread (prefetch) may read a movie back between the removes below; the cost is one extra read on a
+    // later open, never a wrong one (each cache refills from the same parse).
     void Trim(string key)
     {
         if (Budget <= 0) return;

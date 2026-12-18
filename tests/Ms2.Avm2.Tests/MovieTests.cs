@@ -121,6 +121,7 @@ public class MovieTests
         foreach (var k in keys) unbounded.Open(k);
         foreach (var k in keys) unbounded.Open(k);
         Assert.That(reads.Values, Is.All.EqualTo(1), "no budget: every movie read once");
+        DisplayListOnly(unbounded, keys[^1]);   // a runtime run on this thread first: Runtime.Guard keeps the first one as Current (and its player alive)
         var all = keys.Sum(unbounded.Held);
         Assert.That(all, Is.GreaterThan(2 * budget), "the dialogs hold more than the budget");
 
