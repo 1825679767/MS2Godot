@@ -463,8 +463,9 @@ public sealed class UiAssets
     // The atlases of a pack set, shared by its UiAssets (the HUD's, each NPC dialog's, the message boxes'...): an atlas is
     // decoded and uploaded once while something draws it, and every open meanwhile takes that texture. The cache holds it
     // weakly: the nodes that draw it hold it, and the most recently asked atlases are kept besides, up to AtlasKeepBudget
-    // (a closed dialog opened again takes its atlases from there). Once neither does (the login backdrop after login, the
-    // atlases of dialogs closed long ago) a collection lets it go, as the client unloads a closed dialog's movie heap; the
+    // (a closed dialog opened again takes its atlases from there; a scene that ends lets go of the ones it asked last,
+    // ReleaseKeptAtlases). Once neither does (the login backdrop after login, the atlases of dialogs closed long ago) a
+    // collection lets it go, as the client unloads a closed dialog's movie heap; the
     // next open reads it again from the install's atlas cache, as its first open did (read ahead, ReadAtlases). A null
     // entry: the file is missing.
     static readonly PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases = new();
@@ -479,18 +480,24 @@ public sealed class UiAssets
     /// </summary>
     public static long AtlasKeepBudget = 32L << 20;
 
-    /// <summary>The atlases kept now and their bytes, over every pack set (MS2_PERF and the checks read them).</summary>
+    /// <summary>The atlases kept now and their bytes, over every pack set (a diagnostic; per pack set: <see cref="KeptAtlases"/>).
+    /// Updated under each pack set's own lock, so through Interlocked.</summary>
     public static int AtlasKeptCount;
     public static long AtlasKeptBytes;
 
-    // per pack set, under its atlases' lock: the atlases kept, by file, with their bytes and the last ask, and the bytes of
-    // every atlas made (one asked again after it left the keep, still drawn, joins it again)
+    // per pack set, under its atlases' lock: the atlases kept, by file, with their bytes, the last ask and the UiAssets that
+    // asked last (its serial), and the bytes of every atlas made (one asked again after it left the keep, still drawn, joins
+    // it again; one long per atlas file, so bounded by the install's atlases)
     sealed class AtlasKeep
     {
-        public readonly Dictionary<string, (Texture2D Tex, long Bytes, long Asked)> Held = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, (Texture2D Tex, long Bytes, long Asked, int Owner)> Held = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, long> Sizes = new(StringComparer.OrdinalIgnoreCase);
         public long Bytes, Clock;
     }
+
+    static int serials;
+    // this UiAssets among every one made: the owner of the kept atlases it asked last
+    readonly int serial = Interlocked.Increment(ref serials);
 
     static readonly PackCache<AtlasKeep> kept = new();
 
@@ -502,12 +509,12 @@ public sealed class UiAssets
     {
         var k = Kept;
         long now = ++k.Clock;
-        if (k.Held.TryGetValue(file, out var e) && ReferenceEquals(e.Tex, tex)) { k.Held[file] = (tex, e.Bytes, now); return; }
+        if (k.Held.TryGetValue(file, out var e) && ReferenceEquals(e.Tex, tex)) { k.Held[file] = (tex, e.Bytes, now, serial); return; }
         if (made > 0) k.Sizes[file] = made;
         if (!k.Sizes.TryGetValue(file, out long bytes)) return;
-        if (k.Held.Remove(file, out e)) { k.Bytes -= e.Bytes; AtlasKeptBytes -= e.Bytes; AtlasKeptCount--; }
-        k.Held[file] = (tex, bytes, now);
-        k.Bytes += bytes; AtlasKeptBytes += bytes; AtlasKeptCount++;
+        if (k.Held.Remove(file, out e)) Unkept(k, e.Bytes);
+        k.Held[file] = (tex, bytes, now, serial);
+        k.Bytes += bytes; Interlocked.Add(ref AtlasKeptBytes, bytes); Interlocked.Increment(ref AtlasKeptCount);
         TrimKept(k, file);
     }
 
@@ -522,10 +529,43 @@ public sealed class UiAssets
                 if (e.Asked < at && !string.Equals(f, keep, StringComparison.OrdinalIgnoreCase)) { at = e.Asked; oldest = f; }
             if (oldest == null) break;
             k.Held.Remove(oldest, out var gone);
-            k.Bytes -= gone.Bytes; AtlasKeptBytes -= gone.Bytes; AtlasKeptCount--;
+            Unkept(k, gone.Bytes);
         }
     }
 
+    // under the atlases' lock: one kept atlas of bytes left the keep
+    static void Unkept(AtlasKeep k, long bytes)
+    {
+        k.Bytes -= bytes;
+        Interlocked.Add(ref AtlasKeptBytes, -bytes);
+        Interlocked.Decrement(ref AtlasKeptCount);
+    }
+
+    /// <summary>
+    /// Lets go of the kept atlases this UiAssets asked last (a scene that ends: the login, character list and create
+    /// scenes' own art, the login backdrop): ones the HUD or a dialog asked after it stay kept, and ones something still
+    /// draws stay shared through the weak cache. Main thread.
+    /// </summary>
+    public void ReleaseKeptAtlases()
+    {
+        var shared = SharedAtlases;
+        lock (shared)
+        {
+            var k = Kept;
+            List<string> gone = null;
+            foreach (var (f, e) in k.Held)
+                if (e.Owner == serial) (gone ??= new()).Add(f);
+            if (gone == null) return;
+            foreach (var f in gone)
+                if (k.Held.Remove(f, out var e)) Unkept(k, e.Bytes);
+        }
+    }
+
+    /// <summary>The bytes and count of the atlases this pack set keeps now (the checks).</summary>
+    public (long Bytes, int Count) KeptAtlases
+    {
+        get { var shared = SharedAtlases; lock (shared) { var k = Kept; return (k.Bytes, k.Held.Count); } }
+    }
     /// <summary>Lets go of the kept atlases of this pack set past <see cref="AtlasKeepBudget"/> now (the checks, after they
     /// lower it); the ones something draws stay shared through the weak cache.</summary>
     public void TrimKeptAtlases()

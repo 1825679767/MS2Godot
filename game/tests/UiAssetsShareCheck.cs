@@ -17,7 +17,8 @@ namespace Ms2Godot.Tests;
 /// through collections while the most recent atlases fit <see cref="UiAssets.AtlasKeepBudget"/> (a closed dialog opened
 /// again takes the same texture; the former shape made it again after any collection); past the budget the least recently
 /// asked one is let go, a collection takes it, and the next <see cref="UiAssets.Atlas"/> makes it again, with the same
-/// pixels.</item>
+/// pixels; a scene that ends (<see cref="UiAssets.ReleaseKeptAtlases"/>) lets go of the kept atlases it asked last, and not
+/// of ones another UiAssets asked after it.</item>
 /// </list>
 /// Needs MS2_DATA (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -98,21 +99,37 @@ public partial class UiAssetsShareCheck : Node
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             Is(IsInstanceValid(InstanceFromId(held)) && b.Atlas(file)?.GetInstanceId() == held, "a closed dialog's atlas was let go within the keep budget");
-            Is(UiAssets.AtlasKeptBytes > 0 && UiAssets.AtlasKeptBytes <= UiAssets.AtlasKeepBudget, $"kept {UiAssets.AtlasKeptBytes} bytes, budget {UiAssets.AtlasKeepBudget}");
+            var kept = a.KeptAtlases;
+            Is(kept.Bytes > 0 && kept.Bytes <= UiAssets.AtlasKeepBudget, $"kept {kept.Bytes} bytes, budget {UiAssets.AtlasKeepBudget}");
+
+            // a scene that ends (its own UiAssets, c) lets go of what it asked last: other goes at the next collection, file
+            // (asked last through b) stays kept
+            var c = new UiAssets(packs);
+            ulong scene = c.Atlas(other)?.GetInstanceId() ?? 0;
+            Is(scene != 0 && a.KeptAtlases.Count == kept.Count + 1, $"{other}: {a.KeptAtlases.Count} atlases kept after a scene's ask, {kept.Count} before");
+            c.ReleaseKeptAtlases();
+            c = null;
+            Is(a.KeptAtlases.Count == kept.Count && a.KeptAtlases.Bytes == kept.Bytes, $"{a.KeptAtlases.Count} atlases ({a.KeptAtlases.Bytes} bytes) kept after the scene released its own, {kept.Count} ({kept.Bytes}) before");
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            Is(!IsInstanceValid(InstanceFromId(scene)), $"{other}: a scene's atlas was kept after the scene released its own");
+            Is(IsInstanceValid(InstanceFromId(held)) && b.Atlas(file)?.GetInstanceId() == held, $"{file}: an atlas another UiAssets asked last went with the scene's");
 
             // a budget for one atlas: asking another lets the least recently asked one go, and a collection takes it
             long budget = UiAssets.AtlasKeepBudget;
-            UiAssets.AtlasKeepBudget = 1;
-            a.TrimKeptAtlases();
-            var second = a.Atlas(other);
-            Is(second != null && UiAssets.AtlasKeptCount == 1, $"{other}: {UiAssets.AtlasKeptCount} atlases kept past a one-atlas budget");
-            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-            Is(!IsInstanceValid(InstanceFromId(held)), "an atlas past the keep budget that nothing draws was kept");
-            var again = b.Atlas(file);
-            Is(again != null && again.GetInstanceId() != held && again.GetSize() == size, $"{file} made again after it was let go");
-            Is(pixels != null && again?.GetImage()?.GetData() is { } p2 && p2.AsSpan().SequenceEqual(pixels), $"{file} made again with other pixels");
-            Is(UiAssets.AtlasKeptCount == 1, $"{UiAssets.AtlasKeptCount} atlases kept past a one-atlas budget");
-            UiAssets.AtlasKeepBudget = budget;
+            try
+            {
+                UiAssets.AtlasKeepBudget = 1;
+                a.TrimKeptAtlases();
+                var second = a.Atlas(other);
+                Is(second != null && a.KeptAtlases.Count == 1, $"{other}: {a.KeptAtlases.Count} atlases kept past a one-atlas budget");
+                for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+                Is(!IsInstanceValid(InstanceFromId(held)), "an atlas past the keep budget that nothing draws was kept");
+                var again = b.Atlas(file);
+                Is(again != null && again.GetInstanceId() != held && again.GetSize() == size, $"{file} made again after it was let go");
+                Is(pixels != null && again?.GetImage()?.GetData() is { } p2 && p2.AsSpan().SequenceEqual(pixels), $"{file} made again with other pixels");
+                Is(a.KeptAtlases.Count == 1, $"{a.KeptAtlases.Count} atlases kept past a one-atlas budget");
+            }
+            finally { UiAssets.AtlasKeepBudget = budget; }
         }
 
         GD.Print($"ui assets share: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");

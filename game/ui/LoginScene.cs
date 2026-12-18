@@ -82,6 +82,8 @@ public partial class LoginScene : Control
         CloseServerList();
         GetViewport().SizeChanged -= QueueRelayout;
         UiScale.Changed -= QueueRelayout;
+        // the login backdrop and dialog art are not kept past the scene
+        assets?.ReleaseKeptAtlases();
     }
 
     void OnStreamerModeChanged(bool on)
