@@ -54,7 +54,17 @@ public partial class HudScene
 
     void OpenCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie, string path)
     {
-        if (assets == null || hudModel == null) return;
+        if (assets == null || hudModel == null)
+        {
+            // a swf with no pane to play in gets no onSwfStop, so no vfunc_53 would come: stop it as an unreadable movie stops
+            // (vfunc_30), which also ends its sound fade's hold. A usm plays on in the HUD's video player and ends there.
+            if (!Ms2.Ui.Hud.CutSceneMovie.IsUsm(path))
+            {
+                if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cut scene movie {movie.CutSceneId}: {path} has no pane, stopped");
+                movie.Stop();
+            }
+            return;
+        }
         // ShowSkipButton's key (uicutscenemovie.cpp:368): the pad's cancel key with the pad option on
         var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null));
         var size = ScreenMode.PixelSize(GetWindow());

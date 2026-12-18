@@ -87,12 +87,12 @@ public sealed class SoundFades
 
     /// <summary>
     /// The cut scene pane's fade out (m_bSoundFaded, UICutSceneMovie::SetSoundFade @0x14190f270, uicutscenemovie.cpp:197-213)
-    /// holds categories 2 and 1 out until the movie's end fades them back in (vfunc_53 @0x14190ed50, :113). In the client
-    /// nothing else raises them while a movie plays: the instrument manager's map leave reapplies the volumes at the field's
-    /// leave (IWorldServiceCallback vfunc_4 from FUN_141bcf8d0, worldservice_1.cpp:5757-5763), before the load completes and
-    /// the field enter movie starts (:6920-6942), and a reapply there does not cancel a running fade (FUN_14125fe20's
-    /// SetCategoryVolume is overwritten by the next UpdateFades). The hold keeps that for every reapply here
-    /// (<see cref="Reapply"/>): an options save, an instrument player leaving, a field answer that comes during the movie.
+    /// holds categories 2 and 1 out until the movie's end fades them back in (vfunc_53 @0x14190ed50, :113). The client's
+    /// FUN_14125fe20 reapply leaves a category alone only while its fade runs (the next UpdateFades overwrites it); after the
+    /// 1 s fade, an instrument Release (instrumentmanager.cpp:1412-1422), a map leave (:283-291), the options apply
+    /// (gameoptionstruct.cpp:647) or a sound device reload (soundservice.cpp:940) gives bgm and environment back mid-movie.
+    /// Deviation: the hold keeps them at 0 until vfunc_53 for every reapply here (<see cref="Reapply"/>, <see cref="ReassertHolds"/>):
+    /// an options save, an instrument player leaving, a field answer or a field build that comes during the movie.
     /// While held, a fade in is ignored and a reapply leaves the category at its fade out's value (0 once the fade is over).
     /// </summary>
     public void HoldOut(int category, bool on)
@@ -114,6 +114,13 @@ public sealed class SoundFades
         if (!HeldOut(EnvironmentCategory)) Cancel(EnvironmentCategory);
         if (!HeldOut(BgmCategory)) Cancel(BgmCategory);
         mix.Apply(v);
+        ReassertHolds();
+    }
+
+    /// <summary>After a volume apply that bypasses <see cref="Reapply"/> (the field audio's open on a field build): a held
+    /// category goes back to its fade out's value (0 once the fade is over). Nothing to do without a hold. Zero allocations.</summary>
+    public void ReassertHolds()
+    {
         if (heldOut == 0) return;
         Update();   // a held fade that still runs sets its value now, not one frame late
         for (int cat = 0; cat < slots.Length; cat++)

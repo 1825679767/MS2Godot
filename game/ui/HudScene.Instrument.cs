@@ -50,6 +50,7 @@ public partial class HudScene
         };
         Action<int> pcLeft = mgr.OnActorRemoved;
         Action<bool> mute = muted => { if (muted) mgr.Mute(); else mgr.Unmute(); };
+        FieldAudio.InstrumentPlaying = () => mgr.Refs > 0;   // the cut scene fade's saved volumes (FUN_14125fe20's instrument refs)
         live.InstrumentReceived += got;
         live.FieldMoveStarted += leaving;
         live.FieldEntered += entered;
@@ -60,6 +61,7 @@ public partial class HudScene
         {
             unhookBuddies();
             live.InstrumentReceived -= got; live.FieldMoveStarted -= leaving; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; instrumentWatched = false;
+            FieldAudio.InstrumentPlaying = static () => false;
             if (InstrumentOpen) instrumentDialog.Close();
             live.LeaveOwnPlayInstrument();
             mgr.OnMapLeft();

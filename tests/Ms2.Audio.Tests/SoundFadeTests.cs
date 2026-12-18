@@ -130,6 +130,41 @@ public class SoundFadeTests
     // A field enter movie fades bgm and environment out; about 150 ms later the field answer reapplies the sound options
     // (the instrument manager's map left), then the field's bgm cue reads the music volume. The bgm must stay out for the
     // whole movie and come back with the movie's end.
+    // A field build during the movie (a trigger move while the cut scene plays): the field audio's open applies the saved
+    // volumes to the mix directly, then reasserts the holds. Bgm and environment stay out; the movie's end brings them back.
+    [Test]
+    public void AFieldBuildDuringTheMovieKeepsTheHold()
+    {
+        fades.CutSceneFade(true, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.Zero);
+        mix.Apply(Saved());        // FieldAudio.Open's apply
+        fades.ReassertHolds();
+        Assert.That(mix.MusicVolume, Is.Zero, "the new field's bgm cue reads 0");
+        Assert.That(mix.Volume(1), Is.Zero);
+        Assert.That(mix.Volume(0), Is.EqualTo(0.5f), "the other categories take the apply");
+        fades.FadeInEnvironment(0.4f);   // the load complete's environment fade in
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.Volume(1), Is.Zero, "the environment fade in waits for the movie's end");
+
+        fades.CutSceneFade(false, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+    }
+
+    [Test]
+    public void WithoutAHoldReassertHoldsLeavesTheApplyAlone()
+    {
+        mix.Apply(Saved());
+        fades.ReassertHolds();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+    }
+
     [Test]
     public void ACutSceneFadeOutHoldsAgainstAReapplyAndALaterBgmCue()
     {
@@ -250,6 +285,7 @@ public class SoundFadeTests
             now += 5;
             fades.Update();
             fades.Reapply(saved);
+            fades.ReassertHolds();
         }
         Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
     }
