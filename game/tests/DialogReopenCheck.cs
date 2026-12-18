@@ -30,6 +30,11 @@ namespace Ms2Godot.Tests;
 /// <item>the bag opened twice in one frame, and in two frames running: one bag left, shown, its controller once in the
 /// live list, the released copies hidden and below it;</item>
 /// <item>a close all while the tree is paused: the queue still drains in its frames;</item>
+/// <item>a release with draws pending: the world map and the bag closed with a redraw queued on each of their nodes in
+/// every frame up to the release and after it; at the release what the queue frees first under a drawing node goes (each
+/// label's children, each text field's face, a few text nodes' clips) and the dialogs move (a text node's transform
+/// change), and their layer is hidden and shown again while the queue frees them: no script exception, each view ran its
+/// hide once (at the release, not at the layer's hide) and none counts as drawn again;</item>
 /// <item>a scene change while trees are queued: the queue lets them go;</item>
 /// <item>no script exception is logged meanwhile (a node of a released dialog drawn or called after the queue freed one it
 /// reads).</item>
@@ -117,8 +122,13 @@ public partial class DialogReopenDriver : Node
     /// <summary>Starts a trace, at the close (the queue empty).</summary>
     void TraceStart()
     {
-        traceFreed = SpreadFree.Freed; traceMs = SpreadFree.SpentMs; traceFrames = traceWait = 0; trace.Clear();
+        traceFreed = SpreadFree.Freed; traceMs = SpreadFree.SpentMs; traceFrames = traceWait = lastRelease = 0; trace.Clear();
     }
+
+    // the dialogs a traced close all releases, and the trace frame the last of them was released in: the closes' tweens can
+    // end in different frames, and the queue's deadline runs from each tree's own release
+    readonly List<MovieDialog> closing = new();
+    int lastRelease;
 
     /// <summary>The next frame of the trace; true once the queue is empty (or it never empties: a fail). A close runs its
     /// tween first: the trace's first frame is the first the queue frees in.</summary>
@@ -131,6 +141,7 @@ public partial class DialogReopenDriver : Node
             return false;
         }
         traceFrames++;
+        if (closing.Any(m => IsInstanceValid(m) && !m.Released)) lastRelease = traceFrames;
         trace.Add((f - traceFreed, ms - traceMs));
         traceFreed = f; traceMs = ms;
         if (SpreadFree.Pending == 0) return true;
@@ -148,8 +159,10 @@ public partial class DialogReopenDriver : Node
     {
         var parts = new List<string>();
         traceTotal = 0;
+        closing.Clear();
         foreach (var m in Shown().Where(m => !before.Contains(m)))
         {
+            closing.Add(m);
             int real = Count(m), given = 1 + m.View.NodeCount();
             traceTotal += real;
             parts.Add($"{m.Host.Controller.Movie} {real} (view count {given})");
@@ -169,9 +182,70 @@ public partial class DialogReopenDriver : Node
         if (inLive != 1) Fail($"{at}: the bag's controller is {inLive} times in the live list");
         foreach (var r in bags.Where(m => m.Released))
         {
-            if (r.Visible) Fail($"{at}: a released bag is visible");
+            if (Drawn(r)) Fail($"{at}: a released bag's view counts as drawn");
             if (r.GetParent() == bag.GetParent() && r.GetIndex() > bag.GetIndex()) Fail($"{at}: a released bag is above the bag");
         }
+    }
+
+    // the release with draws pending
+    readonly List<MovieDialog> drawCase = new();
+    readonly Dictionary<As3View, int> hiddenRuns = new();
+    readonly Dictionary<As3View, bool> shownAtRelease = new();
+    readonly HashSet<MovieDialog> drawFreed = new();
+    int drawLabels, drawFields, drawClips;
+    Node drawLayer;
+    static readonly MethodInfo ViewShown = typeof(As3View).GetMethod("ViewShown", Private)!;
+
+    /// <summary>The view counts itself as drawn (the hit tests, the mouse and the input walks read it).</summary>
+    static bool Drawn(MovieDialog m) => IsInstanceValid(m) && IsInstanceValid(m.View) && (bool)ViewShown.Invoke(m.View, null)!;
+
+    static readonly FieldInfo FieldFace = typeof(FieldNode).GetField("face", Private)!;
+
+    static void Walk(Node n, List<Node> into)
+    {
+        into.Add(n);
+        for (int i = 0, c = n.GetChildCount(); i < c; i++) Walk(n.GetChild(i), into);
+    }
+
+    /// <summary>A redraw queued on every canvas item of the dialog.</summary>
+    static void Redraw(MovieDialog m)
+    {
+        var all = new List<Node>();
+        Walk(m, all);
+        foreach (var n in all) if (n is CanvasItem ci) ci.QueueRedraw();
+    }
+
+    /// <summary>
+    /// Frees in a released dialog what the release queue frees before the nodes that draw or move it (a node's children go
+    /// before it): every label's children (its line face, selection and shadow), every text field's face, and the clip of a
+    /// few readable text nodes (with the node they snap to the pixel). Returns the nodes freed.
+    /// </summary>
+    int FreeDrawnChildren(MovieDialog m)
+    {
+        var all = new List<Node>();
+        Walk(m, all);
+        int freed = 0, clips = 0;
+        void Free(Node n)
+        {
+            if (!IsInstanceValid(n)) return;
+            freed += Count(n);
+            n.GetParent()?.RemoveChild(n);
+            n.Free();
+        }
+        foreach (var n in all)
+        {
+            if (!IsInstanceValid(n)) continue;
+            if (n is Label l) { foreach (var c in l.GetChildren()) Free(c); drawLabels++; }
+            else if (n is FieldNode f && FieldFace.GetValue(f) is Node face) { Free(face); drawFields++; }
+            else if (n is TextNode { Readable: true } t && clips < 3 && t.GetChildren().OfType<TextClip>().FirstOrDefault() is { } clip) { Free(clip); clips++; drawClips++; }
+        }
+        return freed;
+    }
+
+    static void SetShown(Node n, bool shown)
+    {
+        if (n is CanvasLayer cl) cl.Visible = shown;
+        else if (n is CanvasItem ci) ci.Visible = shown;
     }
 
     void Finish(string what)
@@ -358,8 +432,8 @@ public partial class DialogReopenDriver : Node
                     int most = share + 16;
                     if (trace.Max(x => x.Nodes) > most)
                         Fail($"close all: a frame freed {trace.Max(x => x.Nodes)} nodes, more than {most} ({traceTotal} nodes over {SpreadFree.MaxFrames} frames)");
-                    if (trace.Count > SpreadFree.MaxFrames + 1)
-                        Fail($"close all: the queue took {trace.Count} frames, more than {SpreadFree.MaxFrames + 1}");
+                    if (trace.Count > lastRelease + SpreadFree.MaxFrames + 1)
+                        Fail($"close all: the queue took {trace.Count} frames, more than {lastRelease + SpreadFree.MaxFrames + 1} (the last release in frame {lastRelease})");
                 }
                 GD.Print($"dialog reopen: counts made good while freeing {SpreadFree.Recounts}");
                 wait = 0; stage = paced ? 20 : 30;
@@ -415,6 +489,69 @@ public partial class DialogReopenDriver : Node
                 GetTree().Paused = false;
                 GD.Print($"dialog reopen: close all while paused: {TraceLine()}");
                 if (trace.Count > SpreadFree.MaxFrames + 1) Fail($"paused: the queue took {trace.Count} frames");
+                wait = 0; stage = 53;
+                return;
+            // a release with draws pending: the dialog's nodes stay visible in the tree after it (only its canvas item is
+            // hidden), so a redraw queued before it, or by its layer shown again, runs while the queue frees them
+            case 53:
+                if (++wait < 20) return;
+                before = Shown();
+                Call("ToggleWorldMap"); Call("ToggleInventory"); wait = 0; stage = 54;
+                return;
+            case 54:
+                if (++wait < 60) return;
+                drawCase.Clear(); hiddenRuns.Clear(); shownAtRelease.Clear(); drawFreed.Clear(); drawLabels = drawFields = drawClips = 0;
+                foreach (var m in Shown().Where(m => !before.Contains(m)))
+                {
+                    var v = m.View;
+                    drawCase.Add(m); hiddenRuns[v] = 0; shownAtRelease[v] = MovieDialog.IsViewShown(m);
+                    v.Hidden += () => hiddenRuns[v]++;
+                }
+                if (drawCase.Count < 2) Fail($"pending draws: {drawCase.Count} dialogs opened, not 2");
+                Call("CloseAllDialogs"); wait = 0; stage = 56;
+                return;
+            // the close runs its tween first: until the release, every node has a redraw queued in every frame; in the
+            // frame a dialog is seen released, what the queue frees first under a drawing node goes, and it moves
+            case 56:
+            {
+                ++wait;
+                int freed = 0;
+                foreach (var m in drawCase)
+                {
+                    if (!IsInstanceValid(m) || drawFreed.Contains(m)) continue;
+                    if (m.Released)
+                    {
+                        drawFreed.Add(m);
+                        if (Drawn(m)) Fail($"pending draws: {m.Host.Controller.Movie}'s view counts as drawn after its release");
+                        freed += FreeDrawnChildren(m);
+                        m.Position += new Vector2(1, 0);
+                    }
+                    Redraw(m);
+                }
+                if (freed > 0)
+                    GD.Print($"dialog reopen: pending draws: {freed} nodes freed under drawing nodes first at frame {wait} "
+                             + $"(the children of {drawLabels} labels, the faces of {drawFields} text fields, the clips of {drawClips} text nodes)");
+                if (drawFreed.Count < drawCase.Count && wait < 300) return;
+                if (drawFreed.Count < drawCase.Count) Fail($"pending draws: {drawCase.Count - drawFreed.Count} dialogs not released 300 frames after the close all");
+                drawLayer = drawCase.Count > 0 && IsInstanceValid(drawCase[0]) ? drawCase[0].GetParent() : null;
+                wait = 0; stage = 55;
+                return;
+            }
+            case 55:
+                ++wait;
+                foreach (var m in drawCase) if (IsInstanceValid(m)) Redraw(m);   // a draw pending in every frame the queue frees in
+                if (wait == 2 || wait == 3) SetShown(drawLayer, wait == 3);      // the layer hidden, then shown again
+                if (wait == 4)
+                    foreach (var m in drawCase)
+                        if (IsInstanceValid(m) && Drawn(m)) Fail($"pending draws: a released view counts as drawn after its layer showed again");
+                if (SpreadFree.Pending > 0 && wait < 600) return;
+                if (SpreadFree.Pending > 0) Fail($"pending draws: the release queue still holds {SpreadFree.Pending} trees after {wait} frames");
+                foreach (var (v, runs) in hiddenRuns)
+                {
+                    int want = shownAtRelease[v] ? 1 : 0;
+                    if (runs != want) Fail($"pending draws: a view ran its hide {runs} times, not {want}");
+                }
+                GD.Print($"dialog reopen: pending draws: freed in {wait} frames, the hides {string.Join(" ", hiddenRuns.Values)}");
                 wait = 0; stage = 60;
                 return;
             // a scene change while trees are queued
