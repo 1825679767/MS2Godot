@@ -98,7 +98,8 @@ public partial class HudTests
 
     /// <summary>The gift mail (scenestategame.cpp:11636-11654): a custom score gift shows the gift's title and the
     /// instrument category icon of the gift's path read as a number (GetCategoryIconById(FUN_140718170(path)));
-    /// a designed item gift shows the gift's title for an item path (GetUgcItemName with m_n30 = 1) and the UGC tag of its type.</summary>
+    /// a designed item gift shows the gift's title for an item path (GetUgcItemName with m_n30 = 1), the UGC tag of its type and the
+    /// look's local icon path (CItem::GetIconPath, item.cpp:2323), empty when the url has no icon file.</summary>
     [Test]
     [GameData]
     public void TheWhisperNoticeGiftNamesACustomScoreAndADesignedItem()
@@ -120,14 +121,23 @@ public partial class HudTests
 
         int ugc = ids.FirstOrDefault(i => t.Items.Get(i) is { } d && (d.HasCubeTextureMesh || d.IsUgcType));
         Assume.That(ugc, Is.Not.Zero, "a designed item in this data");
+        c.OnGift("sender", ugc, 1, 1, $"item/ms2/01/{ugc}/9001.m2u", "Design Icon");
+        Assert.That(h.Get((AsObject)c.LastArgs[0], "iconPath"), Is.EqualTo($"./Custom/Download/Icon/ms201_{ugc}_9001.png"),
+            "CItem::GetIconPath (item.cpp:2323): the look's local path, GetDownloadFilePath(0xc9) of the item url (ugcimagepath.cpp:333)");
+        c.OnGift("sender", ugc, 1, 1, $"blueprint/ms2/01/{ugc}/9002.png", "Blueprint Design");
+        Assert.That(h.Get((AsObject)c.LastArgs[0], "iconPath"), Is.EqualTo($"./Custom/Download/Blueprint/ms201_{ugc}_9002_icon.png"),
+            "a blueprint url: GetLookLocalPath gives GetDownloadFilePath(0xd1) (ugcdef.cpp:1508), the url's _icon.png key (FUN_141027a20, ugcimagepath.cpp:223) in the blueprint folder (:362)");
         c.OnGift("sender", ugc, 1, 1, "item/ugc/abc.png", "My Design");
         slot = (AsObject)c.LastArgs[0];
-        Assert.That(h.Get(slot, "iconPath"), Is.EqualTo(t.Items.Get(ugc).IconPath), "STILL-OPEN: the look's local icon path (CItem::GetIconPath, item.cpp:2323) is not ported, the data icon shows");
+        Assert.That(h.Get(slot, "iconPath"), Is.EqualTo(""),
+            "an item url with no .m2u has no icon key (FUN_141027880): the client's path is the icon folder with no file name, nothing drawn");
         int tag = t.Items.Get(ugc).Type == 1 ? 1 : t.Items.Get(ugc).Type is 6 or 0x16 ? 2 : t.Items.Get(ugc).Type == 9 ? 3 : 0;
         Assert.That(h.Get(slot, "ugctag"), Is.EqualTo(tag), "GetUgcTag: FUN_14088de00 of the data, as the look has m_n30 set");
         Assert.That((string)c.LastArgs[1], Does.Contain("My Design"), "GetUgcItemName of an item path");
         c.OnGift("sender", ugc, 1, 1, "http://elsewhere/abc.png", "Other Design");
         Assert.That((string)c.LastArgs[1], Does.Not.Contain("Other Design"), "another path keeps the table name");
+        Assert.That(h.Get((AsObject)c.LastArgs[0], "iconPath"), Is.EqualTo(""),
+            "GetLookLocalPath of a url with no \"item/\" or \"blueprint/\" is empty (ugcdef.cpp:1508), nothing drawn");
     }
 
     /// <summary>CItem::GetUgcTag (item.cpp:2065): 0 without a UGC look or with m_n30 = 0; else FUN_14088de00 of the data: 1 for an
