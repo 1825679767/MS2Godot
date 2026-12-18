@@ -187,6 +187,11 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The other players' baked pose route (null with it off).</summary>
     readonly RemoteBakes bakes;
     public RemoteBakes Bakes => bakes;
+#if MS2_TESTHOOKS
+    /// <summary>For checks: the dresser of the other players and the body it dressed for a player (null when not shown).</summary>
+    internal EquipApplier EquipForChecks => equip;
+    internal Node3D VisualOf(int objectId) => users.TryGetValue(objectId, out var r) ? r.Visual : null;
+#endif
     float gravity;
     GroundEffectTable groundTable;
     readonly List<string> groundFiles = new();

@@ -1230,9 +1230,19 @@ public sealed partial class EquipApplier
     {
         if (key == null || !ugcWaiting.Remove(key)) return;
         foreach (var (visual, look) in looks)
-            if (GodotObject.IsInstanceValid(visual))
-                foreach (var part in look.Parts.Values)
-                    if (UgcKeyOf(part.Item) == key) ApplyUgcLook(part);
+        {
+            if (!GodotObject.IsInstanceValid(visual)) continue;
+            bool left = false;
+            foreach (var part in look.Parts.Values)
+            {
+                if (part.UgcMeshes is not { Count: > 0 } || UgcKeyOf(part.Item) != key) continue;
+                // another player on the baked pose route goes back to the skeleton before its materials change, as the
+                // effects that write them do (TextureOverrideEffect, ChaosLightEffect): Unbake would put back the materials
+                // saved at the swap, without the look, and the next swap would copy those
+                if (!left) { RemoteBakes.Leave(visual); left = true; }
+                ApplyUgcLook(part);
+            }
+        }
     }
 
     /// <summary>

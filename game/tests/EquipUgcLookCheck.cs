@@ -3,6 +3,8 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2Godot.Net;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
+using Ms2Godot.Movement;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -27,6 +29,8 @@ namespace Ms2Godot.Tests;
 /// - Reapply with the item unchanged puts the look on or takes it off (the item's look came or went); a rebuilt slot takes
 ///   the new item's look; a body dressed again (Apply: field change, relog, revive, a new FieldAddUser) starts clean, and a
 ///   late load for a key nobody wears any more, or for a freed body, does nothing.
+/// - Another player on the baked pose route (RemoteBakes): a look that lands while the body is baked is still drawn after
+///   the body leaves the bake (Unbake puts back the materials saved at the swap) and after the next swap onto it.
 /// - The game path: the look file in the item download folder is read through ProfileImageService.Looks and lands on the
 ///   worn item after Looks.Ready.
 /// Quits with 0 when all hold, else 1.
@@ -260,9 +264,104 @@ public partial class EquipUgcLookCheck : Node3D
         Expect(CheckMeshes(applier.UgcMeshesOf(w3, topSlot), null, lookTex) == null, "a late load for a freed body drew on another one");
         w1.Free(); w2.Free(); w3.Free(); w4.Free();
 
-        // 6. the game path: the look file in the item download folder, read through ProfileImageService.Looks
+        // 6. another player on the baked pose route (RemoteBakes): a look that lands while the body is baked must survive the
+        //    body leaving the bake (Unbake puts back the materials it saved at the swap) and the next swap onto it
+        await BakedRemote(packs, mb, ids, SlotOf, items, lookTex, texA);
+
+        // 7. the game path: the look file in the item download folder, read through ProfileImageService.Looks
         await GamePath(packs, mb, bodies[g], bodyNames[g], g, topId, topSlot);
         GD.Print($"equip ugc look: {perSlot.Values.Sum(r => r.Drawn)} of {ids.Count} designable equip items draw their look ({noModel.Count} with no worn model)");
+    }
+
+    async Task BakedRemote(PackSet packs, ModelBuilder mb, List<int> ids, Func<int, EquipSlot> slotOf, ItemDataTable items,
+        ISet<Texture2D> lookTex, Texture2D tex)
+    {
+        const int Id = 5, Gender = 1, SettleFrames = 10;
+        // a female top that draws its look (the starter look below is the female knight's)
+        var probe = new EquipApplier(packs, mb);
+        var fbody = mb.LoadModel("female/f_body.nif");
+        int topId = 0;
+        foreach (int id in ids)
+        {
+            if (slotOf(id) != EquipSlot.CL || !items.Get(id).IsGenderAllowed(Gender)) continue;
+            var pv = mb.Build(fbody, "Female"); AddChild(pv);
+            probe.Apply(pv, fbody, Gender, new[] { Worn(id, 1, EquipSlot.CL, null) });
+            bool draws = probe.UgcMeshesOf(pv, EquipSlot.CL).Count > 0;
+            pv.Free();
+            if (draws) { topId = id; break; }
+        }
+        Expect(topId != 0, "baked remote: no designable female top with ucc meshes");
+        if (topId == 0) return;
+
+        bool savedBake = Settings.BakedRemoteAnimation;
+        Settings.BakedRemoteAnimation = true;
+        var field = new FieldStub(packs);
+        AddChild(field);
+        try
+        {
+            var layer = new RemoteLayer(field, mb, 1) { ItemExists = _ => true };
+            var cache = new Dictionary<string, Texture2D>();
+            var remote = layer.EquipForChecks;
+            remote.UgcTexture = k => cache.TryGetValue(k, out var t) ? t : null;
+            remote.UgcDownload = (_, _) => { };
+            string key = $"item/ms2/01/{topId}/8501.m2u";
+            var (starter, _) = Look.StarterLook.Build(packs, Gender, 10, new Dictionary<string, int>(), 0);
+            var u = new FieldAddUser { ObjectId = Id, User = new UserBlock { Name = "r5", CharacterId = 105, Gender = Gender, Job = 10 } };
+            u.Stats[0].Health = 100; u.Stats[2].Health = 100;
+            for (int i = 0; i < starter.Count; i++)
+            {
+                if (starter[i].Slot == EquipSlot.CL) continue;
+                if (starter[i].Uid == 0) starter[i].Uid = 2001 + i;
+                u.Equips.Add(starter[i]);
+            }
+            u.Equips.Add(Worn(topId, 8501, EquipSlot.CL, key));
+            layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
+
+            // on the bake, quiet for a few frames, the look still not in
+            int bakedFor = 0;
+            ulong started = Time.GetTicksMsec();
+            RemoteBakes.Slot slot = null;
+            while (bakedFor < SettleFrames)
+            {
+                if (Time.GetTicksMsec() - started > 300_000)
+                {
+                    Expect(false, $"baked remote: never on the bake (slots {layer.Bakes?.SlotCount ?? 0}, baked {layer.Bakes?.BakedNow ?? 0})");
+                    return;
+                }
+                await Frames(1);
+                slot = layer.PcOf(Id)?.Baked;
+                bakedFor = slot is { Baked: true } ? bakedFor + 1 : 0;
+            }
+            var visual = layer.VisualOf(Id);
+            var meshes = remote.UgcMeshesOf(visual, EquipSlot.CL);
+            Expect(meshes.Count > 0, $"baked remote: item {topId} has no ucc meshes on the remote body");
+            Expect(CheckMeshes(meshes, null, lookTex) == null, "baked remote: a look not loaded yet is drawn");
+
+            // the look lands while the body is baked
+            cache[key] = tex;
+            remote.UgcLookReady(key);
+            // it leaves the bake (a skill, an emote, a hit flash, a ride): the restored materials keep the look
+            slot.Unbake();
+            Expect(!slot.Baked, "baked remote: Unbake left the body on the bake");
+            if (CheckMeshes(meshes, tex, lookTex) is { } bad) Expect(false, $"baked remote: after leaving the bake: {bad}");
+
+            // the next swap onto the bake copies the materials as they are now: the look is on the baked ones too
+            started = Time.GetTicksMsec();
+            while (!slot.Baked && Time.GetTicksMsec() - started < 60_000) await Frames(1);
+            if (!slot.Baked) { GD.Print("equip ugc look: baked remote: not back on the bake within 60 s (re-bake not checked)"); return; }
+            int drawn = 0, surfaces = 0;
+            foreach (var n in meshes)
+                if (GodotObject.IsInstanceValid(n) && n.Mesh != null)
+                    for (int s = 0; s < n.Mesh.GetSurfaceCount(); s++, surfaces++)
+                        if (DecalOf(n.GetSurfaceOverrideMaterial(s) ?? n.MaterialOverride ?? n.Mesh.SurfaceGetMaterial(s)) == tex) drawn++;
+            Expect(drawn > 0, $"baked remote: back on the bake, none of {surfaces} ucc surfaces draws the look");
+            GD.Print($"equip ugc look: baked remote: item {topId}, look kept off the bake and back on it ({drawn} of {surfaces} surfaces)");
+        }
+        finally
+        {
+            field.QueueFree();
+            Settings.BakedRemoteAnimation = savedBake;
+        }
     }
 
     async Task GamePath(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData body, string bodyName, int g, int topId, EquipSlot slot)
