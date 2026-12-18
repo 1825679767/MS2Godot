@@ -287,6 +287,13 @@ public sealed class QuestRules
     bool? Rewarded(uint id) => ctx.Get((int)id)?.IsRewarded ?? false;
     bool? Active(uint id) => ctx.Get((int)id)?.IsActive ?? false;
 
+    bool AnyRewarded(uint[] ids)
+    {
+        foreach (uint q in ids)
+            if (q != 0 && Rewarded(q) == true) return true;
+        return false;
+    }
+
     /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0): the requirements alone (the QuestStart item asks this before the start rules).</summary>
     public bool? CanAcceptQuest(int questId) => CanAccept(questId, 0);
 
@@ -317,7 +324,7 @@ public sealed class QuestRules
         }
         foreach (uint q in data.RequireQuest)
             if (q != 0 && Rewarded(q) == false) return false;
-        if (data.SelectableQuest.Length > 0 && !data.SelectableQuest.Any(q => q != 0 && Rewarded(q) == true)) return false;
+        if (data.SelectableQuest.Length > 0 && !AnyRewarded(data.SelectableQuest)) return false;
         foreach (uint q in r.ProgressQuest)
             if (q != 0 && Active(q) == false) return false;
         foreach (uint q in r.Unrequire)
@@ -456,15 +463,18 @@ public sealed class QuestRules
     /// <summary>
     /// QuestDataTable::FUN_14074e6c0 (@0x14074e6c0): the group's quests (quest id order) picked by Unk_Random; its seed the
     /// selector, else from the date by the group's first quest's repeat (daily: Y*10000+M*100+D, weekly: the year and week
-    /// of the next Friday) times the group id plus the seed, else 0. Null when the selector is unknown.
+    /// of the next Friday) times the group id plus the seed, else 0. Null when the selector is unknown. The pick of a group
+    /// and a random seed is kept (the npc quest marks ask it for each group quest of each npc every second): the list is
+    /// shared, callers only read it.
+    /// Callers must not change the returned list: it is the kept pick every later ask gets (a List, not an IReadOnlyList,
+    /// so a foreach over it boxes no enumerator).
     /// </summary>
     public List<uint> Pick(int groupId, int seed)
     {
-        var picked = new List<uint>();
         var ids = table.GroupQuests(groupId);
-        if (ids == null || ids.Count == 0) return picked;
+        if (ids == null || ids.Count == 0) return NoPick;
         var first = table.Quest(ids[0]);
-        if (first == null) return picked;
+        if (first == null) return NoPick;
         if (ctx.Selector is not int selector) return null;
         long zone = ctx.ZoneOffset;
         var now = QuestTime.LocalTm(ctx.ServerTime, zone);
@@ -480,20 +490,28 @@ public sealed class QuestRules
                 rs = (week.Year * 10000 + dayNo) * groupId + seed;
             }
         }
+        if (picks.TryGetValue(groupId, out var kept) && kept.Seed == rs) return kept.Picked;
+        var picked = new List<uint>();
         var rnd = new QuestRandom(rs);
         var candidates = new List<uint>(ids);
-        int picks = table.GroupPickCount(groupId);
-        for (int i = 0; i < picks && candidates.Count > 0; i++)
+        int count = table.GroupPickCount(groupId);
+        for (int i = 0; i < count && candidates.Count > 0; i++)
         {
             int index = (int)(rnd.Next() % (uint)candidates.Count);
             picked.Add(candidates[index]);
             candidates.RemoveAt(index);
         }
+        picks[groupId] = (rs, picked);
         return picked;
     }
 
-    /// <summary>A rule's answer so far: false ends it, an unknown input leaves it unknown unless a later rule fails.</summary>
-    sealed class Tri
+    /// <summary>The pick of a group with no quests, shared by every such ask: callers must not change it.</summary>
+    static readonly List<uint> NoPick = new();
+    readonly Dictionary<int, (int Seed, List<uint> Picked)> picks = new();
+
+    /// <summary>A rule's answer so far: false ends it, an unknown input leaves it unknown unless a later rule fails. A local
+    /// value (the npc quest marks ask the rules for each quest of each npc every second).</summary>
+    struct Tri
     {
         bool unknown;
         public bool? Unknown() { unknown = true; return null; }

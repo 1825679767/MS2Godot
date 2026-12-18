@@ -33,7 +33,22 @@ public static class Rt
     const int SmallMin = -1024, SmallEnd = 4096;
     static readonly object[] smallInts = Enumerable.Range(SmallMin, SmallEnd - SmallMin).Select(i => (object)i).ToArray();
 
-    public static object Box(int i) => i >= SmallMin && i < SmallEnd ? smallInts[i - SmallMin] : i;
+    public static object Box(int i) => i >= SmallMin && i < SmallEnd ? smallInts[i - SmallMin] : BoxLarge(i);
+
+    // the last large ints boxed, one per slot of their low 8 bits: getTimer is past 4095 four seconds after the start, and a
+    // tween library's enter frame reads it, stores it as a Number and coerces it to a uint field every frame (three boxes of
+    // one value per movie per frame); a value boxed again while its slot holds it shares that box
+    static readonly object[] largeInts = new object[256];
+
+    static object BoxLarge(int i)
+    {
+        ref object slot = ref largeInts[i & 255];
+        object had = slot;
+        if (had is int v && v == i) return had;
+        object b = i;
+        slot = b;
+        return b;
+    }
     public static object Box(bool b) => b ? True : False;
 
     static readonly string[] intStrings = new string[4096];

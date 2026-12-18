@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Pack;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
@@ -212,5 +213,52 @@ public class QuestRulesTests
         q.Conditions.Add(c);
         Assert.That(QuestRules.IsComplete(q, 1, new long[] { 0 }), Is.False, "taken, the object not used yet");
         Assert.That(QuestRules.IsComplete(q, 1, new long[] { 1 }), Is.True);
+    }
+}
+
+/// <summary>
+/// QuestRules keeps the pick of a group and a seed (the npc quest marks ask it every second): over the real daily and
+/// weekly groups a kept QuestRules picks what a fresh one picks as the date and the selector change.
+/// </summary>
+[DataFixture]
+public class QuestRulesPickCacheTests
+{
+    [Test]
+    [GameData]
+    public void PickCacheFollowsTheDateAndSelector()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var table = QuestTable.Load(packs, new[] { "en" }, DataSets.Name == "gms2" ? "NA" : "KR", _ => true);
+        var groups = table.Quests.Where(q => q.Require.GroupId != 0).GroupBy(q => q.Require.GroupId)
+            .Select(g => (Id: g.Key, Repeat: table.Quest(table.GroupQuests(g.Key)[0]).Repeat))
+            .Where(g => g.Repeat is 2 or 3).OrderBy(g => g.Id).ToArray();
+        Assert.That(groups.Count(g => g.Repeat == 2), Is.GreaterThan(0), "daily groups");
+        Assert.That(groups.Count(g => g.Repeat == 3), Is.GreaterThan(0), "weekly groups");
+        long noon = new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var c = new QuestRulesTests.Ctx { ServerTime = noon, Selector = 0 };
+        var kept = new QuestRules(table, c);
+        int changed = 0;
+        foreach (int selector in new[] { 0, 12345 })
+            for (int day = 0; day < 15; day++)
+            {
+                c.ServerTime = noon + day * 86400L;
+                c.Selector = selector;
+                var fresh = new QuestRules(table, new QuestRulesTests.Ctx { ServerTime = c.ServerTime, Selector = selector });
+                foreach (var (id, _) in groups)
+                    foreach (int seed in new[] { 7, 8 })
+                    {
+                        var want = fresh.Pick(id, seed);
+                        var got = kept.Pick(id, seed);
+                        Assert.That(got.SequenceEqual(want), Is.True, $"group {id} seed {seed} day {day} selector {selector}");
+                    }
+                if (day > 0 && selector == 0)
+                {
+                    var before = new QuestRules(table, new QuestRulesTests.Ctx { ServerTime = noon, Selector = 0 });
+                    if (groups.Any(g => !before.Pick(g.Id, 7).SequenceEqual(fresh.Pick(g.Id, 7)))) changed++;
+                }
+            }
+        Assert.That(changed, Is.GreaterThan(0), "the picks change across the days, so the check above can tell");
+        c.Selector = null;
+        Assert.That(groups.All(g => kept.Pick(g.Id, 7) == null), Is.True, "an unknown selector picks nothing");
     }
 }

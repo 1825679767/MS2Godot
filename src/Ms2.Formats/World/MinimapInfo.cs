@@ -53,9 +53,9 @@ public sealed class MinimapInfo
     {
         double r = Math.PI / 180;
         var m = Mul(Mul(RotX(CamRotDeg.X * r), RotY(CamRotDeg.Y * r)), RotZ(CamRotDeg.Z * r));
-        var fwd = new Vec3(m[0, 0], m[1, 0], m[2, 0]);
-        var up = new Vec3(-m[0, 1], -m[1, 1], -m[2, 1]);
-        var right = new Vec3(-m[0, 2], -m[1, 2], -m[2, 2]);
+        var fwd = new Vec3(m.C00, m.C10, m.C20);
+        var up = new Vec3(-m.C01, -m.C11, -m.C21);
+        var right = new Vec3(-m.C02, -m.C12, -m.C22);
         return (right, fwd, up);
     }
 
@@ -89,17 +89,18 @@ public sealed class MinimapInfo
 
     static double Dot(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
-    // transposed (clockwise) rotations, as Gamebryo's NiMatrix3::MakeXRotation etc.
-    static double[,] RotX(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new[,] { { 1, 0, 0 }, { 0, c, s }, { 0, -s, c } }; }
-    static double[,] RotY(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new[,] { { c, 0, -s }, { 0, 1, 0 }, { s, 0, c } }; }
-    static double[,] RotZ(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new[,] { { c, s, 0 }, { -s, c, 0 }, { 0, 0, 1 } }; }
+    // transposed (clockwise) rotations, as Gamebryo's NiMatrix3::MakeXRotation etc.; a value type, as the field backdrop
+    // asks the axes every frame
+    readonly record struct M3(double C00, double C01, double C02, double C10, double C11, double C12, double C20, double C21, double C22);
 
-    static double[,] Mul(double[,] a, double[,] b)
-    {
-        var r = new double[3, 3];
-        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) r[i, j] += a[i, k] * b[k, j];
-        return r;
-    }
+    static M3 RotX(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new(1, 0, 0, 0, c, s, 0, -s, c); }
+    static M3 RotY(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new(c, 0, -s, 0, 1, 0, s, 0, c); }
+    static M3 RotZ(double a) { double c = Math.Cos(a), s = Math.Sin(a); return new(c, s, 0, -s, c, 0, 0, 0, 1); }
+
+    static M3 Mul(in M3 a, in M3 b) => new(
+        a.C00 * b.C00 + a.C01 * b.C10 + a.C02 * b.C20, a.C00 * b.C01 + a.C01 * b.C11 + a.C02 * b.C21, a.C00 * b.C02 + a.C01 * b.C12 + a.C02 * b.C22,
+        a.C10 * b.C00 + a.C11 * b.C10 + a.C12 * b.C20, a.C10 * b.C01 + a.C11 * b.C11 + a.C12 * b.C21, a.C10 * b.C02 + a.C11 * b.C12 + a.C12 * b.C22,
+        a.C20 * b.C00 + a.C21 * b.C10 + a.C22 * b.C20, a.C20 * b.C01 + a.C21 * b.C11 + a.C22 * b.C21, a.C20 * b.C02 + a.C21 * b.C12 + a.C22 * b.C22);
 
     static double D(XElement e, string a) => double.Parse((string)e.Attribute(a) ?? "0", CultureInfo.InvariantCulture);
 
