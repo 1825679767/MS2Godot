@@ -343,15 +343,6 @@ public sealed class LiveInteractObjects : ICastingEventListener
     public LiveInteractObject CastingTarget => castingTarget;
     public IReadOnlyDictionary<int, int> GatherCounts => gatherCounts;
 
-    /// <summary>CFunctionCubeService::FUN_14122f270 case 9 (functioncubeobject.cpp:2517-2518): adds homemade harvest
-    /// completions to the shared daily gather-count map (g_143ab3150) used by UIMasteryObjectMark and MasteryDialog.</summary>
-    public void AddGatherCount(int recipeId, int count)
-    {
-        if (recipeId == 0 || count <= 0) return;
-        gatherCounts.TryGetValue(recipeId, out int have);
-        gatherCounts[recipeId] = have + count;
-    }
-
     /// <summary>Raised after CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476) records a successful
     /// gathering completion (recipeId, count) into g_143ab3150.</summary>
     public Action<int, int> RecipeGathered;
