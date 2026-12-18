@@ -69,28 +69,15 @@ public partial class AnimatedWeaponCubeCheck : Node3D
         {
             OutlineParent = fb.Visuals, Outline = outline,
             CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null,
+            CubeEntity = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Entity : null,
         };
-        var hook = typeof(FieldInteractDraws).GetProperty("CubeEntity");
-        if (hook != null) hook.SetValue(draws, (Func<int, FieldEntity>)(key => fb.MapCubes.TryGetValue(key, out var c) ? c.Entity : null));
-        else fails.Add($"{name}: FieldInteractDraws has no CubeEntity hook: an animated weapon cube's node cannot be outlined");
         draws.UseProps(props, fb.DrawnElsewhere, fb.ReactableElsewhere);
         AddChild(draws.Fader);
         // the dynamic entities' particle systems, kept by entity (Field.cs): the cube layer hides a cube's with its away
         var particles = new Dictionary<FieldEntity, Node3D>();
-        var build = typeof(FieldEffects).GetMethod(nameof(FieldEffects.BuildParticles));
-        Node3D particleRoot;
-        if (build.GetParameters().Length == 4)
-            particleRoot = (Node3D)build.Invoke(null, new object[] { builder, fb.ParticleEntities, new List<string>(), particles });
-        else
-        {
-            particleRoot = FieldEffects.BuildParticles(builder, fb.ParticleEntities, new List<string>());
-            if (fb.ParticleEntities.Count > 0) fails.Add($"{name}: FieldEffects.BuildParticles keeps no effect by entity: a cube's particles cannot hide with it");
-        }
+        var particleRoot = FieldEffects.BuildParticles(builder, fb.ParticleEntities, new List<string>(), particles);
         AddChild(particleRoot);
-        var cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf) { Props = props };
-        var particlesHook = typeof(FieldCubes).GetProperty("Particles");
-        if (particlesHook != null) particlesHook.SetValue(cubes, particles);
-        else if (fb.ParticleEntities.Count > 0) fails.Add($"{name}: FieldCubes has no Particles: a cube's particles stay at its away");
+        var cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf) { Props = props, Particles = particles };
         AddChild(cubes);
         props.Entities.AddRange(fb.DrawnElsewhere);
         var root = props.Build();
@@ -107,8 +94,7 @@ public partial class AnimatedWeaponCubeCheck : Node3D
             withParticles++;
             string what = $"{name} cube {key:x} {c.Entity.ModelName} particles";
             particles.TryGetValue(c.Entity, out var fx);
-            if (fx == null && particles.Count == 0) { fails.Add($"{what}: no effect kept by entity"); continue; }
-            if (fx == null) { fails.Add($"{what}: no effect"); continue; }
+            if (fx == null) { fails.Add($"{what}: no effect kept by entity"); continue; }
             if (!cells.SendAway(key, tick, tick - 100)) { fails.Add($"{what}: SendAway refused"); continue; }
             if (!fx.Visible && fx.ProcessMode == ProcessModeEnum.Disabled) sparksHidden++;
             else fails.Add($"{what}: away, its particles still run (visible {fx.Visible}, process {fx.ProcessMode})");
@@ -161,15 +147,9 @@ public partial class AnimatedWeaponCubeCheck : Node3D
     {
         var lifts = new LiftableObjects();
         var liftables = new FieldLiftables(lifts, fb.LiftableMeshDraws, fb.LiftableFadeDraws, fb.LiftableColliders);
-        var useProps = typeof(FieldLiftables).GetMethod("UseProps");
-        var entityOf = typeof(FieldLiftables).GetMethod("PropEntityOf");
-        var hook = typeof(FieldInteractDraws).GetProperty("LiftEntity");
         var props0 = fb.DrawnElsewhere.Where(FieldBuilder.IsLiftable).ToList();
-        if (props0.Count > 0 && (useProps == null || entityOf == null || hook == null))
-            fails.Add($"{name}: FieldLiftables has no UseProps / PropEntityOf or FieldInteractDraws no LiftEntity: a lift drawn as an animated prop is not faded or outlined");
-        useProps?.Invoke(liftables, new object[] { props, fb.DrawnElsewhere });
-        if (entityOf != null && hook != null)
-            hook.SetValue(draws, (Func<string, FieldEntity>)(n => (FieldEntity)entityOf.Invoke(liftables, new object[] { n })));
+        liftables.UseProps(props, fb.DrawnElsewhere);
+        draws.LiftEntity = liftables.PropEntityOf;
         draws.LiftDraws = liftables.DrawsOf;
         AddChild(liftables.Fader);
         int outlined = 0, faded = 0, back = 0;
