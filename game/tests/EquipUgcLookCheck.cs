@@ -209,6 +209,9 @@ public partial class EquipUgcLookCheck : Node3D
         }
         Expect(downloads.Count == 0, $"no look / look id 0 / no url asked for {downloads.Count} downloads");
 
+        // 2b. items that are not designable keep no per-dress lists and read their row once, not once per dress
+        PlainItems(packs, mb, items, applier, topId, topSlot, g);
+
         // 3. a look not loaded yet: the download is asked for, the template stays; when it is in, every wearer of the key gets
         //    it and a wearer of the same item with no look (or another look) does not
         string late = $"item/ms2/01/{topId}/8001.m2u", other = $"item/ms2/01/{topId}/8002.m2u";
@@ -271,6 +274,40 @@ public partial class EquipUgcLookCheck : Node3D
         // 7. the game path: the look file in the item download folder, read through ProfileImageService.Looks
         await GamePath(packs, mb, bodies[g], bodyNames[g], g, topId, topSlot);
         GD.Print($"equip ugc look: {perSlot.Values.Sum(r => r.Drawn)} of {ids.Count} designable equip items draw their look ({noModel.Count} with no worn model)");
+    }
+
+    void PlainItems(PackSet packs, ModelBuilder mb, ItemDataTable items, EquipApplier applier, int topId, EquipSlot topSlot, int topGender)
+    {
+        int plain = 0;
+        for (byte gender = 0; gender < 2; gender++)
+        {
+            var body = mb.LoadModel(gender == 0 ? "male/m_body.nif" : "female/f_body.nif");
+            var (starter, _) = Look.StarterLook.Build(packs, gender, 10, new Dictionary<string, int>(), 0);
+            var worn = starter.Where(i => items.Get(i.Id) is { HasCubeTextureMesh: false }).ToList();
+            Expect(worn.Count >= 3, $"gender {gender}: the starter look has {worn.Count} items that are not designable");
+            for (int pass = 0; pass < 3; pass++)
+            {
+                int reads = applier.UccRowReads;
+                var v = mb.Build(body, gender == 0 ? "Male" : "Female"); AddChild(v);
+                applier.Apply(v, body, gender, worn);
+                if (pass > 0 && applier.UccRowReads != reads)
+                    Expect(false, $"gender {gender} dress {pass + 1}: {applier.UccRowReads - reads} item row reads for items already looked up");
+                foreach (var it in worn)
+                {
+                    var (models, ugc) = applier.PartListsOf(v, it.Slot);
+                    if (models || ugc) { Expect(false, $"item {it.Id} ({it.Slot}, not designable) holds per-dress lists (models {models}, ugc meshes {ugc})"); continue; }
+                    if (pass == 0) plain++;
+                }
+                v.Free();
+            }
+        }
+        // a designable item still holds both
+        var b = mb.LoadModel(topGender == 0 ? "male/m_body.nif" : "female/f_body.nif");
+        var tv = mb.Build(b, topGender == 0 ? "Male" : "Female"); AddChild(tv);
+        applier.Apply(tv, b, topGender, new[] { Worn(topId, 7101, topSlot, null) });
+        Expect(applier.PartListsOf(tv, topSlot) == (true, true), $"designable item {topId}: its lists are {applier.PartListsOf(tv, topSlot)}");
+        tv.Free();
+        GD.Print($"equip ugc look: {plain} worn items that are not designable hold no lists");
     }
 
     async Task BakedRemote(PackSet packs, ModelBuilder mb, List<int> ids, Func<int, EquipSlot> slotOf, ItemDataTable items,

@@ -153,8 +153,14 @@ public sealed partial class EquipApplier
     /// <summary>The item's cubeTextureName (its &lt;ucc mesh&gt;, CItemData +0x208), "" for an item that is not designable.</summary>
     public string UccMeshOf(int id)
     {
-        if (!shared.UccMeshes.TryGetValue(id, out var m)) { FindItem(id); shared.UccMeshes.TryGetValue(id, out m); }
-        return m ?? "";
+        if (shared.UccMeshes.TryGetValue(id, out var m)) return m;
+#if MS2_TESTHOOKS
+        UccRowReads++;
+#endif
+        FindItem(id);
+        // the miss is kept too: an item that is not designable reads its row once, not once per dress
+        if (!shared.UccMeshes.TryGetValue(id, out m)) shared.UccMeshes[id] = m = "";
+        return m;
     }
 
     /// <summary>The weapon kind of an item (its subtype; on GMS2 the id-group kind, not the file's 0 or 16).</summary>
@@ -341,8 +347,8 @@ public sealed partial class EquipApplier
         public float HairWeight0 = float.NaN, HairWeight1 = float.NaN;   // last part scales drawn on its "HR" morph meshes (NaN: the file's)
         public Dictionary<MeshInstance3D, ModelMesh> Morphed;   // the positions its "HR" morph meshes draw (the cap pick's triangles)
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
-        public readonly List<ModelData> Models = new();     // the files of its attached models (CEquipItem::GetModels), for the UGC meshes
-        public readonly List<MeshInstance3D> UgcMeshes = new();   // CItemUgcMeshContainer m_meshes: the meshes the UGC look goes on
+        public List<ModelData> Models;                      // the files of its attached models (CEquipItem::GetModels), for the UGC meshes; null when not designable
+        public List<MeshInstance3D> UgcMeshes;              // CItemUgcMeshContainer m_meshes: the meshes the UGC look goes on; null until one is found
         public string UgcKey;                               // the look key last put on UgcMeshes (null: the template's own texture)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
@@ -958,6 +964,8 @@ public sealed partial class EquipApplier
         if (item.Slot == EquipSlot.SK || item.Slot == EquipSlot.FD) return;     // skin (the body) and face decals
         var im = FindItem(item.Id);
         var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id), Wind = look.Wind };
+        string ucc = UccMeshOf(item.Id);
+        if (ucc.Length > 0) part.Models = new();   // only a designable item keeps its model files (no lists for the rest)
         look.Parts[item.Slot] = part;
         if (im == null) { NoModelEntry++; MissingIds.Add(item.Id); return; }
         part.Cycle = BuildCycle(item, im);
@@ -1064,7 +1072,7 @@ public sealed partial class EquipApplier
                 part.Meshes.AddRange(p);
             }
         }
-        CollectUgcMeshes(part, UccMeshOf(item.Id));
+        CollectUgcMeshes(part, ucc);
     }
 
     /// <summary>The skin colour pair goes to every mesh drawn with the skin material (the client walks the whole character for it).</summary>
@@ -1160,16 +1168,16 @@ public sealed partial class EquipApplier
     /// </summary>
     static void CollectUgcMeshes(Part part, string ucc)
     {
-        part.UgcMeshes.Clear();
+        part.UgcMeshes?.Clear();
         part.UgcKey = null;
-        if (string.IsNullOrEmpty(ucc) || part.Models.Count == 0) return;
+        if (string.IsNullOrEmpty(ucc) || part.Models is not { Count: > 0 }) return;
         foreach (var name in UgcPartNames(ucc))
             foreach (var md in part.Models)
             {
                 var mesh = Ms2.Ui.CubeLooks.MeshOf(md, name);
                 if (mesh == null) continue;
                 foreach (var (node, m) in part.Picks)
-                    if (ReferenceEquals(m, mesh) && !part.UgcMeshes.Contains(node)) part.UgcMeshes.Add(node);
+                    if (ReferenceEquals(m, mesh) && part.UgcMeshes?.Contains(node) != true) (part.UgcMeshes ??= new()).Add(node);
             }
     }
 
@@ -1258,7 +1266,7 @@ public sealed partial class EquipApplier
 
     void ApplyUgcLook(Part part)
     {
-        if (part.UgcMeshes.Count == 0) return;
+        if (part.UgcMeshes is not { Count: > 0 }) return;
         string key = UgcKeyOf(part.Item);
         var tex = key == null ? null : UgcTexture?.Invoke(key);
         if (key != null && tex == null)
@@ -1314,7 +1322,15 @@ public sealed partial class EquipApplier
 #if MS2_TESTHOOKS
     /// <summary>The meshes an applied character's slot puts its UGC look on (<see cref="CollectUgcMeshes"/>); for the checks.</summary>
     public IReadOnlyList<MeshInstance3D> UgcMeshesOf(Node3D visual, EquipSlot slot) =>
-        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? p.UgcMeshes : Array.Empty<MeshInstance3D>();
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.UgcMeshes != null ? p.UgcMeshes : Array.Empty<MeshInstance3D>();
+
+    /// <summary>Whether a slot of an applied character holds its model-file and UGC-mesh lists (both null for an item that
+    /// is not designable); for the checks.</summary>
+    public (bool Models, bool UgcMeshes) PartListsOf(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? (p.Models != null, p.UgcMeshes != null) : (false, false);
+
+    /// <summary>The item row reads <see cref="UccMeshOf"/> asked for (an id not in the kept table yet); for the checks.</summary>
+    public int UccRowReads;
 
     /// <summary>The mesh count a slot of an applied character hung (0 when the item drew nothing); for the checks.</summary>
     public int PartMeshCount(Node3D visual, EquipSlot slot) =>
@@ -1367,7 +1383,7 @@ public sealed partial class EquipApplier
 
     static void NoteNodes(Part part, ModelData md)
     {
-        part.Models.Add(md);
+        part.Models?.Add(md);
         foreach (var b in md.Bones) part.NodeNames.Add(b.FileName ?? b.Name);
         foreach (var m in md.Meshes) part.NodeNames.Add(m.FileName ?? m.Name);
     }
