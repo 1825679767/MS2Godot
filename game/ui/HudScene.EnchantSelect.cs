@@ -12,7 +12,7 @@ namespace Ms2Godot.Ui;
 public partial class HudScene
 {
     EnchantSelectDialogController enchantSelect;   // from open until the close
-    MovieDialog enchantSelectMovie;                // the movie, from open until the next open or the unload
+    MovieDialog enchantSelectMovie;                // the movie, from open until its close's unload (MovieDialog releases it) or the next open
 
     /// <summary>CClientConstants EnchantMasterScriptID (constantsblocks: "EnchantMasterScriptID", 31).</summary>
     const int EnchantMasterScriptId = 31;
@@ -42,6 +42,7 @@ public partial class HudScene
             OpenTalkDialog = (dialog, mode) => OnTalkDialogOpen(dialog, mode),
         };
         c.NoticeText += SystemNoticeText;
+        c.Unloaded += () => { if (enchantSelectMovie?.Host.Controller == c) enchantSelectMovie = null; };   // the close released it
         enchantSelect = c;
         enchantSelectMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"enchant select: load={enchantSelectMovie.Loaded} recommend={c.RecommendShown}");

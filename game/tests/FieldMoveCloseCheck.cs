@@ -24,7 +24,11 @@ namespace Ms2Godot.Tests;
 /// </list>
 /// then moves through FieldContents.ServerMove (2000062, then back to 2000001) and checks after each move that every one of them is
 /// closed, that the game menu and quest guide are the same open dialogs and a minimap is open, and that no dialog of MovieDialog.Live is still
-/// open other than the reopened ones (the offline Tria load opens none), and that each move sent one 0x68. Last the guild dialogs
+/// open other than the reopened ones (the offline Tria load opens none), and that each move sent one 0x68. The HUD's own movies (every
+/// MovieDialog up before the first open) must each be in the tree after every move, or replaced by a new movie of the same window
+/// (the minimap is made per field): a movie the move releases and nothing loads again is gone for the session (the whisper
+/// notify 0x4e5e, which FUN_141ad9e50 opens at every field entry, uiservice.cpp:733). The whisper notify must also be loaded
+/// and take a whisper after each move. Last the guild dialogs
 /// open again and the game scene's leave (HudScene.OnSceneLeft, the SceneChange.SceneLeft handler: UISceneGame::vfunc_49,
 /// uiscenegame.cpp:218, runs the same CloseClosableDialogs) must close both and send one more 0x68. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -48,6 +52,8 @@ public partial class FieldMoveCloseDriver : Node
     readonly ulong startMs = Time.GetTicksMsec();
     readonly List<(string Name, Func<UiController> Get)> opened = new();
     object minimapSide, gameMenu, questGuideMovie;
+    /// <summary>The HUD's own movies before the first open, with their window's controller type.</summary>
+    readonly List<(MovieDialog Movie, Type Window)> hudMovies = new();
     /// <summary>The Pvp 0x68 requests the guild result sent.</summary>
     int guildCloses;
 
@@ -79,6 +85,9 @@ public partial class FieldMoveCloseDriver : Node
             hud = h; wait = 0;
             minimapSide = Get(hud, "minimapSide"); gameMenu = Get(hud, "gameMenu"); questGuideMovie = Get(hud, "questGuide");
             if (minimapSide == null || gameMenu == null || questGuideMovie == null) Fail("the base HUD (minimap, game menu, quest guide) is not up");
+            foreach (var m in Movies()) hudMovies.Add((m, m.Host.Controller.GetType()));
+            GD.Print($"field move close: {hudMovies.Count} HUD movies before the moves");
+            if (Get(hud, "whisperNotify") is not WhisperNotifyController { Loaded: true }) Fail("the whisper notify is not loaded on the HUD");
             OpenAll();
             phase = Phase.Opening;
             return;
@@ -128,6 +137,15 @@ public partial class FieldMoveCloseDriver : Node
         }
         OpenAll();
         phase = Phase.Opening;
+    }
+
+    /// <summary>Every MovieDialog in the tree that is not released, with a controller.</summary>
+    List<MovieDialog> Movies()
+    {
+        var all = new List<MovieDialog>();
+        void Walk(Node n) { if (n is MovieDialog m && !m.Released && m.Host?.Controller != null) all.Add(m); foreach (var c in n.GetChildren()) Walk(c); }
+        Walk(GetTree().Root);
+        return all;
     }
 
     string OpenNames() => string.Join(", ", MovieDialog.Live.Where(c => IsDialog(c) && !c.IsClosed).Select(c => c.GetType().Name).Distinct());
@@ -223,6 +241,22 @@ public partial class FieldMoveCloseDriver : Node
         GD.Print($"field move close: move {n}: open and not reopened by the entry: {(left.Count == 0 ? "none" : string.Join(", ", left))}");
         // the whole registry, not only the swept windows: a dialog the unload passed by stays open over the move
         if (left.Count > 0) Fail($"move {n}: open over the move and not reopened by the entry: {string.Join(", ", left)}");
+        // the HUD's own movies: kept, or loaded again for the new field
+        var now = Movies();
+        var lost = hudMovies.Where(h => (!IsInstanceValid(h.Movie) || h.Movie.Released) && !now.Any(m => m.Host.Controller.GetType() == h.Window))
+            .Select(h => h.Window.Name).Distinct().ToList();
+        GD.Print($"field move close: move {n}: HUD movies released and not loaded again: {(lost.Count == 0 ? "none" : string.Join(", ", lost))}");
+        if (lost.Count > 0) Fail($"move {n}: HUD movies released by the move and not loaded again: {string.Join(", ", lost)}");
+        // UIWhisperNotifyDialog::AddWhisper (@0x141b51e30) does nothing unless its movie is loaded (FUN_1422dc2d0)
+        var whisper = Get(hud, "whisperNotify") as WhisperNotifyController;
+        long sender = 9_000_000 + n;
+        if (whisper is not { Loaded: true }) Fail($"move {n}: the whisper notify is not loaded");
+        else
+        {
+            whisper.AddWhisper(sender, "field move close", "");
+            if (whisper.LastCall != "addWhisper" || whisper.LastArgs?[0] as string != sender.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                Fail($"move {n}: a whisper did not reach the whisper notify");
+        }
     }
 
     void Finish()

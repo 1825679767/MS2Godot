@@ -31,6 +31,9 @@ public sealed class WhisperNotifyController : UiController
     public override string TypeName => "WhisperNotifyDialog";
     /// <summary>The ctor (@0x141b51780): SetFlag(0, 1).</summary>
     public override bool AlwaysOn => true;
+    /// <summary>CUIService::FUN_141ad9e50 opens 0x4e5e at every field entry (uiservice.cpp:733), so a field unload keeps it: the
+    /// HUD loads its movie once, and a close would release it for the rest of the session.</summary>
+    public override bool ReopenedAtFieldEnter => true;
 
     /// <summary>GetTickCountMs2, in ms.</summary>
     public Func<long> Ticks = () => Environment.TickCount64;
