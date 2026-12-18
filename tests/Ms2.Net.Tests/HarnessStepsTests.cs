@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Maple2.PacketLib.Tools;
 using Ms2.Net.Packets;
@@ -231,6 +232,62 @@ public class HarnessStepsTests
         Assert.That(HarnessSteps.Kill("kill:"), Is.Null);
         Assert.That(HarnessSteps.Kill("kill:1:2:3"), Is.Null);
         Assert.That(HarnessSteps.Kill("killcount:3"), Is.Null);
+    }
+
+    [Test]
+    public void TameStepParsesTheItemThePetAndTheUses()
+    {
+        Assert.That(HarnessSteps.Tame("tame:63000000"), Is.EqualTo(new HarnessSteps.TameStep(63000000, 0, false, 12)));
+        Assert.That(HarnessSteps.Tame("tame:63000000:any"), Is.EqualTo(new HarnessSteps.TameStep(63000000, 0, false, 12)));
+        Assert.That(HarnessSteps.Tame("tame:63100000:tamed:3"), Is.EqualTo(new HarnessSteps.TameStep(63100000, 0, true, 3)));
+        Assert.That(HarnessSteps.Tame("tame:63000000:61000002"), Is.EqualTo(new HarnessSteps.TameStep(63000000, 61000002, false, 12)));
+        Assert.That(HarnessSteps.Tame("tame:63000000:any:20"), Is.EqualTo(new HarnessSteps.TameStep(63000000, 0, false, 20)));
+        Assert.That(HarnessSteps.Tame("tame:"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:0"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:x"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:63000000:0"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:63000000:wild"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:63000000:any:0"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tame:63000000:any:1:2"), Is.Null);
+        Assert.That(HarnessSteps.Tame("tamex:63000000"), Is.Null);
+    }
+
+    sealed record FieldPet(int Row, int Owner, bool AtMax, float Dist);
+
+    static FieldPet TamePick(string step, params FieldPet[] npcs) =>
+        HarnessSteps.TameTarget(HarnessSteps.Tame(step).Value, npcs, n => n.Row, n => n.Owner, n => n.AtMax, n => n.Dist);
+
+    [Test]
+    public void TameTargetIsTheNearestWildPetOfTheStep()
+    {
+        var npc = new FieldPet(21000001, -1, false, 1);       // an npc, not a pet
+        var owned = new FieldPet(61000002, 1234, false, 2);   // a summoned pet with its owner
+        var pacified = new FieldPet(61000002, 0, true, 3);    // fed to the maximum: the trap's pet, never the candy's
+        var far = new FieldPet(61000002, 0, false, 50);
+        var near = new FieldPet(61000002, 0, false, 10);
+        var other = new FieldPet(61000005, 0, false, 5);
+        Assert.That(TamePick("tame:63000000:61000002", npc, owned, pacified, far, near, other), Is.SameAs(near));
+        Assert.That(TamePick("tame:63000000", npc, owned, pacified, far, near, other), Is.SameAs(other));
+        Assert.That(TamePick("tame:63100000:tamed", npc, owned, pacified, far, near, other), Is.SameAs(pacified));
+        Assert.That(TamePick("tame:63100000:tamed", far, near), Is.Null);
+        Assert.That(TamePick("tame:63000000", npc, owned), Is.Null);
+        Assert.That(TamePick("tame:63000000:61000009", far, near), Is.Null);
+    }
+
+    [Test]
+    public void TrapStandoffIsPastThePetsTrapArea()
+    {
+        // the pet at (0, 0), the player 8 away along x: the thrower goes back along x to the area (150) plus the margin
+        var (x, z) = HarnessSteps.TrapStandoff(0, 0, 8, 0, 150, 100);
+        Assert.That(x, Is.EqualTo(250).Within(1e-3));
+        Assert.That(z, Is.EqualTo(0).Within(1e-3));
+        // past the area from a diagonal, whatever the side
+        (x, z) = HarnessSteps.TrapStandoff(100, 100, 97, 96, 300, 50);
+        Assert.That(MathF.Sqrt((x - 100) * (x - 100) + (z - 100) * (z - 100)), Is.EqualTo(350).Within(1e-3));
+        Assert.That(x < 100 && z < 100, Is.True);
+        // on the pet's spot: still past the area
+        (x, z) = HarnessSteps.TrapStandoff(5, 5, 5, 5, 150, 100);
+        Assert.That(MathF.Sqrt((x - 5) * (x - 5) + (z - 5) * (z - 5)), Is.EqualTo(250).Within(1e-3));
     }
 
     sealed record Npc(int Row, bool Attackable, bool Boss, float Dist);

@@ -3466,6 +3466,93 @@ public partial class LiveSession
                 Check($"{step}: an attackable npc on the field after {visited} box(es){(live.FieldId != boxField ? $", the field changed to {live.FieldId}" : "")} (the box that started it: {first}; boxes {string.Join(' ', bt?.BoxIds ?? System.Array.Empty<int>())})", first >= 0);
                 continue;
             }
+            // tame:<item id>[:<pet npc id|any|tamed>[:uses]]: the nearest wild field pet (below the maximum taming point, or at it with
+            // tamed), faced from near it (a candy) or from past its trap area (a trap, tamed), then the bag item used as a double-clicked bag item (HudScene.CastItemSkill: Unk_Inventory::FUN_140a635f0,
+            // inventory.cpp:1379-1400, casts the item's skill at level 1 through SkillCast.ItemRequest), once per use, until the
+            // pet's synced taming point is at the maximum (a candy's pacify) or the pet leaves the field (a trap's catch)
+            if (step.StartsWith("tame:"))
+            {
+                if (HarnessSteps.Tame(step) is not { } ts) { Check($"{step}: tame:<item id>[:<pet npc id|any|tamed>[:uses]]", false); continue; }
+                int Owner(FieldNpcs.Placed x) => live.remote?.PetOwnerOrNone(x.ObjectId) ?? -1;
+                long max = LiveTamingBars.Live?.Controller?.MaxPoint ?? 10000;
+                long PointOf(FieldNpcs.Placed x) => LiveTamingBars.Live?.PointOf(x.ObjectId) ?? 0;
+                FieldNpcs.Placed pet = null;
+                await until(() => (pet = HarnessSteps.TameTarget(ts, FieldServerNpcs().Where(Alive), x => x.Row?.Id ?? 0, Owner,
+                    x => PointOf(x) >= max, x => live.player.GlobalPosition.DistanceSquaredTo(x.Position))) != null, 60 * 60);
+                if (pet == null)
+                {
+                    string pets = string.Join(' ', FieldServerNpcs().Where(x => Owner(x) >= 0).Select(x => $"{x.Row?.Id}(owner {Owner(x)}, alive {Alive(x)})"));
+                    Check($"{step}: no wild pet on the field within 60 s; pets seen: {(pets.Length == 0 ? "none" : pets)}", false);
+                    continue;
+                }
+                GD.Print($"live: combat {step}: wild pet {pet.ObjectId} (row {pet.Row?.Id}) at {FieldPortals.ToMs2(pet.Position)}, pc at {FieldPortals.ToMs2(live.player.GlobalPosition)}");
+                long Point() => PointOf(pet);
+                int petId = pet.ObjectId, used = 0, refused = 0, uses = 0;
+                var petAt = pet.Position;
+                long first = Point();
+                for (; uses < ts.Uses && Alive(pet) && ts.Tamed; uses++)
+                {
+                    // a trap: thrown from past the pet's trap area (the slot refuses it within, HarnessSteps.TrapStandoff), it lies at
+                    // the thrower's feet and the pacified pet, which follows its tamer, walks into it; the pc stands still after the throw
+                    float area = LiveTamingBars.Live?.TrapAreaOf(petId) ?? 150;
+                    var pc = live.player.GlobalPosition;
+                    var (sx, sz) = HarnessSteps.TrapStandoff(pet.Position.X, pet.Position.Z, pc.X, pc.Z, area, 150);
+                    if (Env(Hook.LIVE_WALK_ONLY, "0") == "1")
+                    {      // as a player: walk to the standoff (no path finding, as kill:; a wall between stops the walk, the throw goes from there)
+                        float left = float.MaxValue;
+                        for (int walk = 0; walk < 60 * 10 && left > 30 && Alive(pet); walk++) { left = hud.DriveTowardScripted(new Vector3(sx, pc.Y, sz), false); await frames(1); }
+                        hud.DriveEnd();
+                        GD.Print($"live: combat {step}: walk-only: trap standoff by walk, {left:F0} short of it");
+                    }
+                    else
+                    {
+                        live.player.GlobalPosition = new Vector3(sx, pc.Y + 20, sz);
+                        live.player.Velocity = Vector3.Zero;
+                    }
+                    await frames(20);
+                    if (!Alive(pet)) break;
+                    float dist = hud.FaceScripted(petAt = pet.Position);
+                    long uid = -1;
+                    for (int i = 0; i < 4 && uid < 0; i++) { uid = hud.UseItemScripted(ts.Item); if (uid < 0) await frames(5); }
+                    if (uid > 0) used++; else refused++;
+                    GD.Print($"live: combat {step}: use {uses + 1}: {(uid > 0 ? $"item {uid} used" : $"refused ({hud.UseItemWhy})")} at distance {dist:F0} (trap area {area:F0}), taming point {Point()}/{max}");
+                    if (uses == 0) Shot($"tame_{ts.Item}_first.png");
+                    // the trap's sensor wakes 1 s after it lands and lies 30 s (skill 93000002): wait for the pet to come in
+                    for (int w = 0; w < 60 * 15 && Alive(pet); w++) await frames(1);
+                }
+                for (; uses < ts.Uses && Alive(pet) && !ts.Tamed && Point() < max; uses++)
+                {
+                    // a candy: its splash reaches 150 around where its arrow lands, so the pc closes to 120 before each use, as the pet wanders
+                    float dist = hud.FaceScripted(petAt = pet.Position);
+                    for (int walk = 0; walk < 60 * 10 && dist > 120 && Alive(pet); walk++) { hud.FaceScripted(petAt = pet.Position); dist = hud.DriveTowardScripted(pet.Position, false); await frames(1); }
+                    hud.DriveEnd(); await frames(15);
+                    if (!Alive(pet)) break;
+                    dist = hud.FaceScripted(petAt = pet.Position);
+                    if (dist > 250 && Env(Hook.LIVE_WALK_ONLY, "0") != "1")
+                    {      // no path finding (as kill:): a wall between stops the straight walk, so the pc is put 120 from the pet on the line to it
+                        var away = live.player.GlobalPosition - petAt; away.Y = 0;
+                        live.player.GlobalPosition = petAt + (away.LengthSquared() > 1e-6f ? away.Normalized() : Vector3.Forward) * 120 + new Vector3(0, 20, 0);
+                        live.player.Velocity = Vector3.Zero;
+                        await frames(60);
+                        if (!Alive(pet)) break;
+                        GD.Print($"live: combat {step}: the walk stopped {dist:F0} from the pet, put {hud.FaceScripted(petAt = pet.Position):F0} from it");
+                        dist = hud.FaceScripted(petAt);
+                    }
+                    long uid = -1;
+                    for (int i = 0; i < 20 && uid < 0; i++) { uid = hud.UseItemScripted(ts.Item); if (uid < 0) await frames(15); }
+                    if (uid > 0) used++; else refused++;
+                    // the item's cooldown and the throw's flight: the next use waits for the cast and its sync
+                    await frames(60 * 3);
+                    GD.Print($"live: combat {step}: use {uses + 1}: {(uid > 0 ? $"item {uid} used" : $"refused ({hud.UseItemWhy})")} at distance {dist:F0}, taming point {Point()}/{max}, pet alive {Alive(pet)}");
+                    if (uses == 0) Shot($"tame_{ts.Item}_first.png");
+                }
+                await frames(60 * 2);
+                bool tamed = !ts.Tamed && Alive(pet) && Point() >= max, gone = !Alive(pet);
+                GD.Print($"live: combat {step}: {uses} use(s) ({used} sent, {refused} refused) on pet {petId}: taming point {first} to {Point()}/{max}, tamed {tamed}, left the field {gone}, last at {FieldPortals.ToMs2(petAt)}");
+                Shot($"tame_{ts.Item}.png");
+                Check($"{step}: pet {petId} {(tamed ? "pacified (taming point at the maximum)" : gone ? "left the field (caught)" : $"neither pacified nor caught after {uses} use(s), taming point {Point()}/{max}")}", tamed || gone);
+                continue;
+            }
             if (step.StartsWith("kill:"))      // kill:<npc id>[:<count>]: the field's server npcs of that id, nearest first, each walked to, faced and attacked until it dies (up to MS2_LIVE_COMBAT_PRESSES presses each; the step ends when the own pc dies)
             {
                 if (HarnessSteps.Kill(step) is not { } ks) { Check($"{step}: kill:<npc id|any|boss>[:count]", false); continue; }

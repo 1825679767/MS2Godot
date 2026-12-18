@@ -214,6 +214,54 @@ public static class HarnessSteps
         return best;
     }
 
+    /// <summary>A parsed tame step: the bag item used (a taming candy or a trap), the wild pet's npc row id (0: any wild pet), whether
+    /// it takes a pet whose taming point is already at the maximum (a pacified one, for the trap) and the most uses.</summary>
+    public readonly record struct TameStep(int Item, int Pet, bool Tamed, int Uses);
+
+    /// <summary>"tame:&lt;item id&gt;[:&lt;pet npc id|any|tamed&gt;[:uses]]": the bag item to use on the nearest wild field pet, which pet
+    /// (default any: a pet below the maximum taming point; tamed: a pet at it) and the most uses (default 12: a candy's splash
+    /// gives 1000 of the 10000 taming points). Null when the item or the pet id is not a positive number, the uses are not a
+    /// positive number, or a part is left over.</summary>
+    public static TameStep? Tame(string step)
+    {
+        if (!step.StartsWith("tame:", StringComparison.Ordinal)) return null;
+        var p = step.Split(':');
+        if (p.Length > 4) return null;
+        int item, pet = 0, uses = 12;
+        bool tamed = p.Length > 2 && p[2] == "tamed";
+        if (!Num(p[1], out item) || item < 1) return null;
+        if (p.Length > 2 && p[2] is not ("any" or "tamed") && (!Num(p[2], out pet) || pet < 1)) return null;
+        if (p.Length > 3 && (!Num(p[3], out uses) || uses < 1)) return null;
+        return new TameStep(item, pet, tamed, uses);
+    }
+
+    /// <summary>The pet a tame step goes for: a wild one (owner 0; an owned pet or an npc, owner -1, is never one), of the step's
+    /// npc row id unless it takes any, below the maximum taming point (at it for tamed), the nearest. Null when none fits.</summary>
+    public static T TameTarget<T>(TameStep t, System.Collections.Generic.IEnumerable<T> npcs, Func<T, int> rowId, Func<T, int> petOwner,
+        Func<T, bool> atMaxPoint, Func<T, float> distanceSquared) where T : class
+    {
+        T best = null; float bestD = 0;
+        foreach (var n in npcs)
+        {
+            if (petOwner(n) != 0 || t.Pet != 0 && rowId(n) != t.Pet || atMaxPoint(n) != t.Tamed) continue;
+            float d = distanceSquared(n);
+            if (best == null || d < bestD) { best = n; bestD = d; }
+        }
+        return best;
+    }
+
+    /// <summary>Where a trap's thrower stands: the skill slot refuses a main type 0x11 skill (a trap) while a pet the player tames is
+    /// within its trap area distance (skillslot.cpp:3305-3310, WorldService::FindPetByKind, worldservice_1.cpp:6555), and the trap
+    /// lies at the thrower's feet for the pet to walk into. So the point on the line from the pet through the player (straight
+    /// back from the pet when they stand on one spot) that is <paramref name="margin"/> past the area, across (x, z).</summary>
+    public static (float X, float Z) TrapStandoff(float petX, float petZ, float pcX, float pcZ, float area, float margin)
+    {
+        float dx = pcX - petX, dz = pcZ - petZ, len = MathF.Sqrt(dx * dx + dz * dz);
+        if (len < 1e-3f) { dx = 0; dz = 1; len = 1; }
+        float r = area + margin;
+        return (petX + dx / len * r, petZ + dz / len * r);
+    }
+
     /// <summary>"box:all[:secs per box]": how long to wait in each trigger box for an attackable npc (default 4). Null when the step
     /// is not this one or the wait is not a positive number.</summary>
     public static int? BoxAll(string step)
