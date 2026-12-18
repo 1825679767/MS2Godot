@@ -31,6 +31,8 @@ public partial class VoicePitchCheck : Node
         var audio = new FieldAudio();
         AddChild(audio);
         if (!audio.Open(Settings.DataDir, packs)) { fails.Add("no sound bank"); return; }
+        // the session's one voice pool runs on the UI audio's clock: a long step there ends every earlier sound
+        void Sound() { UiAudio.Instance._Process(100); audio._Process(100); }
         var table = PitchSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/pitchsound.xml")));
         // a voice the data has an event for: the first type, gender and job group with one that plays
         int type = 0, gender = 0, job = 0;
@@ -39,7 +41,7 @@ public partial class VoicePitchCheck : Node
             for (int g = 0; g <= 1 && path == null; g++)
                 foreach (int j in new[] { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 })
                 {
-                    audio._Process(100);
+                    Sound();
                     audio.LastPitchScale = -1;
                     var p = audio.PlayEventVoice(t, g, j, true, SoundMusicEffectState.CasterMyPc, Vector3.Zero, Vector3.Zero);
                     if (p != null && audio.LastPitchScale >= 0) { type = t; gender = g; job = j; path = p; break; }
@@ -48,7 +50,7 @@ public partial class VoicePitchCheck : Node
         GD.Print($"voice pitch: voice {type} gender {gender} job {job} -> {path}");
         foreach (int id in new[] { 0, 1, 2, 3, 99 })
         {
-            audio._Process(100);   // the earlier play has sounded out: its voice slot is free
+            Sound();   // the earlier play has sounded out: its voice slot is free
             audio.LastPitchScale = -1;
             audio.PlayEventVoice(type, gender, job, true, SoundMusicEffectState.CasterMyPc, Vector3.Zero, Vector3.Zero, id);
             float want = table.Find(id, out var row) ? PitchSoundTable.Factor(row) : 1f;

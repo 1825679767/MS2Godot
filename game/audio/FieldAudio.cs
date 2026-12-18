@@ -45,14 +45,14 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         musicSink.Close();
         UnchainAll();
         ReleaseUiHandles();
-        if (ui != null && ui.EventLimits.Peer == peerHeld) ui.EventLimits.Peer = null;
+        FreeVoices3d();
         if (Instance == this) Instance = null;
         // the field's voices free with it, looping ones too: none outlives its field
         int made = made3d;
         Live3dPlayers -= made3d;
         made3d = 0;
         if (Ms2Godot.Net.LiveSession.LiveCheck)
-            GD.Print($"audio: field audio leaves: {lastPlaying3d} 3d playing on its last frame, {voiceSlots.Looping} looping, {made} 3d players made, "
+            GD.Print($"audio: field audio leaves: {lastPlaying3d} 3d playing on its last frame, {Looping3d} looping, {made} 3d players made, "
                 + $"{LoopsStoppedWithNode} loops stopped with their node, {LoopsTaken} loops taken, {Live3dPlayers} 3d players live after");
     }
 
@@ -116,7 +116,6 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     float[] slotSegmentVolume = System.Linq.Enumerable.Repeat(1f, MusicCrossfade.SlotCount).ToArray();
     /// <summary>The session's UI players (<see cref="UiAudio"/>), bound to this field's bank in <see cref="Open"/>.</summary>
     UiAudio ui;
-    System.Func<Ms2.Audio.FevEvent, int> peerHeld;
     /// <summary>The UI players (<see cref="UiAudio.PlayerCount"/>).</summary>
     public const int UiPlayerCount = UiAudio.PlayerCount;
     /// <summary>UI player <paramref name="i"/> (null before <see cref="Open"/>), for the checks.</summary>
@@ -324,8 +323,6 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         Instance = this;
         ui = UiAudio.Ensure(this);   // the flow's or the HUD's; this node's own only without either
-        peerHeld ??= ev => voiceSlots.SoundingOf(ev, audioClock);
-        ui.EventLimits.Peer = peerHeld;   // a system sound's event counts this field's effect sounds of it
         var dir = PackSet.ResolveDirectory(dataDir, "Sound");
         if (dir == null || PackSet.ResolveFile(dir, "MS2Sound.fev") == null)
         {
@@ -1323,8 +1320,6 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (Ms2Godot.Net.LiveSession.LiveCheck) lastPlaying3d = Playing3d;   // the leave's count: the voices stop as they leave first
         audioClock += delta;
         loopClock += GameClock.Real(delta);
-        if (voiceSlots.Pending > 0)
-            for (int due; (due = voiceSlots.NextDue(audioClock)) >= 0;) StopVoice(due);
         if (Fades.Running)
         {
             if (Fades.Update())
@@ -1825,8 +1820,12 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     // the client's 100 channels; a voice's player is made at its first sound
     readonly AudioStreamPlayer3D[] voices3d = new AudioStreamPlayer3D[EffectVoiceSlots.ClientChannels];
-    // which sound each voice holds, the doNotStop stops pending, and the voices looping sounds hold (at most half)
-    readonly EffectVoiceSlots voiceSlots = new(EffectVoiceSlots.ClientChannels, EffectVoiceSlots.ClientChannels / 2);
+    // the session's one pool (UiAudio.EventLimits) names each voice's sound: this field's sounds hold the same slots as the UI's,
+    // a slot's player is made at its first 3D sound and stays (a slot a UI sound holds has a player that does not play).
+    // The ticket each slot's 3D sound took (stale once a newer sound of either path took the slot), and the slot's stop bound to
+    // the pool, made once with the player
+    readonly int[] tickets3d = new int[EffectVoiceSlots.ClientChannels];
+    readonly System.Action[] stopVoice3d = new System.Action[EffectVoiceSlots.ClientChannels];
     readonly Node3D[] followed3d = new Node3D[EffectVoiceSlots.ClientChannels];    // the node a voice follows (attachToNode), null for none
     readonly Vector3[] followOffset3d = new Vector3[EffectVoiceSlots.ClientChannels];
     readonly int[] fadeOutMs3d = new int[EffectVoiceSlots.ClientChannels];             // the playing event's own fade-out (FMOD_EVENTPROPERTY_FADEOUT), ms
@@ -1838,8 +1837,31 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     public static int Live3dPlayers { get; private set; }
     int made3d, lastPlaying3d;
 
-    /// <summary>The 3D voices a looping sound holds now (<see cref="EffectVoiceSlots.Looping"/>).</summary>
-    public int Looping3d => voiceSlots.Looping;
+    /// <summary>The slot of a 3D sound of this field still holds it (not taken by a newer sound of either path, not freed).</summary>
+    bool Owns3d(int slot) => ui != null && ui.EventLimits.SlotOf(tickets3d[slot]) == slot;
+
+    /// <summary>The 3D voices a looping sound of this field holds now.</summary>
+    public int Looping3d
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 0; i < tickets3d.Length; i++) if (Owns3d(i) && ui.EventLimits.Loops(i)) n++;
+            return n;
+        }
+    }
+
+    /// <summary>The field's audio leaves: every slot its 3D sounds hold goes back to the session's pool (one a UI sound or a
+    /// newer sound took is not touched), its stops are dropped, and its players stop with the node.</summary>
+    void FreeVoices3d()
+    {
+        for (int i = 0; i < tickets3d.Length; i++)
+        {
+            if (Owns3d(i)) ui.EventLimits.Free(i);
+            tickets3d[i] = 0;
+            stopVoice3d[i] = null;
+        }
+    }
 
     /// <summary>The 3D voices playing now.</summary>
     public int Playing3d
@@ -1885,8 +1907,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             }
             followed3d[i] = null;
             following3d--;
-            if (!voiceSlots.Loops(i)) continue;
-            voiceSlots.Free(i);
+            if (!Owns3d(i) || !ui.EventLimits.Loops(i)) continue;
+            ui.EventLimits.Free(i);
             StopVoice(i);
             LoopsStoppedWithNode++;
         }
@@ -1958,7 +1980,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var clip = library?.ResolveEvent(path);
         string mode = clip == null ? "no event" : clip.Is2D ? "2D" : "3D";
         string dist = HasListener ? ListenerAt.DistanceTo(at).ToString("F0") : "no listener";
-        int slot = voiceSlots.SlotOf(voice);
+        int slot = ui?.EventLimits.SlotOf(voice) ?? -1;
         string state = slot >= 0 && voices3d[slot] is { } v && IsInstanceValid(v)
             ? $"playing {v.Playing} db {v.VolumeDb:F1} attenuation {v.AttenuationModel} max {v.MaxDistance:F0} pan {v.PanningStrength:F2} bus {v.Bus} bus gain {SoundBuses.BusGain(v.Bus):F2}"
             : "no voice";
@@ -1973,7 +1995,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// </summary>
     public void StopEffectSound(int voice, bool doNotStop)
     {
-        int slot = voiceSlots.Stop(voice, doNotStop, audioClock);
+        if (ui == null) return;
+        int slot = ui.EventLimits.Stop(voice, doNotStop, ui.AudioClock);
         if (slot >= 0) StopVoice(slot);
     }
 
@@ -1987,16 +2010,16 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// </summary>
     public void FadeOutEffectSound(int voice)
     {
-        int slot = voiceSlots.SlotOf(voice);
+        int slot = ui?.EventLimits.SlotOf(voice) ?? -1;
         if (slot < 0) return;
-        if (Ms2Godot.Net.LiveSession.LiveCheck || LogVoices) GD.Print($"audio: voice {audioClock:F3} fade out slot {slot}");
+        if (Ms2Godot.Net.LiveSession.LiveCheck || LogVoices) GD.Print($"audio: voice {ui.AudioClock:F3} fade out slot {slot}");
         if (voices3d[slot] is not { } v || !IsInstanceValid(v) || !v.Playing) { StopEffectSound(voice, false); return; }
         double seconds = Math.Max(fadeOutMs3d[slot] / 1000.0, MinFadeOutSeconds);
         float from = v.VolumeDb;
         var tween = CreateTween();
         tween.TweenMethod(Callable.From<float>(t =>
         {
-            if (!IsInstanceValid(v) || voiceSlots.SlotOf(voice) != slot) { tween.Kill(); return; }   // taken by a newer sound
+            if (!IsInstanceValid(v) || ui.EventLimits.SlotOf(voice) != slot) { tween.Kill(); return; }   // taken by a newer sound
             v.VolumeDb = Mathf.Lerp(from, -60f, t);
             if (t >= 1f) StopEffectSound(voice, false);
         }), 0f, 1f, seconds);
@@ -2415,15 +2438,19 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var ev = clip.Event;
         float audibility = Audibility(clip, clip.Volume * volume, position);
         double length = (clip.Seconds > 0 ? clip.Seconds : wav.GetLength()) / rate;
-        bool loopsFull = clip.Loops && voiceSlots.Looping >= voiceSlots.MaxLooping;
-        int ticket = voiceSlots.Start(ev, ev?.MaxPlaybacks ?? 0, ev?.MaxPlaybacksBehavior ?? 0, ev?.Priority ?? 0, audibility,
-            audioClock, audioClock + delay + length, out bool stolen, clip.Loops,
-            ev != null && ev.MaxPlaybacks > 0 && ui != null ? ui.EventLimits.SoundingOf(ev, Time.GetTicksUsec() / 1e6) : 0);   // the system sounds' instances count
+        if (ui == null) return 0;
+        var pool = ui.EventLimits;
+        double now = ui.AudioClock;
+        bool loopsFull = clip.Loops && pool.Looping >= pool.MaxLooping;
+        // the session's pool: the UI's system sounds' instances and voices count with this one's, and a steal stops its victim
+        // through the stop its owner bound
+        int ticket = pool.Start(ev, audibility, now, now + delay + length, clip.Loops, out bool stolen);
         if (Ms2Godot.Net.LiveSession.LiveCheck || LogVoices)
-            GD.Print($"audio: voice {audioClock:F3} {ev?.FullPath ?? clip.Name} max {ev?.MaxPlaybacks} behavior {ev?.MaxPlaybacksBehavior} "
-                     + (ticket == 0 ? "failed" : $"slot {voiceSlots.SlotOf(ticket)}{(stolen ? " stolen" : "")}") + $" sounding {voiceSlots.SoundingCount(audioClock)} of the event {voiceSlots.SoundingOf(ev, audioClock)}");
+            GD.Print($"audio: voice {now:F3} {ev?.FullPath ?? clip.Name} max {ev?.MaxPlaybacks} behavior {ev?.MaxPlaybacksBehavior} "
+                     + (ticket == 0 ? "failed" : $"slot {pool.SlotOf(ticket)}{(stolen ? " stolen" : "")}") + $" sounding {pool.SoundingCount(now)} of the event {pool.SoundingOf(ev, now)}");
         if (ticket == 0) { EventSoundsFailed++; return 0; }
-        int slot = voiceSlots.SlotOf(ticket);
+        int slot = pool.SlotOf(ticket);
+        tickets3d[slot] = ticket;
         if (loopsFull && stolen) LoopsTaken++;   // the oldest looping sound gave its voice to a newer one
         var v = voices3d[slot];
         if (v == null)
@@ -2431,10 +2458,12 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             v = voices3d[slot] = new AudioStreamPlayer3D { MaxDistance = 3000, UnitSize = 300 };
             int s = slot;
             v.Finished += () => Played(s);
+            stopVoice3d[s] = () => StopVoice(s);
             AddChild(v);
             made3d++;
             Live3dPlayers++;
         }
+        pool.Bind(ticket, stopVoice3d[slot]);
         if (followed3d[slot] != null) following3d--;
         followed3d[slot] = follow;
         fadeOutMs3d[slot] = ev?.FadeOut ?? 0;
@@ -2456,7 +2485,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogRolloff(clip, clip.Volume * volume, position, v.VolumeDb);
         // the tree's timer outlives the field: a voice freed with it before the delay ends plays nothing
         // the voice's sound may be stopped, or the voice taken by a newer sound, before the delay ends
-        if (delay > 0) TreeTimers.After(GetTree(), delay, () => { if (IsInstanceValid(v) && voiceSlots.SlotOf(ticket) == slot) Start3d(v, slot, clip); }); else Start3d(v, slot, clip);
+        if (delay > 0) TreeTimers.After(GetTree(), delay, () => { if (IsInstanceValid(v) && ui.EventLimits.SlotOf(ticket) == slot) Start3d(v, slot, clip); }); else Start3d(v, slot, clip);
         PositionalPlayed++;
         return ticket;
     }
@@ -2466,7 +2495,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     /// <summary>The sound of <paramref name="voice"/> (<see cref="PlayEventVoice"/>'s return) still holds its voice and plays.</summary>
     public bool VoicePlaying(int voice) =>
-        voiceSlots.SlotOf(voice) is int slot and >= 0 && voices3d[slot] is { } v && IsInstanceValid(v) && v.Playing;
+        ui?.EventLimits.SlotOf(voice) is int slot and >= 0 && voices3d[slot] is { } v && IsInstanceValid(v) && v.Playing;
 
     /// <summary>Print each event sound's voice choice (the play log of the pickup sound check).</summary>
     public static bool LogVoices;
@@ -2497,7 +2526,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         int playing = 0;
         foreach (var v in voices3d)
             if (v != null && IsInstanceValid(v) && v.Playing) { playing++; sb.Append($"3d {v.Bus} own {Mathf.DbToLinear(v.VolumeDb):F2} bus {SoundBuses.BusGain(v.Bus):F2}; "); }
-        sb.Append($"{playing} 3d playing, {voiceSlots.Looping} looping, {Live3dPlayers} 3d players live, {AmbientSounds.Live} ambient players live; buses {SoundBuses.Describe()}");
+        sb.Append($"{playing} 3d playing, {Looping3d} looping, {Live3dPlayers} 3d players live, {AmbientSounds.Live} ambient players live; buses {SoundBuses.Describe()}");
         return sb.ToString();
     }
 

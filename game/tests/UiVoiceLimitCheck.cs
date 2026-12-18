@@ -43,7 +43,7 @@ public partial class UiVoiceLimitCheck : Node
         return n;
     }
 
-    static double Now() => Time.GetTicksUsec() / 1e6;
+    static double Now() => UiAudio.Instance.AudioClock;   // the pool's clock
 
     public override void _Process(double delta)
     {

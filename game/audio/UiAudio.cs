@@ -24,9 +24,12 @@ public partial class UiAudio : Node
 
     readonly AudioStreamPlayer[] players = new AudioStreamPlayer[PlayerCount];
     readonly bool[] looping = new bool[PlayerCount];
-    /// <summary>The event limits of the UI sounds (<see cref="UiEventLimits"/>): the players below and the handle sounds of
-    /// <see cref="FieldAudio.PlayEventHandle"/> share them.</summary>
+    /// <summary>The session's one pool of event instances and voices (<see cref="UiEventLimits"/>): the players below, the handle
+    /// sounds of <see cref="FieldAudio.PlayEventHandle"/> and the field's 3D effect sounds share it, as the client's one event
+    /// system does.</summary>
     internal readonly UiEventLimits EventLimits = new();
+    /// <summary>The one clock of <see cref="EventLimits"/>, in seconds: advanced here once a frame, read by both paths.</summary>
+    public double AudioClock { get; private set; }
     /// <summary>The <see cref="EventLimits"/> ticket of each player's sound (0: none).</summary>
     readonly int[] playerTicket = new int[PlayerCount];
     /// <summary>Each player's stop for <see cref="UiEventLimits.Bind"/>, made once (a sound's bind makes no closure).</summary>
@@ -102,7 +105,7 @@ public partial class UiAudio : Node
         return Instance;
     }
 
-    public override void _Ready() => SetProcess(batches.Busy);
+    public override void _Ready() => SetProcess(true);   // the pool's clock runs the whole session
 
     public override void _ExitTree()
     {
@@ -116,8 +119,9 @@ public partial class UiAudio : Node
 
     public override void _Process(double delta)
     {
+        AudioClock += delta;
+        EventLimits.StopDue(AudioClock);   // a doNotStop stop that came due: the owner stops its own sound
         while (predecoded.TryDequeue(out var built)) built();
-        if (!batches.Busy) SetProcess(false);
     }
 
     /// <summary>The field audio's bank and tables (FieldAudio.Open): a new bank drops the kept clips and streams.</summary>
@@ -340,7 +344,7 @@ public partial class UiAudio : Node
     internal int AdmitEvent(SoundClip clip)
     {
         var ev = clip.Event;
-        double now = Time.GetTicksUsec() / 1e6;
+        double now = AudioClock;
         // the sound's own end (its player's Finished, a stop, a newer sound taking the player) frees the instance; the clip length
         // plus UiEventLimits.Backstop only frees one whose end never came
         int ticket = EventLimits.Admit(ev, clip.Volume, clip.Seconds + UiEventLimits.Backstop, clip.Loops, now);
