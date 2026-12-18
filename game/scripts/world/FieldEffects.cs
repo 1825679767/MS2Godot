@@ -119,9 +119,11 @@ public static class FieldEffects
     /// <summary>
     /// The particle systems of dynamic field models (FieldBuilder.ParticleEntities). A dynamic entity is updated every tick
     /// on the game clock (FieldBuilder.IsStatic), and its NiPSParticleSystems with it, so each plays as a looping effect at the
-    /// entity's position, rotation and scale, with the model's meshes left to the field draw.
+    /// entity's position, rotation and scale, with the model's meshes left to the field draw. Each entity's effect goes into
+    /// <paramref name="byEntity"/> (null: not kept): what hides with the entity (a map weapon cube's away, world/FieldCubes).
     /// </summary>
-    public static Node3D BuildParticles(ModelBuilder builder, List<(FieldEntity entity, EffectScene particles)> list, IReadOnlyList<string> staticModels)
+    public static Node3D BuildParticles(ModelBuilder builder, List<(FieldEntity entity, EffectScene particles)> list, IReadOnlyList<string> staticModels,
+        Dictionary<FieldEntity, Node3D> byEntity = null)
     {
         var root = new Node3D { Name = "FieldParticles" };
         int n = 0;
@@ -129,7 +131,9 @@ public static class FieldEffects
         {
             try
             {
-                root.AddChild(new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "Particles_" + n, Position = FieldBuilder.ToGodotPoint(e.Position), FileSpace = ModelBuilder.ToGodot(e.EffectSpace) });
+                var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "Particles_" + n, Position = FieldBuilder.ToGodotPoint(e.Position), FileSpace = ModelBuilder.ToGodot(e.EffectSpace) };
+                root.AddChild(fx);
+                if (byEntity != null) byEntity[e] = fx;
                 n++;
             }
             catch (Exception ex) { GD.PushWarning($"particles {e.ModelName}: {ex.Message}"); }

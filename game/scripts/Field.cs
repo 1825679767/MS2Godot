@@ -441,18 +441,19 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(Vibrates.Fader);
         SearchProps = new World.FieldSearchProps(fb.SearchIndexEntities, fb.SearchIndexMeshDraws, fb.SearchIndexColliders, fb.TriggerColliders, fb.VibrateColliders);
         SearchProps.UseProps(contents.Props);
-        Interacts = new World.FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders) { Fade = Fade, OutlineParent = fb.Visuals, OutlineOnlyDraws = fb.InteractOutlineDraws, Player = () => player?.Visual, CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null };
+        Interacts = new World.FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders) { Fade = Fade, OutlineParent = fb.Visuals, OutlineOnlyDraws = fb.InteractOutlineDraws, Player = () => player?.Visual, CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null, CubeEntity = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Entity : null };
         Interacts.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);   // the animated ones, built with the contents
         Triggers.UseProps(contents.Props, fb.DrawnElsewhere);   // trigger meshes, ropes and cubes drawn as animated props
         Fade.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);       // BGTransparencyMgr fades those too
         Fade.Warm();   // the draws' fade passes built behind the loading screen, not in the first fade's frame
         AddChild(Interacts.Fader);
         Liftables = new World.FieldLiftables(Net.LiveSession.Instance?.Liftables, fb.LiftableMeshDraws, fb.LiftableFadeDraws, fb.LiftableColliders);
+        int liftsDrawn = Liftables.Count;
+        Liftables.UseProps(contents.Props, fb.DrawnElsewhere);   // the lifts drawn as animated props fade as their props node
         Interacts.LiftDraws = Liftables.DrawsOf;   // LiftCubeAction's SetHighlight outline (liftableobject.cpp:348-353)
+        Interacts.LiftEntity = Liftables.PropEntityOf;
         AddChild(Liftables.Fader);
-        int liftsElsewhere = 0;
-        foreach (var e in fb.DrawnElsewhere) if (FieldBuilder.IsLiftable(e)) liftsElsewhere++;
-        if (Liftables.Count + liftsElsewhere > 0) GD.Print($"MS2Godot lifts: {Liftables.Count} drawn, {liftsElsewhere} drawn as props (no fade)");
+        if (Liftables.Count > 0) GD.Print($"MS2Godot lifts: {liftsDrawn} drawn, {Liftables.Count - liftsDrawn} drawn as props");
         Banners = new World.FieldBannerDraws(Net.LiveSession.Instance?.BannerRegistry, fb.BannerMeshDraws, fb.BannerOutlineDraws, fb.BannerColliders);
         Banners.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' SetVisible
         Interacts.BannerDraws = Banners.DrawsOf;   // RegistUgcAction::HighlightUgcEntity's outline
@@ -477,7 +478,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var particleCopies = new Dictionary<FieldEntity, (World.FieldInstancedParticles batch, int copy)>();
         AddChild(World.FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), particleCopies));
         Triggers.BindInstancedParticles(particleCopies);
-        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies)));
+        var particlesByEntity = new Dictionary<FieldEntity, Node3D>();
+        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
         weatherPacks = packs;
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
@@ -526,7 +528,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Fade = Fade });
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade });
         if (Interacts != null)
         {
             Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline

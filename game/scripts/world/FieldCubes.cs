@@ -89,6 +89,9 @@ public sealed partial class FieldCubes : Node
     /// <summary>The field's animated props (FieldContents.Props): a placed model that animates itself is built there; null: drawn
     /// still. Set before the layer enters the tree.</summary>
     public FieldProps Props { get; init; }
+    /// <summary>The particle systems of the field's dynamic entities (world/FieldEffects.BuildParticles, by entity): a map cube's
+    /// run as its own effect and hide with its away; null: none. Set before the layer enters the tree.</summary>
+    public IReadOnlyDictionary<FieldEntity, Node3D> Particles { get; init; }
     /// <summary>The field's camera fade (BGTransparencyMgr): a placed target entity joins it; null: none fades. Set before the
     /// layer enters the tree.</summary>
     public FieldFade Fade { get; init; }
@@ -691,8 +694,15 @@ public sealed partial class FieldCubes : Node
         bool on = present && !awayOff.Contains(key);
         bool draw = present && !mapUndrawn.Contains(key) && !mapAway.Contains(key);
         // a folded instance keeps its origin and has a zero basis: drawn as nothing, its index and the batch stay
+        // a cube whose model animates itself is drawn as a props node instead (FieldProps.TakesModel), and a dynamic cube's
+        // particle systems (the lit drums' fuse sparks) run as their own effect: both hidden with the fold, as the away hides the
+        // cube's whole node (FUN_1410caf20, cubemapinformationservice_3.cpp:3135-3160)
         if (draw ? folded.Remove(key) : folded.Add(key))
+        {
             foreach (var (mm, at, xf) in c.Draws) InstanceRows.SetTransform(mm, at, draw ? xf : new Transform3D(Zero, xf.Origin));
+            Props?.SetAway(c.Entity, !draw);
+            if (Particles != null && Particles.TryGetValue(c.Entity, out var fx)) FieldEffects.Show(fx, draw);
+        }
         // the cube's collision (the map cube's, or the rebuilt one's) is on with the cube; the server's ground (the npc ground
         // shapes) follows it
         if (on ? shapesOff.Remove(key) : shapesOff.Add(key))
