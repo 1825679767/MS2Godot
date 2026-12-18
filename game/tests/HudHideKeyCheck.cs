@@ -71,7 +71,8 @@ public partial class HudHideKeyDriver : Node
 
     static bool Drawn(MovieDialog d)
     {
-        if (!IsInstanceValid(d) || !d.IsInsideTree() || !d.View.IsVisibleInTree()) return false;
+        // IsViewShown skips a released dialog: its view stays visible in the tree while the close queue frees it
+        if (!MovieDialog.IsViewShown(d) || !d.IsInsideTree()) return false;
         for (Node n = d; n != null; n = n.GetParent())
             if (n is CanvasLayer { Visible: false }) return false;
         return true;
@@ -87,6 +88,22 @@ public partial class HudHideKeyDriver : Node
         var all = new List<MovieDialog>();
         Collect(GetTree().Root, all);
         return all.Where(Drawn).ToList();
+    }
+
+    /// <summary>A released window stays in the tree while the close queue frees it over 30 frames, and its view stays
+    /// visible in the tree (only its canvas item is hidden, on the rendering server): it does not count as drawn, at
+    /// the release and a frame into the queue.</summary>
+    async Task ReleasedNotDrawn(string step, MovieDialog d)
+    {
+        if (!await Until(() => !IsInstanceValid(d) || d.Released, 600)) { Fail($"{step}: the window was not released"); return; }
+        for (int f = 0; f < 2; f++)
+        {
+            if (!IsInstanceValid(d) || !d.IsInsideTree()) { Fail($"{step}: the released window left the tree at frame {f}, nothing checked"); return; }
+            bool viewInTree = d.View is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
+            if (Drawn(d) || DrawnNow().Contains(d)) Fail($"{step}: the released window counts as drawn at frame {f}");
+            GD.Print($"hud hide key: {step}: released window at frame {f}: in the tree, view visible in the tree {viewInTree}, drawn {Drawn(d)}");
+            if (f == 0) await Frames(1);
+        }
     }
 
     static Key? GodotKeyOf(int dik) =>
@@ -166,6 +183,7 @@ public partial class HudHideKeyDriver : Node
             if (!Drawn(opened)) Fail("open while hidden, key again: the character window is not drawn");
             GD.Print($"hud hide key: open while hidden: drawn after the second press {Drawn(opened)}");
             Call(hud, "ToggleMyInfo");
+            await ReleasedNotDrawn("open while hidden, close", opened);
             await Frames(10);
         }
         if (layers.HudHidden) await Tap(key);

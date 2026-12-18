@@ -1496,7 +1496,7 @@ public partial class As3View : Node2D
 
     /// <summary>Whether this view is drawn: not retired (its released dialog's canvas item is hidden on the server, which
     /// the node chain does not show), in the tree, visible in its CanvasItem chain, and its enclosing CanvasLayer (if any)
-    /// is visible. CanvasItem.IsVisibleInTree() does not check CanvasLayer.Visible.</summary>
+    /// is visible. The layer test is a cheap early-out; IsVisibleInTree() already follows a hidden CanvasLayer.</summary>
     bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
     /// <summary>Whether this view sits under the current scene while a field-move loading screen or Photo Mode suppresses scene input.</summary>
