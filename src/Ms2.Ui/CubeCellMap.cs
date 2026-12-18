@@ -91,6 +91,16 @@ public sealed class CubeCellMap : ICubeCells
         return true;
     }
 
+    /// <summary>
+    /// Whether the field layer keeps a map cube with its draws and shapes (FieldBuilder.IndexCubes, IndexPlotCubes), so a cube
+    /// the server places can take its cell: OnLoadCubes mode 0 removes the cube at each loaded cube's key, map cube or not
+    /// (FUN_1410c1910 with 0, scenestategame.cpp:10857-10897, <see cref="Load"/>). In a house (CFieldData m_nMapType 3) that is
+    /// every map cube; in a field with plots (a UGC map file, GetUGCMap non-null) the owner's cubes go in the plots' cells, whose
+    /// map cubes are the ones with a CubeSalableGroup (field50: the plot's ground and its sale post). The client's cube map
+    /// holds every cube of every field; ours keeps only the ones a placed cube can take (no per-cube rows elsewhere).
+    /// </summary>
+    public static bool KeepsMapCube(bool house, bool plotField, int group) => house || plotField && group != 0;
+
     /// <summary>A map MS2CubeProp entity at <paramref name="position"/> in its cell (FUN_1408a1430 of the position): the
     /// first cube of a cell is kept, a later one refused (false). A key f98 takes enters f2b8 too (FUN_1410c1330, :4018-4022).</summary>
     public bool AddMapCube((int X, int Y, int Z) cell, Vector3 position, CubeTraits t = default)

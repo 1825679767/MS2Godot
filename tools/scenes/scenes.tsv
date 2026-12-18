@@ -52,3 +52,4 @@ sun_shadow_footprint	-		--options-file @OPTS@ --field 02000001 --spawn -900,-900
 rt_shadow	-		--options-file @OPTS@ --dir @TMP@ --label off --rt off --shadow-level 3 ;; --options-file @OPTS@ --dir @TMP@ --label on --rt on --ref @TMP@/off --shadow-level 3
 field_steady	-		--options-file @OPTS@ --field 02020120_bf --no-npcs --object-growth 0 ;; --options-file @OPTS@ --object-growth 6 --slack 150 ;; --options-file @OPTS@ --field 02000551_bf --mobs 23000101,21000101x3 --object-growth 20 --slack 150 ;; --options-file @OPTS@ --field 02200001_dg --mobs 23000400x3 --cast-every 60 --object-growth 20 --slack 150	
 own_dash_cancel	-		--options-file @OPTS@ --no-npcs
+plot_cubes	-		--dir @TMP@ --frames 8	
