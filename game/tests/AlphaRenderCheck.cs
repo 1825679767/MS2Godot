@@ -647,6 +647,10 @@ public partial class AlphaRenderCheck : Node
             var fh = Haze(Quad("q", 0), 0, 0.5f);
             fh.Textures["glow"] = "glow.dds";
             if (!ModelBuilder.HasGlowTwin(fh)) fails.Add("field: a shimmer mesh with a glow map gets no glow twin");
+            // and only through a glow map: a shimmer lamp part gets no night-glow twin (night glow is ours, the glow click needs a map)
+            var nh = Haze(Quad("q", 0), 0, 0.5f);
+            nh.NightGlow = Ms2.Formats.World.NightGlowForm.Whole;
+            if (ModelBuilder.HasGlowTwin(nh)) fails.Add("field: a shimmer mesh without a glow map gets a night-glow twin");
         }
 
         // fog, then saturate, then blend (PS 0x42a9d9d0's depth-fog mad before the A8R8G8B8 write): a blended type-0 quad

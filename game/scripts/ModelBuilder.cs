@@ -1211,8 +1211,10 @@ public sealed class ModelBuilder
 
     /// <summary>A lamp part the day and night cycle lights (ModelMesh.NightGlow, set only where the cycle runs) with no glow
     /// map of its own: its glow twin draws field_lit's night glow on its base texture (field_glow NIGHT_GLOW), so the glass
-    /// the lamp's light comes from blooms at night as a glow-mapped part does. Our own: the client has no night.</summary>
-    static bool NightGlowTwin(ModelMesh m) => m.NightGlow != Ms2.Formats.World.NightGlowForm.None && !m.Textures.ContainsKey("glow");
+    /// the lamp's light comes from blooms at night as a glow-mapped part does. Our own: the client has no night. Never a
+    /// shimmer mesh: its colour draws only on the shimmer layer, and it joins the glow pass only through a glow map of its own
+    /// (<see cref="HasGlowTwin"/>).</summary>
+    static bool NightGlowTwin(ModelMesh m) => m.NightGlow != Ms2.Formats.World.NightGlowForm.None && !m.Textures.ContainsKey("glow") && !m.Shimmer;
 
     /// <summary>The glow pass material of a mesh with a glow map or a night glow (<see cref="NightGlowTwin"/>; shaders/field_glow), or null.
     /// Null as well for a mesh the client's glow click leaves out (FUN_1414cffc0, ms2materialswapprocessor.cpp:158-170): one

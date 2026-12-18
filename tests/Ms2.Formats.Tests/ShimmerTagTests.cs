@@ -96,44 +96,68 @@ public class ShimmerTagTests
         var dir = DataSets.Dir();
         using var packs = new Ms2.Formats.Pack.PackSet(dir);
         var spec = new NifSpec(NifEnv.NifXml());
-        int effectGlow = 0;
+        int effectGlow = 0, masterGlow = 0, failed = 0;
         var effectNifs = new List<string>();
+        var keptBy = new Dictionary<string, int>();
         foreach (var archive in Archives)
         {
             int nifs = 0, shimmer = 0, glowMap = 0, kept = 0;
             var examples = new List<string>();
+            var dropped = new List<string>();
             foreach (var entry in packs.List(archive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
             {
                 var raw = packs.Read(archive, entry);
                 if (!MentionsShimmer(raw)) continue;
                 NifFile nif; ModelData md;
                 try { nif = NifFile.Load(spec, raw); md = ModelData.Load(nif); }
-                catch (Exception) { continue; }
+                catch (Exception ex) { failed++; TestContext.Out.WriteLine($"{env}: load failed {archive}/{entry}: {ex.Message}"); continue; }
                 nifs++;
                 bool here = false;
+                int keptHere = 0;
                 foreach (var m in md.Meshes)
                 {
                     if (!m.Shimmer) continue;
                     shimmer++;
                     if (!m.Textures.ContainsKey("glow")) continue;
                     glowMap++;
-                    if (m.AlphaBlendOn && !(((m.AlphaFlags >> 1) & 15) == 6 && ((m.AlphaFlags >> 5) & 15) == 7)) continue;
-                    kept++; here = true;
+                    if (m.AlphaBlendOn && !(((m.AlphaFlags >> 1) & 15) == 6 && ((m.AlphaFlags >> 5) & 15) == 7))
+                    {
+                        dropped.Add($"{entry} {m.Name} blend {(m.AlphaFlags >> 1) & 15}/{(m.AlphaFlags >> 5) & 15}");
+                        continue;
+                    }
+                    kept++; keptHere++; here = true;
                 }
                 if (here && examples.Count < 8) examples.Add(entry);
                 if (archive == "Resource/Model/Effect")
                 {
                     EffectScene sc;
-                    try { sc = EffectScene.Load(nif); } catch (Exception) { continue; }
-                    int n = sc.Meshes.Count(em => em.Mesh?.Shimmer == true && em.GlowMask);
+                    try { sc = EffectScene.Load(nif); }
+                    catch (Exception ex) { failed++; TestContext.Out.WriteLine($"{env}: effect scene failed {entry}: {ex.Message}"); continue; }
+                    var masks = sc.Meshes.Where(em => em.Mesh?.Shimmer == true && em.GlowMask).ToList();
+                    int n = masks.Count;
                     if (n > 0) { effectGlow += n; effectNifs.Add($"{entry} ({n})"); }
+                    // the scene also holds the mesh particles' master meshes (ModelData.Load keepMasterParticles), which the
+                    // model's mesh list leaves out: their glow twins draw on the particles' clones (EffectInstance.BuildClone)
+                    var masters = masks.Where(em => em.Master).ToList();
+                    masterGlow += masters.Count;
+                    if (masters.Count > 0)
+                        TestContext.Out.WriteLine($"{env}:   mesh particle masters with a glow mask in {entry}: " +
+                            string.Join(", ", masters.Select(em => $"{em.Mesh.Name} (node {em.Node})")));
+                    Assert.That(n - masters.Count, Is.EqualTo(keptHere), entry);
                 }
             }
+            keptBy[archive] = kept;
             TestContext.Out.WriteLine($"{env}: {archive}: nifs naming shimmer {nifs}, shimmer meshes {shimmer}, with a glow map {glowMap}, glow kept {kept}; e.g. {string.Join(", ", examples)}");
+            foreach (var d in dropped) TestContext.Out.WriteLine($"{env}:   dropped (blend src/dst) {d}");
         }
-        TestContext.Out.WriteLine($"{env}: effect shimmer meshes drawing a glow mask {effectGlow} in {effectNifs.Count} nifs");
+        TestContext.Out.WriteLine($"{env}: effect shimmer meshes drawing a glow mask {effectGlow} in {effectNifs.Count} nifs, {masterGlow} of them mesh particle masters");
         foreach (var e in effectNifs) TestContext.Out.WriteLine($"{env}:   {e}");
+        Assert.That(failed, Is.Zero, "nifs that fail to load");
         Assert.That(effectNifs.Any(e => e.Contains("eff_wizard_magicarmor", StringComparison.OrdinalIgnoreCase)), Is.True);
+        // floors from the census on both data sets (KMS 194, GMS2 190 effect meshes kept; 30 map meshes on both): a reader
+        // regression that drops shimmer tags or glow slots shows here
+        Assert.That(keptBy["Resource/Model/Effect"], Is.GreaterThanOrEqualTo(env == "MS2_DATA" ? 194 : 190));
+        Assert.That(keptBy["Resource/Model/Map"], Is.EqualTo(30));
     }
 
     /// <summary>A shimmer block that names an _HO technique still draws through the shimmer material (EffectMesh.Ho is null):
