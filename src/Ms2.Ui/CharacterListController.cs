@@ -107,7 +107,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         // empty list would otherwise load the map again, for ever
         fadedIn = true;
         popdownScene = old.popdownScene;   // m_1d4 lives with the dialog, which the client keeps open over the map load
-        KeepRow = old.ListIndex;
+        KeepRow = old.SelectedRow;
         // the characters' delete clocks (CCharacterInfo m_nSeconds / m_nStarted) and m_1d8 live in the kept dialog too
         foreach (var kv in old.clocks) clocks[kv.Key] = kv.Value;
         deleteSent = old.deleteSent;
@@ -152,6 +152,19 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
 
     /// <summary>m_charlist.selectedIndex: the row the list has selected, -1 for none.</summary>
     public int ListIndex => Host?.Get(Host.Entity, "m_charlist") is { } list ? (int)Avm2.Rt.ToNumber(Host.Get(list, "selectedIndex")) : -1;
+
+    /// <summary>The row the dialog has selected: the list's own, and once the movie is gone (the host built the scene again and
+    /// let the old movie go before the new dialog carried this one's state) the row of the character m_188 names, which the
+    /// kept dialog still holds. -1 for none.</summary>
+    public int SelectedRow
+    {
+        get
+        {
+            int row = ListIndex;
+            if (row >= 0 || selectedSn == null) return row;
+            return Characters.FindIndex(c => c.CharSN == selectedSn);
+        }
+    }
 
     /// <summary>OnLoadComplete (uicharacterlistdialog.cpp:694-729).</summary>
     public override void OnLoadComplete()
