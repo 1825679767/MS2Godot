@@ -130,19 +130,15 @@ public class RibbonStripTests
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]
-    public void TheLineMeshDrawsItsEmissiveOverBlackVertexColours(string env)
+    public void TheLineMeshHasABlueEmissiveAndOnlyADetailMap(string env)
     {
         var (packs, spec) = NifEnv.Open();
         var parts = EffectTable.For(packs).Get(LineEffectPath(packs));
         string nif = parts.Single(p => p.TypeId == EffectSkipTable.TypeRibbon).Strip.NifPath.Replace('\\', '/').ToLowerInvariant();
         var mesh = EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", nif))).WalkedMesh;
         Assert.That(mesh, Is.Not.Null);
-        Assert.That(mesh.Emissive, Is.Not.Null, "the line's material has an emissive");
-        Assert.That(mesh.LightingE, Is.False, "the nif's lighting mode is E_A_D, so the lit terms are what the check below clears");
-        Assert.That(mesh.VertexColors.Emissive, Is.False);
-        var tint = mesh.EmissiveOnlyColor;
-        Assert.That(tint, Is.Not.Null, "the ambient and the diffuse are zero, so the emissive is left");
-        Assert.That(tint, Is.EqualTo(mesh.Emissive));
+        var tint = mesh.Emissive;
+        Assert.That(tint, Is.Not.Null, "the line's material has an emissive, the ribbon's colour (the client ribbon always draws emissive times the maps)");
         Assert.That(tint[2], Is.GreaterThan(tint[0]).And.GreaterThan(tint[1]), "blue dominates");
         Assert.That(mesh.Textures.ContainsKey("base"), Is.False, "no base map");
         Assert.That(mesh.Textures.ContainsKey("detail"), Is.True, "the detail map carries the colour and the alpha");

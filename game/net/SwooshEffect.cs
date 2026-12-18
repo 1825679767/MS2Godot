@@ -329,7 +329,7 @@ uniform bool detail_alpha = false;
             if (ribbon)
             {
                 sm.SetShaderParameter(DetailAlpha, true);
-                if (m.EmissiveOnlyColor is { } e) sm.SetShaderParameter(EmissiveTint, mm.Tint = new Vector3(e[0], e[1], e[2]));
+                if (m.Emissive is { } e) sm.SetShaderParameter(EmissiveTint, mm.Tint = new Vector3(e[0], e[1], e[2]));
             }
             if (set != null) set[(danger, (int)group, ribbon)] = mm;
             foreach (var ua in list)

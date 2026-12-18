@@ -36,9 +36,9 @@ public sealed class RibbonPoints
 ///   blended by the nif's alpha property, with the nif's texturing controllers running (the multi-map form,
 ///   <see cref="SwooshEffect.MultiMap"/>); without a nif the param's texturePath blended by alphaMode. Both sides draw, no z write.
 /// - vfunc_9: an app-culled root lays nothing.
-/// - Colour: with the ambient and diffuse terms zero (the material's, or the vertex colours that replace them over black), the strip
-///   is the material's emissive times the maps (<see cref="ModelMesh.EmissiveOnlyColor"/>,
-///   the shader's emissive_tint), and the detail map's alpha is part of the opacity (MS2StandardMaterial::HandleDetailMap).
+/// - Colour: CRibbonEffect drops the nif's own vertex colour property and attaches AMB_DIFF / E_A_D with black vertex colours
+///   (ribbon.cpp:95-180), so the strip is always the material's emissive times the maps (the shader's emissive_tint, left at one
+///   when the material has no emissive), and the detail map's alpha is part of the opacity (MS2StandardMaterial::HandleDetailMap).
 /// </summary>
 public sealed partial class RibbonEffect : MeshInstance3D
 {

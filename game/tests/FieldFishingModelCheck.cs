@@ -322,6 +322,20 @@ public partial class FieldFishingModelCheck : Node3D
             await Frames(2);
             if (FindRibbon(GetNodeOrNull<Node3D>("FishingGuide_10")) == null) fails.Add("line sync: the made-again line has no ribbon");
             h1 = h2;
+
+            // a line freed again and again (effect-layer clears) is still made again: only requests that made nothing count against the cap
+            for (int i = 0; i < LiveFishingVisuals.MaxTries + 3; i++)
+            {
+                var r = FindRibbon(GetNodeOrNull<Node3D>("FishingGuide_10"));
+                if (r == null) { fails.Add($"line sync: no ribbon to free on round {i}"); break; }
+                r.QueueFree();
+                await Frames(2);
+                now += LiveFishingVisuals.RetryMs + 100; Sync();
+                await Frames(2);
+                int hh = lv.LineHandleOf(10);
+                if (hh == 0 || !layer.IsKeptEffectLive(hh)) { fails.Add($"line sync: the line was not made again after {i + 1} frees"); break; }
+                h1 = hh;
+            }
         }
 
         // a guide whose owner is not in the field (no mastery either): no float model, no control points, no exception
@@ -426,8 +440,8 @@ public partial class FieldFishingModelCheck : Node3D
     {
         var multi = rb.MultiForm;
         if (multi == null) { fails.Add("line colour: the ribbon has no multi-map form"); return; }
-        var e = multi.Mesh.EmissiveOnlyColor;
-        if (e == null) { fails.Add("line colour: the mesh has no emissive over black vertex colours"); return; }
+        var e = multi.Mesh.Emissive;
+        if (e == null) { fails.Add("line colour: the mesh has no emissive"); return; }
         if (multi.Tint.DistanceTo(new Vector3(e[0], e[1], e[2])) > 1e-5f) fails.Add($"line colour: the ribbon tint is {multi.Tint}, not the emissive");
         if (!(multi.Tint.Z > multi.Tint.X && multi.Tint.Z > multi.Tint.Y)) fails.Add("line colour: the ribbon is not blue");
         if (multi.Mat.GetShaderParameter("detail_alpha").AsBool() != true) fails.Add("line colour: the detail alpha is not applied");

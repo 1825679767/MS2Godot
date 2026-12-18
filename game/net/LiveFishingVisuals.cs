@@ -163,7 +163,7 @@ public sealed class LiveFishingVisuals
     /// <summary>Requests effect A once per guide (vfunc_11, cubecraft_1.cpp:1034-1056): FISHING_LINE_EFFECT on the guide with the
     /// guide's line as its point list, no caster kind set (kind 0) and no cull flag. The same for the own PC and another
     /// PC's guide (only the own PC gets effect B and the bait). A request that made nothing (the effect or its nif missing) is
-    /// asked again every <see cref="RetryMs"/>, at most <see cref="MaxTries"/> times; a new layer (a new field) asks again.</summary>
+    /// asked again every <see cref="RetryMs"/>, at most <see cref="MaxTries"/> times in a row (a request that made an effect starts the count again); a new layer (a new field) asks again.</summary>
     void EnsureLine(Visual vis, FishingState.GuideEntry g, RemoteLayer remote, long nowMs)
     {
         // a kept effect that ended by itself (its life ran out, or the effect layer freed it) is let go and asked for again
@@ -174,6 +174,7 @@ public sealed class LiveFishingVisuals
         vis.LineRetryAt = nowMs + RetryMs;
         vis.LineHandle = remote.SpawnKeptEffect(LineEffect, vis.FloatRoot, Ms2.Audio.SoundMusicEffectState.CasterSystem, ribbon: vis.Line);
         vis.LineRemote = vis.LineHandle != 0 ? remote : null;
+        if (vis.LineHandle != 0) vis.LineTries = 0; // only requests that made nothing count against the cap
     }
 
     /// <summary>Stops effect A (vfunc_128, cubecraft_1.cpp:1017-1020).</summary>
@@ -334,7 +335,7 @@ public sealed class LiveFishingVisuals
         vis.FloatRoot.AddChild(model.Visual);
     }
 
-    const int MaxTries = 20, RetryMs = 500;
+    internal const int MaxTries = 20, RetryMs = 500;
 
     /// <summary>CFishingGuideObject::vfunc_124 (@0x1410a4480, cubecraft_1.cpp:966-993): the float's kfm by the owner's fishing
     /// grade, the model named by that grade's band in the CommonResource table (<see cref="FishingFloatModel.NameOf"/>); null when it names none or the model does not load.</summary>
