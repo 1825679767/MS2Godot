@@ -159,6 +159,14 @@ public sealed class UiHost
     {
         Model.Changed -= OnStatus;
         Model.AlignWidgets?.Remove(Controller);
+        if (Player == null)
+        {
+            // released (its dialog was freed): no movie to unload; the hook still runs once per load, so a movie freed
+            // without an unload (a scene change) clears its controller's per-movie values here
+            Controller.RunUnload();
+            Entity = null;
+            return;
+        }
         RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
         DestroyOwnedTooltips();

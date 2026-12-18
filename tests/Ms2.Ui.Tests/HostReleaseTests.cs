@@ -19,11 +19,13 @@ public class HostReleaseTests
 {
     sealed class Dlg : UiController
     {
+        public int Unloads;
         public Dlg() => MarkOpen();
         public override string Movie => "test";
         protected override string EntityMethod => "test";
         protected override bool TweenEnabled => false;
         public override void SaveTransform() { }
+        protected internal override void OnUnload() => Unloads++;
     }
 
     // the movie's objects stay in this frame: the test keeps only the host, the controller and weak references
@@ -88,5 +90,26 @@ public class HostReleaseTests
             Assert.That(h.ToAs(new[] { 1, 2 }), Is.InstanceOf<AsArray>());
             Assert.That(h.ToAs(new Func<object[], object>(_ => null)), Is.Null, "no movie: no function");
         });
+    }
+
+    [Test]
+    public void AnUnloadAfterTheReleaseDoesNothing()
+    {
+        var (h, c, _, _) = Rig();
+        h.Unload();
+        h.Release();
+        Assert.That(() => h.Unload(), Throws.Nothing, "a handler that unloads a dialog another route already freed");
+        Assert.That(c.Unloads, Is.EqualTo(1), "the unload hook ran once");
+    }
+
+    [Test]
+    public void AMovieReleasedWithoutAnUnloadRunsTheHookOnceOnItsLaterUnload()
+    {
+        var (h, c, _, _) = Rig();
+        h.Release();   // freed without a close (a scene change)
+        Assert.That(() => h.Unload(), Throws.Nothing);
+        Assert.That((c.Unloads, h.Entity), Is.EqualTo((1, (AsObject)null)), "the hook ran once and the entity is gone");
+        h.Unload();
+        Assert.That(c.Unloads, Is.EqualTo(1), "once per load");
     }
 }
