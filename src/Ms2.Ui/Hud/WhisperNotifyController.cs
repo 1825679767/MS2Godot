@@ -17,7 +17,10 @@ namespace Ms2.Ui.Hud;
 /// <para>A gift of a designed item has no UGC id (CItem::HasUgcId, item.cpp:1350), so AddGiftItem never starts the look's download
 /// and updateItemIcon (vfunc_ugc_2) is not raised for it. Its icon path is CItem::GetIconPath's, which for a look with m_n30 set
 /// and no m_n18 / m_n60 (item.cpp:2323) is the look's local path (GetLookLocalPath: GetDownloadFilePath for an "item/" or
-/// "blueprint/" url). STILL-OPEN: that local path is not ported (<see cref="Item.IconPath"/>), so the data's icon shows.</para>
+/// "blueprint/" url; ours <c>Item.GetIconPath</c> with <c>UgcProductIcons.LocalPath</c>). A url with
+/// no icon file (an "item/" url with no ".m2u", another url) gives no file in the client and nothing is drawn; ours gives "".
+/// Ours: while the design's file is not on disk the slot shows the data's icon and the icon hook asks the file
+/// (<see cref="Item.UgcIconOnDisk"/>).</para>
 /// </summary>
 public sealed class WhisperNotifyController : UiController
 {
