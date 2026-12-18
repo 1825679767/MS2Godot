@@ -169,7 +169,8 @@ public sealed class FieldVibrates
         /// (<c>now &gt; start + brokenTick + resetTimer</c>), so once the server tick is within brokenTick + resetTimer of
         /// 2^32 the sum wraps and a broken object comes back 16 ms after its break. The server tick is the machine's uptime
         /// in ms, so a wall with resetTimer 999999999 did that for 11.6 days of every 49.7. The elapsed time is the same
-        /// on both sides of the wrap; every return time in the data is under 2^31 ms (the longest 1814400000).
+        /// on both sides of the wrap; every return time in the data is under 2^31 ms (the longest 1814400000). Ours compares the
+        /// elapsed time instead, a deliberate deviation from the original (a bug there).
         /// </summary>
         internal static long Since(uint now, uint from) => unchecked((int)(now - from));
 
@@ -315,7 +316,7 @@ public sealed class FieldVibrates
         }
 
         /// <summary>
-        /// Update (@0x1411cba60, entityvibrator.cpp:231-326); false when it is done (the world tick drops it).
+        /// Update (@0x1411cba60, entityvibrator.cpp:231-326; elapsed ticks, see Since); false when it is done (the world tick drops it).
         /// Broken: brokenTick is at least 3000 ms. After the start + brokenTick the entity fades out in 0.1 s when resetTimer is
         /// set; after start + brokenTick + resetTimer (not while held) it fades back in at once (when resetTimer is set or a
         /// ShowVibrate asked) and drops into place from three times its height over 500 ms, then its collision is back (group 0).
