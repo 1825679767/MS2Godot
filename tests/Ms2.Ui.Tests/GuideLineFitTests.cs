@@ -57,7 +57,6 @@ public class GuideLineFitTests
         return (x, x + Rt.ToNumber(h.Get(r, "width")));
     }
 
-    /// <summary>The ids whose line runs past the stage (either pane) or under the tutorial's skip button.</summary>
     /// <summary>The text ids the guide table's events show on a pane: uiTutorial's text steps, uiSummary's textId.</summary>
     static HashSet<uint> Shown(bool summary)
     {
@@ -73,6 +72,7 @@ public class GuideLineFitTests
         return ids;
     }
 
+    /// <summary>The ids whose line runs past the stage (either pane) or under the tutorial's skip button.</summary>
     static List<string> Overflows(bool summary, double w, double hgt, out int shown)
     {
         var (c, h, p) = Open(w, hgt);
@@ -120,12 +120,61 @@ public class GuideLineFitTests
         Assert.That(report, Is.Empty, "every text fits the stage (and stays left of the skip button)");
     }
 
+    static uint TombstoneId() => Data().Strings.Ids.FirstOrDefault(i => Data().Strings.Text(i).Contains("stuck under a tombstone"));
+
+    /// <summary>The tutorial line is on the stage, left of the skip button and centred (the client's alignment counts the
+    /// icon's 148 px without the 12 px gap to the text).</summary>
+    static void AssertFits(UiHost h, object pane, double w, string when)
+    {
+        var stage = h.Get(pane, "stage");
+        var (l, r) = Bounds(h, h.Get(h.Get(pane, "m_text"), "container"), stage);
+        var (sl, _) = Bounds(h, h.Get(h.Get(pane, "m_text"), "skipIcon"), stage);
+        Assert.That(l, Is.GreaterThanOrEqualTo(0), when + ": left edge on screen");
+        Assert.That(r, Is.LessThanOrEqualTo(sl), when + ": right edge left of the skip button");
+        Assert.That(Math.Abs((l + r) * 0.5 - w * 0.5), Is.LessThan(8), when + ": centered on the stage");
+    }
+
+    [Test]
+    [GameData]
+    public void TheFittedLineFollowsAResizeALaterStepAndAHide()
+    {
+        uint id = TombstoneId();
+        if (id == 0) Assert.Ignore("this data set has no tombstone tutorial line");
+        uint shortId = Data().Strings.Ids.First(i => Data().Strings.Text(i).Length is > 5 and < 30 && !Data().Strings.Text(i).Contains("[["));
+        var (c, h, p) = Open(1837, 1034);
+        var pane = h.Child("guideTutorial");
+        var container = h.Get(h.Get(pane, "m_text"), "container");
+        c.ShowTutorial(100, (int)id, true);
+        for (int i = 0; i < 30; i++) p.Tick();
+        AssertFits(h, pane, 1837, "shown at 1837");
+        // a resize lays the line out again (Layout: the movie's alignment after FitLine), both ways
+        foreach (var (w, hgt) in new[] { Stages[1], Stages[0] })
+        {
+            p.StageW = w; p.StageH = hgt;
+            c.Layout(w, hgt);
+            for (int i = 0; i < 3; i++) p.Tick();
+            AssertFits(h, pane, w, $"resized to {w}");
+        }
+        // a later step (alignment + gotoAndPlayText): a short line after the long one is not scaled, the long one again is
+        c.ShowTutorial(100, (int)shortId, false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        Assert.That(Rt.ToNumber(h.Get(container, "scaleX")), Is.EqualTo(1), "a short later step is not scaled");
+        c.ShowTutorial(100, (int)id, false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        AssertFits(h, pane, 1837, "a long later step");
+        // a field leave hides the panes; a resize while hidden lays them out unscaled, with no offset of the old line
+        c.Hide();
+        c.Layout(1837, 1034);
+        Assert.That(Rt.ToNumber(h.Get(container, "scaleX")), Is.EqualTo(1), "hidden: not scaled");
+        Assert.That(Rt.ToNumber(h.Get(pane, "m_offsetX")), Is.EqualTo(0), "hidden: no offset of the old line");
+    }
+
     [Test]
     [GameData]
     public void TheTombstoneLineShrinksToFitAndStaysCentered()
     {
         // the reported line (text 4040, guide event 4040 on the first tutorial field): one 46 px line 2157 wide
-        uint id = Data().Strings.Ids.FirstOrDefault(i => Data().Strings.Text(i).Contains("stuck under a tombstone"));
+        uint id = TombstoneId();
         if (id == 0) Assert.Ignore("this data set has no tombstone tutorial line");
         var (c, h, p) = Open(1837, 1034);
         var pane = h.Child("guideTutorial");

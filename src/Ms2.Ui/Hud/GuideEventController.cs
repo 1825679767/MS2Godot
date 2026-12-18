@@ -134,6 +134,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         tutorial = null;
         summary = null;
         arrowSoundTick = 0;
+        tutorialLine = summaryLine = 0;           // FitLine's state is the old movie instance's
+        tutorialY = summaryY = double.NaN;
     }
 
     /// <summary>
@@ -178,6 +180,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         tipQueue.Clear();
         guide = 0;
         expiry = 0;
+        tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
         if (loopEffect != 0)
         {
             StopLoopEffect?.Invoke(loopEffect);
@@ -258,7 +261,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public bool TutorialShowing => tutorial != null && Rt.ToBoolean(Host.Invoke(tutorial, "isShowing"));
 
     /// <summary>Room the tutorial line keeps on each side of the skip button (beside the 12 px of its own alignment).</summary>
-    const double SkipGap = 24;
+    const double SkipGap = 36;
     /// <summary>The summary panel's room to the stage edges: its 50 px of background (GuideSummary.alignment) and 20 px a side.</summary>
     const double SummaryMargin = 90;
 
@@ -299,7 +302,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             double room = band - 2 * (skip + 12 + SkipGap);
             if (icon + line > room && room > 0) s = room / (icon + line);
         }
-        Host.Set(pane, "m_offsetX", summary ? line * s : (icon + line) * s - icon);
+        // m_offsetX is an int in the movie's classes: rounded, not truncated, so the line is off centre by half a px at most
+        Host.Set(pane, "m_offsetX", Math.Round(summary ? line * s : (icon + line) * s - icon));
         if (s >= 1) return;
         var r = Host.Invoke(container, "getBounds", container);
         double mid = Rt.ToNumber(Host.Get(r, "y")) + Rt.ToNumber(Host.Get(r, "height")) * 0.5;
