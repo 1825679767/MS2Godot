@@ -27,7 +27,7 @@ public sealed class MasteryData
         for (int i = 0; i < Types && i < userBlock.Length; i++) Exp[i] = (uint)userBlock[i];
     }
 
-    /// <summary>Clears mastery exp, received rewards, and gathering counts (used on disconnect / return to login).</summary>
+    /// <summary>Clears mastery exp, received rewards, and gathering counts (used on disconnect / character switch).</summary>
     public void Clear()
     {
         Loaded = false;

@@ -609,4 +609,27 @@ public class GatherRateSyncTests
         Assert.That(objects.FindNearbyGatheringRecipe(default, 3, typeOf, checkEffect: false), Is.EqualTo(miningRow.GatheringRecipeId),
             "vfunc_14 (checkEffect: false) returns nearby recipe even when CanShowGatheringEffect is false");
     }
+
+    [Test]
+    public void MasteryClearResetsLoadedExpReceivedAndGatheringInPlace()
+    {
+        var mastery = new MasteryData();
+        var gatherRef = mastery.Gathering;
+        mastery.Load(new[] { 0, 10, 20, 30, 40, 50, 60 });
+        mastery.MarkReceived(1001);
+        mastery.AddGathering(60000011, 7);
+        Assert.That(mastery.Loaded, Is.True);
+        Assert.That(mastery.Get(6), Is.EqualTo(60u));
+        Assert.That(mastery.Received, Has.Count.EqualTo(1));
+        Assert.That(mastery.Gathering[60000011], Is.EqualTo(7));
+
+        mastery.Clear();
+
+        Assert.That(mastery.Loaded, Is.False);
+        Assert.That(mastery.Get(3), Is.EqualTo(0u));
+        Assert.That(mastery.Get(6), Is.EqualTo(0u));
+        Assert.That(mastery.Received, Is.Empty);
+        Assert.That(mastery.Gathering, Is.Empty);
+        Assert.That(ReferenceEquals(mastery.Gathering, gatherRef), Is.True, "Clear() must preserve shared dictionary identity");
+    }
 }
