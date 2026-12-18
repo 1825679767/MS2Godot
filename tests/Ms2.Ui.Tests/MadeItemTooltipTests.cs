@@ -103,7 +103,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void EveryPreviewedWeaponResolvesCreateType3ConstantAttack()
     {
-        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no constant option table, so no previewed weapon has a constant attack");
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 createType 3 constant rows resolve 0 attack for some previewed weapons (item 13250290); KMS-only whole list");
         var t = Tables();
         var seen = new HashSet<int>();
         int checkedCount = 0;

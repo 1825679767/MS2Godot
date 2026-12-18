@@ -68,7 +68,8 @@ public static class DataSets
     }
 
     /// <summary>True in the "GMS2 env" some runs use: the KMS slot (MS2_DATA) names the same folder as the GMS2 slot (MS2_GMS2_DATA), so the
-    /// KMS build of a fixture reads GMS2 data.</summary>
+    /// KMS build of a fixture reads GMS2 data. It compares the two paths only: when both variables name the KMS folder it is also true, and
+    /// the KMS asserts then skip with a GMS2 reason (a dev-only setup).</summary>
     public static bool KmsSlotHoldsGms2Data
     {
         get
