@@ -1506,7 +1506,7 @@ public class RuntimeTests
         clip.TL = Timeline.From(new JsonObject { ["frames"] = 2, ["children"] = new JsonArray { pl } }, p.Main);
         var child = (AsSprite)spCls.Construct();
         clip.addChild(child);
-        clip.Live[pl] = child;
+        clip.LiveFor(1)[0] = child;   // what the clip placed, by placement index
         var order = new List<string>();
         var childClip = (AsMovieClip)mcCls.Construct();
         childClip.TL = Timeline.From(new JsonObject { ["frames"] = 2 }, p.Main);

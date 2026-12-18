@@ -89,6 +89,8 @@ public class TooltipHoverAllocTests
     }
 
     /// <summary>Bytes per hover the tooltip movie may allocate: 792 KB before the fixes for GitHub issue #12, about 610 KB
-    /// after (two data sets). What is left is mostly the objects the movie builds (some 650 per hover).</summary>
-    const double Budget = 660 * 1024;
+    /// after (two data sets), 579-584 KB once each clip kept its placed children in an array by placement index instead of a
+    /// dictionary of its own (605-610 KB with the dictionary). What is left is mostly the objects the movie builds (some 650
+    /// per hover).</summary>
+    const double Budget = 595 * 1024;
 }

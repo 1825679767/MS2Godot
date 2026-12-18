@@ -120,7 +120,7 @@ namespace Ms2.Avm2.Flash
         // quiet movies and static subtrees instead of walking the whole display list every tick.
         readonly List<AsMovieClip> playingClips = new();
         readonly List<AsDisplayObject> advanceBuf = new();
-        readonly List<KeyValuePair<JsonObject, AsDisplayObject>> wrapBuf = new();   // Advance's copy of Live at a loop to frame 0
+        AsDisplayObject[] wrapBuf = Array.Empty<AsDisplayObject>();   // Advance's copy of a clip's Live at a loop to frame 0
         uint advanceEpoch;
         bool advancing;
         int frameHead;
@@ -507,7 +507,7 @@ namespace Ms2.Avm2.Flash
                 {
                     var pl = pls[i]; var tr = tracks[i];
                     bool alive = tr.AliveAt(f);
-                    live.TryGetValue(pl, out var cur);
+                    var cur = live[i];
                     if (alive && cur == null)
                     {
                         if (removedAt != null && pl["replace"] != null && removedAt.TryGetValue(J.Iv(pl["depth"]), out var gone))
@@ -520,12 +520,12 @@ namespace Ms2.Avm2.Flash
                         if (mc.Spares != null && mc.Spares.Remove(pl, out spare)) spare.SpareOf = null;
                         var o = spare != null && spare.Parent == null && !spare.Seen ? PlaceAgain(mc, spare, pl) : Instantiate(mc, pl, mc.TL.Scope);
                         replaceParent = null; replaceBefore = null;
-                        if (o != null) { live[pl] = o; ApplyMoves(o, pl, tr, f, MoveSpan.New); if (mc.OnStage) EnterStage(o); }
+                        if (o != null) { live[i] = o; ApplyMoves(o, pl, tr, f, MoveSpan.New); if (mc.OnStage) EnterStage(o); }
                     }
                     else if (alive) ApplyMoves(cur, pl, tr, f, f < prev ? MoveSpan.Rewind : f > prev ? prev : MoveSpan.Same);
                     else if (cur != null)
                     {
-                        live.Remove(pl);
+                        live[i] = null;
                         if (cur.Parent == mc)
                         {
                             int idx = mc.Children.IndexOf(cur);
@@ -641,11 +641,26 @@ namespace Ms2.Avm2.Flash
         public void GotoFrame(AsMovieClip mc, int f)
         {
             if (f == mc.Frame) return;
-            if (f < mc.Frame)
+            if (f < mc.Frame && mc.Live is { } placed)
             {
-                // going back: placements first shown after the target frame go; ones shown before it are kept or rebuilt
-                foreach (var (pl, o) in mc.Live.ToList())
-                    if (!AliveAt(pl, f) || J.Iv(pl["first"]) > f) { mc.Live.Remove(pl); if (o.Parent == mc) { mc.RemoveChildInternal(o, true); AsDisplayObject.MarkUnloaded(o); KeepSpare(mc, pl, o); } }
+                // going back: placements first shown after the target frame go; ones shown before it are kept or rebuilt.
+                // From a copy (pooled: a backward goto is a tooltip's every state change), as a removedFromStage handler
+                // can change Live; a slot is cleared whatever it holds by then, as the map's Remove did.
+                var pls = mc.TL.Placements;
+                int n = Math.Min(placed.Length, pls.Count);
+                var copy = System.Buffers.ArrayPool<AsDisplayObject>.Shared.Rent(n);
+                try
+                {
+                    Array.Copy(placed, copy, n);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var o = copy[i]; var pl = pls[i];
+                        if (o == null || AliveAt(pl, f) && J.Iv(pl["first"]) <= f) continue;
+                        mc.Live[i] = null;
+                        if (o.Parent == mc) { mc.RemoveChildInternal(o, true); AsDisplayObject.MarkUnloaded(o); KeepSpare(mc, pl, o); }
+                    }
+                }
+                finally { Array.Clear(copy, 0, n); System.Buffers.ArrayPool<AsDisplayObject>.Shared.Return(copy); }
             }
             BuildFrame(mc, f);
             MarkScript(mc);
@@ -1096,18 +1111,26 @@ namespace Ms2.Avm2.Flash
                 if (next == 0)
                 {
                     bool any = false;
-                    foreach (var (pl, _) in mc.Live)
-                        if (J.Iv(pl["first"]) > 0) { any = true; break; }
+                    var placed = mc.Live; var pls = mc.TL.Placements;
+                    int count = placed == null ? 0 : Math.Min(placed.Length, pls.Count);
+                    for (int i = 0; i < count && !any; i++)
+                        if (placed[i] != null && J.Iv(pls[i]["first"]) > 0) any = true;
                     if (any)
                     {
                         // from a copy, as a removedFromStage handler can change Live (Advance itself is not re-entered)
-                        foreach (var kv in mc.Live) wrapBuf.Add(kv);
+                        if (wrapBuf.Length < count) wrapBuf = new AsDisplayObject[Math.Max(count, wrapBuf.Length * 2)];
+                        Array.Copy(placed, wrapBuf, count);
                         try
                         {
-                            foreach (var (pl, ch) in wrapBuf)
-                                if (J.Iv(pl["first"]) > 0) { mc.Live.Remove(pl); if (ch.Parent == mc) { mc.RemoveChildInternal(ch, true); AsDisplayObject.MarkUnloaded(ch); KeepSpare(mc, pl, ch); } }
+                            for (int i = 0; i < count; i++)
+                            {
+                                var ch = wrapBuf[i]; var pl = pls[i];
+                                if (ch == null || J.Iv(pl["first"]) <= 0) continue;
+                                mc.Live[i] = null;
+                                if (ch.Parent == mc) { mc.RemoveChildInternal(ch, true); AsDisplayObject.MarkUnloaded(ch); KeepSpare(mc, pl, ch); }
+                            }
                         }
-                        finally { wrapBuf.Clear(); }
+                        finally { Array.Clear(wrapBuf, 0, count); }
                     }
                 }
                 BuildFrame(mc, next);

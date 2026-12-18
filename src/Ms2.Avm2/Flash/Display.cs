@@ -707,12 +707,19 @@ public class AsMovieClip : AsSprite
         if (!scriptLabels.TryGetValue(frame, out var s)) scriptLabels[frame] = s = $"{Class.Name}@{frame + 1}";
         return s;
     }
-    Dictionary<JsonObject, AsDisplayObject> live;
-    /// <summary>The timeline's placed objects by placement.</summary>
-    public Dictionary<JsonObject, AsDisplayObject> Live => live ??= new(ReferenceEqualityComparer.Instance);
-    /// <summary><see cref="Live"/>, made at the timeline's first frame build with room for all its <paramref name="placements"/>
-    /// (no regrowth while the frame places them).</summary>
-    internal Dictionary<JsonObject, AsDisplayObject> LiveFor(int placements) => live ??= new(placements, ReferenceEqualityComparer.Instance);
+    // the timeline's placed objects by placement index (TL.Placements order), null where none is placed: one slot per
+    // placement, made at the timeline's first frame build (a map by placement made a dictionary, its entries and its
+    // buckets per clip, some 4% of the bytes a tooltip open allocates)
+    AsDisplayObject[] live;
+    /// <summary>The timeline's placed objects by placement index, null when no frame was built.</summary>
+    internal AsDisplayObject[] Live => live;
+    /// <summary><see cref="Live"/> with a slot for each of the timeline's <paramref name="placements"/> (made at the first
+    /// frame build, no regrowth while a frame places them).</summary>
+    internal AsDisplayObject[] LiveFor(int placements)
+    {
+        if (live == null || live.Length < placements) Array.Resize(ref live, placements);
+        return live;
+    }
     /// <summary>
     /// The plain timeline shapes this clip's timeline removed that no script can hold (<see cref="AsDisplayObject.Seen"/>
     /// unset, no name, no drawing API used), by placement: when the timeline comes back to the placement the clip places the
