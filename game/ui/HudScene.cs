@@ -7353,11 +7353,11 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>UICutSceneMovie (0x4e7e): a usm movie plays full screen (<see cref="TickCutSceneVideo"/>); a swf movie plays in the
     /// pane's own movie (<see cref="TickCutSceneSwf"/>).</summary>
-    void TickCutSceneMovie()
+    void TickCutSceneMovie(double realDelta)
     {
         var movie = Ms2Godot.Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie;
         TickCutSceneVideo(movie);                // every frame: a stopped movie takes its layer down
-        TickCutSceneSwf(movie);
+        TickCutSceneSwf(movie, realDelta);
     }
 
     ulong slotRefreshTick;
@@ -7365,7 +7365,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
-        TickCutSceneMovie();                                  // UICutSceneMovie's pane
+        TickCutSceneMovie(Ms2Godot.GameClock.Real(delta));   // UICutSceneMovie's pane
         WeddingTick();                                        // WeddingManager::RefreshTicketsIfDirty, the hall list's vfunc_72
         CinematicTick();                                      // UICutSceneCinematic's pane (0x4e52)
         MassiveEventTick();                                   // UIMassiveEvent::vfunc_15: the step countdown

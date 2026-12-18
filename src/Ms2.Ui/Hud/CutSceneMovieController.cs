@@ -42,6 +42,8 @@ public sealed class CutSceneMovieController : UiController
     public event Action HideComplete;
     /// <summary>The movie's swf ended (onSwfStop), after Exit ran.</summary>
     public int SwfStops { get; private set; }
+    /// <summary>Raised at onSwfStop, after Exit ran.</summary>
+    public event Action SwfStopped;
 
     string pending;
     readonly Func<bool> gamepad;
@@ -70,6 +72,56 @@ public sealed class CutSceneMovieController : UiController
     }
 
     public bool Loaded => Host?.Entity != null;
+
+    /// <summary>The loaded swf's own frame rate (its SWF header), set by the host once it has read the movie; 0 while unknown.</summary>
+    public double SwfFrameRate { get; set; }
+    /// <summary>The loaded swf's own clock: seconds since its first frame was shown.</summary>
+    public double SwfClock { get; private set; }
+
+    Ms2.Avm2.Flash.AsLoader swfLoader;
+    Ms2.Avm2.Flash.AsMovieClip swfContent;
+    bool swfDriven;
+
+    /// <summary>
+    /// Deviation from the client: the loaded swf runs at its own frame rate, synced to its stream sound.
+    /// In the client the cut scene swf ran at the pane movie's rate. MovieImpl has a single FrameTime, set from the level-0 movie only
+    /// (sfr_gfx_01i.cpp:3177), and Advance runs every timeline on it (:4061-4104). So uicutscenemovie's 24 fps drove the 60 fps cut
+    /// scenes at 40% speed. Their stream sound (one block per 60 fps frame) ended long before the picture, and the trigger script's
+    /// WaitTick (the 60 fps length) moved on under the pane.
+    /// Here the Loader's content is stopped and its frame follows <see cref="SwfClock"/> at <see cref="SwfFrameRate"/>. That covers
+    /// the whole movie: no shipped cut scene swf has a sprite with more than one frame, only the main timeline moves.
+    /// The end path is the client's: the last frame comes, the movie's onPlayEnterFrame stops it and calls onSwfStop, then Exit runs.
+    /// It just comes at the own-rate length. A frame jumped over runs no script; the cut scene swfs have a script only on their
+    /// last frame (stop()), which is never jumped over.
+    /// <paramref name="soundSeconds"/> is the stream sound's play position while it plays, else negative. The clock follows it when they
+    /// drift more than 0.1 s apart, as the client's AudioMaster sync does (GFxManager's Audio(pRenderer, 0.1f, 15, AudioMaster),
+    /// gfxmanager.cpp:1220; ProcessSwfFrame @0x1426d39d0). The picture never goes back. Called once per game frame; allocates nothing.
+    /// </summary>
+    public void StepSwf(double seconds, double soundSeconds = -1)
+    {
+        if (!Loaded || Playing == null || CutSceneMovie.IsUsm(Playing)) return;
+        swfLoader ??= Host.Get(Host.Entity, "m_swfLoader") as Ms2.Avm2.Flash.AsLoader;
+        var content = swfLoader != null && swfLoader.Children.Count > 0 ? swfLoader.Children[0] as Ms2.Avm2.Flash.AsMovieClip : null;
+        if (content != swfContent)
+        {
+            // a new movie: its first frame is up now; its clock starts here, the drive once the rate is known
+            swfContent = content;
+            swfDriven = false;
+            SwfClock = 0;
+            return;
+        }
+        if (content == null) return;
+        SwfClock += seconds;
+        if (soundSeconds >= 0 && Math.Abs(soundSeconds - SwfClock) > 0.1) SwfClock = soundSeconds;
+        if (!swfDriven)
+        {
+            if (SwfFrameRate <= 0 || SwfFrameRate == Host.Player.FrameRate || !content.isPlaying || content.totalFrames < 2) return;
+            content.stop();             // the pane's frames no longer move it: the clock does
+            swfDriven = true;
+        }
+        int target = Math.Min(content.totalFrames - 1, (int)(SwfClock * SwfFrameRate + 1e-6));
+        if (target > content.Frame) Host.Player.GotoFrame(content, target);
+    }
 
     /// <summary>The host frees this pane (its movie is unloaded): the cut scene state stops reading this pane's m_exit and running its
     /// box answer, so the next movie's Esc reads its own pane (or <see cref="CutSceneMovie.ExitShown"/> without one) and the freed
@@ -113,6 +165,9 @@ public sealed class CutSceneMovieController : UiController
     {
         Playing = path;
         Hiding = false;
+        swfContent = null;
+        swfDriven = false;
+        SwfClock = 0;
         if (!Loaded) { pending = path; return; }
         if (CutSceneMovie.IsUsm(path)) PlayUsm();
         else Host.Invoke(Host.Entity, "playSwfMovie", path);
@@ -185,6 +240,7 @@ public sealed class CutSceneMovieController : UiController
             case "onSwfStop":
                 SwfStops++;
                 State.Exit();
+                SwfStopped?.Invoke();
                 return false;     // the client returns 0 after Exit (:301 falls out of the if chain)
         }
         return false;

@@ -22,6 +22,9 @@ namespace Ms2Godot.Ui;
 /// cut scene after an alt-tab is audible in the client and here.
 /// Sound fade during cut scenes (SetSoundFade @0x14190f270, uicutscenemovie.cpp:197-213) is driven by
 /// <see cref="Ms2.Ui.Hud.CutSceneMovie.SoundFade"/> (<see cref="FieldAudio.CutSceneSoundFade"/>).
+/// Deviation from the client: the swf plays at its own frame rate on the real clock, following its stream sound
+/// (<see cref="CutSceneMovieController.StepSwf"/>). The client ran it at the pane movie's 24 fps (sfr_gfx_01i.cpp:3177, FrameTime
+/// from the level-0 movie only), so the 60 fps cut scenes ran 2.5x their length, long after their sound.
 /// STILL-OPEN: a non-zero start offset (no client caller passes one).
 /// </summary>
 public partial class HudScene
@@ -40,7 +43,7 @@ public partial class HudScene
     /// <summary>Each frame: a swf path that starts makes the pane and plays it; the path that stops (Esc, the movie's own end, the
     /// server's stop) hides it; the pane goes with its onHideComplete. A usm path makes the pane too, over the HUD's video player: the pane
     /// draws the skip window (m_exit) over the picture (PlayUsm :392-404 plays in the pane's m_videoPlayer, the pane's own backdrop stays hidden).</summary>
-    void TickCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie)
+    void TickCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie, double realDelta)
     {
         while (cutSceneSwfSoundReady.TryDequeue(out var start)) start();
         string path = movie?.IsPlaying == true ? movie.Path : null;
@@ -50,6 +53,9 @@ public partial class HudScene
             if (path != null) { FreeCutSceneSwf(); OpenCutSceneSwf(movie, path); }               // a new movie replaces the old at once
             cutSceneSwfPath = path;
         }
+        // the loaded swf at its own rate on the real clock (the UI's), following its stream sound
+        if (cutSceneSwfPane != null)
+            cutSceneSwfPane.StepSwf(realDelta, CutSceneSwfSoundPlaying ? cutSceneSwfSound.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() : -1);
     }
 
     void OpenCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie, string path)
@@ -59,6 +65,12 @@ public partial class HudScene
         var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null));
         var size = ScreenMode.PixelSize(GetWindow());
         c.HideComplete += () => { if (cutSceneSwfPane == c) FreeCutSceneSwf(); };
+        if (Ms2Godot.Net.LiveSession.LiveCheck)
+        {
+            ulong opened = Time.GetTicksMsec();
+            int id = movie.CutSceneId;
+            c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(id != 0 ? ", Trigger stop request sent" : "")}");
+        }
         cutSceneSwfPane = c;
         if (cutSceneSwfLayer == null) AddChild(cutSceneSwfLayer = new CanvasLayer { Layer = 11 });   // under the message box layer (12)
         cutSceneSwfMovie = new MovieDialog(assets, c, hudModel, size);
@@ -92,6 +104,8 @@ public partial class HudScene
                 else
                 {
                     var movie = Ms2.Swf.SwfMovie.Parse(packs.Read("Resource/Gfx", entry));
+                    double rate = movie.FrameRate;
+                    cutSceneSwfSoundReady.Enqueue(() => { if (generation == cutSceneSwfSoundGeneration && cutSceneSwfPane != null) cutSceneSwfPane.SwfFrameRate = rate; });
                     pcm = Ms2.Audio.SwfStreamDecoder.Decode(movie);
                     if (pcm == null) note = "the movie has no stream sound";
                     else note = $"{(movie.SoundStream.Codec == 1 ? "ADPCM" : movie.SoundStream.Codec == 2 ? "MP3" : "PCM")} {pcm.Rate} Hz x{pcm.Channels} {pcm.Seconds:F2}s";
@@ -115,7 +129,8 @@ public partial class HudScene
             VolumeDb = volume <= 0f ? -80f : Mathf.LinearToDb(volume),
         };
         AddChild(player);
-        float offset = (Time.GetTicksMsec() - started) / 1000f;
+        // the picture's own clock once the movie shows (StepSwf), else the time since the play
+        float offset = cutSceneSwfPane.Loaded && cutSceneSwfPane.SwfClock > 0 ? (float)cutSceneSwfPane.SwfClock : (Time.GetTicksMsec() - started) / 1000f;
         if (volume > 0f && offset < pcm.Seconds) player.Play(offset);
         cutSceneSwfSound = player;
         if (live) GD.Print($"cut scene movie {cutSceneId}: {path} sound: {note}, volume {volume:F2} ({(volume > 0f ? $"plays from {offset:F2}s" : "silent")}), movie bus {SoundBuses.BusGain(SoundBuses.Movie):F2}, categories {(Ms2.Formats.Options.SoundMix.Shared.AppActive ? "on" : "muted")}");
