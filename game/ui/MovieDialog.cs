@@ -18,10 +18,11 @@ public interface IUiStageHost { UiStage UiStage { get; } }
 public partial class MovieDialog : Node2D
 {
     public UiHost Host { get; }
-    public FlashPlayer Player { get; }
+    /// <summary>The movie; null once the node is freed (<see cref="UiHost.Release"/>).</summary>
+    public FlashPlayer Player { get; private set; }
     public bool Loaded { get; }
     Control clip;
-    readonly As3View view;
+    As3View view;
     public As3View View => view;
 
     /// <summary>
@@ -443,6 +444,11 @@ public partial class MovieDialog : Node2D
         // a parent or its canvas layer shown again sets each canvas item's server visibility from its node's: a released
         // dialog stays hidden while the queue frees it
         else if (what == NotificationVisibilityChanged && released) RenderingServer.CanvasItemSetVisible(GetCanvasItem(), false);
+        // freed: the closed movie goes (its player, runtime and view), while a handler or a kept controller that still holds
+        // this dialog or its host holds only them (the client keeps the dialog object with no swf, uiswfentity.cpp:248). A
+        // dialog freed while in the tree gets this before its exit (the script's predelete runs before the node leaves its
+        // parent), so it leaves the registries here, while it still has its movie.
+        else if (what == NotificationPredelete) { Leave(); Host?.Release(); Player = null; view = null; }
     }
 
     /// <summary>

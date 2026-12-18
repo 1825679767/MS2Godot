@@ -524,6 +524,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Each bag slot's own AS object, the data its binding was made with (ASSlot's m_value18); null = not bound.</summary>
     object[] slotObjects = Array.Empty<object>();
 
+    /// <summary>UIInventoryDialog::vfunc_26 (uiinventorydialog.cpp:748, run by UISwfEntity::Unload, uiswfentity.cpp:241) drops the
+    /// dialog's per-movie values (m_210, m_1c8 and m_1e0 set to 0) after UIDialog's own; the slots' AS objects are the movie's
+    /// and go with it here (the next load binds the new movie's slots again).</summary>
+    protected internal override void OnUnload() => slotObjects = Array.Empty<object>();
+
     /// <summary>InvenSlot's bind (invenslot.cpp:1334): the slot keeps its AS object, which the cooldown events call.</summary>
     public override void OnBindData(string name, object data)
     {

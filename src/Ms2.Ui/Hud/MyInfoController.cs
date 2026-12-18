@@ -631,6 +631,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
     readonly HashSet<object> registered = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>UIMyInfoDialog::vfunc_26 (uimyinfodialog.cpp:272, run by UISwfEntity::Unload, uiswfentity.cpp:241) drops the
+    /// dialog's per-movie values (m_258 and m_280 set to 0) after UIPCInfoDialog's own; the components registered once each are
+    /// the movie's and go with it here.</summary>
+    protected internal override void OnUnload() => registered.Clear();
+
     /// <summary>ASTooltipManager::RegisterMouseEvent (astooltipmanager.cpp:26): TooltipManager.registerMouseEvent(obj).</summary>
     void RegisterMouseEvent(object c)
     {

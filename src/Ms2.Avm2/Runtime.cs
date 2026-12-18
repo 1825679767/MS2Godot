@@ -45,6 +45,16 @@ public sealed partial class Runtime
     internal readonly Dictionary<string, Flash.AsSharedObject> SharedObjects = new();
     /// <summary>The runtime running on this thread (static natives use it).</summary>
     [ThreadStatic] public static Runtime Current;
+    /// <summary>A host lets <paramref name="rt"/> go (its movie was unloaded): it stops being this thread's
+    /// <see cref="Current"/>, which a Guard leaves set to the first runtime it ran on this thread, and no Guard sets it back
+    /// when one ends (one it runs in, or a later one that found it current).</summary>
+    public static void Release(Runtime rt)
+    {
+        if (rt == null) return;
+        rt.released = true;
+        if (ReferenceEquals(Current, rt)) Current = null;
+    }
+    bool released;
     /// <summary>Instruction budget per top-level call (guards against endless loops in a scan); 0 = none.</summary>
     public long Budget;
     internal long budgetLeft;
@@ -442,7 +452,7 @@ public sealed partial class Runtime
         catch (AsThrow t) { OutputError(what, detail, t); return false; }
         catch (BudgetExceeded) when (guardDepth == 1) { Errors.Add(Label(what, detail) + ": instruction budget exceeded"); return false; }
         catch (Exception e) when (e is not OutOfMemoryException) { Errors.Add(Label(what, detail) + ": internal " + e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("Ms2.Avm2"))?.Trim()); return false; }
-        finally { guardDepth--; Current = prev ?? this; }
+        finally { guardDepth--; Current = prev is { released: false } ? prev : released ? null : this; }
     }
     static string Label(string what, string detail) => detail == null ? what : what + " " + detail;
 
