@@ -24,10 +24,10 @@ public sealed class NativeMethod : MethodImpl
     /// <summary>The same call for exactly two arguments, without an array (null: <see cref="Invoke2"/> makes one).</summary>
     readonly Func<object, object, object, object> fn2;
     /// <summary>Whether <see cref="fn"/> only reads its argument array while it runs (a flash class member's caller, which
-    /// coerces the values into the member's own parameters): three arguments then go in a reused array.</summary>
+    /// coerces the values into the member's own parameters): two or three arguments then go in a reused array.</summary>
     readonly bool keepsNoArgs;
-    [ThreadStatic] static object[][] threes;
-    [ThreadStatic] static int threeDepth;
+    [ThreadStatic] static object[][] twos, threes;
+    [ThreadStatic] static int twoDepth, threeDepth;
     public NativeMethod(string name, Func<object, object[], object> fn, Func<object, object, object> fn1 = null, Func<object, object, object, object> fn2 = null, bool keepsNoArgs = false)
     { Name = name; this.fn = fn; this.fn1 = fn1; this.fn2 = fn2; this.keepsNoArgs = keepsNoArgs; }
     /// <summary>Sees every native call on this thread before it runs (the equivalence tests trace the interpreter and the
@@ -40,8 +40,21 @@ public sealed class NativeMethod : MethodImpl
     }
     public override object Invoke1(object self, object arg) =>
         fn1 != null && Observer == null ? fn1(self, arg) : Invoke(self, new[] { arg });
-    public override object Invoke2(object self, object a0, object a1) =>
-        fn2 != null && Observer == null ? fn2(self, a0, a1) : Invoke(self, new[] { a0, a1 });
+    /// <summary>Two arguments without an array: <see cref="fn2"/>, else a reused array per call depth when the call keeps
+    /// none (an observer sees a new one, as it may keep it).</summary>
+    public override object Invoke2(object self, object a0, object a1)
+    {
+        if (Observer != null) return Invoke(self, new[] { a0, a1 });
+        if (fn2 != null) return fn2(self, a0, a1);
+        if (!keepsNoArgs) return fn(self, new[] { a0, a1 });
+        int d = twoDepth;
+        twos ??= new object[8][];
+        if (d == twos.Length) Array.Resize(ref twos, d * 2);
+        var a = twos[d] ??= new object[2];
+        a[0] = a0; a[1] = a1; twoDepth = d + 1;
+        try { return fn(self, a); }
+        finally { a[0] = null; a[1] = null; twoDepth = d; }
+    }
     /// <summary><see cref="Invoke2"/> with three arguments: a reused array per call depth when the call keeps none
     /// (an observer sees a new one, as it may keep it).</summary>
     public override object Invoke3(object self, object a0, object a1, object a2)

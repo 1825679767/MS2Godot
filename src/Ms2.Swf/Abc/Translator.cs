@@ -28,7 +28,12 @@ public sealed class Translator
     /// <summary>Calls with one to three arguments pass them without a per-call array (<c>rt.CallProperty1..3</c>,
     /// <c>rt.Invoke1</c>, <c>Gen.CallSuper1</c>).</summary>
     public readonly bool V5;
-    public Translator(AbcFile abc, bool v4 = false, bool v5 = false) { this.abc = abc; V4 = v4; V5 = v5; }
+
+    /// <summary>Version 6: Numbers in C# doubles. A version 4 body keeps a Number result of arithmetic (and the
+    /// registers that only ever hold such Numbers) unboxed, and boxes it (Rt.Num, the box the old text made) only where an
+    /// instruction takes an object: arithmetic on Numbers no longer allocates a box per step.</summary>
+    public readonly bool V6;
+    public Translator(AbcFile abc, bool v4 = false, bool v5 = false, bool v6 = false) { this.abc = abc; V4 = v4; V5 = v5; V6 = v6; }
 
     /// <summary>The placeholder <see cref="Body"/> puts where the method's name goes.</summary>
     public const string NamePlaceholder = "@NAME@";
@@ -218,6 +223,248 @@ public sealed class Translator
         return bad;
     }
 
+    // ---- version 6: Numbers unboxed ------------------------------------------------------------------------------
+
+    /// <summary>What a stack value is in a version 6 body: an object (O), an object known to be a number (N: an int or
+    /// uint constant or an int operation's result, so reading its Number has no side effect), or a Number held unboxed
+    /// in the double local <c>d{slot}</c> (D). The value a D stands for is <c>Rt.Num(d)</c>, the box the object text made.</summary>
+    enum Kd : byte { None, O, N, D }
+
+    // the method being translated as version 6: the stack kinds before each instruction, the registers held as doubles
+    // (n{r}), and the stack slots that ever hold a double (d{s})
+    bool typed;
+    Kd[][] kin;
+    bool[] dreg, dslot;
+    // the register each double slot was copied from by getlocal and still equals (-1: none), before each instruction,
+    // and the registers whose box is cached in b{r} (one box per store, however many generic reads follow)
+    int[][] alias;
+    bool[] cached;
+
+    static Kd Join(Kd a, Kd b) => a == Kd.None ? b : b == Kd.None || a == b ? a : Kd.O;
+    static bool IsNum(Kd k) => k is Kd.N or Kd.D;
+
+    static bool SetLocal(byte op, out int r)
+    {
+        r = op switch { 0x63 => -1, >= 0xD4 and <= 0xD7 => op - 0xD4, _ => -2 };
+        return r != -2;
+    }
+    static bool GetLocal(byte op, out int r)
+    {
+        r = op switch { 0x62 => -1, >= 0xD0 and <= 0xD3 => op - 0xD0, _ => -2 };
+        return r != -2;
+    }
+
+    /// <summary>The kind of the one value an instruction pushes, from the kinds it pops (top <paramref name="t0"/>).</summary>
+    Kd PushKind(Insn x, Kd t0, Kd t1)
+    {
+        switch (x.Op)
+        {
+            case 0x28: case 0x2F: case 0x75: case 0x90: case 0x91: case 0x93: case 0xA1: case 0xA2: case 0xA3: case 0xA4: return Kd.D;
+            case 0xA0: return IsNum(t0) && IsNum(t1) ? (t0 == Kd.D || t1 == Kd.D ? Kd.D : Kd.N) : Kd.O;
+            case 0x24: case 0x25: case 0x2D: case 0x2E: case 0x73: case 0x74: case 0x97: case >= 0xA5 and <= 0xAA:
+            case 0xC0: case 0xC1: case 0xC4: case 0xC5: case 0xC6: case 0xC7: return Kd.N;
+        }
+        if (GetLocal(x.Op, out int r)) return dreg[r < 0 ? x.A : r] ? Kd.D : Kd.O;
+        return Kd.O;
+    }
+
+    /// <summary>The stack kinds after instruction <paramref name="i"/>, from those before it.</summary>
+    Kd[] Out(Code c, int i, Kd[] k)
+    {
+        var x = c.Ins[i];
+        var e = Effect(x).Value;
+        int d = k.Length, keep = d - e.Pop;
+        var o = new Kd[keep + e.Push];
+        Array.Copy(k, o, keep);
+        Kd t0 = d > 0 ? k[d - 1] : Kd.O, t1 = d > 1 ? k[d - 2] : Kd.O;
+        if (x.Op == 0x2A) { o[d - 1] = t0; o[d] = t0; }
+        else if (x.Op == 0x2B) { o[d - 2] = t0; o[d - 1] = t1; }
+        else if (e.Push == 1) o[keep] = PushKind(x, t0, t1);
+        return o;
+    }
+
+    /// <summary>The instructions control goes to after <paramref name="i"/> (exception edges aside).</summary>
+    static IEnumerable<int> Next(Code c, int i)
+    {
+        var x = c.Ins[i];
+        if (x.Op == 0x1B) { foreach (int t in c.Cases[i]) yield return t; yield break; }
+        if (x.Op >= 0x0C && x.Op <= 0x1A) yield return c.Target[i];
+        if (!Ends(x.Op)) yield return i + 1;
+    }
+
+    /// <summary>Fills <see cref="kin"/> for the registers in <see cref="dreg"/>: kinds meet at a merge (D and anything
+    /// else is O, boxed on the way in); a handler starts with the thrown object.</summary>
+    void Kinds(Code c, int[] depth)
+    {
+        int n = c.Ins.Count;
+        kin = new Kd[n + 1][];
+        var work = new Stack<int>();
+        void Reach(int t, Kd[] k)
+        {
+            if (t < 0 || t > n) return;
+            var cur = kin[t];
+            if (cur == null) { kin[t] = (Kd[])k.Clone(); work.Push(t); return; }
+            bool ch = false;
+            for (int j = 0; j < cur.Length; j++) { var nk = Join(cur[j], k[j]); if (nk != cur[j]) { cur[j] = nk; ch = true; } }
+            if (ch) work.Push(t);
+        }
+        Reach(0, Array.Empty<Kd>());
+        foreach (var h in c.Handlers) Reach(h.Target, new[] { Kd.O });
+        while (work.Count > 0)
+        {
+            int i = work.Pop();
+            if (i >= n || depth[i] < 0 || Effect(c.Ins[i]) == null) continue;
+            var o = Out(c, i, kin[i]);
+            foreach (int t in Next(c, i)) Reach(t, o);
+        }
+    }
+
+    /// <summary>
+    /// Picks the registers a version 6 body holds as doubles and fills the stack kinds. A register qualifies when every
+    /// store puts a Number or a number in it (at least one a Number result), it is never killed or enumerated by
+    /// hasnext2, and it is stored on every path before it is read (a register starts undefined); handlers assume
+    /// nothing stored. Dropping a register can drop another (its stores read the first), so it runs to a fixed point.
+    /// </summary>
+    void Typed(Code c, int[] depth)
+    {
+        var ins = c.Ins; int n = ins.Count;
+        var cand = new bool[regs];
+        for (int r = 1; r < used; r++) cand[r] = true;
+        for (int i = 0; i < n; i++)
+        {
+            if (depth[i] < 0) continue;
+            var x = ins[i];
+            if (x.Op == 0x08 && x.A < regs) cand[x.A] = false;
+            if (x.Op == 0x32) { cand[x.A] = false; cand[x.B] = false; }
+        }
+        for (;;)
+        {
+            dreg = (bool[])cand.Clone();
+            Kinds(c, depth);
+            var hasD = new bool[regs];
+            for (int i = 0; i < n; i++)
+            {
+                if (depth[i] < 0 || kin[i] == null || !SetLocal(ins[i].Op, out int r)) continue;
+                if (r < 0) r = ins[i].A;
+                var k = kin[i][^1];
+                if (k == Kd.O) cand[r] = false;
+                else if (k == Kd.D) hasD[r] = true;
+            }
+            for (int r = 0; r < regs; r++) if (!hasD[r]) cand[r] = false;
+            Assigned(c, depth, cand);
+            if (cand.AsSpan().SequenceEqual(dreg)) break;
+        }
+        dslot = new bool[depth.Max() + 2];
+        for (int i = 0; i < n; i++)
+        {
+            if (kin[i] == null) continue;
+            for (int p = 0; p < kin[i].Length; p++) if (kin[i][p] == Kd.D) dslot[p] = true;
+            if (depth[i] >= 0 && Effect(ins[i]) != null)
+            {
+                var o = Out(c, i, kin[i]);
+                for (int p = 0; p < o.Length; p++) if (o[p] == Kd.D) dslot[p] = true;
+            }
+        }
+        typed = dreg.Contains(true) || dslot.Contains(true);
+    }
+
+    /// <summary>Drops from <paramref name="cand"/> each register read where some path has not stored it.</summary>
+    void Assigned(Code c, int[] depth, bool[] cand)
+    {
+        var ins = c.Ins; int n = ins.Count;
+        var st = new bool[n + 1][];
+        var work = new Stack<int>();
+        void Reach(int t, bool[] a)
+        {
+            if (t < 0 || t > n) return;
+            var cur = st[t];
+            if (cur == null) { st[t] = (bool[])a.Clone(); work.Push(t); return; }
+            bool ch = false;
+            for (int j = 0; j < cur.Length; j++) if (cur[j] && !a[j]) { cur[j] = false; ch = true; }
+            if (ch) work.Push(t);
+        }
+        Reach(0, new bool[regs]);
+        foreach (var h in c.Handlers) Reach(h.Target, new bool[regs]);
+        while (work.Count > 0)
+        {
+            int i = work.Pop();
+            if (i >= n || depth[i] < 0 || Effect(ins[i]) == null) continue;
+            var x = ins[i];
+            var a = st[i];
+            int rd = GetLocal(x.Op, out int g) ? (g < 0 ? x.A : g) : x.Op is 0x92 or 0x94 or 0xC2 or 0xC3 ? x.A : -1;
+            if (rd >= 0 && !a[rd]) cand[rd] = false;
+            if (SetLocal(x.Op, out int w)) { a = (bool[])a.Clone(); a[w < 0 ? x.A : w] = true; }
+            foreach (int t in Next(c, i)) Reach(t, a);
+        }
+    }
+
+    /// <summary>The register stores and copies of an instruction for <see cref="alias"/>: the slots after
+    /// <paramref name="i"/> from those before (<paramref name="a"/>).</summary>
+    int[] AliasOut(Code c, int i, int[] a, int dout)
+    {
+        var x = c.Ins[i];
+        int d = a.Length, keep = Math.Min(d - Effect(x).Value.Pop, dout);
+        var o = new int[dout];
+        Array.Fill(o, -1);
+        Array.Copy(a, o, keep);
+        if (GetLocal(x.Op, out int g)) { int r = g < 0 ? x.A : g; if (dreg[r]) o[d] = r; }
+        else if (x.Op == 0x2A) { o[d - 1] = a[d - 1]; o[d] = a[d - 1]; }
+        else if (x.Op == 0x2B) { o[d - 2] = a[d - 1]; o[d - 1] = a[d - 2]; }
+        else if (x.Op == 0x75 && kin[i][d - 1] == Kd.D) o[d - 1] = a[d - 1];
+        int st = SetLocal(x.Op, out int w) ? (w < 0 ? x.A : w) : x.Op is 0x92 or 0x94 or 0xC2 or 0xC3 ? x.A : -1;
+        if (st >= 0 && dreg[st]) for (int j = 0; j < o.Length; j++) if (o[j] == st) o[j] = -1;
+        return o;
+    }
+
+    /// <summary>Fills <see cref="alias"/>: a slot keeps its register where every path in agrees; a handler starts with none.</summary>
+    void Aliases(Code c, int[] depth)
+    {
+        int n = c.Ins.Count;
+        alias = new int[n + 1][];
+        cached = new bool[regs];
+        var work = new Stack<int>();
+        void Reach(int t, int[] a)
+        {
+            if (t < 0 || t > n) return;
+            var cur = alias[t];
+            if (cur == null) { alias[t] = (int[])a.Clone(); work.Push(t); return; }
+            bool ch = false;
+            for (int j = 0; j < cur.Length; j++) if (cur[j] >= 0 && cur[j] != a[j]) { cur[j] = -1; ch = true; }
+            if (ch) work.Push(t);
+        }
+        Reach(0, Array.Empty<int>());
+        foreach (var h in c.Handlers) Reach(h.Target, new[] { -1 });
+        while (work.Count > 0)
+        {
+            int i = work.Pop();
+            if (i >= n || depth[i] < 0 || kin[i] == null || Effect(c.Ins[i]) == null) continue;
+            var e = Effect(c.Ins[i]).Value;
+            var o = AliasOut(c, i, alias[i], depth[i] - e.Pop + e.Push);
+            foreach (int t in Next(c, i)) Reach(t, o);
+        }
+    }
+
+    /// <summary>The box of double slot <paramref name="p"/> into s{p}: a copy of a typed register takes the register's
+    /// cached box (made at most once per store), any other double a new one.</summary>
+    string Box(int p, int[] a)
+    {
+        int r = a != null && p < a.Length ? a[p] : -1;
+        if (r < 0) return $"s{p} = Rt.Num(d{p}); ";
+        cached[r] = true;
+        return $"s{p} = (b{r} ??= Rt.Num(n{r})); ";
+    }
+
+    /// <summary>The boxing on the way from stack kinds <paramref name="from"/> (register copies <paramref name="a"/>) to
+    /// instruction <paramref name="t"/>: each double that arrives where the kinds met as an object.</summary>
+    string EdgeBox(Kd[] from, int[] a, int t)
+    {
+        var to = t < kin.Length ? kin[t] : null;
+        if (to == null) return "";
+        var sb = new StringBuilder();
+        for (int p = 0; p < from.Length; p++) if (from[p] == Kd.D && to[p] != Kd.D) sb.Append(Box(p, a));
+        return sb.ToString();
+    }
+
     string Method(MethodInfo m)
     {
         var c = Decode(m);
@@ -264,6 +511,9 @@ public sealed class Translator
             if (why != null) Fallbacks[why] = Fallbacks.GetValueOrDefault(why) + 1;
             else v4 = true;
         }
+        typed = false;
+        if (v4 && V6) Typed(c, depth);
+        if (typed) Aliases(c, depth);
 
         var sb = new StringBuilder();
         string ind = "        ";
@@ -283,9 +533,15 @@ public sealed class Translator
         {
             if (labels.Contains(i)) sb.Append(ind).AppendLine($"L{i}: Gen.Tick(rt);");
             if (depth[i] < 0) continue;
-            if (eh) sb.Append(ind).Append($"P = {i}; ");
-            else sb.Append(ind);
-            sb.AppendLine(Insn(c, i, depth[i]));
+            var text = Insn(c, i, depth[i]);
+            // a version 6 no-op (a convert_d of a double) has no line
+            if (text.Length > 0) sb.Append(ind).Append(eh ? $"P = {i}; " : "").AppendLine(text);
+            if (typed && kin[i] != null && alias[i] != null && !Ends(ins[i].Op) && labels.Contains(i + 1) && Effect(ins[i]) != null)
+            {
+                var e = Effect(ins[i]).Value;
+                var eb = EdgeBox(Out(c, i, kin[i]), AliasOut(c, i, alias[i], depth[i] - e.Pop + e.Push), i + 1);
+                if (eb.Length > 0) sb.Append(ind).AppendLine(eb);
+            }
         }
         if (labels.Contains(n)) sb.Append(ind).AppendLine($"L{n}:");
         sb.Append(ind).AppendLine("return Rt.Undef;");
@@ -296,6 +552,8 @@ public sealed class Translator
             sb.AppendLine("        }");
         }
         sb.AppendLine("    }");
+        // the register stores clear a box cache only where some read takes it
+        if (typed) for (int r = 0; r < regs; r++) if (dreg[r] && !cached[r]) sb.Replace($" b{r} = null;", "");
 
         var head = new StringBuilder();
         head.AppendLine($"    public static object {NamePlaceholder}(AbcMethod m, object self, object[] args)");
@@ -313,10 +571,16 @@ public sealed class Translator
             head.AppendLine(";");
             head.AppendLine($"        Gen.Params(m, args, {used});");
             if (sdepth.Max() > 0) head.AppendLine("        Gen.ScopeStack c = default;");
+            if (typed && dreg.Contains(true))
+                head.AppendLine("        double " + string.Join(", ", Enumerable.Range(0, regs).Where(r => dreg[r]).Select(r => $"n{r} = 0")) + ";");
+            if (typed && cached.Contains(true))
+                head.AppendLine("        object " + string.Join(", ", Enumerable.Range(0, regs).Where(r => cached[r]).Select(r => $"b{r} = null")) + ";");
         }
         head.Append("        object ");
         for (int i = 0; i < maxDepth; i++) head.Append(i == 0 ? "" : ", ").Append($"s{i} = null");
         head.AppendLine(";");
+        if (typed && dslot.Contains(true))
+            head.AppendLine("        double " + string.Join(", ", Enumerable.Range(0, dslot.Length).Where(p => dslot[p]).Select(p => $"d{p} = 0")) + ";");
         return head.Append(sb).ToString();
     }
 
@@ -342,6 +606,130 @@ public sealed class Translator
     }
 
     string Insn(Code c, int i, int d)
+    {
+        if (!typed || Effect(c.Ins[i]) == null) return InsnObj(c, i, d);
+        var x = c.Ins[i];
+        var k = kin[i];
+        var a = alias[i];
+        // the kinds pass reaches what the depth pass reaches, so this is only a guard: no kinds, no doubles
+        if (k == null || a == null) return InsnObj(c, i, d);
+        var text = TypedInsn(c, i, d, k);
+        if (text == null)
+        {
+            // an instruction that takes objects: its double operands boxed first
+            var box = new StringBuilder();
+            for (int p = d - Effect(x).Value.Pop; p < d; p++) if (k[p] == Kd.D) box.Append(Box(p, a));
+            text = box + InsnObj(c, i, d);
+        }
+        if (x.Op is >= 0x0C and <= 0x1B)
+        {
+            // the doubles left under a branch, boxed on the edge whose target holds them as objects: a jump or a
+            // switch boxes before it (a switch's boxing is shared by its cases), a conditional branch inside its taken
+            // edge; its fall-through edge is boxed after it, like any fall-through into a label
+            var o = Out(c, i, k);
+            if (x.Op is 0x10 or 0x1B)
+            {
+                var sb = new StringBuilder();
+                for (int p = 0; p < o.Length; p++)
+                    if (o[p] == Kd.D && Next(c, i).Any(t => t < kin.Length && kin[t] != null && kin[t][p] != Kd.D)) sb.Append(Box(p, a));
+                return sb + text;
+            }
+            var eb = EdgeBox(o, a, c.Target[i]);
+            string go = $"goto L{c.Target[i]};";
+            if (eb.Length > 0)
+                text = text.EndsWith(go, StringComparison.Ordinal) ? text[..^go.Length] + "{ " + eb + go + " }" : eb + text;
+        }
+        return text;
+    }
+
+    /// <summary>The version 6 text of an instruction that reads or makes doubles; null for the object text.</summary>
+    string TypedInsn(Code c, int i, int d, Kd[] k)
+    {
+        var x = c.Ins[i];
+        int a = x.A;
+        bool D(int j) => k[d - 1 - j] == Kd.D;
+        bool Num(int j) => IsNum(k[d - 1 - j]);
+        string S(int j) => "s" + (d - 1 - j);
+        string Dn(int j) => "d" + (d - 1 - j);
+        string NumX(int j) => D(j) ? Dn(j) : $"Rt.ToNumber({S(j)})";
+        string IntX(int j) => D(j) ? $"Rt.ToInt32({Dn(j)})" : $"Rt.ToInt32({S(j)})";
+        string UintX(int j) => D(j) ? $"(uint)Rt.ToInt32({Dn(j)})" : $"Rt.ToUint32({S(j)})";
+        string Truthy(int j) => $"({Dn(j)} != 0 && !double.IsNaN({Dn(j)}))";
+        // both operands numbers, one a double: the relation and equality need no conversion with side effects
+        bool Both() => Num(0) && Num(1) && (D(0) || D(1));
+        string Rel(string op) => $"{NumX(1)} {op} {NumX(0)}";
+        string Cmp(string cond) => $"if ({cond}) goto L{c.Target[i]};";
+        string ka = c.KAt[i] >= 0 ? $"K[{c.KAt[i]}]" : null;
+        bool Int1() => D(0);
+        bool Int2() => D(0) || D(1);
+        if (GetLocal(x.Op, out int g)) { int r = g < 0 ? a : g; return dreg[r] ? $"d{d} = n{r};" : null; }
+        // a store clears the register's box cache (the clear is dropped where no read takes the cache)
+        if (SetLocal(x.Op, out int w)) { int r = w < 0 ? a : w; return !dreg[r] ? null : D(0) ? $"n{r} = {Dn(0)}; b{r} = null;" : $"n{r} = Rt.ToNumber({S(0)}); b{r} = null;"; }
+        switch (x.Op)
+        {
+            case 0x28: return $"d{d} = double.NaN;";
+            case 0x2F: return $"d{d} = abc.Doubles[{ka}];";
+            case 0x75: return D(0) ? "" : $"{Dn(0)} = Rt.ToNumber({S(0)});";
+            case 0x90: return $"{Dn(0)} = -{NumX(0)};";
+            case 0x91: return $"{Dn(0)} = {NumX(0)} + 1;";
+            case 0x93: return $"{Dn(0)} = {NumX(0)} - 1;";
+            case 0xA0: return Both() ? $"{Dn(1)} = {Rel("+")};" : null;
+            case 0xA1: return $"{Dn(1)} = {Rel("-")};";
+            case 0xA2: return $"{Dn(1)} = {Rel("*")};";
+            case 0xA3: return $"{Dn(1)} = {Rel("/")};";
+            case 0xA4: return $"{Dn(1)} = {Rel("%")};";
+            case 0x29: return ";";
+            case 0x2A: return D(0) ? $"d{d} = {Dn(0)};" : null;
+            case 0x2B:
+            {
+                if (!D(0) && !D(1)) return null;
+                string lo = (D(1) ? "d" : "s") + (d - 2), hi = (D(0) ? "d" : "s") + (d - 1);
+                string nlo = (D(0) ? "d" : "s") + (d - 2), nhi = (D(1) ? "d" : "s") + (d - 1);
+                return $"{{ var ta = {lo}; var tb = {hi}; {nlo} = tb; {nhi} = ta; }}";
+            }
+            case 0x92: return dreg[a] ? $"n{a} += 1; b{a} = null;" : null;
+            case 0x94: return dreg[a] ? $"n{a} -= 1; b{a} = null;" : null;
+            case 0xC2: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) + 1; b{a} = null;" : null;
+            case 0xC3: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) - 1; b{a} = null;" : null;
+            case 0x11: return D(0) ? Cmp(Truthy(0)) : null;
+            case 0x12: return D(0) ? Cmp("!" + Truthy(0)) : null;
+            case 0x96: return D(0) ? $"{S(0)} = Rt.Box(!{Truthy(0)});" : null;
+            case 0x0C: return Both() ? Cmp($"!({Rel("<")})") : null;
+            case 0x0D: return Both() ? Cmp($"!({Rel("<=")})") : null;
+            case 0x0E: return Both() ? Cmp($"!({Rel(">")})") : null;
+            case 0x0F: return Both() ? Cmp($"!({Rel(">=")})") : null;
+            case 0x13: case 0x19: return Both() ? Cmp(Rel("==")) : null;
+            case 0x14: case 0x1A: return Both() ? Cmp(Rel("!=")) : null;
+            case 0x15: return Both() ? Cmp(Rel("<")) : null;
+            case 0x16: return Both() ? Cmp(Rel("<=")) : null;
+            case 0x17: return Both() ? Cmp(Rel(">")) : null;
+            case 0x18: return Both() ? Cmp(Rel(">=")) : null;
+            case 0xAB: case 0xAC: return Both() ? $"{S(1)} = Rt.Box({Rel("==")});" : null;
+            case 0xAD: return Both() ? $"{S(1)} = Rt.Box({Rel("<")});" : null;
+            case 0xAE: return Both() ? $"{S(1)} = Rt.Box({Rel("<=")});" : null;
+            case 0xAF: return Both() ? $"{S(1)} = Rt.Box({Rel(">")});" : null;
+            case 0xB0: return Both() ? $"{S(1)} = Rt.Box({Rel(">=")});" : null;
+            // int and uint operations on a double: the same conversions, from the double
+            case 0x73: return Int1() ? $"{S(0)} = Rt.Box({IntX(0)});" : null;
+            case 0x74: return Int1() ? $"{S(0)} = Rt.Uint({UintX(0)});" : null;
+            case 0x97: return Int1() ? $"{S(0)} = Rt.Box(~{IntX(0)});" : null;
+            case 0xC0: return Int1() ? $"{S(0)} = Rt.Box({IntX(0)} + 1);" : null;
+            case 0xC1: return Int1() ? $"{S(0)} = Rt.Box({IntX(0)} - 1);" : null;
+            case 0xC4: return Int1() ? $"{S(0)} = Rt.Box(-{IntX(0)});" : null;
+            case 0xA5: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} << ({IntX(0)} & 31));" : null;
+            case 0xA6: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} >> ({IntX(0)} & 31));" : null;
+            case 0xA7: return Int2() ? $"{S(1)} = Rt.Uint({UintX(1)} >> ({IntX(0)} & 31));" : null;
+            case 0xA8: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} & {IntX(0)});" : null;
+            case 0xA9: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} | {IntX(0)});" : null;
+            case 0xAA: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} ^ {IntX(0)});" : null;
+            case 0xC5: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} + {IntX(0)});" : null;
+            case 0xC6: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} - {IntX(0)});" : null;
+            case 0xC7: return Int2() ? $"{S(1)} = Rt.Box({IntX(1)} * {IntX(0)});" : null;
+        }
+        return null;
+    }
+
+    string InsnObj(Code c, int i, int d)
     {
         var x = c.Ins[i];
         int a = x.A, b = x.B;

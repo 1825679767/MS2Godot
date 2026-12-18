@@ -196,7 +196,7 @@ public static class Interp
                         case 0x1B: // lookupswitch
                         {
                             int idx = Rt.ToInt32(Pop()); var cs = code.Cases[at];
-                            pc = idx >= 0 && idx + 1 < cs.Length ? cs[idx + 1] : cs[0];
+                            pc = idx >= 0 && idx < cs.Length - 1 ? cs[idx + 1] : cs[0];   // idx + 1 overflows at int.MaxValue
                             break;
                         }
                         case 0x1C: scopes.Add((Pop(), true)); break;

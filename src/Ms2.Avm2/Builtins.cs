@@ -546,12 +546,17 @@ static class Builtins
         var m = rt.NewNativeClass("Math", rt.ObjectClass);
         foreach (var (k, v) in new[] { ("PI", Math.PI), ("E", Math.E), ("LN10", Math.Log(10)), ("LN2", Math.Log(2)), ("LOG10E", Math.Log10(Math.E)), ("LOG2E", Math.Log2(Math.E)), ("SQRT1_2", Math.Sqrt(0.5)), ("SQRT2", Math.Sqrt(2)) })
             Runtime.Const(m, k, v);
-        void F(string n, Func<double, double> f) => Runtime.Method(m.Traits, n, (s, a) => Rt.Num(f(Rt.ToNumber(A(a, 0)))));
+        // one argument (or two for atan2/pow), the common call, takes no array
+        void M(string n, Func<object, object[], object> f, Func<object, object, object> f1 = null, Func<object, object, object, object> f2 = null) =>
+            m.Traits.Set(new Binding { Ns = Ns.Public, Local = n, Kind = BindingKind.Method, Method = new NativeMethod(n, f, f1, f2) });
+        void F(string n, Func<double, double> f) => M(n, (s, a) => Rt.Num(f(Rt.ToNumber(A(a, 0)))), (s, x) => Rt.Num(f(Rt.ToNumber(x))));
         F("abs", Math.Abs); F("ceil", Math.Ceiling); F("floor", Math.Floor); F("round", x => Math.Floor(x + 0.5)); F("sqrt", Math.Sqrt);
         F("sin", Math.Sin); F("cos", Math.Cos); F("tan", Math.Tan); F("asin", Math.Asin); F("acos", Math.Acos); F("atan", Math.Atan);
         F("exp", Math.Exp); F("log", Math.Log);
-        Runtime.Method(m.Traits, "atan2", (s, a) => Rt.Num(Math.Atan2(Rt.ToNumber(A(a, 0)), Rt.ToNumber(A(a, 1)))));
-        Runtime.Method(m.Traits, "pow", (s, a) => Rt.Num(Math.Pow(Rt.ToNumber(A(a, 0)), Rt.ToNumber(A(a, 1)))));
+        M("atan2", (s, a) => Rt.Num(Math.Atan2(Rt.ToNumber(A(a, 0)), Rt.ToNumber(A(a, 1)))),
+            f2: (s, y, x) => { double dy = Rt.ToNumber(y); return Rt.Num(Math.Atan2(dy, Rt.ToNumber(x))); });
+        M("pow", (s, a) => Rt.Num(Math.Pow(Rt.ToNumber(A(a, 0)), Rt.ToNumber(A(a, 1)))),
+            f2: (s, x, y) => { double dx = Rt.ToNumber(x); return Rt.Num(Math.Pow(dx, Rt.ToNumber(y))); });
         // Every argument is converted, in order, before the answer (valueOf runs on each even after a NaN); any NaN gives
         // NaN; Math.Max/Min order +0 above -0. Two arguments (the common call) take no array.
         static double Pick(double x, double y, bool max) => double.IsNaN(x) || double.IsNaN(y) ? double.NaN : max ? Math.Max(x, y) : Math.Min(x, y);
