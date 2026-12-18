@@ -536,7 +536,7 @@ public sealed class DungeonRoomDialogController : UiController
     // ---- tooltips ----
 
     /// <summary>The reward preview slots' tooltips ("DungeonRoomDialog_n", the panel's binder): the item's tooltip with the made item's trade lines.</summary>
-    public override IDictionary<string, object> GetSlotTooltip(string name) => Panel?.SlotTooltip(name);
+    public override IDictionary<string, object> GetSlotTooltip(string name) => Panel?.SlotTooltip(name) ?? base.GetSlotTooltip(name);
 
     /// <summary>
     /// vfunc_49 (@0x1412b87c0, uidungeonroomdialog.cpp:1934; the tooltips of the movie's names, they need a room): "m_partyMembers" shows

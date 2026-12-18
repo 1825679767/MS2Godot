@@ -26,7 +26,7 @@ public partial class TalkCinematicTests
         return packs;
     }
 
-    const int Guard = 11000349;     // the Royal Guard by the Tria spawn plaza; the illust name is synthetic
+    internal const int Guard = 11000349;     // the Royal Guard by the Tria spawn plaza; the illust name is synthetic
 
     static TalkCinematicController.TalkContent Choices() => new()
     {
@@ -34,7 +34,7 @@ public partial class TalkCinematicTests
         Distractors = { ("Sell me on this Tria business.", true), ("What happened to the empress's celebration?", true), ("Hey there. I'm new in town.", true) },
     };
 
-    static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
+    internal static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
                                                                    Action<TalkCinematicController> setup = null, int jobGroup = 0,
                                                                    bool open = true)
     {
@@ -434,9 +434,9 @@ public partial class TalkCinematicTests
         Assert.That(Rt.ToBoolean(h.Get(h.Get(Script(h), "m_buttons"), "visible")), Is.True);
     }
 
-    const int Quest = 90000000;     // "A New Path": exp 450, meso 1000, item 20000028 x10 (questdata.xml)
+    internal const int Quest = 90000000;     // "A New Path": exp 450, meso 1000, item 20000028 x10 (questdata.xml)
 
-    static TalkCinematicController.QuestReward NewPathReward() => new() { Exp = 450, Meso = 1000, ChoiceRewards = { (20000028, 1, 10) } };
+    internal static TalkCinematicController.QuestReward NewPathReward() => new() { Exp = 450, Meso = 1000, ChoiceRewards = { (20000028, 1, 10) } };
 
     [Test]
     [GameData]

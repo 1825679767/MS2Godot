@@ -1152,7 +1152,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>
-    /// The slots' ITooltip::vfunc_0 through NotifyDragSlot::GetSlotTooltip: null for a name no slot of the bags has; an
+    /// The slots' ITooltip::vfunc_0 through NotifyDragSlot::GetSlotTooltip: another name goes to the shared binding table (the base); an
     /// empty object when the slot gives none (GetSlotTooltip makes the object before asking the slot).
     /// </summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
@@ -1163,7 +1163,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index)
             && gemBagRecord != null && (uint)index < GemTypes.Length)
             return GemTooltip(index) ?? new AsTooltip();
-        return null;
+        return base.GetSlotTooltip(name);
     }
 
     /// <summary>ASTooltip(the local player, 0x200 for the own record (PCInfo m_3c0) else 0x100, 2). The owner's character

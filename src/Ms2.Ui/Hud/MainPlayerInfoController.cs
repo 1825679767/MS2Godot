@@ -658,8 +658,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>
-    /// SkillSlot::vfunc_0 (ITooltip, skillslot.cpp:716) through NotifyDragSlot::GetSlotTooltip: null for a name that is not
-    /// a slot; an empty object when the slot gives none. A filled tooltip of a slot that is not fixed (IsFixed() == 0,
+    /// SkillSlot::vfunc_0 (ITooltip, skillslot.cpp:716) through NotifyDragSlot::GetSlotTooltip: another name goes to the
+    /// shared binding table (the base); an empty object when the slot gives none. A filled tooltip of a slot that is not fixed (IsFixed() == 0,
     /// :725; a slotLock skill set fixes its slots) gets the right-click remove hint, SetEnablePuton(GetStringCommon(0x759)) = s_msg_rclick_putoff_qslot.
     /// - An item id whose item is gone: ASTooltip(player, 0x40, 2).FUN_1409e1770(id, GetItemRank(id)) (:722), GetItemRank
     ///   being the data's default rank (its rank field, 1 when that is 0).
@@ -671,7 +671,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (!name.StartsWith(SlotBag + ".", StringComparison.Ordinal)
             || !int.TryParse(name.AsSpan(SlotBag.Length + 1), System.Globalization.NumberStyles.None, null, out var i) || i >= SlotCount)
-            return null;
+            return base.GetSlotTooltip(name);
         return SlotTooltip(i) ?? new AsTooltip();
     }
 

@@ -60,6 +60,24 @@ public sealed class ItemInfoSlot
     }
 
     /// <summary>
+    /// ITooltip::vfunc_0 (@0x141415c90, :313), which NotifyDragSlot::GetSlotTooltip calls for this slot's name: the text
+    /// tooltip of a slot without an item (<see cref="TextTooltip"/>); for an ItemExchangeScroll item the item it exchanges
+    /// for beside the scroll (<see cref="ItemTooltip.ExchangeScroll"/>); else ASTooltip(the player, m_nFlags, 2).FUN_1409e0d40(item). The preview button (SetEnablePreview) only for an
+    /// enabled slot, and the item constructor (@0x141415640) leaves the slot disabled, so not here. An empty tooltip when
+    /// the slot gives none (GetSlotTooltip makes the object before asking the slot). m_fnCan / m_fnTip, which a few
+    /// dialogs set, are theirs to answer.
+    /// </summary>
+    public AsTooltip Tooltip(UiModel model)
+    {
+        if (Item == null) return TextTooltip() ?? new AsTooltip();
+        if (model == null || !model.HasLocalPlayer) return new AsTooltip();
+        if (Item.Data.FunctionName == "ItemExchangeScroll")
+            return ItemTooltip.ExchangeScroll(model, Item, () => new ItemTooltip(model, 0x800)) ?? new AsTooltip();
+        var tip = new ItemTooltip(model, Flags);
+        return tip.Fill(Item) ? tip.Data : new AsTooltip();
+    }
+
+    /// <summary>
     /// vfunc_8 (:388): an ASSlot(2) object built by ASSlot::FUN_1409c3860 with the local player and the icon type, then the
     /// count text; null when the build fails. Without an item, a slot text gives FUN_1409c48b0 (:1472: the text as the
     /// icon path, SetIconPathString, and DisableDrag) and the count text.
@@ -121,14 +139,8 @@ public sealed class ItemSlotBinder
     /// FUN_1409e0d40 with the slot's flags, the slot's text tip for a slot without an item; null for a name this binder did not bind, an
     /// empty tooltip when the slot gives none.
     /// </summary>
-    public IDictionary<string, object> SlotTooltip(string name)
-    {
-        if (!slots.Contains(name) || !model.ItemSlots.TryGetValue(name, out var slot)) return null;
-        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
-        if (!model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
-    }
+    public IDictionary<string, object> SlotTooltip(string name) =>
+        slots.Contains(name) && model.ItemSlots.TryGetValue(name, out var slot) ? slot.Tooltip(model) : null;
 
     /// <summary>FUN_140d438f0 (:98): unbinds one of this binder's slots.</summary>
     public void Unbind(string name)

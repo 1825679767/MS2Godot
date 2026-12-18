@@ -2164,25 +2164,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     }
 
     /// <summary>
-    /// The ItemExchangeScroll branch of InvenSlot::vfunc_0 (invenslot.cpp:1523-1553):
-    /// the scroll's row of CItemExchangeScrollTable (itemExchangeScrollTable.xml) names the item it exchanges for. That item (CItem
-    /// FUN_14052b130, the row's id and rank) is the left tooltip with flags 0x800 and the scroll the right one with 0x80,
-    /// SetEnablePutonBoth("", common 0x75a) and SetItemEquipBoth(s_word_compose_result, ""). None without a row or when the result
-    /// item is unknown.
+    /// The ItemExchangeScroll branch of InvenSlot::vfunc_0 (invenslot.cpp:1523-1553), <see cref="ItemTooltip.ExchangeScroll"/>
+    /// with the wearer as the owner of the 0x800 tooltip. None without a row or when the result item is unknown.
     /// </summary>
-    AsTooltip ExchangeScrollTooltip(Item scroll)
+    AsTooltip ExchangeScrollTooltip(Item scroll) => ItemTooltip.ExchangeScroll(Model, scroll, () =>
     {
-        var row = Model.Tables.ExchangeScroll(scroll.ItemId);
-        if (row == null) return null;
-        var result = Item.Create(Model.Tables.Items, row.Exchange.Id, row.Exchange.Rank);
-        if (result == null) return null;
         var record = Wearer?.Invoke();
-        var tip = NewTooltip(0x800, record, WornEquipment.Of(record, Model.Tables.Items));
-        if (!tip.FillCompare(result, scroll, 0x800, 0x80)) return null;
-        tip.SetEnablePutonBoth("", Model.Tables.Common(0x75a));
-        tip.SetItemEquipBoth(Model.Tables.Common("s_word_compose_result") ?? "", "");
-        return tip.Data;
-    }
+        return NewTooltip(0x800, record, WornEquipment.Of(record, Model.Tables.Items));
+    });
 
     /// <summary>
     /// FUN_14140d3e0 (invenslot.cpp:1957) with the hint flag. Its first branches follow the head of DAT_143af2258, the open

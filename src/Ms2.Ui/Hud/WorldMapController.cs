@@ -354,11 +354,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// item tooltip for item rewards).</summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
-        if (name != TypeName || !Model.ItemSlots.TryGetValue(name, out var slot)) return null;
-        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
-        if (!Model.HasLocalPlayer) return new AsTooltip();
-        var tip = new Items.ItemTooltip(Model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+        if (name != TypeName || !Model.ItemSlots.TryGetValue(name, out var slot)) return base.GetSlotTooltip(name);
+        return slot.Tooltip(Model);
     }
 
     /// <summary>

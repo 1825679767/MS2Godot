@@ -373,7 +373,7 @@ public partial class CreativeMenu
         var layer = TooltipLayer.Ensure(this);
         if (layer == null) return;
         tooltipLayerLayer = layer.Layer;
-        layer.Layer = CanvasLayerIndex + 1;
+        layer.Layer = Math.Max(layer.Layer, CanvasLayerIndex + 1);   // never under the layer the HUD gave it (21, over the talk)
     }
 
     void RestoreTooltipLayer()

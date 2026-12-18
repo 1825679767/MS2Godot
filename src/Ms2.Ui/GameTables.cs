@@ -1508,6 +1508,9 @@ public sealed partial class GameTables
     }
     readonly Dictionary<long, string> itemDescTexts = new();
     Ms2.Ui.Items.ItemDescriptionTable itemDescriptions;
+    /// <summary>Gives these tables the item descriptions to use before the first read, for the tests (a table of their
+    /// own: the shared one is left as it is).</summary>
+    internal void UseItemDescriptions(Ms2.Ui.Items.ItemDescriptionTable rows) => System.Threading.Volatile.Write(ref itemDescriptions, rows);
     /// <summary>The item description rows of the string languages (<see cref="Ms2.Ui.Items.ItemDescriptionTable"/>): the install's
     /// cache file, read on first use (the field's prefetch, <see cref="PrefetchItemTooltip"/>).</summary>
     public Ms2.Ui.Items.ItemDescriptionTable ItemDescriptions => Once(ref itemDescriptions,

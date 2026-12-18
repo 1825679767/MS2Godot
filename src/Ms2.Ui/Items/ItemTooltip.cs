@@ -17,6 +17,25 @@ public sealed partial class ItemTooltip
 
     public ItemTooltip(UiModel model, int flags) { this.model = model; Flags = flags; }
 
+    /// <summary>
+    /// The ItemExchangeScroll tooltip, which InvenSlot::vfunc_0 (invenslot.cpp:1523-1553) and ItemInfoSlot's ITooltip::vfunc_0
+    /// (@0x141415c90) both build: the scroll's CItemExchangeScrollTable row names the item it exchanges for (CItem FUN_14052b130,
+    /// the row's id and rank), the left tooltip with flags 0x800 beside the scroll with 0x80 (FUN_1409e13f0), then
+    /// SetEnablePutonBoth("", common 0x75a) and SetItemEquipBoth(s_word_compose_result, ""). <paramref name="make"/> gives the
+    /// 0x800 tooltip with the caller's owner. Null without a row, for an unknown result item or when the fill fails.
+    /// </summary>
+    public static AsTooltip ExchangeScroll(UiModel model, Item scroll, Func<ItemTooltip> make)
+    {
+        var row = model.Tables.ExchangeScroll(scroll.ItemId);
+        var result = row == null ? null : Item.Create(model.Tables.Items, row.Exchange.Id, row.Exchange.Rank);
+        if (result == null) return null;
+        var tip = make();
+        if (!tip.FillCompare(result, scroll, 0x800, 0x80)) return null;
+        tip.SetEnablePutonBoth("", model.Tables.Common(0x75a));
+        tip.SetItemEquipBoth(model.Tables.Common("s_word_compose_result") ?? "", "");
+        return tip.Data;
+    }
+
     /// <summary>The tooltip's owner (m_40, the local player: EquipSlot::vfunc_0) by character id (PCBase::FUN_141656a80)
     /// and name, for a binding's owner name (CItemTransfer::GetBindingOwnerName); null: the binding's own name.</summary>
     public (long Id, string Name)? Owner;
