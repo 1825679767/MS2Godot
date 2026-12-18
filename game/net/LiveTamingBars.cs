@@ -122,6 +122,13 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
         if (r.Rename) Retag?.Invoke(petId, point == controller.MaxPoint);
     }
 
+#if MS2_TESTHOOKS
+    /// <summary>The last synced taming point of a field pet (SetTamingPoint's value); null when no sync came for it.</summary>
+    public long? PointOf(int petId) => actors.TryGetValue(petId, out var t) ? t.Actor.Point : null;
+    /// <summary>A field pet's trap area distance by its grade (TamingBarController.TrapAreaDistance); null when no sync came for it.</summary>
+    public float? TrapAreaOf(int petId) => controller != null && actors.TryGetValue(petId, out var t) ? controller.TrapAreaDistance(t.Actor.GradeFx) : null;
+#endif
+
     /// <summary>The pet left the field: its bar goes back to the pool.</summary>
     public void Remove(int petId)
     {
