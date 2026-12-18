@@ -38,4 +38,7 @@ public sealed class AppliedChildLists<TKey, TNode> where TKey : class where TNod
     }
 
     public void Remove(TKey parent) => applied.Remove(parent);
+
+    /// <summary>Forgets every parent's order (the view's nodes are freed).</summary>
+    public void Clear() { applied.Clear(); pool.Clear(); }
 }

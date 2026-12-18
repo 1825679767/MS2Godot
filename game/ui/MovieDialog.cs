@@ -26,10 +26,10 @@ public partial class MovieDialog : Node2D
 
     /// <summary>
     /// True when <paramref name="m"/> is live, loaded, and its <see cref="As3View"/> is live and visible in the scene tree
-    /// (false when null, freed, unloaded, or hidden by <see cref="LayerChanged"/>, <c>Visible = false</c>, or a hidden ancestor).
+    /// (false when null, freed or released, unloaded, or hidden by <see cref="LayerChanged"/>, <c>Visible = false</c>, or a hidden ancestor).
     /// </summary>
     public static bool IsViewShown(MovieDialog m) =>
-        m != null && IsInstanceValid(m) && m.Loaded && m.View is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
+        m != null && IsInstanceValid(m) && !m.released && m.Loaded && m.View is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
 
     /// <summary>
     /// The live movies' controllers (CUIService's dialog registry, m_mapDlg): a movie joins while the tree holds it
@@ -294,6 +294,7 @@ public partial class MovieDialog : Node2D
 
     public override void _EnterTree()
     {
+        left = false;
         Place(window);
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
@@ -314,6 +315,15 @@ public partial class MovieDialog : Node2D
         UiAssets.DropAtlasReads(atlasReads);
         atlasReads = null;
         DropClassReads();
+        Leave();
+    }
+
+    /// <summary>Out of the registries the enter put it in (once per stay in the tree: a released dialog leaves them at
+    /// its release, while its nodes are still in the tree).</summary>
+    void Leave()
+    {
+        if (left) return;
+        left = true;
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;
@@ -322,6 +332,35 @@ public partial class MovieDialog : Node2D
         Host?.DestroyOwnedTooltips();
         MovieLayerHost.Layers.Changed -= LayerChanged;
         view.Hidden -= ViewHidden;
+    }
+
+    bool left = true, released;
+
+    /// <summary>True once <see cref="QueueFree"/> took the dialog: it is out of every registry and no longer drawn, hit or
+    /// advanced, while its nodes are freed over the next frames.</summary>
+    public bool Released => released;
+
+    /// <summary>
+    /// Frees the dialog: at once it leaves the registries (the dialog list, the stage, the focus, the layers), stops
+    /// drawing, taking input and advancing; its nodes then go over the next frames, a share of each frame's time
+    /// (<see cref="SpreadFree"/>), instead of all at the end of this frame (a bag of a full page is about 2100 nodes,
+    /// about 8-11 ms to take out of the tree and delete). Out of the tree it is the engine's free at the frame's end.
+    /// A caller holding the dialog as a <see cref="Node"/> gets the engine's free.
+    /// </summary>
+    public new void QueueFree()
+    {
+        if (released || IsQueuedForDeletion()) return;
+        if (!IsInsideTree()) { base.QueueFree(); return; }
+        released = true;
+        Leave();
+        view.Retire();
+        // the parts beside the view (a video and its sound, an overlay) stop with it
+        foreach (var c in GetChildren())
+            if (c != view && c != clip) c.ProcessMode = ProcessModeEnum.Disabled;
+        // the node's visibility, not only its canvas item's: a node hidden only on the server still runs its queued redraws,
+        // and a label drawn after the spread freed its line face (its child) reads a freed node
+        Visible = false;
+        SpreadFree.Add(this);
     }
 
     UiStage stage;
@@ -357,7 +396,7 @@ public partial class MovieDialog : Node2D
 
     /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a
     /// <see cref="DepthSlot"/>'s layer; -1 for every other node and the movies of the other root movies.</summary>
-    internal static int LayerOf(Node n) => n is MovieDialog d ? d.Player?.HostLayer ?? -1 : n is DepthSlot s ? s.Layer : -1;
+    internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
 
     public override void _Notification(int what)
     {

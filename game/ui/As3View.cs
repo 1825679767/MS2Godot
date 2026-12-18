@@ -85,10 +85,25 @@ public partial class As3View : Node2D
             }
             parked.Clear();
             textPool.Clear();
+            // the movie's display objects can outlive the view (a closed dialog's controller keeps its player): they let go
+            // of their entries, so the freed nodes' wrappers and the textures they hold go at the next collection. A sync
+            // after the movie's unload drops them the same way; a released view (Retire) has no such sync.
+            foreach (var e in entries)
+                if (ReferenceEquals(e.Obj.Tag, e)) e.Obj.Tag = null;
+            entries.Clear();
+            byNode.Clear();
+            scriptMasked.Clear();
+            applied.Clear();
+            detached.Clear();
+            keep.Clear();
+            masks = noMasks;
+            selField = null;
+            selContent = null;
+            scopes.Clear();
         }
-        else if (what == NotificationEnterTree) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
+        else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
         else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
-        else if (what == NotificationExitTree) LeaveTree();
+        else if (what == NotificationExitTree && !retired) LeaveTree();
         else if (what == NotificationVisibilityChanged && !ViewShown())
         {
             MouseOverUi = false; hitResult = false; hitMarks = -1;
@@ -287,6 +302,7 @@ public partial class As3View : Node2D
             TickMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
         caretTime += delta;
+        if (retired) return;        // released by a handler this frame's tick ran (the close's end): nothing left to show
         Sync();
         long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
         SampleMouseOver();
@@ -303,6 +319,7 @@ public partial class As3View : Node2D
     /// </summary>
     public void Sync()
     {
+        if (retired) return;
         gen++;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
@@ -1365,6 +1382,23 @@ public partial class As3View : Node2D
     void ClearOwnLinkHover()
     {
         if (Player != null) Ms2.Ui.CursorDelegate.ClearLinkHover(onlyPlayer: Player);
+    }
+
+    bool retired;
+
+    /// <summary>
+    /// The view's dialog was released (<see cref="MovieDialog.QueueFree"/>): it leaves the views in the tree now (the mouse,
+    /// focus and IME walks), as it would on its exit, and no longer advances, syncs or takes input, while its nodes are
+    /// freed over the next frames.
+    /// </summary>
+    internal void Retire()
+    {
+        if (retired) return;
+        retired = true;
+        SetProcess(false);
+        SetProcessInput(false);
+        SetProcessUnhandledInput(false);
+        if (IsInsideTree()) LeaveTree();
     }
 
     void LeaveTree()
