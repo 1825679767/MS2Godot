@@ -363,26 +363,44 @@ public sealed class UiAssets
     // The movie source every dialog opens from: the parsed movies above, with their ABC blocks and layouts built once per
     // pack set (GFx keeps a loaded movie's definition; each open still makes its own runtime, player and display list).
     // Opened on the main thread only.
+    // The dialogs' own movies, ABC and layouts are kept up to MovieBudget, the least recently opened let go past it (here
+    // and in the caches above that keep them for it); the libraries every dialog imports are kept as long as the pack set.
     static readonly PackCache<Ms2.Avm2.Flash.MovieSource> sources = new();
+
+    /// <summary>The bytes the dialogs' own movies may hold in <see cref="Movies"/> (Ms2.Avm2.Flash.MovieSource.Budget). A long
+    /// session opens most of the 493 movies once (~275 MB of movies and ABC unbounded, before their layouts); a dialog let
+    /// go reads its movie (light parse), ABC and layout file again on its next open.</summary>
+    public const long MovieBudget = 64L << 20;
 
     public Ms2.Avm2.Flash.MovieSource Movies => sources.GetValue(Packs, p => { var ui = new UiAssets(p); var s = Ms2.Avm2.Flash.MovieSource.FromParsed(ui.Dependency, ui.FullMovie);
         s.Layouts = (k, withLibrary, full, plain) => LayoutCache.Get(p, k, withLibrary, full, plain);
+        s.Budget = MovieBudget;
+        s.Forget = k => { ForgetDependency(p, k); LayoutCache.Forget(p, k); };
         return s; });
 
+    // a dialog movie the source let go: its light parse goes too (the cache is by the name as asked, so every case of it)
+    static void ForgetDependency(PackSet packs, string key)
+    {
+        var cache = dependencies.GetOrCreateValue(packs);
+        foreach (var k in cache.Keys)
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) cache.TryRemove(k, out _);
+    }
+
     /// <summary>
-    /// Parses the shared dependency movies (<paramref name="keys"/>) on a worker thread while the field loads, then reads on
-    /// the same worker what the dialogs that open on their own in play (<paramref name="dialogs"/>) read on their first open
-    /// (their movies, code and layouts; <see cref="Ms2.Avm2.Flash.MovieSource.Warm"/>), so that open makes only its runtime.
-    /// One worker for both: the dialogs' imports are the movies just parsed. Done once per pack set; a later call finds
-    /// everything cached.
+    /// Reads the shared library movies (<paramref name="keys"/>) on a worker thread while the field loads, as a dialog that
+    /// imports them reads them (their movies, code and library layouts; <see cref="Ms2.Avm2.Flash.MovieSource.WarmLibrary"/>),
+    /// then on the same worker what the dialogs that open on their own in play (<paramref name="dialogs"/>) read on their
+    /// first open (their movies, code and layouts; <see cref="Ms2.Avm2.Flash.MovieSource.Warm"/>), so that open makes only
+    /// its runtime. One worker for both: the dialogs' imports are the movies just read. Done once per pack set; a later call
+    /// finds everything cached.
     /// </summary>
     public static void Prefetch(PackSet packs, string[] keys, params string[] dialogs)
     {
         var ui = new UiAssets(packs);
-        var src = dialogs.Length > 0 ? ui.Movies : null;   // the dialogs' source, taken on the main thread
+        var src = ui.Movies;   // the dialogs' source, taken on the main thread
         System.Threading.Tasks.Task.Run(() =>
         {
-            foreach (var k in keys) try { ui.Dependency(k); } catch { }
+            foreach (var k in keys) try { src.WarmLibrary(k); } catch (Exception e) { EngineCalls.Warn($"UI prefetch {k}: {e.Message}"); }
             // the two text fonts' TTFs: each is built from a parse of that font alone (the kept library has no glyphs), so
             // the first dialog that shows one (inventory, mastery, the shared components) does not parse it on the main thread
             foreach (var f in FontCache.TextFonts) try { ui.PrefetchFont(f); } catch { }

@@ -94,6 +94,15 @@ public static class LayoutCache
         })).Value;
     }
 
+    /// <summary>Lets go the layouts read for movie <paramref name="key"/> as a main movie (with its library), in any case of
+    /// the name: the movie source let that movie go (MovieSource.Budget). Its next ask reads the file again.</summary>
+    public static void Forget(PackSet packs, string key)
+    {
+        var s = Of(packs);
+        foreach (var k in s.Layouts.Keys)
+            if (k.Item2 && string.Equals(k.Item1, key, StringComparison.OrdinalIgnoreCase)) s.Layouts.TryRemove(k, out _);
+    }
+
     // the names the layouts are asked by: the archive's movie names and their imports' names (an import names a movie
     // in its own case), one per line, written by the setup step once every file is built
     const string NamesPiece = "layoutnames";

@@ -65,9 +65,15 @@ public sealed class Translator
     public static int[] ConstOperands(MethodInfo m)
     {
         if (m.Body == null) return Array.Empty<int>();
-        var k = new List<int>();
-        foreach (var x in Disasm.Decode(m.Body.Code)) if (PoolOperand(x.Op)) k.Add(x.A);
-        return k.ToArray();
+        // one count pass and one fill pass over the bytes: the kept array and nothing else (a body's first run reads this)
+        var code = m.Body.Code;
+        int n = 0;
+        for (int p = 0; p < code.Length;) if (PoolOperand(Disasm.Read(code, ref p, out _, out _, out _, out _, withCases: false))) n++;
+        if (n == 0) return Array.Empty<int>();
+        var k = new int[n];
+        n = 0;
+        for (int p = 0; p < code.Length;) { byte op = Disasm.Read(code, ref p, out int a, out _, out _, out _, withCases: false); if (PoolOperand(op)) k[n++] = a; }
+        return k;
     }
 
     /// <summary>The usings and pragmas a file of translated classes starts with.</summary>

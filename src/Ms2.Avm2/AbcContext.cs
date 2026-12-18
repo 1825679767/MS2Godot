@@ -240,32 +240,38 @@ public sealed class AbcContext
         public (int From, int To, int Target, int Type, int Var)[] Handlers;
     }
 
+    /// <summary>
+    /// A body's instructions as parallel arrays, jump targets, cases and handler ranges as instruction indexes (an offset
+    /// between instructions: the next one; past the end: the count, or one more past the code's end). Read straight into
+    /// the kept arrays: one count pass, one fill pass, nothing else made.
+    /// </summary>
     public Code CodeFor(MethodInfo m)
     {
         var c = code[m.Index];
         if (c != null) return c;
-        var ins = Disasm.Decode(m.Body.Code);
-        var at = new Dictionary<int, int>();
-        for (int i = 0; i < ins.Count; i++) at[ins[i].Off] = i;
-        at[m.Body.Code.Length] = ins.Count;
-        int Idx(int off) => at.TryGetValue(off, out var x) ? x : NearestAfter(at, off);
-        c = new Code
+        var bytes = m.Body.Code;
+        int n = 0;
+        for (int p = 0; p < bytes.Length; n++) Disasm.Read(bytes, ref p, out _, out _, out _, out _, withCases: false);
+        var op = new byte[n]; var a = new int[n]; var b = new int[n]; var target = new int[n]; var cases = new int[n][]; var off = new int[n];
+        for (int i = 0, p = 0; i < n; i++) { off[i] = p; op[i] = Disasm.Read(bytes, ref p, out a[i], out b[i], out target[i], out cases[i]); }
+        int Idx(int o)
         {
-            Op = ins.Select(i => i.Op).ToArray(), A = ins.Select(i => i.A).ToArray(), B = ins.Select(i => i.B).ToArray(),
-            Target = ins.Select(i => i.Target >= 0 ? Idx(i.Target) : -1).ToArray(),
-            Cases = ins.Select(i => i.Cases?.Select(Idx).ToArray()).ToArray(),
-            Off = ins.Select(i => i.Off).ToArray(),
-            Handlers = m.Body.Exceptions.Select(e => (Idx(e.From), Idx(e.To), Idx(e.Target), e.ExcType, e.VarName)).ToArray(),
-        };
+            int i = Array.BinarySearch(off, o);
+            if (i >= 0) return i;
+            i = ~i;
+            return i < n || o <= bytes.Length ? i : n + 1;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            if (target[i] >= 0) target[i] = Idx(target[i]);
+            if (cases[i] is { } cs) for (int k = 0; k < cs.Length; k++) cs[k] = Idx(cs[k]);
+        }
+        var ex = m.Body.Exceptions;
+        var handlers = new (int From, int To, int Target, int Type, int Var)[ex.Count];
+        for (int i = 0; i < handlers.Length; i++) { var e = ex[i]; handlers[i] = (Idx(e.From), Idx(e.To), Idx(e.Target), e.ExcType, e.VarName); }
+        c = new Code { Op = op, A = a, B = b, Target = target, Cases = cases, Off = off, Handlers = handlers };
         code[m.Index] = c;
         return c;
-    }
-
-    static int NearestAfter(Dictionary<int, int> at, int off)
-    {
-        int best = int.MaxValue, idx = at.Count;
-        foreach (var (o, i) in at) if (o >= off && o < best) { best = o; idx = i; }
-        return idx;
     }
 
     public TraitTable ActivationTraits(MethodInfo m)

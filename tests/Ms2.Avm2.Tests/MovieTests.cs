@@ -99,6 +99,127 @@ public class MovieTests
         Assert.That(p1.Layout.ToJsonString(), Is.EqualTo(pf.Layout.ToJsonString()), "the opens leave the shared layout as built");
     }
 
+    /// <summary>
+    /// A source with a budget lets the dialogs it opened and that are closed (their players collected) go, least recently
+    /// opened first, once they hold more than it; an open one stays, and so do the libraries they import (each read once).
+    /// A dialog let go is read again on its next open and opens as before. Without a budget nothing is read twice.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ABudgetLetsTheLeastRecentDialogsGoAndKeepsTheLibraries()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var reads = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        byte[] Read(string k) { reads.AddOrUpdate(k, 1, (_, n) => n + 1); return packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null; }
+        string[] keys = { "uiinventorydialog", "uiworldmapdialog", "uishopdialog", "uimyinfodialog", "uiquestdialog", "uiskilldialog",
+            "uimaildialog", "uifrienddialog", "uiguilddialog", "uipartydialog", "uiquickslotdialog", "uiachievedialog" };
+        keys = keys.Where(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") != null).ToArray();
+        Assume.That(keys.Length, Is.GreaterThanOrEqualTo(8));
+        const long budget = 8L << 20;
+
+        var unbounded = new MovieSource(Read);
+        foreach (var k in keys) unbounded.Open(k);
+        foreach (var k in keys) unbounded.Open(k);
+        Assert.That(reads.Values, Is.All.EqualTo(1), "no budget: every movie read once");
+        DisplayListOnly(unbounded, keys[^1]);   // a runtime run on this thread first: Runtime.Guard keeps the first one as Current (and its player alive)
+        var all = keys.Sum(unbounded.Held);
+        Assert.That(all, Is.GreaterThan(2 * budget), "the dialogs hold more than the budget");
+
+        reads.Clear();
+        var src = new MovieSource(Read) { Budget = budget };
+        var forgot = new List<string>();
+        src.Forget = forgot.Add;
+        var first = ClosedDisplayList(src, keys[0]);
+        // the second dialog stays open
+        var open = src.Open(keys[1]).Player;
+        foreach (var k in keys.Skip(2)) OpenAndClose(src, k);
+        var (held, count, inUseBytes, inUse) = src.Kept();
+        TestContext.WriteLine($"{keys.Length} dialogs: {all / 1e6:F1} MB without a budget; with {budget >> 20} MB {held / 1e6:F1} MB kept"
+            + $" ({count} closed dialogs) and {inUseBytes / 1e6:F1} MB open ({inUse})");
+        Assert.That(held, Is.LessThanOrEqualTo(budget), "what is kept fits the budget");
+        Assert.That(count, Is.LessThan(keys.Length - 2));
+        Assert.That(inUse, Is.EqualTo(1));
+        Assert.That(forgot, Does.Contain(keys[0]), "the least recently opened went first");
+        Assert.That(forgot, Does.Not.Contain(keys[1]), "an open dialog stays");
+        Assert.That(forgot, Is.Unique);
+        var libraries = reads.Keys.Where(k => !keys.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+        Assert.That(libraries, Is.Not.Empty, "the dialogs import libraries");
+        Assert.That(libraries.Select(k => reads[k]), Is.All.EqualTo(1), "the libraries are read once");
+        Assert.That(forgot.Intersect(libraries, StringComparer.OrdinalIgnoreCase), Is.Empty, "no library is let go");
+
+        var again = ClosedDisplayList(src, keys[0]);
+        Assert.That(reads[keys[0]], Is.EqualTo(2), "a dialog let go is read again");
+        Assert.That(again, Is.EqualTo(first), "and opens as before");
+        Assert.That(libraries.Select(k => reads[k]), Is.All.EqualTo(1));
+        Assert.That(reads[keys[1]], Is.EqualTo(1));
+        GC.KeepAlive(open);
+    }
+
+    /// <summary>A dialog warmed at field load (the revival dialog) opens on its own much later, by which time every dialog
+    /// the player opened since is more recently used: the budget keeps it, so it opens without reading its movie.</summary>
+    [Test]
+    [GameData]
+    public void AWarmedDialogSurvivesTheBudget()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var reads = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        byte[] Read(string k) { reads.AddOrUpdate(k, 1, (_, n) => n + 1); return packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null; }
+        string[] warmed = { "uirevivaldialog", "uirewardnotify" };
+        string[] keys = { "uiquestdialog", "uimaildialog", "uifrienddialog", "uipartydialog" };
+        warmed = warmed.Where(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") != null).ToArray();
+        keys = keys.Where(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") != null).ToArray();
+        Assume.That(warmed, Is.Not.Empty);
+        Assume.That(keys.Length, Is.GreaterThanOrEqualTo(2));
+
+        // a budget of one byte: every open lets go every other movie not in use
+        var src = new MovieSource(Read) { Budget = 1 };
+        var forgot = new List<string>();
+        src.Forget = forgot.Add;
+        foreach (var k in warmed) src.Warm(k);
+        foreach (var k in keys) OpenAndClose(src, k);
+        foreach (var k in keys) OpenAndClose(src, k);
+        TestContext.WriteLine("warmed and kept: " + string.Join(", ", warmed.Select(k => $"{k} {src.Held(k) / 1e6:F2} MB")));
+        Assert.That(forgot, Is.SupersetOf(keys.Take(keys.Length - 1)), "the budget lets the opened dialogs go");
+        Assert.That(forgot.Intersect(warmed, StringComparer.OrdinalIgnoreCase), Is.Empty, "a warmed dialog is not let go");
+        foreach (var k in warmed)
+        {
+            Assert.That(src.Held(k), Is.GreaterThan(0), k + " is held");
+            OpenAndClose(src, k);
+            Assert.That(reads[k], Is.EqualTo(1), k + " opens without a read");
+        }
+        Assert.That(src.Kept().Count, Is.EqualTo(0), "a warmed dialog is not counted against the budget");
+    }
+
+    // an open whose player is gone once it returns (a dialog closed), collected
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static string ClosedDisplayList(MovieSource source, string key)
+    {
+        var s = DisplayListOnly(source, key);
+        GC.Collect(); GC.WaitForPendingFinalizers();
+        return s;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static string DisplayListOnly(MovieSource source, string key) => DisplayList(source, key, out _);
+
+    [Test]
+    public void WarmingAKeyWithNoMovieKeepsNoPin()
+    {
+        var src = new MovieSource(_ => null) { Budget = 1 };
+        src.Warm("nomovie");
+        Assert.That(src.Pinned("nomovie"), Is.False, "a warmed key with no movie is not pinned");
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void OpenAndClose(MovieSource source, string key)
+    {
+        OpenOnly(source, key);
+        GC.Collect(); GC.WaitForPendingFinalizers();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void OpenOnly(MovieSource source, string key) => source.Open(key);
+
     [Test]
     [GameData]
     public void LoginTypingTabAndConnect()

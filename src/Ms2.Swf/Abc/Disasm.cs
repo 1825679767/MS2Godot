@@ -50,35 +50,58 @@ public static class Disasm
 
     public static string NameOf(int op) => T.TryGetValue(op, out var t) ? t.Name : "op_0x" + op.ToString("x2");
 
+    // operand kind per opcode (T's kinds): 0 none or unknown, 1 u, 2 uu, 3 b, 4 j, 5 S, 6 D
+    static readonly byte[] Kinds = BuildKinds();
+
+    static byte[] BuildKinds()
+    {
+        var k = new byte[256];
+        foreach (var (op, (_, kind)) in T) k[op] = kind switch { "u" => 1, "uu" => 2, "b" => 3, "j" => 4, "S" => 5, "D" => 6, _ => 0 };
+        return k;
+    }
+
+    static int U30(byte[] code, ref int p) { uint v = 0; int s = 0; while (true) { byte x = code[p++]; v |= (uint)(x & 0x7f) << s; if ((x & 0x80) == 0) break; s += 7; } return (int)v; }
+    static int S24(byte[] code, ref int p) { int v = code[p] | code[p + 1] << 8 | code[p + 2] << 16; p += 3; return (v << 8) >> 8; }
+
+    /// <summary>
+    /// The instruction at <paramref name="p"/>, with <paramref name="p"/> moved past it: its opcode, operands, jump target
+    /// (absolute code offset, -1 for none) and lookupswitch cases (default first, then cases, absolute offsets; null when
+    /// <paramref name="withCases"/> is false or for other opcodes). <see cref="Decode"/>'s reading without an object per
+    /// instruction.
+    /// </summary>
+    public static byte Read(byte[] code, ref int p, out int a, out int b, out int target, out int[] cases, bool withCases = true)
+    {
+        int off = p;
+        byte op = code[p++];
+        a = 0; b = 0; target = -1; cases = null;
+        switch (Kinds[op])
+        {
+            case 1: a = U30(code, ref p); break;
+            case 2: a = U30(code, ref p); b = U30(code, ref p); break;
+            case 3: a = (sbyte)code[p++]; break;
+            case 4: { int o = S24(code, ref p); target = p + o; break; }
+            case 5:
+            {
+                int d = S24(code, ref p); int n = U30(code, ref p);
+                if (!withCases) { p += 3 * (n + 1); break; }
+                cases = new int[n + 2]; cases[0] = off + d;
+                for (int k = 0; k <= n; k++) cases[k + 1] = off + S24(code, ref p);
+                break;
+            }
+            case 6: a = code[p++]; b = U30(code, ref p); p++; U30(code, ref p); break;
+        }
+        return op;
+    }
+
     public static List<Insn> Decode(byte[] code)
     {
         var l = new List<Insn>();
         int p = 0;
-        int U30() { uint v = 0; int s = 0; while (true) { byte x = code[p++]; v |= (uint)(x & 0x7f) << s; if ((x & 0x80) == 0) break; s += 7; } return (int)v; }
-        int S24() { int v = code[p] | code[p + 1] << 8 | code[p + 2] << 16; p += 3; return (v << 8) >> 8; }
         while (p < code.Length)
         {
-            var i = new Insn { Off = p, Op = code[p++] };
-            if (!T.TryGetValue(i.Op, out var t)) { i.Name = "op_0x" + i.Op.ToString("x2"); i.Next = p; l.Add(i); continue; }
-            i.Name = t.Name;
-            switch (t.Kind)
-            {
-                case "u": i.A = U30(); break;
-                case "uu": i.A = U30(); i.B = U30(); break;
-                case "b": i.A = (sbyte)code[p++]; break;
-                case "j": { int o = S24(); i.Target = p + o; break; }
-                case "S":
-                {
-                    int baseOff = i.Off;
-                    int d = S24(); int n = U30();
-                    i.Cases = new int[n + 2]; i.Cases[0] = baseOff + d;
-                    for (int k = 0; k <= n; k++) i.Cases[k + 1] = baseOff + S24();
-                    break;
-                }
-                case "D": i.A = code[p++]; i.B = U30(); p++; U30(); break;
-            }
-            i.Next = p;
-            l.Add(i);
+            int off = p;
+            byte op = Read(code, ref p, out int a, out int b, out int target, out var cases);
+            l.Add(new Insn { Off = off, Op = op, Name = NameOf(op), A = a, B = b, Target = target, Cases = cases, Next = p });
         }
         return l;
     }

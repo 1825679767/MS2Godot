@@ -278,6 +278,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // shared UI movie parses overlap the field build; then the level-up notice and the revival dialog, which open on their own in play
         Ui.UiAssets.Prefetch(packs, new[] { "gfxfontlib", "commonNameTag", "component_v1" }, "uirewardnotify", "uirevivaldialog");
         Ui.WindowTables.Prefetch(packs, GameOptions.StringLanguage);   // the world map, guild and mail windows' tables, read once per pack set
+        // the PC's time zone (TimeZoneInfo.Local: the zone file read and parsed, 14-18 ms CPU cold) is read once per process at the first
+        // local time; on a worker here, not at the first chat line's timestamp or an AS3 Date on the main thread
+        System.Threading.Tasks.Task.Run(() => _ = DateTime.Now);
+        Ui.AvatarView.RegisterScripts();   // the model previews' script registration, once per session, under the loading screen
         var spec = ModelBuilder.SharedSpec(nifxml);
         var builder = new ModelBuilder(spec, packs);
         AssetIndex assets;
