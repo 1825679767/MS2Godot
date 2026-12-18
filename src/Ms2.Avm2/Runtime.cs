@@ -45,6 +45,9 @@ public sealed partial class Runtime
     internal readonly Dictionary<string, Flash.AsSharedObject> SharedObjects = new();
     /// <summary>The runtime running on this thread (static natives use it).</summary>
     [ThreadStatic] public static Runtime Current;
+    /// <summary>A host lets <paramref name="rt"/> go (its movie was unloaded): it stops being this thread's
+    /// <see cref="Current"/>, which a Guard leaves set to the first runtime it ran on this thread.</summary>
+    public static void Release(Runtime rt) { if (rt != null && ReferenceEquals(Current, rt)) Current = null; }
     /// <summary>Instruction budget per top-level call (guards against endless loops in a scan); 0 = none.</summary>
     public long Budget;
     internal long budgetLeft;
