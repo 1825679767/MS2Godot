@@ -62,9 +62,7 @@ public sealed class ItemInfoSlot
     /// <summary>
     /// ITooltip::vfunc_0 (@0x141415c90, :313), which NotifyDragSlot::GetSlotTooltip calls for this slot's name: the text
     /// tooltip of a slot without an item (<see cref="TextTooltip"/>); for an ItemExchangeScroll item the item it exchanges
-    /// for (its CItemExchangeScrollTable row, CItem FUN_14052b130 with the row's id and rank) with flags 0x800 beside the
-    /// scroll with 0x80 (FUN_1409e13f0), SetEnablePutonBoth("", common 0x75a) and SetItemEquipBoth(s_word_compose_result,
-    /// ""); else ASTooltip(the player, m_nFlags, 2).FUN_1409e0d40(item). The preview button (SetEnablePreview) only for an
+    /// for beside the scroll (<see cref="ItemTooltip.ExchangeScroll"/>); else ASTooltip(the player, m_nFlags, 2).FUN_1409e0d40(item). The preview button (SetEnablePreview) only for an
     /// enabled slot, and the item constructor (@0x141415640) leaves the slot disabled, so not here. An empty tooltip when
     /// the slot gives none (GetSlotTooltip makes the object before asking the slot). m_fnCan / m_fnTip, which a few
     /// dialogs set, are theirs to answer.
@@ -74,16 +72,7 @@ public sealed class ItemInfoSlot
         if (Item == null) return TextTooltip() ?? new AsTooltip();
         if (model == null || !model.HasLocalPlayer) return new AsTooltip();
         if (Item.Data.FunctionName == "ItemExchangeScroll")
-        {
-            var row = model.Tables.ExchangeScroll(Item.ItemId);
-            var result = row == null ? null : Item.Create(model.Tables.Items, row.Exchange.Id, row.Exchange.Rank);
-            if (result == null) return new AsTooltip();
-            var cmp = new ItemTooltip(model, 0x800);
-            if (!cmp.FillCompare(result, Item, 0x800, 0x80)) return new AsTooltip();
-            cmp.SetEnablePutonBoth("", model.Tables.Common(0x75a));
-            cmp.SetItemEquipBoth(model.Tables.Common("s_word_compose_result") ?? "", "");
-            return cmp.Data;
-        }
+            return ItemTooltip.ExchangeScroll(model, Item, () => new ItemTooltip(model, 0x800)) ?? new AsTooltip();
         var tip = new ItemTooltip(model, Flags);
         return tip.Fill(Item) ? tip.Data : new AsTooltip();
     }
