@@ -86,18 +86,31 @@ public sealed class ItemOptionTables
     /// A table's rows by id: the parse, or the cache piece's snapshot of each row, read the first time that row is asked for.
     /// A tooltip asks for one or two rows; reading the whole GMS2 random table (2.3 MB) took 46 ms of the first tooltip.
     /// Rows are only read, so threads share them; two threads asking for an unread row may both read it, one is kept.
+    /// A read row's snapshot is let go once the read row is kept (a session that reads every GMS2 row holds the rows, not
+    /// the rows and their 2.6 MB of snapshots).
+    /// A row's read runs on the first ask, outside the cache's "the cache is never why a table fails" catch
+    /// (CacheStore.Get): the piece passed its checksum and the build key covers the codec and the row types, so only a codec
+    /// bug can throw there.
     /// </summary>
     sealed class Rows<T> where T : class
     {
         readonly Dictionary<int, T> parsed;
-        readonly Dictionary<int, byte[]> bytes;
+        // the piece: each id's slot in snapshots; a slot is null once its row is in read
+        readonly Dictionary<int, int> slots;
+        readonly byte[][] snapshots;
         readonly ConcurrentDictionary<int, T> read;
 
         public Rows(Dictionary<int, T> parsed) => this.parsed = parsed;
 
-        public Rows(Dictionary<int, byte[]> bytes)
+        public Rows(Dictionary<int, byte[]> piece)
         {
-            this.bytes = bytes;
+            slots = new Dictionary<int, int>(piece.Count);
+            snapshots = new byte[piece.Count][];
+            foreach (var (id, b) in piece)
+            {
+                slots[id] = slots.Count;
+                snapshots[slots[id]] = b;
+            }
             read = new();
         }
 
@@ -112,12 +125,27 @@ public sealed class ItemOptionTables
         /// <summary>How many rows are read (the tests): from the cache, only the rows asked for; the parse holds every row.</summary>
         public int RowsRead => read?.Count ?? parsed.Count;
 
+        /// <summary>The snapshot bytes still held (the tests): the rows not read yet.</summary>
+        public long SnapshotBytes
+        {
+            get
+            {
+                long n = 0;
+                for (int i = 0; i < (snapshots?.Length ?? 0); i++) n += Volatile.Read(ref snapshots[i])?.Length ?? 0;
+                return n;
+            }
+        }
+
         public bool TryGetValue(int id, out T row)
         {
             if (parsed != null) return parsed.TryGetValue(id, out row);
             if (read.TryGetValue(id, out row)) return true;
-            if (!bytes.TryGetValue(id, out var b)) return false;
+            if (!slots.TryGetValue(id, out int slot)) return false;
+            var b = Volatile.Read(ref snapshots[slot]);
+            // null: another thread kept the row and let go of its snapshot after its GetOrAdd, so the row is in read
+            if (b == null) return read.TryGetValue(id, out row);
             row = read.GetOrAdd(id, Snapshot.Read<T>(b));
+            Volatile.Write(ref snapshots[slot], null);
             return true;
         }
 
@@ -125,8 +153,8 @@ public sealed class ItemOptionTables
         public Dictionary<int, T> All()
         {
             if (parsed != null) return parsed;
-            var all = new Dictionary<int, T>(bytes.Count);
-            foreach (int id in bytes.Keys)
+            var all = new Dictionary<int, T>(slots.Count);
+            foreach (int id in slots.Keys)
                 if (TryGetValue(id, out var row)) all[id] = row;
             return all;
         }
@@ -159,13 +187,17 @@ public sealed class ItemOptionTables
         return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.IndexRandoms) | built;
     }
 
-    /// <summary>The cached constant and random tables against a parse of the XML (the tests' check); null when they are the same.</summary>
+    /// <summary>The cached constant and random tables against a parse of the XML (the tests' check): the rows read from the
+    /// cache straight against the parse's rows, so a field the snapshot codec drops shows; null when they are the same.</summary>
     internal string CheckCache()
     {
-        var c = Snapshot.Read<Dictionary<int, List<Constant>>>(Snapshot.Write(ParseConstants()));
-        var r = Snapshot.Read<RandomRows>(Snapshot.Write(ParseRandoms()));
-        return Snapshot.Diff(Constants().All(), c) ?? Snapshot.Diff(Randoms().All(), r.Rows) ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
+        var r = ParseRandoms();
+        return Snapshot.Diff(Constants().All(), ParseConstants()) ?? Snapshot.Diff(Randoms().All(), r.Rows)
+            ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
     }
+
+    /// <summary>The snapshot bytes of the cache rows not read yet (the tests).</summary>
+    internal long SnapshotBytes => (randoms.IsValueCreated ? randoms.Value.SnapshotBytes : 0) + (constants.IsValueCreated ? constants.Value.SnapshotBytes : 0);
 
     /// <summary>The random and constant rows read so far (the tests).</summary>
     internal (int Randoms, int Constants) RowsRead => (randoms.IsValueCreated ? randoms.Value.RowsRead : 0, constants.IsValueCreated ? constants.Value.RowsRead : 0);

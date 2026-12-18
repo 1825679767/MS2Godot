@@ -40,6 +40,8 @@ public class ItemOptionCacheTests
             var t = tables.ItemOptions;
             // the first made item reads both tables, once each, from the store
             Assert.That(t.CheckCache(), Is.Null, "the cached tables are the XML parse");
+            // CheckCache read every row: a read row keeps the row, not its snapshot too
+            Assert.That(t.SnapshotBytes, Is.Zero, "snapshot bytes held after every row is read");
             Assert.That(outcomes.Where(o => Pieces.Contains(o.Piece)).Select(o => (o.Piece, o.Source)),
                 Is.EquivalentTo(Pieces.Select(p => (p, "cache"))));
             Assert.That(t.Loads[(int)ItemOptionTables.Table.Constants], Is.EqualTo(1));
@@ -66,7 +68,7 @@ public class ItemOptionCacheTests
     };
 
     // a few items of each kind, the first of each item file (KMS itemdata/<nnn>.xml) or per-item file (GMS2)
-    static Dictionary<string, List<int>> ItemsByKind(PackSet packs, ItemDataTable items)
+    static Dictionary<string, List<int>> ItemsByKind(PackSet packs, ItemDataTable items, int perKind = 8)
     {
         var ids = new SortedSet<int>(PerItemFiles.Index(packs.List("Xml")).Keys);
         var rx = new Regex("<item id=\"(\\d+)\"");
@@ -76,7 +78,7 @@ public class ItemOptionCacheTests
         foreach (int id in ids)
             if (items.Get(id) is { } d)
                 foreach (var k in Kinds)
-                    if (OfKind(d, k) && byKind[k].Count < 8) byKind[k].Add(id);
+                    if (OfKind(d, k) && byKind[k].Count < perKind) byKind[k].Add(id);
         return byKind;
     }
 
@@ -183,8 +185,12 @@ public class ItemOptionCacheTests
             CacheStore.Logged = _ => { };
             Assert.That(ItemOptionTables.BuildCache(cachedPacks, store), Is.True);
             var parsed = new GameTables(parsedPacks, "en");
-            int id = ItemsByKind(parsedPacks, parsed.Items)["equip"].FirstOrDefault();
-            Assume.That(id, Is.Not.Zero, "an equipment item in the data set's first rows");
+            // an equipment item with a constant option row, so the fill reads one row from the cache; picked on tables of
+            // their own, so the parsed side's first fill still pays its table parse
+            var pick = new GameTables(new PackSet(dataDir), "en");
+            int id = ItemsByKind(parsedPacks, parsed.Items, 40)["equip"]
+                .FirstOrDefault(i => pick.Items.Get(i) is { ConstantId: not 0 } d && pick.ItemOptions.ConstantOptions(d, 5) is { } c && c.Stat.Count + c.Special.Count > 0);
+            Assume.That(id, Is.Not.Zero, "an equipment item with a constant option row in the data set's first rows");
             // the parsed side first: whatever process-wide state the first fill warms is paid there, not on the cached side
             long parse = FirstFillBytes(parsed, id);
             var cachedTables = new GameTables(cachedPacks, "en");
@@ -194,7 +200,7 @@ public class ItemOptionCacheTests
             Assert.That(cache, Is.LessThan(parse / 4), "the first fill reads the option tables from the cache, not the XML");
             // the fill reads the item's own random and constant rows, not the whole tables (GMS2: 2.3 MB of rows)
             Assert.That(rows.Randoms, Is.InRange(0, 2), "random rows read");
-            Assert.That(rows.Constants, Is.InRange(0, 2), "constant rows read");
+            Assert.That(rows.Constants, Is.InRange(1, 2), "constant rows read (the item's own row, read from the cache)");
         }
         finally
         {
