@@ -9,8 +9,9 @@ namespace Ms2.Ui.Tests;
 public partial class InventoryTests
 {
     /// <summary>
-    /// A bag design's icon and the cell's usable-state mark come from one slot fill (InventorySlotBag::vfunc_10: SetIconPathString
-    /// of CItem::GetIconPath, then the GetItemUsableState lock / disable mark), so the two re-pushes of a cell keep each other: the
+    /// A bag design's icon and the cell's usable-state mark come from one slot fill (ASSlot::FUN_1409c3860, asitemslot.cpp:1290
+    /// icon then :1342 GetItemUsableState mark; InventorySlotBag::RefreshSlotForItem runs it through the slot's vfunc_10), so the
+    /// two re-pushes of a cell keep each other: the
     /// icon's arrival (UIUGCEventDispatcher::OnItemIcon, <see cref="InventoryController.RefreshItemSlot"/>) keeps the mark, and a
     /// level change's re-push of the open bag (UIInventoryDialog::vfunc_oa0_9 @0x141997800, uiinventorydialog.cpp:626) moves the
     /// mark and keeps the design's icon.
