@@ -67,6 +67,9 @@ public class PoolThreadEngineCallTests
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
             "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
+        new("scripts/Field.cs", "_ = DateTime.Now", null,
+            "the PC's time zone read ahead (TimeZoneInfo.Local: the BCL reads and parses the zone file once per process, under " +
+            "its own lock); no engine call"),
         new("scripts/Field.cs", ".ContinueWith(static t => _ = t.Exception", null,
             "observes exceptions on an abandoned off-thread FieldMap load if the field exits the tree before awaiting loadTask; no engine call"),
         new("scripts/world/NpcTalk.cs", "Task.Run(() => NewScripts(packs, language))", null,
@@ -86,8 +89,9 @@ public class PoolThreadEngineCallTests
             "through EngineCalls"),
         new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
             "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
-        new("ui/UiAssets.cs", "ui.Dependency(k)", null,
-            "SwfMovie parse and font bytes (no engine objects); then MovieSource.Warm of the dialogs: SwfMovie and ABC parses and " +
+        new("ui/UiAssets.cs", "src.WarmLibrary(k)", null,
+            "MovieSource.WarmLibrary of the shared libraries (SwfMovie and ABC parses and their library layouts, as an import " +
+            "reads them; no engine objects) and the font bytes; then MovieSource.Warm of the dialogs: SwfMovie and ABC parses and " +
             "the layouts (Ms2.Avm2, the per-install layout files through LayoutCache, no engine objects; its log lines go through " +
             "EngineCalls); the source is taken on the main thread, the cache folder is read by the lobby's dialogs before any " +
             "field loads, and the warning goes through EngineCalls"),
