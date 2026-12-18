@@ -17,6 +17,42 @@ namespace Ms2.Ui.Tests;
 public class UpperHpBarFitTests
 {
     const int Self = 1;
+    /// <summary>UpperHpBarController's HpTextGap: the drawn HP text starts this far right of the name / race / tag end.</summary>
+    const double Gap = 6;
+
+    /// <summary>What the fit did to one bar: the percent dropped, the compact number used for Commas + %, the HP box
+    /// narrowed, the race field cut. Judged against the full text (every bar here has a percent) and the movie's widths.</summary>
+    sealed class Fallbacks
+    {
+        public int Bars, PercentDropped, Compact, Narrowed, RaceCut;
+        public void Count(UiHost h, BossHpFormat fmt, object g, double hpBaseW, double typeBaseW)
+        {
+            Bars++;
+            string text = Rt.ToString(h.Get(h.Get(g, "m_hp"), "text"));
+            if (fmt != BossHpFormat.Raw && !text.Contains('(')) PercentDropped++;
+            if (fmt == BossHpFormat.CommasPercent && text.IndexOfAny(new[] { 'M', 'B', 'T' }) >= 0) Compact++;
+            if (Num(h, h.Get(g, "m_hp"), "width") < hpBaseW - 0.01) Narrowed++;
+            if (Num(h, h.Get(g, "m_type"), "width") < typeBaseW - 0.01) RaceCut++;
+        }
+        public override string ToString() =>
+            $"bars={Bars} percentDropped={PercentDropped} compact={Compact} narrowed={Narrowed} raceCut={RaceCut}";
+    }
+
+    /// <summary>The movie's own m_hp / m_type widths of every bar kind, read on a short name with no race before any fit
+    /// could change them, by clip.</summary>
+    static Dictionary<object, (double Hp, double Type)> BaseWidths(UpperHpBarController c, UiHost h)
+    {
+        var r = new Dictionary<object, (double, double)>();
+        int id = 900;
+        foreach (var (cls, tag5) in new[] { (1, false), (2, false), (3, false), (4, false), (4, true) })
+        {
+            Npc(c, ++id, cls, tag5, "Imp", 0, 100, 50, 50);
+            c.Damaged(id, Self, Self);
+            var g = h.Get(c.ShownClip, "m_gauge");
+            r.TryAdd(c.ShownClip, (Num(h, h.Get(g, "m_hp"), "width"), Num(h, h.Get(g, "m_type"), "width")));
+        }
+        return r;
+    }
 
     static double Num(UiHost h, object f, string p) => Rt.ToNumber(h.Get(f, p));
 
@@ -68,6 +104,8 @@ public class UpperHpBarFitTests
         {
             var c = new UpperHpBarController { LocalTargetId = Self, HpFormat = fmt };
             var h = HudTests.Load(c, model);
+            var widths = BaseWidths(c, h);
+            var fb = new Fallbacks();
             var baseBox = new Dictionary<int, (double X, double W)>();
             int id = 1000;
             foreach (var k in kinds)
@@ -86,17 +124,48 @@ public class UpperHpBarFitTests
                             if (!baseBox.ContainsKey(slot)) baseBox[slot] = (Num(h, f, "x"), Num(h, f, "width"));
                             double left = LeftEnd(h, g), start = HpDrawnStart(h, f);
                             string what = $"{fmt} cls={k.Cls} tag5={k.Tag5} over={k.Over} '{name}' race={race} max={max}: text='{Rt.ToString(h.Get(f, "text"))}' start={start:0.#} leftEnd={left:0.#}";
-                            if (start < left) { overlaps++; if (fails.Count < 12) fails.Add("overlap " + what); }
+                            if (start < left + Gap - 0.01) { overlaps++; if (fails.Count < 12) fails.Add("overlap " + what); }
+                            var (hpW, typeW) = widths[c.ShownClip];
+                            if (!k.Over) fb.Count(h, fmt, g, hpW, typeW);   // an over-max accumulation has no percent
                             var (bx, bw) = baseBox[slot];
                             if (System.Math.Abs(Num(h, f, "x") + Num(h, f, "width") - (bx + bw)) > 0.01) { moved++; if (fails.Count < 12) fails.Add("right edge moved " + what); }
                             if (fmt == BossHpFormat.Raw
                                 && System.Math.Min(((Ms2.Avm2.Flash.AsTextField)f).TextW(), bw - 4) <= bx + bw - 2 - 6 - left
                                 && (Num(h, f, "width") != bw || Num(h, f, "x") != bx)) { rawBoxChanged++; if (fails.Count < 12) fails.Add("raw box changed " + what); }
                         }
+            TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit sweep {fmt}: {fb}");
             Assert.That(h.RT.Errors, Is.Empty);
         }
         TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit sweep: hits={hits} overlaps={overlaps} rightEdgeMoved={moved} rawBoxChanged={rawBoxChanged}");
         Assert.That(fails, Is.Empty, string.Join("\n", fails));
+    }
+
+    /// <summary>Loose ceilings on the fallbacks over the whole npc list, so a change that silently shortens many more bars
+    /// shows up. Ceilings are shares of the bars, about 1.25x the larger of the two sets. Measured (KMS / GMS2 of 3737 / 3162)
+    /// when written: Compact+% dropped 854 / 666; Commas+% dropped 1743 / 1499, compact 1230 / 884; narrowed 305 / 306
+    /// (Raw 857 / 675); race cut 305 / 54 in every format.</summary>
+    static void LooseFallbackBounds(BossHpFormat fmt, Fallbacks fb)
+    {
+        Assert.That(fb.Bars, Is.GreaterThan(0));
+        double share(int n) => (double)n / fb.Bars;
+        Assert.That(share(fb.RaceCut), Is.LessThanOrEqualTo(0.10), $"race cut: {fb}");
+        switch (fmt)
+        {
+            case BossHpFormat.Raw:
+                Assert.That(fb.PercentDropped + fb.Compact, Is.Zero, $"raw text never changes: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.29), $"narrowed: {fb}");
+                break;
+            case BossHpFormat.CompactPercent:
+                Assert.That(fb.Compact, Is.Zero, $"already compact: {fb}");
+                Assert.That(share(fb.PercentDropped), Is.LessThanOrEqualTo(0.29), $"percent dropped: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.12), $"narrowed: {fb}");
+                break;
+            default:
+                Assert.That(share(fb.PercentDropped), Is.LessThanOrEqualTo(0.59), $"percent dropped: {fb}");
+                Assert.That(share(fb.Compact), Is.LessThanOrEqualTo(0.41), $"compact: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.12), $"narrowed: {fb}");
+                break;
+        }
     }
 
     [Test, GameData]
@@ -144,6 +213,8 @@ public class UpperHpBarFitTests
         {
             var c = new UpperHpBarController { LocalTargetId = Self, HpFormat = fmt };
             var h = HudTests.Load(c, model);
+            var widths = BaseWidths(c, h);
+            var fb = new Fallbacks();
             int id = 1000;
             foreach (var r in rows)
             {
@@ -155,12 +226,16 @@ public class UpperHpBarFitTests
                 var g = h.Get(c.ShownClip, "m_gauge");
                 var f = h.Get(g, "m_hp");
                 double left = LeftEnd(h, g), start = HpDrawnStart(h, f);
-                if (start < left)
+                var (hpW, typeW) = widths[c.ShownClip];
+                fb.Count(h, fmt, g, hpW, typeW);
+                if (start < left + Gap - 0.01)
                 {
                     overlaps++;
                     if (fails.Count < 12) fails.Add($"{fmt} npc {r.Id} class={r.Class} '{r.Name}' race={r.Race}: text='{Rt.ToString(h.Get(f, "text"))}' start={start:0.#} leftEnd={left:0.#}");
                 }
             }
+            TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit npc list {fmt}: {fb}");
+            LooseFallbackBounds(fmt, fb);
             Assert.That(h.RT.Errors, Is.Empty);
         }
         TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit npc list: npcs={rows.Count} hits={hits} overlaps={overlaps}");

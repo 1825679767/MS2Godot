@@ -1164,6 +1164,7 @@ public class AsTextField : AsInteractiveObject
     double AutoSized(double w, out double h)
     {
         h = TextH();
+        // the client scales regardless of autoSize; an autoSize view follows its text, so its scale is 1 and skipping it is the same
         if (textAutoSize is not ("shrink" or "fit") || autoSizeMode != "none" || Text.Length == 0) return w;
         double tw = w > 0 ? w : TextW();
         double scale = TextAutoSizeScale(textAutoSize, tw, h, Box.W - 4, Box.H - 4, TextMeasure.LineHeight(FontName, Size, 0));

@@ -325,15 +325,16 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>
     /// Keeps the right-aligned <c>m_hp</c> text clear of the name, race and tag texts on its left. The movie places them
     /// itself (UpperHPBarEntity.setNameAndType: <c>m_type.x = m_name.x + m_name.textWidth + 5</c>, the shrunk width of a
-    /// long name; setTagName puts
-    /// <c>m_name</c> after <c>m_tag</c>; <c>m_hp</c> and <c>m_name</c> are TEXTAUTOSZ_SHRINK in configUI) and never moves
-    /// <c>m_hp</c>, so a long name and race plus the wider text of <see cref="HpFormat"/> painted the HP over them.
-    /// Least deviation first: <see cref="BossHpFormat.Raw"/> keeps the movie's box exactly (retail) and only narrows it when
-    /// the digits would reach the name, so the movie's own shrink draws them smaller; the percent formats keep their full
-    /// text when it fits (the box widens to the left into free space for long values), else drop the "(P%)", then
-    /// (Commas + %) use the compact number, and only then narrow the box the same way. The right edge never moves. A race
-    /// text that reaches the HP box itself is cut to leave <see cref="MinHpRoom"/> (one GMS2 elite of the whole list). Runs
-    /// only when the HP text is written; a shorter text is made only when the full one does not fit.
+    /// long name; setTagName puts <c>m_name</c> after <c>m_tag</c>; <c>m_hp</c> and <c>m_name</c> are TEXTAUTOSZ_SHRINK in
+    /// configUI) and never moves <c>m_hp</c>. The client writes plain digits only (GetHpBarValues @0x141B4A150) and only
+    /// shrinks them; <see cref="BossHpFormat.Raw"/> is that text, and keeps the movie's box exactly unless the digits would
+    /// reach the name, when the box is narrowed so the movie's own shrink draws them smaller. The percent formats are ours
+    /// and wider: their full text is kept when it fits (the box widens to the left into free space for long values); when it
+    /// would reach the name or race we drop the "(P%)", then (Commas + %) use the compact number, and only then narrow the
+    /// box the same way. That fallback is our choice, not the client's; the full text returns on the next HP text that
+    /// fits. The right edge never moves. A race text that reaches the HP box itself is cut to leave
+    /// <see cref="MinHpRoom"/> (one GMS2 elite of the whole list). Runs only when the HP text is written; it allocates only
+    /// when it writes a shorter text.
     /// </summary>
     void FitHpField(Entity e)
     {
@@ -346,17 +347,22 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             _ => Math.Max(e.HpBaseW, 240),   // m_normal (base 180 at x=164.25)
         };
         double rightEdge = e.HpBaseX + e.HpBaseW;
-        double leftEnd = LeftTextEnd(e);
+        double leftEnd = 0;
+        if (e.NameField != null) leftEnd = DrawnTextEnd(e.NameField);
+        if (e.TagField != null && IsShown(e.TagField)) leftEnd = Math.Max(leftEnd, XOf(e.TagField) + WidthOf(e.TagField));
         // last resort, when the race text itself reaches the HP box (a name filling its box on a bar whose name starts far
-        // right): cut the race field so MinHpRoom is left; the field's own width again otherwise
+        // right): cut the race field so MinHpRoom is left; the field's own width again otherwise. m_type is not an auto size
+        // field, so its textWidth does not depend on its width and the uncut end is computed, not laid out again.
         if (e.TypeField != null && e.TypeBaseW > 0)
         {
-            double typeX = Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "x"));
-            double typeW = e.TypeBaseW, limit = rightEdge - 2 - HpTextGap - MinHpRoom;
-            if (e.TypeCurW != e.TypeBaseW) { Host.Set(e.TypeField, "width", e.TypeBaseW); leftEnd = LeftTextEnd(e); }
-            if (leftEnd > limit && DrawnTextEnd(e.TypeField) > limit) typeW = Math.Max(4, limit - typeX + 2);
-            if (typeW != e.TypeBaseW) { Host.Set(e.TypeField, "width", typeW); leftEnd = LeftTextEnd(e); }
-            e.TypeCurW = typeW;
+            double typeW = e.TypeBaseW;
+            if (HasText(e.TypeField))
+            {
+                double typeX = XOf(e.TypeField), typeTw = TextWidthOf(e.TypeField), limit = rightEdge - 2 - HpTextGap - MinHpRoom;
+                if (typeX + 2 + Math.Min(typeTw, Math.Max(0, e.TypeBaseW - 4)) > limit) typeW = Math.Max(4, limit - typeX + 2);
+                leftEnd = Math.Max(leftEnd, typeX + 2 + Math.Min(typeTw, Math.Max(0, typeW - 4)));
+            }
+            if (typeW != e.TypeCurW) { SetWidth(e.TypeField, typeW); e.TypeCurW = typeW; }
         }
         // the widest drawn HP text whose start stays HpTextGap clear of leftEnd, right aligned at the right edge less the
         // 2 px gutter
@@ -370,12 +376,12 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         {
             if (tw > room && e.TextPercent)
             {
-                Host.Set(e.HpField, "text", FormatHp(e.TextCur, e.TextMax, showPercent: false));
+                SetText(e.HpField, FormatHp(e.TextCur, e.TextMax, showPercent: false));
                 tw = LaidOutWidth(e.HpField);
             }
             if (tw > room && HpFormat == BossHpFormat.CommasPercent)
             {
-                Host.Set(e.HpField, "text", CombatNumberOptions.FormatCompactHp(e.TextCur,
+                SetText(e.HpField, CombatNumberOptions.FormatCompactHp(e.TextCur,
                     NumberText.ThousandsSeparator(NumberLanguage), NumberText.DecimalSeparator(NumberLanguage)));
                 tw = LaidOutWidth(e.HpField);
             }
@@ -384,34 +390,32 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         }
         if (want == e.HpCurW) return;
         e.HpCurW = want;
-        Host.Set(e.HpField, "width", want);
-        Host.Set(e.HpField, "x", rightEdge - want);
+        SetWidth(e.HpField, want);
+        SetX(e.HpField, rightEdge - want);
     }
 
-    double TextWidthOf(object field) => Ms2.Avm2.Rt.ToNumber(Host.Get(field, "textWidth"));
+    // the movie's fields are runtime objects: read and write them typed (no boxing, no guard closure), the host's
+    // member access only for anything else
+    double Num(object o, string member) => Ms2.Avm2.Rt.ToNumber(Host.Get(o, member));
+    double XOf(object o) => o is Ms2.Avm2.Flash.AsDisplayObject d ? d.x : Num(o, "x");
+    double WidthOf(object o) => o is Ms2.Avm2.Flash.AsTextField t ? t.width : o is Ms2.Avm2.Flash.AsDisplayObject d ? d.width : Num(o, "width");
+    double TextWidthOf(object o) => o is Ms2.Avm2.Flash.AsTextField t ? t.textWidth : Num(o, "textWidth");
+    bool HasText(object o) => o is Ms2.Avm2.Flash.AsTextField t ? t.text.Length > 0 : !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(o, "text")));
+    bool IsShown(object o) => o is Ms2.Avm2.Flash.AsDisplayObject d ? d.visible : Host.Get(o, "visible") is true;
+    void SetWidth(object o, double w) { if (o is Ms2.Avm2.Flash.AsTextField t) t.width = w; else Host.Set(o, "width", w); }
+    void SetX(object o, double x) { if (o is Ms2.Avm2.Flash.AsDisplayObject d) d.x = x; else Host.Set(o, "x", x); }
+    void SetText(object o, string text) { if (o is Ms2.Avm2.Flash.AsTextField t) t.text = text; else Host.Set(o, "text", text); }
 
     /// <summary>The text's width before the shrink auto size: the AS textWidth of a TEXTAUTOSZ_SHRINK field is the drawn
     /// (shrunk) width, never more than its view, which cannot tell whether the text fits.</summary>
     double LaidOutWidth(object field) => field is Ms2.Avm2.Flash.AsTextField t ? t.TextW() : TextWidthOf(field);
 
-    /// <summary>The drawn right end of the texts left of <c>m_hp</c>: <c>m_name</c> and <c>m_type</c> from their 2 px
-    /// gutter (a TEXTAUTOSZ_SHRINK name is drawn no wider than its view, a longer race is cut at its field), and a shown
-    /// <c>m_tag</c> label's box; 0 when none is shown.</summary>
-    double LeftTextEnd(Entity e)
-    {
-        double r = 0;
-        if (e.NameField != null) r = Math.Max(r, DrawnTextEnd(e.NameField));
-        if (e.TypeField != null) r = Math.Max(r, DrawnTextEnd(e.TypeField));
-        if (e.TagField != null && Host.Get(e.TagField, "visible") is true)
-            r = Math.Max(r, Ms2.Avm2.Rt.ToNumber(Host.Get(e.TagField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.TagField, "width")));
-        return r;
-    }
-
+    /// <summary>A text's drawn right end from its 2 px gutter: a TEXTAUTOSZ_SHRINK text is drawn no wider than its view, a
+    /// longer plain text is cut at its field; 0 when it has no text.</summary>
     double DrawnTextEnd(object field)
     {
-        if (string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(field, "text")))) return 0;
-        double x = Ms2.Avm2.Rt.ToNumber(Host.Get(field, "x")), w = Ms2.Avm2.Rt.ToNumber(Host.Get(field, "width"));
-        return x + 2 + Math.Min(TextWidthOf(field), Math.Max(0, w - 4));
+        if (!HasText(field)) return 0;
+        return XOf(field) + 2 + Math.Min(TextWidthOf(field), Math.Max(0, WidthOf(field) - 4));
     }
 
     /// <summary>GetHpBarValues' current value alone (no text), what UpdateHp compares with the slot's m_hp.</summary>
