@@ -226,6 +226,7 @@ public partial class LiveSession
         gameRanking?.ClearPersonal();
         Furnishing.Clear();
         StoredFurnishing.Clear();
+        Mastery.Clear();   // resets g_143ab3150 + Loaded in-place so the next character reloads mastery exp and counts
     }
 
     /// <summary>The map OnGameToLogin's FUN_141bbc580 starts the loading screen for (networkservice.cpp:935).</summary>

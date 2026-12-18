@@ -107,6 +107,10 @@ public sealed class MasteryObjectMarkController : UiController
     /// <summary>g_143ab3150: the times each recipe was gathered today (LimitState).</summary>
     public Func<IReadOnlyDictionary<int, int>> Gathered = () => NoneGathered;
     static readonly IReadOnlyDictionary<int, int> NoneGathered = new Dictionary<int, int>();
+    /// <summary>True outside a home field or inside the local account's own home; false inside another player's home.
+    /// Passed as myHome (1 vs 0) into LimitState to match server MasteryManager.GatherSuccessRate (homeField.OwnerId ==
+    /// session.AccountId ? 1 : 0); original client CLua::CalcGatheringObjectgSuccessProp always passes 1.</summary>
+    public Func<bool> IsMyHome = () => true;
     /// <summary>CStringTable::FUN_141811980(0xb, rowId): the object's name.</summary>
     public Func<int, string> ObjectName = _ => "";
     /// <summary>The Client::Constants GatheringObjectMarkOffsetX / Y (+0xddd0, +0xde28).</summary>
@@ -318,7 +322,7 @@ public sealed class MasteryObjectMarkController : UiController
         int enabled = 1;
         if (!Insufficient(recipeId))
         {
-            int limit = Table.LimitState(recipeId, Gathered());
+            int limit = Table.LimitState(recipeId, Gathered(), myHome: IsMyHome());
             prop = limit switch
             {
                 0 => Common("s_mastery_mark_success_prop_high"),
@@ -328,7 +332,8 @@ public sealed class MasteryObjectMarkController : UiController
                 _ => "",
             };
             type = TypeClass(r.Type);
-            if (Model.HasLocalPlayer)
+            // uimasteryobjectmark.cpp:454-463: WorldService::GetLocalPlayer() != 0 (PlayerPosition() is non-null in live fields)
+            if (Model.HasLocalPlayer || PlayerPosition() != null)
             {
                 uint level = Data.Get(r.Type);
                 int factor = Table.Factor(recipeId, level);

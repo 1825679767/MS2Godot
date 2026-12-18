@@ -311,10 +311,12 @@ public sealed class LiveInteractObjects : ICastingEventListener
     /// <summary>
     /// CSmartPushAutoInteractObject::vfunc_6 + FUN_140dd3dd0 (@0x140dd3cb0 / @0x140dd3dd0, smartpush.cpp:1209-1255):
     /// returns the recipe id of the first category-6 (gathering) object whose recipe mastery type matches
-    /// <paramref name="masteryKind"/>, whose 3D distance to <paramref name="playerPos"/> is &lt;= InteractionDistance,
-    /// and which can currently show its gathering effect (CInteractGatheringObject::FUN_141402c90). Zero allocations.
+    /// <paramref name="masteryKind"/> and whose 3D distance to <paramref name="playerPos"/> is &lt;= InteractionDistance.
+    /// When <paramref name="checkEffect"/> is true (vfunc_6), gates on CInteractGatheringObject::FUN_141402c90
+    /// (CanShowGatheringEffect); when false (vfunc_14, smartpush.cpp:1224-1255), returns the recipe without that filter.
+    /// Zero allocations.
     /// </summary>
-    public int FindNearbyGatheringRecipe(Vec3 playerPos, int masteryKind, Func<int, int> recipeTypeOf)
+    public int FindNearbyGatheringRecipe(Vec3 playerPos, int masteryKind, Func<int, int> recipeTypeOf, bool checkEffect = true)
     {
         if (recipeTypeOf == null || masteryKind <= 0) return 0;
         for (int i = 0; i < list.Count; i++)
@@ -326,9 +328,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
             float range = o.Row.InteractionDistance;
             double dx = playerPos.X - o.Position.X, dy = playerPos.Y - o.Position.Y, dz = playerPos.Z - o.Position.Z;
             if (dx * dx + dy * dy + dz * dz > (double)range * range) continue;
-            // smartpush.cpp:1211-1254: FUN_140dd3dd0 returns the first in-range category-6 node of matching type,
-            // and vfunc_6 gates on FUN_141402c90 (CanShowGatheringEffect) for that node alone.
-            return host.CanShowGatheringEffect(recipeId) ? recipeId : 0;
+            // smartpush.cpp:1211-1254: FUN_140dd3dd0 returns the first in-range category-6 node of matching type;
+            // vfunc_6 gates on FUN_141402c90 (CanShowGatheringEffect), whereas vfunc_14 returns its recipe directly.
+            return !checkEffect || host.CanShowGatheringEffect(recipeId) ? recipeId : 0;
         }
         return 0;
     }
@@ -341,14 +343,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
     public LiveInteractObject CastingTarget => castingTarget;
     public IReadOnlyDictionary<int, int> GatherCounts => gatherCounts;
 
-    /// <summary>CFunctionCubeService::FUN_14122f270 case 9 (functioncubeobject.cpp:2517-2518): adds homemade harvest
-    /// completions to the shared daily gather-count map (g_143ab3150) used by UIMasteryObjectMark and MasteryDialog.</summary>
-    public void AddGatherCount(int recipeId, int count)
-    {
-        if (recipeId == 0 || count <= 0) return;
-        gatherCounts.TryGetValue(recipeId, out int have);
-        gatherCounts[recipeId] = have + count;
-    }
+    /// <summary>Raised after CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476) records a successful
+    /// gathering completion (recipeId, count) into g_143ab3150.</summary>
+    public Action<int, int> RecipeGathered;
 
     public LiveInteractObject ByName(string name) =>
         string.IsNullOrEmpty(name) ? null : byName.TryGetValue(name, out var o) ? o : null;
@@ -705,6 +702,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 {
                     gatherCounts.TryGetValue(recipeId, out int have);
                     gatherCounts[recipeId] = have + m.GatherCount;
+                    RecipeGathered?.Invoke(recipeId, m.GatherCount);
                 }
                 if (host.HasPlayer && obj.Row != null)
                 {

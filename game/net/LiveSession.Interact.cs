@@ -260,7 +260,7 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held
@@ -304,6 +304,14 @@ public partial class LiveSession
         if (InteractObjects == null) return;
         InteractObjects.Apply(m);
         if (LiveCheck && InteractObjectLogLine(m) is { } line) GD.Print(line);
+    }
+
+    /// <summary>CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476): LiveInteractObjects shares
+    /// Mastery.Gathering directly (g_143ab3150), so this callback only refreshes UIMasteryDialog without re-adding.</summary>
+    void OnInteractGathered(int recipeId, int count)
+    {
+        if (MasteryRecipesNow.Find(recipeId) is { } r)
+            HomemadeMasteryPending?.Invoke(r.Type);
     }
 
     /// <summary>

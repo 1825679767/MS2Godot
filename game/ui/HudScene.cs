@@ -4565,8 +4565,15 @@ public partial class HudScene : Node, IUiStageHost
         sharedGatherCounts: Ms2Godot.Net.LiveSession.Instance?.Mastery.Gathering)
     {
         SystemNotice = SystemNoticeText,
+        RecipeOf = actionValue => Ms2Godot.Net.LiveSession.Instance?.FindAutoInteractionRecipeForSmartPush(actionValue) ?? 0,
+        RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
         // CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101): ShowSystemNotice(..., 3, 1)
         MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),
+        GatherAdded = (recipe, _) =>
+        {
+            if (hudModel.Tables.MasteryRecipes.Find(recipe) is { } r)
+                mastery?.SetPendingSub(r.Type);
+        },
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),

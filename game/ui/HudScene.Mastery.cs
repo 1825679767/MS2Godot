@@ -61,6 +61,8 @@ public partial class HudScene
                 HomeField = MasteryHomeField,
                 MyHome = () => Ms2Godot.Net.LiveSession.Instance is { CubeMap: { } map } s && MasteryHomeField()
                     && Ms2.Ui.HomeOptionRows.CanChange(true, map.PlotMode == 1, map.Owner, s.OwnAccountId),
+                // the rate's owner test (server myHome), shared with the marks; MyHome above is only the home word
+                RateMyHome = () => Ms2Godot.Net.LiveSession.Instance?.GatheringMyHome ?? true,
                 Notice = text =>
                 {
                     if (SystemText == null) return;      // ShowSystemNotice needs the system text, then shows even ""
@@ -153,10 +155,16 @@ public partial class HudScene
             gameMenu?.UpdateHomeNotifyCount();
         };
         Action<int> onHomemadePending = type => mastery?.SetPendingSub(type);
+        Action onMasteryEnv = () =>
+        {
+            mastery?.RefreshProductionSub();
+            mastery?.UpdateSubTabsAndRewards();
+        };
         if (live != null)
         {
             live.Items.Changed += onBag;
             live.MasteryReceived += onMastery;
+            live.MasteryEnvChanged += onMasteryEnv;
             live.SelfDamaged += onDamage;
             live.HousingGradeChanged += onHousingGrade;
             live.HomemadeMasteryPending += onHomemadePending;
@@ -167,6 +175,7 @@ public partial class HudScene
             if (live == null) return;
             live.Items.Changed -= onBag;
             live.MasteryReceived -= onMastery;
+            live.MasteryEnvChanged -= onMasteryEnv;
             live.SelfDamaged -= onDamage;
             live.HousingGradeChanged -= onHousingGrade;
             live.HomemadeMasteryPending -= onHomemadePending;

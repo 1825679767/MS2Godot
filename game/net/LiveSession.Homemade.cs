@@ -47,7 +47,15 @@ public partial class LiveSession
 
     bool CanUseHomemadeNoWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: false);
     bool CanUseHomemadeWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: true);
-    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering);
+
+    /// <summary>True outside a home field or inside the local account's own home; false inside another player's home.
+    /// Matches server MasteryManager.GatherSuccessRate (homeField.OwnerId == session.AccountId ? 1 : 0); the original
+    /// client's CLua::CalcGatheringObjectgSuccessProp always passes 1. An owner not known yet (no cube map, owner 0 right
+    /// after entering, or no own account id) counts as own, so entering the own house never flashes the visitor rate.
+    /// Zero allocations (CurrentFieldData caches per FieldId).</summary>
+    public bool GatheringMyHome => HomeOptionRows.GatheringMyHome(CurrentFieldData()?.MapType == 3, CubeMap?.Owner ?? 0, OwnAccountId);
+
+    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering, myHome: GatheringMyHome);
 
     bool CanPlayHomemadeLoopSound(FunctionCubes.Cube c) =>
         FunctionCubes.CanPlayHomemadeLoopSound(c, selfObject >= 0 && player != null && IsInstanceValid(player),
@@ -81,6 +89,22 @@ public partial class LiveSession
         var c = cubes.FindNearestCubeOfKind(pos, FunctionCubeDistance, OwnAccountId, cubeKind);
         if (c == null || !CanUseHomemadeCube(c, watchCooldown: true)) return 0;
         return c.RecipeId;
+    }
+
+    /// <summary>CSmartPushAutoFunctionCubeObject::vfunc_14 / FUN_140dd4230 (@0x140dd41b0 / @0x140dd4230,
+    /// smartpush.cpp:1286-1320): nearest breeding (5 -> kind 7) or farming (6 -> kind 8) cube recipe within
+    /// FunctionCubeDistance without cooldown or home-change filters.</summary>
+    internal int FindNearestFunctionCubeRecipeRaw(int masteryKind)
+    {
+        if (selfObject < 0 || player == null || !IsInstanceValid(player)) return 0;
+        int cubeKind = masteryKind == 5 ? 7 : masteryKind == 6 ? 8 : 0;
+        if (cubeKind == 0) return 0;
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null || cubes.Count == 0) return 0;
+        var g = player.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        var c = cubes.FindNearestCubeOfKind(pos, FunctionCubeDistance, OwnAccountId, cubeKind);
+        return c?.RecipeId ?? 0;
     }
 
     /// <summary>Hooks StateHomemade's enter, complete, sequence-end, wait-restart, and exit events onto the local player once per Player instance.</summary>

@@ -3724,6 +3724,8 @@ public partial class LiveSession : Node
         TickQuestRecount();     // CQuestManager::UpdateQuests (questmanager_2.cpp:690-692)
         TickQuestAutoStart();   // CQuestManager::UpdateQuests (questmanager_2.cpp:694-696)
         TickCombatEffects();
+        // FUN_140930f20 (unit_14092f420_accountsessionstate.cpp:897-909, worldservice_1.cpp:9916): clear g_143ab3150 at midnight
+        if (Ms2.Net.MsTime.ZoneSet && Mastery.CheckDailyRollover(ServerTime)) MasteryEnvChanged?.Invoke();
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;

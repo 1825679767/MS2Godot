@@ -17,6 +17,7 @@ public sealed class MasteryData
     public readonly uint[] Exp = new uint[Types];
     public readonly Dictionary<uint, byte> Received = new();
     public readonly Dictionary<int, int> Gathering = new();
+    long lastGatherDayTime;
 
     /// <summary>The own user block's mastery list.</summary>
     public void Load(int[] userBlock)
@@ -27,13 +28,29 @@ public sealed class MasteryData
         for (int i = 0; i < Types && i < userBlock.Length; i++) Exp[i] = (uint)userBlock[i];
     }
 
-    /// <summary>Clears mastery exp, received rewards, and gathering counts (used on disconnect / return to login).</summary>
+    /// <summary>Clears mastery exp, received rewards, and gathering counts (used on disconnect / character switch).</summary>
     public void Clear()
     {
         Loaded = false;
         Array.Clear(Exp);
         Received.Clear();
         Gathering.Clear();
+        lastGatherDayTime = 0;
+    }
+
+    /// <summary>FUN_140930f20 (@0x140930f20, unit_14092f420_accountsessionstate.cpp:897-909, called from
+    /// worldservice_1.cpp:9916): clears <see cref="Gathering"/> in-place when server time crosses into a new calendar
+    /// day (<see cref="DtEventBoard.IsEarlierDay"/> in the server time zone). Zero allocations; returns true if cleared.</summary>
+    public bool CheckDailyRollover(long serverTime)
+    {
+        if (serverTime <= 0) return false;
+        if (lastGatherDayTime == 0) { lastGatherDayTime = serverTime; return false; }
+        if (lastGatherDayTime == serverTime) return false;
+        bool crossed = DtEventBoard.IsEarlierDay(lastGatherDayTime, serverTime);
+        lastGatherDayTime = serverTime;
+        if (!crossed) return false;
+        Gathering.Clear();
+        return true;
     }
 
     public uint Get(int type) => (uint)type < Types ? Exp[type] : 0;

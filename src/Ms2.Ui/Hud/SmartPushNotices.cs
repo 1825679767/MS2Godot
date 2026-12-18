@@ -54,13 +54,15 @@ public sealed class SmartPushNotices
         _ => PushClass.None,
     };
 
-    /// <summary>The mastery recipe id of the nearby object (CSmartPushAutoInteraction::vfunc_14, from the content). STILL-OPEN: the
-    /// field's nearby gathering / cube object and the best buff item are not asked here; null leaves AutoInteraction pushes silent.</summary>
-    public Func<string, int> RecipeOf;
+    /// <summary>The mastery recipe id of the nearby object for the row's m_nActionValue (the mastery kind: 3 mining,
+    /// 4 gathering, 5 breeding, 6 farming; CSmartPushAutoInteraction::vfunc_14); null leaves AutoInteraction pushes silent.</summary>
+    public Func<int, int> RecipeOf;
     /// <summary>CStringTable::FUN_141811980(0x2f, recipe): the recipe's name.</summary>
     public Func<int, string> RecipeName;
     /// <summary>ShowSystemNotice(text, 3, 1) (smartpush.cpp:1101): the mastery result info line.</summary>
     public Action<string> MasteryNotice;
+    /// <summary>Raised after CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1104-1105) adds to GatherCounts.</summary>
+    public Action<int, int> GatherAdded;
     /// <summary>CSmartPushAutoFishing::vfunc_4's tail: SendFishingMode9 when the fishing manager has a rod out, then the option
     /// saved. STILL-OPEN: the fishing manager and the character options are not wired.</summary>
     public Action AutoFishingResult;
@@ -83,10 +85,15 @@ public sealed class SmartPushNotices
             case PushClass.AutoFishing: BaseResult(d); AutoFishingResult?.Invoke(); break;
             case PushClass.AutoInteraction:
                 if (RecipeOf == null) break;
-                int recipe = RecipeOf(d.Content);
+                int recipe = RecipeOf(d.ActionValue);
+                if (recipe <= 0) break;
                 MasteryNotice?.Invoke(ClientFormat.Format(common("s_mastery_autointeraction_result"), value, RecipeName?.Invoke(recipe) ?? ""));
-                GatherCounts.TryGetValue(recipe, out int used);
-                GatherCounts[recipe] = used + value;
+                if (value > 0)
+                {
+                    GatherCounts.TryGetValue(recipe, out int used);
+                    GatherCounts[recipe] = used + value;
+                    GatherAdded?.Invoke(recipe, value);
+                }
                 break;
         }
     }

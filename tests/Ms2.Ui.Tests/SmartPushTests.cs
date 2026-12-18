@@ -77,7 +77,7 @@ public class SmartPushTests
         var mastery = new List<string>();
         p.OnPositional(2, 3);                                  // no recipe source: silent
         Assert.That(p.GatherCounts, Is.Empty);
-        p.RecipeOf = content => content == "AutoMining" ? 11 : 0;
+        p.RecipeOf = actionValue => actionValue == 5 ? 11 : 0;   // row 2 AutoMining carries actionValue 5
         p.RecipeName = r => "recipe" + r;
         p.MasteryNotice = mastery.Add;
         p.OnPositional(2, 3);                                  // :1096: s_mastery_autointeraction_result(value, name), count += value
