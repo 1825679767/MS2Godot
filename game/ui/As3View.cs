@@ -189,14 +189,20 @@ public partial class As3View : Node2D
             assets.ExportedImageRegion(movie, player.Main.Key, name) is { } img && img.Region.Size.X > 0 ? (img.Region.Size.X, img.Region.Size.Y) : null;
     }
 
+    /// <summary>The asset set the text measures were made for.</summary>
+    static UiAssets measureAssets;
+
     /// <summary>
     /// The runtime breaks lines and sizes fields with the advances of the game font the field draws in (unhinted, as
     /// FieldNode draws it), measured at 8x the size so the whole-pixel font sizes do not round the advances. The measures
     /// are static: made here they close over the assets only, not over the player and view the constructor's other
-    /// lambdas share a closure with (which held the last opened movie for as long as the measures stayed set).
+    /// lambdas share a closure with (which held the last opened movie for as long as the measures stayed set). They are set
+    /// again only when the asset set changes.
     /// </summary>
     static void InstallTextMeasure(UiAssets assets)
     {
+        if (ReferenceEquals(measureAssets, assets)) return;
+        measureAssets = assets;
         TextMeasure.HeightRatio = font => assets.LineRatios(font).Height;
         TextMeasure.AscentRatio = font => assets.AscentRatio(font);
         TextMeasure.Width = (font, size, s) =>
