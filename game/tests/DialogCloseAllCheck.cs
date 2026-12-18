@@ -24,9 +24,11 @@ namespace Ms2Godot.Tests;
 /// toggle.</item>
 /// </list>
 /// After each close: the controller is closed, its movie released (UIDialog::vfunc_67 / OnEndClose, uidialog.cpp:607, 893),
-/// out of the live list and not shown; the HUD counts no closable dialog of that window (FUN_141274ff0); the next Escape
-/// is not taken by a dead window, so with nothing open it opens the game menu (the menu is then closed by Escape); no script
-/// exception is logged by the close. While a closable window is up, Escape never opens the game menu. A window whose
+/// out of the live list and not shown; with only the open's other windows closed (the HUD's close-all runs after this), the
+/// HUD counts no closable dialog (FUN_141274ff0) and the next Escape is not taken by a dead window, so it opens the game menu
+/// (the menu is then closed by Escape); no script exception is logged by the close, and a close that throws fails. An always
+/// on window (flag 0, opened by a route or made) is passed by the X and Escape ways and closed by the field move. A made
+/// controller that is no dialog (IsDialog false) is listed; one that is closed after its open without a close seen fails. While a closable window is up, Escape never opens the game menu. A window whose
 /// vfunc_13 lets Escape pass (the enchant, the gamble, ...) closes by the field's Escape with the close-all option on and
 /// stays with it off. A not closable window (flag 1, uiservice.cpp:1001) is passed by Escape and by the close-all, and closed
 /// by the field move. A window the field move keeps (flag 2, or reopened at the next entry: uiservice.cpp:714-790, 1503) is
@@ -624,7 +626,9 @@ public partial class DialogCloseAllDriver : Node
                 if (failures == failed) passed.Add(CaseName);
                 passedWindows.Add(k.Name);
                 DropWindow();
-                Clean();
+                // only the route's companion windows (the other dialogs its open showed) are closed here: the HUD's
+                // close-all runs after the Escape check, so a dead window or a stale HUD flag shows in stage 4
+                foreach (var d in OpenDialogs().Where(d => d != c && !before.Contains(d))) { try { d.CloseAtOnce(); } catch (Exception) { } }
                 wait = 0; stage = 4;
                 return;
             }
@@ -635,7 +639,7 @@ public partial class DialogCloseAllDriver : Node
                 if (open.Count > 0 || AnyClosableDialogOpen())
                 {
                     Note($"{CaseName}: still open before the menu Escape: {string.Join(", ", open.Select(d => d.GetType().Name))}{(open.Count == 0 ? " (a HUD flag)" : "")}");
-                    Fail($"{CaseName}: a closable dialog is still counted open after the close and the clean-up");
+                    Fail($"{CaseName}: a closable dialog is still counted open after the close (only the open's other windows closed)");
                     Clean();
                     AdvanceClose();
                     return;
@@ -658,8 +662,9 @@ public partial class DialogCloseAllDriver : Node
                 {
                     PressEscape();
                     if (MenuOpen && wait < MenuFrames * 3) return;
-                    if (MenuOpen) { Fail($"{CaseName}: Escape did not close the game menu"); Clean(); }
+                    if (MenuOpen) Fail($"{CaseName}: Escape did not close the game menu");
                 }
+                Clean();
                 AdvanceClose();
                 return;
             }
