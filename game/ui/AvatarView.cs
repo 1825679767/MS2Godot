@@ -88,6 +88,22 @@ public sealed partial class AvatarView : Node
     /// <summary>The drawn copy's turn (its basis); null before the model is made.</summary>
     public Basis? CopyBasis => copy?.Basis;
 
+    static bool scriptsRegistered;
+
+    /// <summary>Makes and frees one of each model preview view once per session, on the main thread behind the field's
+    /// loading screen. The first instance of a C# node type pays the engine's script registration for that type
+    /// (ScriptManagerBridge.GetOrLoadOrCreateScriptForType reads its methods, properties and signals by reflection); the
+    /// first window with a model preview (the character window) paid it in its open.</summary>
+    internal static void RegisterScripts()
+    {
+        if (scriptsRegistered) return;
+        scriptsRegistered = true;
+        new AvatarView().Free();
+        new PetAvatarView().Free();
+        new RideeAvatarView().Free();
+        new CubeAvatarView().Free();
+    }
+
     /// <summary>The "avatar/&lt;w&gt;/&lt;h&gt;" size of a render target url, or null.</summary>
     public static Vector2I? SizeOf(string url)
     {
