@@ -12,9 +12,10 @@ namespace Ms2Godot.Ui;
 /// the frame's share is spent; the root goes last. The share is <see cref="FrameShareMs"/> of the frame's time, or more
 /// when the queued trees would otherwise not be gone within <see cref="MaxFrames"/> frames of their release: the frame
 /// frees at least the nodes that keep every tree, with the trees queued before it, on time (the trees go oldest first,
-/// so a tree's due frame is met only when the ones before it are gone too). Measured (dialog reopen check): a world map
-/// released alone, 6107 nodes, goes in 30 frames of about 205 nodes at 1.0-4.7 ms (49 ms in all); a close all of the world
-/// map, the bag, the character and the quest log, 9054 nodes, in 31 frames of about 300 nodes at 1.0-7.5 ms (77 ms).
+/// so a tree's due frame is met only when the ones before it are gone too). Measured (dialog reopen check, three runs): a
+/// world map released alone, 6107-6165 nodes, goes in 30 frames of about 205 nodes at 1.0-7.4 ms (49-64 ms in all); a close
+/// all of the world map, the bag, the character and the quest log, 9054-9080 nodes, in 30-31 frames of about 300 nodes at
+/// 1.0-7.5 ms (57-77 ms).
 /// The trees are already out of every registry and not drawn, so the order and the frames it takes change nothing on
 /// screen. A tree freed some other way meanwhile (its scene went) is dropped.
 /// </summary>
