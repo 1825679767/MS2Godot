@@ -174,9 +174,11 @@ public partial class PlotCubesCheck : Node3D
         restored.Add(one);
         clearedGroup = groups[^1];
         var keys = groundByGroup[clearedGroup];
+        // with one plot (--group G) the removed cube is in the cleared plot: the clear takes the cubes still loaded
+        int expect = keys.Count - (groups.Count == 1 ? 1 : 0);
         int cleared = cells.ClearPlotCubes(clearedGroup, _ => true);
-        Expect(cleared == keys.Count, $"plot {clearedGroup} cleared: {cleared} of {keys.Count} loaded cubes");
-        restored.AddRange(keys);
+        Expect(cleared == expect, $"plot {clearedGroup} cleared: {cleared} of {expect} loaded cubes");
+        foreach (int k in keys) if (k != one) restored.Add(k);
     }
 
     // a restored ground cube is drawn, its placed cube gone, and a down ray at its cell hits its rebuilt box
