@@ -172,6 +172,8 @@ public partial class CharacterListScene : LobbyFieldScene
             UiScale.Changed -= QueueRelayout;
         }
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
+        // the list's own art is not kept past the scene (what the HUD asks later is its own)
+        assets?.ReleaseKeptAtlases();
         base._ExitTree();
     }
 

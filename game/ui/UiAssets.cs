@@ -462,10 +462,115 @@ public sealed class UiAssets
 
     // The atlases of a pack set, shared by its UiAssets (the HUD's, each NPC dialog's, the message boxes'...): an atlas is
     // decoded and uploaded once while something draws it, and every open meanwhile takes that texture. The cache holds it
-    // weakly: the nodes that draw it hold it, and once none does (the login backdrop after login, a closed dialog's own
-    // atlases) a collection lets it go, as the client unloads a closed dialog's movie heap; the next open reads it again
-    // from the install's atlas cache, as its first open did (read ahead, ReadAtlases). A null entry: the file is missing.
+    // weakly: the nodes that draw it hold it, and the most recently asked atlases are kept besides, up to AtlasKeepBudget
+    // (a closed dialog opened again takes its atlases from there; a scene that ends lets go of the ones it asked last,
+    // ReleaseKeptAtlases). Once neither does (the login backdrop after login, the atlases of dialogs closed long ago) a
+    // collection lets it go, as the client unloads a closed dialog's movie heap; the next open reads it again from the
+    // install's atlas cache, as its first open did (read ahead, ReadAtlases). A null entry: the file is missing.
     static readonly PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases = new();
+
+    /// <summary>
+    /// The bytes of atlas textures the most recent <see cref="Atlas"/> calls of a pack set keep (4 MB of texture memory, the
+    /// most the keep adds to it while the windows that asked them are closed): a dialog closed and opened again takes its
+    /// atlases from here, not from the cache file again (with the weak cache alone a collection between the close and the
+    /// reopen took them, and the reopen's frame read, decoded and uploaded them again: 0.1-0.9 ms for the item tooltip's and
+    /// the bag's, up to 22 ms on a loaded machine). Past it the least recently asked ones are let go to the weak cache
+    /// (still shared while something draws them). Settable for the checks.
+    /// </summary>
+    public static long AtlasKeepBudget = 4L << 20;
+
+    /// <summary>
+    /// The largest atlas kept (1 MB): the small shared ones (the tooltip's, the bag's, the common components') stay together
+    /// within the budget; a bigger one (the name tags' 2 MB, the quest log's 2.9 MB, the character window's 3.4 MB, the
+    /// skill book tree's 2-4 MB pages) would push them out, and is read again on its reopen. Settable for the checks.
+    /// </summary>
+    public static long AtlasKeepLargest = 1L << 20;
+
+    // per pack set, under its atlases' lock: the atlases kept, by file, with their bytes, the last ask and the UiAssets that
+    // asked last (its serial), and the bytes of every atlas made (one asked again after it left the keep, still drawn, joins
+    // it again; one long per atlas file, so bounded by the install's atlases)
+    sealed class AtlasKeep
+    {
+        public readonly Dictionary<string, (Texture2D Tex, long Bytes, long Asked, int Owner)> Held = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, long> Sizes = new(StringComparer.OrdinalIgnoreCase);
+        public long Bytes, Clock;
+    }
+
+    static int serials;
+    // this UiAssets among every one made: the owner of the kept atlases it asked last
+    readonly int serial = Interlocked.Increment(ref serials);
+
+    static readonly PackCache<AtlasKeep> kept = new();
+
+    AtlasKeep Kept => kept.GetValue(Packs, static _ => new AtlasKeep());
+
+    // under the atlases' lock: tex was asked now (made now: its bytes); one not kept joins, and the least recently asked go
+    // past the budget
+    void Keep(string file, Texture2D tex, long made)
+    {
+        var k = Kept;
+        long now = ++k.Clock;
+        if (k.Held.TryGetValue(file, out var e) && ReferenceEquals(e.Tex, tex)) { k.Held[file] = (tex, e.Bytes, now, serial); return; }
+        if (made > 0) k.Sizes[file] = made;
+        if (!k.Sizes.TryGetValue(file, out long bytes)) return;
+        if (k.Held.Remove(file, out e)) Unkept(k, e.Bytes);
+        if (bytes > Math.Min(AtlasKeepLargest, AtlasKeepBudget)) return;
+        k.Held[file] = (tex, bytes, now, serial);
+        k.Bytes += bytes;
+        TrimKept(k, file);
+    }
+
+    // under the atlases' lock: the least recently asked go until the budget holds (the one just asked, keep, stays)
+    static void TrimKept(AtlasKeep k, string keep)
+    {
+        while (k.Bytes > AtlasKeepBudget && k.Held.Count > (keep == null ? 0 : 1))
+        {
+            string oldest = null;
+            long at = long.MaxValue;
+            foreach (var (f, e) in k.Held)
+                if (e.Asked < at && !string.Equals(f, keep, StringComparison.OrdinalIgnoreCase)) { at = e.Asked; oldest = f; }
+            if (oldest == null) break;
+            k.Held.Remove(oldest, out var gone);
+            Unkept(k, gone.Bytes);
+        }
+    }
+
+    // under the atlases' lock: one kept atlas of bytes left the keep
+    static void Unkept(AtlasKeep k, long bytes) => k.Bytes -= bytes;
+
+    /// <summary>
+    /// Lets go of the kept atlases this UiAssets asked last (a scene that ends: the login, character list and create
+    /// scenes' own art, the login backdrop): ones the HUD or a dialog asked after it stay kept, and ones something still
+    /// draws stay shared through the weak cache. Main thread.
+    /// </summary>
+    public void ReleaseKeptAtlases()
+    {
+        var shared = SharedAtlases;
+        lock (shared)
+        {
+            var k = Kept;
+            List<string> gone = null;
+            foreach (var (f, e) in k.Held)
+                if (e.Owner == serial) (gone ??= new()).Add(f);
+            if (gone == null) return;
+            foreach (var f in gone)
+                if (k.Held.Remove(f, out var e)) Unkept(k, e.Bytes);
+        }
+    }
+
+    /// <summary>The bytes and count of the atlases this pack set keeps now (the checks).</summary>
+    public (long Bytes, int Count) KeptAtlases
+    {
+        get { var shared = SharedAtlases; lock (shared) { var k = Kept; return (k.Bytes, k.Held.Count); } }
+    }
+
+    /// <summary>Lets go of the kept atlases of this pack set past <see cref="AtlasKeepBudget"/> now (the checks, after they
+    /// lower it); the ones something draws stay shared through the weak cache.</summary>
+    public void TrimKeptAtlases()
+    {
+        var shared = SharedAtlases;
+        lock (shared) TrimKept(Kept, null);
+    }
 
     Dictionary<string, WeakReference<Texture2D>> SharedAtlases => atlases.GetValue(Packs, static _ => new Dictionary<string, WeakReference<Texture2D>>(StringComparer.OrdinalIgnoreCase));
 
@@ -487,8 +592,9 @@ public sealed class UiAssets
         var shared = SharedAtlases;
         lock (shared)
         {
-            if (Known(shared, file, out var t)) return t;
+            if (Known(shared, file, out var t)) { if (t != null) Keep(file, t, 0); return t; }
             Texture2D tex = null;
+            long bytes = 0;
             try
             {
                 double waited = 0;
@@ -497,11 +603,12 @@ public sealed class UiAssets
                 if (ahead == null && entry != null) { AtlasMainReads++; if (!named) AtlasMainUnnamed++; }
                 // the texture holds its own copy: the image's pixels are let go now, not at a later collection
                 if (entry != null && AtlasCache.Load(Packs, entry, ahead, waited) is { } img)
-                    using (img) tex = ImageTexture.CreateFromImage(img);
+                    using (img) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); }
             }
             catch (Exception e) { GD.PushWarning($"UI atlas {file}: {e.Message}"); }
             if (tex == null) GD.PushWarning($"UI atlas {file} not available");
             shared[file] = tex == null ? null : new WeakReference<Texture2D>(tex);
+            if (tex != null) Keep(file, tex, Math.Max(bytes, 1));
             return tex;
         }
     }

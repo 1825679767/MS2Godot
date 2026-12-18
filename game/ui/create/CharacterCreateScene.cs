@@ -113,6 +113,8 @@ public partial class CharacterCreateScene : LobbyFieldScene
     {
         if (current == this) current = null;
         if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
+        // the create pages' art is not kept past the scene
+        assets?.ReleaseKeptAtlases();
         base._ExitTree();
     }
 
