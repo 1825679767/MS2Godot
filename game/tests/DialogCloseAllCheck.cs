@@ -264,11 +264,21 @@ public partial class DialogCloseAllDriver : Node
     UiController MakeForCase(Type t) =>
         t == typeof(UgcItemEditDialogController) ? new UgcItemEditDialogController((UgcManager)Call("Ugc")) : Make(t);
 
+    /// <summary>The made controllers the open never opens as a dialog, with the way the game opens them.</summary>
+    static readonly Dictionary<string, string> NotOpenedAsDialog = new()
+    {
+        ["BannerAdvertisingDialogController"] = "its OnLoadComplete never calls the dialog's open (uiattendgiftdialog.cpp:658-662); "
+            + "the message box layer shows it (MessageBoxLayer.OpenBannerAdvertising, AddRefShow, :673-680), not the dialog walk",
+    };
+
+    bool madeUnloaded, openFailed;
+
     /// <summary>Open the case's window: run its route, or make its controller and put its movie under the dialog root.</summary>
     bool Open(Case k, out string why)
     {
         why = null;
         c = null; m = null;
+        madeUnloaded = false; openFailed = false;
         before = OpenDialogs().ToHashSet();
         try
         {
@@ -280,6 +290,7 @@ public partial class DialogCloseAllDriver : Node
                 if (string.IsNullOrEmpty(made.Movie)) { why = "no movie (not a window)"; return false; }
                 if (made.AlwaysOn) { why = "always on (flag 0: the HUD's built-in bars, never closed)"; return false; }
                 c = made;
+                made.Unloaded += () => madeUnloaded = true;   // a close seen (0/1 -> 2), not the made state (2)
                 m = new MovieDialog(assets, made, model, ScreenMode.PixelSize(GetWindow()));
                 uiRoot.AddChild(m);
             }
@@ -295,7 +306,10 @@ public partial class DialogCloseAllDriver : Node
         if (k.Route == null)
         {
             if (!m.Loaded) { why = "no movie offline"; return false; }
-            if (c.IsClosed) { why = "closed itself right after its open (it waits for its data)"; return false; }
+            if (!IsDialogEntity(c)) { why = "not a dialog (IsDialog false: no open state, no close)"; return false; }
+            if (c.IsClosed && madeUnloaded) { why = "closed itself right after its open (it waits for its data)"; return false; }
+            if (c.IsClosed && NotOpenedAsDialog.TryGetValue(c.GetType().Name, out var how)) { why = "not opened as a dialog: " + how; return false; }
+            if (c.IsClosed) { Fail($"{CaseName}: the open never opened it (closed with no close seen)"); openFailed = true; return false; }
             return true;
         }
         var fresh = OpenDialogs().Where(d => !before.Contains(d) && d.EntityShown).ToList();
@@ -455,10 +469,10 @@ public partial class DialogCloseAllDriver : Node
                         boxLayer.InputGraceMs = 0;
                         if (!boxLayer.ProcessKey("escape")) Fail($"{CaseName}: the box the route showed did not take Escape");
                     }
+                    if (openFailed) { DropWindow(); NextCase(); return; }
                     if (ki < 0) listed[k.Name] = why;
-                    // a controller made with empty arguments (no route opens it offline) whose close needs its data: the upload
-                    // window's close reports to its manager (UgcItemEditDialogController.Close, vfunc_67 @0x141b3cea0), which
-                    // only its real open passes (the upload's OpenEquipUpload); its first open is checked, its reopen is listed
+                    // a controller made with empty arguments (no route opens it offline) whose reopen closes itself (a close
+                    // seen) without its data: its first open is checked, its reopen is listed
                     else if (k.Route == null && why.StartsWith("closed itself", StringComparison.Ordinal))
                         listed[k.Name] = $"made without its data: the reopen after the {k.Closes[ki - 1]} close {why}";
                     else Fail($"{CaseName}: the reopen after the {k.Closes[ki - 1]} close failed: {why}");
