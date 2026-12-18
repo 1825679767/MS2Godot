@@ -99,8 +99,10 @@ public class RibbonStripTests
 
     /// <summary>FISHING_LINE_EFFECT (the common resource, commonresource.cpp:214-217) names an effect with a ribbon part whose
     /// param the client draws as the line: the nif's mesh and the texture it names load.</summary>
-    [Test, GameData]
-    public void TheLineEffectIsARibbonWhoseNifAndTextureLoad()
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheLineEffectIsARibbonWhoseNifAndTextureLoad(string env)
     {
         var (packs, spec) = NifEnv.Open();
         string path = LineEffectPath(packs);
@@ -120,6 +122,30 @@ public class RibbonStripTests
         var sc = EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", entry)));
         Assert.That(sc.WalkedMesh, Is.Not.Null, "the nif has the mesh the ribbon takes its properties from");
         Assert.That(part.Loop, Is.True, "the line stays until it is stopped");
+    }
+
+    /// <summary>The line's mesh (the ribbon's walked mesh) has no ambient or diffuse light term (zero in the material or replaced
+    /// by black vertex colours), so it draws its material's emissive times its maps: a deep blue, not white. The map that
+    /// carries the colour is the detail map (no base map), and its alpha is part of the opacity.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheLineMeshDrawsItsEmissiveOverBlackVertexColours(string env)
+    {
+        var (packs, spec) = NifEnv.Open();
+        var parts = EffectTable.For(packs).Get(LineEffectPath(packs));
+        string nif = parts.Single(p => p.TypeId == EffectSkipTable.TypeRibbon).Strip.NifPath.Replace('\\', '/').ToLowerInvariant();
+        var mesh = EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", nif))).WalkedMesh;
+        Assert.That(mesh, Is.Not.Null);
+        Assert.That(mesh.Emissive, Is.Not.Null, "the line's material has an emissive");
+        Assert.That(mesh.LightingE, Is.False, "the nif's lighting mode is E_A_D, so the lit terms are what the check below clears");
+        Assert.That(mesh.VertexColors.Emissive, Is.False);
+        var tint = mesh.EmissiveOnlyColor;
+        Assert.That(tint, Is.Not.Null, "the ambient and the diffuse are zero, so the emissive is left");
+        Assert.That(tint, Is.EqualTo(mesh.Emissive));
+        Assert.That(tint[2], Is.GreaterThan(tint[0]).And.GreaterThan(tint[1]), "blue dominates");
+        Assert.That(mesh.Textures.ContainsKey("base"), Is.False, "no base map");
+        Assert.That(mesh.Textures.ContainsKey("detail"), Is.True, "the detail map carries the colour and the alpha");
     }
 
     /// <summary>Table/commonResource.xml's FISHING_LINE_EFFECT value (the GameTables.CommonResource read).</summary>

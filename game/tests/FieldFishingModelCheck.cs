@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
 using Ms2.Ui;
@@ -303,11 +305,28 @@ public partial class FieldFishingModelCheck : Node3D
         await Frames(2);
         if (rb.IsEmpty || rb.Pairs < 2) fails.Add("line: a ribbon with four control points laid nothing");
         else if (rb.LaidVertex(0).DistanceTo(rb.LaidVertex(1)) < 0.01f) fails.Add("line: the ribbon has no width");
+        var keptAt = rb.LaidVertex(0);
         pts.Count = 0;
         await Frames(2);
-        if (!rb.IsEmpty) fails.Add("line: the ribbon kept drawing after its points emptied");
+        if (rb.IsEmpty || rb.LaidVertex(0).DistanceTo(keptAt) > 0.0001f) fails.Add("line: the ribbon did not keep its last strip when its points emptied (UpdateMesh returns early)");
+        CheckLineColour(fails, packs, rb);
         fx.Release(h);
         cam.QueueFree();
+    }
+
+    /// <summary>The ribbon's material tint is the walked mesh's emissive and its detail alpha counts (the shader's emissive_tint and detail_alpha);
+    /// a swoosh form of the same mesh keeps the default tint.</summary>
+    void CheckLineColour(List<string> fails, PackSet packs, RibbonEffect rb)
+    {
+        var multi = rb.MultiForm;
+        if (multi == null) { fails.Add("line colour: the ribbon has no multi-map form"); return; }
+        var e = multi.Mesh.EmissiveOnlyColor;
+        if (e == null) { fails.Add("line colour: the mesh has no emissive over black vertex colours"); return; }
+        if (multi.Tint.DistanceTo(new Vector3(e[0], e[1], e[2])) > 1e-5f) fails.Add($"line colour: the ribbon tint is {multi.Tint}, not the emissive");
+        if (!(multi.Tint.Z > multi.Tint.X && multi.Tint.Z > multi.Tint.Y)) fails.Add("line colour: the ribbon is not blue");
+        if (multi.Mat.GetShaderParameter("detail_alpha").AsBool() != true) fails.Add("line colour: the detail alpha is not applied");
+        var swoosh = SwooshEffect.MultiMap.Of(multi.Mesh, multi.Builder, null, EffectStripParam.AlphaStandard, 1f, false, EffectOpacityGroup.Full);
+        if (swoosh != null && swoosh.Tint != Vector3.One) fails.Add("line colour: a swoosh form of the mesh took the ribbon's tint");
     }
 
     async System.Threading.Tasks.Task Frames(int n)

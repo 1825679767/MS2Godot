@@ -270,6 +270,29 @@ public sealed class ModelMesh
         }
     }
 
+    /// <summary>The colour an unshaded strip takes from the material when the lit terms drop out and the emissive is left
+    /// (NiStandardMaterial::HandleInitialSpecAmbDiffEmissiveColor, NiStandardMaterial.cpp:4377-4450): the lighting mode is E, or
+    /// each of the ambient and the diffuse is zero, either the material's own or the vertex colour that replaces it
+    /// (<see cref="VertexColors"/>) over black vertex colours. Null when the emissive is the vertex colour, the material has none
+    /// or a lit term stays (the strip then keeps the map colour as it is).</summary>
+    public float[] EmissiveOnlyColor
+    {
+        get
+        {
+            var vc = VertexColors;
+            if (vc.Emissive || Emissive == null) return null;
+            if (LightingE) return Emissive;
+            bool black = true;
+            if (Colors != null)
+                for (int i = 0; i + 2 < Colors.Length && black; i += 4)
+                    black = Colors[i] == 0 && Colors[i + 1] == 0 && Colors[i + 2] == 0;
+            bool ambient = vc.Ambient ? black : Zero(Ambient), diffuse = vc.Diffuse ? black : Zero(Diffuse);
+            return ambient && diffuse ? Emissive : null;
+        }
+    }
+
+    static bool Zero(float[] c) => c == null || (c[0] == 0 && c[1] == 0 && c[2] == 0);
+
     /// <summary>NiAlphaProperty source blend factor, flag bits 1-4 (ONE 0, ZERO 1, SRCCOLOR 2, INVSRCCOLOR 3, DESTCOLOR 4,
     /// INVDESTCOLOR 5, SRCALPHA 6, INVSRCALPHA 7, NiAlphaProperty.h:31-45; SRC_BLEND_MASK 0x1e, :112-113).</summary>
     public int BlendSrc => AlphaFlags >= 0 ? (AlphaFlags >> 1) & 15 : 6;

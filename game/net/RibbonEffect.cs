@@ -36,8 +36,9 @@ public sealed class RibbonPoints
 ///   blended by the nif's alpha property, with the nif's texturing controllers running (the multi-map form,
 ///   <see cref="SwooshEffect.MultiMap"/>); without a nif the param's texturePath blended by alphaMode. Both sides draw, no z write.
 /// - vfunc_9: an app-culled root lays nothing.
-/// STILL-OPEN: the nif's vertex colour property (SOURCE_AMB_DIFF, LIGHTING_E_A_D over a black vertex colour) is not carried;
-/// the strip draws the unshaded map as the swoosh does.
+/// - Colour: with the ambient and diffuse terms zero (the material's, or the vertex colours that replace them over black), the strip
+///   is the material's emissive times the maps (<see cref="ModelMesh.EmissiveOnlyColor"/>,
+///   the shader's emissive_tint), and the detail map's alpha is part of the opacity (MS2StandardMaterial::HandleDetailMap).
 /// </summary>
 public sealed partial class RibbonEffect : MeshInstance3D
 {
@@ -57,8 +58,11 @@ public sealed partial class RibbonEffect : MeshInstance3D
     EffectOpacityGroup opacityGroup;
     SwooshEffect.MultiMap multi;
     float delay, life;
-    bool emptyLaid;
+    bool emptyLaid, everLaid;
     public static int Made, Laid;
+
+    /// <summary>The multi-map material form, for the checks (null for a single-map strip).</summary>
+    internal SwooshEffect.MultiMap MultiForm => multi;
 
     /// <summary>The opacity group currently bound to this ribbon's shared material.</summary>
     public EffectOpacityGroup Group => opacityGroup;
@@ -68,7 +72,7 @@ public sealed partial class RibbonEffect : MeshInstance3D
         if (opacityGroup == group) return;
         opacityGroup = group;
         if (multi is { Shared: false }) multi.Mat.SetShaderParameter(OpacityGroupName, (int)group);
-        else if (multi != null) material = (multi = SwooshEffect.MultiMap.Of(multi.Mesh, multi.Builder, matTex, matAlphaMode, matAlpha, matDanger, group)).Mat;
+        else if (multi != null) material = (multi = SwooshEffect.MultiMap.Of(multi.Mesh, multi.Builder, matTex, matAlphaMode, matAlpha, matDanger, group, true)).Mat;
         else material = SwooshEffect.MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
         laidMaterial = null;
     }
@@ -147,7 +151,7 @@ public sealed partial class RibbonEffect : MeshInstance3D
                 _ => EffectStripParam.AlphaSwoosh,
             };
             matAlpha = m.MaterialAlpha;
-            multi = SwooshEffect.MultiMap.Of(m, mb, matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+            multi = SwooshEffect.MultiMap.Of(m, mb, matTex, matAlphaMode, matAlpha, danger, opacityGroup, true);
             mat = multi?.Mat ?? SwooshEffect.MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
         }
         else
@@ -174,7 +178,9 @@ public sealed partial class RibbonEffect : MeshInstance3D
         if (life <= 0) { QueueFree(); return; }
         if (!Visible) return;   // an app-culled root lays nothing (vfunc_9)
         multi?.Animate(Time.GetTicksUsec() * 1e-6);   // the nif's texturing controllers
-        if (points.Count < 4) { LayEmpty(); return; }
+        // UpdateMesh returns at once with fewer than 4 points and keeps the strip it laid (@0x141702d00); a strip not yet laid is
+        // all zero vertices, one empty lay
+        if (points.Count < 4) { if (!everLaid) LayEmpty(); return; }
         var cam = EffectInstance.FrameCamera(this);   // one fetch a frame for all the field's effects
         // CameraMgr::FUN_140af0250: the camera's world direction (the view axis), zero without a camera
         var look = cam != null ? -cam.GlobalBasis.Z : Vector3.Zero;
@@ -190,6 +196,7 @@ public sealed partial class RibbonEffect : MeshInstance3D
         var r = strip.Plus;
         if (l.Length != pairs) return;
         emptyLaid = false;
+        everLaid = true;
         var f = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(vertices.AsSpan()); // perf-ok: MemoryMarshal.Cast is a span view, not LINQ
         int step = vertexStride / 4;
         var lo = System.Numerics.Vector3.Min(l[0], r[0]); // perf-ok: System.Numerics.Vector3.Min/Max, not LINQ
@@ -209,7 +216,8 @@ public sealed partial class RibbonEffect : MeshInstance3D
         Laid++;
     }
 
-    /// <summary>A list of fewer than 4 points lays nothing (UpdateMesh @0x141702d00): every pair collapses to one point, once.</summary>
+    /// <summary>A strip not laid yet with fewer than 4 points lays nothing: every pair collapses to one point, once. After a lay the
+    /// strip is kept (UpdateMesh @0x141702d00 returns without touching it).</summary>
     void LayEmpty()
     {
         if (emptyLaid) return;
@@ -222,7 +230,7 @@ public sealed partial class RibbonEffect : MeshInstance3D
     /// <summary>The pairs the surface holds.</summary>
     public int Pairs => pairs;
 
-    /// <summary>Whether the strip lays nothing now (a list of fewer than 4 points).</summary>
+    /// <summary>Whether the strip lays nothing now (no strip laid yet and fewer than 4 points).</summary>
     public bool IsEmpty => emptyLaid;
 
     /// <summary>Vertex <paramref name="vertex"/> as the last lay handed it to the surface (pair i: 2i first row, 2i + 1 second).
