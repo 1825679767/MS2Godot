@@ -16,6 +16,7 @@ namespace Ms2Godot.Ui;
 /// cursor is hidden only once the clip is known, so a movie that fails to load never leaves the window without a cursor.
 /// A Godot window shown over the game (a file dialog where the platform has no native one, an option list) takes mode 2 too
 /// (<see cref="PopupShown"/>).
+/// With the keyboard control type the cursor also hides after a few seconds without the mouse (<see cref="CursorIdleHide"/>).
 /// </summary>
 public partial class MouseCursorLayer : CanvasLayer
 {
@@ -40,8 +41,36 @@ public partial class MouseCursorLayer : CanvasLayer
     /// <summary>The Godot windows in the tree (each one's visibility moves the cursor mode), with each one's TreeExiting
     /// handler.</summary>
     readonly Dictionary<Window, Action> windows = new();
+    /// <summary>The idle hide (<see cref="CursorIdleHide"/>): the cursor is hidden for lack of mouse input, the time of the last
+    /// mouse input and its position, and the check's timer.</summary>
+    bool idleHidden;
+    ulong lastMouseMs;
+    Vector2 lastMousePos = new(float.NaN, float.NaN);
+    Godot.Timer idleTimer;
+    /// <summary>Set while a field is played: asks whether a dialog, popup menu or message box is open (the mouse is needed
+    /// there). Null on every other screen (login, server, character), where the cursor never hides.</summary>
+    static Func<bool> uiOpenWhilePlaying;
+    /// <summary>Seconds without the mouse before the cursor hides (<see cref="CursorIdleHide.IdleSeconds"/>; a check shortens it).</summary>
+    public static double IdleSeconds = CursorIdleHide.IdleSeconds;
 
     public static MouseCursorLayer Instance => instance;
+    /// <summary>The cursor is hidden for lack of mouse input (<see cref="CursorIdleHide"/>).</summary>
+    public bool IdleHidden => idleHidden;
+
+    /// <summary>The HUD that set <paramref name="uiOpen"/> leaves: the idle hide ends unless another HUD has set its own.</summary>
+    public static void ClearPlaying(Func<bool> uiOpen)
+    {
+        if (uiOpenWhilePlaying == uiOpen) SetPlaying(null);
+    }
+
+    /// <summary>The HUD tells the layer a field is being played (<paramref name="uiOpen"/> answers whether a dialog, popup menu
+    /// or message box is open) or, with null, that it is not: the idle hide runs only in play, and a hidden cursor comes back
+    /// at once.</summary>
+    public static void SetPlaying(Func<bool> uiOpen)
+    {
+        uiOpenWhilePlaying = uiOpen;
+        if (uiOpen == null && instance != null && IsInstanceValid(instance)) instance.ShowAgain();
+    }
     public MouseCursorController Controller => controller;
     /// <summary>The cursor movie (for checks).</summary>
     public MovieDialog Movie => movie;
@@ -93,6 +122,10 @@ public partial class MouseCursorLayer : CanvasLayer
         GetTree().NodeAdded += NodeAdded;
         MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
         foreach (var n in GetTree().Root.FindChildren("*", nameof(Window), true, false)) TrackWindow(n);
+        idleTimer = new Godot.Timer { OneShot = true, Autostart = true, WaitTime = IdleSeconds };
+        idleTimer.Timeout += IdleCheck;
+        AddChild(idleTimer);
+        lastMouseMs = Time.GetTicksMsec();
         Relayout();
     }
 
@@ -134,6 +167,7 @@ public partial class MouseCursorLayer : CanvasLayer
         windows.Clear();
         if (UiHost.MouseCursor == controller) UiHost.MouseCursor = null;
         if (instance == this) instance = null;
+        idleHidden = false;
         SetCustom(-1);
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
@@ -159,8 +193,8 @@ public partial class MouseCursorLayer : CanvasLayer
     /// (<see cref="MouseLeft"/>).</summary>
     public override void _Notification(int what)
     {
-        if (what is (int)NotificationApplicationFocusIn or (int)NotificationWMWindowFocusIn) { active = true; ApplyMode(); }
-        else if (what is (int)NotificationApplicationFocusOut or (int)NotificationWMWindowFocusOut) { active = false; MouseLeft(); ApplyMode(); }
+        if (what is (int)NotificationApplicationFocusIn or (int)NotificationWMWindowFocusIn) { active = true; ShowAgain(); }
+        else if (what is (int)NotificationApplicationFocusOut or (int)NotificationWMWindowFocusOut) { active = false; MouseLeft(); ShowAgain(); }
         else if (what == NotificationWMMouseExit) MouseLeft();
     }
 
@@ -223,13 +257,43 @@ public partial class MouseCursorLayer : CanvasLayer
         int type = system ? controller.GetCursorType() : -1;
         if (system && (type < 0 || type >= shapes.Length || shapes[type] == null)) system = false;   // a type with no art: the movie
         if (system) seenRevision = controller.Revision;
-        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden);
+        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden, idleHidden);
         if (movie != null) movie.Visible = m.Movie;
         var mode = m.HideOs ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
         if (Input.MouseMode != mode) Input.MouseMode = mode;
         HideTalkArt(system && m.Movie);
         SetCustom(m.Custom ? type : -1);
         SetProcess(Settings.SystemCursor && shapes != null);
+    }
+
+    /// <summary>
+    /// The idle hide's timer (<see cref="CursorIdleHide"/>): a shown cursor hides once <see cref="IdleSeconds"/> have passed
+    /// since the last mouse input while <see cref="HideAllowed"/>; a hidden one comes back as soon as the rule stops holding
+    /// (a dialog opened by a key, the control type switched to mouse + keyboard, a pad cursor mode). Hiding moves nothing: the
+    /// stage mouse, the hover pick and the tooltip follow the motion as before, only the drawing is off. One check per timer
+    /// fire, no allocation.
+    /// </summary>
+    void IdleCheck()
+    {
+        bool allowed = HideAllowed(), was = idleHidden;
+        if (idleHidden && !allowed) idleHidden = false;
+        double next = CursorIdleHide.NextCheck(idleHidden, allowed, (double)(Time.GetTicksMsec() - lastMouseMs), IdleSeconds, out bool hide);
+        if (hide) idleHidden = true;
+        if (idleHidden != was) ApplyMode();
+        idleTimer.Start(System.Math.Min(next, IdleSeconds));
+    }
+
+    bool HideAllowed() => uiOpenWhilePlaying != null && CursorIdleHide.Allowed(GameOptions.MouseControl.Value, active, true,
+        uiOpenWhilePlaying(), PopupShown, Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Right)
+        || Input.IsMouseButtonPressed(MouseButton.Middle), PadInput.Shared.CursorMode);
+
+    /// <summary>The mouse was used (or the window changed): the idle time starts again, and a hidden cursor is drawn at the
+    /// stage mouse's place, which it followed all along.</summary>
+    void ShowAgain()
+    {
+        lastMouseMs = Time.GetTicksMsec();
+        idleHidden = false;
+        ApplyMode();
     }
 
     /// <summary>
@@ -339,6 +403,13 @@ public partial class MouseCursorLayer : CanvasLayer
     /// or on the field alike; the event goes on too.</summary>
     public override void _Input(InputEvent e)
     {
+        // idle hide: a motion to a new place, any button or the wheel is the mouse in use (pad and key events are not)
+        if (e is InputEventMouseButton || (e is InputEventMouseMotion m0 && m0.Position != lastMousePos))
+        {
+            if (e is InputEventMouseMotion m1) lastMousePos = m1.Position;
+            lastMouseMs = Time.GetTicksMsec();
+            if (idleHidden) ShowAgain();
+        }
         if (view == null || !view.IsInsideTree()) return;
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
         {

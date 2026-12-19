@@ -237,6 +237,8 @@ public partial class HudScene : Node, IUiStageHost
     public override void _EnterTree()
     {
         GateFrameClock();
+        playGate = GuidePopupOrBoxOpen;
+        MouseCursorLayer.SetPlaying(playGate);     // the cursor's idle hide runs while a field is played
 #if MS2_TESTHOOKS
         Tests.GpuCensus.Init();     // MS2_CENSUS only (tools/perfgate/census.sh)
 #endif
@@ -311,6 +313,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public override void _ExitTree()
     {
+        MouseCursorLayer.ClearPlaying(playGate);
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
@@ -1626,6 +1629,8 @@ public partial class HudScene : Node, IUiStageHost
     /// an open dialog that is not an always-on one (the movie registry's list; the group messenger browser and the
     /// ad push the client adds are not in this HUD) — then a popup menu or a shown message box.
     /// </summary>
+    Func<bool> playGate;
+
     bool GuidePopupOrBoxOpen() =>
         Ms2.Ui.Hud.DialogGates.AnyDialogShown(MovieDialog.Live)
         || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true;
