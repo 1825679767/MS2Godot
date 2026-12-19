@@ -2090,6 +2090,8 @@ public partial class HudScene : Node, IUiStageHost
             RememberState = Settings.RememberUtilityPanels,
             TabToggleMode = Settings.MinimapTabToggle,
             WheelZoom = Settings.MinimapWheelZoom,
+            PlayerLevel = () => PlayerLevel,    // the taxi mark's level re-check (FUN_141a3a200)
+            TaxiCallBestDriverLevel = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("TaxiCallBestDriverLevel", 25),
         };
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         Settings.MinimapOptionsChanged += ApplyMinimapOptions;
