@@ -90,6 +90,7 @@ public partial class DevEndpoint : Node
             case "log": return Log(r);
             case "as3": return As3(r);
             case "creative": return Creative(r);
+            case "interact": return Interact(r);
             default: throw new ArgumentException("unknown command " + r.Cmd);
         }
     }

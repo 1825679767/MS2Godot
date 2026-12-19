@@ -42,6 +42,7 @@ stderr with exit code 1. `--help` lists every command and argument.
 | `log since=` | print output, `push_error` and `push_warning` lines after a sequence number |
 | `as3 movie= path= depth=` | no args lists the movies; with `movie` a display-list and variable view; `depth` (default 1, at most 6) is how many child levels show |
 | `creative action= search= tab= spawn= amount= rarity= stack=` | the debug item browser: `status` (default), `open`, `close`, `toggle`, `search`, `tab`, `amount` (the amount box), `hover`/`click` (the first visible cell), `spawn`; the catalog is built on the first open |
+| `interact action= object= row= max=` | the live field's interact objects: `list` (default) shows the nearest with name, row id, kind, state, distance, reach and react time; `use` with `object=<name>` or `row=<row id>` presses the action key on that object (the client's gates, then the packet it sends: InteractObject mode 0x0c for a row with react time 0, mode 0x0b and the cast for a timed row, which needs the player in reach); the reply says whether a packet left (`sent`) and why not. Drives a trigger step that waits on `object_interacted` without `trigger reset`; changes the game |
 
 There is no eval, no method call and no property write. A request that throws returns an error and never reaches the game.
 

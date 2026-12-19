@@ -315,6 +315,32 @@ public class LiveInteractObjectsTests
     }
 
     [Test]
+    public void UseByNameSendsTheSamePacketAsTheActionKeyWithoutThePollsRangeTest()
+    {
+        var host = new Host();
+        var tbl = MakeTable(new InteractObjectRow { Id = 200, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = 0 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("chest-1", 200, new Vec3(0, 0, 0)) });
+        var far = new Vec3(5000, 0, 0);
+
+        Assert.That(live.UseByName("chest-1", far), Is.False, "state 0: CanUse refuses, nothing is sent");
+        Assert.That(live.UseByName("nobody", far), Is.False, "no such object");
+        Assert.That(host.Sent, Is.Empty);
+
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "chest-1", State = 1, Kind = 1 });
+        Assert.That(live.Poll(far), Is.False, "the poll's range test fails from here");
+        Assert.That(live.UseByName("CHEST-1", far), Is.True, "any case; the range test is the poll's, not Use's");
+        var req = (InteractObjectCompleteRequest)host.Sent.Single();
+        Assert.That(req.Names, Is.EqualTo(new[] { "chest-1" }));
+
+        // the same wire bytes as the action key's own press
+        host.Sent.Clear();
+        Assert.That(live.Poll(new Vec3(100, 0, 0)), Is.True);
+        Assert.That(live.Use(new Vec3(100, 0, 0)), Is.True);
+        Assert.That(((InteractObjectCompleteRequest)host.Sent.Single()).Names, Is.EqualTo(req.Names));
+    }
+
+    [Test]
     public void ASpawnedObjectIsSentBackUnderTheNameTheServerGaveIt()
     {
         // The spawn (mode 9) keeps the packet's name as sent (SetName(strName), scenestategame.cpp:6394); only a map

@@ -1344,6 +1344,22 @@ public sealed class LiveInteractObjects : ICastingEventListener
         return true;
     }
 
+    /// <summary>
+    /// The action-key press on a NAMED object instead of the pick the poll makes: <see cref="Use"/> with that object as the
+    /// polled one, so the same client gates run (InteractAction::vfunc_2 @0x1409582b0, actionkeyobject.cpp:1532-1602) and the
+    /// same packet leaves (CInteractObject::vfunc_10 @0x1413fe440, interactobject.cpp:614-624: mode 0x0c with the object's
+    /// name when reactTime is 0; a timed object enters StateInteraction, which needs the player in reach of it). Only the
+    /// range test of the poll is not made. Used by the debug endpoint's interact command; false when no such object or a gate refused.
+    /// </summary>
+    public bool UseByName(string name, Vec3 playerPos)
+    {
+        var obj = ByName(name);
+        if (obj == null) return false;
+        polled = obj;
+        polledGathering = obj.Kind == InteractObjectMessage.KindGathering;
+        return Use(playerPos);
+    }
+
     /// <summary>MyPC::vfunc_121 case 2 (mypc.cpp:3402-3412): the ride off answered with a RideOffActionInteract that has an object
     /// row id enters StateInteraction 0x8a with that row id and name. The object may be gone by then: nothing starts.</summary>
     public bool EnterAfterRideOff(int rowId, string name, Vec3 playerPos)
