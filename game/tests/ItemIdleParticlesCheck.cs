@@ -17,11 +17,13 @@ namespace Ms2Godot.Tests;
 /// <item>the idle effect's root holds the particle runtime (<see cref="Ui.EffectNif.ParticlesNode"/>);</item>
 /// <item>after a second it has emitted particles;</item>
 /// <item>its emitter mesh node is where the built model draws that mesh (the runtime is in the root's frame).</item>
-/// <item>a part above the effect quality's part skip level is not made (lodSkipLevel, nifeffectparam.cpp:768-771), one at it is;</item>
+/// <item>a part above the effect quality's part skip level is not made (lodSkipLevel, nifeffectparam.cpp:768-771), one at it is;
+/// on a worn item's node (attachType Mesh) the skipped part leaves no node either;</item>
 /// <item>the part built for the select pose (after its start delay) runs its particles at once (Delay 0), the worn one waits
 /// the part's start delay;</item>
-/// <item>60 wearers out of view (behind the camera): their particle systems emit nothing and cost almost nothing per frame
-/// (under 0.25 ms for the 60, where simulating them costs about 1.2 ms); one walked into view emits again.</item>
+/// <item>60 wearers out of view (20 behind the camera, 20 past its side planes, 20 hidden): their particle systems emit nothing
+/// and cost almost nothing per frame (under 0.25 ms for the 60, where simulating them costs about 1.2 ms); one walked into view
+/// and one hidden shown again emit again; walked back out of view, it draws no particle.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg); both data sets hold the item. Quits with 0 when it holds, else 1.
 /// </summary>
@@ -104,6 +106,14 @@ public partial class ItemIdleParticlesCheck : Node
         GD.Print($"item idle particles: part skip level {step + 1} at step {step} made {(skipped == null ? "none" : skipped.Name)}, level {step} made {(kept == null ? "none" : kept.Name)}");
         if (skipped != null) fails.Add($"{StaffIdle}: a part with lodSkipLevel {step + 1} above the step {step} was made");
         if (kept == null) fails.Add($"{StaffIdle}: a part with lodSkipLevel {step} at the step {step} was not made");
+        // a skipped part on a worn item's node (attachType Mesh) leaves no node behind either
+        var meshParent = new Node3D { Name = "mesh_parent" }; host.AddChild(meshParent);
+        var meshNode = new Node3D { Name = "mesh_node" }; meshParent.AddChild(meshNode);
+        part.LodSkipLevel = step + 1;
+        var onMesh = applier.HangOnMesh(meshNode, "mesh_node", part, "skipmesh_", "check");
+        int left = meshParent.GetChildCount() - 1;
+        GD.Print($"item idle particles: skipped part on a mesh node made {(onMesh == null ? "none" : onMesh.Name)}, nodes left {left}");
+        if (onMesh != null || left != 0) fails.Add($"{StaffIdle}: a skipped part on a mesh node made {onMesh?.Name} and left {left} nodes");
 
         part.LodSkipLevel = 0; part.StartDelay = 0.5f;
         var worn = applier.HangPart(host, part, "worn_", "check")?.FindChild(Ui.EffectNif.ParticlesNode, true, false) as EffectInstance;
@@ -126,9 +136,14 @@ public partial class ItemIdleParticlesCheck : Node
         var bodies = new List<Node3D>();
         for (int i = 0; i < Crowd; i++)
         {
-            // the camera at z 400 looks down -Z: these stand behind it
+            // the camera at z 400 looks down -Z: a third stand behind it, a third far out past its side planes, a third in
+            // front of it hidden (OutOfView's IsVisibleInTree)
             var b = mb.Build(md, "Male"); AddChild(b);
-            b.Position = new Vector3((i % 10 - 4.5f) * 150f, 0, 1500f + i / 10 * 150f);
+            int g = i * 3 / Crowd, k = i % 10;
+            b.Position = g == 0 ? new Vector3((k - 4.5f) * 150f, 0, 1500f + i / 10 * 150f)
+                : g == 1 ? new Vector3((i % 2 == 0 ? -1 : 1) * (4000f + k * 150f), 0, -k * 100f)
+                : new Vector3((k - 4.5f) * 60f, 0, -(i / 10) * 100f);
+            if (g == 2) b.Visible = false;
             applier.Apply(b, md, 0, new[] { new EquipItem { Id = Staff, Uid = Staff + 1 + i, Slot = EquipSlot.RH } });
             bodies.Add(b);
         }
@@ -144,8 +159,10 @@ public partial class ItemIdleParticlesCheck : Node
         EffectInstance.Count = false;
         double ms = EffectInstance.CountTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / Frames;
         int emitting = fxs.Where((f, i) => f.ParticlesEmitted != emitted0[i]).Count();
+        string groups = string.Join(", ", new[] { "behind", "side", "hidden" }.Select((n, g) =>
+            $"{n} {fxs.Where((f, i) => i * 3 / Crowd == g && f.ParticlesEmitted != emitted0[i]).Count()}"));
         GD.Print($"item idle particles: {Crowd} wearers out of view: effects {EffectInstance.CountInstances / (double)Frames:F1}/frame, {ms:F3} ms/frame, " +
-            $"{EffectInstance.CountBytes / (double)Frames:F0} B/frame, {emitting} emitting");
+            $"{EffectInstance.CountBytes / (double)Frames:F0} B/frame, {emitting} emitting ({groups})");
         if (emitting > 0) fails.Add($"crowd: {emitting} of {Crowd} wearers out of view still simulate their particles");
         if (ms > CrowdMs) fails.Add($"crowd: {Crowd} wearers out of view cost {ms:F3} ms/frame (over {CrowdMs})");
         if (EffectInstance.CountBytes > 0) fails.Add($"crowd: the out-of-view effects allocate {EffectInstance.CountBytes} B over {Frames} frames");
@@ -156,6 +173,32 @@ public partial class ItemIdleParticlesCheck : Node
         for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GD.Print($"item idle particles: walked into view, emitted {fxs[0].ParticlesEmitted - before} in 30 frames");
         if (fxs[0].ParticlesEmitted <= before) fails.Add("crowd: a wearer walked into view emits nothing");
+        // a hidden one shown again: its systems start again too
+        var shownAgain = fxs[Crowd * 2 / 3];
+        bodies[Crowd * 2 / 3].Visible = true;
+        before = shownAgain.ParticlesEmitted;
+        for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"item idle particles: hidden one shown, emitted {shownAgain.ParticlesEmitted - before} in 30 frames");
+        if (shownAgain.ParticlesEmitted <= before) fails.Add("crowd: a hidden wearer shown again emits nothing");
+
+        // the one in view walks back out: none of its particles stays drawn (frozen where it left them)
+        int drawnIn = Drawn(fxs[0]);
+        bodies[0].Position = new Vector3(0, 0, 1500f);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        int drawnOut = Drawn(fxs[0]);
+        GD.Print($"item idle particles: walked out of view, particles drawn {drawnIn} -> {drawnOut}");
+        if (drawnIn == 0) fails.Add("crowd: the wearer in view draws no particles");
+        if (drawnOut != 0) fails.Add($"crowd: a wearer walked out of view still draws {drawnOut} particles");
         foreach (var b in bodies) b.Free();
+    }
+
+    /// <summary>The particle quads an effect draws now: the visible instances of its MultiMeshes visible in the tree.</summary>
+    static int Drawn(EffectInstance fx)
+    {
+        int n = 0;
+        foreach (var m in fx.FindChildren("*", nameof(MultiMeshInstance3D), true, false).OfType<MultiMeshInstance3D>())
+            if (m.IsVisibleInTree() && m.Multimesh != null)
+                n += m.Multimesh.VisibleInstanceCount < 0 ? m.Multimesh.InstanceCount : m.Multimesh.VisibleInstanceCount;
+        return n;
     }
 }

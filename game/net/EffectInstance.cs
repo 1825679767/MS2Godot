@@ -1783,11 +1783,23 @@ void fragment() {
         }
         if (OffViewRadius > 0 && OutOfView())
         {
-            t += (float)delta; offView = true;
+            t += (float)delta;
+            if (!offView)
+            {
+                // going off view: nothing of it stays drawn (a particle past the view radius would hang frozen at the screen
+                // edge), and it comes back from empty, its systems caught up by the time that ran on
+                offView = true;
+                if (shown) { z.Visible = false; shown = false; }
+                foreach (var ps in systems)
+                {
+                    ps.Count = 0;
+                    if (ps.MM != null && ps.Clones == null && ps.LastCount != 0) { ps.MM.VisibleInstanceCount = 0; ps.LastCount = 0; }
+                }
+            }
             if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); }
             return;
         }
-        if (offView) { offView = false; foreach (var ps in systems) ps.Count = 0; }
+        offView = false;
         if (!shown) { z.Visible = true; shown = true; }
         if (onGround) SnapToGround();
         // the bird after the snap here; the client moves the root before its snap (effectservice.cpp:967-983), but no part

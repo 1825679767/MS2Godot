@@ -1647,8 +1647,10 @@ public sealed partial class EquipApplier
     /// node, whose world ignores its local (separatenode.cpp:56-70), so the part keeps its own transform on the parent, as
     /// <see cref="EffectAttach.Hang"/> does for skill effects. A bone's local is read once, as the client sets it once.
     /// </summary>
-    Node3D HangOnMesh(Node3D node, string name, Ms2.Formats.World.EffectPart part, string prefix, string what)
+    internal Node3D HangOnMesh(Node3D node, string name, Ms2.Formats.World.EffectPart part, string prefix, string what)
     {
+        // a part the effect quality skips builds nothing, not even the nodes it would hang on (HangPart's own skip)
+        if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) return null;
         Node3D target;
         Transform3D local;
         if (node is BoneAttachment3D ba && ba.GetParent() is Skeleton3D sk && sk.FindBone(ba.BoneName) is int b and >= 0)
@@ -1674,7 +1676,8 @@ public sealed partial class EquipApplier
         var at = new Node3D { Name = (prefix + "mesh_" + name).ValidateNodeName(), Transform = local };
         target.AddChild(at);
         var fx = HangPart(at, part, prefix, what);
-        if (fx != null) fx.Transform = Ui.EffectNif.ZUp.AffineInverse();    // the node's local in place of the part's own
+        if (fx == null) { at.QueueFree(); return null; }
+        fx.Transform = Ui.EffectNif.ZUp.AffineInverse();    // the node's local in place of the part's own
         return fx;
     }
 
