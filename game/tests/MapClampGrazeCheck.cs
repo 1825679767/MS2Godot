@@ -22,6 +22,8 @@ namespace Ms2Godot.Tests;
 /// <item>the same on layer 1 of a texture array (<c>map_tex_layer</c>, a flipbook's frame on a clamped map), anisotropy off and
 /// 16x, flat and grazing, with the fl 3 limits.</item>
 /// </list>
+/// The fl 3 and layer views read through field_uv.gdshaderinc's own <c>map_sample</c> / <c>flip_sample</c> (map 0, uv_clamp 3),
+/// the functions the model shaders call, so a field_uv read on another fl fails here.
 /// Needs no game data. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class MapClampGrazeCheck : Node
@@ -69,22 +71,26 @@ public partial class MapClampGrazeCheck : Node
     void Add(string name, Texture tex, bool aniso, Viewport.AnisotropicFiltering level, int fl, bool strictGraze, bool report)
     {
         bool layer = fl < 0;
-        var native = Code(aniso, layer ? "texture(t, vec3(o, 1.0))" : "texture(t, o)", true, layer);
-        var emul = Code(aniso, layer ? "map_tex_layer(t, vec3(o, 1.0), 3)" : $"map_tex(t, o, 3, {fl})", false, layer);
+        var native = Code(aniso, layer ? "texture(chk_t, vec3(o, 1.0))" : "texture(chk_t, o)", true, layer, false);
+        // the model shaders' read (fl 3, and a flipbook's layer) goes through field_uv's own map_sample / flip_sample on map 0
+        // with uv_clamp 3, so a change to the route those take (its fl, its clamp bits) shows here
+        bool field = fl == 3 || layer;
+        var emul = Code(aniso, layer ? "flip_sample(chk_t, 0, vec3(o, 1.0))" : field ? "map_sample(chk_t, 0, o)" : $"map_tex(chk_t, o, 3, {fl})", false, layer, field);
         if (!report)
             foreach (var s in Spans) cases.Add(new($"{name} flat {s}", Flat(native, tex, s, level), Flat(emul, tex, s, level), false, true, false));
         cases.Add(new($"{name} grazing U", Grazing(native, tex, false, level), Grazing(emul, tex, false, level), true, strictGraze, report));
         cases.Add(new($"{name} grazing V", Grazing(native, tex, true, level), Grazing(emul, tex, true, level), true, strictGraze, report));
     }
 
-    static Shader Code(bool aniso, string expr, bool native, bool layer)
+    static Shader Code(bool aniso, string expr, bool native, bool layer, bool field)
     {
+        string inc = field ? "res://shaders/field_uv.gdshaderinc" : "res://shaders/ms2_map_tex.gdshaderinc";
         string hint = (aniso ? "filter_linear_mipmap_anisotropic" : "filter_linear_mipmap") + (native ? ", repeat_disable" : ", repeat_enable");
         return new Shader
         {
-            Code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nuniform " + (layer ? "sampler2DArray" : "sampler2D") + " t : " + hint + ";\nuniform float span = 1.0;\n"
-                + "uniform vec2 vs = vec2(1.0);\nuniform vec2 vo = vec2(0.0);\n#include \"res://shaders/ms2_map_tex.gdshaderinc\"\n"
-                + "void fragment() { vec2 o = (UV - 0.5) * span * vs + vec2(1.0) + vo; ALBEDO = " + expr + ".rgb; }\n",
+            Code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nuniform " + (layer ? "sampler2DArray" : "sampler2D") + " chk_t : " + hint + ";\nuniform float chk_span = 1.0;\n"
+                + "uniform vec2 chk_vs = vec2(1.0);\nuniform vec2 chk_vo = vec2(0.0);\n#include \"" + inc + "\"\n"
+                + "void fragment() { vec2 o = (UV - 0.5) * chk_span * chk_vs + vec2(1.0) + chk_vo; ALBEDO = " + expr + ".rgb; }\n",
         };
     }
 
@@ -104,7 +110,7 @@ public partial class MapClampGrazeCheck : Node
     {
         var vp = View(level);
         var mat = new ShaderMaterial { Shader = sh };
-        mat.SetShaderParameter("t", tex); mat.SetShaderParameter("span", span);
+        mat.SetShaderParameter("chk_t", tex); mat.SetShaderParameter("chk_span", span); mat.SetShaderParameter("uv_clamp", 3);
         vp.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2) }, MaterialOverride = mat });
         var cam = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = 2, Near = 0.1f, Far = 10, Current = true, Compositor = Ms2Bloom.GammaOut() };
         vp.AddChild(cam); cam.Position = new Vector3(0, 0, 2);
@@ -115,9 +121,9 @@ public partial class MapClampGrazeCheck : Node
     {
         var vp = View(level);
         var mat = new ShaderMaterial { Shader = sh };
-        mat.SetShaderParameter("t", tex);
-        mat.SetShaderParameter("vs", alongV ? new Vector2(0.96f, 1.5f) : new Vector2(1.5f, 0.96f));
-        mat.SetShaderParameter("vo", alongV ? new Vector2(-0.5f, 0f) : new Vector2(0f, -0.5f));
+        mat.SetShaderParameter("chk_t", tex); mat.SetShaderParameter("uv_clamp", 3);
+        mat.SetShaderParameter("chk_vs", alongV ? new Vector2(0.96f, 1.5f) : new Vector2(1.5f, 0.96f));
+        mat.SetShaderParameter("chk_vo", alongV ? new Vector2(-0.5f, 0f) : new Vector2(0f, -0.5f));
         vp.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(2, 60) }, MaterialOverride = mat, Position = new Vector3(0, 0, -29) });
         var cam = new Camera3D { Fov = 60, Near = 0.05f, Far = 100, Current = true, Compositor = Ms2Bloom.GammaOut() };
         vp.AddChild(cam); cam.Position = new Vector3(0, 0.25f, 1.2f); cam.RotationDegrees = new Vector3(-6, 0, 0);
