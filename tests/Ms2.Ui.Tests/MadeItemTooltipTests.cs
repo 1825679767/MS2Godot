@@ -213,7 +213,8 @@ public class MadeItemTooltipTests
         var t = Tables();
         var d = t.Items.Get(13100000);
         if (d == null) Assert.Ignore("this data has no item 13100000");
-        Assert.That((d.ConstantMakeType, d.OptionId != 0), Is.EqualTo((0, true)));
+        Assert.That(d.ConstantMakeType, Is.Zero);
+        Assert.That(t.ItemOptions.HasPickRowIgnoringMakeType(d), Is.True, "the item has a pick row, so only its makeType leaves it without a source");
         Assert.That(t.ItemOptions.HasConstantSource(d), Is.False);
         Assert.That(t.ItemOptions.ConstantOptions(d, 4)?.Stat.GetValueOrDefault(0x1b) ?? 0, Is.Zero);
     }

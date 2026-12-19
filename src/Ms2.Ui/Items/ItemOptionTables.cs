@@ -1145,7 +1145,10 @@ public sealed class ItemOptionTables
     }
 
     /// <summary>True when the item's optionID has pick rows and its constantMakeType is 2 (GMS2).</summary>
-    bool HasPickRow(ItemData d) => d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.ContainsKey(d.OptionId);
+    bool HasPickRow(ItemData d) => d.ConstantMakeType == 2 && HasPickRowIgnoringMakeType(d);
+
+    /// <summary>True when the item's optionID has pick rows, whatever its constantMakeType (the tests).</summary>
+    internal bool HasPickRowIgnoringMakeType(ItemData d) => d.OptionId != 0 && picks.Value.ContainsKey(d.OptionId);
 
     /// <summary>True when the item's constant code has rows (<see cref="ConstantOptions"/>), or, on GMS2, its optionID has pick rows
     /// (<see cref="ParsePicks"/>) and its constantMakeType is 2: the items for which a constant option can resolve at all. The rest (GMS2 weapons whose code is 1,
