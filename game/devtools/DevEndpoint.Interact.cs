@@ -14,7 +14,7 @@ public partial class DevEndpoint
     /// <summary>
     /// interact {action=list|use, object, row, max}: the field's interact objects (LiveInteractObjects), and the action key's
     /// press on one of them picked by name instead of by the poll. "list" (default) returns the nearest objects with their
-    /// name, row id, kind, state, distance to the player, the row's interaction distance and react time. "use" takes
+    /// name, row id, kind, state, position, distance to the player, the row's interaction distance and react time. "use" takes
     /// <c>object</c> (the entity name as "list" shows it, any case) or <c>row</c> (the nearest object of that row id, any
     /// range) and runs <see cref="LiveInteractObjects.UseByName"/>: the client's gates (InteractAction::vfunc_2
     /// @0x1409582b0, actionkeyobject.cpp:1532-1602), then the packet the client sends (CInteractObject::vfunc_10
@@ -89,6 +89,7 @@ public partial class DevEndpoint
     {
         ["name"] = o.Name, ["row"] = o.RowId, ["kind"] = (int)o.Kind, ["state"] = (int)o.State, ["distance"] = Math.Round(dist, 1),
         ["reach"] = o.Row?.InteractionDistance ?? 0f, ["reactTimeMs"] = o.Row?.ReactTimeMs ?? 0, ["usable"] = o.Row != null && o.State == 1,
+        ["position"] = new JsonArray(Math.Round((double)o.Position.X, 1), Math.Round((double)o.Position.Y, 1), Math.Round((double)o.Position.Z, 1)),
     };
 }
 #endif

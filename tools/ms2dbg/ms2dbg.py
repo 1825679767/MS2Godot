@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ms2dbg: client for the MS2Godot in-game debug endpoint (read-only inspection of a running game).
+"""ms2dbg: client for the MS2Godot in-game debug endpoint (inspection of a running game; input and interact also act on it).
 
 Run it isolated:  python3 -I tools/ms2dbg/ms2dbg.py [--file PORTFILE] <command> [name=value ...]
                   python3 -I tools/ms2dbg/ms2dbg.py [--file PORTFILE] mcp      (stdio MCP server)
@@ -38,7 +38,7 @@ COMMANDS = {
         "file": ("s", "plain file name, e.g. door.png")}),
     "monitors": ("Godot Performance monitors plus managed GC counts and bytes.", {
         "names": ("l", "monitor enum names; none = all")}),
-    "input": ("Send a key, mouse, action or game pad event (the only command that changes the game).", {
+    "input": ("Send a key, mouse, action or game pad event (changes the game, like interact).", {
         "key": ("s", "key name, e.g. Space, Enter, A"), "text": ("s", "typed characters (each a key press and release carrying its character, as a keyboard sends them)"), "mouse": ("s", "move|left|right|middle|wheel_up|wheel_down"),
         "action": ("s", "InputMap action"), "x": ("n", "mouse x"), "y": ("n", "mouse y"),
         "pad": ("s", "game pad 0: a JoyAxis name (LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight) set to value, or a JoyButton name (A, B, X, Y, DpadUp, LeftShoulder, Back, ...)"),
