@@ -1313,6 +1313,49 @@ public class RuntimeTests
     }
 
     [Test]
+    public void TheSetTextIsKeptAsTheOriginalTextBeforeTheTranslator()
+    {
+        // TextField::SetTextValue keeps the string the movie set as OriginalTextValue (sfr_gfx_03f.cpp:614), the key and not
+        // the value; appendText / replaceText leave it, a user edit makes the plain text the original (Editor_OnChanged)
+        var (rt, p) = Empty();
+        p.Translate = k => k == "s_key" ? "The <b>value</b>" : null;
+        var tf = Field(rt, 200, false);
+        tf.text = "s_key";
+        Assert.That(tf.OriginalText, Is.EqualTo("s_key"));
+        Assert.That(tf.Text, Is.EqualTo("The value"));
+        tf.htmlText = "<p><b>s_key</b></p>";
+        Assert.That(tf.OriginalText, Is.EqualTo("<p><b>s_key</b></p>"));
+        tf.appendText(" more");
+        tf.replaceText(0, 3, "A");
+        Assert.That(tf.OriginalText, Is.EqualTo("<p><b>s_key</b></p>"), "appendText and replaceText keep the original");
+        tf.type = "input";
+        tf.text = "ab";
+        tf.setSelection(2, 2);
+        tf.TypeText("c");
+        Assert.That(tf.OriginalText, Is.EqualTo("abc"), "a user edit makes the plain text the original");
+    }
+
+    [Test]
+    public void HtmlTextReturnsTheOriginalTextWhileAStyleSheetIsSet()
+    {
+        // TextField::GetText(true) (@0x1425b91e0, sfr_gfx_03e.cpp:814-835): with a styleSheet the original text as set,
+        // else the document's html; and SetTextValue takes every text as html while a styleSheet is set (sfr_gfx_03f.cpp:607)
+        var (rt, p) = Empty();
+        p.Translate = k => k == "s_key" ? "The <b>value</b>" : null;
+        var tf = Field(rt, 200, false);
+        tf.htmlText = "<font color=\"#ff0000\">s_key</font>";
+        Assert.That(tf.htmlText, Does.Contain("value").And.Not.Contain("s_key"), "no styleSheet: the document's html");
+        tf.styleSheet = (AsObject)rt.GetClass("flash.text.StyleSheet").Construct();
+        Assert.That(tf.htmlText, Is.EqualTo("<font color=\"#ff0000\">s_key</font>"));
+        Assert.That(tf.Text, Is.EqualTo("The value"), "the document is still the translated value");
+        tf.text = "<b>bold</b> text";
+        Assert.That(tf.Text, Is.EqualTo("bold text"), "a text set with a styleSheet is parsed as html");
+        Assert.That(tf.htmlText, Is.EqualTo("<b>bold</b> text"));
+        tf.styleSheet = null;
+        Assert.That(tf.htmlText, Does.Contain("<B>bold</B>").IgnoreCase.And.Not.EqualTo("<b>bold</b> text"), "without the styleSheet the document's html again");
+    }
+
+    [Test]
     public void TextAutoSizeScaleFollowsDocViewFormat()
     {
         // shrink: the smaller axis ratio where the text is larger; text that fits keeps its size

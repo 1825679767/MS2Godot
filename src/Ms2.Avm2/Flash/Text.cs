@@ -94,6 +94,13 @@ public class AsTextField : AsInteractiveObject
     /// <summary>The last htmlText assigned (kept for the renderer).</summary>
     public string Html { get => html; set { if (html != value) { html = value; MarkChanged(); } } }
     public bool IsHtml { get => isHtml; set { if (isHtml != value) { isHtml = value; MarkChanged(); } } }
+    // TextField::OriginalTextValue and Flags_OriginalIsHtml (gfx_textfield.h:146): the string the movie last set, before the
+    // translator (SetTextValue), or the plain text after a user edit (Editor_OnChanged @0x1425b7aa0, sfr_gfx_03e.cpp:596-603).
+    // appendText / appendHtml / replaceText leave it. Only the reference is kept.
+    string originalText = "";
+    bool originalIsHtml;
+    /// <summary>The text the movie last set through text / htmlText (or the field's initial text), before the translator.</summary>
+    public string OriginalText => originalText;
     /// <summary>The view rectangle. A pending autoSize / wordWrap change resizes it at the first read, as Scaleform's
     /// setters only set the document's AutoSizeX / AutoSizeY flags and ask for a reformat (autoSizeSet, wordWrapSet:
     /// UpdateAutosizeSettings, sfr_as3_13.cpp:2640 / :2249; AutoSizeX only without wordWrap): "autoSize = LEFT" then
@@ -148,8 +155,7 @@ public class AsTextField : AsInteractiveObject
         IsHtml = (bool?)t["html"] ?? false;
         Variable = (string)t["variable"];
         var init = (string)t["initial"] ?? "";
-        // an html text is looked up by its parsed text (SetHtml); a plain text that is a key sets its value as html, once
-        if (IsHtml) SetHtml(init); else if (Tr(init) is var ti && !ReferenceEquals(ti, init) && ti != init) SetHtml(ti, false); else Text = init;
+        SetTextValue(init, IsHtml);     // TextField::OnEventLoad sets the initial text through SetTextValue too (sfr_gfx_03e.cpp:1001)
         LoadGeom();
     }
 
@@ -173,6 +179,8 @@ public class AsTextField : AsInteractiveObject
     public double Leading => Format?.leading is { } l && !Rt.IsNullish(l) ? Rt.ToNumber(l) : 0;
 
     void Changed() { Version++; if (autoSizeMode != "none") AutoSize(); }
+    /// <summary>Editor_OnChanged (@0x1425b7aa0, sfr_gfx_03e.cpp:596-603): a user edit makes the plain text the original text.</summary>
+    void EditorChanged() => originalText = plainText;
 
     /// <summary>The line texts. Kept while the spans are: the AS-visible line calls (getLineText, getLineLength, getLineOffset ...)
     /// ask for them one line at a time, so a log of 1000 lines was copied into a new list for each of ~150 calls per appended line.
@@ -694,14 +702,28 @@ public class AsTextField : AsInteractiveObject
     /// </summary>
     public void SetHtml(string html) => SetHtml(html, true);
 
+    /// <summary>
+    /// TextField::SetTextValue (@0x1425bd9a0, sfr_gfx_03f.cpp:601-770), the text / htmlText setters' and the initial text's
+    /// entry: a field with a styleSheet takes every text as html (:607-611); the set string is kept as the original text with
+    /// its html flag (:614-618), then translated and set (<see cref="SetHtml(string, bool)"/>). A plain text that is a key
+    /// sets the table's value as html, not looked up again. The client's return for the same original text without
+    /// Flags_NeedUpdateLayout (:603) is not ported: a set of the same text here sets it again, to the same document.
+    /// </summary>
+    void SetTextValue(string v, bool html)
+    {
+        v ??= "";
+        if (styleSheet != null) html = true;
+        originalText = v; originalIsHtml = html;
+        if (html) { SetHtml(v, true); return; }
+        var t = Tr(v);
+        if (!ReferenceEquals(t, v) && t != v) SetHtml(t, false);
+        else { Text = v; Html = null; IsHtml = false; parsedFrom = null; }      // textSet (sfr_as3_13.cpp:2233): the html flag off
+    }
+
     /// <summary><paramref name="translate"/>: TextField::SetTextValue's translation (sfr_gfx_03f.cpp:601). The client's
     /// FontTranslator has no GetCaps override (caps 0, no Cap_ReceiveHtml), so an html text is parsed and its plain text
     /// is the key (the movie's "&lt;p&gt;&lt;font ...&gt;$s_key&lt;/font&gt;&lt;/p&gt;" initial texts); the result is
     /// html parsed over the field's initial formats, not the key's markup (GetInitialFormats + ParseHtml).</summary>
-    // STILL OPEN: the field keeps no set key. The client keeps the set string as OriginalTextValue: its htmlText getter returns
-    // that key while a styleSheet is set (TextField::GetText @0x1425b91e0, sfr_gfx_03e.cpp:814-835), and AdvanceFrame translates
-    // it again on a translator change or a styleSheet load (sfr_gfx_03e.cpp:282 / :304). Neither is ported here; once one is,
-    // keep an OriginalHtml set by SetHtml(translate: true) and read it there.
     void SetHtml(string html, bool translate)
     {
         Html = html ?? "";
@@ -1040,20 +1062,18 @@ public class AsTextField : AsInteractiveObject
         get => Text;
         set
         {
-            var v = value ?? "";
-            var t = Tr(v);
-            if (!ReferenceEquals(t, v) && t != v) SetHtml(t, false);      // the value, not looked up again
-            else { Text = v; Html = null; IsHtml = false; parsedFrom = null; }       // textSet (sfr_as3_13.cpp:2233): the html flag off
+            SetTextValue(value, false);
             Changed();
             needGeom = true;
         }
     }
     [As] public string htmlText
     {
-        // htmlTextGet (sfr_as3_13.cpp:2187) -> TextField::GetText(true) (sfr_gfx_03e.cpp:814): an html field's document
-        // as GetHtml writes it, else the text
-        get => IsHtml ? GetHtml() : Text;
-        set { SetHtml(value); Changed(); needGeom = true; }
+        // htmlTextGet (sfr_as3_13.cpp:2187) -> TextField::GetText(true) (@0x1425b91e0, sfr_gfx_03e.cpp:814-835): with a
+        // styleSheet the original text as set (the key, not its value); else an html field's document as GetHtml writes
+        // it, else the text
+        get => styleSheet != null ? originalText : IsHtml ? GetHtml() : Text;
+        set { SetTextValue(value, true); Changed(); needGeom = true; }
     }
     /// <summary>TextField::appendText: the new chars take the format of the last char, the document keeps the rest's.</summary>
     [As] public void appendText(string s) => replaceText(Text.Length, Text.Length, s);
@@ -1624,7 +1644,7 @@ public class AsTextField : AsInteractiveObject
         if (maxChars > 0) s = s[..Math.Min(s.Length, Math.Max(0, maxChars - (Text.Length - (SelEnd - SelBegin))))];
         if (s.Length == 0) return;
         var b = Math.Min(SelBegin, Text.Length); var e = Math.Min(SelEnd, Text.Length);
-        Text = Text[..b] + s + Text[e..]; Html = null;
+        Text = Text[..b] + s + Text[e..]; Html = null; EditorChanged();
         SelBegin = SelEnd = b + s.Length;
         Changed();
         Send("flash.events.Event", "change", true);
@@ -1640,7 +1660,7 @@ public class AsTextField : AsInteractiveObject
         if (type != "input") return;
         int b = SelBegin, e = SelEnd;
         if (b == e && b > 0) b--;
-        if (b != e) { Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; Changed(); }
+        if (b != e) { Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
         Send("flash.events.Event", "change", true);
     }
 
@@ -1654,7 +1674,7 @@ public class AsTextField : AsInteractiveObject
         if (type != "input") return;
         var (b, e) = SelRange();
         if (b == e) { if (b >= Text.Length) return; e = b + 1; }
-        Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; Html = null; Changed();
+        Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
         Send("flash.events.Event", "change", true);
     }
 
@@ -1925,7 +1945,7 @@ public class AsTextField : AsInteractiveObject
         if (type != "input") { Copy(clipboard); return; }
         Copy(clipboard);
         var (b, e) = SelRange();
-        Text = Text[..b] + Text[e..]; Html = null;
+        Text = Text[..b] + Text[e..]; Html = null; EditorChanged();
         SelBegin = SelEnd = b;
         Changed();
         Send("flash.events.Event", "change", true);
@@ -1972,7 +1992,7 @@ public class AsTextField : AsInteractiveObject
             t = sb.ToString();
         }
         if (t == Text && src.Length == 0) return false;
-        Text = t; Html = null;
+        Text = t; Html = null; EditorChanged();
         if (src.Length > 0) SelBegin = SelEnd = Math.Min(b + ins.Length, Text.Length);
         else { SelBegin = Math.Min(SelBegin, Text.Length); SelEnd = Math.Min(SelEnd, Text.Length); }
         Changed();
