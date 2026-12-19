@@ -48,6 +48,7 @@ public class ClientOptionTablesParityTests
     [GameData("kms")]
     public void ConstantOptionsMatchTheTooltipTablesForEveryItemAndRarity()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the client option tables are KMS-only");
         using var packs = new PackSet(DataSets.Dir());
         var g = GameTables.Shared(packs, "en");
         var constants = ItemOptionConstantTable.Read(Root(packs, "table/itemoptionconstant.xml"), Pick(packs));
@@ -75,6 +76,7 @@ public class ClientOptionTablesParityTests
     [GameData("kms")]
     public void TheLegendaryStaffTakesItsClientConstantRowAndNoRandomOption()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the client option tables are KMS-only");
         using var packs = new PackSet(DataSets.Dir());
         var g = GameTables.Shared(packs, "en");
         var d = g.Items.Get(15200151);
@@ -92,6 +94,7 @@ public class ClientOptionTablesParityTests
     [GameData("kms")]
     public void RandomOptionsRollLikeTheTooltipTables()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the client option tables are KMS-only");
         using var packs = new PackSet(DataSets.Dir());
         var g = GameTables.Shared(packs, "en");
         var pick = Pick(packs);
