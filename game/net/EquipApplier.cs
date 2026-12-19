@@ -2660,6 +2660,9 @@ public sealed partial class EquipApplier
                         m.SetShaderParameter(ShaderParam.Color2, c.C2);
                     }
                     var ov = mi.MaterialOverride as ShaderMaterial;
+                    // a fade's blended copy follows the surface by the one rule (NodeFade.Resync), not by its own dye write: under
+                    // a texture override on surface 0 the copy shows the override, as the surface does outside the fade
+                    if (ov != null && NodeFade.SwapOverride(mi) == ov) { NodeFade.Resync(mi); continue; }
                     if (ov != null && TextureOverrideEffect.DyeUnder(mi, TextureOverrideEffect.Whole) is { } underWhole) ov = underWhole;
                     if (ov != null && ov != m && !ov.GetShaderParameter(ShaderParam.Skin).AsBool())
                     {

@@ -320,6 +320,26 @@ public partial class NodeFadeCheck : Node
         NodeFade.Set(pc, 1f, false);
         Check(m.MaterialOverride == null && !Iced(m.GetActiveMaterial(0), ice), "the surface is not plain after the fade");
 
+        // C: a colour-cycling item under an override during a fade: its step dyes what the override puts back, not the copy
+        EquipApplier.SetColors(m, false, new Rgba(10, 20, 30, 0xFF), null, null);
+        var cycled = new Vector3(0.9f, 0.1f, 0.2f);
+        var slots = new[] { new Ms2.Ui.Items.ItemColorCycle.Slot(default, default, default, 0), new Ms2.Ui.Items.ItemColorCycle.Slot(default, default, default, 0) };
+        var rig = new EquipApplier.DyeCycleRig(new[] { new EquipApplier.DyeCycleRig.Entry(EquipSlot.CL, new Ms2.Ui.Items.ItemColorCycle(slots, 0),
+            new[] { new EquipApplier.DyeCycleRig.VecColors(cycled, cycled, cycled), new EquipApplier.DyeCycleRig.VecColors(cycled, cycled, cycled) },
+            new[] { m }) });
+        fx = On();
+        NodeFade.Set(pc, 0.5f, false);
+        copy = m.MaterialOverride as ShaderMaterial;
+        Check(rig.Tick(10) == 1, "the colour cycle did not step");
+        static Vector3 Dye(Material mat) => mat is ShaderMaterial s ? s.GetShaderParameter(ShaderParam.Color0).AsVector3() : Vector3.Zero;
+        Check(Iced(copy, ice) && Dye(copy) == Dye(m.GetSurfaceOverrideMaterial(0)) && Dye(copy) != cycled,
+            $"a colour cycle step during a fade under an override dyed the fade's copy ({Dye(copy)}) over the override ({Dye(m.GetSurfaceOverrideMaterial(0))})");
+        Off(fx);
+        Check(m.MaterialOverride == copy && copy != null && !Iced(copy, ice) && Dye(copy) == cycled,
+            $"the override's end during the fade does not show the cycled dye on the copy ({Dye(copy)})");
+        NodeFade.Set(pc, 1f, false);
+        Check(Dye(m.GetActiveMaterial(0)) == cycled, "the cycled dye is lost when the fade ends");
+
         // the copy's update on a change during the fade: no new material, printed for the report
         NodeFade.Set(pc, 0.5f, false);
         EquipApplier.SetColors(m, false, new Rgba(1, 2, 3, 0xFF), null, null);
