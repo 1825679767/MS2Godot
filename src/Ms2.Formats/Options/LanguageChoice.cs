@@ -45,16 +45,28 @@ public static class LanguageChoice
     /// <param name="Language">The language to run with.</param>
     /// <param name="Ask">The player has not chosen on this data set: show the pick (<see cref="Language"/> is the preselection).</param>
     /// <param name="Record">Keep <see cref="Language"/> as this data set's pick without asking.</param>
+    /// <summary>The language index the KMS row (and so a KMS run's options file) holds.</summary>
+    const int KoreanIndex = 0;
+
     public readonly record struct Decision(int Language, bool Ask, bool Record);
 
     /// <summary>What a data set starts with. <paramref name="chosen"/> is its recorded pick (null when none); a recorded pick the data
-    /// no longer offers counts as none. A data set offering one language has nothing to ask. Options of installs from before the
-    /// picks were kept (no pick file, an options file the player's own) keep a saved language the data offers.</summary>
+    /// no longer offers counts as none. A data set offering one language has nothing to ask. An install from before the picks
+    /// (no pick file, an options file the player's own) keeps a saved language that is the data's own pick, and is asked once,
+    /// starting on its saved language, otherwise.</summary>
     public static Decision Decide(int[] offered, int preselected, int? chosen, bool pickFileExists, bool optionsFileSaved, int saved)
     {
         if (chosen is { } c && Array.IndexOf(offered, c) >= 0) return new Decision(c, false, false);
         if (offered.Length == 1) return new Decision(offered[0], false, true);
-        if (!pickFileExists && optionsFileSaved && Array.IndexOf(offered, saved) >= 0) return new Decision(saved, false, true);
+        if (!pickFileExists && optionsFileSaved)
+        {
+            // an install from before the picks: its saved index is kept only where it is what the data would pick anyway; any other
+            // one (a KMS run's Korean index meeting a global copy that also offers Korean, or a language the player did choose) is
+            // asked once, starting on the saved language when the data offers it, so no choice is lost and none is carried across regions
+            if (saved == preselected) return new Decision(saved, false, true);
+            // (the Korean index is what a KMS run saves, so on a global copy it is no sign of a choice made there: not preselected)
+            if (saved != KoreanIndex && Array.IndexOf(offered, saved) >= 0) return new Decision(saved, true, false);
+        }
         return new Decision(preselected, true, false);
     }
 

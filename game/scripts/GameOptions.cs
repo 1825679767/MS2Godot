@@ -297,7 +297,8 @@ public static class GameOptions
     /// <see cref="ConfirmLanguage"/>; <see cref="Language"/> is the preselection until then.</summary>
     public static bool LanguagePickNeeded { get { EnsureLoaded(); return askLanguage; } }
 
-    /// <summary>The pick of the data set: the language and its voice, kept for this data's region and in the options file.</summary>
+    /// <summary>The pick of the data set: the language and its voice, kept for this data's region (the pick file) and in memory.
+    /// The options file is not written here (it stays absent on a fresh install, so the first-run display setup still happens).</summary>
     public static void ConfirmLanguage(int index)
     {
         EnsureLoaded();
@@ -311,8 +312,9 @@ public static class GameOptions
         Voice = voice;
         language = index;
         askLanguage = false;
+        // no Save(): the setup screen runs before the game's first-run display setup, which keys on "no options file yet"
+        // (FromDefault); the pick file is what GameOptions.Load reads back, the options file gets the index at its first save
         RecordPick(region, index);
-        Save();
     }
 
     /// <summary>Where the picks of the data sets are kept: beside the options file (so a run on its own --options-file keeps its own).</summary>
@@ -329,7 +331,9 @@ public static class GameOptions
         try
         {
             var picks = ReadPicks();
-            picks[GameOptionLocale.RegionCode(regionIndex)] = lang;
+            string code = GameOptionLocale.RegionCode(regionIndex);
+            if (picks.TryGetValue(code, out int current) && current == lang) return;
+            picks[code] = lang;
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PickFile) ?? ".");
             System.IO.File.WriteAllText(PickFile, LanguageChoice.Format(picks));
         }
@@ -416,6 +420,7 @@ public static class GameOptions
             int? chosen = picks.TryGetValue(GameOptionLocale.RegionCode(regionIndex), out int c) ? c : null;
             var d = LanguageChoice.Decide(offered, preselected, chosen, System.IO.File.Exists(PickFile), !fromDefault, lang);
             askLanguage = d.Ask;
+            if (d.Ask) preselected = d.Language;
             if (d.Language != lang)
             {
                 lang = o.LanguageOption.LanguageIndex = d.Language;

@@ -14,6 +14,9 @@ namespace Ms2Godot.Tests;
 ///     clicking German's button saves it, and the strings and voice follow.
 ///  3. GMS2 restart: no pick, still German. KMS again: no pick, Korean. GMS2 again: no pick, German (kept per data set).
 ///  4. A fresh file on GMS2: asked. A recorded pick lost (legacy file holding Korean) on GMS2: asked.
+///  4b. An install from before the picks (no pick file, the KMS run's Korean index) on a global copy that also ships string/kr: asked, not Korean.
+///  4c. The pick leaves the options file alone (still no file, FromDefault still true): the game's first-run display setup follows it.
+///  4d. A game pad's A on the focused button confirms.
 ///  5. --language wins with no pick (second run of the scene, "--pick-phase arg").
 /// MS2_LANGPICK_SHOTS=<dir>: also saves the pick panel of each data set as a picture.
 /// </summary>
@@ -42,7 +45,13 @@ public partial class LanguagePickCheck : Node
             { GD.Print("language pick: SKIP needs MS2_DATA (KMS) and MS2_GMS2_DATA"); GetTree().Quit(0); return; }
             bool arg = Array.IndexOf(OS.GetCmdlineUserArgs(), "--language") >= 0;
             if (arg) ArgumentWins();
-            else await Switches();
+            else
+            {
+                Use(kms);
+                if (GameOptions.RegionIndex != 0)
+                { GD.Print("language pick: SKIP needs MS2_DATA = KMS data (region " + GameOptions.RegionIndex + ")"); GetTree().Quit(0); return; }
+                await Switches();
+            }
         }
         catch (Exception e) { Fail("exception " + e); }
         GD.Print(failures == 0 ? "language pick: PASS" : $"language pick: {failures} FAIL");
@@ -70,16 +79,26 @@ public partial class LanguagePickCheck : Node
         GameOptions.Save();
 
         // 1b. a global client that also ships string/kr (MS2_GMS2_KR_DATA = a scratch copy whose NA row lists kr too): the saved Korean index
-        // passes the per-index check there; only the data set's own pick keeps it off
-        foreach (var krData in new[] { System.Environment.GetEnvironmentVariable("MS2_GMS2_KR_DATA"), System.Environment.GetEnvironmentVariable("MS2_GMS2_KR_ROW_DATA") })
+        // passes the per-index check there; only the data set's own pick keeps it off. An install from before the picks has the KMS run's
+        // options file and no pick file at all (the file is new): that asks too, and its preselection is not Korean
+        string krA = System.Environment.GetEnvironmentVariable("MS2_GMS2_KR_DATA"), krB = System.Environment.GetEnvironmentVariable("MS2_GMS2_KR_ROW_DATA");
+        foreach (var krData in new[] { krA, krB })
         {
             if (string.IsNullOrEmpty(krData) || !Directory.Exists(krData)) continue;
-            Use(krData);
-            Expect(GameOptions.LanguagePickNeeded, "a global copy with string/kr: the KMS file's Korean index is not taken, the pick is asked");
-            Expect(GameOptions.Language != 0 && GameOptions.StringLanguage != "kr" && GameOptions.Voice != 0,
-                $"a global copy with string/kr: language {GameOptions.Language}, voice {GameOptions.Voice}");
-            if (shots != null) await Shot(shots, "gms2kr" + (krData == System.Environment.GetEnvironmentVariable("MS2_GMS2_KR_DATA") ? "A" : "B"));
+            string tag = krData == krA ? "A" : "B";
+            foreach (bool legacy in new[] { true, false })
+            {
+                if (legacy) File.Delete(PickFile); else { Use(kms); Expect(File.Exists(PickFile), "KMS records its pick"); }
+                Use(krData);
+                string what = (legacy ? "an install from before the picks" : "a KMS run's pick") + " on a global copy with string/kr (" + tag + ")";
+                Expect(GameOptions.LanguagePickNeeded, what + ": the KMS file's Korean index is not taken, the pick is asked");
+                Expect(GameOptions.Language != 0 && GameOptions.StringLanguage != "kr" && GameOptions.Voice != 0 && GameOptions.PreselectedLanguage != 0,
+                    $"{what}: language {GameOptions.Language}, voice {GameOptions.Voice}, preselected {GameOptions.PreselectedLanguage}");
+                Expect(!legacy || !File.Exists(PickFile), what + ": nothing recorded before the player picks");
+                if (shots != null && !legacy) await Shot(shots, "gms2kr" + tag);
+            }
         }
+        Use(kms);   // (its silent record is back)
 
         // 2. the same options file on GMS2 data (a data switch): ask; preselected is not Korean
         Use(gms2);
@@ -133,6 +152,32 @@ public partial class LanguagePickCheck : Node
         Use(gms2);
         Expect(GameOptions.LanguagePickNeeded, "a fresh install on GMS2 asks");
         Expect(Array.IndexOf(GameOptions.OfferedLanguages, GameOptions.Language) >= 0, "...preselected is offered");
+
+        // 4d. a game pad's A on the focused button confirms (Godot's ui_accept has no pad button), once
+        int padGot = -1, padCalls = 0;
+        var padPick = LanguagePick.Build(GameOptions.OfferedLanguages, GameOptions.PreselectedLanguage, l => { padGot = l; padCalls++; });
+        AddChild(padPick);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var focused = GetViewport().GuiGetFocusOwner();
+        Expect(focused is Button { Name: var fname } && fname == "Lang_" + Ms2.Formats.Options.GameOptionLocale.LanguageCode(GameOptions.PreselectedLanguage),
+            "the preselected button has the focus: " + focused?.Name);
+        var padA = new InputEventJoypadButton { ButtonIndex = JoyButton.A, Pressed = true };
+        focused?.EmitSignal(Control.SignalName.GuiInput, padA);
+        focused?.EmitSignal(Control.SignalName.GuiInput, padA);
+        Expect(padGot == GameOptions.PreselectedLanguage && padCalls == 1, $"pad A confirms the focused language once: got {padGot}, calls {padCalls}");
+        padPick.QueueFree();
+
+        // 4c. the pick does not write the options file: the display setup of a first run keys on its absence (FromDefault)
+        File.Delete(GameOptions.FilePath);
+        if (File.Exists(PickFile)) File.Delete(PickFile);
+        Use(gms2);
+        Expect(GameOptions.LanguagePickNeeded, "fresh again: asked");
+        GameOptions.ConfirmLanguage(5);
+        GameOptions.Load();   // what GameFlow does next
+        Expect(GameOptions.FromDefault, "after the pick the options are still the defaults (first-run display setup still runs)");
+        Expect(!File.Exists(GameOptions.FilePath), "the pick wrote no options file");
+        Expect(!GameOptions.LanguagePickNeeded && GameOptions.Language == 5 && GameOptions.StringLanguage == "de" && GameOptions.Voice != 0,
+            $"...and GameFlow's Load keeps the pick (language {GameOptions.Language})");
     }
 
     async Task Shot(string dir, string name)

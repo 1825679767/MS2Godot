@@ -76,12 +76,24 @@ public class LanguageChoiceTests
     }
 
     [Test]
-    public void AnInstallFromBeforePicksKeepsItsSavedLanguage()
+    public void AnInstallFromBeforePicksKeepsOnlyWhatTheDataWouldPick()
     {
         var na = new[] { En, De, Pt };
-        Assert.That(LanguageChoice.Decide(na, En, null, pickFileExists: false, optionsFileSaved: true, saved: De),
-            Is.EqualTo(new LanguageChoice.Decision(De, false, true)), "adopted silently");
-        Assert.That(LanguageChoice.Decide(na, En, null, false, true, Kr).Ask, Is.True, "a saved index the data does not offer asks");
+        Assert.That(LanguageChoice.Decide(na, En, null, pickFileExists: false, optionsFileSaved: true, saved: En),
+            Is.EqualTo(new LanguageChoice.Decision(En, false, true)), "the data's own pick: adopted silently");
+        Assert.That(LanguageChoice.Decide(na, En, null, false, true, De),
+            Is.EqualTo(new LanguageChoice.Decision(De, true, false)), "another offered language: asked once, starting on it");
+        Assert.That(LanguageChoice.Decide(na, En, null, false, true, Kr),
+            Is.EqualTo(new LanguageChoice.Decision(En, true, false)), "a saved index the data does not offer: asked, starting on the data's pick");
+    }
+
+    /// <summary>The reporter's upgrade: a global copy shipping Korean, the options file of the KMS run (Korean), and no pick file yet.</summary>
+    [Test]
+    public void UpgradeOnAKoreanOfferingGlobalCopyDoesNotKeepKorean()
+    {
+        var offered = new[] { En, De, Pt, Kr };
+        var d = LanguageChoice.Decide(offered, En, chosen: null, pickFileExists: false, optionsFileSaved: true, saved: Kr);
+        Assert.That(d, Is.EqualTo(new LanguageChoice.Decision(En, true, false)), "asked, starting on English, nothing recorded");
     }
 
     [Test]
