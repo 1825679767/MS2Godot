@@ -226,6 +226,10 @@ public partial class HudScene : Node, IUiStageHost
 
     Action restoreScale;
 
+    /// <summary>The gate this HUD gives the cursor's idle hide (<see cref="MouseCursorLayer.SetPlaying"/>): a dialog, popup menu or
+    /// message box is open (<see cref="GuidePopupOrBoxOpen"/>). Kept so the exit clears only its own.</summary>
+    Func<bool> playGate;
+
     /// <summary>The live session's callbacks this scene set; given back in _ExitTree (the session outlives the scene).</summary>
     readonly OwnedSinks sinks = new();
 
@@ -1629,8 +1633,6 @@ public partial class HudScene : Node, IUiStageHost
     /// an open dialog that is not an always-on one (the movie registry's list; the group messenger browser and the
     /// ad push the client adds are not in this HUD) — then a popup menu or a shown message box.
     /// </summary>
-    Func<bool> playGate;
-
     bool GuidePopupOrBoxOpen() =>
         Ms2.Ui.Hud.DialogGates.AnyDialogShown(MovieDialog.Live)
         || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true;

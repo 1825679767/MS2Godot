@@ -37,11 +37,11 @@ public class CursorIdleHideTests
     }
 
     [Test]
-    public void ABlockedCursorChecksAgainAfterTheIdleTimeAndNeverHides()
+    public void ABlockedCursorRechecksSoonAndNeverHides()
     {
         double wait = CursorIdleHide.NextCheck(false, false, 60_000, 3.0, out bool hide);
         Assert.That(hide, Is.False);
-        Assert.That(wait, Is.EqualTo(3.0));
+        Assert.That(wait, Is.EqualTo(CursorIdleHide.RecheckSeconds), "so the idle time starts soon after the block ends");
     }
 
     [Test]

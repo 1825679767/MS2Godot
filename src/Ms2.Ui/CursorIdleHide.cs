@@ -16,7 +16,8 @@ public static class CursorIdleHide
     /// flicker it, short enough to be out of the way within a fight.</summary>
     public const double IdleSeconds = 3.0;
 
-    /// <summary>How often a hidden cursor asks again whether it may stay hidden (a dialog opened by a key, the option switched).</summary>
+    /// <summary>How often the check asks again while the cursor is hidden (may it stay hidden: a dialog opened by a key, the option
+    /// switched) or blocked (has the block ended: the idle time starts then, so a closed dialog does not hide the cursor at once).</summary>
     public const double RecheckSeconds = 0.25;
 
     /// <summary>
@@ -30,13 +31,13 @@ public static class CursorIdleHide
         !mouseControl && active && inPlay && !uiOpen && !popupShown && !buttonHeld && !padCursorMode;
 
     /// <summary>The seconds to wait before the next check, from the milliseconds since the last mouse input, the idle time and
-    /// whether the cursor is hidden: a hidden one rechecks soon, a shown one when the idle time would end; at the end it
-    /// hides (<paramref name="hide"/>).</summary>
+    /// whether the cursor is hidden or blocked: those recheck soon (the caller restarts the idle time while blocked), a shown
+    /// and allowed one waits for the end of the idle time and then hides (<paramref name="hide"/>).</summary>
     public static double NextCheck(bool hidden, bool allowed, double sinceInputMs, double idleSeconds, out bool hide)
     {
         hide = false;
         if (hidden) return RecheckSeconds;
-        if (!allowed) return idleSeconds;
+        if (!allowed) return RecheckSeconds;
         double left = idleSeconds - sinceInputMs / 1000.0;
         if (left > 0) return left;
         hide = true;

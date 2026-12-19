@@ -69,7 +69,7 @@ public partial class MouseCursorLayer : CanvasLayer
     public static void SetPlaying(Func<bool> uiOpen)
     {
         uiOpenWhilePlaying = uiOpen;
-        if (uiOpen == null && instance != null && IsInstanceValid(instance)) instance.ShowAgain();
+        if (instance != null && IsInstanceValid(instance)) instance.ShowAgain();   // leaving: shown again; entering: the idle time starts
     }
     public MouseCursorController Controller => controller;
     /// <summary>The cursor movie (for checks).</summary>
@@ -268,19 +268,23 @@ public partial class MouseCursorLayer : CanvasLayer
 
     /// <summary>
     /// The idle hide's timer (<see cref="CursorIdleHide"/>): a shown cursor hides once <see cref="IdleSeconds"/> have passed
-    /// since the last mouse input while <see cref="HideAllowed"/>; a hidden one comes back as soon as the rule stops holding
-    /// (a dialog opened by a key, the control type switched to mouse + keyboard, a pad cursor mode). Hiding moves nothing: the
-    /// stage mouse, the hover pick and the tooltip follow the motion as before, only the drawing is off. One check per timer
-    /// fire, no allocation.
+    /// since the last mouse input while <see cref="HideAllowed"/>. The cursor is shown at once on mouse use (a motion, button
+    /// or wheel, <see cref="_Input"/>) and when the window changes focus or the HUD leaves; it is re-shown within
+    /// <see cref="CursorIdleHide.RecheckSeconds"/> (this check polls while it is hidden) when a dialog, popup menu, message
+    /// box or window opens, a mouse button goes down, the control type switches to mouse + keyboard or the pad cursor appears.
+    /// While the rule does not hold in play the idle time restarts at each poll, so it counts from the end of the block (a
+    /// closed dialog does not hide the cursor at once). Hiding moves nothing: the stage mouse, the hover pick and the tooltip
+    /// follow the motion as before, only the drawing is off. One check per timer fire, no allocation.
     /// </summary>
     void IdleCheck()
     {
         bool allowed = HideAllowed(), was = idleHidden;
-        if (idleHidden && !allowed) idleHidden = false;
+        if (!allowed) { idleHidden = false; lastMouseMs = Time.GetTicksMsec(); }
         double next = CursorIdleHide.NextCheck(idleHidden, allowed, (double)(Time.GetTicksMsec() - lastMouseMs), IdleSeconds, out bool hide);
         if (hide) idleHidden = true;
         if (idleHidden != was) ApplyMode();
-        idleTimer.Start(System.Math.Min(next, IdleSeconds));
+        // outside play (login, server, character) nothing ends a block soon: look again at the idle time's pace
+        idleTimer.Start(uiOpenWhilePlaying == null ? IdleSeconds : System.Math.Min(next, IdleSeconds));
     }
 
     bool HideAllowed() => uiOpenWhilePlaying != null && CursorIdleHide.Allowed(GameOptions.MouseControl.Value, active, true,
