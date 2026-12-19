@@ -821,10 +821,12 @@ public sealed class DungeonRoomInfoPanel
 
     // ---- layout, tabs ----
 
-    /// <summary>OnSubTab (:1578): the tab's selected state toggles and the panels are laid out again.</summary>
+    /// <summary>OnSubTab (@0x1412b4b40, :1389): the tab's selected state is flipped (SetSelected(!IsSelected())) and the panels are laid
+    /// out again; a selected tab is a collapsed section.</summary>
     void OnSubTab(int tab)
     {
-        if (tab < 0 || tab >= SubCount) return;
+        if (tab < 0 || tab >= SubCount || subTabs[tab] == null) return;
+        Host.Set(subTabs[tab], "selected", Host.Get(subTabs[tab], "selected") is not true);
         LayoutSubPanels();
     }
 

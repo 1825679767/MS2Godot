@@ -753,6 +753,34 @@ public class DungeonRoomPanelTests
         }
     }
 
+    /// <summary>OnSubTab (@0x1412b4b40, :1389) flips the tab's selected state and lays the panels out again (:1595): a selected tab hides
+    /// its panel and the tabs below move up by the panel's height; a second click shows it again.</summary>
+    [Test]
+    [GameData]
+    public void AClickOnASubTabCollapsesAndExpandsItsPanel()
+    {
+        var e = Make(Any());
+        for (int i = 0; i < 3; i++)
+        {
+            var tab = Sub(e, "m_subTabButton" + i);
+            var panel = Sub(e, "m_subPanel" + i);
+            if (!Visible(e, tab) || !Visible(e, panel)) continue;
+            var next = Sub(e, "m_subTabButton" + (i + 1));
+            double nextY = Y(e, next), h = Math.Ceiling(Rt.ToNumber(e.Host.Get(panel, "height")));
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "tab " + i + " starts expanded");
+
+            Click(e, tab);
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.True, "tab " + i + " collapsed");
+            Assert.That(Visible(e, panel), Is.False, "panel " + i + " hidden");
+            Assert.That(Y(e, next), Is.EqualTo(nextY - h), "the tab below moves up by the panel height (tab " + i + ")");
+
+            Click(e, tab);
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "tab " + i + " expanded again");
+            Assert.That(Visible(e, panel), Is.True, "panel " + i + " shown");
+            Assert.That(Y(e, next), Is.EqualTo(nextY), "the layout is back (tab " + i + ")");
+        }
+    }
+
     [Test]
     [GameData]
     public void TheMissionAndSeasonTabsAreVisibleOnlyForTheirRooms()
