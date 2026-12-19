@@ -39,7 +39,7 @@ public class DungeonRoomDialogTests
         public Player P;
     }
 
-    static Env Make(Action<DungeonRoomDialogController> before = null, ushort level = 60, bool load = true, PartyBook book = null)
+    static Env Make(Action<DungeonRoomDialogController> before = null, ushort level = 60, bool load = true, PartyBook book = null, ICharacterFolder folder = null)
     {
         var t = Tables();
         var e = new Env();
@@ -51,6 +51,7 @@ public class DungeonRoomDialogTests
         p.StageW = 1920; p.StageH = 1080;
         e.P = p;
         e.Host = new UiHost(p, e.C, new UiModel(t));
+        if (folder != null) { e.Host.Folder = folder; e.Host.ClientStageW = 1920; e.Host.ClientStageH = 1080; }
         Assert.That(e.Host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors) + " missing: " + string.Join("; ", rt.Missing.Keys));
         for (int i = 0; i < 5; i++) p.Tick();
         return e;
@@ -439,5 +440,62 @@ public class DungeonRoomDialogTests
         Assert.That(vip["text"], Is.EqualTo(Tables().Common("s_vip_tooltip_info") ?? ""));
         room.LimitVip = false;
         Assert.That(e.C.GetTooltip(new object[] { "m_requireCondition" }), Is.Null, "neither limit: nothing");
+    }
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    static (double X, double Y) Pos(Env e) => (Rt.ToNumber(e.Host.Get(e.Host.Entity, "x")), Rt.ToNumber(e.Host.Get(e.Host.Entity, "y")));
+
+    static void DragBarBy(Env e, double dx, double dy)
+    {
+        var bar = e.Host.Child("m_dragBar") as AsDisplayObject;
+        Assert.That(bar, Is.Not.Null, "the movie has m_dragBar");
+        var b = bar.GetBounds(null);
+        double sx = b.X + b.W * 0.5, sy = b.Y + b.H * 0.5;
+        e.P.MouseMove(sx, sy);
+        e.P.MouseButton(true);
+        e.P.MouseMove(sx + dx, sy + dy);
+        e.P.Tick();
+        e.P.MouseButton(false);
+        e.P.Tick();
+    }
+
+    /// <summary>OnLoadComplete runs BindDragBar("m_dragBar") (uidungeonroomdialog.cpp:1840, UIDialog::BindDragBar @0x141925fa0: the movie's
+    /// setDragBar), so the drag bar moves the window, stays inside the screen and the place is kept in the character's settings file.</summary>
+    [Test]
+    [GameData]
+    public void TheDragBarMovesTheWindowKeepsItOnScreenAndSavesThePlace()
+    {
+        var folder = new MemoryFolder();
+        var e = Make(c => c.SetGroupType(TypeWithRooms()), folder: folder);
+        Assert.That(e.C.IsDraggable, Is.True);
+        for (int i = 0; i < 60; i++) e.P.Tick();   // the open tween ends
+        var before = Pos(e);
+
+        DragBarBy(e, 120, 80);
+        var moved = Pos(e);
+        Assert.That(moved.X, Is.EqualTo(before.X + 120).Within(1.0), "x follows the bar");
+        Assert.That(moved.Y, Is.EqualTo(before.Y + 80).Within(1.0), "y follows the bar");
+        Assert.That(folder.Files.ContainsKey("DungeonRoomDialog.xml"), Is.True, "the stop of the drag saves the place");
+
+        DragBarBy(e, -5000, -5000);
+        var far = Pos(e);
+        Assert.That(far.X, Is.GreaterThanOrEqualTo(-0.5), "stays inside on the left");
+        Assert.That(far.Y, Is.GreaterThanOrEqualTo(-0.5), "stays inside at the top");
+        DragBarBy(e, 5000, 5000);
+        var edge = Pos(e);
+        Assert.That(edge.X, Is.LessThan(1920), "stays inside on the right");
+        Assert.That(edge.Y, Is.LessThan(1080), "stays inside at the bottom");
+
+        DragBarBy(e, 300 - edge.X + far.X, 200 - edge.Y + far.Y);
+        var placed = Pos(e);
+        var again = Make(c => c.SetGroupType(TypeWithRooms()), folder: folder);
+        Assert.That(Pos(again).X, Is.EqualTo(placed.X).Within(1.0), "a new window opens where it was left (x)");
+        Assert.That(Pos(again).Y, Is.EqualTo(placed.Y).Within(1.0), "a new window opens where it was left (y)");
     }
 }

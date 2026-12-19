@@ -105,6 +105,7 @@ public sealed class DungeonSearchSelectController : ModalDialogController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_closeButton");
         radio = Host.Child("m_radioRecommend");
         page = Host.Child("m_customPage");

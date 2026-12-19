@@ -44,6 +44,7 @@ public sealed class UgcPvpControlDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar"), uiugcpvpcontroldialog.cpp:74; the movie does not bind it itself
         if (Host.Child("m_btnClose") is { } x)
         {
             Func<object[], object> f = _ => { Close(); return null; };

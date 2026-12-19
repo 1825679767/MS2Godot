@@ -76,7 +76,7 @@ public class WindowDragPolicyTests
         Assert.That(minX, Is.EqualTo(0f));
         Assert.That(minY, Is.EqualTo(0f));
         Assert.That(maxX, Is.EqualTo((float)sw - w));
-        Assert.That(maxY, Is.EqualTo((float)sh - titleH));
+        Assert.That(maxY, Is.EqualTo((float)sh - h * 0.5f), "retail's drag rectangle: the upper half of the window stays on screen");
 
         var left = WindowDragPolicy.ClampPosition(-120f, 100f, sw, sh, w, h, titleH);
         Assert.That(left, Is.EqualTo((0f, 100f)));
@@ -86,6 +86,18 @@ public class WindowDragPolicyTests
 
         var bottom = WindowDragPolicy.ClampPosition(100f, (float)sh - 10f, sw, sh, w, h, titleH);
         Assert.That(bottom.Y + titleH, Is.LessThanOrEqualTo((float)sh));
+        Assert.That(bottom.Y + h * 0.5f, Is.LessThanOrEqualTo((float)sh), "half the window height stays above the bottom edge");
+    }
+
+    /// <summary>A tall window cannot be dragged mostly below the screen: Window.as startDrag(false, m_dragRect) ends the rectangle at
+    /// stageHeight - getWindowHeight() * 0.5, the title bar alone (48) used to be all that stayed in view.</summary>
+    [Test]
+    public void ClampBoundsKeepsTheUpperHalfOfATallWindowAtTheBottom()
+    {
+        Assert.That(WindowDragPolicy.ClampBounds(1920, 1080, 582, 800, 48).MaxY, Is.EqualTo(680f));
+        Assert.That(WindowDragPolicy.ClampPosition(100f, 1070f, 1920, 1080, 582, 800, 48), Is.EqualTo((100f, 680f)));
+        // a short window keeps its whole title bar (the bar is more than half of it)
+        Assert.That(WindowDragPolicy.ClampBounds(1920, 1080, 300, 60, 48).MaxY, Is.EqualTo(1032f));
     }
 
     [Test]
@@ -94,7 +106,7 @@ public class WindowDragPolicyTests
         var (minX, minY, maxX, maxY) = WindowDragPolicy.ClampBounds(400, 300, 582, 600, 48);
         Assert.That(minX, Is.EqualTo(-182f), "allows sliding left just far enough to reach right-edge close button");
         Assert.That(maxX, Is.EqualTo(200f), "keeps at least half-stage / 200px of title bar on screen");
-        Assert.That((minY, maxY), Is.EqualTo((0f, 252f)));
+        Assert.That((minY, maxY), Is.EqualTo((0f, 0f)));
     }
 
     [Test]
@@ -141,6 +153,12 @@ public class WindowDragPolicyTests
     static float PanelWidth(UiHost h) =>
         h.Get(h.Entity, "m_panel") is AsObject p ? (float)Math.Ceiling(Rt.ToNumber(h.Get(p, "width"))) : (float)Math.Ceiling(Rt.ToNumber(h.Get(h.Entity, "width")));
 
+    static float PanelHeight(UiHost h) =>
+        h.Get(h.Entity, "m_panel") is AsObject p ? (float)Math.Ceiling(Rt.ToNumber(h.Get(p, "height"))) : (float)Math.Ceiling(Rt.ToNumber(h.Get(h.Entity, "height")));
+
+    /// <summary>The lowest top edge retail's drag rectangle allows: stage height minus half the window (Window.as m_dragRect), or the title bar when that is more.</summary>
+    static double LowestY(UiHost h, double stageH) => stageH - Math.Max(TitleBarH(h), PanelHeight(h) * 0.5);
+
     static float TitleBarH(UiHost h)
     {
         float b = 0f;
@@ -169,10 +187,11 @@ public class WindowDragPolicyTests
         Assert.That(rightPos.X + w, Is.LessThanOrEqualTo(1920.5), "close button and right edge must stay on-screen");
         Assert.That(rightPos.X, Is.EqualTo(1920.0 - w).Within(0.5));
 
-        // Drag far past the bottom edge: title bar must stay on-screen
+        // Drag far past the bottom edge: the upper half of the window (and so the title bar) must stay on-screen
         DragBarTo(h, 0, 2000);
         var botPos = Pos(h);
         Assert.That(botPos.Y + titleH, Is.LessThanOrEqualTo(1080.5), "title bar must stay above bottom edge");
+        Assert.That(botPos.Y, Is.EqualTo(LowestY(h, 1080)).Within(0.5), "retail's drag rectangle ends half a window height above the bottom");
     }
 
     [Test]
@@ -183,7 +202,6 @@ public class WindowDragPolicyTests
         var baseline = OpenInventory(folder, 1920, 1080);
         var centered = Pos(baseline);
         float w = PanelWidth(baseline);
-        float titleH = TitleBarH(baseline);
 
         // Older file saved slightly past left edge (x < 0, negative rateX): must clamp to x = 0 and preserve y, NOT snap to center
         var leftXml = new DialogSettings("InventoryDialog");
@@ -223,7 +241,7 @@ public class WindowDragPolicyTests
 
         var reopenedBot = OpenInventory(folder, 1920, 1080);
         Assert.That(Pos(reopenedBot).X, Is.EqualTo(200.0).Within(0.5));
-        Assert.That(Pos(reopenedBot).Y, Is.EqualTo(1080.0 - titleH).Within(0.5));
+        Assert.That(Pos(reopenedBot).Y, Is.EqualTo(LowestY(baseline, 1080)).Within(0.5));
     }
 
     [Test]
@@ -330,7 +348,7 @@ public class WindowDragPolicyTests
         // Drag to far right and bottom edges at 1920x1080 and save.
         DragBarTo(h, 4000, 3000);
         Assert.That(Pos(h).X, Is.EqualTo(1920.0 - w).Within(0.5));
-        Assert.That(Pos(h).Y, Is.EqualTo(1080.0 - titleH).Within(0.5));
+        Assert.That(Pos(h).Y, Is.EqualTo(LowestY(h, 1080)).Within(0.5));
         h.Controller.SaveTransform();
 
         // 1. Reopen at 1920x1080, shrink via RestoreDevice(1920, 1080, 1280, 720) + LayoutAndClear(1280, 720).

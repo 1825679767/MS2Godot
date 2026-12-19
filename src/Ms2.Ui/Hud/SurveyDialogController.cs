@@ -25,6 +25,7 @@ public sealed class SurveyDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         if (Host.Child("m_textSurvey") is { } text) Host.Set(text, "htmlText", state.Title);      // SetChildHtmlText
         foreach (var a in state.Answers) Host.Invoke(Host.Entity, "addItem", a);
         Host.Invoke(Host.Entity, "initDatas");

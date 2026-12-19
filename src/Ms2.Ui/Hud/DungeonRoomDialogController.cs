@@ -173,7 +173,7 @@ public sealed class DungeonRoomDialogController : UiController
     // ---- load and close ----
 
     /// <summary>
-    /// OnLoadComplete (@0x1412b7220, uidungeonroomdialog.cpp:1837): UIDialog's, the drag bar, BindCloseButton("m_closeButton"), the room
+    /// OnLoadComplete (@0x1412b7220, uidungeonroomdialog.cpp:1837): UIDialog's, BindDragBar("m_dragBar"), BindCloseButton("m_closeButton"), the room
     /// panel on m_dungeonInfo (the load ends without it), the combo, list, season summary, 21 items and gauge, the combo's and list's
     /// "listIndexChange" handlers, the items' data handlers, RefreshGroupList, then the group and room: the group of the room or of
     /// groupType, SelectGroup, falling back to group 1, group 2 or a close; Refresh at the end.
@@ -184,6 +184,7 @@ public sealed class DungeonRoomDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar("m_dragBar");
         BindCloseButton("m_closeButton");
         if (Host.Child("m_dungeonInfo") == null) { Host.RT.NoteMissing("dungeon room dialog: m_dungeonInfo"); return; }
         var combo = Host.Child("m_dungoenGroupCombo");

@@ -174,6 +174,7 @@ public sealed class ItemBillboardDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_close");
         if (Host.Child("m_content") is not { } content) { Close(); return; }
         advertiser = Host.Child("advertiserMovie", content);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ms2.Avm2.Flash;
 using Ms2.Avm2;
 using Ms2.Net;
 using Ms2.Net.Packets;
@@ -77,7 +78,7 @@ public sealed class InviteMentoringDialogController : UiController
     static string Dec(long v) => v.ToString(CultureInfo.InvariantCulture);      // FUN_140719530
 
     /// <summary>BindDragBar: the frame's drag bar (m_mentorDragBar or m_menteeDragBar) instead of m_dragBar.</summary>
-    protected override bool HasDragBar => Host.Child(MentorPage ? "m_mentorDragBar" : "m_menteeDragBar") != null;
+    protected override bool HasDragBar => Host.FindNamed(MentorPage ? "m_mentorDragBar" : "m_menteeDragBar", Host.Entity as AsDisplayObject) != null;   // the bar sits in the page clip
 
     /// <summary>ShowMentorPage (@0x140c2f010): m_bMentorPage = true, then the dialog shown (FUN_1419246f0).</summary>
     public void ShowMentorPage() => MentorPage = true;
@@ -97,12 +98,14 @@ public sealed class InviteMentoringDialogController : UiController
         {
             Host.Invoke(Host.Entity, "gotoAndStop", "mentor");
             page = Host.Child("mentorPage");
+            BindDragBar("m_mentorDragBar");   // uiinvitementoringdialog.cpp:137
             RequestMenteeSearch();
         }
         else
         {
             Host.Invoke(Host.Entity, "gotoAndStop", "mentee");
             page = Host.Child("menteePage");
+            BindDragBar("m_menteeDragBar");   // uiinvitementoringdialog.cpp:149
             Send(MentoringRequest.MentorList());
         }
         PlaceBeside(Beside);      // the show (vfunc_66) that follows the load

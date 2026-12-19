@@ -147,6 +147,7 @@ public sealed class DungeonSearchController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_closeButton");
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         for (int n = 1; n <= 2; n++)

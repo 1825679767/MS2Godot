@@ -53,6 +53,7 @@ public sealed class TokenPocketController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_closeButton");
         nextY = 0x32;
         slots.Clear();

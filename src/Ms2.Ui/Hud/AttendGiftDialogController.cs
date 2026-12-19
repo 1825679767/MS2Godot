@@ -92,6 +92,7 @@ public sealed class AttendGiftDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         state.RebuildActiveEvents();
         state.UpdateSelectedEvent();
         BindCloseButton("m_closeButton");

@@ -31,7 +31,7 @@ public static class WindowDragPolicy
     /// When the window fits horizontally (<c>windowW &lt;= stageW</c>), keeps both the left edge and the right edge
     /// (close button) inside <c>[0, stageW]</c>. When a window is wider than the stage, allows sliding left just far
     /// enough to reach the close button while keeping a draggable band on screen. Always keeps the top title bar
-    /// inside <c>[0, stageH]</c>.
+    /// inside <c>[0, stageH]</c>, and at the bottom the upper half of the window (retail's drag rectangle, Window.as m_dragRect).
     /// </summary>
     public static (float MinX, float MinY, float MaxX, float MaxY) ClampBounds(
         double stageW, double stageH, float windowW, float windowH, float titleBarH)
@@ -39,7 +39,9 @@ public static class WindowDragPolicy
         float sw = stageW > 0 ? (float)stageW : 0f;
         float sh = stageH > 0 ? (float)stageH : 0f;
         float keepW = windowW > 0f ? windowW : 0f;
-        float keepH = EffectiveTitleBarHeight(windowH, titleBarH);
+        // retail's scaleform.ms2.controls.dialog.Window drag rectangle ends at stageHeight - getWindowHeight() * 0.5: at least the upper half of
+        // the window stays on screen at the bottom (never less than the title bar, for a short window the bar is the larger part)
+        float keepH = MathF.Max(EffectiveTitleBarHeight(windowH, titleBarH), windowH > 0f ? windowH * 0.5f : 0f);
         float minX, maxX;
         if (keepW <= sw)
         {

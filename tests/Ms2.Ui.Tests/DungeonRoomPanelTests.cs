@@ -753,6 +753,70 @@ public class DungeonRoomPanelTests
         }
     }
 
+    /// <summary>OnSubTab (@0x1412b4b40, :1389) flips the tab's selected state and lays the panels out again (:1599): a selected tab hides
+    /// its panel and the tabs below move up by the panel's height; a second click shows it again.</summary>
+    [Test]
+    [GameData]
+    public void AClickOnASubTabCollapsesAndExpandsItsPanel()
+    {
+        var e = Make(Any());
+        int checkedTabs = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            var tab = Sub(e, "m_subTabButton" + i);
+            var panel = Sub(e, "m_subPanel" + i);
+            if (!Visible(e, tab) || !Visible(e, panel)) continue;
+            checkedTabs++;
+            var next = Sub(e, "m_subTabButton" + (i + 1));
+            double nextY = Y(e, next), h = Math.Ceiling(Rt.ToNumber(e.Host.Get(panel, "height")));
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "tab " + i + " starts expanded");
+
+            Click(e, tab);
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.True, "tab " + i + " collapsed");
+            Assert.That(Visible(e, panel), Is.False, "panel " + i + " hidden");
+            Assert.That(Y(e, next), Is.EqualTo(nextY - h), "the tab below moves up by the panel height (tab " + i + ")");
+
+            Click(e, tab);
+            Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "tab " + i + " expanded again");
+            Assert.That(Visible(e, panel), Is.True, "panel " + i + " shown");
+            Assert.That(Y(e, next), Is.EqualTo(nextY), "the layout is back (tab " + i + ")");
+        }
+        Assert.That(checkedTabs, Is.GreaterThan(0), "at least one visible sub tab with a visible panel was clicked");
+    }
+
+    /// <summary>The mouse itself (not a dispatched event) hits the buttons of the window: a press and release at the centre of a sub tab
+    /// flips it, the solo enter sends the entry, the close button closes the dialog.</summary>
+    [Test]
+    [GameData]
+    public void TheButtonsAnswerARealMouseClick()
+    {
+        var room = Room(r => r.GroupType > 0 && r.MinUserCount == 0 && !r.IsPartyOnly && !r.HasExtraRewardTicket, "a solo room");
+        var e = Make(room, portal: 77);
+        for (int i = 0; i < 60; i++) e.P.Tick();   // the open tween ends
+        void Mouse(object target)
+        {
+            var b = ((AsDisplayObject)target).GetBounds(null);
+            double x = b.X + b.W * 0.5, y = b.Y + b.H * 0.5;
+            e.P.MouseMove(x, y);
+            e.P.MouseButton(true);
+            e.P.Tick();
+            e.P.MouseButton(false);
+            e.P.Tick();
+        }
+        var tab = Sub(e, "m_subTabButton0");
+        Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False);
+        Mouse(tab);
+        Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.True, "a mouse click collapses the section");
+        Mouse(tab);
+        Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "and a second one expands it");
+
+        Mouse(Child(e, "m_enterSoloButton"));
+        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonEntryRequest(room.Id, false, 77, false) }), "the solo enter button");
+
+        Mouse(e.Host.Child("m_closeButton"));
+        Assert.That(e.C.Panel, Is.Null, "the close button closes the dialog");
+    }
+
     [Test]
     [GameData]
     public void TheMissionAndSeasonTabsAreVisibleOnlyForTheirRooms()

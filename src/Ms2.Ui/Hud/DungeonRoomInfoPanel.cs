@@ -98,7 +98,6 @@ public sealed class DungeonRoomInfoPanel
     readonly LimitTextGroup limits;
     readonly Dictionary<string, string> tooltips = new();
     string strBanner = "";
-    bool[] tabSelected = new bool[SubCount];
 
     /// <summary>m_spRoom.</summary>
     public DungeonRoomData Room { get; private set; }
@@ -821,14 +820,16 @@ public sealed class DungeonRoomInfoPanel
 
     // ---- layout, tabs ----
 
-    /// <summary>OnSubTab (:1578): the tab's selected state toggles and the panels are laid out again.</summary>
+    /// <summary>OnSubTab (@0x1412b4b40, :1389): the tab's selected state is flipped (SetSelected(!IsSelected())) and the panels are laid
+    /// out again; a selected tab is a collapsed section.</summary>
     void OnSubTab(int tab)
     {
-        if (tab < 0 || tab >= SubCount) return;
+        if (tab < 0 || tab >= SubCount || subTabs[tab] == null) return;
+        Host.Set(subTabs[tab], "selected", Host.Get(subTabs[tab], "selected") is not true);
         LayoutSubPanels();
     }
 
-    /// <summary>LayoutSubPanels (:1595): a column of tab buttons (0x22 high) each followed by its panel unless the tab is selected (collapsed).</summary>
+    /// <summary>LayoutSubPanels (:1599): a column of tab buttons (0x22 high) each followed by its panel unless the tab is selected (collapsed).</summary>
     void LayoutSubPanels()
     {
         double y = 0;

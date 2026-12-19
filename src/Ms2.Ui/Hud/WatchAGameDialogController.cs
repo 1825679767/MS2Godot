@@ -96,6 +96,7 @@ public sealed class WatchAGameDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         Folded = false;
         for (int i = 0; i < ActionCount; i++)
         {
