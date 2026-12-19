@@ -49,8 +49,6 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     /// <summary>The items of an inventory category (0 = equip tab bag, 3), then the worn equips.</summary>
     public Func<int, IEnumerable<Item>> BagItems = _ => Array.Empty<Item>();
     public Func<IEnumerable<Item>> WornItems = () => Array.Empty<Item>();
-    /// <summary>The count of the inventory items of an item id and rank (the ingredient have-count).</summary>
-    public Func<int, int, int> CountOf = (_, _) => 0;
     /// <summary>Unk_Inventory::GetItemCountByTag (inventory.cpp:835): the usable items whose stringTag is the tag; the ingredient rows count by it.</summary>
     public Func<int, int> CountByTag = _ => 0;
     /// <summary>The limit test of GetEnchantableItemUids (CItemEnchantLimitTable::FUN_14058e230, ItemOptionTables.InEnchantLimit);
@@ -217,6 +215,16 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (equipBagChild != null) Host.Set(equipBagChild, "bagId", EquipBag);
     }
 
+    /// <summary>ItemInfoSlot::SetCountText (itemcustomizecontroller_2.cpp:434): the slot's count text, pushed to the movie.</summary>
+    void SetSlotCountText(string name, string text)
+    {
+        if (!Model.ItemSlots.TryGetValue(name, out var slot)) return;
+        slot.CountText = text;
+        Host.Push(name);
+    }
+
+    static int StringTagOf(Item item) => ItemTags.ByName(item.Data?.StringTag);
+
     void Bind(string name, Item item, int flags)
     {
         Model.ItemSlots[name] = new ItemInfoSlot(name, item, 0, flags, 0);
@@ -284,9 +292,10 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         switch (m)
         {
             case ItemEnchantMessage.Info:
-                BindIngredients();
+                // the info packet's handler (uiitemenchantdialog.cpp:1003-1005): UpdateEnchantInfo, FUN_1419bff60, the sound
                 UpdateEnchantInfo();
-                PlaySystemSound?.Invoke(ItemChoiceSound);   // the info packet's handler, uiitemenchantdialog.cpp:1005
+                BindIngredients();
+                PlaySystemSound?.Invoke(ItemChoiceSound);
                 break;
             case ItemEnchantMessage.ChargeChanged:
                 ModifiedExp();
@@ -299,7 +308,6 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 break;
             case ItemEnchantMessage.IngredientCounts:
                 UpdateIngredientCounts();
-                BindIngredients();
                 break;
             case ItemEnchantMessage.ItemUpdate:
                 BindEnchantable();
@@ -312,13 +320,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     string Colored(int itemId, int rank) =>
         $"<FONT color='#{Model.Tables.Items.TextColor(rank):x}'>{Model.Tables.ItemName(itemId)}</FONT>";
 
-    /// <summary>GetIngredientCountText: have / need, lack variant under, the overflow variant over.</summary>
-    public string IngredientCountText(int have, int need)
-    {
-        if (have < need) return Fmt("s_common_cur_max_ingredient_lack", have, need);
-        string t = Fmt("s_common_cur_max_ingredient", have, need);
-        return t;
-    }
+    /// <summary>GetIngredientCountText (@0x1419021b0, uicommon.cpp:1900): have / need, the lack variant under.</summary>
+    public string IngredientCountText(int have, int need) =>
+        Fmt(have < need ? "s_common_cur_max_ingredient_lack" : "s_common_cur_max_ingredient", have, need);
+
+    /// <summary>GetIngredientCountTextWithOverflow (@0x141902320, uicommon.cpp:1912): the lack variant under, the plain one at
+    /// the need, the overflow variant over it.</summary>
+    public string EquipIngredientCountText(int cur, int max) =>
+        Fmt(cur < max ? "s_common_cur_max_ingredient_lack" : cur == max ? "s_common_cur_max_ingredient" : "s_common_cur_max_ingredient_overflow", cur, max);
 
     /// <summary>The fee text of a tag 0x60 ingredient that is short.</summary>
     public string FeeText(int have, int need) => Fmt("s_itemenchant_fee", (long)(need - have) * FeePerUnit);
@@ -464,15 +473,19 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         AddEquipIngredient(m);
     }
 
+    /// <summary>WriteEquipIngredient (@0x1419c7140, uiitemenchantdialog.cpp:1627): the catalyst slot's count is the selected
+    /// weight the server sent (m_2bc, modes 7/8) over the result count, not the bag's count; equipList is the selected uids
+    /// (m_failStackUids), which EnchantReformationAni.updateEquipList marks selected in the equip bag.</summary>
     void AddEquipIngredient(List<(string, object)> m)
     {
         var res = Item.Create(Model.Tables.Items, Book.ResultItemId, Book.ResultRank);
-        if (res != null) { res.SetCountClamped(Book.ResultCount); Bind(EquipIngredientSlot, res, SlotFlags); }
-        int have = CountOf(Book.ResultItemId, Book.ResultRank);
-        m.Add(("equipIngredient", Host.Obj(("binding", EquipIngredientSlot), ("countText", IngredientCountText(have, Book.ResultCount)))));
-        var uids = new List<object>();
-        foreach (var n in bound)
-            if (n.StartsWith(EquipBag + ".", StringComparison.Ordinal)) uids.Add(n.Substring(EquipBag.Length + 1));
+        if (res != null)
+        {
+            res.SetCountClamped(Book.ResultCount); Bind(EquipIngredientSlot, res, SlotFlags);
+            m.Add(("equipIngredient", Host.Obj(("binding", EquipIngredientSlot), ("countText", EquipIngredientCountText(Book.FailStackCount, Book.ResultCount)))));
+        }
+        var uids = new List<object>(Book.FailStackUids.Count);
+        foreach (long uid in Book.FailStackUids) uids.Add(MailTexts.IdText(uid));   // FUN_141b71910: the uid as the slot's itemGUID text
         m.Add(("equipList", uids));
     }
 
@@ -513,14 +526,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Host.Invoke(Ani, "playEnchant");
     }
 
-    /// <summary>updateEnchantIngredient: prop, fail stack and equip ingredient.</summary>
+    /// <summary>UpdateEnchantIngredient (@0x1419c8070, uiitemenchantdialog.cpp:1787): prop, fail stack and equip ingredient.
+    /// Modes 7/8 call only this (:1122, :1144): the equip bag is not rebound, so the selection the movie draws stays.</summary>
     void UpdateIngredient()
     {
         var m = new List<(string, object)> { ("prop", RateText()) };
         AddFailStack(m);
         AddEquipIngredient(m);
         Host.Invoke(Ani, "updateEnchantIngredient", Host.Obj(m.ToArray()));
-        BindIngredients();
     }
 
     /// <summary>onModifiedExp(obj, bUp) after a charge packet: ingredient list, exp info and equip ingredient.</summary>
@@ -533,12 +546,17 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Host.Invoke(Ani, "onModifiedExp", Host.Obj(m.ToArray()), (item?.Record?.Enchant?.Charge ?? 0) > Book.PrevCharge);
     }
 
-    /// <summary>UpdateIngredientCounts: the ingredient count texts again and the equip bag rebound.</summary>
+    /// <summary>UpdateIngredientCounts (@0x1419c41b0, uiitemenchantdialog.cpp:1189): each bound fill slot's count text from
+    /// GetItemCountByTag of its item's string tag, then FUN_1419bff60 rebinds the equip bag. No updateEnchantIngredient: the
+    /// movie keeps its equipList.</summary>
     void UpdateIngredientCounts()
     {
-        var m = new List<(string, object)>();
-        AddIngredients(m);
-        Host.Invoke(Ani, "updateEnchantIngredient", Host.Obj(m.ToArray()));
+        var names = new List<string>(ingredientSlots);
+        if (bound.Contains(EquipIngredientSlot)) names.Add(EquipIngredientSlot);
+        foreach (var n in names)
+            if (Model.ItemSlots.TryGetValue(n, out var slot) && slot.Item is { } it && it.Count != 0)
+                SetSlotCountText(n, IngredientCountText(CountByTag(StringTagOf(it)), (int)it.Count));
+        BindIngredients();
     }
 
     /// <summary>setEnchantResult: success flag, name, levels, the result slot, stats (success) or protect (failure).</summary>

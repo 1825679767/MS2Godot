@@ -31,7 +31,7 @@ public partial class HudScene
         var countByTag = Ms2.Ui.Hud.LapenshardUpgradeTabPage.TagCounter(() => live.Items.All, table, itemUse.Error);
         book.NeedsBindingBox = item => book.NeedsPeachyBindingBox(item, hudModel.IsFeatureEnabled(0x87),
             hudModel.Tables.EnchantItemBindingRequireLevel, countByTag, live.Me.User?.CharacterId ?? 0);
-        ShowItemEnchant(book, cat => BagItemsOf(live, cat, table), live.ItemCount,   // FUN_140a5f180: the items the character can use
+        ShowItemEnchant(book, cat => BagItemsOf(live, cat, table),
             countByTag,
             () => live.GameSession?.ServerTime ?? 0, live.EndTalkMode0,   // vfunc_67: SendNpcTalkMode0
             () => ItemEnchantDialogController.WornLayerItems(live.Me.Equips, table, hudModel.Tables.ItemModels),
@@ -40,14 +40,14 @@ public partial class HudScene
             eventRate: live.EnchantEvents.EnchantRateForLevel);
     }
 
-    void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int, int> count, Func<int, int> countByTag,
+    void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
         Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn = null, bool isGms2 = false,
         Func<float> saleRate = null, Func<int, uint> eventRate = null)
     {
         if (itemEnchantMovie != null) { itemEnchantMovie.Host.Unload(); itemEnchantMovie.QueueFree(); itemEnchantMovie = null; }
         var c = new ItemEnchantDialogController
         {
-            Book = book, Now = now, BagItems = bag, WornItems = worn ?? (() => System.Array.Empty<Ms2.Ui.Items.Item>()), CountOf = count, CountByTag = countByTag,
+            Book = book, Now = now, BagItems = bag, WornItems = worn ?? (() => System.Array.Empty<Ms2.Ui.Items.Item>()), CountByTag = countByTag,
             Enchantable = hudModel.Tables.ItemOptions.InEnchantLimit, GmLevel = () => ChatLog?.GmLevel() ?? 0,
             IsGms2 = isGms2,
             Feature86 = () => hudModel.IsFeatureEnabled(0x86) ? 1 : 0,
@@ -80,7 +80,7 @@ public partial class HudScene
         item.Uid = 1;
         item.Record = new Ms2.Net.Packets.EquipItem { Id = id, Uid = 1 };
         var book = new Ms2.Ui.Items.ItemEnchantBook { Send = _ => { }, Find = u => u == 1 ? item : null, CanEnchantItem = _ => true };
-        ShowItemEnchant(book, cat => cat == 0 ? new[] { item } : System.Array.Empty<Ms2.Ui.Items.Item>(), (_, _) => 0, _ => 0, () => 0, () => { });
+        ShowItemEnchant(book, cat => cat == 0 ? new[] { item } : System.Array.Empty<Ms2.Ui.Items.Item>(), _ => 0, () => 0, () => { });
         book.Select(1);
         book.Apply(new Ms2.Net.Packets.ItemEnchantMessage.Info(1, 1, new Ms2.Net.Packets.EnchantIngredient[0], 0,
             new System.Collections.Generic.Dictionary<int, int> { [1] = 100 }, new Ms2.Net.Packets.EnchantRates(40, 0, 25, 5, 2), 0, 0, 0, id, 1, 1));

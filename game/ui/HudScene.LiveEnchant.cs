@@ -33,6 +33,28 @@ public partial class HudScene
         return true;
     }
 
+    /// <summary>The catalyst uids the window's equip bag holds now (the slots bound under ItemEnchantDialog.equip), in uid order.</summary>
+    public List<long> EnchantCatalystsScripted() =>
+        !ItemEnchantOpen ? new List<long>() : hudModel.ItemSlots.Keys.Where(n => n.StartsWith(ItemEnchantDialogController.EquipBag + ".", System.StringComparison.Ordinal))
+            .Select(n => long.Parse(n[(ItemEnchantDialogController.EquipBag.Length + 1)..], System.Globalization.CultureInfo.InvariantCulture)).OrderBy(u => u).ToList();
+
+    /// <summary>A catalyst slot click (onSelectEquipIngredient, select on): the fail stack request. True when the window was open.</summary>
+    public bool EnchantCatalystPickScripted(long uid)
+    {
+        if (!ItemEnchantOpen) return false;
+        itemEnchant.OnCallback("onSelectEquipIngredient", new object[] { ItemEnchantDialogController.EquipName(uid), true });
+        return true;
+    }
+
+    /// <summary>The selected catalyst weight and uids as the server answered (modes 7/8), and the catalyst count line the window shows.</summary>
+    public (int Weight, int Of, IReadOnlyList<long> Uids, string Text) EnchantCatalystStateScripted()
+    {
+        var b = Ms2Godot.Net.LiveSession.Instance?.EnchantBook;
+        if (b == null || !ItemEnchantOpen) return default;
+        object eq = itemEnchant.Host?.Get(itemEnchant.BuildInfo(), "equipIngredient");
+        return (b.FailStackCount, b.ResultCount, b.FailStackUids, eq == null ? "" : Ms2.Avm2.Rt.ToString(itemEnchant.Host.Get(eq, "countText")));
+    }
+
     /// <summary>The enchant button (onEnchant) with every confirm box answered yes; the boxes asked are returned.</summary>
     public int EnchantPressScripted()
     {

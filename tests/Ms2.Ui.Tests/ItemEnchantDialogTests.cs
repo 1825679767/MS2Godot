@@ -52,7 +52,6 @@ public class ItemEnchantDialogTests
             {
                 Book = Book, ShowData = Boxes.Add,
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
-                CountOf = (id, rank) => 0,
             };
             C.NoticeText += Notices.Add;
             C.Closed += () => Closed++;
@@ -248,19 +247,16 @@ public class ItemEnchantDialogTests
         var r = new Rig();
         r.Add(5);
         var askedTags = new List<int>();
-        var askedIds = new List<int>();
         int onix = ItemTags.ByName("Onix"), chaos = ItemTags.ByName("ChaosOnix");
         Assert.That(onix, Is.Not.Zero);
         Assert.That(r.Model.Tables.Items.TagItemId(onix), Is.Not.Zero, "the tag has an item in the table");
         Assert.That(r.Model.Tables.Items.TagItemId(chaos), Is.Not.EqualTo(r.Model.Tables.Items.TagItemId(onix)));
         Assert.That(r.Model.Tables.Items.TagItemId(0), Is.Zero);
-        r.C.CountOf = (i, _) => { askedIds.Add(i); return 1; };   // only the tag item itself is held: one of 17
         r.C.CountByTag = t => { askedTags.Add(t); return t == onix ? 17 : 1; };   // 17 across two different items sharing the Onix tag
         r.Select(5, r.Info(5, ing: new[] { new EnchantIngredient(0, onix, 40), new EnchantIngredient(0, chaos, 2) }));
-        askedTags.Clear(); askedIds.Clear();   // Select already built the info once
+        askedTags.Clear();   // Select already built the info once
         var o = r.C.BuildInfo();
         Assert.That(askedTags, Is.EquivalentTo(new[] { onix, chaos }));
-        Assert.That(askedIds, Does.Not.Contain(r.Model.Tables.Items.TagItemId(onix)).And.Not.Contain(r.Model.Tables.Items.TagItemId(chaos)), "no cost is counted by the tag item's id (the equip ingredient asks for the result item)");
         var list = ((Ms2.Avm2.AsArray)r.Get(o, "ingredient")).Items;
         Assert.That(Rt.ToString(r.Get(list[0], "countText")), Is.EqualTo(r.C.IngredientCountText(17, 40)));
         Assert.That(Rt.ToString(r.Get(list[1], "countText")), Is.EqualTo(r.C.IngredientCountText(1, 2)));
@@ -358,6 +354,63 @@ public class ItemEnchantDialogTests
         Assert.That(r.Boxes, Has.Count.EqualTo(1)); Assert.That(r.Sent, Is.Empty);
         r.Boxes[0].Callback(0, r.Boxes[0]);
         Assert.That(r.Sent.Single(), Is.EqualTo(new ItemEnchantIngredientRequest(8, 1)));
+    }
+
+    // GitHub issue #223. WriteEquipIngredient (@0x1419c7140, uiitemenchantdialog.cpp:1627): the catalyst count is the server's
+    // selected weight m_2bc over the result count (GetIngredientCountTextWithOverflow, uicommon.cpp:1912), not the bag count, and
+    // equipList is m_failStackUids, so EnchantReformationAni.updateEquipList selects only the picked catalysts. Modes 7/8
+    // (FUN_1419c3b90 :1122, OnFailStackPacket :1144) only call UpdateEnchantIngredient: no bag rebind that would drop the border.
+    [GameData]
+    [Test]
+    public void TheCatalystCountIsTheSelectedWeightAndOnlyThePickedCatalystsAreSelected()
+    {
+        var r = new Rig();
+        r.Add(5, level: 13);
+        foreach (long u in new long[] { 8, 9, 10, 11, 12, 13 }) r.Add(u);
+        r.Select(5, r.Info(5, resultCount: 3));
+        var ani = r.Host.Child("m_enchantAni");
+        var bag = r.Get(ani, "m_ingredientBag");
+        string Count() => Rt.ToString(r.Get(r.Get(r.C.BuildInfo(), "equipIngredient"), "countText"));
+        string[] EquipList() => r.Get(ani, "m_equipList") is AsArray a   // what EnchantReformationAni.isSelectedEquip reads
+            ? a.Items.Select(x => Rt.ToString(x)).ToArray() : Array.Empty<string>();
+        string[] Selected()
+        {
+            var on = new List<string>();
+            int n = Rt.ToInt32(r.Get(r.Get(bag, "dataProvider"), "length"));
+            for (int i = 0; i < n; i++)
+                if (r.Host.Invoke(bag, "getRendererAt", i) is { } rr && !Rt.IsNullish(r.Get(rr, "data"))
+                    && Rt.ToBoolean(r.Host.Invoke(rr, "getSelected")))
+                    on.Add(Rt.ToString(r.Get(r.Get(rr, "data"), "itemGUID")));
+            on.Sort(StringComparer.Ordinal);
+            return on.ToArray();
+        }
+        void Server(int weight, params long[] uids)
+        {
+            r.Book.Apply(new ItemEnchantMessage.FailStackList(weight, uids));
+            for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        }
+
+        Assert.That(Rt.ToInt32(r.Get(r.Get(bag, "dataProvider"), "length")), Is.GreaterThanOrEqualTo(6), "the catalysts are in the equip bag");
+        Assert.That(Count(), Is.EqualTo(r.C.IngredientCountText(0, 3)), "0/3 with nothing selected, not the bag's 6/3");
+        Assert.That(EquipList(), Is.Empty);
+        Assert.That(Selected(), Is.Empty, "no slot selected on open");
+
+        Server(2, 8, 9);
+        Assert.That(Count(), Is.EqualTo(r.C.IngredientCountText(2, 3)), "2/3 after the server confirms two");
+        Assert.That(EquipList(), Is.EqualTo(new[] { "8", "9" }));
+        Assert.That(Selected(), Is.EqualTo(new[] { "8", "9" }), "the picked catalysts carry the selection frame");
+
+        Server(3, 8, 9, 10);
+        Assert.That(Count(), Is.EqualTo(r.C.IngredientCountText(3, 3)));
+        Assert.That(Selected(), Is.EqualTo(new[] { "10", "8", "9" }));
+
+        Server(4, 8, 9, 10, 11);
+        string over = r.Model.Tables.Common("s_common_cur_max_ingredient_overflow");
+        if (!string.IsNullOrEmpty(over)) Assert.That(Count(), Is.EqualTo(Ms2.Quest.ClientFormat.Format(over, 4, 3)), "over the need: the overflow text");
+
+        r.Book.Apply(new ItemEnchantMessage.IngredientCounts());   // mode 16: the counts again, the selection stays
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        Assert.That(EquipList(), Is.EqualTo(new[] { "8", "9", "10", "11" }));
     }
 
     [GameData]
