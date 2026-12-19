@@ -1345,19 +1345,48 @@ public sealed class LiveInteractObjects : ICastingEventListener
     }
 
     /// <summary>
-    /// The action-key press on a NAMED object instead of the pick the poll makes: <see cref="Use"/> with that object as the
-    /// polled one, so the same client gates run (InteractAction::vfunc_2 @0x1409582b0, actionkeyobject.cpp:1532-1602) and the
-    /// same packet leaves (CInteractObject::vfunc_10 @0x1413fe440, interactobject.cpp:614-624: mode 0x0c with the object's
-    /// name when reactTime is 0; a timed object enters StateInteraction, which needs the player in reach of it). Only the
-    /// range test of the poll is not made. Used by the debug endpoint's interact command; false when no such object or a gate refused.
+    /// The action-key press on a NAMED object. The client's key has no choice of object: the poll picks the nearest reactable
+    /// object within ITS row's interactionDistance (WorldService::FUN_141bc6090 @0x141bc6090 via InteractAction::vfunc_1
+    /// @0x140958120, or the gathering and billboard actions), and only that pick is used (InteractAction::vfunc_2
+    /// @0x1409582b0, actionkeyobject.cpp:1532-1602 -> CInteractObject::vfunc_10 @0x1413fe440, interactobject.cpp:614-624). So this
+    /// runs the same poll (<see cref="Poll"/>, or <see cref="PollBillBoard"/> for a billboard) and goes on to <see cref="Use"/>
+    /// only when the pick is the named object; otherwise nothing is sent and <paramref name="refusal"/> says why (restricted,
+    /// not reactable, out of reach with the distance and the reach, or another object takes the key). <paramref name="force"/>
+    /// (off by default, debugging only) skips the poll and makes the named object the pick wherever it is: a send the client can
+    /// never make, and a timed row then casts on the nearest object in reach instead (EnterInteraction picks again).
     /// </summary>
-    public bool UseByName(string name, Vec3 playerPos)
+    public bool UseByName(string name, Vec3 playerPos, out string refusal, bool force = false)
     {
+        refusal = null;
         var obj = ByName(name);
-        if (obj == null) return false;
-        polled = obj;
-        polledGathering = obj.Kind == InteractObjectMessage.KindGathering;
+        if (obj == null) { refusal = "no such interact object on this field"; return false; }
+        if (!force)
+        {
+            bool picked = obj.Kind == InteractObjectMessage.KindBillBoard ? PollBillBoard(playerPos) : Poll(playerPos);
+            if (!picked || polled != obj)
+            {
+                refusal = WhyNotPicked(obj, playerPos, picked ? polled : null);
+                return false;
+            }
+        }
+        else
+        {
+            polled = obj;
+            polledGathering = obj.Kind == InteractObjectMessage.KindGathering;
+        }
         return Use(playerPos);
+    }
+
+    string WhyNotPicked(LiveInteractObject obj, Vec3 playerPos, LiveInteractObject other)
+    {
+        if (obj.Row == null) return "the object has no interact row";
+        if (host.IsRestricted(3)) return "interacting is restricted right now";
+        if (!IsReactable(obj)) return $"the object is not reactable (state {obj.State})";
+        double dist = Distance(playerPos, obj.Position);
+        double reach = obj.Kind == InteractObjectMessage.KindGathering ? host.MasteryInteractionDistance : obj.Row.InteractionDistance;
+        if (dist > reach) return $"out of reach: distance {dist:0.#}, reach {reach:0.#}";
+        if (other != null) return $"another object takes the key: {other.Name}";
+        return "a home, arena or quest check refused it";
     }
 
     /// <summary>MyPC::vfunc_121 case 2 (mypc.cpp:3402-3412): the ride off answered with a RideOffActionInteract that has an object

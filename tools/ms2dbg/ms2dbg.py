@@ -57,10 +57,11 @@ COMMANDS = {
         "field": ("s", "enhance action: enchant, limit, socket or rarity"), "value": ("i", "enhance/bonus action: the value"),
         "index": ("i", "gem action: the socket (0-4, -1 every one)"), "gemid": ("i", "gem action: the gem item id"),
         "kind": ("s", "bonus action: stat (default) or special"), "statid": ("i", "bonus action: the client stat or special id")}),
-    "interact": ("Interact objects of the live field: list them, or press the action key on one by name or row id (the packet the client sends; changes the game).", {
+    "interact": ("Interact objects of the live field: list them, or press the action key on one by name or row id (the client's own pick must be that object, else refused with a reason; changes the game).", {
         "action": ("s", "list (default) or use"),
         "object": ("s", "use: the object's entity name as list shows it (any case)"),
-        "row": ("i", "use: the nearest object of this interact row id, any range"),
+        "row": ("i", "use: the nearest object of this interact row id (it must still be in reach to be used)"),
+        "force": ("b", "use: skip the client's pick and range test (debugging only, off by default, echoed as forced)"),
         "max": ("i", "list: most objects shown, nearest first (default 20)")}),
 }
 LIST_ARGS = {"props", "names"}

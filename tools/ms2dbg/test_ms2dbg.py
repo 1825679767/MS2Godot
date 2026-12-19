@@ -72,6 +72,10 @@ class InteractTests(unittest.TestCase):
             self.assertEqual(r["echo"], "interact")
             self.assertEqual(r["args"], a)
 
+    def test_force_is_a_boolean_and_off_unless_given(self):
+        self.assertEqual(ms2dbg.parse_pairs(["action=use", "object=x", "force=true"])["force"], True)
+        self.assertNotIn("force", ms2dbg.parse_pairs(["action=use", "object=x"]))
+
 
 class ClientTests(unittest.TestCase):
     def test_round_trip_carries_token_and_args(self):
