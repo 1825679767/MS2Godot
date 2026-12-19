@@ -41,6 +41,38 @@ public static class EffectNif
         cull.Apply();
     }
 
+    /// <summary>The emitting particle systems of each effect nif entry built so far (null: none), read once per entry; the
+    /// scenes are shared by every instance (as the field shares a model's). Main thread only.</summary>
+    static readonly Dictionary<string, EffectScene> particleScenes = new();
+    static int particleSeed;
+
+    /// <summary>Particle parts made since start (the nif's systems running under a built effect model); read by the checks.</summary>
+    public static int ParticleParts;
+
+    /// <summary>The name of the node that runs the particle systems under a built effect root.</summary>
+    public const string ParticlesNode = "Particles";
+
+    /// <summary>
+    /// CNifEffect attaches the whole loaded nif under the effect root (nifeffectparam.cpp:779-780): its NiPSParticleSystems emit, update and draw as part of the
+    /// effect's scene graph, whatever made the effect (a skill, an item's idle slot, the select pose). The model build above
+    /// draws the meshes only (an emitter's source mesh among them, as the client draws it), so the emitting systems run here as
+    /// a particle-only scene (<see cref="EffectScene.LoadParticlesOnly"/>, as the field's and the actors' models run theirs)
+    /// under the root, in the root's frame (the built model's file frame turned Y up, which <see cref="Net.EffectInstance.FileSpace"/>
+    /// identity gives). It waits the part's start delay itself; the root's owner frees it with the root. None when the nif has
+    /// no emitting system.
+    /// </summary>
+    static void AddParticles(Node3D root, ModelBuilder builder, string entry, NifFile nif, Ms2.Formats.World.EffectPart part)
+    {
+        if (!particleScenes.TryGetValue(entry, out var ps)) particleScenes[entry] = ps = EffectScene.LoadParticlesOnly(nif);
+        if (ps == null) return;
+        var fx = new Net.EffectInstance(ps, builder, 1e7f, ++particleSeed, part.UseLighting, true, part.Duration <= 0)
+        {
+            Name = ParticlesNode, Delay = part.StartDelay, FileSpace = Transform3D.Identity,
+        };
+        root.AddChild(fx);
+        ParticleParts++;
+    }
+
     /// <summary>
     /// The effect nif as a model (a skinned mesh driven by the nif's own transform controllers), placed in its parent's
     /// file-space frame by the effect xml's transform (translate, Euler XYZ degrees, scale): the "Effect Root" local
@@ -65,6 +97,7 @@ public static class EffectNif
             player.GetAnimationLibrary("").AddAnimation("fx", a);
             player.Play("fx");
         }
+        AddParticles(root, builder, entry, nif, part);
         // degrees to radians, then FromEulerAnglesXYZ (nifeffectparam.cpp:708): Gamebryo's clockwise rotations
         var r = part.Rotation; var t = part.Translate;
         var xml = ModelBuilder.ToGodot(new Xform(new Vec3(t[0], t[1], t[2]), DummyWorld.EulerXyz(r[0], r[1], r[2]), part.Scale));
