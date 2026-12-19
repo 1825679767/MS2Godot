@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
@@ -206,5 +207,35 @@ public class EventWidgetTests
             Assert.That((slot.Item.ItemId, slot.Item.Count), Is.EqualTo((item, count)), $"job group {job}");
             Assert.That((d["max"], d["current"], d["text"]), Is.EqualTo((10, 3, "3/10")));
         }
+    }
+
+    /// <summary>
+    /// The widget's quest slot is o178_8, which the quest event dispatcher calls only for a quest of type 3 (vfunc_1 / _2 / _3,
+    /// @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70): a level guide quest of another type does not update it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void OnlyATypeThreeGuideQuestUpdateReachesTheWidget()
+    {
+        const int OtherType = 999_000_001;
+        var table = QuestTable.Load(Packs(), new[] { "en" }, LobbyFeatures.LocaleOf(Packs()), f => LobbyFeatures.IsEnabled(Packs(), f));
+        table.AddQuests(XDocument.Parse($@"<ms2><quest id=""{OtherType}""><basic questType=""5""/><guide guideType=""level""/><condition type=""level"" value=""10""/></quest></ms2>"));
+        var guide = table.CollectType3QuestsByGuideType(1).Select(q => (int)q.Id).ToArray();
+        var model = NewModel();
+        var w = LevelUp(model, 12, 10, 70000001);
+        w.Table = table;
+        var (rt, player) = TestData.Movies(Packs()).Open(w.Movie, x => x.Budget = 50_000_000);
+        player.StageW = 1280; player.StageH = 720;
+        Assert.That(new UiHost(player, w, model).Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 3; i++) player.Tick();
+        Assert.That(w.IsClosed, Is.False, "open with a package quest");
+        // every guide quest now rewarded: an update that reaches the widget finds none and closes it
+        model.Player.Level = 99;
+        w.State = new Rewarded(guide);
+        void Update(int id) { w.OnQuestUpdated(id); for (int i = 0; i < 30 && !w.IsClosed; i++) player.Tick(); }
+        Update(OtherType);
+        Assert.That(w.IsClosed, Is.False, "a type 5 quest goes to slot 10");
+        Update(guide[0]);
+        Assert.That(w.IsClosed, Is.True, "a type 3 guide quest reaches slot 8");
     }
 }

@@ -86,12 +86,13 @@ public sealed class LevelUpPackageController : UiController
 
     /// <summary>
     /// vfunc_o178_10 (@0x140ea4a60): while loaded, an updated quest of event mission type 1 lists the rows again; with no
-    /// open package quest left the dialog closes and the game menu is marked dirty.
+    /// open package quest left the dialog closes and the game menu is marked dirty. Slot 10 is reached only by a quest of type
+    /// 5 (UIQuestEventDispatcher vfunc_1 / _2 / _3, @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70), the dialog's only quest slot.
     /// </summary>
     public void OnQuestUpdated(int id)
     {
         if (IsClosed || Host?.Entity == null) return;
-        if (Table?.Quest(id) is not { EventMission: 1 }) return;
+        if (Table?.Quest(id) is not { Type: 5, EventMission: 1 }) return;
         FillRows();
         if (!HasOpenPackageQuest())
         {

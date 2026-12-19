@@ -391,15 +391,42 @@ public sealed class EmoticonController : UiController
             if (e.Actor is { IsNpc: true } a) a.QuestDirty = true;
     }
 
-    /// <summary>A quest packet applied to the book: the listeners the entity has are called for it (<see cref="QuestEventReachesEntities"/>).</summary>
+    /// <summary>
+    /// A quest packet applied to the book: the listeners the entity has are called for it (<see cref="QuestEventReachesEntities"/>).
+    /// A start, a count change and a completion reach the entity only for a quest of a general type (<see cref="ReachesGeneralSlot"/>),
+    /// a give-up or an expiry (vfunc_5, with the quest object) only for a quest with data, and a result (vfunc_7, the id alone)
+    /// always.
+    /// </summary>
     public void OnQuestPacket(Ms2.Net.Packets.QuestMessage q, bool questWasKnown)
     {
-        if (QuestEventReachesEntities(q, questWasKnown)) MarkQuestChanged();
+        if (!QuestEventReachesEntities(q, questWasKnown)) return;
+        bool reaches = q switch
+        {
+            Ms2.Net.Packets.QuestMessage.Start s => ReachesGeneralSlot(s.Id),
+            Ms2.Net.Packets.QuestMessage.Update u => ReachesGeneralSlot(u.Id),
+            Ms2.Net.Packets.QuestMessage.Complete d => ReachesGeneralSlot(d.Id),
+            Ms2.Net.Packets.QuestMessage.Abandon a => QuestOf(a.Id) != null,
+            Ms2.Net.Packets.QuestMessage.Expired x => x.Ids.Any(id => QuestOf(id) != null),
+            _ => true,
+        };
+        if (reaches) MarkQuestChanged();
     }
 
     /// <summary>The book's count of a quest changed (the mode 3 packet, or UpdateQuestProgress's recount of a held item, meso or worn
     /// item count in either direction, silent or not): the quest listeners' vfunc_3 (questmanager_2.cpp:1416).</summary>
-    public void OnQuestProgress(int questId) => MarkQuestChanged();
+    public void OnQuestProgress(int questId)
+    {
+        if (ReachesGeneralSlot(questId)) MarkQuestChanged();
+    }
+
+    /// <summary>
+    /// UIQuestEventDispatcher vfunc_1 / vfunc_2 / vfunc_3 (@0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70, uiquesteventlistener.cpp:222-320)
+    /// send a start, a completion and a count change of quest types 4, 3, 5, 7 and 10 to listener slots 9, 8, 10, 11 and 12, which
+    /// the entity does not override (it has 1, 2, 3, 5 and 7, uiemoticon.cpp:287-313); other types go to slots 1, 2 and 3. The
+    /// client keeps no quest without data (CQuest::Init fails, questmanager_2.cpp:1010), so no slot is called for one; our book
+    /// keeps its record, so each slot asks for the quest's data.
+    /// </summary>
+    bool ReachesGeneralSlot(int questId) => QuestOf(questId) is { } d && QuestEventListeners.GeneralType(d.Type);
 
     /// <summary>NotifyStatusChanged(6) at the own level up (scenestategame.cpp:9562): the status listener's oa0_9 (uiemoticon.cpp:275-284).</summary>
     public void OnOwnLevelChanged(int was, int now) => MarkQuestChanged();

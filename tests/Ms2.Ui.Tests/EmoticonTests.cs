@@ -210,10 +210,57 @@ public class EmoticonTests
         Assert.That(EmoticonController.QuestEventReachesEntities(new Ms2.Net.Packets.QuestMessage.Pinned(new[] { 1 }), true), Is.False);
     }
 
-    /// <summary>One quest npc with a mark that changes at the player's level or job; returns the controller, the npc and how to move the mark.</summary>
-    static (EmoticonController c, EmoticonController.Actor npc, Func<NpcQuestMarks.Mark> mark, Action<NpcQuestMarks.Mark> set, Action tick) MarkedNpc(Func<long> clock, Action<long> advance)
+    /// <summary>
+    /// The quest event dispatcher sends a start, a count change and a completion of quest types 4, 3, 5, 7 and 10 to listener
+    /// slots 9, 8, 10, 11 and 12 (UIQuestEventDispatcher vfunc_1 / vfunc_2 / vfunc_3, @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70),
+    /// and the emoticon entity overrides only slots 1, 2, 3, 5 and 7 (uiemoticon.cpp:287-313): such a quest marks no npc
+    /// before the 1000 ms poll. A result, a removal and an expiry go to slots 7 and 5 for every type; a removal or an expiry
+    /// of a quest without data reaches no slot, a result does.
+    /// </summary>
+    [TestCase(0, true)]
+    [TestCase(1, true)]
+    [TestCase(3, false)]
+    [TestCase(4, false)]
+    [TestCase(5, false)]
+    [TestCase(7, false)]
+    [TestCase(10, false)]
+    [GameData]
+    public void AMissionTypeQuestStartCountOrCompletionMarksNoNpc(int questType, bool marks)
     {
-        var quest = new QuestData { Id = 100, Type = 0 };
+        long now = 10_000;
+        var (c, npc, _, _, tick) = MarkedNpc(() => now, d => now += d, questType);
+        var none = Array.Empty<long>();
+        var book = new Ms2.Net.Packets.QuestBook();
+        c.WatchQuestBook(book);
+        void Check(string what, bool expected, Action raise)
+        {
+            now += 5;
+            tick();
+            Assert.That(npc.QuestDirty, Is.False, what + ": the poll is not due");
+            raise();
+            Assert.That(npc.QuestDirty, Is.EqualTo(expected), what);
+        }
+        Check("start", marks, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Start(100, 0, false, none), false));
+        Check("progress", marks, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Update(100, none), true));
+        Check("count", marks, () => c.OnQuestProgress(100));
+        Check("complete", marks, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Complete(100, 1, 0), true));
+        Check("result", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Result(100, 0), false));
+        Check("abandon", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Abandon(100), true));
+        Check("expired", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 100 }), true));
+        Check("no data", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Start(999, 0, false, none), false));
+        // the client keeps no quest without data (questmanager_2.cpp:1010), so its give-up or expiry reaches no slot 5;
+        // a result reaches slot 7 with the id alone (questmanager_2.cpp:1054)
+        Check("no-data abandon", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Abandon(999), true));
+        Check("no-data expired", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 999 }), true));
+        Check("expired with one known", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 999, 100 }), true));
+        Check("no-data result", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Result(999, 0), false));
+        c.UnwatchQuestBook(book);
+    }
+
+    /// <summary>One quest npc with a mark that changes at the player's level or job; returns the controller, the npc and how to move the mark.</summary>
+    static (EmoticonController c, EmoticonController.Actor npc, Func<NpcQuestMarks.Mark> mark, Action<NpcQuestMarks.Mark> set, Action tick) MarkedNpc(Func<long> clock, Action<long> advance, int questType = 0)
+    {
+        var quest = new QuestData { Id = 100, Type = questType };
         var c = new EmoticonController { TickMs = clock, QuestOf = id => id == 100 ? quest : null };
         Load(c);
         var current = new NpcQuestMarks.Mark(0, 100, 0);

@@ -188,10 +188,12 @@ public sealed class LevelUpPackageWidgetController : EventWidgetController
         if (e == StatusEvent.Level) UpdateData();
     }
 
-    /// <summary>vfunc_o178_8 (@0x140c59740): a quest update of a level guide quest updates the data.</summary>
+    /// <summary>vfunc_o178_8 (@0x140c59740): a quest update of a level guide quest updates the data. Slot 8 is reached only by a
+    /// quest of type 3 (UIQuestEventDispatcher vfunc_1 / _2 / _3, @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70), the widget's
+    /// only quest slot.</summary>
     public void OnQuestUpdated(int id)
     {
-        if (Table?.Quest(id) is { GuideType: 1 }) UpdateData();
+        if (Table?.Quest(id) is { Type: 3, GuideType: 1 }) UpdateData();
     }
 }
 

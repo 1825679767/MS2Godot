@@ -146,18 +146,8 @@ public partial class HudScene
 
         if (live != null)
         {
-            // UIQuestEventListener: slot 1 on a start, slot 3 on progress, slots 2 / 5 when the quest leaves, slot 6 on tracking
-            Action<int> onStarted = id => { if (log.State.Get(id) is { } r) nav.OnQuestAccepted(r); };
-            Action<int> onProgress = _ => nav.OnQuestProgress();
-            Action<int> onChanged = id =>
-            {
-                if (id == 0) { nav.OnQuestProgress(); if (!nav.IsSelected(0) && log.State.Get(nav.Result.QuestId) is not { State: 1 }) nav.OnQuestDropped(nav.Result.QuestId); return; }
-                if (log.State.Get(id) is { State: 1 } r) nav.OnQuestTracking(r);
-                else nav.OnQuestDropped(id);
-            };
-            live.Quests.Started += onStarted;
-            live.Quests.ProgressUpdated += onProgress;
-            live.Quests.Changed += onChanged;
+            // UIQuestEventListener: the navigator's slots 1, 2, 3, 5, 6 and 7 as the dispatcher routes each quest packet
+            Action unwatchQuests = Ms2.Ui.Hud.QuestNavigatorEvents.Watch(live.Quests, nav, log.State.Get);
             Action<World.FieldNpcs.Placed> onNpcAdded = n => AddQuestNavigationNpc(n.ObjectId, n);
             Action<int> onNpcRemoved = id =>
             {
@@ -168,9 +158,7 @@ public partial class HudScene
             live.NpcRemoved += onNpcRemoved;
             unwatchQuestNavigation = () =>
             {
-                live.Quests.Started -= onStarted;
-                live.Quests.ProgressUpdated -= onProgress;
-                live.Quests.Changed -= onChanged;
+                unwatchQuests();
                 live.NpcAdded -= onNpcAdded;
                 live.NpcRemoved -= onNpcRemoved;
                 unwatchLifts?.Invoke();
