@@ -92,6 +92,17 @@ public sealed class QuestNavigator
         if (tracked != questId) { tracked = questId; SaveTracked(questId); }
     }
 
+    /// <summary>
+    /// UIQuestEventDispatcher::vfunc_1 (@0x141aa88e0) for the navigator, the start of a quest: quest types 3, 4, 5, 7 and 10
+    /// (the mission classes CreateQuestByType makes, @0x1416ca9d0) go to listener slots 8 to 12, which CQuestNavigator
+    /// does not override; every other type reaches <see cref="OnQuestAccepted"/>.
+    /// </summary>
+    public void OnQuestStarted(QuestRecord q)
+    {
+        if (table.Quest(q.Id)?.Type is 3 or 4 or 5 or 7 or 10) return;
+        OnQuestAccepted(q);
+    }
+
     /// <summary>vfunc_o178_1 (@0x140c99c40): a quest was accepted or changed; with none selected, a tracked navi quest is.</summary>
     public void OnQuestAccepted(QuestRecord q)
     {

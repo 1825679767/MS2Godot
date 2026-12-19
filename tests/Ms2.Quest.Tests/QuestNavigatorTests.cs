@@ -51,6 +51,7 @@ public class QuestNavigatorTests
             <condition type=""item_move"" code=""5"" value=""1""><navi type=""liftable"" code=""31""/><navi type=""NPC"" code=""11"" map=""3""/><navi type=""other"" code=""77""/></condition></quest>",
         @"<quest id=""102""><basic useNavi=""1""/><condition type=""npc"" code=""11"" target=""3"" value=""1""/></quest>",
         @"<quest id=""103""><condition type=""npc"" code=""12"" value=""1""/></quest>",
+        @"<quest id=""104""><basic questType=""4"" useNavi=""1""/><condition type=""npc"" code=""12"" value=""1""/></quest>",
     };
 
     static QuestRecord Active(int id, bool complete = false, params long[] progress) =>
@@ -217,6 +218,20 @@ public class QuestNavigatorTests
         nav.Frame();
         Assert.That(nav.Result.Kind, Is.EqualTo(TraceKind.None));
         Assert.That(nav.BeamShown, Is.False);
+    }
+
+    [Test]
+    public void MissionStartsDoNotSelect()
+    {
+        // the dispatcher sends quest types 3, 4, 5, 7 and 10 past the navigator: a field mission with navi stays unselected
+        var (nav, state, saved) = Navigator(1);
+        state.List.Add(Active(104));
+        state.List.Add(Active(100, false, 0, 0));
+        nav.OnQuestStarted(state.List[0]);
+        Assert.That(nav.Result.QuestId, Is.EqualTo(0), "a mission start leaves the navigator unselected");
+        nav.OnQuestStarted(state.List[1]);
+        Assert.That(nav.Result.QuestId, Is.EqualTo(100), "an epic start with navi is selected");
+        Assert.That(saved, Is.EqualTo(new[] { 100 }));
     }
 
     [Test]

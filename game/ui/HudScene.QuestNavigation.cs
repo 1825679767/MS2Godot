@@ -147,7 +147,7 @@ public partial class HudScene
         if (live != null)
         {
             // UIQuestEventListener: slot 1 on a start, slot 3 on progress, slots 2 / 5 when the quest leaves, slot 6 on tracking
-            Action<int> onStarted = id => { if (log.State.Get(id) is { } r) nav.OnQuestAccepted(r); };
+            Action<int> onStarted = id => { if (log.State.Get(id) is { } r) nav.OnQuestStarted(r); };
             Action<int> onProgress = _ => nav.OnQuestProgress();
             Action<int> onChanged = id =>
             {
