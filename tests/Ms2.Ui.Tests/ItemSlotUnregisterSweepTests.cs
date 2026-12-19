@@ -306,15 +306,45 @@ public class ItemSlotUnregisterSweepTests
     }
 
     /// <summary>
-    /// The census of the drops: outside UiModel.UnregisterItemSlot no source under src/ or game/ removes or clears a slot of
-    /// UiModel.ItemSlots directly, so every drop raises ItemSlotUnregistered (the client's DestroyItemInfoSlot ->
-    /// Unk_NotifyContext::UnregisterBinding, notifycontext.cpp:190, always ends in BindData::ClearBinding).
+    /// The forms that drop a slot of UiModel.ItemSlots without UiModel.UnregisterItemSlot, matched over a whole file's text
+    /// (a call split over lines included): a Remove or Clear call, an indexer set to null or default, a cast of the
+    /// dictionary (to IDictionary or ICollection, whose Remove the first form cannot see), and an alias (a local, field,
+    /// property or argument given the dictionary itself, whose Remove would carry another name).
+    /// </summary>
+    static readonly System.Text.RegularExpressions.Regex[] DropForms =
+    [
+        new(@"\bItemSlots\s*\.\s*(Remove|Clear)\s*\(", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"\bItemSlots\s*\[[^\]]*\]\s*=\s*(null|default)\b", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"\(\s*[\w.]*(Dictionary|Collection)[^()]*\)\s*(\w+\s*\.\s*)*ItemSlots\b|\bItemSlots\s+as\b", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"(=>?|\breturn|[(,])\s*(\w+\s*\.\s*)*ItemSlots\s*[;,)]", System.Text.RegularExpressions.RegexOptions.Singleline),
+    ];
+
+    /// <summary>The 1-based lines of <paramref name="text"/> that hold a drop form; in UiModel.cs the one Remove inside UnregisterItemSlot is allowed.</summary>
+    static List<int> DropLines(string text, bool model)
+    {
+        var lines = new List<int>();
+        foreach (var form in DropForms)
+            foreach (System.Text.RegularExpressions.Match m in form.Matches(text))
+            {
+                if (model && text.AsSpan(m.Index).StartsWith("ItemSlots.Remove(name)", StringComparison.Ordinal)
+                    && m.Index > 0 && text[m.Index - 1] == '!') continue;
+                int line = 1;
+                for (int i = 0; i < m.Index; i++) if (text[i] == '\n') line++;
+                lines.Add(line);
+            }
+        lines.Sort();
+        return lines;
+    }
+
+    /// <summary>
+    /// The census of the drops: outside UiModel.UnregisterItemSlot no source under src/ or game/ drops a slot of
+    /// UiModel.ItemSlots in any of <see cref="DropForms"/>, so every drop raises ItemSlotUnregistered (the client's
+    /// DestroyItemInfoSlot -> Unk_NotifyContext::UnregisterBinding, notifycontext.cpp:190, always ends in BindData::ClearBinding).
     /// </summary>
     [Test]
     public void NoSourceDropsAnItemSlotWithoutUnregister()
     {
         var root = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
-        var direct = new System.Text.RegularExpressions.Regex(@"ItemSlots\s*\.\s*(Remove|Clear)\s*\(");
         var found = new List<string>();
         int files = 0;
         foreach (var dir in new[] { "src", "game" })
@@ -323,12 +353,37 @@ public class ItemSlotUnregisterSweepTests
                 if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)) continue;
                 files++;
                 bool model = path.EndsWith($"{Path.DirectorySeparatorChar}UiModel.cs", StringComparison.Ordinal);
-                var lines = File.ReadAllLines(path);
-                for (int i = 0; i < lines.Length; i++)
-                    if (direct.IsMatch(lines[i]) && !(model && lines[i].Contains("!ItemSlots.Remove(name)", StringComparison.Ordinal)))
-                        found.Add($"{Path.GetRelativePath(root, path)}:{i + 1}");
+                foreach (int line in DropLines(File.ReadAllText(path), model))
+                    found.Add($"{Path.GetRelativePath(root, path)}:{line}");
             }
         Assert.That(files, Is.GreaterThan(100));
         Assert.That(found, Is.Empty);
+    }
+
+    /// <summary>
+    /// The census sees every drop form, the ones a line-by-line Remove match missed included, and leaves the reads and the
+    /// sets of a fresh slot alone.
+    /// </summary>
+    [TestCase("Model.ItemSlots.Remove(name);", 1)]
+    [TestCase("Model.ItemSlots\n    .Remove(name);", 1)]
+    [TestCase("Model.ItemSlots.Clear();", 1)]
+    [TestCase("Model.ItemSlots[name] = null;", 1)]
+    [TestCase("Model.ItemSlots[$\"a{i}\"] =\n  default;", 1)]
+    [TestCase("((IDictionary<string, ItemInfoSlot>)Model.ItemSlots).Remove(name);", 1)]
+    [TestCase("((ICollection<KeyValuePair<string, ItemInfoSlot>>)ItemSlots).Remove(kv);", 1)]
+    [TestCase("var d = Model.ItemSlots;\nd.Remove(name);", 1)]
+    [TestCase("Dictionary<string, ItemInfoSlot> Slots => Host.Model.ItemSlots;", 1)]
+    [TestCase("Drop(Model.ItemSlots, name);", 1)]
+    [TestCase("(Model.ItemSlots as IDictionary<string, ItemInfoSlot>)?.Remove(name);", 1)]
+    [TestCase("Model.ItemSlots[name] = new ItemInfoSlot(item);", 0)]
+    [TestCase("if (Model.ItemSlots.TryGetValue(name, out var s)) return s;", 0)]
+    [TestCase("var s = Model.ItemSlots[name];", 0)]
+    [TestCase("foreach (var kv in model.ItemSlots) n++;", 0)]
+    [TestCase("if (open) Model.ItemSlots.TryGetValue(name, out var s);", 0)]
+    [TestCase("Use(Model.ItemSlots[name], 1);", 0)]
+    [TestCase("bool had = Model.ItemSlots.ContainsKey(name);", 0)]
+    public void TheCensusSeesEveryDropForm(string code, int hits)
+    {
+        Assert.That(DropLines(code, model: false), Has.Count.EqualTo(hits), code);
     }
 }

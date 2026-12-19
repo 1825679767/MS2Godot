@@ -43,7 +43,11 @@ public sealed class TimeRunEventDialogController : UiController
 
     string Common(string key) => Model.Tables.Common(key) ?? "";
 
-    /// <summary>The destroyed binders (DestroyItemInfoSlot), then UIDialog's close.</summary>
+    /// <summary>
+    /// The two binders cleared, then UIDialog's close. In the client vfunc_67 (uitimeruneventdialog.cpp:92-95) leaves the
+    /// binders; their slots go when the dialog is destroyed, in ~ItemSlotBinder (itemslotbinder.cpp:34-36 -> FUN_140d43990,
+    /// :110-111, DestroyItemInfoSlot per slot). The close here stands for that destroy.
+    /// </summary>
     public override void Close()
     {
         foreach (var s in missionSlots) Model.UnregisterItemSlot(s);
@@ -98,7 +102,7 @@ public sealed class TimeRunEventDialogController : UiController
         int received = board.Received(e);
         int next = e.NextRewardKey(taken);
         Host.Invoke(Host.Entity, "setMapData", (uint)e.TotalDistance, (uint)distance);
-        foreach (var s in mapSlots) Model.UnregisterItemSlot(s);
+        foreach (var s in mapSlots) Model.UnregisterItemSlot(s);   // m_mapBinder.FUN_140d43990, uitimeruneventdialog.cpp:280
         mapSlots.Clear();
         var rows = new List<object>();
         foreach (var (key, item) in e.Rewards)
@@ -140,7 +144,7 @@ public sealed class TimeRunEventDialogController : UiController
     {
         if (IsClosed || Host?.Entity == null) return;
         if (board.Event() is not { } e) { Close(); return; }
-        foreach (var s in missionSlots) Model.UnregisterItemSlot(s);
+        foreach (var s in missionSlots) Model.UnregisterItemSlot(s);   // m_missionBinder.FUN_140d43990, uitimeruneventdialog.cpp:312
         missionSlots.Clear();
         if (Host.Child("m_list") is not { } list) return;
         var dp = Host.Get(list, "dataProvider");
