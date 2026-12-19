@@ -14,7 +14,7 @@ namespace Ms2Godot;
 /// A mesh that ModelBuilder.Attached marked (<see cref="Meta"/>, the blended form of its shader) takes the factor as the
 /// shader's node_alpha instance uniform, which only the shader's INSTANCE_PARAMS form declares (ModelBuilder.InstanceForm;
 /// a blended mesh takes that form when its first fade starts, ModelBuilder.UseInstanceParams); an opaque mesh draws in that blended form through a material override while the
-/// factor is below 1.
+/// factor is below 1, a copy of what its surface drew before the fade (its dye, decal and face frame kept, <see cref="Source"/>).
 /// The faded tree casts no shadow while the factor is below 1: the root's alpha property blends and its material alpha is
 /// the factor (or -factor for the one EnsureAlphaProperties added), so the shadow map's culling process
 /// (ShadowCullingProcess::Process, unit_141753550.cpp:114-118, FUN_141753a00 :150-157: an own blending NiAlphaProperty
@@ -45,8 +45,23 @@ public static class NodeFade
     public static bool Active(MeshInstance3D mi) => mi.HasMeta(Fading) || mi.HasMeta(Override);
 
     /// <summary>The blended copy a running fade draws an opaque mesh with (its material override over every surface), null
-    /// when none: a change to the mesh's own material that must show during the fade goes on it too.</summary>
+    /// when none: a change to the material the surface draws under the fade (<see cref="Unfaded"/>) that must show during
+    /// the fade goes on it too.</summary>
     public static ShaderMaterial SwapOverride(MeshInstance3D mi) => mi.HasMeta(Override) ? mi.MaterialOverride as ShaderMaterial : null;
+
+    /// <summary>The material surface <paramref name="surface"/> of <paramref name="mi"/> draws with outside the fade: its
+    /// override, else the mesh's own; the active material when no fade swap is on. A writer that copies the surface's
+    /// material to make its override (a dye, a makeup decal, a face frame) copies this one: a copy of the fade's blended
+    /// copy would keep the blended form on the surface after the restore.</summary>
+    public static Material Unfaded(MeshInstance3D mi, int surface) =>
+        mi.HasMeta(Override) ? mi.GetSurfaceOverrideMaterial(surface) ?? mi.Mesh?.SurfaceGetMaterial(surface) : mi.GetActiveMaterial(surface);
+
+    /// <summary>The material the fade's blended copy of an opaque mesh is made from: what the surface drew before the fade,
+    /// its override when that draws with a character shader (a dye's copy, a makeup or UGC decal, a face frame, a baked
+    /// body's own reference), else <paramref name="own"/>. SetNodeAlpha only scales the material alpha: the client keeps
+    /// the textures, the dye colours and the decal maps of every material it fades.</summary>
+    static ShaderMaterial Source(MeshInstance3D mi, ShaderMaterial own) =>
+        mi.GetSurfaceOverrideMaterial(0) is ShaderMaterial o && ModelBuilder.IsCharacterShader(o.Shader) ? o : own;
 
     /// <summary>The fade's alpha on <paramref name="mi"/> (<see cref="Active"/>); null for a mesh that inherits it (its value is
     /// not the alpha).</summary>
@@ -136,7 +151,12 @@ public static class NodeFade
         if (!mi.HasMeta(Override) && !mi.HasMeta(Fading)) Casts(mi, true);
         if (mi.HasMeta(Swap) && !mi.HasMeta(Override) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial own)
         {
-            var copy = MaterialCopy.Of(own);
+            var src = Source(mi, own);
+            var copy = MaterialCopy.Of(src);
+            // a hit flash's scale written on the source when the fade starts is not kept: the flash's ticks write the
+            // materials it took at its start, not this copy, so a kept scale would stay lit until the restore
+            if (src != own)
+                using (var boost = own.GetShaderParameter(ShaderParam.ColorBoost)) copy.SetShaderParameter(ShaderParam.ColorBoost, boost);
             copy.Shader = mi.GetMeta(Meta).As<Shader>();
             ModelBuilder.InstanceMaterialMade(copy.Shader, true);
             mi.MaterialOverride = copy;

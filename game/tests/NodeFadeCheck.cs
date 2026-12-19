@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2Godot.Net;
 
@@ -182,6 +183,88 @@ public partial class NodeFadeCheck : Node
         root.Free();
     }
 
+    /// <summary>
+    /// A fade on a dyed opaque mesh: the client's SetNodeAlpha only scales the material alpha, so the fade's blended copy
+    /// draws what the mesh drew before it (the dye's copy, its decal), not the mesh's own undyed material, and a hit boost
+    /// running on that copy is not frozen into it. The restore leaves the dyed material on. A dye, a makeup decal or a face
+    /// frame set during the fade shows on the copy, and leaves no blended-form material on the surface after the restore.
+    /// </summary>
+    void FadeDye(ModelBuilder mb)
+    {
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.AddRange(new[] { Quad("dyed"), Quad("plain"), Quad("face") });
+        var pc = mb.Build(md, "dye_pc");
+        AddChild(pc);
+        var skel = pc.GetNode("Model/" + ModelBuilder.SkeletonName);
+        var d = skel.GetNode<MeshInstance3D>("dyed");
+        var p = skel.GetNode<MeshInstance3D>("plain");
+        var face = skel.GetNode<MeshInstance3D>("face");
+        var own = (ShaderMaterial)d.Mesh.SurfaceGetMaterial(0);
+        Check(d.HasMeta(NodeFade.Swap) && p.HasMeta(NodeFade.Swap) && face.HasMeta(NodeFade.Swap), "the dye meshes are not opaque swap meshes");
+        var red = new Rgba(0x20, 0x10, 0xC0, 0xFF);
+        var blue = new Rgba(0xC0, 0x20, 0x10, 0xFF);
+        static Vector3 V(Rgba c) => new(c.R / 255f, c.G / 255f, c.B / 255f);
+        static Vector3 C0(Material m) => m is ShaderMaterial s ? s.GetShaderParameter(ShaderParam.Color0).AsVector3() : Vector3.Zero;
+        var dyed = EquipApplier.SetColors(d, false, red, null, null);
+        Check(dyed != null && d.GetSurfaceOverrideMaterial(0) == dyed, "the dye made no surface override");
+        using var img = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        var decal = ImageTexture.CreateFromImage(img);
+        dyed.SetShaderParameter(ShaderParam.HasDecal, true);
+        using (var v = Variant.From(decal)) dyed.SetShaderParameter(ShaderParam.DecalTex, v);
+        float ownBoost = own.GetShaderParameter(ShaderParam.ColorBoost).AsSingle();
+        dyed.SetShaderParameter(ShaderParam.ColorBoost, ownBoost + 3f);   // a hit flash's scale at the fade's start
+        // the own face material told from a frame: a frame with no texture entry sets has_tex false
+        ((ShaderMaterial)face.Mesh.SurfaceGetMaterial(0)).SetShaderParameter(ShaderParam.HasTex, true);
+
+        NodeFade.Set(pc, 0.5f, false);
+        var fd = d.MaterialOverride as ShaderMaterial;
+        Check(fd != null && fd != dyed && fd.Shader == d.GetMeta(NodeFade.Meta).As<Shader>(), "the fade put no blended copy on the dyed mesh");
+        Check(fd != null && C0(fd) == V(red), $"the fade's copy lost the dye: color0 {C0(fd)}, want {V(red)}");
+        Check(fd != null && fd.GetShaderParameter(ShaderParam.HasDecal).AsBool() && fd.GetShaderParameter(ShaderParam.DecalTex).As<Texture2D>() == decal,
+            "the fade's copy lost the decal");
+        Check(fd != null && fd.GetShaderParameter(ShaderParam.ColorBoost).AsSingle() == ownBoost,
+            $"the fade's copy froze the boost running at its start ({fd?.GetShaderParameter(ShaderParam.ColorBoost).AsSingle()}, want {ownBoost})");
+
+        // a dye during the fade: on the dyed mesh's override and the copy; on an undyed mesh a new override of the mesh's own
+        // material (not the blended copy), shown by the copy
+        EquipApplier.SetColors(d, false, blue, null, null);
+        Check(d.GetSurfaceOverrideMaterial(0) == dyed && C0(dyed) == V(blue) && C0(d.MaterialOverride) == V(blue),
+            $"a dye during the fade: override {C0(dyed)}, copy {C0(d.MaterialOverride)}, want {V(blue)}");
+        var pd = EquipApplier.SetColors(p, false, blue, null, null);
+        Check(pd != null && pd.Shader == own.Shader, $"a dye during the fade copied the blended copy ({pd?.Shader?.ResourcePath}): the surface keeps that form after the restore");
+        Check(C0(p.MaterialOverride) == V(blue), $"a dye during the fade on an undyed mesh does not show: copy {C0(p.MaterialOverride)}");
+        // a face frame during the fade: its layer is a copy of the face's material, shown by the fade's copy
+        var ft = new Look.FaceTexture(pc, mb);
+        Check(ft.Show("face", "", ""), "the face layer found no face mesh");
+        var layer = face.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
+        Check(layer != null && layer.Shader == ((ShaderMaterial)face.Mesh.SurfaceGetMaterial(0)).Shader,
+            "a face frame during the fade copied the blended copy: the surface keeps that form after the restore");
+        Check(face.MaterialOverride is ShaderMaterial ff && !ff.GetShaderParameter(ShaderParam.HasTex).AsBool(), "a face frame during the fade does not show");
+        ft.Stop();
+        Check(face.MaterialOverride is ShaderMaterial ff2 && ff2.GetShaderParameter(ShaderParam.HasTex).AsBool(), "the face frame's stop during the fade still shows the frame");
+        ft.Show("face", "", "");
+
+        // the fade's start allocates one copy per swapped mesh (as before): printed for the report
+        NodeFade.Set(pc, 1f, false);
+        NodeFade.Set(pc, 0.5f, false);
+        NodeFade.Set(pc, 1f, false);
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        NodeFade.Set(pc, 0.5f, false);
+        long start = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        before = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++) NodeFade.Set(pc, 0.4f - i * 0.01f, false);
+        long frames = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        GD.Print($"node fade: fade start on 3 swapped meshes allocated {start} B; 10 fade frames {frames} B");
+        Check(frames == 0, $"10 fade frames on dyed meshes allocated {frames} B");
+        NodeFade.Set(pc, 1f, false);
+        Check(d.MaterialOverride == null && d.GetSurfaceOverrideMaterial(0) == dyed && C0(dyed) == V(blue), "the restore did not leave the dyed override on");
+        Check(p.GetSurfaceOverrideMaterial(0) is ShaderMaterial po && po.Shader == own.Shader && C0(po) == V(blue), "the restore left the undyed mesh's dye in the blended form or lost it");
+        Check(face.GetSurfaceOverrideMaterial(0) is ShaderMaterial fo && fo.Shader == ((ShaderMaterial)face.Mesh.SurfaceGetMaterial(0)).Shader,
+            "the restore left the face frame in the blended form");
+        ft.Stop();
+        pc.Free();
+    }
+
     public override void _Ready()
     {
         var mb = new ModelBuilder(null, null);
@@ -275,6 +358,7 @@ public partial class NodeFadeCheck : Node
         PortraitCopy(mb);
         FaceLayer(mb);
         FadeCasts(mb);
+        FadeDye(mb);
 
         // the own player's blink: the first frame is 0.9 (not dimmed), the end restores
         var ls = new LiveSession();
