@@ -307,16 +307,16 @@ public class ItemSlotUnregisterSweepTests
 
     /// <summary>
     /// The forms that drop a slot of UiModel.ItemSlots without UiModel.UnregisterItemSlot, matched over a whole file's text
-    /// (a call split over lines included): a Remove or Clear call, an indexer set to null or default, a cast of the
+    /// (a call split over lines and a null-conditional ?. or ?[ included): a Remove or Clear call, an indexer set to null or default, a cast of the
     /// dictionary (to IDictionary or ICollection, whose Remove the first form cannot see), and an alias (a local, field,
     /// property or argument given the dictionary itself, whose Remove would carry another name).
     /// </summary>
     static readonly System.Text.RegularExpressions.Regex[] DropForms =
     [
-        new(@"\bItemSlots\s*\.\s*(Remove|Clear)\s*\(", System.Text.RegularExpressions.RegexOptions.Singleline),
-        new(@"\bItemSlots\s*\[[^\]]*\]\s*=\s*(null|default)\b", System.Text.RegularExpressions.RegexOptions.Singleline),
-        new(@"\(\s*[\w.]*(Dictionary|Collection)[^()]*\)\s*(\w+\s*\.\s*)*ItemSlots\b|\bItemSlots\s+as\b", System.Text.RegularExpressions.RegexOptions.Singleline),
-        new(@"(=>?|\breturn|[(,])\s*(\w+\s*\.\s*)*ItemSlots\s*[;,)]", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"\bItemSlots\s*\??\.\s*(Remove|Clear)\s*\(", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"\bItemSlots\s*\??\[[^\]]*\]\s*=\s*(null|default)\b", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"\(\s*[\w.]*(Dictionary|Collection)[^()]*\)\s*(\w+\s*\??\.\s*)*ItemSlots\b|\bItemSlots\s+as\b", System.Text.RegularExpressions.RegexOptions.Singleline),
+        new(@"(=>?|\breturn|[(,])\s*(\w+\s*\??\.\s*)*ItemSlots\s*[;,)]", System.Text.RegularExpressions.RegexOptions.Singleline),
     ];
 
     /// <summary>The 1-based lines of <paramref name="text"/> that hold a drop form; in UiModel.cs the one Remove inside UnregisterItemSlot is allowed.</summary>
@@ -375,7 +375,13 @@ public class ItemSlotUnregisterSweepTests
     [TestCase("Dictionary<string, ItemInfoSlot> Slots => Host.Model.ItemSlots;", 1)]
     [TestCase("Drop(Model.ItemSlots, name);", 1)]
     [TestCase("(Model.ItemSlots as IDictionary<string, ItemInfoSlot>)?.Remove(name);", 1)]
+    [TestCase("Model?.ItemSlots?.Remove(name);", 1)]
+    [TestCase("Host.Model.ItemSlots\n    ?.Clear();", 1)]
+    [TestCase("Model.ItemSlots?[name] = null;", 1)]
+    [TestCase("var d = Host?.Model?.ItemSlots;", 1)]
+    [TestCase("Drop(Host?.Model.ItemSlots, name);", 1)]
     [TestCase("Model.ItemSlots[name] = new ItemInfoSlot(item);", 0)]
+    [TestCase("Model?.ItemSlots?.TryGetValue(name, out var s);", 0)]
     [TestCase("if (Model.ItemSlots.TryGetValue(name, out var s)) return s;", 0)]
     [TestCase("var s = Model.ItemSlots[name];", 0)]
     [TestCase("foreach (var kv in model.ItemSlots) n++;", 0)]
