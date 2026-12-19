@@ -7,7 +7,7 @@ namespace Ms2.Formats.Tests;
 /// <summary>The table readers of Ms2.Formats.Tables, which a server can take without the rest of Ms2.Formats: the client's
 /// row pick (IsElementAvailable, SelectFeatureElement, FUN_14028faa0) and the gacha_info, itemexchangescrolltable and
 /// itemenchanttransform loaders (ItemGachaBoxTable::Load, CItemExchangeScrollTable::Load,
-/// CItemEnchantTransformTable::LoadItemEnchantTransform).</summary>
+/// CItemEnchantTransformTable::LoadItemEnchantTransform) and the individual drop boxes (ItemDropTable::LoadIndividualBoxes).</summary>
 public class ClientTablesTests
 {
     static readonly Dictionary<string, int> Levels = new() { ["A"] = 1, ["B"] = 2 };
@@ -94,5 +94,49 @@ public class ClientTablesTests
         Assert.That(bad.Loaded, Is.False);
         Assert.That(bad.FailedRow, Is.EqualTo(1));
         Assert.That(bad.Rows, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void DropBoxFiltersBoxByFeatureOnlyAndGroupsAndRowsByLocale()
+    {
+        var root = Root(
+            "<dropBox dropBoxID='7' locale='CN'><group dropGroupID='1' smartDropRate='1' isApplySmartGenderDrop='1'>" +
+            "<v itemID='100' minCount='3' uiItemRank='4' enchantLevel='2' socketDataID='9' showTooltip='2' tradableCountDeduction='1' showIconOnGachaUI='0' itemID2='101'/>" +
+            "<v itemID='102' locale='CN'/></group>" +
+            "<group dropGroupID='2' locale='CN'><v itemID='103'/></group>" +
+            "<group dropGroupID='3'><v itemID='104' locale='JP'/></group></dropBox>" +
+            "<dropBox dropBoxID='8' feature='Off'><group dropGroupID='1'><v itemID='105'/></group></dropBox>" +
+            "<dropBox dropBoxID='9'><group dropGroupID='1' locale='CN'><v itemID='106'/></group></dropBox>");
+        var table = IndividualDropBoxTable.Read(root, Kr);
+        Assert.That(table.Boxes.Keys, Is.EqualTo(new[] { 7 }), "a box's own locale is not tested; a box with no group that loads is none");
+        var g = table.Boxes[7].Groups.Single();
+        Assert.That((g.DropGroupId, g.SmartDropRate, g.IsApplySmartGenderDrop), Is.EqualTo((1u, 1u, true)));
+        Assert.That(g.DropCount, Is.EqualTo(new[] { (1u, 1u) }));
+        var r = g.Rows.Single();
+        Assert.That((r.ItemId, r.ItemId2, r.MinCount, r.MaxCount, r.UiItemRank, r.EnchantLevel, r.SocketDataId, r.ShowTooltip),
+            Is.EqualTo((100u, 101u, 3u, 3u, 4, 2, 9u, 2)));
+        Assert.That((r.TradableCountDeduction, r.ShowIconOnGachaUI, r.Weight, r.ProperJobWeight), Is.EqualTo((true, false, 1u, 0u)));
+        Assert.That(r.Attributes, Does.Not.Contain("weight"));
+    }
+
+    [Test]
+    public void DropBoxReadsRollColumnsAndDropsABadCountList()
+    {
+        var root = Root(
+            "<dropBox dropBoxID='3'><group dropGroupID='1' smartDropRate='13' dropCount='1,2' dropCountProbability='70,30' dropGroupMinLevel='50' serverDrop='1'>" +
+            "<v itemID='100' weight='0' properJobWeight='70' imProperJobWeight='30' grade='1,2' gradeProbability='9' isAnnounce='1' minCount='2' maxCount='5' mapDependency='2000001,2000002'/></group>" +
+            "<group dropGroupID='2' dropCount='1,2' dropCountProbability='100'><v itemID='101'/></group></dropBox>" +
+            "<dropBox dropBoxID='3'><group dropGroupID='9'><v itemID='102'/></group></dropBox>");
+        var table = IndividualDropBoxTable.Read(root, Kr);
+        Assert.That(table.Duplicates, Is.EqualTo(new[] { 3 }));
+        var g = table.Boxes[3].Groups.Single();
+        Assert.That((g.DropGroupId, g.SmartDropRate, g.DropGroupMinLevel, g.ServerDrop), Is.EqualTo((1u, 13u, 50u, true)));
+        Assert.That(g.DropCount, Is.EqualTo(new[] { (70u, 1u), (30u, 2u) }));
+        var r = g.Rows.Single();
+        Assert.That((r.Weight, r.ProperJobWeight, r.ImProperJobWeight, r.IsAnnounce, r.MinCount, r.MaxCount), Is.EqualTo((0u, 70u, 30u, true, 2u, 5u)),
+            "a row of weight 0 stays in its group");
+        Assert.That(r.Grade, Is.EqualTo(new uint[] { 1, 2 }));
+        Assert.That(r.GradeProbability, Is.EqualTo(new uint[] { 9 }));
+        Assert.That(r.MapDependency, Is.EqualTo(new uint[] { 2000001, 2000002 }));
     }
 }

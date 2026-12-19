@@ -40,6 +40,14 @@ public sealed class RowPick
         return (l == "" || string.Equals(l, locale, StringComparison.OrdinalIgnoreCase)) && (f == "" || enabled(f));
     }
 
+    /// <summary>IsElementFeatureEnabled (0x14028f650): no feature or an enabled one, whatever the locale (FUN_14028f5d0's test).</summary>
+    public bool FeatureEnabled(XElement e)
+    {
+        if (this == All) return true;
+        string f = Feature(e);
+        return f == "" || enabled(f);
+    }
+
     /// <summary>CFeatureManager::SelectFeatureElement: <paramref name="a"/> (the kept row) or <paramref name="b"/>.</summary>
     public XElement Select(XElement a, XElement b)
     {
