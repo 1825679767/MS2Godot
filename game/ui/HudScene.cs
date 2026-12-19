@@ -2107,6 +2107,8 @@ public partial class HudScene : Node, IUiStageHost
             RememberState = Settings.RememberUtilityPanels,
             TabToggleMode = Settings.MinimapTabToggle,
             WheelZoom = Settings.MinimapWheelZoom,
+            PlayerLevel = () => PlayerLevel,    // the taxi mark's level re-check (FUN_141a3a200)
+            TaxiCallBestDriverLevel = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("TaxiCallBestDriverLevel", 25),
         };
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         Settings.MinimapOptionsChanged += ApplyMinimapOptions;
@@ -5416,7 +5418,7 @@ public partial class HudScene : Node, IUiStageHost
         return offlineMe = me;
     }
 
-    Action unwatchMyInfoCodi;
+    Action unwatchMyInfo;
 
     /// <summary>CUIService::ToggleDialog(0x2711): open when closed, else vfunc_67.</summary>
     void ToggleMyInfo()
@@ -5435,7 +5437,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
-        unwatchMyInfoCodi?.Invoke(); unwatchMyInfoCodi = null;
+        unwatchMyInfo?.Invoke(); unwatchMyInfo = null;
         if (myInfoMovie != null) { myInfoMovie.Host.Unload(); myInfoMovie.QueueFree(); myInfoMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var me = live != null ? live.Me : OfflineMe();
@@ -5485,34 +5487,30 @@ public partial class HudScene : Node, IUiStageHost
         c.ProfileImagePath = pc => Ms2Godot.Net.ProfileImageService.Images.Path(pc.CharacterId, pc.Picture, true);
         BindBoxAnswers();
         void Changed() => c.MarkChanged((long)Time.GetTicksMsec());
-        void EquipChanged() => c.MarkDirty((long)Time.GetTicksMsec());
-        void OtherStatsChanged() => c.OtherStatsChanged((long)Time.GetTicksMsec());
         void OnCodiActivated(long _, long __) => c.OnActiveMyCodiTabNotify();
         void OnCodiActiveChanged(bool _) => c.OnActiveCodiTabChanged();
-        c.CodiAvatarRefresh = EquipChanged;
-        me.Changed += Changed; me.StatPoints.Changed += Changed; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStatsChanged;
+        c.CodiAvatarRefresh = () => c.MarkDirty((long)Time.GetTicksMsec());
+        var unwatchRecord = c.WatchRecord(me, () => (long)Time.GetTicksMsec());   // level / job / stats / equipment
         if (live != null)
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
             live.OwnCodiTabActivated += OnCodiActivated; live.OwnCodiTabActiveChanged += OnCodiActiveChanged;
-            Action unwatchCodi = () =>
-            {
-                live.OwnCodiTabActivated -= OnCodiActivated;
-                live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
-            };
-            unwatchMyInfoCodi = unwatchCodi;
         }
+        // one release for the record and the session handlers: the window's unload, the next open and the scene's teardown
+        // (the session outlives the scene) all run it
+        Action unwatch = () =>
+        {
+            unwatchRecord();
+            if (live == null) return;
+            live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
+            live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
+        };
+        unwatchMyInfo = unwatch;
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        var myUnwatchCodi = unwatchMyInfoCodi;
         c.Unloaded += () =>
         {
-            me.Changed -= Changed; me.StatPoints.Changed -= Changed; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStatsChanged;
-            if (live != null)
-            {
-                live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
-            }
-            myUnwatchCodi?.Invoke();
-            if (unwatchMyInfoCodi == myUnwatchCodi) unwatchMyInfoCodi = null;
+            unwatch();
+            if (unwatchMyInfo == unwatch) unwatchMyInfo = null;
             m.Host.Unload();
             m.QueueFree();
             if (myInfoMovie == m) myInfoMovie = null;

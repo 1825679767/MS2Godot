@@ -67,8 +67,8 @@ public partial class HudScene
         unwatchEnchantScroll = null;
         unwatchAttend?.Invoke();
         unwatchAttend = null;
-        unwatchMyInfoCodi?.Invoke();
-        unwatchMyInfoCodi = null;
+        unwatchMyInfo?.Invoke();
+        unwatchMyInfo = null;
         unwatchCloset?.Invoke();
         unwatchCloset = null;
         if (hudModel?.Keys != null) hudModel.Keys.ClosetTabName = null;

@@ -533,9 +533,50 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// <summary>The last visiblePlayers argument UpdatePlayerVisibility sent (for the tests).</summary>
     public bool PlayersVisible { get; private set; } = true;
 
+    /// <summary>
+    /// The status events the dialog listens to (UIStatusEventListener):
+    /// - riding (vfunc_oa0_20): UpdatePlayerVisibility.
+    /// - level (vfunc_oa0_9 @0x141a38a10, uiminimapentity.cpp:1676): with the movie up, m_210 set and the taxi mark re-read
+    ///   (<see cref="RefreshTaxi"/>).
+    /// - job (vfunc_oa0_7 @0x141a38a70, :1686): with the movie up, m_210 set.
+    /// Only m_210 is set, not the whole InvalidateEntities.
+    /// </summary>
     public override void OnStatus(StatusEvent e)
     {
         if (e == StatusEvent.Riding) UpdatePlayerVisibility();
+        else if (e == StatusEvent.Level || e == StatusEvent.Job)
+        {
+            if (Host?.Entity == null) return;
+            entitiesInvalid = true;
+            if (e == StatusEvent.Level) RefreshTaxi();
+        }
+    }
+
+    /// <summary>The local player's level (MyPC vfunc_78), read on a level change (FUN_141a3a200).</summary>
+    public Func<int> PlayerLevel = () => 0;
+    /// <summary>Client::Constants TaxiCallBestDriverLevel (+0x2b28), FUN_141b71c00's limit.</summary>
+    public int TaxiCallBestDriverLevel = int.MaxValue;
+
+    /// <summary>
+    /// FUN_141a3a200 (uiminimapentity.cpp:1918): with the movie up and the taxi mark drawn, best = FUN_141b71c00(level) (the level
+    /// reaches TaxiCallBestDriverLevel); the mark's text and icon follow it (s_word_besttaxistation / taxibest, else
+    /// s_word_taxistation / taxi) and SetBest; then changeEntityData(clip, {name, mcname}), whose returned object is the clip
+    /// from then on.
+    /// </summary>
+    void RefreshTaxi()
+    {
+        if (Host?.Entity == null) return;
+        foreach (var m in Marks)
+        {
+            if (!m.IsTaxi) continue;
+            if (m.Clip == null) return;
+            bool best = PlayerLevel() >= TaxiCallBestDriverLevel;
+            m.IsBestTaxi = best;
+            m.Entity = m.Entity with { Icon = best ? "taxibest" : "taxi" };
+            var data = Host.Obj(("name", MarkTooltipText(m)), ("mcname", m.Entity.Icon));
+            if (Host.Invoke("changeEntityData", m.Clip, data) is AsObject clip) m.Clip = clip;
+            return;
+        }
     }
 
     Func<object[], object> redPing, bluePing;
