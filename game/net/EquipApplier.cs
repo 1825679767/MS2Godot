@@ -1772,6 +1772,10 @@ public sealed partial class EquipApplier
         under.AddChild(made);
     }
 
+    /// <summary>The radius (world units, about 3 m) around an item effect part inside which its particle systems count as in
+    /// view: wide enough for the smoke and sparks the item effect nifs emit around the item.</summary>
+    public const float IdleViewRadius = 300f;
+
     /// <summary>An effect nif's scene (a swoosh's nifPath), shared through the process's model cache.</summary>
     EffectScene Scene(string nifPath)
     {
@@ -1782,11 +1786,16 @@ public sealed partial class EquipApplier
 
     /// <summary>One nif part of an item effect built and hung under <paramref name="parent"/> (in a SeparateNode when its
     /// update bits are not all set, FUN_14154c580), its nodes named with <paramref name="prefix"/>; a start delay shows it
-    /// later and a part that does not loop goes after its duration (CEffect::vfunc_9). Null when the nif cannot be built.</summary>
-    Node3D HangPart(Node3D parent, Ms2.Formats.World.EffectPart part, string prefix, string what)
+    /// later and a part that does not loop goes after its duration (CEffect::vfunc_9). Null when the nif cannot be built, or
+    /// when the effect quality's part skip leaves the part out (lodSkipLevel above the step, CNifEffect::vfunc_3,
+    /// nifeffectparam.cpp:768-771, as CombatLayer's parts). The client also refuses a part out of view when it is made
+    /// (:763-767, unless offSkip); here the part is made and its particle systems skip their simulation while out of view
+    /// (<see cref="EffectInstance.OffViewRadius"/>), so a wearer who walks into view shows it.</summary>
+    internal Node3D HangPart(Node3D parent, Ms2.Formats.World.EffectPart part, string prefix, string what)
     {
+        if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) return null;
         Node3D fx;
-        try { fx = Ui.EffectNif.Build(mb, packs, part); }
+        try { fx = Ui.EffectNif.Build(mb, packs, part, part.StartDelay, part.OffSkip ? 0f : IdleViewRadius); }
         catch (Exception ex) { GD.PushWarning($"{what} {part.FilePath}: {ex.Message}"); return null; }
         Node3D holder = parent;
         if (!(part.UpdateTranslate && part.UpdateRotation && part.UpdateScale))

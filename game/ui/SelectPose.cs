@@ -152,5 +152,9 @@ public sealed partial class SelectPosePlayer : Node
     }
 
     /// <summary>The effect nif under the character's scene root (EffectNif.Build).</summary>
-    Node3D BuildEffect(Ms2.Formats.World.EffectPart part) => EffectNif.Build(builder, packs, part);
+    Node3D BuildEffect(Ms2.Formats.World.EffectPart part) => PoseEffect(builder, packs, part);
+
+    /// <summary>A pose part's effect nif, built once its start delay has passed (<see cref="Spawn"/> waits it), so its particle
+    /// systems start at once and do not wait the delay a second time.</summary>
+    internal static Node3D PoseEffect(ModelBuilder builder, PackSet packs, Ms2.Formats.World.EffectPart part) => EffectNif.Build(builder, packs, part, 0f);
 }

@@ -270,6 +270,13 @@ public sealed partial class EffectInstance : Node3D
     }
     public int ParticlesEmitted;
     public float Delay;                  // seconds before it starts (the effect xml's startDelay)
+    /// <summary>When above 0, the simulation is skipped while the effect is hidden or a sphere of this radius (world units)
+    /// around it is out of its camera's view: an item's idle effect, a part the client does not make out of view
+    /// (CNifEffect::vfunc_3, nifeffectparam.cpp:763-772). The clock runs on meanwhile (a timed part still ends on time), and
+    /// the particle systems start again from rest when it comes back into view, as the part the client makes then.</summary>
+    public float OffViewRadius;
+    bool offView;
+    Viewport viewport;
     /// <summary>Placement in file space (Z up): translate, rotate, scale from the effect xml.</summary>
     public Transform3D FileSpace
     {
@@ -1774,6 +1781,13 @@ void fragment() {
             Delay -= (float)delta; if (shown) { z.Visible = false; shown = false; }
             return;
         }
+        if (OffViewRadius > 0 && OutOfView())
+        {
+            t += (float)delta; offView = true;
+            if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); }
+            return;
+        }
+        if (offView) { offView = false; foreach (var ps in systems) ps.Count = 0; }
         if (!shown) { z.Visible = true; shown = true; }
         if (onGround) SnapToGround();
         // the bird after the snap here; the client moves the root before its snap (effectservice.cpp:967-983), but no part
@@ -1818,7 +1832,45 @@ void fragment() {
             if (!ps.Def.MeshParticles && ps.Def.Material.Mesh.Cull != FaceCull.None) ps.Mat.Shader = PartShader(ps.Def, mirrored);
     }
     bool mirrored;
-    public override void _ExitTree() { inTree = false; groundHost = null; GlowLeave(); KeysOff(); }
+    public override void _ExitTree() { inTree = false; groundHost = null; viewport = null; GlowLeave(); KeysOff(); }
+
+    // the view volume of one viewport's camera on one frame (OutOfView): the camera's inverse transform, the half extents of
+    // the view per unit of depth (perspective) or in all (orthogonal), and the depth range
+    static ulong viewFrame = ulong.MaxValue; static Viewport viewOf; static bool viewNone, viewOrtho;
+    static Transform3D viewInv; static float viewTx, viewTy, viewRx, viewRy, viewNear, viewFar;
+
+    /// <summary>Whether this effect is hidden, or the sphere of <see cref="OffViewRadius"/> around it is out of its viewport's
+    /// camera view (no camera: in view). The view is fetched once per frame and viewport.</summary>
+    bool OutOfView()
+    {
+        if (!inTree) return false;
+        if (!IsVisibleInTree()) return true;
+        viewport ??= GetViewport();
+        ulong f = Engine.GetProcessFrames();
+        if (f != viewFrame || viewOf != viewport)
+        {
+            viewFrame = f; viewOf = viewport;
+            var cam = viewport?.GetCamera3D();
+            viewNone = cam == null;
+            if (viewNone) return false;
+            viewInv = cam.GlobalTransform.AffineInverse();
+            var size = viewport.GetVisibleRect().Size;
+            float aspect = size.Y > 0 ? size.X / size.Y : 1f;
+            viewOrtho = cam.Projection == Camera3D.ProjectionType.Orthogonal;
+            float h = viewOrtho ? cam.Size * 0.5f : Mathf.Tan(Mathf.DegToRad(cam.Fov) * 0.5f);
+            if (cam.KeepAspect == Camera3D.KeepAspectEnum.Height) { viewTy = h; viewTx = h * aspect; } else { viewTx = h; viewTy = h / aspect; }
+            // a side plane's distance from the view axis grows with depth by its slope: the sphere is out past r times the
+            // plane normal's length
+            viewRx = viewOrtho ? 1f : Mathf.Sqrt(1f + viewTx * viewTx); viewRy = viewOrtho ? 1f : Mathf.Sqrt(1f + viewTy * viewTy);
+            viewNear = cam.Near; viewFar = cam.Far;
+        }
+        if (viewNone) return false;
+        var p = viewInv * GlobalPosition;
+        float r = OffViewRadius, d = -p.Z;
+        if (d < viewNear - r || d > viewFar + r) return true;
+        float ex = viewOrtho ? viewTx : d * viewTx, ey = viewOrtho ? viewTy : d * viewTy;
+        return Mathf.Abs(p.X) - ex > r * viewRx || Mathf.Abs(p.Y) - ey > r * viewRy;
+    }
 
     /// <summary>The render priority of SORTING_OFF meshes and quad systems: the client draws its no-sort list before the whole
     /// depth-sorted alpha list (MS2RenderListProcessor: RenderNoSortList then RenderAlphaList, ms2renderlistprocessor.cpp:264-266,

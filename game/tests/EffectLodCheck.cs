@@ -148,7 +148,7 @@ public partial class EffectLodCheck : Node
         foreach (var (step, want) in new[] { (1, 4), (2, 5), (3, 6) })
         {
             EffectLod.Set(step);
-            var fx = Ms2Godot.Ui.EffectNif.Build(builder, packs, part);
+            var fx = Ms2Godot.Ui.EffectNif.Build(builder, packs, part, part.StartDelay);
             AddChild(fx);
             int shown = ShownMeshes(fx);
             if (shown != want) fails.Add($"model only: step {step} shows {shown} meshes, want {want}");
@@ -156,7 +156,7 @@ public partial class EffectLodCheck : Node
         }
         // a part of duration 0 whose nif has no controller time walks again when the step is lowered, and never brings a mesh back
         EffectLod.Set(3);
-        var held = Ms2Godot.Ui.EffectNif.Build(builder, packs, new EffectPart { Type = "nif", FilePath = entry, Duration = 0 });
+        var held = Ms2Godot.Ui.EffectNif.Build(builder, packs, new EffectPart { Type = "nif", FilePath = entry, Duration = 0 }, 0f);
         AddChild(held);
         // controller time of any kind (EffectScene.ControllerTime), not only the transform keys the model's player plays
         bool timed = EffectScene.ControllerTime(Ms2.Formats.Nif.NifFile.Load(ModelBuilder.SharedSpec(Settings.NifXml), packs.Read(Ms2Godot.Ui.EffectNif.EffectArchive, entry))) > 1e-6;
