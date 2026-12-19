@@ -30,7 +30,7 @@ public partial class CreativeMenu : Control
 
     public static bool IsOpen => Current is { Visible: true } && IsInstanceValid(Current);
 
-    const int CanvasLayerIndex = 16;        // over the message box (12) and the guide (13); the tooltip (21) stays over it
+    const int CanvasLayerIndex = UiCanvasOrder.SystemText + 1;   // over the message box, the guide and the system lines; the tooltip stays over it
     const int Columns = 10;
     const float CellW = 96, CellH = 84, IconPx = 56;
     const int PoolRows = 7;                 // a 480 px grid shows 5.7 rows of 84; one spare row

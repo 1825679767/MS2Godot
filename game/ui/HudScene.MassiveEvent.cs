@@ -39,9 +39,9 @@ public partial class HudScene
                 return ((int)size.X, (int)size.Y, UiScale.MovieScale(size));
             },
         };
-        // over the HUD (10) and the dialogs (11), as layer 30 is over the dialog layer 25; it shares 12 with the cut scene movie
-        // (33) and the message box (34), which are added after it, so they draw over it
-        massiveEventLayer = new CanvasLayer { Layer = 12, Offset = UiScale.MovieOrigin };
+        // over the HUD, the talk (28) and the dialogs, as layer 30 is over the dialog layer 25, and under the message box (34): a
+        // canvas number of its own between those (UiCanvasOrder.MassiveEvent), since the box's canvas has another parent
+        massiveEventLayer = new CanvasLayer { Layer = UiCanvasOrder.MassiveEvent, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(massiveEventLayer, Ms2.Ui.CommonDepth.MassiveEvent);
         AddChild(massiveEventLayer);
         massiveEventMovie = new MovieDialog(assets, massiveEvent, hudModel, ScreenMode.PixelSize(GetWindow()));

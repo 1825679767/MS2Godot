@@ -812,7 +812,7 @@ public sealed partial class NpcTalk : Node
             live.TalkDialogs.TalkLoaded = talkLoadedHook;
             side.LoadComplete += live.TalkDialogs.OpenPending;
         }
-        layer = new CanvasLayer { Layer = 20, Name = "TalkCinematic" };
+        layer = new CanvasLayer { Layer = Ms2Godot.Ui.UiCanvasOrder.Talk, Name = "TalkCinematic" };   // Cinematic (28): under the message box, cut scene, guide and system lines
         AddChild(layer);
         MovieLayerHost.Layers.EnterTalk();             // the field's scene gives way to the talk scene (0x6200031)
         wasScripted = player.ScriptDriven;

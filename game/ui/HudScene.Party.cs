@@ -282,7 +282,7 @@ public partial class HudScene
             partyNameChecker ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language);
             return partyNameChecker.CheckClubName(name, out var message) == 0 ? null : message;
         };
-        if (partyLayer == null) AddChild(partyLayer = new CanvasLayer { Layer = 10 });
+        if (partyLayer == null) AddChild(partyLayer = new CanvasLayer { Layer = UiCanvasOrder.Hud });
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
         // OnLoadComplete's RegisterHandler(0x100) (uipartydialog.cpp:600), dropped by vfunc_26 at the unload (:617).
         Action<Maple2.PacketLib.Tools.ByteReader> missionHandler = c.OnDungeonMissionPacket;
@@ -405,7 +405,7 @@ public partial class HudScene
                 if (id == PopupMenuController.Report && popupMenu?.BuildReport() is { } rep) OpenReport(rep);
                 else GD.Print($"popup menu: item {id} ({popupMenuModel.Tables.PopupMenuName(id)}) for {t?.Name}: its handler is not ported");
             };
-            if (popupLayer == null) AddChild(popupLayer = new CanvasLayer { Layer = 11 });
+            if (popupLayer == null) AddChild(popupLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });
             // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
             var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
             popupMenu = c; popupMovie = m;

@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// <item>opening the mail send dialog again while it is up (vfunc_65, uimaillistdialog.cpp:841: the movie's setTopMostLayer)
 /// moves it after the inventory, still before the enchant dialog;</item>
 /// <item>every dialog of the HUD's root, the game menu (0xe, added later in place of its slot) among them, runs in layer order;</item>
-/// <item>the system lines' and the top layer announce's slots come after every dialog of a lower layer, their movies loaded or not;</item>
+/// <item>the system lines' and the top layer announce's slots draw over every dialog of the HUD's stage, their movies loaded or
+/// not (their own canvas layer over the HUD's);</item>
 /// <item>the three dialogs, the chat, the event widget and the whisper notify come after every HUD movie of a lower layer (the exp
 /// bar, the upper HUD, the upper HP bar, the smart push among them).</item>
 /// </list>
@@ -109,19 +110,30 @@ public partial class DialogLayerOrderDriver : Node
     }
 
     /// <summary>The system lines' slot (their movie's layer 0x24, uisystemtext.cpp:140) and the top layer announce's (0x26,
-    /// uitoplayernotify.cpp:39) must come after every dialog of a lower layer under the same parent, loaded or not: the client
-    /// draws a line in its layer over a game board or window opened after the lines' movie was loaded.</summary>
+    /// uitoplayernotify.cpp:39) must draw over every dialog of the HUD's stage, loaded or not: the client draws a line in its
+    /// layer over a game board or window opened after the lines' movie was loaded. Every HUD dialog is of a lower layer, so
+    /// the slots sit in their own canvas layers over the dialogs' (UiCanvasOrder.SystemText, UiCanvasOrder.TopLayerNotify).</summary>
     void SlotsAfterLowerDialogs(string step, Node parent)
     {
-        foreach (var (name, layer) in new[] { ("uisystemtext", Ms2.Ui.CommonDepth.SystemText), ("uitoplayernotify", Ms2.Ui.CommonDepth.TopLayerNotify) })
+        var dialogs = CanvasOf(parent);
+        foreach (var name in new[] { "uisystemtext", "uitoplayernotify" })
         {
-            var slot = parent.GetNodeOrNull(name);
-            if (slot == null) { Fail($"{step}: no {name} slot under the dialogs' parent"); continue; }
-            for (int i = slot.GetIndex() + 1; i < parent.GetChildCount(); i++)
-                if (parent.GetChild(i) is MovieDialog d && MovieDialog.LayerOf(d) is var l && l >= 0 && l < layer)
-                    Fail($"{step}: {d.Host?.Id ?? d.Name} (layer {l}, index {i}) is after the {name} slot (layer {layer}, index {slot.GetIndex()})");
-            GD.Print($"dialog layer order: {step}: {name} slot at index {slot.GetIndex()} of {parent.GetChildCount()}");
+            var slot = (GetTree().CurrentScene as HudScene)?.FindChild(name, true, false);
+            if (slot == null) { Fail($"{step}: no {name} slot in the HUD"); continue; }
+            var canvas = CanvasOf(slot);
+            if (canvas == null || dialogs == null || canvas.Layer <= dialogs.Layer)
+                Fail($"{step}: the {name} slot's canvas layer ({canvas?.Layer}) is not over the dialogs' ({dialogs?.Layer})");
+            for (int i = 0; i < parent.GetChildCount(); i++)
+                if (parent.GetChild(i) is MovieDialog d && MovieDialog.LayerOf(d) is var l && l > Ms2.Ui.CommonDepth.SystemText)
+                    Fail($"{step}: {d.Host?.Id ?? d.Name} (layer {l}) is a HUD dialog over the system lines' layer");
+            GD.Print($"dialog layer order: {step}: {name} slot in canvas layer {canvas?.Layer}, the dialogs' {dialogs?.Layer}");
         }
+    }
+
+    static CanvasLayer CanvasOf(Node n)
+    {
+        for (var p = n; p != null; p = p.GetParent()) if (p is CanvasLayer c) return c;
+        return null;
     }
 
     /// <summary>The quest navigation's slot (its markers and the player's distance text follow world points) must come before every

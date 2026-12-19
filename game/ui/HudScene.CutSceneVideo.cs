@@ -81,7 +81,7 @@ public partial class HudScene
     void EnsureCutSceneLayer()
     {
         if (cutSceneLayer != null) return;
-        AddChild(cutSceneLayer = new CanvasLayer { Layer = 11, Visible = false });   // under the message box layer (12): the exit box 0x88c shows over the movie
+        AddChild(cutSceneLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs, Visible = false });   // Cutscene (33): over the talk, under the message box (the exit box 0x88c shows over the movie)
         cutSceneLayer.AddChild(cutSceneBack = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Stop });
         cutSceneBack.GuiInput += CutSceneBackMouse;
         cutSceneLayer.AddChild(cutSceneVideo = new VideoPlayerNode());

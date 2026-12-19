@@ -8,16 +8,18 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// One-time dismissible tip banner shown on a fresh 1440p/4K install when <see cref="Settings.ApplyFirstRunUiScale"/>
 /// initialized a readable UI scale. Offers one-click "Keep" or "Use 100%" (restoring the retail 100% scale live and
-/// saving it to <c>user://settings.cfg</c>). Renders at Layer 11 (above HUD 10 / Login 0, strictly below
-/// <see cref="MessageBoxLayer"/> 12, <see cref="TooltipLayer"/> 21, and <see cref="MouseCursorLayer"/> 100) and hides
+/// saving it to <c>user://settings.cfg</c>). Renders at <see cref="UiCanvasOrder.HudOverlay"/> (above the HUD and the
+/// front-end scenes, under the NPC talk, the <see cref="MessageBoxLayer"/>, the <see cref="TooltipLayer"/> and the
+/// <see cref="MouseCursorLayer"/>) and hides
 /// automatically whenever a modal message box or <see cref="ModalDialogController"/> is open (event-driven, zero polling).
 /// Creates no nodes and allocates nothing on normal launches.
 /// </summary>
 public sealed partial class FirstRunScaleBanner : CanvasLayer
 {
-    /// <summary>CanvasLayer above HUD (10) and front-end scenes (0), strictly below MessageBoxLayer (12), TooltipLayer (14),
-    /// and MouseCursorLayer (100) so the software cursor and modal boxes always render on top.</summary>
-    public const int BannerLayer = 11;
+    /// <summary>CanvasLayer above the HUD (<see cref="UiCanvasOrder.Hud"/>) and the front-end scenes, under the talk
+    /// (<see cref="UiCanvasOrder.Talk"/>), the message box, the tooltip and the cursor, so a talk window, modal boxes and the
+    /// software cursor always render on top.</summary>
+    public const int BannerLayer = UiCanvasOrder.HudOverlay;
 
     static FirstRunScaleBanner instance;
     PanelContainer panel;

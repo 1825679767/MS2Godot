@@ -51,7 +51,7 @@ public partial class QuestGuide : Node3D
             g.AddChild(g.beam);
         }
         catch (Exception ex) { GD.PushWarning("quest beam: " + ex.Message); }
-        var layer = new CanvasLayer { Layer = 50 };
+        var layer = new CanvasLayer { Layer = Ms2Godot.Ui.UiCanvasOrder.HudOverlay };   // a HUD text: under the talk, the boxes and the tooltip
         g.label = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Center, };
         g.label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         g.label.OffsetTop = 56; g.label.OffsetBottom = 96;

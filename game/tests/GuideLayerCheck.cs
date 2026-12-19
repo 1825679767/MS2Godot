@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>the guide movie's canvas layer is above every other HUD canvas layer that holds a dialog (the HUD's, the dialogs'
 /// popup and system menu layers, the message box, the massive event);</item>
-/// <item>the tooltip and the cursor are above the guide;</item>
+/// <item>the system lines' layer (36), the tooltip and the cursor are above the guide;</item>
 /// <item>hiding CommonDepth.GuideEvent hides the guide movie and showing it draws it again.</item>
 /// <item>the client's other 0x23 movies (the chapter book page, the random coupon pick, the change job window) open in the
 /// guide's layer after the guide movie, so the guide's tip and arrows draw under them.</item>
@@ -66,6 +66,11 @@ public partial class GuideLayerDriver : Node
         foreach (var l in layers)
         {
             if (l == gl || l == tooltip || l == cursor || l.Layer >= 100) continue;     // 100: the loading shot and the cursor
+            if (l.Name == "SystemTextLayer" || l.Name == "TopLayerNotifyLayer")   // SystemText 36 and TopLayerNotify 38, over the guide (35)
+            {
+                if (l.Layer <= gl.Layer) failures.Add($"the {l.Name} layer ({l.Layer}) is not over the guide's ({gl.Layer})");
+                continue;
+            }
             if (l.Layer >= gl.Layer && l.GetChildCount() > 0)
                 failures.Add($"canvas layer {l.Name} ({l.Layer}) holds movies and is not under the guide's ({gl.Layer})");
         }
