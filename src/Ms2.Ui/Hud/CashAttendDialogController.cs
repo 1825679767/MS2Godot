@@ -75,6 +75,7 @@ public sealed class CashAttendDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         state.RebuildActiveEvents();
         state.ResolveSelectedEvent();
         if (Host.Child("m_closeButton") is { } close) Listen(close, Close);

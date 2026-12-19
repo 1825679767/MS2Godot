@@ -57,6 +57,7 @@ public sealed class CollectItemGroupEventDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         if (Host.Child("m_closeButton") is { } close) Listen(close, Close);
         selected = -1;
         for (int i = 0; i < ButtonCount; i++)

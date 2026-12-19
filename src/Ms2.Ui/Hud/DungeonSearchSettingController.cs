@@ -79,6 +79,7 @@ public sealed class DungeonSearchSettingController : ModalDialogController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_closeButton");
         var dropdown = Host.Child("m_groupDropdown");
         page = Host.Child("m_customPage");

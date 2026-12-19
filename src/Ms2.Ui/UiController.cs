@@ -404,6 +404,14 @@ public abstract class UiController
     }
     bool swappedClosed;
 
+    /// <summary>BindDragBar (UIDialog @0x141925fa0, uidialog.cpp:985): the child's setDragBar call on the movie, which makes the bar
+    /// start and stop the window drag (the movie's onStartDrag / onStopDrag callbacks, StartDrag / StopDrag here). A dialog whose
+    /// OnLoadComplete binds "m_dragBar" calls this; without it the movie never raises the drag.</summary>
+    protected void BindDragBar(string name = "m_dragBar")
+    {
+        if (Host.Entity != null && Host.Child(name) is { } bar) Host.Invoke(Host.Entity, "setDragBar", bar);   // no entity or no child: nothing
+    }
+
     /// <summary>vfunc_52 (uidialog.cpp:220): the dialog has a m_dragBar child. Dialogs whose drag bar sits deeper override
     /// it (UIShopDialog returns 1).</summary>
     protected virtual bool HasDragBar => Host.Child("m_dragBar") != null;

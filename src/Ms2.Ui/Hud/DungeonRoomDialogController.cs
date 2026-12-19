@@ -213,14 +213,6 @@ public sealed class DungeonRoomDialogController : UiController
         Refresh();
     }
 
-    /// <summary>BindDragBar (UIDialog @0x141925fa0, uidialog.cpp:985): the child's setDragBar call on the movie, which makes the bar
-    /// start and stop the window drag (the movie's onStartDrag / onStopDrag callbacks); nothing without the movie or the child.</summary>
-    void BindDragBar(string name)
-    {
-        if (Host.Child(name) is { } bar) Host.Invoke(Host.Entity, "setDragBar", bar);
-        else Host.RT.NoteMissing("dungeon room dialog: " + name);
-    }
-
     /// <summary>BindCloseButton (uidialog.cpp:977): the child's click runs the close.</summary>
     void BindCloseButton(string name)
     {

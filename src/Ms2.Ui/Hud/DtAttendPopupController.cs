@@ -48,6 +48,7 @@ public sealed class DtAttendPopupController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         item = Host.Child("m_item");
         if (item == null) { Host.RT.NoteMissing("dt attend popup: m_item"); return; }
         time = Host.Child("m_time", item);

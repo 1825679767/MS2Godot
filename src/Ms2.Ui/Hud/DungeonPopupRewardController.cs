@@ -32,6 +32,7 @@ public sealed class DungeonPopupRewardController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         BindCloseButton("m_closeButton");
         reward = new DungeonUnitedReward(Host, Model, env);
         if (!reward.Init(Host.Child("m_unitedReward")))

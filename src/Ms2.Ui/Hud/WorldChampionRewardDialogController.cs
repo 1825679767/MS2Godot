@@ -82,6 +82,7 @@ public sealed class WorldChampionRewardDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindDragBar();   // BindDragBar("m_dragBar")
         if (Find("m_closeButton") is { } close) Click(close, Close);
         else Host.RT.NoteMissing("world champion reward dialog: m_closeButton");
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
