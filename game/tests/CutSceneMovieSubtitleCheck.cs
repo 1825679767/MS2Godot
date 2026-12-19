@@ -60,9 +60,10 @@ public partial class CutSceneMovieSubtitleDriver : Node
         if (hud.CutSceneSubtitleScripted() is not { } s || s.Cue.Length == 0 || s.Cue == lastCue) return;
         lastCue = s.Cue;
         seen++;
-        GD.Print($"cut scene movie subtitle: cue {s.Cue} shows \"{s.Shown}\" at {s.Bounds}");
-        if (s.Shown.Contains(s.Cue)) { Finish(false, $"cue {s.Cue} shows its key \"{s.Shown}\""); return; }
-        if (s.Shown.Length == 0) { Finish(false, $"cue {s.Cue} shows nothing"); return; }
+        GD.Print($"cut scene movie subtitle: cue {s.Cue} text=\"{s.Text}\" drawn=\"{s.Drawn}\" at {s.Bounds}");
+        // the drawn html, not the text: a key kept as the field's html is drawn raw while the text holds the caption
+        if (s.Drawn.Contains(s.Cue) || s.Text.Contains(s.Cue)) { Finish(false, $"cue {s.Cue} shows its key \"{s.Drawn}\""); return; }
+        if (s.Text.Length == 0) { Finish(false, $"cue {s.Cue} shows nothing"); return; }
         if (!s.Spans) { Finish(false, $"cue {s.Cue}: the field at {s.Bounds} does not span the stage"); return; }
         if (seen >= 3 && !AllCues) Finish(true, $"{Path}: {seen} cues show their captions");
     }

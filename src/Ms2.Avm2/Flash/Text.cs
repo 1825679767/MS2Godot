@@ -148,7 +148,8 @@ public class AsTextField : AsInteractiveObject
         IsHtml = (bool?)t["html"] ?? false;
         Variable = (string)t["variable"];
         var init = (string)t["initial"] ?? "";
-        if (IsHtml || Tr(init) != init) SetHtml(Tr(init)); else Text = init;
+        // an html text is looked up by its parsed text (SetHtml); a plain text that is a key sets its value as html, once
+        if (IsHtml) SetHtml(init); else if (Tr(init) is var ti && !ReferenceEquals(ti, init) && ti != init) SetHtml(ti, false); else Text = init;
         LoadGeom();
     }
 
@@ -697,20 +698,22 @@ public class AsTextField : AsInteractiveObject
     /// FontTranslator has no GetCaps override (caps 0, no Cap_ReceiveHtml), so an html text is parsed and its plain text
     /// is the key (the movie's "&lt;p&gt;&lt;font ...&gt;$s_key&lt;/font&gt;&lt;/p&gt;" initial texts); the result is
     /// html parsed over the field's initial formats, not the key's markup (GetInitialFormats + ParseHtml).</summary>
+    // STILL OPEN: the field keeps no set key. The client keeps the set string as OriginalTextValue: its htmlText getter returns
+    // that key while a styleSheet is set (TextField::GetText @0x1425b91e0, sfr_gfx_03e.cpp:814-835), and AdvanceFrame translates
+    // it again on a translator change or a styleSheet load (sfr_gfx_03e.cpp:282 / :304). Neither is ported here; once one is,
+    // keep an OriginalHtml set by SetHtml(translate: true) and read it there.
     void SetHtml(string html, bool translate)
     {
         Html = html ?? "";
         IsHtml = true;
-        var src = translate ? Tr(Html) : Html;
-        // a set html that is a key: the document is the translator's answer (SetResultHtml), so that answer is the field's html, as for
-        // a key set through text. The set key was kept, and the view draws a field from its html (FieldTextSource): a movie subtitle
-        // key the VideoPlayer sets as htmlText (no "$", the usm subtitle table's keys) was drawn as the raw key (GitHub issue #227).
-        if (!ReferenceEquals(src, Html) && src != Html) { SetHtml(src, false); return; }
-        if (ParsedHtml.Find(src, multiline) is { } hit)
+        // the translator is asked for the parsed plain text only, never the raw html, as the client does. A key it finds is
+        // the field's html from then on (SetResultHtml), as for a key set through text: the view draws a field from its html
+        // (FieldTextSource), and a kept key was drawn raw (a movie subtitle key the VideoPlayer sets as htmlText, GitHub issue #227).
+        if (ParsedHtml.Find(Html, multiline) is { } hit)
         {
             bool hitBreak = hit.EndsInBreak && EndsParagraph(Html);
             string hs = hitBreak ? hit.TextLessBreak : hit.Text;
-            if (translate && src == Html && hs != Html && Tr(hs) is var ht && ht != hs) { SetHtml(ht, false); return; }
+            if (translate && Tr(hs) is var ht && !ReferenceEquals(ht, hs) && ht != hs) { SetHtml(ht, false); return; }
             Text = hs;
             SetFormats(hit.Formats, hit.Styled, hitBreak, hit.Paras);
             // the formats are shared with every field this html was set on: appendHtml parses the whole html again
@@ -719,16 +722,16 @@ public class AsTextField : AsInteractiveObject
             parsedFrom = hit;
             return;
         }
-        var parser = new HtmlText.Parser(multiline, '\r', false, true, HtmlText.TextCapacity(src));
-        parser.Feed(src);
+        var parser = new HtmlText.Parser(multiline, '\r', false, true, HtmlText.TextCapacity(Html));
+        parser.Feed(Html);
         bool endBreak = parser.Length > 0 && parser.At(parser.Length - 1) == '\r' && EndsParagraph(Html);
         string s = parser.Text(endBreak ? 1 : 0);
-        if (translate && src == Html && s != Html && Tr(s) is var t && t != s) { SetHtml(t, false); return; }
+        if (translate && Tr(s) is var t && !ReferenceEquals(t, s) && t != s) { SetHtml(t, false); return; }
         Text = s;
         SetFormats(parser.Formats, parser.Styled, endBreak, parser.Paragraphs);
-        htmlParser = translate && src == Html ? parser : null;      // what appendHtml goes on from
+        htmlParser = parser;      // what appendHtml goes on from: the parser holds the field's html
         htmlParsed = Html;
-        ParsedHtml.Saw(src, multiline, parser, s, endBreak);
+        ParsedHtml.Saw(Html, multiline, parser, s, endBreak);
     }
 
     /// <summary>
@@ -1039,7 +1042,7 @@ public class AsTextField : AsInteractiveObject
         {
             var v = value ?? "";
             var t = Tr(v);
-            if (!ReferenceEquals(t, v) && t != v) SetHtml(t);
+            if (!ReferenceEquals(t, v) && t != v) SetHtml(t, false);      // the value, not looked up again
             else { Text = v; Html = null; IsHtml = false; parsedFrom = null; }       // textSet (sfr_as3_13.cpp:2233): the html flag off
             Changed();
             needGeom = true;
