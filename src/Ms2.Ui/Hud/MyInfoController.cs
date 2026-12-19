@@ -965,6 +965,20 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         MarkChanged(nowMs);
     }
 
+    /// <summary>The own record's hooks while the window is loaded; returns the unwatch. The record's Changed is the client's
+    /// status listeners, every one FUN_141a5a560 (<see cref="MarkChanged"/>): among them the level (vfunc_oa0_9 @0x141a59aa0,
+    /// uimyinfodialog.cpp:486, status 6 at a level up) and the job (vfunc_oa0_7 @0x141a59b20, :474, status 4 on a job change),
+    /// which <see cref="MyCharacter.Apply(LevelUp)"/> and <see cref="MyCharacter.ApplyJob"/> raise; the stat point book the
+    /// same; put-on / put-off <see cref="MarkDirty"/> (vfunc_21 / vfunc_22); the other stats <see cref="OtherStatsChanged"/>.</summary>
+    public Action WatchRecord(MyCharacter me, Func<long> nowMs)
+    {
+        void Changed() => MarkChanged(nowMs());
+        void EquipChanged() => MarkDirty(nowMs());
+        void OtherStats() => OtherStatsChanged(nowMs());
+        me.Changed += Changed; me.StatPoints.Changed += Changed; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
+        return () => { me.Changed -= Changed; me.StatPoints.Changed -= Changed; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+    }
+
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------
 
     /// <summary>vfunc_88 (@0x141332e00): tab 2 the gem bag (FUN_14126e2f0) over the record, else the equip bag of

@@ -5468,12 +5468,10 @@ public partial class HudScene : Node, IUiStageHost
         c.ProfileImagePath = pc => Ms2Godot.Net.ProfileImageService.Images.Path(pc.CharacterId, pc.Picture, true);
         BindBoxAnswers();
         void Changed() => c.MarkChanged((long)Time.GetTicksMsec());
-        void EquipChanged() => c.MarkDirty((long)Time.GetTicksMsec());
-        void OtherStatsChanged() => c.OtherStatsChanged((long)Time.GetTicksMsec());
         void OnCodiActivated(long _, long __) => c.OnActiveMyCodiTabNotify();
         void OnCodiActiveChanged(bool _) => c.OnActiveCodiTabChanged();
-        c.CodiAvatarRefresh = EquipChanged;
-        me.Changed += Changed; me.StatPoints.Changed += Changed; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStatsChanged;
+        c.CodiAvatarRefresh = () => c.MarkDirty((long)Time.GetTicksMsec());
+        var unwatchRecord = c.WatchRecord(me, () => (long)Time.GetTicksMsec());   // level / job / stats / equipment
         if (live != null)
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
@@ -5489,7 +5487,7 @@ public partial class HudScene : Node, IUiStageHost
         var myUnwatchCodi = unwatchMyInfoCodi;
         c.Unloaded += () =>
         {
-            me.Changed -= Changed; me.StatPoints.Changed -= Changed; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStatsChanged;
+            unwatchRecord();
             if (live != null)
             {
                 live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
