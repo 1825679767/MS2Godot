@@ -61,12 +61,13 @@ public class LevelUpPackageTests
     static QuestRecord Done(int id) => new(id, 1, 0, 0, 0, true, false);
     static QuestRecord Rewarded(int id) => new(id, 2, 0, 0, 0, true, false);
 
-    /// <summary>Three package quests (event mission levelup_package) at the levels 10, 20 and 30.</summary>
-    static QuestTable PackageQuests()
+    /// <summary>Three package quests (event mission levelup_package) at the levels 10, 20 and 30; type 5 as every such quest of
+    /// the data.</summary>
+    static QuestTable PackageQuests(int questType = 5)
     {
         var t = new QuestTable("NA", _ => true);
-        static string Q(int id, int level) =>
-            $@"<quest id=""{id}""><basic questType=""3""/><eventMission event=""levelup_package""/><condition type=""level"" value=""{level}""/></quest>";
+        string Q(int id, int level) =>
+            $@"<quest id=""{id}""><basic questType=""{questType}""/><eventMission event=""levelup_package""/><condition type=""level"" value=""{level}""/></quest>";
         t.AddQuests(XDocument.Parse("<ms2>" + Q(91, 10) + Q(92, 20) + Q(93, 30) + "</ms2>"));
         return t;
     }
@@ -162,10 +163,10 @@ public class LevelUpPackageTests
         public Ms2.Avm2.Flash.Player Player;
     }
 
-    static Opened Open(State state, LevelUpPackageRule rule, int level = 30)
+    static Opened Open(State state, LevelUpPackageRule rule, int level = 30, int questType = 5)
     {
         var o = new Opened { Model = Model(level) };
-        o.C = new LevelUpPackageController { Table = PackageQuests(), State = state, Rule = rule };
+        o.C = new LevelUpPackageController { Table = PackageQuests(questType), State = state, Rule = rule };
         o.C.SendQuest += o.Sent.Add;
         o.C.MarkMenuDirty += () => o.MenuDirty++;
         var (rt, player) = src.Open(o.C.Movie, x => x.Budget = 50_000_000);
@@ -207,6 +208,20 @@ public class LevelUpPackageTests
         closing.C.OnQuestUpdated(93);
         for (int i = 0; i < 90 && !closing.C.IsClosed; i++) closing.Player.Tick();      // the close plays its frames
         Assert.That((closing.C.IsClosed, closing.MenuDirty), Is.EqualTo((true, 1)), "no open package quest left: closed, the game menu marked dirty");
+    }
+
+    /// <summary>
+    /// The dialog's quest slot is o178_10, which the quest event dispatcher calls only for a quest of type 5 (vfunc_1 / _2 / _3,
+    /// @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70): an update of a package quest of another type does not close it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void OnlyATypeFivePackageQuestUpdateReachesTheDialog()
+    {
+        var other = Open(new State(Rewarded(91), Rewarded(92), Rewarded(93)), Rule(), questType: 3);
+        other.C.OnQuestUpdated(93);
+        for (int i = 0; i < 90 && !other.C.IsClosed; i++) other.Player.Tick();
+        Assert.That((other.C.IsClosed, other.MenuDirty), Is.EqualTo((false, 0)), "a type 3 quest goes to slot 8");
     }
 
     [Test]
