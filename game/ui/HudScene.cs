@@ -5401,7 +5401,7 @@ public partial class HudScene : Node, IUiStageHost
         return offlineMe = me;
     }
 
-    Action unwatchMyInfoCodi;
+    Action unwatchMyInfo;
 
     /// <summary>CUIService::ToggleDialog(0x2711): open when closed, else vfunc_67.</summary>
     void ToggleMyInfo()
@@ -5420,7 +5420,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
-        unwatchMyInfoCodi?.Invoke(); unwatchMyInfoCodi = null;
+        unwatchMyInfo?.Invoke(); unwatchMyInfo = null;
         if (myInfoMovie != null) { myInfoMovie.Host.Unload(); myInfoMovie.QueueFree(); myInfoMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var me = live != null ? live.Me : OfflineMe();
@@ -5478,24 +5478,22 @@ public partial class HudScene : Node, IUiStageHost
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
             live.OwnCodiTabActivated += OnCodiActivated; live.OwnCodiTabActiveChanged += OnCodiActiveChanged;
-            Action unwatchCodi = () =>
-            {
-                live.OwnCodiTabActivated -= OnCodiActivated;
-                live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
-            };
-            unwatchMyInfoCodi = unwatchCodi;
         }
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        var myUnwatchCodi = unwatchMyInfoCodi;
-        c.Unloaded += () =>
+        // one release for the record and the session handlers: the window's unload, the next open and the scene's teardown
+        // (the session outlives the scene) all run it
+        Action unwatch = () =>
         {
             unwatchRecord();
-            if (live != null)
-            {
-                live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
-            }
-            myUnwatchCodi?.Invoke();
-            if (unwatchMyInfoCodi == myUnwatchCodi) unwatchMyInfoCodi = null;
+            if (live == null) return;
+            live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
+            live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
+        };
+        unwatchMyInfo = unwatch;
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        c.Unloaded += () =>
+        {
+            unwatch();
+            if (unwatchMyInfo == unwatch) unwatchMyInfo = null;
             m.Host.Unload();
             m.QueueFree();
             if (myInfoMovie == m) myInfoMovie = null;

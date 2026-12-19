@@ -141,11 +141,24 @@ public class HudTeardownCensusTests
         string previewText = File.ReadAllText(Path.Combine(ui, "HudScene.ItemPreview.cs"));
         string closetText = File.ReadAllText(Path.Combine(ui, "HudScene.Closet.cs"));
 
-        Assert.That(teardownText, Does.Contain("unwatchMyInfoCodi"), "MyInfo codi tab subscriptions must unwatch on HUD teardown");
+        Assert.That(teardownText, Does.Contain("unwatchMyInfo?.Invoke()"), "MyInfo session subscriptions must unwatch on HUD teardown");
         Assert.That(teardownText, Does.Contain("ClosetTabName = null"), "ClosetTabName must be cleared on HUD teardown");
         Assert.That(closetText, Does.Contain("unwatchCloset"), "Closet live subscriptions must unwatch on HUD teardown");
         Assert.That(previewText, Does.Contain("if (itemPreview == c)"), "ItemPreview Unloaded must guard against stale controller");
         Assert.That(previewText, Does.Contain("if (itemPreviewMovie == m)"), "ItemPreview Unloaded must guard against stale movie");
+    }
+
+    [Test]
+    public void MyInfoRecordAndSessionHandlersAreReleasedByTheTornDownWatch()
+    {
+        // the character window open with the scene leaving (a logout to character select): the record hooks (WatchRecord) and
+        // the session handlers must be in the release the scene's teardown runs, not only in the window's own unload
+        string text = File.ReadAllText(Path.Combine(UiDir(), "HudScene.cs"));
+        var m = Regex.Match(text, @"Action (\w+) = \(\) =>\s*\{(?<body>[^}]*)\};\s*unwatchMyInfo = \1;");
+        Assert.That(m.Success, Is.True, "OpenMyInfo keeps its release in unwatchMyInfo");
+        string body = m.Groups["body"].Value;
+        foreach (string release in new[] { "unwatchRecord()", "AchievesChanged -=", "OwnMottoChanged -=", "OwnCodiTabActivated -=", "OwnCodiTabActiveChanged -=" })
+            Assert.That(body, Does.Contain(release), "unwatchMyInfo must run " + release);
     }
 
     [Test]
