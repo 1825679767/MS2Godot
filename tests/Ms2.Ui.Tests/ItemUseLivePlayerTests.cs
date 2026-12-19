@@ -27,7 +27,14 @@ public class ItemUseLivePlayerTests
         return sets.Value;
     }
 
-    static readonly int[] JobGroups = { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
+    /// <summary>Every player job group of the data set's job table (a group with a sub job: GMS2's code 999 has none), so a new
+    /// group is checked too; at least the 12 of both data sets (1, 10 ... 110).</summary>
+    static List<int> JobGroups(GameTables tables)
+    {
+        var groups = tables.Skills.Jobs.AllJobs.Where(j => j.SubJob1 != 0).Select(j => j.JobGroupId).ToList();
+        Assert.That(groups, Is.SupersetOf(new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 }), "the job table's groups");
+        return groups;
+    }
     const int PlayerLevel = 30;
 
     /// <summary>The HUD player as a live session builds it: the stub's numbers first, then the own user block.</summary>
@@ -86,13 +93,13 @@ public class ItemUseLivePlayerTests
     [GameData]
     public void EveryItemsMarkFollowsTheLivePlayersGenderJobAndLevel()
     {
-        var (_, all) = Set();
+        var (tables, all) = Set();
         var fails = new Dictionary<string, int>();
         int checks = 0, gendered = 0;
         var byState = new int[4];
         foreach (var d in all) if (d.GenderLimit != 2) gendered++;
         foreach (int gender in new[] { 0, 1 })
-            foreach (int job in JobGroups)
+            foreach (int job in JobGroups(tables))
             {
                 var use = new ItemUse { Player = LivePlayer(gender, job), ServerTime = () => 1000 };
                 foreach (var d in all)
@@ -119,9 +126,9 @@ public class ItemUseLivePlayerTests
     [GameData]
     public void RecommendJobsNeverGivesTheJobMark()
     {
-        var (_, all) = Set();
+        var (tables, all) = Set();
         var plain = all.Where(d => d.GenderLimit == 2 && !d.PCBang && !d.Vip && !d.Wedding && d.LevelLimit <= PlayerLevel).ToList();
-        foreach (int job in JobGroups)
+        foreach (int job in JobGroups(tables))
         {
             var use = new ItemUse { Player = LivePlayer(0, job), ServerTime = () => 1000 };
             int notRecommended = 0, jobLimited = 0;

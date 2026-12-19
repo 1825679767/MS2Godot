@@ -264,6 +264,9 @@ public sealed class JobTable
         return new JobTable(Doc("table/job.xml"), (parent, child, key) => FeatureElements.Collect(packs, parent, child, key), Doc("table/jobgroup.xml"));
     }
 
+    /// <summary>Every job row read, in job group order (one per group).</summary>
+    public IEnumerable<JobData> AllJobs => jobs.Values;
+
     /// <summary>GetJobData @0x140644880 (:339).</summary>
     public JobData GetJobData(int jobGroup) => jobs.TryGetValue(jobGroup, out var j) ? j : null;
 
