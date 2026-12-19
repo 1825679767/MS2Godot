@@ -409,6 +409,26 @@ public class CharacterListTests
         Assert.That(started, Is.EqualTo(new[] { "12" }), "the popdown's end sends the start");
     }
 
+    [Test]
+    [GameData]
+    public void ASelectionCarriesItsRowOverTheMapLoadAfterTheOldMovieIsGone()
+    {
+        // OnSelectCharacter loads the select map again and the host builds the dialog anew from the old one's state (CarryFrom). The
+        // old window is freed by then and its movie released: the list's own selectedIndex reads -1, but the dialog still holds
+        // the selected character (m_188), so the rebuilt list selects that row, not none (which fell back to the first row and
+        // selected the first character again).
+        var rows = new[] { Row("A", "11", "d.png"), Row("B", "12", "d.png"), Row("C", "13", "d.png") };
+        var (h, a) = Load(rows);
+        a.Previewed("11");
+        a.FadeInComplete();
+        Assert.That(a.OnCallback("OnSelectCharacter", new object[] { "13" }), Is.True);
+        h.Release();
+        Assert.That(a.ListIndex, Is.EqualTo(-1), "the released movie has no list");
+        var (_, b) = Load(c => { c.CarryFrom(a); c.Previewed("13"); }, rows);
+        Assert.That(b.KeepRow, Is.EqualTo(2), "the row of the selected character");
+        Assert.That(b.ListIndex, Is.EqualTo(2), "the rebuilt list has it selected");
+    }
+
     // ---- the server list button (OnSceneLobbyServer, FUN_1418f11c0, OnEndPopdown) ---------------------------------------
 
     /// <summary>A mouse click on the dialog's m_serverlist button (m_content.m_serverlist; onClickServerlist -> OnSceneLobbyServer).</summary>
