@@ -226,6 +226,10 @@ public partial class HudScene : Node, IUiStageHost
 
     Action restoreScale;
 
+    /// <summary>The gate this HUD gives the cursor's idle hide (<see cref="MouseCursorLayer.SetPlaying"/>): a dialog, popup menu or
+    /// message box is open (<see cref="GuidePopupOrBoxOpen"/>). Kept so the exit clears only its own.</summary>
+    Func<bool> playGate;
+
     /// <summary>The live session's callbacks this scene set; given back in _ExitTree (the session outlives the scene).</summary>
     readonly OwnedSinks sinks = new();
 
@@ -237,6 +241,8 @@ public partial class HudScene : Node, IUiStageHost
     public override void _EnterTree()
     {
         GateFrameClock();
+        playGate = GuidePopupOrBoxOpen;
+        MouseCursorLayer.SetPlaying(playGate);     // the cursor's idle hide runs while a field is played
 #if MS2_TESTHOOKS
         Tests.GpuCensus.Init();     // MS2_CENSUS only (tools/perfgate/census.sh)
 #endif
@@ -311,6 +317,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public override void _ExitTree()
     {
+        MouseCursorLayer.ClearPlaying(playGate);
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
