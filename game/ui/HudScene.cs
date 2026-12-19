@@ -4875,7 +4875,7 @@ public partial class HudScene : Node, IUiStageHost
         // jobCode is the sub job (uimainplayerinfo.cpp:1405): 100 Knight, 200 Berserker ... 1100 Soul Binder; the stub
         // numbers its jobs 1, 10, 20 ... 100
         p.SubJob = data.Player.Job <= 1 ? 100 : (data.Player.Job / 10 + 1) * 100;
-        p.JobGroup = data.Player.Job;       // the job group ids of table/job.xml (1, 10 ... 110)
+        p.JobGroup = JobGroupOfSubJob(p.SubJob);
         p.Gender = data.Player.Gender;
         p.HpCur = data.Player.HpCurrent; p.HpMax = data.Player.HpMax;
         p.Channel = (int)data.Player.Channel;    // the user block's channel (a party slot's "Ch. N" line reads its member's)
@@ -4888,7 +4888,7 @@ public partial class HudScene : Node, IUiStageHost
         if (quickSlotPlayer != null)
         {
             p.SubJob = quickSlotPlayer[0];
-            p.JobGroup = quickSlotPlayer[0] == 100 ? 1 : (quickSlotPlayer[0] / 100 - 1) * 10;
+            p.JobGroup = JobGroupOfSubJob(p.SubJob);
             if (quickSlotPlayer.Length > 1) p.Level = quickSlotPlayer[1];
         }
         // GetItemUsableState for the slots' lock / disable marks (FUN_1409c3860 flag 4) and the shop's usable filter
@@ -7127,6 +7127,10 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Hud.SkillBookTreeController skillBook;
     int[] skillShot;                            // --skillbook subJob[,level]
     string quickSlotShot;                       // --quickslots slot:skill[:item[:uid]];...
+    /// <summary>The job group (table/job.xml jobGroupID: 1, 10 ... 110) of a sub job (its subJob1/subJob2: 10 for the beginner, else
+    /// group × 10 and group × 10 + 1: 100/101 Knight ... 1100/1101 Soul Binder), as live the user block carries both (JobCode, Job).</summary>
+    static int JobGroupOfSubJob(int subJob) => subJob < 100 ? 1 : subJob / 100 * 10;
+
     int[] quickSlotPlayer;                      // --quickslots-player subJob[,level]: the shot's job and level
 
     /// <summary>The shot's key table: a new character's packet with page 0 holding the given quick slot entries.</summary>
