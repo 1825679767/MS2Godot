@@ -1356,6 +1356,70 @@ public class RuntimeTests
     }
 
     [Test]
+    public void ATranslatorChangeReSetsEveryFieldOnTheStageFromItsOriginalText()
+    {
+        // MovieImpl::Advance compares the translator with the one it saw (FontManagerStates::CheckStateChange,
+        // sfr_gfx_07g.cpp:86-111) and marks the levels' display lists (sfr_gfx_01i.cpp:3964-3968: containers, button
+        // states, fields); TextField::AdvanceFrame then sets the original text again (sfr_gfx_03e.cpp:282)
+        var (rt, p) = Empty();
+        Func<string, string> a = k => k == "s_key" ? "Value A" : null, b = k => k == "s_key" ? "Value <b>B</b>" : null;
+        p.Translate = a;
+        var top = Field(rt, 200, false); p.Stage.addChild(top);
+        var box = (AsSprite)rt.GetClass("flash.display.Sprite").Construct(); p.Stage.addChild(box);
+        var inner = Field(rt, 200, false); box.addChild(inner);
+        var btn = (AsSimpleButton)rt.GetClass("flash.display.SimpleButton").Construct(); p.Stage.addChild(btn);
+        var face = Field(rt, 200, false); btn.upState = face;
+        var off = Field(rt, 200, false);
+        foreach (var f in new[] { top, inner, face, off }) { f.htmlText = "s_key"; f.appendText("!"); }
+        p.Tick();
+        Assert.That(top.Text, Is.EqualTo("Value A!"), "the first frame records the translator the fields were built with");
+        p.Translate = b;
+        p.Tick();
+        foreach (var f in new[] { top, inner, face })
+            Assert.That(f.Text, Is.EqualTo("Value B"), "re-set from the original: the new value, appendText dropped");
+        Assert.That(off.Text, Is.EqualTo("Value A!"), "a field off the stage is not on a level's display list");
+        top.appendText("?");
+        p.Tick();
+        Assert.That(top.Text, Is.EqualTo("Value B?"), "the same translator again: no re-set");
+    }
+
+    [Test]
+    public void AParsedStyleSheetReSetsTheTextOnTheNextFrame()
+    {
+        // parseCSS (sfr_as3_13.cpp:2345) leaves the sheet LoadingFinished and flags the movie; the field's next
+        // AdvanceFrame sets the sheet Ready and sets its original text again (sfr_gfx_03e.cpp:304), once
+        var (rt, p) = Empty();
+        p.Translate = k => k == "s_key" ? "The <b>value</b>" : null;
+        var tf = Field(rt, 200, false); p.Stage.addChild(tf);
+        tf.text = "s_key";
+        p.Tick();
+        var css = (AsStyleSheet)rt.GetClass("flash.text.StyleSheet").Construct();
+        tf.styleSheet = css;
+        tf.appendText(" more");
+        p.Tick();
+        Assert.That(tf.Text, Is.EqualTo("The value more"), "a sheet not parsed re-sets nothing");
+        css.parseCSS("b { color: #ff0000; }");
+        Assert.That(tf.Text, Is.EqualTo("The value more"), "the re-set waits for the frame");
+        p.Tick();
+        Assert.That(tf.Text, Is.EqualTo("The value"), "re-set from the original text");
+        Assert.That(tf.htmlText, Is.EqualTo("s_key"));
+        Assert.That(css.LoadingFinished, Is.False, "the field set the sheet ready");
+        tf.appendText(" again");
+        p.Tick();
+        Assert.That(tf.Text, Is.EqualTo("The value again"), "a ready sheet re-sets nothing");
+        // a sheet parsed before the field takes it
+        var tf2 = Field(rt, 200, false); p.Stage.addChild(tf2);
+        tf2.text = "s_key"; tf2.appendText(" more");
+        var css2 = (AsStyleSheet)rt.GetClass("flash.text.StyleSheet").Construct();
+        css2.parseCSS("b { color: #00ff00; }");
+        p.Tick();
+        Assert.That(tf2.Text, Is.EqualTo("The value more"), "the sheet is not the field's yet");
+        tf2.styleSheet = css2;
+        p.Tick();
+        Assert.That(tf2.Text, Is.EqualTo("The value"));
+    }
+
+    [Test]
     public void TextAutoSizeScaleFollowsDocViewFormat()
     {
         // shrink: the smaller axis ratio where the text is larger; text that fits keeps its size

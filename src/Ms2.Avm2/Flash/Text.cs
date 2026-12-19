@@ -1368,7 +1368,33 @@ public class AsTextField : AsInteractiveObject
     [As] public string gridFitType { get; set; } = "pixel";
     [As] public double sharpness { get; set; }
     [As] public double thickness { get; set; }
-    [As] public AsObject styleSheet { get; set; }
+    AsObject sheet;
+    // styleSheetSet (@0x1424b4a50, sfr_as3_13.cpp:2104-2124) stores the sheet; a sheet parsed before it is set re-sets the
+    // field's text on the next frame, as the client's field advances while its sheet is loading or loaded
+    // (CheckAdvanceStatus, sfr_gfx_03e.cpp:368-371). The editor's read-only flag and the CSS styles are not applied here.
+    [As] public AsObject styleSheet
+    {
+        get => sheet;
+        set { sheet = value; if (value is AsStyleSheet { LoadingFinished: true } && Class.Runtime.Player is { } p) p.StyleSheetLoaded = true; }
+    }
+
+    /// <summary>
+    /// TextField::AdvanceFrame (sfr_gfx_03e.cpp:269-332) after SetStateChangeFlags: a changed translator re-sets the text
+    /// from the original text (:282); then a loaded sheet goes back to ready and, unless the text was just re-set, re-sets
+    /// it too (:304). The client also sets a failed sheet ready; parseCSS here never fails (no CSS parser). A re-set drops
+    /// appendText / replaceText changes, as in the client.
+    /// </summary>
+    internal void TextStatesChanged(bool translator)
+    {
+        bool set = false;
+        if (translator) { SetTextValue(originalText, originalIsHtml); set = true; }
+        if (sheet is AsStyleSheet { LoadingFinished: true } ss)
+        {
+            ss.LoadingFinished = false;
+            if (!set) { SetTextValue(originalText, originalIsHtml); set = true; }
+        }
+        if (set) { Changed(); needGeom = true; }
+    }
     [As] public uint textColor
     {
         get => Format?.color is { } c && !Rt.IsNullish(c) ? Rt.ToUint32(c) : 0;
@@ -2073,7 +2099,11 @@ public class AsStyleSheet : AsEventDispatcher
     readonly Dictionary<string, object> styles = new();
     [As] public void setStyle(string n, object v) => styles[n.ToLowerInvariant()] = v;
     [As] public object getStyle(string n) => styles.TryGetValue(n.ToLowerInvariant(), out var v) ? v : new AsObject(RT.ObjectClass);
-    [As] public void parseCSS(string s) { }
+    /// <summary>StyleManager state LoadingFinished (2): parsed, not yet seen by a field's frame; Ready (0) after it.</summary>
+    internal bool LoadingFinished;
+    // parseCSS (@0x1424b32f0, sfr_as3_13.cpp:2345): a parsed sheet goes LoadingFinished and flags the movie. The CSS itself
+    // is not parsed here (no movie uses a StyleSheet), so it never fails.
+    [As] public void parseCSS(string s) { LoadingFinished = true; if (RT.Player is { } p) p.StyleSheetLoaded = true; }
     [As] public void clear() => styles.Clear();
     [As] public AsArray styleNames => new(RT, styles.Keys.Cast<object>());
     [As] public AsTextFormat transform(object o) => (AsTextFormat)RT.GetClass("flash.text.TextFormat").Construct();

@@ -109,6 +109,13 @@ namespace Ms2.Avm2.Flash
         public readonly Dictionary<string, AsFunction> Callbacks = new();
         /// <summary>String-table lookup for texts that are keys ("$s_login_msg_id"); null = keep the key.</summary>
         public Func<string, string> Translate;
+        // FontManagerStates::CheckStateChange (sfr_gfx_07g.cpp:86-111): the translator the last frame saw, compared by
+        // reference as the client compares the pointer. The first frame only records it: the fields were built with it.
+        Func<string, string> translateSeen;
+        bool translateKnown;
+        /// <summary>Set by StyleSheet.parseCSS (sfr_as3_13.cpp:2345, the movie flag 0x80000) and by a text field taking a
+        /// parsed sheet: the next frame lets the fields with a loaded sheet re-set their text.</summary>
+        internal bool StyleSheetLoaded;
         /// <summary>Reads a URL the movie loads as text (XML tables); null = not found.</summary>
         public Func<string, string> ReadText;
         /// <summary>Loader.load: the host may put display objects into the loader (an image) or leave it empty.</summary>
@@ -1033,6 +1040,13 @@ namespace Ms2.Avm2.Flash
             // STILL-OPEN: the client queues enterFrame at AL_EnterFrame while the frame advances and runs it after the
             // advance; here it is sent before. Marked clips off the stage run after the stage's (see
             // SortByPlayList for the STILL-OPEN off-stage order).
+            if (!translateKnown) { translateKnown = true; translateSeen = Translate; }
+            else if (!ReferenceEquals(Translate, translateSeen) || StyleSheetLoaded)
+            {
+                bool translator = !ReferenceEquals(Translate, translateSeen);
+                translateSeen = Translate; StyleSheetLoaded = false;
+                RT.Guard("text states", null, (p: this, translator), static x => TextStates(x.p.Stage, x.translator));
+            }
             SendBroadcast("enterFrame");
             UpdateDrag();               // AvmSprite::AdvanceFrame: DoMouseDrag before the frame moves on
             if (advanceTimelines && playingClips.Count > 0) RT.Guard("advance", null, this, static p => p.AdvanceTimelines());
@@ -1048,6 +1062,29 @@ namespace Ms2.Avm2.Flash
             // is queued and run, and the flag is cleared after it, so a stage.invalidate() inside a render handler is
             // dropped. Nothing set: one bool test, no dispatch.
             if (RenderInvalidated) { SendBroadcast("render"); RenderInvalidated = false; }
+        }
+
+        /// <summary>
+        /// MovieImpl::Advance (sfr_gfx_01i.cpp:3916, 3964-3968): a changed translator, or a style sheet loaded, marks every
+        /// level's display list (SetStateChangeFlags: a container's children, sfr_gfx_06d.cpp:635; a button's state
+        /// characters, sfr_gfx_05c.cpp:603; a text field, sfr_gfx_03f.cpp:546), and each text field then re-sets its text
+        /// from the original (TextField::AdvanceFrame, sfr_gfx_03e.cpp:269-332). Runs only on those two triggers.
+        /// </summary>
+        static void TextStates(AsDisplayObject o, bool translator)
+        {
+            switch (o)
+            {
+                case AsTextField tf: tf.TextStatesChanged(translator); break;
+                case AsContainer c:
+                    for (int i = 0; i < c.Children.Count; i++) TextStates(c.Children[i], translator);
+                    break;
+                case AsSimpleButton b:
+                    if (b.upState != null) TextStates(b.upState, translator);
+                    if (b.overState != null) TextStates(b.overState, translator);
+                    if (b.downState != null) TextStates(b.downState, translator);
+                    if (b.hitTestState != null) TextStates(b.hitTestState, translator);
+                    break;
+            }
         }
 
         internal void RegisterPlaying(AsMovieClip mc)
