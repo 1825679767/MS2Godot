@@ -1737,7 +1737,7 @@ public sealed class ModelBuilder
     /// <summary>
     /// field_uv's uv_clamp: per drawn map (UvMaps order) its clamp mode, bit 2 map for S and 2 map + 1 for T
     /// (TexMap.ClampS / ClampT), where the clamp can change what is drawn: the map has a transform to draw
-    /// (<see cref="ModelMesh.DrawnTransform"/>), or the mesh's own uv on the map's uv set leaves 0..1 on that axis.
+    /// (<see cref="ModelMesh.DrawnTransform"/>; a KF sequence's controller on it counts, <see cref="ModelMesh.SeqUvMoves"/>), or the mesh's own uv on the map's uv set leaves 0..1 on that axis.
     /// The client sets every map's clamp mode on its texture stage (MS2FragmentShader::PrepareTextureStage,
     /// ms2fragmentshader.cpp:462, :681-682); a clamped map whose uv stays inside 0..1 keeps the plain sample (it differs
     /// by the half texel at the edge alone), so its sampler keeps the anisotropic filter.
@@ -1749,7 +1749,8 @@ public sealed class ModelBuilder
         {
             if (!m.Maps.TryGetValue(UvMaps[map], out var tm) || !(tm.ClampS || tm.ClampT)) continue;
             int cl = (tm.ClampS ? 1 : 0) | (tm.ClampT ? 2 : 0);
-            bool moved = false;
+            // a running uv controller, or a texture transform controller a KF sequence drives at play time (SEQ_UV), moves it
+            bool moved = m.SeqUvMoves(UvMaps[map]);
             foreach (var ua in m.UvAnims) moved |= ua.Slot == UvMaps[map];
             if (m.DrawnTransform(UvMaps[map], moved) == null) cl &= UvLeaves(tm.UvSet == 1 && m.Uvs1 != null ? m.Uvs1 : m.Uvs);
             bits |= cl << (2 * map);

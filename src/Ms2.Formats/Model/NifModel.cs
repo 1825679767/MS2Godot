@@ -319,6 +319,17 @@ public sealed class ModelMesh
     /// driven by KF sequence evaluators (<see cref="KfAnimation.TextureTransforms"/>; NiTextureTransformController::Update,
     /// NiTextureTransformController.cpp:110).</summary>
     public bool HasSeqUv;
+    /// <summary>The maps (bit = index in the texturing property's slot order: base, dark, detail, gloss, glow, bump,
+    /// normal, parallax, decal0) an NiTextureTransformController sits on, any flags: a KF sequence can move each of them,
+    /// past 0..1 too, whatever the mesh's own uv. A sequence drives only a controller already on the property, found by
+    /// type and id (NiMultiTargetPoseHandler::FillInfo, NiMultiTargetPoseHandler.cpp:1169-1198), so a map with none stays
+    /// where its uv puts it.</summary>
+    public int SeqUvSlots;
+    /// <summary>Whether a texture transform controller a KF sequence can drive sits on the map in this slot
+    /// (<see cref="SeqUvSlots"/>).</summary>
+    public bool SeqUvMoves(string slot) => Array.IndexOf(TextureSlotNames, slot) is var i && i >= 0 && (SeqUvSlots & (1 << i)) != 0;
+    /// <summary>The texturing property's map slots in file order (NiTexturingProperty base .. decal0).</summary>
+    public static readonly string[] TextureSlotNames = { "base", "dark", "detail", "gloss", "glow", "bump", "normal", "parallax", "decal0" };
 
     /// <summary>The static transform the field shaders draw a map with (ModelBuilder.SetUvTransforms), or null for none:
     /// the map's own NiTextureTransform, or the controller default one (NiTextureTransformController.cpp:146-151,
@@ -1008,7 +1019,7 @@ public sealed class ModelData
     /// <summary>NiNode and the node subclasses that only change how children are drawn (sorting, billboarding, switching).</summary>
     internal static bool IsNode(string type) => type is "NiNode" or "NiSortAdjustNode" or "NiBillboardNode" or "NiSwitchNode" or "NiLODNode";
 
-    static readonly string[] SlotNames = { "base", "dark", "detail", "gloss", "glow", "bump", "normal", "parallax", "decal0" };
+    static readonly string[] SlotNames = ModelMesh.TextureSlotNames;
 
     /// <summary>
     /// The flipbook (NiFlipController) and uv (NiTextureTransformController) controllers on the mesh's NiTexturingProperty.
@@ -1043,6 +1054,8 @@ public sealed class ModelData
                 if (cb.Type == "NiTextureTransformController")
                 {
                     mesh.HasSeqUv = true;
+                    int seqSlot = (int)cb.IntOr("Texture Slot", -1);
+                    if (cb.IntOr("Shader Map", 0) == 0 && seqSlot >= 0 && seqSlot < SlotNames.Length) mesh.SeqUvSlots |= 1 << seqSlot;
                     if ((cb.IntOr("Flags", 0) & 0x20) != 0) continue;
                 }
                 long flags = cb.IntOr("Flags", 0);

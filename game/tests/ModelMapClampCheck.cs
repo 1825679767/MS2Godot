@@ -23,6 +23,10 @@ namespace Ms2Godot.Tests;
 public partial class ModelMapClampCheck : Node
 {
     const string Archive = "Resource/Model/Effect", Nif = "item/enchant/eff_staffenchant_type1_level2.nif", Ring = "electric_circle";
+    const string SeqNif = "item/eff_dropeffect_elite.nif";
+    // the beam's maps a sequence can move (a texture transform controller on them) and their place in field_uv's uv_clamp (ModelBuilder.UvMaps: base 0, glow 2)
+    static readonly string[] SeqMaps = { "base", "glow" };
+    static readonly int[] SeqBits = { 0, 2 };
     const int Size = 128, Frames = 8;
     const float SceneTime = 0.05f;
     static readonly StringName SceneTimeParam = "ms2_scene_time";
@@ -60,6 +64,51 @@ public partial class ModelMapClampCheck : Node
             views.Add((m.Name, View(mi.Mesh, mat), View(mi.Mesh, wrapped)));
         }
         if (views.Count == 0) fails.Add($"{Nif}: no plane with a clamped {Ring} base map");
+        SeqMoved(packs, builder);
+    }
+
+    /// <summary>
+    /// A map a KF sequence can move keeps its whole clamp mode. A sequence drives only a controller the nif already has on the
+    /// property (NiMultiTargetPoseHandler::FillInfo binds by controller type and id, NiMultiTargetPoseHandler.cpp:1169-1198), so
+    /// the maps it can move are those with a texture transform controller (ModelMesh.SeqUvSlots); the loot drop beam
+    /// (item/eff_dropeffect_elite.nif) has one on its planes' clamped base maps. Built, those materials carry both axes' bits.
+    /// Those maps also have their own transform, a free-running controller and uv past 0..1, each of which keeps the bits
+    /// already, so the same mesh is then read once more with all three gone: the sequence's controller alone still keeps the
+    /// bits (no map in either data set has that case today; it is the one the mask decides).
+    /// </summary>
+    void SeqMoved(PackSet packs, ModelBuilder builder)
+    {
+        if (!packs.Exists(Archive, SeqNif)) { fails.Add($"{SeqNif}: not in this data"); return; }
+        var md = ModelData.Load(NifFile.Load(ModelBuilder.SharedSpec(Settings.NifXml), packs.Read(Archive, SeqNif)));
+        var root = builder.BuildEffect(md, "Drop", SeqNif);
+        AddChild(root);
+        root.Visible = false;
+        int seen = 0;
+        foreach (var m in md.Meshes)
+        {
+            for (int map = 0; map < SeqMaps.Length; map++)
+            {
+                if ((m.SeqUvSlots & (1 << Array.IndexOf(ModelMesh.TextureSlotNames, SeqMaps[map]))) == 0) continue;
+                if (!m.Maps.TryGetValue(SeqMaps[map], out var tm) || !(tm.ClampS || tm.ClampT)) continue;
+                var mi = root.FindChildren(ModelBuilder.MeshNodeName(m), nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().FirstOrDefault();
+                if (mi?.GetActiveMaterial(0) is not ShaderMaterial mat) { fails.Add($"{SeqNif} {m.Name}: no shader material"); continue; }
+                int want = ((tm.ClampS ? 1 : 0) | (tm.ClampT ? 2 : 0)) << (2 * SeqBits[map]);
+                int bits = mat.GetShaderParameter(ShaderParam.UvClamp).AsInt32();
+                // the sequence's controller alone: no own transform, no free-running or holding controller on the map, the uv
+                // inside 0..1
+                tm.Transform = null;
+                m.UvAnims.RemoveAll(u => u.Slot == SeqMaps[map]);
+                m.UvHolds.RemoveAll(u => u.Slot == SeqMaps[map]);
+                if (m.Uvs != null) m.Uvs = m.Uvs.Select(u => Math.Clamp(u, 0f, 1f)).ToArray();
+                if (m.Uvs1 != null) m.Uvs1 = m.Uvs1.Select(u => Math.Clamp(u, 0f, 1f)).ToArray();
+                int seqOnly = ModelBuilder.UvClamp(m);
+                GD.Print($"model map clamp: {SeqNif} {m.Name} {SeqMaps[map]} uv_clamp {bits}, sequence's controller alone {seqOnly} (want bits {want} set)");
+                if ((bits & want) != want) fails.Add($"{SeqNif} {m.Name}: its clamped {SeqMaps[map]} map has a texture transform controller, uv_clamp {bits} lacks bits {want}");
+                if ((seqOnly & want) != want) fails.Add($"{SeqNif} {m.Name}: a sequence can move its clamped {SeqMaps[map]} map, but with its uv inside 0..1 uv_clamp {seqOnly} lacks bits {want}");
+                seen++;
+            }
+        }
+        if (seen == 0) fails.Add($"{SeqNif}: no clamped map with a texture transform controller");
     }
 
     // the mesh alone in its own world, drawn on black by an orthographic camera looking down -z at its local box
