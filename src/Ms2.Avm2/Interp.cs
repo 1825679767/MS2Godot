@@ -487,13 +487,17 @@ public static class Interp
     internal static AsClass TypeClass(Runtime rt, AbcContext ctx, int mn)
     {
         if (mn == 0) return null;
+        // per AbcContext, no invalidation hook: assumes the runtime's definitions are append-only (Runtime.Load)
+        if (ctx.TypeClasses != null && ctx.TypeClasses.TryGetValue(mn, out var known)) return known;
         var nm = ctx.NameAt(mn);
         if (nm.Local == "*" || nm.Local == null) return null;
         var holder = rt.FindDefinition(nm);
         if (holder == null) { rt.NoteMissing("type " + Qual(nm)); return null; }
         var v = rt.GetProperty(holder, nm);
-        if (ctx.Abc.Multinames[mn].Kind == 0x1D) return rt.VectorClass;
-        return v as AsClass;
+        var c = ctx.Abc.Multinames[mn].Kind == 0x1D ? rt.VectorClass : v as AsClass;
+        // a native-table answer is not kept: a script defined later with the same name would come first
+        if (c != null && holder is ScriptObject) (ctx.TypeClasses ??= new())[mn] = c;
+        return c;
     }
 
     internal static object Coerce(Runtime rt, AbcContext ctx, int mn, string t, object v)
