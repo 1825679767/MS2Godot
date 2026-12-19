@@ -204,10 +204,10 @@ public sealed class ItemOptionTables
     internal (int Randoms, int Constants) RowsRead => (randoms.IsValueCreated ? randoms.Value.RowsRead : 0, constants.IsValueCreated ? constants.Value.RowsRead : 0);
 
     /// <summary>The tables, for <see cref="Loads"/>.</summary>
-    internal enum Table { Stats, Specials, Randoms, Variations, Limits, Constants, SingleGrades, ExclusiveNames }
+    internal enum Table { Stats, Specials, Randoms, Variations, Limits, Constants, SingleGrades, ExclusiveNames, Picks }
 
     /// <summary>How many times each table was read (by <see cref="Table"/>), for the tests: at most once each.</summary>
-    internal readonly int[] Loads = new int[8];
+    internal readonly int[] Loads = new int[9];
 
     Lazy<T> Once<T>(Table table, Func<T> load) => new(() =>
     {
@@ -231,7 +231,7 @@ public sealed class ItemOptionTables
         limits = Once(Table.Limits, LoadLimits);
         constants = Once(Table.Constants, LoadConstants);
         singleGrades = Once(Table.SingleGrades, LoadSingleGrades);
-        picks = new(ParsePicks, LazyThreadSafetyMode.ExecutionAndPublication);
+        picks = Once(Table.Picks, ParsePicks);
         exclusiveNames = Once(Table.ExclusiveNames, LoadExclusiveNames);
     }
 
@@ -1028,9 +1028,13 @@ public sealed class ItemOptionTables
     /// GMS2 table/itemoptionpick.xml, the constant side: one row per optionPickID (the item file's &lt;option optionID&gt;) and
     /// itemGrade whose constant_value lists "name,luaIndex" pairs, the same pair the KMS createType 3 rows hold (<c>&lt;v name
     /// luaIndex&gt;</c>), so each is a formula reference (<see cref="ItemOptionConstantFormula"/>) with no stored value. Read only
-    /// for an item whose constant code has no row of itemoption/constant/ (<see cref="ConstantOptions"/>). Empty on KMS.
-    /// INFERRED from the data (the same names and indexes as the KMS createType 3 rows; the 13250290 family has no other source of
-    /// its attack); STILL-OPEN: the GMS2 client's reader is packed, so unread.
+    /// for an item whose constantMakeType is 2 and whose constant code has no row of itemoption/constant/ (<see cref="ConstantOptions"/>).
+    /// constant_rate is empty in all 222 rows, so it is not read. Empty on KMS.
+    /// The GMS2 client reads this table at 0x14038c7b0 (file "itemOptionPick.xml": optionPickID at +0x18, itemGrade at +0x1c, randomPick,
+    /// constant_value/constant_rate, static_value/static_rate, random_value/random_rate; value fields parsed at 0x14038db10; rows in a hash
+    /// map by optionPickID; called at 0x140388b5d from the loader 0x1403888f0), and the item side at 0x140353f10 (see <see cref="ItemData.OptionId"/>).
+    /// INFERRED, not read from the client: that the constant rows win over a pick row, that only constantMakeType 2 uses the pick (the rule of
+    /// the upstream server), and that the formula is the createType 3 one. STILL-OPEN: the client code that consumes the table.
     /// </summary>
     Dictionary<int, List<Constant>> ParsePicks()
     {
@@ -1140,11 +1144,14 @@ public sealed class ItemOptionTables
         }
     }
 
+    /// <summary>True when the item's optionID has pick rows and its constantMakeType is 2 (GMS2).</summary>
+    bool HasPickRow(ItemData d) => d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.ContainsKey(d.OptionId);
+
     /// <summary>True when the item's constant code has rows (<see cref="ConstantOptions"/>), or, on GMS2, its optionID has pick rows
-    /// (<see cref="ParsePicks"/>): the items for which a constant option can resolve at all. The rest (GMS2 weapons whose code is 1,
-    /// 3 or 4, or whose optionID has no pick row) have no data to resolve from.</summary>
+    /// (<see cref="ParsePicks"/>) and its constantMakeType is 2: the items for which a constant option can resolve at all. The rest (GMS2 weapons whose code is 1,
+    /// 3 or 4, or whose optionID has no pick row, or whose constantMakeType is not 2) have no data to resolve from.</summary>
     public bool HasConstantSource(ItemData d) =>
-        d != null && (Constants().TryGetValue(d.ConstantId, out _) || (d.OptionId != 0 && picks.Value.ContainsKey(d.OptionId)));
+        d != null && (Constants().TryGetValue(d.ConstantId, out _) || HasPickRow(d));
 
     /// <summary>
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
@@ -1157,7 +1164,7 @@ public sealed class ItemOptionTables
         var stat = new Dictionary<int, int>();
         var special = new Dictionary<int, int>();
         if (d == null) return (stat, special);
-        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && picks.Value.TryGetValue(d.OptionId, out list))) return (stat, special);
+        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.TryGetValue(d.OptionId, out list))) return (stat, special);
         Constant pick = null;
         int best = 0;
         foreach (var c in list)

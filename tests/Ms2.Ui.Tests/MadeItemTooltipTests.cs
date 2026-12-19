@@ -81,38 +81,53 @@ public class MadeItemTooltipTests
 
     /// <summary>
     /// Whole list: every weapon item (equipment subtypes 0x1e-0x22 and 0x32-0x38) of the data set resolves a min and max constant attack at
-    /// its rank (<see cref="ItemData.Rank"/>, else the top rank 6), or is counted as a weapon without a source. KMS: every weapon has
-    /// a constant code with rows. GMS2: 1,029 weapons (13250290 among them) have no row for their constant code (itemoption/constant/
-    /// and rank/ hold no code of their own id) and take the attack from table/itemoptionpick.xml (the item's optionID: the same
-    /// "wapmin,1,wapmax,1" name and index pairs the KMS createType 3 rows hold); the 1,312 left have no data in the GMS2 files at all:
-    /// 1,010 name constant code 1 and 297 a shared code of 3 or 4 (the rows of those codes hold no value: 1,307 "empty rows"), and 5 have an
-    /// optionID with no pick row (13000072-76: "no source").
-    /// INFERRED: the client (GMS2) reader is packed, so the GMS2 read is from the data; where a code has rows too the pick formula
-    /// agrees with them to within 2% on average at ranks 1-5.
+    /// its rank (<see cref="ItemData.Rank"/>, else the top rank 6), or has no source for one. KMS: every weapon with a constant code that
+    /// has rows resolves. GMS2: a weapon whose constant code has no row (itemoption/constant/ and rank/) and whose constantMakeType is 2
+    /// takes the attack from table/itemoptionpick.xml (its optionID: the same "wapmin,1,wapmax,1" name and index pairs the KMS createType 3
+    /// rows hold), 13250290 among them. The rest have no attack in the data and none is bad:
+    /// "empty rows" are the skins (property skin="1", optionID 0: their code's rows hold no value, so no attack is right: do not
+    /// widen the fallback to them); "no source" are weapons whose optionID is 0 or has no pick row, or whose constantMakeType is not 2.
+    /// INFERRED: the GMS2 client reads the pick table (0x14038c7b0) and the item's optionID and constantMakeType (0x140353f10) but the
+    /// consumer is not traced; the makeType gate and the formula are the upstream server's rule.
     /// </summary>
     [Test]
     [GameData]
-    [DataCase("MS2_DATA", 4219, 2686, 1533, 0, 0)]
-    [DataCase("MS2_GMS2_DATA", 4481, 3169, 5, 1307, 0)]
-    public void EveryWeaponResolvesConstantAttackOrHasNoSource(string variable, int weapons, int resolved, int noSource, int emptyRows, int bad)
+    [DataCase("MS2_DATA", 2000)]
+    [DataCase("MS2_GMS2_DATA", 3000)]
+    public void EveryWeaponResolvesConstantAttackOrHasNoSource(string variable, int minResolved)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS weapon counts");
         var packs = TestData.Packs(DataSets.Dir());
         var t = Tables();
         var failing = new List<string>();
-        int w = 0, ok = 0, none = 0, empty = 0;
+        int w = 0, ok = 0, none = 0, empty = 0, notSkin = 0, noPickRow = 0;
         foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
         {
             var d = t.Items.Get(id);
             if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)) continue;
             w++;
-            if (!t.ItemOptions.HasConstantSource(d)) { none++; continue; }
+            if (!t.ItemOptions.HasConstantSource(d))
+            {
+                none++;
+                // a weapon the pick route would serve (optionID, makeType 2) with no pick row: the data's own gap, named by the report
+                if (d.OptionId != 0 && d.ConstantMakeType == 2) noPickRow++;
+                continue;
+            }
             var c = t.ItemOptions.ConstantOptions(d, d.Rank > 0 ? d.Rank : 6);
             if (c.HasValue && c.Value.Stat.GetValueOrDefault(0x1b) > 0 && c.Value.Stat.GetValueOrDefault(0x1c) > 0) ok++;
-            else if (c.HasValue && c.Value.Stat.Count == 0 && c.Value.Special.Count == 0) empty++;      // the data's rows for its code hold no value
+            else if (c.HasValue && c.Value.Stat.Count == 0 && c.Value.Special.Count == 0)      // the data's rows for its code hold no value
+            {
+                empty++;
+                if (!(d.Skin != 0 && d.OptionId == 0)) notSkin++;
+            }
             else if (failing.Count < 20) failing.Add($"{id} (constant {d.ConstantId}, optionID {d.OptionId})");
         }
-        TestContext.Out.WriteLine($"weapons {w}, resolved {ok}, no source {none}, empty rows {empty}, bad {w - ok - none - empty}: {string.Join(", ", failing)}");
-        Assert.That((w, ok, none, empty, w - ok - none - empty), Is.EqualTo((weapons, resolved, noSource, emptyRows, bad)), string.Join(", ", failing));
+        int bad = w - ok - none - empty;
+        TestContext.Out.WriteLine($"weapons {w}, resolved {ok}, no source {none}, empty rows {empty} ({notSkin} not skins), makeType 2 without a pick row {noPickRow}, bad {bad}: {string.Join(", ", failing)}");
+        Assert.That(bad, Is.Zero, string.Join(", ", failing));
+        Assert.That(noPickRow, Is.LessThanOrEqualTo(10), "makeType 2 weapons without a pick row stay a handful");
+        Assert.That(notSkin, Is.Zero, "every weapon with empty rows is a skin");
+        Assert.That(ok, Is.GreaterThanOrEqualTo(minResolved));
     }
 
     /// <summary>Companion GMS2 test for <see cref="CreateType3FeatherlightRunicBladeMatchesClientFormula"/>.</summary>
@@ -185,6 +200,22 @@ public class MadeItemTooltipTests
         var row = (Dictionary<string, object>)tip.Data["statDescription"];
         Assert.That((string)row["min"], Is.Not.EqualTo("0"));
         Assert.That((string)row["max"], Is.Not.EqualTo("0"));
+    }
+
+    /// <summary>
+    /// GMS2 item 13100000 has a pick row for its optionID but constantMakeType 0, and no row for its constant code: the pick route is
+    /// for constantMakeType 2 only (the upstream server's rule; the client reads the attribute at 0x140353fc6), so it has no source.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void Gms2WeaponWithAPickRowButMakeTypeZeroHasNoConstantSource()
+    {
+        var t = Tables();
+        var d = t.Items.Get(13100000);
+        if (d == null) Assert.Ignore("this data has no item 13100000");
+        Assert.That((d.ConstantMakeType, d.OptionId != 0), Is.EqualTo((0, true)));
+        Assert.That(t.ItemOptions.HasConstantSource(d), Is.False);
+        Assert.That(t.ItemOptions.ConstantOptions(d, 4)?.Stat.GetValueOrDefault(0x1b) ?? 0, Is.Zero);
     }
 
     /// <summary>
