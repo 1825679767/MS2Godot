@@ -44,7 +44,7 @@ public class GameReleaseGuardTests
         var start = Body(Code("audio/FieldAudio.Rolloff.cs"), "void Start3d(");
         var notStarted = start[start.IndexOf("started3d[slot] = false", StringComparison.Ordinal)..];
         Assert.That(notStarted[..notStarted.IndexOf("return;", StringComparison.Ordinal)], Does.Contain("Played(slot)")
-            .And.Contain("voiceSlots.Free(slot)"), "a one-shot not started holds no voice slot for its length");
+            .And.Contain("ui.EventLimits.Free(slot)"), "a one-shot not started holds no pool voice slot for its length");
     }
 
     [Test]
