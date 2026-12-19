@@ -211,6 +211,8 @@ public sealed class ItemData
     /// (<see cref="ItemOptionTables.RandomOptionRange"/>).
     /// </summary>
     public int RandomMakeType = -1, OptionLevel = 1, OptionLevelFactor;
+    /// <summary>GMS2 item files only: &lt;option optionID&gt;, the optionPickID of table/itemoptionpick.xml (0 where the file has none).</summary>
+    public int OptionId;
     /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
     public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
@@ -359,6 +361,7 @@ public sealed class ItemData
             }
             Int(opt, "optionLevel", ref d.OptionLevel);
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
+            Int(opt, "optionID", ref d.OptionId);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {

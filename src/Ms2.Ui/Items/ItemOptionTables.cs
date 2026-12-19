@@ -56,6 +56,7 @@ public sealed class ItemOptionTables
     readonly Lazy<Dictionary<int, EnchantLimit>> limits;
     readonly Lazy<Rows<List<Constant>>> constants;
     readonly Lazy<Dictionary<int, int>> singleGrades;
+    readonly Lazy<Dictionary<int, List<Constant>>> picks;
     readonly Lazy<HashSet<string>> exclusiveNames;
     // Set inside LoadRandoms() before randoms.Value is published by LazyThreadSafetyMode.ExecutionAndPublication.
     bool gms2Randoms;
@@ -230,6 +231,7 @@ public sealed class ItemOptionTables
         limits = Once(Table.Limits, LoadLimits);
         constants = Once(Table.Constants, LoadConstants);
         singleGrades = Once(Table.SingleGrades, LoadSingleGrades);
+        picks = new(ParsePicks, LazyThreadSafetyMode.ExecutionAndPublication);
         exclusiveNames = Once(Table.ExclusiveNames, LoadExclusiveNames);
     }
 
@@ -1023,6 +1025,36 @@ public sealed class ItemOptionTables
     Rows<List<Constant>> Constants() => constants.Value;
 
     /// <summary>
+    /// GMS2 table/itemoptionpick.xml, the constant side: one row per optionPickID (the item file's &lt;option optionID&gt;) and
+    /// itemGrade whose constant_value lists "name,luaIndex" pairs, the same pair the KMS createType 3 rows hold (<c>&lt;v name
+    /// luaIndex&gt;</c>), so each is a formula reference (<see cref="ItemOptionConstantFormula"/>) with no stored value. Read only
+    /// for an item whose constant code has no row of itemoption/constant/ (<see cref="ConstantOptions"/>). Empty on KMS.
+    /// INFERRED from the data (the same names and indexes as the KMS createType 3 rows; the 13250290 family has no other source of
+    /// its attack); STILL-OPEN: the GMS2 client's reader is packed, so unread.
+    /// </summary>
+    Dictionary<int, List<Constant>> ParsePicks()
+    {
+        var picks = new Dictionary<int, List<Constant>>();
+        if (packs == null || !packs.Exists("Xml", "table/itemoptionpick.xml")) return picks;
+        foreach (var e in Root("table/itemoptionpick.xml").Elements("itemOptionPick"))
+        {
+            int id = Int(e, "optionPickID");
+            if (id == 0 || !FeatureOn(e)) continue;
+            var tokens = ((string)e.Attribute("constant_value") ?? "").Split(',');
+            var values = new List<ConstantValue>();
+            for (int i = 0; i + 1 < tokens.Length; i += 2)
+            {
+                if (tokens[i].Length == 0) continue;
+                int stat = FindStatByName(tokens[i]);
+                if (stat != -1) values.Add(new ConstantValue(stat, 0, 0, (uint)ItemData.Atoi(tokens[i + 1]), IsRef: true));
+            }
+            if (!picks.TryGetValue(id, out var list)) picks[id] = list = new();
+            list.Add(new Constant(Int(e, "itemGrade"), values));
+        }
+        return picks;
+    }
+
+    /// <summary>
     /// Reads now the option tables the first equipment tooltip reads: the stat and special ability names and the enchant
     /// limits (the field's prefetch, GameTables.PrefetchItemTooltip). The constant and random options are not read here: a
     /// made item's tooltip (ItemTooltip.MadeRecord) and a socket's gem line read them, from the per-install cache
@@ -1108,6 +1140,12 @@ public sealed class ItemOptionTables
         }
     }
 
+    /// <summary>True when the item's constant code has rows (<see cref="ConstantOptions"/>), or, on GMS2, its optionID has pick rows
+    /// (<see cref="ParsePicks"/>): the items for which a constant option can resolve at all. The rest (GMS2 weapons whose code is 1,
+    /// 3 or 4, or whose optionID has no pick row) have no data to resolve from.</summary>
+    public bool HasConstantSource(ItemData d) =>
+        d != null && (Constants().TryGetValue(d.ConstantId, out _) || (d.OptionId != 0 && picks.Value.ContainsKey(d.OptionId)));
+
     /// <summary>
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
     /// the item's constantId at <paramref name="rank"/>, the last rank of the code whose grade is not above it, as
@@ -1118,7 +1156,8 @@ public sealed class ItemOptionTables
     {
         var stat = new Dictionary<int, int>();
         var special = new Dictionary<int, int>();
-        if (d == null || !Constants().TryGetValue(d.ConstantId, out var list)) return (stat, special);
+        if (d == null) return (stat, special);
+        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && picks.Value.TryGetValue(d.OptionId, out list))) return (stat, special);
         Constant pick = null;
         int best = 0;
         foreach (var c in list)

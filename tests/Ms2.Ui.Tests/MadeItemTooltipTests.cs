@@ -32,7 +32,10 @@ public class MadeItemTooltipTests
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
                     if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38) || d.ConstantId == 0) continue;
-                    if (t.ItemOptions.ConstantOptions(d, item.Rarity) is not { } c || !c.Stat.TryGetValue(0x1b, out int min) || min == 0) continue;
+                    if (!t.ItemOptions.HasConstantSource(d)) continue;      // no row for its code and no pick row: nothing to resolve from
+                    var c = t.ItemOptions.ConstantOptions(d, item.Rarity);
+                    int min = c.HasValue ? c.Value.Stat.GetValueOrDefault(0x1b) : 0;
+                    Assert.That(min, Is.GreaterThan(0), $"item {entry.ItemId} rank {item.Rarity} min attack");
                     var tip = new ItemTooltip(model, 0x200);
                     Assert.That(tip.Fill(item), Is.True);
                     var row = (Dictionary<string, object>) tip.Data["statDescription"];
@@ -76,6 +79,42 @@ public class MadeItemTooltipTests
         Assert.That((string)row["max"], Is.EqualTo("488"));
     }
 
+    /// <summary>
+    /// Whole list: every weapon item (equipment subtypes 0x1e-0x22 and 0x32-0x38) of the data set resolves a min and max constant attack at
+    /// its rank (<see cref="ItemData.Rank"/>, else the top rank 6), or is counted as a weapon without a source. KMS: every weapon has
+    /// a constant code with rows. GMS2: 1,029 weapons (13250290 among them) have no row for their constant code (itemoption/constant/
+    /// and rank/ hold no code of their own id) and take the attack from table/itemoptionpick.xml (the item's optionID: the same
+    /// "wapmin,1,wapmax,1" name and index pairs the KMS createType 3 rows hold); the 1,312 left have no data in the GMS2 files at all:
+    /// 1,010 name constant code 1 and 297 a shared code of 3 or 4 (the rows of those codes hold no value: 1,307 "empty rows"), and 5 have an
+    /// optionID with no pick row (13000072-76: "no source").
+    /// INFERRED: the client (GMS2) reader is packed, so the GMS2 read is from the data; where a code has rows too the pick formula
+    /// agrees with them to within 2% on average at ranks 1-5.
+    /// </summary>
+    [Test]
+    [GameData]
+    [DataCase("MS2_DATA", 4219, 2686, 1533, 0, 0)]
+    [DataCase("MS2_GMS2_DATA", 4481, 3169, 5, 1307, 0)]
+    public void EveryWeaponResolvesConstantAttackOrHasNoSource(string variable, int weapons, int resolved, int noSource, int emptyRows, int bad)
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var t = Tables();
+        var failing = new List<string>();
+        int w = 0, ok = 0, none = 0, empty = 0;
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = t.Items.Get(id);
+            if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)) continue;
+            w++;
+            if (!t.ItemOptions.HasConstantSource(d)) { none++; continue; }
+            var c = t.ItemOptions.ConstantOptions(d, d.Rank > 0 ? d.Rank : 6);
+            if (c.HasValue && c.Value.Stat.GetValueOrDefault(0x1b) > 0 && c.Value.Stat.GetValueOrDefault(0x1c) > 0) ok++;
+            else if (c.HasValue && c.Value.Stat.Count == 0 && c.Value.Special.Count == 0) empty++;      // the data's rows for its code hold no value
+            else if (failing.Count < 20) failing.Add($"{id} (constant {d.ConstantId}, optionID {d.OptionId})");
+        }
+        TestContext.Out.WriteLine($"weapons {w}, resolved {ok}, no source {none}, empty rows {empty}, bad {w - ok - none - empty}: {string.Join(", ", failing)}");
+        Assert.That((w, ok, none, empty, w - ok - none - empty), Is.EqualTo((weapons, resolved, noSource, emptyRows, bad)), string.Join(", ", failing));
+    }
+
     /// <summary>Companion GMS2 test for <see cref="CreateType3FeatherlightRunicBladeMatchesClientFormula"/>.</summary>
     [Test]
     [GameData("gms2")]
@@ -100,10 +139,9 @@ public class MadeItemTooltipTests
     /// createType 3 constant code). Companion GMS2 test: <see cref="AMadeWeaponsTooltipShowsItsConstantAttack"/>.
     /// </summary>
     [Test]
-    [GameData("kms")]
+    [GameData]
     public void EveryPreviewedWeaponResolvesCreateType3ConstantAttack()
     {
-        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 createType 3 constant rows resolve 0 attack for some previewed weapons (item 13250290); KMS-only whole list");
         var t = Tables();
         var seen = new HashSet<int>();
         int checkedCount = 0;
@@ -115,6 +153,7 @@ public class MadeItemTooltipTests
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
                     if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38) || d.ConstantId == 0) continue;
+                    if (!t.ItemOptions.HasConstantSource(d)) continue;      // GMS2 weapons of code 1/3/4: no row to resolve from (see the whole-list sweep)
                     var c = t.ItemOptions.ConstantOptions(d, item.Rarity);
                     Assert.That(c.HasValue, Is.True, $"item {entry.ItemId} rank {item.Rarity} constantID {d.ConstantId}");
                     Assert.That(c.Value.Stat.GetValueOrDefault(0x1b), Is.GreaterThan(0), $"item {entry.ItemId} min attack");
@@ -123,6 +162,29 @@ public class MadeItemTooltipTests
                 }
         TestContext.Out.WriteLine($"previewed weapons checked (including createType 3): {checkedCount}");
         Assert.That(checkedCount, Is.GreaterThanOrEqualTo(60));
+    }
+
+    /// <summary>
+    /// GMS2 item 13250290 (optionID 132010101, no row for its constant code) takes its attack from the pick table's
+    /// "wapmin,1,wapmax,1" pair (INFERRED, see <see cref="EveryWeaponResolvesConstantAttackOrHasNoSource"/>): its tooltip showed 0 and 0.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void Gms2WeaponWithOnlyAPickRowShowsItsConstantAttack()
+    {
+        var t = Tables();
+        var model = new UiModel(t);
+        var item = Item.Create(t.Items, 13250290, 4);
+        if (item == null) Assert.Ignore("this data has no item 13250290");
+        Assert.That(t.ItemOptions.HasConstantSource(item.Data), Is.True);
+        var c = t.ItemOptions.ConstantOptions(item.Data, 4);
+        Assert.That(c.Value.Stat.GetValueOrDefault(0x1b), Is.GreaterThan(0));
+        Assert.That(c.Value.Stat.GetValueOrDefault(0x1c), Is.GreaterThan(c.Value.Stat.GetValueOrDefault(0x1b)));
+        var tip = new ItemTooltip(model, 0x200);
+        Assert.That(tip.Fill(item), Is.True);
+        var row = (Dictionary<string, object>)tip.Data["statDescription"];
+        Assert.That((string)row["min"], Is.Not.EqualTo("0"));
+        Assert.That((string)row["max"], Is.Not.EqualTo("0"));
     }
 
     /// <summary>
