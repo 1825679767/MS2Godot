@@ -55,3 +55,4 @@ own_dash_cancel	-		--options-file @OPTS@ --no-npcs
 plot_cubes	-		--dir @TMP@ --frames 8	
 closed_retention	-			900
 cube_dup	-		--dir @TMP@ --frames 40	
+language_pick	-		--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg
