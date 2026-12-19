@@ -118,6 +118,19 @@ public class FlashKeysTests
     }
 
     [Test]
+    public void OwnFlashTextNeverReplacesAKeyTheDataHas()
+    {
+        const string key = "$s_inventory_unlimited_enchant";
+        Assert.That(GameStrings.OwnFlashText.ContainsKey(key), Is.True);
+        var map = new Dictionary<string, string> { [key] = "the data's own text" };
+        GameStrings.FillMissing(map, GameStrings.OwnFlashText);
+        Assert.That(map[key], Is.EqualTo("the data's own text"), "a data row wins over our own English");
+        foreach (var own in GameStrings.OwnFlashText.Keys)
+            Assert.That(map.ContainsKey(own), Is.True, own + ": an absent key takes our own text");
+        Assert.That(map[key], Is.Not.EqualTo(GameStrings.OwnFlashText[key]));
+    }
+
+    [Test]
     public void FillMissingWithSkipHangulLeavesAKoreanTextOut()
     {
         var fallback = new Dictionary<string, string> { ["$s_en"] = "Select an option", ["$s_ko"] = "\uC635\uC158 \uC120\uD0DD", ["$s_jamo"] = "\u3131 key" };

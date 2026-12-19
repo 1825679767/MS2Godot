@@ -366,8 +366,28 @@ public sealed class GameStrings
         }
         else if (language == "kr" && FindXml(packs, "string/en/korflash.xml") != null)
             FillMissing(map, FolderFlashTable(packs, "en", locale));
+        FillMissing(map, OwnFlashText);
         return map;
     }
+
+    /// <summary>
+    /// Our own English for Flash keys a data set's string tables lack while its feature.xml turns the feature on, so the client's
+    /// translator would show the raw key: the GMS2 data enables UnlimitedEnchant (NA level 1, Live row 47) and its bag button
+    /// and dialog ask for these keys, yet no GMS2 table has a row for them (the KMS tables do). Written here, not copied from
+    /// either data set; it fills only keys no table of the data has (<see cref="FillMissing"/>), so a data set that carries the
+    /// text keeps its own. The client reads no such list (ours).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> OwnFlashText = new Dictionary<string, string>
+    {
+        ["$s_inventory_unlimited_enchant"] = "Limit Break",
+        ["$s_inventory_unlimited_enchant_tooltip"] = "<FONT color='#FFD200' size='15' >Limit Break</FONT>\n<FONT size='3'> </FONT>\nPush a piece of equipment past its enchant cap.\nCalls the NPC who performs limit breaks.",
+        ["$s_inventory_unlimited_enchant_disable_tooltip"] = "<FONT color='#FFD200' size='15' >Limit Break</FONT>\n<FONT size='3'> </FONT>\nPush a piece of equipment past its enchant cap.",
+        ["$s_unlimited_enchant_dialog_title"] = "Gear to take past its cap",
+        ["$s_unlimited_enchant_dialog_notice"] = "Pick the piece to push further",
+        ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
+        ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
+        ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+    };
 
     /// <summary>The three Flash string files of one string folder, as the client loads them.</summary>
     static Dictionary<string, string> FolderFlashTable(PackSet packs, string language, string locale)
