@@ -516,8 +516,10 @@ public class GameOptionDialogTests
         d.Call("OnOpenTab", 6);
         d.Call("OnTabInit", 6);
         Assert.That(t.Index["m_fsr"], Is.EqualTo(3));
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.True, "Performance is on, so the sharpness slider is awake");
         d.ResetPages(1);
         Assert.That(t.Index["m_fsr"], Is.EqualTo(0));
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.False, "back on Off: the sharpness slider is greyed again");
     }
 
     /// <summary>The FSR row keeps its place: first in the Performance section, ahead of the sharpness slider.</summary>

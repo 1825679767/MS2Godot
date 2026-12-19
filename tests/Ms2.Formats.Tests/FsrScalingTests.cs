@@ -121,6 +121,8 @@ public class FsrScalingTests
     [TestCase("0.25", "Custom (25%)")]
     [TestCase("0.8", "Custom (80%)")]
     [TestCase("0.6667", "Custom (67%)")]
+    [TestCase("0.996", "Custom (99%)")]
+    [TestCase("0.9985", "Custom (99%)")]
     public void ACustomScaleGetsASixthSelectedEntryThatKeepsItsOwnNumber(string value, string label)
     {
         float scale = FsrScaling.Parse(value, out var known);

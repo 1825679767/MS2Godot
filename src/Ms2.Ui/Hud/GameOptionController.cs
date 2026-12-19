@@ -501,6 +501,16 @@ public sealed class GameOptionController : UiController, IOptionTab
         // the rows are an array (OwnOptionSlice's layout): read as one, not through IReadOnlyList, whose array helper over
         // the OwnRow struct no precompiled image holds (2 methods JIT-compiled at the first options open)
         var rowArr = rows as OwnRow[] ?? CopyRows(rows);
+        // plain dropdown rows of one section share one x (the widest label's), so a long label does not push only its own
+        // dropdown to the right of its neighbours
+        var sectionDd = new List<AsObject>();
+        double sectionDdX = 0;
+        void AlignSectionDropdowns()
+        {
+            for (int i = 0; i < sectionDd.Count; i++) Host.Set(sectionDd[i], "x", sectionDdX);
+            sectionDd.Clear();
+            sectionDdX = 0;
+        }
 
         AsTextField Text(string name, string text, double ty, double? tx = null)
         {
@@ -524,6 +534,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             switch (row.Kind)
             {
                 case OwnRowKind.Line:
+                    AlignSectionDropdowns();
                     y += LastRowToLine;
                     if (NewMovieControl(line.Class.Name) is { } l)
                     {
@@ -536,6 +547,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += LineToHeader;
                     break;
                 case OwnRowKind.Header:
+                    AlignSectionDropdowns();
                     Text(null, row.Text, y);
                     y += HeaderToCheck;
                     break;
@@ -616,6 +628,11 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(dd, "name", row.Name);
                         children[row.Name] = dd;
                         Host.Set(dd, "x", ddX);
+                        if (!hasSecondary)
+                        {
+                            sectionDd.Add(dd);
+                            sectionDdX = Math.Max(sectionDdX, ddX);
+                        }
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
@@ -668,6 +685,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     break;
             }
         }
+        AlignSectionDropdowns();
         // Validate dropdowns after every row is added so AnimationDropDownMenu.configUI() appends each
         // m_dropdownAni above every control on the tab, and hook select to keep the open list on top.
         for (int r = 0; r < rowArr.Length; r++)

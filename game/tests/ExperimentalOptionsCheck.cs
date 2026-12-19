@@ -203,6 +203,13 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 1, 0);   // Graphics
         await ScrollToRow(o, "fsr");
         Shot("20_fsr_closed.png");
+        // the FSR dropdown lines up with the other dropdowns of its section (its longer label does not push it right)
+        double fsrX = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", Control("fsr"), -1), "x"));
+        foreach (var other in new[] { "anisotropic", "view_distance" })
+        {
+            double ox = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", Control(other), -1), "x"));
+            if (System.Math.Abs(ox - fsrX) > 0.5) Fail($"fsr dropdown x {fsrX} is not in line with {other} x {ox}");
+        }
         foreach (var (row, text, scale) in levels)
         {
             c.SetSelectedIndex(Control("fsr"), row);

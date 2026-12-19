@@ -87,9 +87,10 @@ public static class FsrScaling
         return scale == Quality || scale == Balanced || scale == Performance || scale == Ultra;
     }
 
-    /// <summary>The label of the extra dropdown entry a custom scale gets: the render scale as a whole percent.</summary>
+    /// <summary>The label of the extra dropdown entry a custom scale gets: the render scale as a whole percent. A custom scale
+    /// is always below 100 % (FSR is off at full size), so a scale that rounds up to 100 shows as 99.</summary>
     public static string CustomLabel(float scale)
-        => "Custom (" + ((int)System.MathF.Round(scale * 100f)).ToString(CultureInfo.InvariantCulture) + "%)";
+        => "Custom (" + System.Math.Min(99, (int)System.MathF.Round(scale * 100f)).ToString(CultureInfo.InvariantCulture) + "%)";
 
     /// <summary>The dropdown entries (value text, label) for the scale now in force: the five named levels, and for a custom
     /// scale a sixth entry whose value is the scale's own text (<see cref="Name"/>), so it stays selected and unchanged until a
