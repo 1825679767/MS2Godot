@@ -49,7 +49,7 @@ void vertex() {
 }
 
 void fragment() {
-	float a = (!has_tex ? 1.0 : texture(base_tex, base_uv).a)
+	float a = (!has_tex ? 1.0 : map_sample(base_tex, 0, base_uv).a)
 		* (vc_opacity && vc_source != 0 ? valpha : (alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
 	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;

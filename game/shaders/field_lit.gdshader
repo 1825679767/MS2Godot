@@ -339,10 +339,10 @@ vec4 sample_slot(sampler2D tex, int slot, vec2 uv) {
 #ifndef RT
 	if (flip_slot == slot) {
 		float frame = floor(mod(anim_time(), flip_period) / flip_period * float(flip_count));
-		return texture(flip_tex, vec3(uv, min(frame, float(flip_count - 1))));
+		return flip_sample(flip_tex, slot, vec3(uv, min(frame, float(flip_count - 1))));
 	}
 #endif
-	return texture(tex, uv);
+	return map_sample(tex, slot, uv);
 }
 
 void fragment() {
@@ -352,14 +352,14 @@ void fragment() {
 	// MS2StandardMaterial also multiplies the opacity by the detail alpha (MS2StandardMaterial::HandleDetailMap,
 	// ms2standardmaterial.cpp:681-694, the opacity at :342-343). A detail map without a base map works on white.
 	if (has_detail) {
-		vec4 dt = texture(detail_tex, detail_uv);
+		vec4 dt = map_sample(detail_tex, 4, detail_uv);
 		t.rgb *= dt.rgb * 2.0;
 		if (detail_opacity) {
 			t.a *= dt.a;
 		}
 	}
 	if (has_decal) {
-		vec4 d = texture(decal_tex, decal_uv);
+		vec4 d = map_sample(decal_tex, 3, decal_uv);
 		t.rgb = mix(t.rgb, d.rgb, d.a);
 	}
 	if (has_dark) {
@@ -448,7 +448,7 @@ void fragment() {
 	}
 	vec3 e = emissive * t.rgb + spec;
 	if (has_glow) {
-		e += texture(glow_tex, glow_uv).rgb;
+		e += map_sample(glow_tex, 2, glow_uv).rgb;
 	}
 	if (night_glow.x > 0.0 && ms2_night_glow > 0.0) {
 		float nm = night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b));
@@ -560,7 +560,7 @@ void fragment() {
 	}
 #endif
 	if (has_glow) {
-		vec3 g = texture(glow_tex, glow_uv).rgb;
+		vec3 g = map_sample(glow_tex, 2, glow_uv).rgb;
 		c += g;
 		c0 += g;
 	}

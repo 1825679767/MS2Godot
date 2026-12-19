@@ -252,13 +252,20 @@ public partial class ItemIdleCheck : Node
         await Settle();
         int outOf = w.FindChildren($"itemfx_{Guide}_c_*", "", true, false).OfType<ChaosLightEffect>().Count();
         EquipApplier.SetBattleStance(w, true);
-        await Settle();
-        await ToSignal(GetTree().CreateTimer(0.15), SceneTreeTimer.SignalName.Timeout);   // its start delay is 0.05 s, its life 0.41 s
-        var lights = w.FindChildren($"itemfx_{Guide}_c_*", "", true, false).OfType<ChaosLightEffect>().ToList();
-        int layers = lights.Sum(l => l.LayerCount);
-        if (outOf != 0 || lights.Count == 0 || layers == 0) fails.Add($"guide weapon {Guide}: chaoslights out of the stance {outOf}, in it {lights.Count} with {layers} layers");
+        // its start delay is 0.05 s and its life 0.41 s: the layers are read on every frame until a light holds some (it has
+        // started) or 3 s pass, not after a wall timer that a slow frame overruns
+        int lightCount = 0, layers = 0;
+        ulong until = Time.GetTicksMsec() + 3000;
+        while (layers == 0 && Time.GetTicksMsec() < until)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var lights = w.FindChildren($"itemfx_{Guide}_c_*", "", true, false).OfType<ChaosLightEffect>().ToList();
+            lightCount = Math.Max(lightCount, lights.Count);
+            layers = lights.Sum(l => l.LayerCount);
+        }
+        if (outOf != 0 || lightCount == 0 || layers == 0) fails.Add($"guide weapon {Guide}: chaoslights out of the stance {outOf}, in it {lightCount} with {layers} layers");
         o.Free();
-        GD.Print($"item idle: swooshes {string.Join(" ", report)}, laid {SwooshEffect.Laid - laid0}; guide chaoslights {lights.Count}, layers {layers}");
+        GD.Print($"item idle: swooshes {string.Join(" ", report)}, laid {SwooshEffect.Laid - laid0}; guide chaoslights {lightCount}, layers {layers}");
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ public static class EffectNif
     public static readonly Transform3D ZUp = new(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero);
 
     /// <summary>
-    /// CNifEffect::FUN_14154cf20 (nifeffectparam.cpp:1231-1257) on a nif made as a plain model: every mesh with an "Eff_LOD=n" tag
+    /// CNifEffect::FUN_14154cf20 (nifeffectparam.cpp:1231-1257, called at :798) on a nif made as a plain model: every mesh with an "Eff_LOD=n" tag
     /// above the effect step (or under a node with one) is hidden, once here and again on a change of step for a part of duration
     /// 0 (:856-859; the nif's own controller time of any kind counts as a duration, EffectScene.ControllerTime, the value
     /// EffectInstance's recheck reads as scene.Duration). Nothing un-hides:
@@ -41,12 +41,54 @@ public static class EffectNif
         cull.Apply();
     }
 
+    /// <summary>The emitting particle systems of one effect nif entry (<see cref="Scene"/> null: none), kept in the process's
+    /// model cache (<see cref="NifCache"/>, the client's CNifLoadingService) under <see cref="ParticlesKey"/>, so an entry
+    /// without systems is kept too and read once. The scene is shared by every instance (as the field shares a model's).</summary>
+    sealed class ParticleScene { public EffectScene Scene; }
+    static int particleSeed;
+
+    /// <summary>The <see cref="NifCache"/> key of an effect nif entry's particle-only scene (its own prefix: the entry's full
+    /// scene, CombatLayer.SceneKey, and its model are other kinds of data).</summary>
+    static string ParticlesKey(string entry) => "particles:" + EffectArchive.ToLowerInvariant() + "/" + entry;
+
+    /// <summary>Particle parts made since start (the nif's systems running under a built effect model); read by the checks.</summary>
+    public static int ParticleParts;
+
+    /// <summary>The name of the node that runs the particle systems under a built effect root.</summary>
+    public const string ParticlesNode = "Particles";
+
+    /// <summary>
+    /// CNifEffect attaches the whole loaded nif under the effect root (nifeffectparam.cpp:779-780): its NiPSParticleSystems emit, update and draw as part of the
+    /// effect's scene graph, whatever made the effect (a skill, an item's idle slot, the select pose). The model build above
+    /// draws the meshes only (an emitter's source mesh among them, as the client draws it), so the emitting systems run here as
+    /// a particle-only scene (<see cref="EffectScene.LoadParticlesOnly"/>, as the field's and the actors' models run theirs)
+    /// under the root, in the root's frame (the built model's file frame turned Y up, which <see cref="Net.EffectInstance.FileSpace"/>
+    /// identity gives). It waits <paramref name="delay"/> itself (the part's start delay, or 0 for a caller that builds the part
+    /// once that has passed); <paramref name="offViewRadius"/> above 0 skips its simulation out of view
+    /// (<see cref="Net.EffectInstance.OffViewRadius"/>). The root's owner frees it with the root. None when the nif has no
+    /// emitting system.
+    /// </summary>
+    static void AddParticles(Node3D root, ModelBuilder builder, PackSet packs, string entry, NifFile nif, Ms2.Formats.World.EffectPart part,
+        float delay, float offViewRadius)
+    {
+        var ps = NifCache.Model(packs, ParticlesKey(entry), NifCache.CacheClass.DependTime, null,
+            () => new ParticleScene { Scene = EffectScene.LoadParticlesOnly(nif) }).Scene;
+        if (ps == null) return;
+        var fx = new Net.EffectInstance(ps, builder, 1e7f, ++particleSeed, part.UseLighting, true, part.Duration <= 0)
+        {
+            Name = ParticlesNode, Delay = delay, OffViewRadius = offViewRadius, FileSpace = Transform3D.Identity,
+        };
+        root.AddChild(fx);
+        ParticleParts++;
+    }
+
     /// <summary>
     /// The effect nif as a model (a skinned mesh driven by the nif's own transform controllers), placed in its parent's
     /// file-space frame by the effect xml's transform (translate, Euler XYZ degrees, scale): the "Effect Root" local
-    /// transform (CNifEffect::vfunc_3, nifeffectparam.cpp:705-713).
+    /// transform (CNifEffect::vfunc_3, nifeffectparam.cpp:705-713). The particle systems wait <paramref name="particleDelay"/>
+    /// and, with <paramref name="offViewRadius"/> above 0, skip their simulation out of view (<see cref="AddParticles"/>).
     /// </summary>
-    public static Node3D Build(ModelBuilder builder, PackSet packs, Ms2.Formats.World.EffectPart part)
+    public static Node3D Build(ModelBuilder builder, PackSet packs, Ms2.Formats.World.EffectPart part, float particleDelay, float offViewRadius = 0)
     {
         // an effect nif's textures ship in the effect archive (as CombatLayer and FieldBuilder search it); appended, so a
         // name already found in an earlier archive resolves as before
@@ -65,6 +107,7 @@ public static class EffectNif
             player.GetAnimationLibrary("").AddAnimation("fx", a);
             player.Play("fx");
         }
+        AddParticles(root, builder, packs, entry, nif, part, particleDelay, offViewRadius);
         // degrees to radians, then FromEulerAnglesXYZ (nifeffectparam.cpp:708): Gamebryo's clockwise rotations
         var r = part.Rotation; var t = part.Translate;
         var xml = ModelBuilder.ToGodot(new Xform(new Vec3(t[0], t[1], t[2]), DummyWorld.EulerXyz(r[0], r[1], r[2]), part.Scale));

@@ -31,7 +31,7 @@ public sealed partial class FittingDollLayer : Node3D
         this.builder = builder;
         this.store = store;
         packs = PackSet.Shared(Settings.DataDir);
-        equip = new EquipApplier(packs, builder) { Palettes = ColorPalettes.Of(packs) };
+        equip = DollEquip(packs, builder);
         parent.AddChild(this);
         store.Spawned += OnSpawned;
         store.Removed += OnRemoved;
@@ -101,6 +101,12 @@ public sealed partial class FittingDollLayer : Node3D
             if (e.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return e;
         return null;
     }
+
+    /// <summary>A doll's equip applier: a doll dresses through AddItemAndPreloadModels (FittingDollPC::InitFromItem,
+    /// fittingdollslot_1.cpp:258-286), the equip path that hangs an enchanted weapon's glow while the option is on
+    /// (CEquipItem::FUN_1411dd280, equipitem.cpp:499-518).</summary>
+    public static EquipApplier DollEquip(PackSet packs, ModelBuilder builder) =>
+        new(packs, builder) { Palettes = ColorPalettes.Of(packs), EnchantGlow = true };
 
     /// <summary>The dressed body of a doll (InitFromItem's gender, asset kfm, default items and skin colours,
     /// fittingdollslot_1.cpp:258-288): loads the doll asset's kfm (falling back to the gender's body nif when no asset is given),
@@ -196,7 +202,7 @@ public sealed partial class FittingDollLayer : Node3D
         var doll = new FittingDollEntity { ItemId = itemId, Gender = meta.Gender, Skin = meta.Skin, Asset = meta.Asset, DefaultItems = meta.DefaultItems, SkinColor = meta.SkinColor };
         try
         {
-            var visual = BuildBody(builder, packs, new EquipApplier(packs, builder) { Palettes = ColorPalettes.Of(packs) },
+            var visual = BuildBody(builder, packs, DollEquip(packs, builder),
                 new Dictionary<string, (ModelData Model, KfmFile Kfm, string KfmEntry)>(StringComparer.OrdinalIgnoreCase), doll);
             var root = new Node3D { Name = "GuideDoll" };
             root.AddChild(visual);

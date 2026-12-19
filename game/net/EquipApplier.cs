@@ -1651,8 +1651,10 @@ public sealed partial class EquipApplier
     /// node, whose world ignores its local (separatenode.cpp:56-70), so the part keeps its own transform on the parent, as
     /// <see cref="EffectAttach.Hang"/> does for skill effects. A bone's local is read once, as the client sets it once.
     /// </summary>
-    Node3D HangOnMesh(Node3D node, string name, Ms2.Formats.World.EffectPart part, string prefix, string what)
+    internal Node3D HangOnMesh(Node3D node, string name, Ms2.Formats.World.EffectPart part, string prefix, string what)
     {
+        // a part the effect quality skips builds nothing, not even the nodes it would hang on (HangPart's own skip)
+        if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) return null;
         Node3D target;
         Transform3D local;
         if (node is BoneAttachment3D ba && ba.GetParent() is Skeleton3D sk && sk.FindBone(ba.BoneName) is int b and >= 0)
@@ -1678,7 +1680,8 @@ public sealed partial class EquipApplier
         var at = new Node3D { Name = (prefix + "mesh_" + name).ValidateNodeName(), Transform = local };
         target.AddChild(at);
         var fx = HangPart(at, part, prefix, what);
-        if (fx != null) fx.Transform = Ui.EffectNif.ZUp.AffineInverse();    // the node's local in place of the part's own
+        if (fx == null) { at.QueueFree(); return null; }
+        fx.Transform = Ui.EffectNif.ZUp.AffineInverse();    // the node's local in place of the part's own
         return fx;
     }
 
@@ -1776,6 +1779,13 @@ public sealed partial class EquipApplier
         under.AddChild(made);
     }
 
+    /// <summary>The radius (world units, about 4 m) around an item effect part inside which it counts as in view (off view it
+    /// is hidden and its particles stop): wide enough for every item idle effect's meshes and particles. Of the 158 item idle
+    /// nif parts (KMS itemdata idle / battleIdle / characterIdle / characterBattleIdle) the farthest reach from the effect's
+    /// origin over 300 frames is 361 (the dimsum hat's particles; three fishing rods 313-354), so 400 leaves a margin and no
+    /// part is cut at the screen edge.</summary>
+    public const float IdleViewRadius = 400f;
+
     /// <summary>An effect nif's scene (a swoosh's nifPath), shared through the process's model cache.</summary>
     EffectScene Scene(string nifPath)
     {
@@ -1786,11 +1796,16 @@ public sealed partial class EquipApplier
 
     /// <summary>One nif part of an item effect built and hung under <paramref name="parent"/> (in a SeparateNode when its
     /// update bits are not all set, FUN_14154c580), its nodes named with <paramref name="prefix"/>; a start delay shows it
-    /// later and a part that does not loop goes after its duration (CEffect::vfunc_9). Null when the nif cannot be built.</summary>
-    Node3D HangPart(Node3D parent, Ms2.Formats.World.EffectPart part, string prefix, string what)
+    /// later and a part that does not loop goes after its duration (CEffect::vfunc_9). Null when the nif cannot be built, or
+    /// when the effect quality's part skip leaves the part out (lodSkipLevel above the step, CNifEffect::vfunc_3,
+    /// nifeffectparam.cpp:768-771, as CombatLayer's parts). The client also refuses a part out of view when it is made
+    /// (:763-767, unless offSkip); here the part is made and its particle systems skip their simulation while out of view
+    /// (<see cref="EffectInstance.OffViewRadius"/>), so a wearer who walks into view shows it.</summary>
+    internal Node3D HangPart(Node3D parent, Ms2.Formats.World.EffectPart part, string prefix, string what)
     {
+        if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) return null;
         Node3D fx;
-        try { fx = Ui.EffectNif.Build(mb, packs, part); }
+        try { fx = Ui.EffectNif.Build(mb, packs, part, part.StartDelay, part.OffSkip ? 0f : IdleViewRadius); }
         catch (Exception ex) { GD.PushWarning($"{what} {part.FilePath}: {ex.Message}"); return null; }
         Node3D holder = parent;
         if (!(part.UpdateTranslate && part.UpdateRotation && part.UpdateScale))
