@@ -441,6 +441,99 @@ public class GameOptionDialogTests
         Assert.That(gfx.Value("hdr_output"), Is.EqualTo(monitorHdr));
     }
 
+    static Store FsrStore(string value) => new()
+    {
+        ChoiceItems = { ["fsr"] = FsrScaling.ChoiceRows(FsrScaling.Parse(value, out _)) },
+        ChoiceValues = { ["fsr"] = FsrScaling.Name(FsrScaling.Parse(value, out _)) },
+    };
+
+    /// <summary>The FSR row on the Graphics tab is a dropdown of named levels: it is the first row of its section, shows the
+    /// level in force, saves a picked level only when it changed, and greys the sharpness slider while it shows Off.</summary>
+    [Test]
+    public void FsrIsADropdownOfNamedLevelsThatGreysTheSharpnessSliderWhileOff()
+    {
+        var store = FsrStore("off");
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        Assert.That(t.Index["m_fsr"], Is.EqualTo(0));
+        Assert.That(t.Items["m_fsr"].Select(r => r.Label), Is.EqualTo(new[] { "Off", "Quality", "Balanced", "Performance", "Ultra performance" }));
+        Assert.That(t.Enabled["m_fsr"], Is.True);
+        Assert.That(t.Selected.ContainsKey("m_fsr"), Is.False, "no check box any more");
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.False, "sharpness does nothing while FSR is off");
+
+        t.Index["m_fsr"] = 3;   // Performance
+        d.Update();
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.True, "picking a level wakes the sharpness slider");
+        t.Index["m_fsr"] = 0;
+        d.Update();
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.False);
+
+        // each named level is saved by its settings text; an unchanged pick writes nothing
+        d.Call("OnSave");
+        Assert.That(store.Saves.Where(x => x.StartsWith("fsr=")), Is.Empty);
+        foreach (var (row, text) in new[] { (1, "quality"), (2, "balanced"), (3, "performance"), (4, "ultra"), (0, "off") })
+        {
+            store.Saves.Clear();
+            t.Index["m_fsr"] = row;
+            d.Call("OnSave");
+            Assert.That(store.Saves.Where(x => x.StartsWith("fsr=")), Is.EqualTo(new[] { "fsr=" + text }), "row " + row);
+        }
+    }
+
+    /// <summary>A scale the settings file holds that is no named level shows as an extra selected "Custom (NN%)" entry, is
+    /// never written back while it stays selected, and is replaced only by picking a named level.</summary>
+    [Test]
+    public void FsrCustomScaleStaysSelectedAndUnwrittenUntilANamedLevelIsPicked()
+    {
+        var store = FsrStore("0.6");
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        Assert.That(t.Items["m_fsr"].Count, Is.EqualTo(6));
+        Assert.That(t.Items["m_fsr"][5].Label, Is.EqualTo("Custom (60%)"));
+        Assert.That(t.Index["m_fsr"], Is.EqualTo(5), "the custom entry is the selected one");
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.True, "a custom scale reduces the render size, so sharpness applies");
+
+        d.Call("OnSave");   // the custom entry stays: not written, not changed
+        Assert.That(store.Saves.Where(x => x.StartsWith("fsr=")), Is.Empty);
+        Assert.That(store.ChoiceValues["fsr"], Is.EqualTo("0.6"));
+
+        t.Index["m_fsr"] = 2;   // Balanced replaces it
+        d.Call("OnSave");
+        Assert.That(store.Saves.Where(x => x.StartsWith("fsr=")), Is.EqualTo(new[] { "fsr=balanced" }));
+    }
+
+    /// <summary>Reset puts the FSR dropdown back on Off.</summary>
+    [Test]
+    public void FsrResetGoesBackToOff()
+    {
+        var store = FsrStore("performance");
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        Assert.That(t.Index["m_fsr"], Is.EqualTo(3));
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.True, "Performance is on, so the sharpness slider is awake");
+        d.ResetPages(1);
+        Assert.That(t.Index["m_fsr"], Is.EqualTo(0));
+        Assert.That(t.Enabled["m_fsrSharpness"], Is.False, "back on Off: the sharpness slider is greyed again");
+    }
+
+    /// <summary>The FSR row keeps its place: first in the Performance section, ahead of the sharpness slider.</summary>
+    [Test]
+    public void FsrDropdownIsStillTheFirstRowOfThePerformanceSection()
+    {
+        var rows = ExperimentalOptionPage.BuildLayoutFor(OwnOptionTab.Graphics);
+        int header = Array.FindIndex(rows, r => r.Kind == OwnRowKind.Header && r.Text == "Performance");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0));
+        Assert.That(rows[header + 1].Name, Is.EqualTo("m_fsr"));
+        Assert.That(rows[header + 1].Kind, Is.EqualTo(OwnRowKind.Choice));
+        Assert.That(Array.FindIndex(rows, r => r.Name == "m_fsrSharpness"), Is.GreaterThan(header + 1));
+    }
+
     /// <summary>Accessibility dropdown choices on the Interface tab fill, save changed values only, drop changes on Cancel,
     /// reset to defaults, and grey with their reason when locked (e.g. TTS unavailable).</summary>
     [Test]

@@ -1,3 +1,4 @@
+using System.Linq;
 using Ms2.Formats.Options;
 using NUnit.Framework;
 
@@ -95,5 +96,57 @@ public class FsrScalingTests
         Assert.That(FsrScaling.InternalSize(1920, 1080, 1f / 1.5f), Is.EqualTo((1280, 720)));
         Assert.That(FsrScaling.InternalSize(2, 2, 0.25f), Is.EqualTo((1, 1)));
         Assert.That(FsrScaling.InternalSize(1, 1, 0.25f), Is.EqualTo((1, 1)));
+    }
+
+    [TestCase("off", 0)]
+    [TestCase("quality", 1)]
+    [TestCase("balanced", 2)]
+    [TestCase("performance", 3)]
+    [TestCase("ultra", 4)]
+    public void EachNamedLevelIsOneOfTheFiveDropdownRowsAndItsValueRoundTrips(string value, int row)
+    {
+        float scale = FsrScaling.Parse(value, out _);
+        Assert.That(FsrScaling.IsNamed(scale), Is.True);
+        var rows = FsrScaling.ChoiceRows(scale);
+        Assert.That(rows.Length, Is.EqualTo(5), "a named level adds no extra entry");
+        Assert.That(rows[row].Value, Is.EqualTo(value));
+        Assert.That(FsrScaling.Name(scale), Is.EqualTo(rows[row].Value), "the value now in force is the selected row's value");
+        Assert.That(FsrScaling.Parse(rows[row].Value, out var known), Is.EqualTo(scale));
+        Assert.That(known, Is.True);
+        Assert.That(rows.Select(r => r.Label), Is.EqualTo(new[] { "Off", "Quality", "Balanced", "Performance", "Ultra performance" }));
+    }
+
+    [TestCase("0.6", "Custom (60%)")]
+    [TestCase("0.75", "Custom (75%)")]
+    [TestCase("0.25", "Custom (25%)")]
+    [TestCase("0.8", "Custom (80%)")]
+    [TestCase("0.6667", "Custom (67%)")]
+    [TestCase("0.996", "Custom (99%)")]
+    [TestCase("0.9985", "Custom (99%)")]
+    public void ACustomScaleGetsASixthSelectedEntryThatKeepsItsOwnNumber(string value, string label)
+    {
+        float scale = FsrScaling.Parse(value, out var known);
+        Assert.That(known, Is.True);
+        Assert.That(FsrScaling.IsNamed(scale), Is.False);
+        var rows = FsrScaling.ChoiceRows(scale);
+        Assert.That(rows.Length, Is.EqualTo(6));
+        Assert.That(rows[5].Label, Is.EqualTo(label));
+        Assert.That(rows[5].Value, Is.EqualTo(FsrScaling.Name(scale)));
+        Assert.That(FsrScaling.Parse(rows[5].Value, out _), Is.EqualTo(scale), "picking the custom entry again gives the same scale");
+        Assert.That(rows.Take(5).Select(r => r.Value), Is.EqualTo(FsrScaling.LevelValues), "the five named levels stay in order");
+    }
+
+    [Test]
+    public void OutOfRangeAndNearOneValuesStayOffWithNoCustomEntry()
+    {
+        foreach (var v in new[] { "0.1", "0.24", "1.5", "2", "-1", "abc" })
+        {
+            float scale = FsrScaling.Parse(v, out var known);
+            Assert.That(known, Is.False, v);
+            Assert.That(scale, Is.EqualTo(FsrScaling.Off), v);
+            Assert.That(FsrScaling.ChoiceRows(scale).Length, Is.EqualTo(5), v);
+        }
+        Assert.That(FsrScaling.IsNamed(FsrScaling.Parse("0.99999", out _)), Is.True, "a scale within 1e-4 of 1 is Off");
+        Assert.That(FsrScaling.Parse("1", out _), Is.EqualTo(FsrScaling.Off));
     }
 }
