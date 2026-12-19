@@ -234,6 +234,18 @@ public partial class HudScene
         : $"open load={dungeonRoomMovie?.Loaded} room={dungeonRoom.Room?.Id} group={dungeonRoom.CurrentGroup} rooms={dungeonRoom.Rooms.Count} " +
           $"groups={dungeonRoom.GroupIds.Count} portal={dungeonRoom.PortalId} panel={(dungeonRoom.Panel != null)}";
 
+    /// <summary>Scripted runs: the open window's list row of <paramref name="room"/> selected (m_dungeonList's selectedIndex, whose
+    /// listIndexChange is a row click's), as a player picks rooms of one group in the same window; false when the room is not listed.</summary>
+    public bool DungeonRoomPick(uint room)
+    {
+        if (!DungeonRoomOpen || dungeonRoomMovie?.Host is not { } h || h.Child("m_dungeonList") is not { } list) return false;
+        int i = -1;
+        for (int k = 0; k < dungeonRoom.Rooms.Count; k++) if (dungeonRoom.Rooms[k].Id == room) { i = k; break; }
+        if (i < 0) return false;
+        h.Set(list, "selectedIndex", i);
+        return true;
+    }
+
     /// <summary>UIDungeonRoomDialog's per-frame look at its list.</summary>
     void TickDungeonRoom()
     {
