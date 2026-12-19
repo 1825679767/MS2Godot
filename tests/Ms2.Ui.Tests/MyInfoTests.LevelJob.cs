@@ -6,8 +6,8 @@ namespace Ms2.Ui.Tests;
 
 public partial class MyInfoTests
 {
-    /// <summary>UIMyInfoDialog's level listener (vfunc_oa0_9 @0x141a59aa0, uimyinfodialog.cpp:486, status 6 at a level up)
-    /// and job listener (vfunc_oa0_7 @0x141a59b20, :474, status 4 on a job change) both call FUN_141a5a560 (@0x141a5a560):
+    /// <summary>UIMyInfoDialog's level listener (vfunc_oa0_9 @0x141a59aa0, uimyinfodialog.cpp:474, status 6 at a level up)
+    /// and job listener (vfunc_oa0_7 @0x141a59b20, :486, status 4 on a job change) both call FUN_141a5a560 (@0x141a5a560):
     /// the open window marks itself dirty and its next vfunc_15 redraws the profile, so the level and the job name follow
     /// the record without a reopen. Driven through the record's own change (MyCharacter.Apply(LevelUp) / ApplyJob), the
     /// hooks the HUD uses (WatchRecord); after the unwatch the window keeps what it shows.</summary>
@@ -43,5 +43,9 @@ public partial class MyInfoTests
         me.Apply(new LevelUp(me.ObjectId, 23));
         c.Process(now); c.Process(now + 200);
         Assert.That(Text("m_level"), Is.EqualTo("22"), "unwatched: no listener");
+        now = 4000;
+        me.ApplyJob(10, 100);
+        c.Process(now); c.Process(now + 200);
+        Assert.That(Text("m_job"), Is.EqualTo(berserker), "unwatched: the job change is not drawn either");
     }
 }

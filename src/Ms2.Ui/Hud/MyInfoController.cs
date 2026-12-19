@@ -967,7 +967,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>The own record's hooks while the window is loaded; returns the unwatch. The record's Changed is the client's
     /// status listeners, every one FUN_141a5a560 (<see cref="MarkChanged"/>): among them the level (vfunc_oa0_9 @0x141a59aa0,
-    /// uimyinfodialog.cpp:486, status 6 at a level up) and the job (vfunc_oa0_7 @0x141a59b20, :474, status 4 on a job change),
+    /// uimyinfodialog.cpp:474, status 6 at a level up) and the job (vfunc_oa0_7 @0x141a59b20, :486, status 4 on a job change),
     /// which <see cref="MyCharacter.Apply(LevelUp)"/> and <see cref="MyCharacter.ApplyJob"/> raise; the stat point book the
     /// same; put-on / put-off <see cref="MarkDirty"/> (vfunc_21 / vfunc_22); the other stats <see cref="OtherStatsChanged"/>.</summary>
     public Action WatchRecord(MyCharacter me, Func<long> nowMs)

@@ -13,8 +13,9 @@ namespace Ms2.Ui.Hud;
 /// functionDescription, 1, the bank's slot count / 6), which hides the meso row; "OnSort" (vfunc_28 @0x141a72dd0) sends
 /// CStore::RequestClose; the close (vfunc_67 @0x141a72860) sends FunctionCube mode 7 with the store key instead of the
 /// bank's sort, then clears the key and item type.</para>
-/// <para>STILL-OPEN: the status listener's bag refresh (vfunc_oa0_7 / oa0_9: FUN_1422cca90) is the bank's per-slot push;
-/// FUN_141901390 (the window count on open and close).</para>
+/// <para>The status listener's bag refresh (vfunc_oa0_7 / oa0_9: FUN_1422cca90) is the bank's per-slot push, inherited
+/// (<see cref="StoreDialogController.OnStatus"/>).</para>
+/// <para>STILL-OPEN: FUN_141901390 (the window count on open and close).</para>
 /// </summary>
 public sealed class ObjectStoreDialogController : StoreDialogController
 {
