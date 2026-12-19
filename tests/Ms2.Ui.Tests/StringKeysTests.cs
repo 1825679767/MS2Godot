@@ -265,6 +265,8 @@ public class StringKeysTests
                         GameStrings.FlashKeys(packs.Read("Xml", enEntry), locale, attr, en);
                 GameStrings.FillMissing(expect, en);
             }
+            // and last our own English for the keys no table holds (OwnFlashText)
+            GameStrings.FillMissing(expect, GameStrings.OwnFlashText);
             Assert.That(table, Is.EqualTo(expect), l);
             Assert.That(table.Count, Is.GreaterThan(GameStrings.FlashKeys(packs.Read("Xml", $"string/{l}/korflash.xml"), locale).Count),
                 l + ": the other files add rows (" + files + " files)");
