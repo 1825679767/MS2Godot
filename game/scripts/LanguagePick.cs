@@ -30,7 +30,14 @@ public static class LanguagePick
         // The shipped readable font for the Latin names, the setup screen's system chain behind it for the Korean, Japanese and Chinese
         // ones: the game's own CJK fonts are built from the data (after this screen), so a machine with no CJK system font shows
         // those three names as boxes.
-        var font = new FontVariation { BaseFont = GD.Load<Font>(Ms2Godot.Ui.UiAssets.ReadableFontPath) };
+        // (the TTF is a kept file, not an imported resource: read its bytes, as UiAssets does)
+        var bytes = Godot.FileAccess.GetFileAsBytes(Ms2Godot.Ui.UiAssets.ReadableFontPath);
+        var font = new FontVariation
+        {
+            BaseFont = bytes is { Length: > 0 }
+                ? new FontFile { Data = bytes, Antialiasing = TextServer.FontAntialiasing.Gray, Hinting = TextServer.Hinting.Light, GenerateMipmaps = false }
+                : null,
+        };
         font.Fallbacks = new Godot.Collections.Array<Font> { StartupBackdrop.LoadUiFont() };   // perf-ok: built once for the pick screen
         foreach (var label in new[] { (Label)box.GetChild(0), (Label)box.GetChild(1) }) label.AddThemeFontOverride("font", font);
         bool done = false;

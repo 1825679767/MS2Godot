@@ -33,6 +33,9 @@ public static class LanguageChoice
         return list.ToArray();
     }
 
+    /// <summary>The language index the KMS row (and so a KMS run's options file) holds.</summary>
+    const int KoreanIndex = 0;
+
     /// <summary>The pick a fresh options file would hold, when offered: the NA region's follows the system UI language
     /// (gameoption.cpp:1840-1844, GetLanguageFromLangId @0x1406518d0), any other the region's own language (Unk_LgState reset
     /// gameoptionstruct.cpp:2466-2490); else the first offered.</summary>
@@ -45,9 +48,6 @@ public static class LanguageChoice
     /// <param name="Language">The language to run with.</param>
     /// <param name="Ask">The player has not chosen on this data set: show the pick (<see cref="Language"/> is the preselection).</param>
     /// <param name="Record">Keep <see cref="Language"/> as this data set's pick without asking.</param>
-    /// <summary>The language index the KMS row (and so a KMS run's options file) holds.</summary>
-    const int KoreanIndex = 0;
-
     public readonly record struct Decision(int Language, bool Ask, bool Record);
 
     /// <summary>What a data set starts with. <paramref name="chosen"/> is its recorded pick (null when none); a recorded pick the data

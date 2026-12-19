@@ -117,6 +117,10 @@ public partial class LanguagePickCheck : Node
         foreach (int l in GameOptions.OfferedLanguages)
             Expect(pick.FindChild("Lang_" + Ms2.Formats.Options.GameOptionLocale.LanguageCode(l), true, false) is Button, "button for " + l);
         Expect(pick.FindChild("Lang_DE", true, false) is Button, "German button");
+        // the labels' base font is the shipped Fira (a FontFile built from the TTF's bytes), with the system chain behind it
+        var deFont = ((Button)pick.FindChild("Lang_DE", true, false)).GetThemeFont("font") as FontVariation;
+        Expect(deFont?.BaseFont is FontFile { Data.Length: > 0 }, "the pick's font has the shipped TTF as its base: " + deFont?.BaseFont);
+        Expect(deFont != null && deFont.Fallbacks.Count == 1, "...with the system chain as its fallback");
         ((Button)pick.FindChild("Lang_DE", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
         ((Button)pick.FindChild("Lang_DE", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
         Expect(got == 5 && calls == 1, $"click: got {got}, calls {calls}");
