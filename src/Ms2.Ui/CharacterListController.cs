@@ -155,7 +155,8 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
 
     /// <summary>The row the dialog has selected: the list's own, and once the movie is gone (the host built the scene again and
     /// let the old movie go before the new dialog carried this one's state) the row of the character m_188 names, which the
-    /// kept dialog still holds. -1 for none.</summary>
+    /// kept dialog still holds. -1 for none. It is the selected character's row, not the list's highlight: a highlight on an
+    /// empty slot (no character selected) reads -1 once the movie is gone.</summary>
     public int SelectedRow
     {
         get
