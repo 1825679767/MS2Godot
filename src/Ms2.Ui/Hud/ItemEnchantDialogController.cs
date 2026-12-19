@@ -478,6 +478,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     /// (m_failStackUids), which EnchantReformationAni.updateEquipList marks selected in the equip bag.</summary>
     void AddEquipIngredient(List<(string, object)> m)
     {
+        if (!Book.Ready) return;   // FUN_1419c1d60 (:1629): neither equipIngredient nor equipList before a result is set
         var res = Item.Create(Model.Tables.Items, Book.ResultItemId, Book.ResultRank);
         if (res != null)
         {
@@ -536,7 +537,9 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Host.Invoke(Ani, "updateEnchantIngredient", Host.Obj(m.ToArray()));
     }
 
-    /// <summary>onModifiedExp(obj, bUp) after a charge packet: ingredient list, exp info and equip ingredient.</summary>
+    /// <summary>The charge packet's handler (FUN_1419c3950, uiitemenchantdialog.cpp:1109-1116): the book has cleared the selected
+    /// uids and weight; onModifiedExp(obj, bUp) gets the ingredient list, exp info and WriteEquipIngredient (AddIngredients ends
+    /// with it), so the catalyst count goes back to 0 / N.</summary>
     void ModifiedExp()
     {
         var item = Selected;
@@ -551,6 +554,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     /// movie keeps its equipList.</summary>
     void UpdateIngredientCounts()
     {
+        if (GmLevel() < 0x32) return;   // :1192-1193: only for a GM account (the server sends mode 16 after the GM debug fill)
         var names = new List<string>(ingredientSlots);
         if (bound.Contains(EquipIngredientSlot)) names.Add(EquipIngredientSlot);
         foreach (var n in names)

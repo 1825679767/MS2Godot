@@ -367,6 +367,7 @@ public class ItemEnchantDialogTests
         var r = new Rig();
         r.Add(5, level: 13);
         foreach (long u in new long[] { 8, 9, 10, 11, 12, 13 }) r.Add(u);
+        r.C.CountByTag = _ => 6;   // the bag holds 6 catalysts (GetItemCountByTag); the slot must not show them
         r.Select(5, r.Info(5, resultCount: 3));
         var ani = r.Host.Child("m_enchantAni");
         var bag = r.Get(ani, "m_ingredientBag");
@@ -406,11 +407,46 @@ public class ItemEnchantDialogTests
 
         Server(4, 8, 9, 10, 11);
         string over = r.Model.Tables.Common("s_common_cur_max_ingredient_overflow");
-        if (!string.IsNullOrEmpty(over)) Assert.That(Count(), Is.EqualTo(Ms2.Quest.ClientFormat.Format(over, 4, 3)), "over the need: the overflow text");
+        Assert.That(over, Is.Not.Empty, "the overflow text is in the common strings");
+        Assert.That(Count(), Is.EqualTo(Ms2.Quest.ClientFormat.Format(over, 4, 3)), "over the need: the overflow text");
 
-        r.Book.Apply(new ItemEnchantMessage.IngredientCounts());   // mode 16: the counts again, the selection stays
+        // mode 16 (UpdateIngredientCounts :1189): nothing for a player account (:1192-1193)
+        var slot = r.Model.ItemSlots[ItemEnchantDialogController.EquipIngredientSlot];
+        string before = slot.CountText;
+        r.Book.Apply(new ItemEnchantMessage.IngredientCounts());
         for (int i = 0; i < 3; i++) r.Host.Player.Tick();
-        Assert.That(EquipList(), Is.EqualTo(new[] { "8", "9", "10", "11" }));
+        Assert.That(slot.CountText, Is.EqualTo(before), "mode 16 is GM only");
+        // a GM account: the slot counts by tag again, the bag rebinds and the selection stays
+        r.C.GmLevel = () => 0x32;
+        r.Book.Apply(new ItemEnchantMessage.IngredientCounts());
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        Assert.That(slot.CountText, Is.EqualTo(r.C.IngredientCountText(6, 3)), "mode 16 writes GetItemCountByTag over the count");
+        Assert.That(EquipList(), Is.EqualTo(new[] { "8", "9", "10", "11" }), "mode 16 keeps the movie's equipList");
+        // the rebind (FUN_1419bff60) refreshes the list, which sets every renderer's selected to false; only updateEquipList
+        // (playEnchant / updateEnchantIngredient / onModifiedExp) draws the frame, so it is back with the next mode 7/8
+        Assert.That(Selected(), Is.Empty, "the GM-only rebind drops the frame, as the movie's list refresh does");
+        Server(4, 8, 9, 10, 11);
+        Assert.That(Selected(), Is.EqualTo(new[] { "10", "11", "8", "9" }), "the next fail stack update draws it again");
+
+        // mode 6 (FUN_1419c3950, :1109-1116): the selection and weight clear and onModifiedExp carries the 0 / 3 catalyst count
+        object modified = null;
+        r.Host.Invoked += (_, method, a) => { if (method == "onModifiedExp") modified = a[0]; };
+        r.Book.Apply(new ItemEnchantMessage.ChargeChanged(5, 1000));
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        Assert.That(modified, Is.Not.Null, "onModifiedExp after the charge packet");
+        Assert.That(Rt.ToString(r.Get(r.Get(modified, "equipIngredient"), "countText")), Is.EqualTo(r.C.IngredientCountText(0, 3)));
+        Assert.That(Count(), Is.EqualTo(r.C.IngredientCountText(0, 3)));
+        Assert.That(EquipList(), Is.Empty, "the charge packet clears the selection");
+        Assert.That(Selected(), Is.Empty);
+
+        // a new pick after the charge, then the info packet (target switch / reopen) clears it again
+        Server(1, 12);
+        Assert.That(Selected(), Is.EqualTo(new[] { "12" }));
+        r.Book.Apply(r.Info(5, resultCount: 3));
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        Assert.That(Count(), Is.EqualTo(r.C.IngredientCountText(0, 3)), "the info packet starts at 0 / 3");
+        Assert.That(EquipList(), Is.Empty);
+        Assert.That(Selected(), Is.Empty, "the info packet clears the selection frame");
     }
 
     [GameData]
