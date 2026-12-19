@@ -117,7 +117,8 @@ public partial class ReplayField : Field
         modelBuilder = builder;
         // the field build searched map textures only; the character bodies need the character pack's own textures too
         builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
-        equip = new EquipApplier(packs, builder) { Palettes = new Look.ColorPalettes(packs) };
+        // the recorded players are field PCs: their worn weapons glow by their enchant levels as RemoteLayer's do
+        equip = new EquipApplier(packs, builder) { Palettes = new Look.ColorPalettes(packs), EnchantGlow = true };
         npcTable = Ms2Godot.World.FieldContents.Npcs(packs);   // the string language, as every npc table user asks (NpcTable.For)
         npcs = new NpcLayer(packs, builder, npcTable, this) { SpawnAnimation = new Ms2.Formats.World.FieldSpawnPoints(map.Entities).Find };
         skills = SkillTable.For(packs);

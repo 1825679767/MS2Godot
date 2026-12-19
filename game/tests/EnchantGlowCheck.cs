@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>a weapon enchanted to 13 hangs its glow on the weapon's Point01 node; one at 3 hangs none;</item>
 /// <item>the option off takes every glow off, on puts it back; an applier that does not show the glow (a dialog's avatar)
-/// hangs none; the character select preview's (CharacterListScene.PreviewEquip) hangs it;</item>
+/// hangs none; the character select preview's (CharacterListScene.PreviewEquip) and a fitting doll's
+/// (FittingDollLayer.DollEquip through BuildBody) hang it;</item>
 /// <item>an enchant result read in place (no slot forced) keeps the weapon's meshes; the same grade keeps the glow node,
 /// another grade swaps only the glow; a weapon taken off from under a weapon skin takes the skin's glow off;</item>
 /// <item>a dialog avatar's body (PlayerLook.Build's default) hangs no glow, the field's does; the player's enchant result
@@ -118,6 +119,15 @@ public partial class EnchantGlowCheck : Node
         select.Apply(sp, md, 0, new[] { Weapon(w, 13) }); await Settle();
         if (select.GlowNodes(sp) == 0) fails.Add($"the character select preview: weapon {w} at 13 hangs no glow");
         sp.Free();
+
+        // a fitting doll dresses through the same equip path (FittingDollPC::InitFromItem, fittingdollslot_1.cpp:258-286)
+        var doll = new Ms2.Ui.Hud.FittingDollEntity { Gender = 0 };
+        doll.Worn[(byte)EquipSlot.RH] = Weapon(w, 13);
+        var dollEquip = FittingDollLayer.DollEquip(packs, mb);
+        var dv = FittingDollLayer.BuildBody(mb, packs, dollEquip, new Dictionary<int, Ms2.Formats.Model.ModelData>(), doll);
+        AddChild(dv); await Settle();
+        if (dollEquip.GlowNodes(dv) == 0) fails.Add($"a fitting doll: weapon {w} at 13 hangs no glow");
+        dv.Free();
 
         await SkinOverWeapon(fails, packs, mb, md, applier, w);
         await PlayerBodies(fails, mb, packs, w);
