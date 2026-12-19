@@ -8234,20 +8234,45 @@ public partial class LiveSession
                 }
                 continue;
             }
-            if (step.StartsWith("enchant"))      // the item enchant steps: enchantopen, enchantselect, enchantpress, enchantclose
+            if (step.StartsWith("enchant"))      // the item enchant steps: enchantgm:<args>, enchantopen, enchantselect[:top], enchantcatalyst:<k>, enchantpress, enchantclose
             {
-                switch (step)
+                switch (step.StartsWith("enchantcatalyst:") ? "enchantcatalyst" : step.StartsWith("enchantgm:") ? "enchantgm" : step == "enchantselect:top" ? "enchantselect" : step)
                 {
+                    case "enchantgm":      // enchantgm:<args>: the server's GM item command with those arguments (/item <id> --rarity 4 --enchant 13)
+                        GD.Print($"live: combat enchant gm /item {step[10..]}: {(hud.SubmitChatLine("/item " + step[10..]) ? "sent" : "no chat window")}");
+                        await frames(120);
+                        break;
+                    case "enchantcatalyst":      // enchantcatalyst:<k>: catalysts of the equip bag picked until k are selected (0: only the shot of the count and borders)
+                    {
+                        int k = int.Parse(step["enchantcatalyst:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                        var cands = hud.EnchantCatalystsScripted();
+                        var picked = hud.EnchantCatalystStateScripted().Uids ?? System.Array.Empty<long>();
+                        GD.Print($"live: combat enchant catalysts: {cands.Count} in the bag ({string.Join(",", cands)}), {picked.Count} selected");
+                        foreach (long u in cands.Where(c => !picked.Contains(c)).Take(System.Math.Max(0, k - picked.Count)))
+                        {
+                            int before = hud.EnchantCatalystStateScripted().Uids?.Count ?? 0;
+                            GD.Print($"live: combat enchant catalyst pick {u}: {(hud.EnchantCatalystPickScripted(u) ? "sent" : "not sent")}");
+                            await until(() => (hud.EnchantCatalystStateScripted().Uids?.Count ?? 0) > before, 60 * 5); await frames(30);
+                        }
+                        await frames(60);
+                        var cs = hud.EnchantCatalystStateScripted();
+                        GD.Print($"live: combat enchant catalyst state: weight={cs.Weight} of={cs.Of} uids={string.Join(",", cs.Uids ?? System.Array.Empty<long>())} text={cs.Text}");
+                        Check($"the server's selection holds {k} catalysts", (cs.Uids?.Count ?? 0) == System.Math.Min(k, cands.Count));
+                        Shot($"enchant_catalyst_{k}.png");
+                        break;
+                    }
                     case "enchantopen":
                         Check("the enchant window is open", hud.EnchantOpenScripted(Env(Hook.LIVE_ENCHANT_MODE, "")));
                         await frames(90); Shot("enchant_open.png");
                         break;
-                    case "enchantselect":      // the worn weapon (MS2_LIVE_COMBAT_WEAPON, after the equip step) when MS2_LIVE_ENCHANT_WORN=1, else the first item of the bag
+                    case "enchantselect":      // enchantselect:top: the bag item of the highest enchant level; else the worn weapon (MS2_LIVE_COMBAT_WEAPON, after the equip step) when MS2_LIVE_ENCHANT_WORN=1, else the first item of the bag
                     {
                         var held = hud.EnchantBagScripted();
                         GD.Print($"live: combat enchant bag: {held.Count} items");
                         int weapon = int.Parse(Env(Hook.LIVE_COMBAT_WEAPON, "0"));
                         long uid = Env(Hook.LIVE_ENCHANT_WORN, "0") == "1" ? (live.Me.Equips?.FirstOrDefault(e => e.Id == weapon)?.Uid ?? 0) : (held.Count > 0 ? held[0] : 0);
+                        if (step == "enchantselect:top")      // the bag item with the highest enchant level
+                            uid = live.Items.All.Where(i => held.Contains(i.Uid)).OrderByDescending(i => i.Enchant?.Level ?? 0).FirstOrDefault()?.Uid ?? uid;
                         Check("the item is in the enchantable bag", uid != 0 && held.Contains(uid));
                         var (talkWithout, talkNpc) = live.EnchantBook.Talk();
                         GD.Print($"live: combat enchant talk: without npc {talkWithout}, npc {talkNpc} (NpcTalk mode {(talkWithout ? 6 : 4)})");
