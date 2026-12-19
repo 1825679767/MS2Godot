@@ -32,7 +32,10 @@ public class MadeItemTooltipTests
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
                     if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38) || d.ConstantId == 0) continue;
-                    if (t.ItemOptions.ConstantOptions(d, item.Rarity) is not { } c || !c.Stat.TryGetValue(0x1b, out int min) || min == 0) continue;
+                    if (!t.ItemOptions.HasConstantSource(d)) continue;      // no row for its code and no pick row: nothing to resolve from
+                    var c = t.ItemOptions.ConstantOptions(d, item.Rarity);
+                    int min = c.HasValue ? c.Value.Stat.GetValueOrDefault(0x1b) : 0;
+                    Assert.That(min, Is.GreaterThan(0), $"item {entry.ItemId} rank {item.Rarity} min attack");
                     var tip = new ItemTooltip(model, 0x200);
                     Assert.That(tip.Fill(item), Is.True);
                     var row = (Dictionary<string, object>) tip.Data["statDescription"];
@@ -76,6 +79,57 @@ public class MadeItemTooltipTests
         Assert.That((string)row["max"], Is.EqualTo("488"));
     }
 
+    /// <summary>
+    /// Whole list: every weapon item (equipment subtypes 0x1e-0x22 and 0x32-0x38) of the data set resolves a min and max constant attack at
+    /// its rank (<see cref="ItemData.Rank"/>, else the top rank 6), or has no source for one. KMS: every weapon with a constant code that
+    /// has rows resolves. GMS2: a weapon whose constant code has no row (itemoption/constant/ and rank/) and whose constantMakeType is 2
+    /// takes the attack from table/itemoptionpick.xml (its optionID: the same "wapmin,1,wapmax,1" name and index pairs the KMS createType 3
+    /// rows hold), 13250290 among them. The rest have no attack in the data and none is bad:
+    /// "empty rows" are the skins (property skin="1", optionID 0: their code's rows hold no value, so no attack is right: do not
+    /// widen the fallback to them); "no source" are weapons whose optionID is 0 or has no pick row, or whose constantMakeType is not 2.
+    /// INFERRED: the GMS2 client reads the pick table (0x14038c7b0) and the item's optionID and constantMakeType (0x140353f10) but the
+    /// consumer is not traced; the makeType gate and the formula are the upstream server's rule.
+    /// </summary>
+    [Test]
+    [GameData]
+    [DataCase("MS2_DATA", 2000)]
+    [DataCase("MS2_GMS2_DATA", 3000)]
+    public void EveryWeaponResolvesConstantAttackOrHasNoSource(string variable, int minResolved)
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS weapon counts");
+        var packs = TestData.Packs(DataSets.Dir());
+        var t = Tables();
+        var failing = new List<string>();
+        int w = 0, ok = 0, none = 0, empty = 0, notSkin = 0, noPickRow = 0;
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = t.Items.Get(id);
+            if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)) continue;
+            w++;
+            if (!t.ItemOptions.HasConstantSource(d))
+            {
+                none++;
+                // a weapon the pick route would serve (optionID, makeType 2) with no pick row: the data's own gap, named by the report
+                if (d.OptionId != 0 && d.ConstantMakeType == 2) noPickRow++;
+                continue;
+            }
+            var c = t.ItemOptions.ConstantOptions(d, d.Rank > 0 ? d.Rank : 6);
+            if (c.HasValue && c.Value.Stat.GetValueOrDefault(0x1b) > 0 && c.Value.Stat.GetValueOrDefault(0x1c) > 0) ok++;
+            else if (c.HasValue && c.Value.Stat.Count == 0 && c.Value.Special.Count == 0)      // the data's rows for its code hold no value
+            {
+                empty++;
+                if (!(d.Skin != 0 && d.OptionId == 0)) notSkin++;
+            }
+            else if (failing.Count < 20) failing.Add($"{id} (constant {d.ConstantId}, optionID {d.OptionId})");
+        }
+        int bad = w - ok - none - empty;
+        TestContext.Out.WriteLine($"weapons {w}, resolved {ok}, no source {none}, empty rows {empty} ({notSkin} not skins), makeType 2 without a pick row {noPickRow}, bad {bad}: {string.Join(", ", failing)}");
+        Assert.That(bad, Is.Zero, string.Join(", ", failing));
+        Assert.That(noPickRow, Is.LessThanOrEqualTo(10), "makeType 2 weapons without a pick row stay a handful");
+        Assert.That(notSkin, Is.Zero, "every weapon with empty rows is a skin");
+        Assert.That(ok, Is.GreaterThanOrEqualTo(minResolved));
+    }
+
     /// <summary>Companion GMS2 test for <see cref="CreateType3FeatherlightRunicBladeMatchesClientFormula"/>.</summary>
     [Test]
     [GameData("gms2")]
@@ -100,10 +154,9 @@ public class MadeItemTooltipTests
     /// createType 3 constant code). Companion GMS2 test: <see cref="AMadeWeaponsTooltipShowsItsConstantAttack"/>.
     /// </summary>
     [Test]
-    [GameData("kms")]
+    [GameData]
     public void EveryPreviewedWeaponResolvesCreateType3ConstantAttack()
     {
-        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 createType 3 constant rows resolve 0 attack for some previewed weapons (item 13250290); KMS-only whole list");
         var t = Tables();
         var seen = new HashSet<int>();
         int checkedCount = 0;
@@ -115,6 +168,7 @@ public class MadeItemTooltipTests
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
                     if (d == null || d.Type != 1 || !(d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38) || d.ConstantId == 0) continue;
+                    if (!t.ItemOptions.HasConstantSource(d)) continue;      // GMS2 weapons of code 1/3/4: no row to resolve from (see the whole-list sweep)
                     var c = t.ItemOptions.ConstantOptions(d, item.Rarity);
                     Assert.That(c.HasValue, Is.True, $"item {entry.ItemId} rank {item.Rarity} constantID {d.ConstantId}");
                     Assert.That(c.Value.Stat.GetValueOrDefault(0x1b), Is.GreaterThan(0), $"item {entry.ItemId} min attack");
@@ -123,6 +177,46 @@ public class MadeItemTooltipTests
                 }
         TestContext.Out.WriteLine($"previewed weapons checked (including createType 3): {checkedCount}");
         Assert.That(checkedCount, Is.GreaterThanOrEqualTo(60));
+    }
+
+    /// <summary>
+    /// GMS2 item 13250290 (optionID 132010101, no row for its constant code) takes its attack from the pick table's
+    /// "wapmin,1,wapmax,1" pair (INFERRED, see <see cref="EveryWeaponResolvesConstantAttackOrHasNoSource"/>): its tooltip showed 0 and 0.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void Gms2WeaponWithOnlyAPickRowShowsItsConstantAttack()
+    {
+        var t = Tables();
+        var model = new UiModel(t);
+        var item = Item.Create(t.Items, 13250290, 4);
+        if (item == null) Assert.Ignore("this data has no item 13250290");
+        Assert.That(t.ItemOptions.HasConstantSource(item.Data), Is.True);
+        var c = t.ItemOptions.ConstantOptions(item.Data, 4);
+        Assert.That(c.Value.Stat.GetValueOrDefault(0x1b), Is.GreaterThan(0));
+        Assert.That(c.Value.Stat.GetValueOrDefault(0x1c), Is.GreaterThan(c.Value.Stat.GetValueOrDefault(0x1b)));
+        var tip = new ItemTooltip(model, 0x200);
+        Assert.That(tip.Fill(item), Is.True);
+        var row = (Dictionary<string, object>)tip.Data["statDescription"];
+        Assert.That((string)row["min"], Is.Not.EqualTo("0"));
+        Assert.That((string)row["max"], Is.Not.EqualTo("0"));
+    }
+
+    /// <summary>
+    /// GMS2 item 13100000 has a pick row for its optionID but constantMakeType 0, and no row for its constant code: the pick route is
+    /// for constantMakeType 2 only (the upstream server's rule; the client reads the attribute at 0x140353fc6), so it has no source.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void Gms2WeaponWithAPickRowButMakeTypeZeroHasNoConstantSource()
+    {
+        var t = Tables();
+        var d = t.Items.Get(13100000);
+        if (d == null) Assert.Ignore("this data has no item 13100000");
+        Assert.That(d.ConstantMakeType, Is.Zero);
+        Assert.That(t.ItemOptions.HasPickRowIgnoringMakeType(d), Is.True, "the item has a pick row, so only its makeType leaves it without a source");
+        Assert.That(t.ItemOptions.HasConstantSource(d), Is.False);
+        Assert.That(t.ItemOptions.ConstantOptions(d, 4)?.Stat.GetValueOrDefault(0x1b) ?? 0, Is.Zero);
     }
 
     /// <summary>

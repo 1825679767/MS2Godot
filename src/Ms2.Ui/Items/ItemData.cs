@@ -211,6 +211,12 @@ public sealed class ItemData
     /// (<see cref="ItemOptionTables.RandomOptionRange"/>).
     /// </summary>
     public int RandomMakeType = -1, OptionLevel = 1, OptionLevelFactor;
+    /// <summary>
+    /// GMS2 item files only: &lt;option optionID&gt;, the optionPickID of table/itemoptionpick.xml (0 where the file has none), and
+    /// &lt;option constantMakeType&gt; (2 = the constant options come from the pick table, 0 = from the constant rows). The GMS2 client
+    /// reads both in its item option reader (0x140353f10: constantMakeType at 0x140353fc6, optionID at 0x140354063); KMS has neither.
+    /// </summary>
+    public int OptionId, ConstantMakeType;
     /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
     public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
@@ -359,6 +365,8 @@ public sealed class ItemData
             }
             Int(opt, "optionLevel", ref d.OptionLevel);
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
+            Int(opt, "optionID", ref d.OptionId);
+            Int(opt, "constantMakeType", ref d.ConstantMakeType);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {
