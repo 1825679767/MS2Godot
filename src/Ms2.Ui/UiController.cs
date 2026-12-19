@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui;
 
@@ -409,7 +410,10 @@ public abstract class UiController
     /// OnLoadComplete binds "m_dragBar" calls this; without it the movie never raises the drag.</summary>
     protected void BindDragBar(string name = "m_dragBar")
     {
-        if (Host.Entity != null && Host.Child(name) is { } bar) Host.Invoke(Host.Entity, "setDragBar", bar);   // no entity or no child: nothing
+        if (Host.Entity == null) return;
+        // FUN_141926e30 asks the movie's container to FindButton(name), a search below the root (a bar inside a page clip is found too)
+        object bar = Host.Child(name) ?? Host.FindNamed(name, Host.Entity as AsDisplayObject);
+        if (bar != null) Host.Invoke(Host.Entity, "setDragBar", bar);   // no child: nothing
     }
 
     /// <summary>vfunc_52 (uidialog.cpp:220): the dialog has a m_dragBar child. Dialogs whose drag bar sits deeper override

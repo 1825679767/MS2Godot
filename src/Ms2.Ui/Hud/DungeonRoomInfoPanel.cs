@@ -98,7 +98,6 @@ public sealed class DungeonRoomInfoPanel
     readonly LimitTextGroup limits;
     readonly Dictionary<string, string> tooltips = new();
     string strBanner = "";
-    bool[] tabSelected = new bool[SubCount];
 
     /// <summary>m_spRoom.</summary>
     public DungeonRoomData Room { get; private set; }
@@ -830,7 +829,7 @@ public sealed class DungeonRoomInfoPanel
         LayoutSubPanels();
     }
 
-    /// <summary>LayoutSubPanels (:1595): a column of tab buttons (0x22 high) each followed by its panel unless the tab is selected (collapsed).</summary>
+    /// <summary>LayoutSubPanels (:1599): a column of tab buttons (0x22 high) each followed by its panel unless the tab is selected (collapsed).</summary>
     void LayoutSubPanels()
     {
         double y = 0;

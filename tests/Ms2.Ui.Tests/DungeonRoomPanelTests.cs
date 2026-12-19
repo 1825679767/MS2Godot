@@ -753,18 +753,20 @@ public class DungeonRoomPanelTests
         }
     }
 
-    /// <summary>OnSubTab (@0x1412b4b40, :1389) flips the tab's selected state and lays the panels out again (:1595): a selected tab hides
+    /// <summary>OnSubTab (@0x1412b4b40, :1389) flips the tab's selected state and lays the panels out again (:1599): a selected tab hides
     /// its panel and the tabs below move up by the panel's height; a second click shows it again.</summary>
     [Test]
     [GameData]
     public void AClickOnASubTabCollapsesAndExpandsItsPanel()
     {
         var e = Make(Any());
+        int checkedTabs = 0;
         for (int i = 0; i < 3; i++)
         {
             var tab = Sub(e, "m_subTabButton" + i);
             var panel = Sub(e, "m_subPanel" + i);
             if (!Visible(e, tab) || !Visible(e, panel)) continue;
+            checkedTabs++;
             var next = Sub(e, "m_subTabButton" + (i + 1));
             double nextY = Y(e, next), h = Math.Ceiling(Rt.ToNumber(e.Host.Get(panel, "height")));
             Assert.That(Rt.ToBoolean(e.Host.Get(tab, "selected")), Is.False, "tab " + i + " starts expanded");
@@ -779,6 +781,7 @@ public class DungeonRoomPanelTests
             Assert.That(Visible(e, panel), Is.True, "panel " + i + " shown");
             Assert.That(Y(e, next), Is.EqualTo(nextY), "the layout is back (tab " + i + ")");
         }
+        Assert.That(checkedTabs, Is.GreaterThan(0), "at least one visible sub tab with a visible panel was clicked");
     }
 
     /// <summary>The mouse itself (not a dispatched event) hits the buttons of the window: a press and release at the centre of a sub tab
