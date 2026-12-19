@@ -131,7 +131,14 @@ public partial class AlphaSort : Node
 /// <item>skinned without it: the mesh's model bound at the mesh node (ModelMesh.BoundToRoot) under the skeleton;</item>
 /// <item>rigid: the model bound at the mesh's own world transform (NiBound::Update).</item>
 /// </list>
-/// Godot sorts by |camera - AABB centre| - sorting_offset, so the offset is that distance minus the key (AlphaSort).
+/// Godot sorts by |camera - AABB centre| - sorting_offset, so the offset is that distance minus the key (AlphaSort); the
+/// box is the instance's custom one when set (a baked mesh's bake bound, AnimBake.Apply, RemoteBakes), else its mesh's
+/// (<see cref="GodotBox"/>), read again when a bake sets it (<see cref="Rebox"/>).
+/// An opaque mesh is an alpha object only while SetNodeAlpha (alphaanimation.cpp:478-545) has turned its blending on: one
+/// NodeFade swaps into the blended form (ModelBuilder.Attached marks it) is kept aside at <see cref="Register"/> and sorted
+/// from the fade's start to its restore (<see cref="Join"/>, <see cref="Leave"/>), so the faded parts of a model get their
+/// own keys rather than Godot's tie (a baked model's parts share one box and offset 0: drawn in any order, with depth
+/// written, they hid one another by turns).
 /// STILL-OPEN: Godot's sort point for a skinned mesh is its skeleton-updated box; the rest box under the mesh's transform
 /// is used here. A worn item's mesh node transform is its own file's, under the body's skeleton.
 /// </summary>
@@ -148,8 +155,10 @@ public static class CharacterAlphaSort
         public Vector3[] BoneCenters;
         public float[] BoneRadii;
         public Poses Poses;               // skinned: the skeleton's poses read this frame, shared by its meshes
-        public Aabb Box;                  // the mesh's box (GetAabb), read once: the mesh is set before Register and stays
+        public Aabb Box;                  // the box Godot sorts by (GodotBox): read when listed and when a bake sets it (Rebox)
         public float Offset = float.NaN;  // the SortingOffset last written
+        public bool Swapped;              // an opaque mesh NodeFade swaps: listed only while its fade is on
+        public bool Listed;               // in the list Update walks
     }
 
     /// <summary>One skeleton's bone poses and transform as read in this <see cref="Update"/>: each read once per frame, however
@@ -222,27 +231,38 @@ public static class CharacterAlphaSort
             var x = it.Skel != null ? it.Skel.GlobalTransform * it.ToSkel : it.Node.GlobalTransform;
             (c, r) = (x * it.Center, x.Basis.Scale.X * it.Radius);
         }
-        var godotCenter = (it.Node.GlobalTransform * it.Node.GetAabb()).GetCenter();
+        var godotCenter = (it.Node.GlobalTransform * GodotBox(it.Node)).GetCenter();
         return cam.DistanceTo(godotCenter) - ((c - cam).Dot(fwd) - r);
     }
 
+    /// <summary>The box Godot measures a mesh's depth to: the instance's custom box when one is set, else its mesh's
+    /// (render_forward_clustered.cpp, _fill_render_list: the instance's transformed AABB; AlphaSort reads it the same way).</summary>
+    static Aabb GodotBox(MeshInstance3D mi)
+    {
+        var custom = mi.CustomAabb;
+        return custom.Size != Vector3.Zero ? custom : mi.GetAabb();
+    }
+
     static readonly List<Item> items = new();
+    // every registered mesh, listed or kept aside (a swapped opaque mesh with no fade on); an entry goes with its mesh
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshInstance3D, Item> byNode = new();
     static bool hooked;
 
     /// <summary>The meshes registered and still alive (tests).</summary>
     public static int Count => items.Count;
 
-    /// <summary>Registers a blended character mesh (ModelMesh.Blend not Opaque) that has a model bound.</summary>
+    /// <summary>Registers a character mesh that has a model bound: a blended one (ModelMesh.Blend not Opaque) is sorted from
+    /// now on; an opaque one NodeFade swaps (<see cref="NodeFade.Swap"/>, set before this) is kept aside until its fade starts
+    /// (<see cref="Join"/>).</summary>
     public static void Register(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, System.Func<int, int> skelBone)
     {
-        if (m.Blend == BlendForm.Opaque || m.Bound == null) return;
-        var it = new Item { Node = mi, Center = new Vector3(m.Bound[0], m.Bound[1], m.Bound[2]), Radius = m.Bound[3], Box = mi.GetAabb() };
+        if (m.Bound == null) return;
+        bool swapped = m.Blend == BlendForm.Opaque;
+        if (swapped && !mi.HasMeta(NodeFade.Swap)) return;
+        var it = new Item { Node = mi, Center = new Vector3(m.Bound[0], m.Bound[1], m.Bound[2]), Radius = m.Bound[3], Swapped = swapped };
         if (m.Skinned && skel != null)
         {
             it.Skel = skel;
-            for (int i = items.Count - 1; i >= 0 && it.Poses == null; i--)
-                if (items[i].Skel == skel && items[i].Poses.Pose.Length == skel.GetBoneCount()) it.Poses = items[i].Poses;
-            it.Poses ??= new Poses(skel);
             it.ToSkel = ModelBuilder.ToGodot(m.BoundToRoot);
             if (m.BoneBounds is { Count: > 0 } bb)
             {
@@ -264,8 +284,52 @@ public static class CharacterAlphaSort
                 }
             }
         }
+        byNode.AddOrUpdate(mi, it);
+        if (!swapped) List(it);
+    }
+
+    /// <summary>Puts a registered mesh in the list with its box read now; a skinned one shares its skeleton's poses with the
+    /// meshes already listed.</summary>
+    static void List(Item it)
+    {
+        if (it.Skel != null && it.Poses == null)
+        {
+            int boneCount = it.Skel.GetBoneCount();
+            for (int i = items.Count - 1; i >= 0 && it.Poses == null; i--)
+                if (items[i].Skel == it.Skel && items[i].Poses.Pose.Length == boneCount) it.Poses = items[i].Poses;
+            it.Poses ??= new Poses(it.Skel);
+        }
+        it.Box = GodotBox(it.Node);
+        it.Offset = float.NaN;
+        it.Listed = true;
         items.Add(it);
         if (!hooked) { RenderingServer.FramePreDraw += Update; hooked = true; }
+    }
+
+    /// <summary>A swapped opaque mesh's fade has started (NodeFade.Apply put its blended override on): it is sorted until
+    /// <see cref="Leave"/>.</summary>
+    public static void Join(MeshInstance3D mi)
+    {
+        if (byNode.TryGetValue(mi, out var it) && it.Swapped && !it.Listed) List(it);
+    }
+
+    /// <summary>A swapped opaque mesh's fade has been restored (its own opaque material again): out of the list, with
+    /// Godot's own depth back (offset 0).</summary>
+    public static void Leave(MeshInstance3D mi)
+    {
+        if (!byNode.TryGetValue(mi, out var it) || !it.Swapped || !it.Listed) return;
+        int i = items.IndexOf(it);
+        if (i >= 0) { items[i] = items[^1]; items.RemoveAt(items.Count - 1); }
+        it.Listed = false;
+        it.Offset = float.NaN;
+        mi.SortingOffset = 0f;
+    }
+
+    /// <summary>A bake has set or given back <paramref name="mi"/>'s custom box (AnimBake.Apply, RemoteBakes): the box Godot
+    /// sorts it by is read again.</summary>
+    public static void Rebox(MeshInstance3D mi)
+    {
+        if (byNode.TryGetValue(mi, out var it) && it.Listed) { it.Box = GodotBox(mi); it.Offset = float.NaN; }
     }
 
     /// <summary>The world bound (Godot space) of a registered mesh now.</summary>

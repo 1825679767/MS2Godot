@@ -952,6 +952,7 @@ public sealed partial class RemoteBakes : Node
             mi.Skin = null;
             mi.Skeleton = NoSkeleton;
             mi.CustomAabb = c.Bounds;
+            CharacterAlphaSort.Rebox(mi);
             if (sv.Override != null) mi.MaterialOverride = OwnRef(gen, sv, sv.Override);
             for (int k = 0; k < sv.Surfaces.Length; k++)
                 if (sv.Surfaces[k] is { } so) mi.SetSurfaceOverrideMaterial(k, OwnRef(gen, sv, so));
@@ -1056,6 +1057,7 @@ public sealed partial class RemoteBakes : Node
             mi.Skin = sv.Skin;
             mi.Skeleton = sv.Skeleton;
             mi.CustomAabb = sv.Aabb;
+            CharacterAlphaSort.Rebox(mi);
             mi.MaterialOverride = sv.Override;
             for (int k = 0; k < sv.Surfaces.Length && k < mi.GetSurfaceOverrideMaterialCount(); k++) mi.SetSurfaceOverrideMaterial(k, sv.Surfaces[k]);
             if (sv.HadFade) mi.SetMeta(NodeFade.Meta, sv.Fade);

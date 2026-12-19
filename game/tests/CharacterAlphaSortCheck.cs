@@ -17,7 +17,9 @@ namespace Ms2Godot.Tests;
 /// transforms and box);</item>
 /// <item>one update reads the one viewport's camera once, each skeleton's transform at most once and each bone's pose at most
 /// once, however many of the skeleton's meshes read it;</item>
-/// <item>with the camera held and the poses paused, an update writes no offset.</item>
+/// <item>with the camera held and the poses paused, an update writes no offset;</item>
+/// <item>a fade (NodeFade) on one look: its opaque meshes swapped into the blended form are listed with the offsets their inputs
+/// give, and the restore takes them out with offset 0 (GitHub issue #226).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -40,11 +42,13 @@ public partial class CharacterAlphaSortCheck : Node3D
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         int before = CharacterAlphaSort.Count;
         var players = new List<AnimationPlayer>();
+        var visuals = new List<Node3D>();
         for (int k = 0; k < 2; k++)
         {
             var (visual, _, md, bodyDir) = Look.PlayerLook.Build(builder, packs);
             visual.Position = new Vector3(k * 60f, 0, 0);
             AddChild(visual);
+            visuals.Add(visual);
             var player = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
             player.GetAnimationLibrary("").AddAnimation("idle", ModelBuilder.BuildAnimation(builder.LoadKf($"{bodyDir}/idle_a.kf"), md));
             player.Play("idle");
@@ -136,6 +140,32 @@ public partial class CharacterAlphaSortCheck : Node3D
             if (bonePoseCalls != 1) fails.Add($"interop probe: expected 1 Skeleton3D.GetBoneGlobalPose call in BonePose, found {bonePoseCalls}");
             if (boneCountCalls != 0) fails.Add($"interop probe: BonePose calls Skeleton3D.GetBoneCount {boneCountCalls} time(s); must use cached Pose.Length");
         }
+
+        // a fade on the first look: SetNodeAlpha turns its opaque meshes' blending on (alphaanimation.cpp:478-545), so each is
+        // an alpha object with its own key while faded (NodeFade swaps it into the blended form)
+        var faded = visuals[0];
+        var swapped = faded.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+            .Where(m => m.HasMeta(NodeFade.Swap)).ToHashSet();
+        NodeFade.Set(faded, 0.6f, true);
+        camera.Position += new Vector3(0.5f, 0f, 0f);
+        await Frames(1);
+        int listed = 0;
+        for (int i = 0; i < CharacterAlphaSort.Count; i++)
+        {
+            var (node, _, _) = CharacterAlphaSort.At(i);
+            if (!swapped.Contains(node)) continue;
+            listed++;
+            float want = CharacterAlphaSort.FreshOffset(i), got = node.SortingOffset;
+            if (got != want) fails.Add($"faded: {node.Name} offset {got}, its inputs give {want}");
+        }
+        GD.Print($"char alpha sort: fade: {listed} of {swapped.Count} swapped meshes sorted");
+        if (listed < 2) fails.Add($"faded: {listed} of the {swapped.Count} swapped meshes are sorted");
+        NodeFade.Set(faded, 1f, true);
+        await Frames(1);
+        for (int i = 0; i < CharacterAlphaSort.Count; i++)
+            if (CharacterAlphaSort.At(i).node is { } still && swapped.Contains(still)) fails.Add($"restored: {still.Name} is still sorted");
+        foreach (var m in swapped)
+            if (m.SortingOffset != 0f) fails.Add($"restored: {m.Name} keeps offset {m.SortingOffset}");
     }
 
     static int CountCalls(MethodBase method, Type calleeType, string calleeName)

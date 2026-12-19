@@ -251,6 +251,7 @@ public partial class AnimBakeCheck : Node3D
         Body(layer);
         HungModel(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         FadeCast(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
+        FadeSort(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         npcs = layer;
         AddChild(new Step { Run = Session, ProcessPriority = -1 });
         AddChild(new Step { Run = Check, ProcessPriority = int.MaxValue });
@@ -383,6 +384,46 @@ public partial class AnimBakeCheck : Node3D
         if (mi.GetChildCount() != children) fails.Add($"the fade gave the baked mesh {mi.GetChildCount() - children} child(ren)");
         NodeFade.Set(body, 1f, true);
         if (mi.CastShadow != cast) fails.Add($"the restore gave the baked mesh {mi.CastShadow}, not its cast {cast}");
+        body.QueueFree();
+    }
+
+    /// <summary>A fade on a baked body (GitHub issue #226: the faded parts of a baked npc shared the bake's box and offset 0, so
+    /// Godot drew them in any order and, with depth written, they hid one another by turns): an opaque mesh the fade swaps
+    /// into its blended form is an alpha object with its own key while faded (SetNodeAlpha turns its blending on, alphaanimation.cpp
+    /// :478-545; MS2RenderListProcessor ComputeDepth on its own bound), so CharacterAlphaSort lists it with the offset its
+    /// inputs give against the bake's box (FreshOffset), the parts' offsets differ, and the restore takes it out with offset 0.</summary>
+    void FadeSort(AnimBake bake)
+    {
+        var body = mb.Build(bake.Data, "SortBody");
+        AddChild(body);
+        var bp = bake.Apply(body);
+        bp.Play(bake.Clips.Keys.OrderBy(k => k).First(), AnimClock.Now, fade: 0);
+        var swapped = body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+            .Where(m => m.HasMeta(NodeFade.Swap)).ToHashSet();
+        NodeFade.Set(body, 0.6f, true);
+        CharacterAlphaSort.Update();
+        var offsets = new HashSet<float>();
+        int listed = 0;
+        for (int i = 0; i < CharacterAlphaSort.Count; i++)
+        {
+            var (node, _, _) = CharacterAlphaSort.At(i);
+            if (!body.IsAncestorOf(node)) continue;
+            // the update reads a baked bone from the bake at the clock (BakedPlayer.BoneGlobal), FreshOffset from the skeleton
+            // posed by it: the two part by float rounding (up to about 0.01 on the npcs carrying a partial alpha), a box
+            // not the bake's by tens of units
+            float want = CharacterAlphaSort.FreshOffset(i), got = node.SortingOffset;
+            if (Math.Abs(got - want) > 0.05f) fails.Add($"faded baked mesh {node.Name}: offset {got}, its inputs give {want}");
+            if (swapped.Contains(node)) { listed++; offsets.Add(got); }
+        }
+        GD.Print($"anim bake check: fade sort: {listed} of {swapped.Count} swapped meshes sorted, {offsets.Count} distinct offsets");
+        if (listed < 2) fails.Add($"{listed} of the {swapped.Count} swapped meshes of the faded baked body are sorted");
+        if (offsets.Count < listed) fails.Add($"the faded baked body's {listed} swapped meshes share offsets ({offsets.Count} distinct)");
+        NodeFade.Set(body, 1f, true);
+        CharacterAlphaSort.Update();
+        for (int i = 0; i < CharacterAlphaSort.Count; i++)
+            if (CharacterAlphaSort.At(i).node is { } n && swapped.Contains(n)) fails.Add($"restored baked mesh {n.Name} is still sorted");
+        foreach (var m in swapped)
+            if (m.SortingOffset != 0f) fails.Add($"restored baked mesh {m.Name} keeps offset {m.SortingOffset}");
         body.QueueFree();
     }
 

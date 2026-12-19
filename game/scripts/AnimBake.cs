@@ -888,6 +888,7 @@ public sealed class AnimBake
             if (g.GetParent() is BoneAttachment3D att && att.GetParent() == skel) Unhook(skel, att);
             g.Transform = Transform3D.Identity;
             g.CustomAabb = Bounds;
+            CharacterAlphaSort.Rebox(g);
             rids.Add(g.GetInstance());
             drawn.Add(g);
         }
