@@ -487,6 +487,7 @@ public static class Interp
     internal static AsClass TypeClass(Runtime rt, AbcContext ctx, int mn)
     {
         if (mn == 0) return null;
+        // per AbcContext, no invalidation hook: assumes the runtime's definitions are append-only (Runtime.Load)
         if (ctx.TypeClasses != null && ctx.TypeClasses.TryGetValue(mn, out var known)) return known;
         var nm = ctx.NameAt(mn);
         if (nm.Local == "*" || nm.Local == null) return null;
