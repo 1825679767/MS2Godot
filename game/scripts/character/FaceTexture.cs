@@ -146,22 +146,10 @@ public sealed class FaceTexture : IFaceTexture
         }
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the frame
         // goes on it too (SetNodeAlpha leaves the texturing as it is)
-        if (NodeFade.SwapOverride(mi) is { } faded) Frame(layer, faded);
+        NodeFade.Resync(mi);
         shown = true;
         return true;
     }
-
-    /// <summary>The frame's maps of <paramref name="from"/> (base and control) set on <paramref name="to"/>.</summary>
-    static void Frame(ShaderMaterial from, ShaderMaterial to)
-    {
-        foreach (var p in FrameParams)
-        {
-            using var v = from.GetShaderParameter(p);
-            to.SetShaderParameter(p, v);
-        }
-    }
-
-    static readonly StringName[] FrameParams = { ShaderParam.HasTex, ShaderParam.BaseTex, ShaderParam.HasCtrl, ShaderParam.CtrlTex };
 
     /// <summary>A texture parameter of the layer: the Variant made for the call holds a reference to the texture until it
     /// is disposed (the material keeps its own), so it is disposed here instead of waiting for a GC.</summary>
@@ -182,8 +170,8 @@ public sealed class FaceTexture : IFaceTexture
             // the makeup decal put on or taken off while the frame showed (MaterialCopy.CarryDecal)
             before = MaterialCopy.CarryDecal(layer, before, layerOn, 0);
             layerOn.SetSurfaceOverrideMaterial(0, before);
-            // the fade's blended copy took the frame: it takes back the maps of the material put back
-            if (NodeFade.SwapOverride(layerOn) is { } faded && NodeFade.Unfaded(layerOn, 0) is ShaderMaterial back) Frame(back, faded);
+            // the fade's blended copy took the frame: it takes back the material put back
+            NodeFade.Resync(layerOn);
         }
         // a texture override went on over the layer and holds it as the material it puts back: the layer leaves the stack
         // under it (LayerEntry::RemoveLayer :92-100, not the top: nothing shown changes), so the override's end puts back

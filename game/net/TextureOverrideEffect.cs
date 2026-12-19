@@ -191,7 +191,9 @@ public sealed partial class TextureOverrideEffect : Node3D
                 }
                 return;
             }
-            if (mi.MaterialOverride is ShaderMaterial whole)
+            // a fade's blended copy (NodeFade.SwapOverride) is no material of the mesh: the layer goes on the surfaces under it,
+            // which the fade's restore keeps, and the copy follows surface 0 (NodeFade.Resync)
+            if (mi.MaterialOverride is ShaderMaterial whole && NodeFade.SwapOverride(mi) == null)
             {
                 // a pass twin drawing a mesh with its own material
                 if (Textured(whole)) Put(mi, Whole, whole, whole);
@@ -232,6 +234,7 @@ public sealed partial class TextureOverrideEffect : Node3D
         if (surface == Whole) mi.MaterialOverride = mine;
         else mi.SetSurfaceOverrideMaterial(surface, mine);
         swaps.Add(new Swap { Mesh = mi, Surface = surface, Before = before, Mine = mine });
+        if (surface == 0) NodeFade.Resync(mi);
     }
 
     void Stop()
@@ -255,6 +258,7 @@ public sealed partial class TextureOverrideEffect : Node3D
                 {
                     if (whole) s.Mesh.MaterialOverride = before;
                     else s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(s.Mine, before, s.Mesh, s.Surface));
+                    if (s.Surface == 0) NodeFade.Resync(s.Mesh);
                     disposeMine = true;
                 }
                 // another active override stacked on top of ours: splice our slot out of its restore chain (TextureLayerManager::RemoveLayer);
@@ -270,6 +274,7 @@ public sealed partial class TextureOverrideEffect : Node3D
                     var back = ModelBuilder.InstanceCopy(old) ?? old;
                     if (whole) s.Mesh.MaterialOverride = back;
                     else s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(cur, back, s.Mesh, s.Surface));
+                    if (s.Surface == 0) NodeFade.Resync(s.Mesh);
                     disposeMine = true;
                 }
             }

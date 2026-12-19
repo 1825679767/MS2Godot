@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2Godot.Net;
@@ -265,6 +266,74 @@ public partial class NodeFadeCheck : Node
         pc.Free();
     }
 
+    /// <summary>
+    /// A texture override (the freeze's ice, a bleed) and a fade on the same opaque mesh: the client's texture layer sits on
+    /// the texturing property and SetNodeAlpha only scales the material alpha, so the layer shows through the fade and stays
+    /// for as long as it runs, whichever starts first. An override started during the fade goes on the surface (not over the
+    /// fade's copy) and is still on after the fade ends; one that stops during the fade leaves the copy at once.
+    /// </summary>
+    void FadeOverride(ModelBuilder mb)
+    {
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.Add(Quad("iced"));
+        var pc = mb.Build(md, "ice_pc");
+        AddChild(pc);
+        var m = pc.GetNode("Model/" + ModelBuilder.SkeletonName).GetNode<MeshInstance3D>("iced");
+        using var img = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        var ice = ImageTexture.CreateFromImage(img);
+        static bool Iced(Material mat, Texture2D t) => mat is ShaderMaterial s && s.GetShaderParameter(ShaderParam.HasTex).AsBool()
+            && s.GetShaderParameter(ShaderParam.BaseTex).As<Texture2D>() == t;
+        TextureOverrideEffect On()
+        {
+            var fx = TextureOverrideEffect.Make(new EffectPart { TypeId = EffectSkipTable.TypeTextureOverride, Loop = true }, pc, mb);
+            typeof(TextureOverrideEffect).GetField("texture", Private)!.SetValue(fx, ice);
+            pc.AddChild(fx);
+            return fx;
+        }
+        void Off(TextureOverrideEffect fx) { pc.RemoveChild(fx); fx.Free(); }
+
+        // A: the fade first, the override during it
+        NodeFade.Set(pc, 0.5f, false);
+        var copy = m.MaterialOverride as ShaderMaterial;
+        var fx = On();
+        Check(m.MaterialOverride == copy && copy != null, "an override during the fade replaced the fade's copy");
+        Check(Iced(m.GetSurfaceOverrideMaterial(0), ice), "an override during the fade is not on the surface");
+        Check(Iced(m.MaterialOverride, ice), "an override during the fade does not show on the fade's copy");
+        Check(TextureOverrideEffect.Covers(m, null), "an override during the fade does not cover the face layer's surface");
+        NodeFade.Set(pc, 1f, false);
+        Check(Iced(m.GetActiveMaterial(0), ice), "an override started during the fade is lost when the fade ends while it runs");
+        Off(fx);
+        Check(!Iced(m.GetActiveMaterial(0), ice), "the override's end left its texture on");
+
+        // B: the override first, then the fade, the override ending during the fade
+        fx = On();
+        NodeFade.Set(pc, 0.5f, false);
+        copy = m.MaterialOverride as ShaderMaterial;
+        Check(Iced(copy, ice), "a fade over a running override does not show it");
+        float boost = copy?.GetShaderParameter(ShaderParam.ColorBoost).AsSingle() ?? 0f;
+        copy?.SetShaderParameter(ShaderParam.ColorBoost, boost + 2f);   // a hit flash writing the copy
+        Off(fx);
+        Check(m.MaterialOverride == copy, "the override's end during the fade replaced the fade's copy (a hit flash holding it writes nothing drawn)");
+        Check(copy != null && !Iced(copy, ice), "the override's end during the fade still shows its texture until the fade ends");
+        Check(copy != null && copy.GetShaderParameter(ShaderParam.ColorBoost).AsSingle() == boost + 2f, "the override's end during the fade dropped the copy's running boost");
+        Check(copy != null && copy.Shader == m.GetMeta(NodeFade.Meta).As<Shader>(), "the copy left the blended form");
+        NodeFade.Set(pc, 1f, false);
+        Check(m.MaterialOverride == null && !Iced(m.GetActiveMaterial(0), ice), "the surface is not plain after the fade");
+
+        // the copy's update on a change during the fade: no new material, printed for the report
+        NodeFade.Set(pc, 0.5f, false);
+        EquipApplier.SetColors(m, false, new Rgba(1, 2, 3, 0xFF), null, null);
+        fx = On();
+        NodeFade.Resync(m);
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        NodeFade.Resync(m);
+        long resync = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        GD.Print($"node fade: the fade copy's update (a texture on the surface) allocated {resync} B");
+        Off(fx);
+        NodeFade.Set(pc, 1f, false);
+        pc.Free();
+    }
+
     public override void _Ready()
     {
         var mb = new ModelBuilder(null, null);
@@ -359,6 +428,7 @@ public partial class NodeFadeCheck : Node
         FaceLayer(mb);
         FadeCasts(mb);
         FadeDye(mb);
+        FadeOverride(mb);
 
         // the own player's blink: the first frame is 0.9 (not dimmed), the end restores
         var ls = new LiveSession();

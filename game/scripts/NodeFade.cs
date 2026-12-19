@@ -63,6 +63,38 @@ public static class NodeFade
     static ShaderMaterial Source(MeshInstance3D mi, ShaderMaterial own) =>
         mi.GetSurfaceOverrideMaterial(0) is ShaderMaterial o && ModelBuilder.IsCharacterShader(o.Shader) ? o : own;
 
+    /// <summary>The fade's blended copy of what surface 0 of <paramref name="mi"/> draws (<see cref="Source"/>).</summary>
+    static ShaderMaterial MakeCopy(MeshInstance3D mi, ShaderMaterial own)
+    {
+        var src = Source(mi, own);
+        var copy = MaterialCopy.Of(src);
+        // a hit flash's scale written on the source when the fade starts is not kept: the flash's ticks write the
+        // materials it took at its start, not this copy, so a kept scale would stay lit until the restore
+        if (src != own)
+            using (var boost = own.GetShaderParameter(ShaderParam.ColorBoost)) copy.SetShaderParameter(ShaderParam.ColorBoost, boost);
+        copy.Shader = mi.GetMeta(Meta).As<Shader>();
+        ModelBuilder.InstanceMaterialMade(copy.Shader, true);
+        return copy;
+    }
+
+    /// <summary>The material surface 0 of <paramref name="mi"/> draws changed under a running fade (a dye, a makeup or UGC
+    /// decal, a face frame, a texture override put on or taken off): the fade's blended copy takes every parameter of the
+    /// new <see cref="Source"/> but its color_boost, in place, so it shows at once (SetNodeAlpha only scales the alpha) and
+    /// a hit flash that holds the copy keeps writing the material drawn. Nothing without a fade copy; no new material (a
+    /// texture's Variant per parameter, disposed).</summary>
+    public static void Resync(MeshInstance3D mi)
+    {
+        if (SwapOverride(mi) is not { } copy || mi.Mesh?.SurfaceGetMaterial(0) is not ShaderMaterial own) return;
+        var src = Source(mi, own);
+        // the copy's names: one the source does not hold goes back to its default (Nil)
+        foreach (var name in MaterialCopy.UniformNames(copy.Shader))
+        {
+            if (name == ShaderParam.ColorBoost) continue;
+            using var v = src.GetShaderParameter(name);
+            copy.SetShaderParameter(name, v);
+        }
+    }
+
     /// <summary>The fade's alpha on <paramref name="mi"/> (<see cref="Active"/>); null for a mesh that inherits it (its value is
     /// not the alpha).</summary>
     public static float? AlphaOf(MeshInstance3D mi) => mi.HasMeta(Inherit) ? null : mi.GetInstanceShaderParameter(ShaderParam.NodeAlpha).AsSingle();
@@ -151,15 +183,7 @@ public static class NodeFade
         if (!mi.HasMeta(Override) && !mi.HasMeta(Fading)) Casts(mi, true);
         if (mi.HasMeta(Swap) && !mi.HasMeta(Override) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial own)
         {
-            var src = Source(mi, own);
-            var copy = MaterialCopy.Of(src);
-            // a hit flash's scale written on the source when the fade starts is not kept: the flash's ticks write the
-            // materials it took at its start, not this copy, so a kept scale would stay lit until the restore
-            if (src != own)
-                using (var boost = own.GetShaderParameter(ShaderParam.ColorBoost)) copy.SetShaderParameter(ShaderParam.ColorBoost, boost);
-            copy.Shader = mi.GetMeta(Meta).As<Shader>();
-            ModelBuilder.InstanceMaterialMade(copy.Shader, true);
-            mi.MaterialOverride = copy;
+            mi.MaterialOverride = MakeCopy(mi, own);
             mi.SetMeta(Override, true);
         }
         // a blended mesh keeps its own material: its instance form (the default form declares no node_alpha), kept after the

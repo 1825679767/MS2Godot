@@ -1135,7 +1135,7 @@ public sealed partial class EquipApplier
             if (over != null && ModelBuilder.IsCharacterShader(over.Shader))
             {
                 over.SetShaderParameter(ShaderParam.HasDecal, false);
-                if (NodeFade.SwapOverride(mesh) is { } off) off.SetShaderParameter(ShaderParam.HasDecal, false);
+                NodeFade.Resync(mesh);
             }
             return;
         }
@@ -1162,7 +1162,7 @@ public sealed partial class EquipApplier
         }
         if (over == null) mesh.SetSurfaceOverrideMaterial(0, copy);
         // a fade running on the mesh draws its blended copy of the surface's material: the decal goes on it too
-        if (NodeFade.SwapOverride(mesh) is { } faded) MaterialCopy.CarryDecal(copy, faded, mesh, 0);
+        NodeFade.Resync(mesh);
     }
 
     /// <summary>
@@ -1321,9 +1321,7 @@ public sealed partial class EquipApplier
         // (NodeFade.SwapOverride): the look goes on that copy too, so it shows at once. The client's fade (SetNodeAlpha
         // @0x14098b3e0, alphaanimation.cpp:478-545) only scales each NiMaterialProperty's alpha and leaves the texturing
         // property, where ApplyUgcImage's decal map is, as it is
-        if (NodeFade.SwapOverride(n) is { } faded && n.Mesh.SurfaceGetMaterial(0) is ShaderMaterial first
-            && ModelBuilder.IsCharacterShader(first.Shader))
-            WriteDecal(faded, tex, first);
+        NodeFade.Resync(n);
     }
 
     /// <summary>The look as decal map 0 (FUN_1414232f0, itemugcmesh.cpp:518-536: map 0, uv 0) on <paramref name="m"/>, or with
@@ -2000,19 +1998,14 @@ public sealed partial class EquipApplier
         if (sm == null || sm.GetShaderParameter(ShaderParam.Skin).AsBool() != skin) return null;
         if (over != null && TextureOverrideEffect.DyeUnder(n, 0) is { } under) over = under;
         var copy = over ?? MaterialCopy.Of(sm);
-        Dye(copy, c0, c1, c2);
+        if (c0 is { } a) copy.SetShaderParameter(ShaderParam.Color0, V(a));
+        if (c1 is { } b) copy.SetShaderParameter(ShaderParam.Color1, V(b));
+        if (c2 is { } c) copy.SetShaderParameter(ShaderParam.Color2, V(c));
         if (over == null) n.SetSurfaceOverrideMaterial(0, copy);
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the colours
         // the surface shows go on it too (SetNodeAlpha leaves the dye as it is); those under a texture override do not show
-        if (NodeFade.SwapOverride(n) is { } faded && n.GetSurfaceOverrideMaterial(0) == copy) Dye(faded, c0, c1, c2);
+        NodeFade.Resync(n);
         return copy;
-    }
-
-    static void Dye(ShaderMaterial m, Rgba? c0, Rgba? c1, Rgba? c2)
-    {
-        if (c0 is { } a) m.SetShaderParameter(ShaderParam.Color0, V(a));
-        if (c1 is { } b) m.SetShaderParameter(ShaderParam.Color1, V(b));
-        if (c2 is { } c) m.SetShaderParameter(ShaderParam.Color2, V(c));
     }
 
     static string BaseName(StringName n) => n.ToString();
