@@ -144,7 +144,7 @@ void fragment() {
 	vec2 d_uv = detail_uv2 ? UV2 : UV;
 #endif
 #ifdef HAS_SEQ_FLIP
-	float a = (!has_tex ? 1.0 : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)).a : map_sample(base_tex, 0, b_uv).a)
+	float a = (!has_tex ? 1.0 : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? flip_sample(flip_base_tex, 0, vec3(b_uv, seq_flip_base)).a : map_sample(base_tex, 0, b_uv).a)
 		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
 #else
 	float a = (!has_tex ? 1.0 : map_sample(base_tex, 0, b_uv).a)
@@ -158,7 +158,7 @@ void fragment() {
 	float g = clamp((night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b)))
 		* night_glow.x * ms2_night_glow, 0.0, 1.0);
 #elif defined(HAS_SEQ_FLIP)
-	float g = chaos_glow ? 1.0 : seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).a : map_sample(glow_tex, 2, g_uv).a;
+	float g = chaos_glow ? 1.0 : seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).a : map_sample(glow_tex, 2, g_uv).a;
 #else
 	float g = chaos_glow ? 1.0 : map_sample(glow_tex, 2, g_uv).a;
 #endif

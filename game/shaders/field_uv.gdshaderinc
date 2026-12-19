@@ -132,10 +132,16 @@ vec2 map_uv(int m, vec2 uv) {
 // client sets the map's clamp mode on its texture stage (MS2FragmentShader::PrepareTextureStage, ms2fragmentshader.cpp:462,
 // :681-682), so a clamped map whose uv leaves 0..1 (a transform scaling it about its centre, a uv controller, the mesh's own
 // uv) repeats its edge texel there instead of tiling (the staff enchant glow planes: a ring scaled 2-3x about its centre).
-// The samplers take their mip levels as before (fl 2): the filter modes stay the samplers' own here.
+// The samplers take their mip levels as before (fl 3, their anisotropic trilinear filter): the filter modes stay the
+// samplers' own here.
 uniform int uv_clamp = 0;
 #include "res://shaders/ms2_map_tex.gdshaderinc"
 
 vec4 map_sample(sampler2D s, int m, vec2 uv) {
-	return map_tex(s, uv, (uv_clamp >> (2 * m)) & 3, 2);
+	return map_tex(s, uv, (uv_clamp >> (2 * m)) & 3, 3);
+}
+
+// a flipbook frame on map m (layer z of its array), through the map's clamp mode as the map itself
+vec4 flip_sample(sampler2DArray s, int m, vec3 uv) {
+	return map_tex_layer(s, uv, (uv_clamp >> (2 * m)) & 3);
 }

@@ -216,6 +216,9 @@ varying vec2 detail_uv;
 vec4 map_sample(sampler2D s, int m, vec2 uv) {
 	return texture(s, uv);
 }
+vec4 flip_sample(sampler2DArray s, int m, vec3 uv) {
+	return texture(s, uv);
+}
 #endif
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
 // the terms the vertex colour (COLOR) stands in for (ModelMesh.VertexColors), and LIGHTING_E (ModelMesh.LightingE)
@@ -465,7 +468,7 @@ void fragment() {
 	vec2 gl_uv = UV;
 #endif
 #ifdef HAS_SEQ_FLIP
-	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)) : map_sample(base_tex, 0, b_uv);
+	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? flip_sample(flip_base_tex, 0, vec3(b_uv, seq_flip_base)) : map_sample(base_tex, 0, b_uv);
 #else
 	vec4 t = !has_tex ? vec4(1.0) : map_sample(base_tex, 0, b_uv);
 #endif
@@ -715,7 +718,7 @@ void fragment() {
 	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * glow_scale;
 #else
 		c += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
 #endif

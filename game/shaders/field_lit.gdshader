@@ -339,7 +339,7 @@ vec4 sample_slot(sampler2D tex, int slot, vec2 uv) {
 #ifndef RT
 	if (flip_slot == slot) {
 		float frame = floor(mod(anim_time(), flip_period) / flip_period * float(flip_count));
-		return texture(flip_tex, vec3(uv, min(frame, float(flip_count - 1))));
+		return flip_sample(flip_tex, slot, vec3(uv, min(frame, float(flip_count - 1))));
 	}
 #endif
 	return map_sample(tex, slot, uv);
