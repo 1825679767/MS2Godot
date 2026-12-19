@@ -20,6 +20,10 @@ public sealed class AbcContext
     public readonly List<ScriptObject> Scripts = new();
     readonly Code[] code;
     readonly TraitTable[] activationTraits;
+    /// <summary>Type multinames already resolved to a class from a script definition (<see cref="Interp.TypeClass"/>): the
+    /// definitions only grow and the first match wins, and a class trait never changes once set. Made on first use, by
+    /// multiname: a bag open resolves about a dozen of its movie's thousands.</summary>
+    internal Dictionary<int, AsClass> TypeClasses;
 
     public AbcContext(Runtime rt, AbcFile abc, string label)
     {
