@@ -28,6 +28,16 @@ static class FieldInstrumentModels
         return new InstrumentModelRow(held, slot, row.Asset, row.AnimationReady);
     }
 
+    /// <summary>The models' fields of an instrument row by its id (a GMS2 record's, <see cref="Ms2.Net.Replay.SyncRecord.InstrumentId"/>):
+    /// no item names a preset there, so the row's equip item is held (<see cref="HeldTool.Item"/>); null without the row.</summary>
+    public static InstrumentModelRow? RowOfInstrument(PackSet packs, int instrumentId)
+    {
+        var t = HeldTool.Tables(packs);
+        if (t.Instruments.FindInstrument(instrumentId) is not { } row) return null;
+        var (held, slot) = HeldTool.Instrument(t, 0, row.EquipItemId);
+        return new InstrumentModelRow(held, slot, row.Asset, row.AnimationReady);
+    }
+
     /// <summary>The hooks for a PC: <paramref name="visual"/> its body's visual (the hung model's parent),
     /// <paramref name="effects"/> the field's effect layer, <paramref name="pose"/> its MS2 feet and z turn (degrees) now,
     /// <paramref name="actors"/> the field's actor spawner and their parent and <paramref name="heldChanged"/> its redress.</summary>
@@ -35,6 +45,7 @@ static class FieldInstrumentModels
         Func<(Vec3 At, float RotZ)> pose, Func<(World.FieldNpcs Spawner, Node3D Parent)> actors, Action heldChanged, string who)
     {
         m.Lookup = itemId => Row(PackSet.Shared(Settings.DataDir), itemId);
+        m.LookupInstrument = id => RowOfInstrument(PackSet.Shared(Settings.DataDir), id);
         m.HeldChanged = heldChanged;
         m.Layer = () => effects();
         m.Hang = asset =>

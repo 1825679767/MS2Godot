@@ -16,6 +16,9 @@ namespace Ms2Godot.Net;
 public sealed partial class RemotePc
 {
     public Func<int, InstrumentTable.Instrument?> PlayInstrumentLookup;
+    /// <summary>The instrument row by its id: a GMS2 record names the instrument, not the item
+    /// (<see cref="RemotePcStates.PlayInstrumentId"/>; GMS2 StatePlayInstrument::vfunc_4 @0x1407558f0 looks the row up by it).</summary>
+    public Func<int, InstrumentTable.Instrument?> PlayInstrumentById;
     public readonly PlayInstrumentState PlayInstrument = new();
     /// <summary>The state's START_MUSIC / STOP_MUSIC and per-sub kept effects on this PC (kind 3).</summary>
     public readonly PlayInstrumentEffects InstrumentFx = new();
@@ -38,12 +41,13 @@ public sealed partial class RemotePc
 
     void OnPlayInstrumentEnter(int itemId, int sub)
     {
-        var inst = PlayInstrumentLookup?.Invoke(itemId);
+        int instrumentId = States.PlayInstrumentId;
+        var inst = instrumentId > 0 ? PlayInstrumentById?.Invoke(instrumentId) : PlayInstrumentLookup?.Invoke(itemId);
         var anims = inst is { } d
             ? new InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4)
             : default;
         string first = PlayInstrument.Enter(itemId, inst?.Id ?? 0, anims, Position);
-        InstrumentModels.Enter(itemId);   // vfunc_4's models before START_MUSIC (stateplayinstrumentdata.cpp:247-316)
+        InstrumentModels.Enter(itemId, instrumentId);   // vfunc_4's models before START_MUSIC (stateplayinstrumentdata.cpp:247-316)
         InstrumentFx.Enter(inst is { } row ? new InstrumentEffectRow(row.IsExpensive, row.ReadyEffect, row.PlayEffect) : null);
         if (sub != 0 && sub != PlayInstrumentState.SubIdle)
         {

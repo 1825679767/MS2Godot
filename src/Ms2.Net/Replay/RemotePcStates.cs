@@ -466,6 +466,9 @@ public sealed class RemotePcStates
     /// <summary>The last StatePlayInstrument (0x2f) record's instrument item id (StatePlayInstrumentData::vfunc_2 m_n64,
     /// stateplayinstrumentdata.cpp:193-197) and lifecycle callbacks (vfunc_4 enter, vfunc_2 sub change, vfunc_5 leave, frame).</summary>
     public int PlayInstrumentItemId { get; private set; }
+    /// <summary>The last StatePlayInstrument record's instrument id on GMS2 (<see cref="SyncRecord.InstrumentId"/>: that client's
+    /// state data carries the instrument row id, not the item), 0 on KMS.</summary>
+    public int PlayInstrumentId { get; private set; }
     public Action<int, int> PlayInstrumentEntered;
     public Action<int> PlayInstrumentSubChanged;
     public Action PlayInstrumentLeft;
@@ -1644,7 +1647,8 @@ public sealed class RemotePcStates
         // StateMicroGameRpsData::vfunc_2 (@0x1417c1620, state.cpp:2181-2189): the partner, card, mode and action
         if (r.State == StateMicroGameRps) RpsTail = r.SpecialTail;
         // StatePlayInstrumentData::vfunc_2 (@0x140dde180, stateplayinstrumentdata.cpp:193-197): item id in m_n64 (Flag1Value)
-        if (r.State == StatePlayInstrument) PlayInstrumentItemId = r.SkillId;
+        // (KMS); GMS2 StatePlayInstrumentData::vfunc_2 (@0x140755650): the instrument id from the record's string (SyncRecord.InstrumentId)
+        if (r.State == StatePlayInstrument) { PlayInstrumentItemId = r.SkillId; PlayInstrumentId = r.InstrumentId; }
         // StateMicroGameCoupleDanceData::vfunc_2 (@0x1417c1910, state.cpp:2228-2236): the partner, good flag and action
         if (r.State == StateMicroGameCoupleDance) CoupleDanceTail = r.SpecialTail;
         // pActor->vfunc_59 (statemanager.cpp:637) -> PCBase::vfunc_59 (pcbase.cpp:1098-1112), the PC taken as ready (m_unk_b4):

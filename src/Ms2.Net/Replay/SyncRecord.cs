@@ -47,6 +47,11 @@ public sealed class SyncRecord
     /// <summary>m_str70 (+0x70, optional bit 3, StateSync.AnimationName on both profiles): StateDataGrabTarget's m_strNode
     /// (vfunc_2 @0x141024300, statedatagrabtarget.cpp:62-68), the grabber's node; its m_nTarget is <see cref="SkillId"/>.</summary>
     public string GrabNode = "";
+    /// <summary>GMS2 only: the instrument id of a StatePlayInstrument (0x2f) record. The GMS2 x64 StatePlayInstrumentData keeps the
+    /// instrument id (+0x18), not the KMS item (m_n64): its vfunc_1 (@0x1407555f0) formats it with "%d" into the record's string
+    /// (+0x90, bit 3), its vfunc_2 (@0x140755650) reads it back as a number, and StatePlayInstrument::vfunc_4 (@0x1407558f0)
+    /// looks the instrument row up by it. Recorded GMS2 records carry bit 3 only ("24", "35", "67"), no bit 0.</summary>
+    public int InstrumentId;
     /// <summary>m_str88 (+0x88, optional bit 4) and m_pos78: the object the sender stood on and the offset from it.</summary>
     public string MarkerName = "";
     public Vector3 MarkerOffset;
@@ -60,6 +65,9 @@ public sealed class SyncRecord
     public byte[] SpecialTail = Array.Empty<byte>();
     /// <summary>m_nA8 (+0xa8): set once the queue has played the record.</summary>
     public bool Fired;
+
+    /// <summary>StatePlayInstrument's state id.</summary>
+    const byte StatePlayInstrument = 0x2f;
 
     /// <summary>The client's record from a read wire record.</summary>
     public static SyncRecord From(StateSync s) => From(s, ProtocolProfile.Kms2525);
@@ -91,6 +99,9 @@ public sealed class SyncRecord
             if (s.Flags.HasFlag(StateSync.Flag.Flag3)) r.Level = s.Flag3Value;
         }
         if (s.Flags.HasFlag(StateSync.Flag.Animation)) r.GrabNode = s.AnimationName ?? "";
+        if (profile.IsGms2 && s.State == StatePlayInstrument && int.TryParse(r.GrabNode, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int instrument))
+            r.InstrumentId = instrument;
         if (profile.IsGms2)
         {
             if (s.Flags.HasFlag(StateSync.Flag.Flag2)) { r.MarkerName = s.Flag5Text ?? ""; r.MarkerOffset = s.Flag5Vec; }

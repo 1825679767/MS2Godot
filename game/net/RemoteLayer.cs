@@ -1757,6 +1757,7 @@ public sealed partial class RemoteLayer : Node3D
             var t = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
             return t.Items.Get(itemId) is { InstrumentId: > 0 } it ? t.Instruments.FindInstrument(it.InstrumentId) : null;
         };
+        pc.PlayInstrumentById = id => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Instruments.FindInstrument(id);
         pc.InstrumentFx.CommonResource = key => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(key);
         pc.InstrumentFx.Insert = fx =>
         {
