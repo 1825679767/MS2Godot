@@ -1,6 +1,10 @@
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Quest;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
@@ -10,7 +14,8 @@ namespace Ms2.Ui.Tests;
 /// When the binder's slots are dropped (needs MS2_DATA). FUN_140d43990 -> DestroyItemInfoSlot -> Unk_NotifyContext::UnregisterBinding
 /// -> BindData::ClearBinding (notifycontext.cpp:83) calls each bound setter with null while the movie's closure is still alive, so a
 /// clear in the unload hook (vfunc_26) still reaches the movie's setters. A clear of another movie's slots, after this movie was
-/// unloaded, does not.
+/// unloaded, does not. UILearningQuestDialog::SetQuestData (@0x140ea15d0, byte-matched) binds without a clear; only vfunc_67
+/// (@0x140ea1220, the close) clears, so a quest picked after another keeps the first one's slots until the close.
 /// </summary>
 [DataFixture]
 public class ItemSlotBinderClearTests
@@ -99,5 +104,50 @@ public class ItemSlotBinderClearTests
         other.Clear();
         Assert.That(model.ItemSlots.ContainsKey(name), Is.False);
         Assert.That(got, Has.Count.EqualTo(1), "the unloaded movie no longer listens");
+    }
+
+    sealed class State : IQuestState
+    {
+        public IReadOnlyList<QuestRecord> Records => new List<QuestRecord>();
+        public QuestRecord Get(int questId) => null;
+        public bool CanStart(int questId) => true;
+        public int PlayerLevel => 50;
+        public long CharacterId => 1;
+        public bool NpcFieldOpen(int npcId, int fieldId) => false;
+    }
+
+    [Test]
+    [GameData]
+    public void APickedLearningQuestKeepsTheSlotsOfTheOneBeforeUntilTheClose()
+    {
+        var model = Model();
+        var table = new QuestTable("", null);
+        table.AddQuests(XDocument.Parse($@"<ms2>
+            <quest id=""100""><basic questType=""0"" /><require /><acceptReward><v code=""{ChatItem}"" rank=""1"" count=""1"" /></acceptReward></quest>
+            <quest id=""101""><basic questType=""0"" /><require /><acceptReward><v code=""{ChatItem}"" rank=""1"" count=""2"" /></acceptReward></quest>
+            </ms2>"));
+        table.BuildIndexes();
+        Assume.That(table.Quest(100)?.AcceptRewards, Has.Count.EqualTo(1), "the accept reward row");
+        var c = new LearningQuestController { Table = table, State = new State(), HasLocalPlayer = () => true, PlayerLevel = () => 50 };
+        c.Rows[1] = new LearningQuestController.Learning(1, 1, "movie", 1, 100, 0, 2000001, 0, 0);
+        c.Rows[2] = new LearningQuestController.Learning(2, 1, "movie", 1, 101, 0, 2000001, 0, 0);
+        var p = new Player(new Runtime(), new JsonObject
+        {
+            ["movie"] = "test", ["stage"] = new JsonObject { ["width"] = 800, ["height"] = 600 },
+            ["symbols"] = new JsonObject(), ["root"] = new JsonObject { ["frames"] = 1 },
+        });
+        var h = new UiHost(p, c, model);
+        h.Entity = h.Obj(("a", 1));
+        string[] Slots() => model.ItemSlots.Keys.Where(k => k.StartsWith(c.TypeName + "_", StringComparison.Ordinal)).OrderBy(k => k).ToArray();
+
+        c.OnCallback("onSelectQuest", new object[] { 100u, 1 });
+        var first = Slots();
+        Assert.That(first, Has.Length.EqualTo(1), "quest 100's accept reward");
+        c.OnCallback("onSelectQuest", new object[] { 101u, 2 });
+        var both = Slots();
+        Assert.That(both, Has.Length.EqualTo(2), "SetQuestData binds without a clear: quest 100's slot stays");
+        Assert.That(both, Does.Contain(first[0]));
+        c.Close();
+        Assert.That(Slots(), Is.Empty, "vfunc_67 clears every slot");
     }
 }
