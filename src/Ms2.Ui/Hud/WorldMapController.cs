@@ -323,7 +323,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             var item = Items.Item.Create(Model.Tables.Items, reward.ItemId, reward.ItemRank);
             if (item == null) return;
             item.SetCountClamped(reward.ItemCount);
-            Model.ItemSlots.Remove(TypeName);                                               // DestroyItemInfoSlot
+            Model.UnregisterItemSlot(TypeName);                                               // DestroyItemInfoSlot
             Model.ItemSlots[TypeName] = new Items.ItemInfoSlot(TypeName, item, 0, 0, 0);     // CreateItemInfoSlot
             o["binding"] = TypeName;
             o["reward"] = Common("s_fieldmission_reward");
@@ -333,7 +333,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             string icon = Model.Tables.CommonResource(reward.SubJobLevel == 2 ? SkillPoint2IconKey : SkillPointIconKey);
             string tip = ClientFormat.Format(Common("s_fieldmission_skill_reward"), reward.Value);
             string count = reward.Value.ToString(CultureInfo.InvariantCulture);
-            Model.ItemSlots.Remove(TypeName);                                               // DestroyItemInfoSlot
+            Model.UnregisterItemSlot(TypeName);                                               // DestroyItemInfoSlot
             Model.ItemSlots[TypeName] = new Items.ItemInfoSlot(TypeName, icon, tip, 1, 4, count);   // FUN_141415560
             o["binding"] = TypeName;
             o["reward"] = Common("s_fieldmission_point_reward");
@@ -343,7 +343,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             string icon = Model.Tables.CommonResource(StatPointIconKey);
             string tip = ClientFormat.Format(Common("s_fieldmission_stat_reward"), reward.Value);
             string count = reward.Value.ToString(CultureInfo.InvariantCulture);
-            Model.ItemSlots.Remove(TypeName);                                               // DestroyItemInfoSlot
+            Model.UnregisterItemSlot(TypeName);                                               // DestroyItemInfoSlot
             Model.ItemSlots[TypeName] = new Items.ItemInfoSlot(TypeName, icon, tip, 1, 4, count);   // FUN_141415560
             o["binding"] = TypeName;
             o["reward"] = Common("s_fieldmission_point_reward");

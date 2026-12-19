@@ -118,7 +118,7 @@ public sealed class ItemExchangeScrollDialogController : UiController, IItemScro
 
     void ClearSlots()
     {
-        if (Model != null) foreach (var k in infoKeys) Model.ItemSlots.Remove(k);
+        if (Model != null) foreach (var k in infoKeys) Model.UnregisterItemSlot(k);
         infoKeys.Clear();
         dragKeys.Clear();
         dragOrder.Clear();

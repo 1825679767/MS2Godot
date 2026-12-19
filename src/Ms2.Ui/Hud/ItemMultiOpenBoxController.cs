@@ -50,7 +50,7 @@ public sealed class ItemMultiOpenBoxController : ModalDialogController
         Item item = FindItemById?.Invoke(State.BoxId);
         if (item != null)
         {
-            Model.ItemSlots.Remove(TypeName);                                       // DestroyItemInfoSlot(GetTypeName()), :104
+            Model.UnregisterItemSlot(TypeName);                                       // DestroyItemInfoSlot(GetTypeName()), :104
             Model.ItemSlots[TypeName] = new ItemInfoSlot(TypeName, item, 0, 1, 0);  // CreateItemInfoSlot(GetTypeName(), item, 0, 1, 0), :105
             Host.Invoke(Host.Entity, "setItem", TypeName);                          // m_30->Invoke("setItem", GetTypeName()), :107
             State.Loaded(NowMs(), true);
@@ -101,7 +101,7 @@ public sealed class ItemMultiOpenBoxController : ModalDialogController
     /// inventory dialog's flag (AddFlags(2)), clears state, and closes the movie.</summary>
     public override void Close()
     {
-        Model?.ItemSlots.Remove(TypeName);   // DestroyItemInfoSlot(GetTypeName()), :71
+        Model?.UnregisterItemSlot(TypeName);   // DestroyItemInfoSlot(GetTypeName()), :71
         RefreshInventory?.Invoke();          // pInventory->AddFlags(2), :72-74
         State.Close();
         countText = null;

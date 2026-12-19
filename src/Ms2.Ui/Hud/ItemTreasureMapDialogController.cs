@@ -121,7 +121,7 @@ public sealed class ItemTreasureMapDialogController : UiController
     public override void Close()
     {
         DestroyBag();
-        Model?.ItemSlots.Remove(Bind);
+        Model?.UnregisterItemSlot(Bind);
         State = 0;
         target = null;
         items.Clear();
@@ -243,7 +243,7 @@ public sealed class ItemTreasureMapDialogController : UiController
         if (State != 2 || board == null) return;
         State = 0;
         target = null;
-        Model.ItemSlots.Remove(Bind);
+        Model.UnregisterItemSlot(Bind);
         if (Host.Child("m_slot", board) is { } slot)
         {
             Host.Invoke(slot, "setData", Host.Obj(("binding", Bind)));
@@ -325,7 +325,7 @@ public sealed class ItemTreasureMapDialogController : UiController
 
     void DestroyBag()
     {
-        foreach (var n in bagSlots) Model?.ItemSlots.Remove(n);
+        foreach (var n in bagSlots) Model?.UnregisterItemSlot(n);
         bagSlots.Clear();
     }
 

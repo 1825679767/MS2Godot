@@ -228,22 +228,22 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         var drop = new List<string>();
         foreach (var n in bound)
             if (n.StartsWith(prefix, StringComparison.Ordinal) && (except == null || !n.StartsWith(except, StringComparison.Ordinal))) drop.Add(n);
-        foreach (var n in drop) { bound.Remove(n); Model.ItemSlots.Remove(n); }
+        foreach (var n in drop) { bound.Remove(n); Model.UnregisterItemSlot(n); }
     }
 
     /// <summary>FUN_1419c77a0: the fill slots (selected, ingredients, equip ingredient, result) are destroyed.</summary>
     void ClearFill()
     {
-        foreach (var n in ingredientSlots) { bound.Remove(n); Model.ItemSlots.Remove(n); }
+        foreach (var n in ingredientSlots) { bound.Remove(n); Model.UnregisterItemSlot(n); }
         ingredientSlots.Clear();
         foreach (var n in new[] { SelectedSlot, ResultSlot, EquipIngredientSlot })
-            if (bound.Remove(n)) Model.ItemSlots.Remove(n);
+            if (bound.Remove(n)) Model.UnregisterItemSlot(n);
     }
 
     void ClearSlots()
     {
         if (Model == null) return;
-        foreach (var n in bound) Model.ItemSlots.Remove(n);
+        foreach (var n in bound) Model.UnregisterItemSlot(n);
         bound.Clear();
         ingredientSlots.Clear();
     }
@@ -442,7 +442,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     void AddIngredients(List<(string, object)> m)
     {
-        foreach (var n in ingredientSlots) { bound.Remove(n); Model.ItemSlots.Remove(n); }
+        foreach (var n in ingredientSlots) { bound.Remove(n); Model.UnregisterItemSlot(n); }
         ingredientSlots.Clear();
         var list = new List<object>();
         long fee = 0;

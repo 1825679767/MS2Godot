@@ -110,7 +110,7 @@ public sealed class BlueMarbleGameDialogController : UiController
 
     void ReleaseBinds()
     {
-        foreach (var n in boundIds) Model?.ItemSlots.Remove(n);
+        foreach (var n in boundIds) Model?.UnregisterItemSlot(n);
         boundIds.Clear();
     }
 

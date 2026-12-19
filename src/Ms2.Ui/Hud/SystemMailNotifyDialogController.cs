@@ -260,7 +260,7 @@ public sealed class SystemMailNotifyDialogController : UiController
     /// <summary>FUN_1412a6080 (@0x1412a6080, :464): DestroyItemInfoSlot, the key emptied.</summary>
     void DestroySlot()
     {
-        if (slot.Length != 0) Model?.ItemSlots.Remove(slot);
+        if (slot.Length != 0) Model?.UnregisterItemSlot(slot);
         slot = "";
     }
 

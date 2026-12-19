@@ -56,7 +56,7 @@ public sealed class ManufactureStatusController : UiController, IMessageBoxListe
 
     void DestroySlots()
     {
-        if (Model != null) foreach (var k in slotKeys) Model.ItemSlots.Remove(k);
+        if (Model != null) foreach (var k in slotKeys) Model.UnregisterItemSlot(k);
         slotKeys.Clear();
     }
 

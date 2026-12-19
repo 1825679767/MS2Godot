@@ -135,7 +135,7 @@ public partial class HudScene
         if (hudModel == null || string.IsNullOrEmpty(bag)) return;
         string prefix = bag + ".";
         var doomed = hudModel.ItemSlots.Keys.Where(k => k.StartsWith(prefix, System.StringComparison.Ordinal)).ToList();
-        foreach (var k in doomed) hudModel.ItemSlots.Remove(k);
+        foreach (var k in doomed) hudModel.UnregisterItemSlot(k);
     }
 
     /// <summary>FUN_14121b840: the system notice (FUN_141275260 by string id, FUN_1412752d0 by key).</summary>

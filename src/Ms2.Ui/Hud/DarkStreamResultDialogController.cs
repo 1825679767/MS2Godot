@@ -121,7 +121,7 @@ public sealed class DarkStreamResultDialogController : UiController
     void ClearBag()
     {
         if (Host?.Model != null)
-            foreach (var n in slots) Model.ItemSlots.Remove(n);
+            foreach (var n in slots) Model.UnregisterItemSlot(n);
         slots.Clear();
         items.Clear();
     }

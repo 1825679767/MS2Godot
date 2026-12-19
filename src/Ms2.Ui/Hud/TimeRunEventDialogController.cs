@@ -46,8 +46,8 @@ public sealed class TimeRunEventDialogController : UiController
     /// <summary>The destroyed binders (DestroyItemInfoSlot), then UIDialog's close.</summary>
     public override void Close()
     {
-        foreach (var s in missionSlots) Model.ItemSlots.Remove(s);
-        foreach (var s in mapSlots) Model.ItemSlots.Remove(s);
+        foreach (var s in missionSlots) Model.UnregisterItemSlot(s);
+        foreach (var s in mapSlots) Model.UnregisterItemSlot(s);
         missionSlots.Clear();
         mapSlots.Clear();
         base.Close();
@@ -98,7 +98,7 @@ public sealed class TimeRunEventDialogController : UiController
         int received = board.Received(e);
         int next = e.NextRewardKey(taken);
         Host.Invoke(Host.Entity, "setMapData", (uint)e.TotalDistance, (uint)distance);
-        foreach (var s in mapSlots) Model.ItemSlots.Remove(s);
+        foreach (var s in mapSlots) Model.UnregisterItemSlot(s);
         mapSlots.Clear();
         var rows = new List<object>();
         foreach (var (key, item) in e.Rewards)
@@ -140,7 +140,7 @@ public sealed class TimeRunEventDialogController : UiController
     {
         if (IsClosed || Host?.Entity == null) return;
         if (board.Event() is not { } e) { Close(); return; }
-        foreach (var s in missionSlots) Model.ItemSlots.Remove(s);
+        foreach (var s in missionSlots) Model.UnregisterItemSlot(s);
         missionSlots.Clear();
         if (Host.Child("m_list") is not { } list) return;
         var dp = Host.Get(list, "dataProvider");

@@ -88,7 +88,7 @@ public sealed class LevelUpGuideController : UiController
     /// </summary>
     public override void Close()
     {
-        foreach (var s in slots) Model.ItemSlots.Remove(s);      // DestroyItemInfoSlot
+        foreach (var s in slots) Model.UnregisterItemSlot(s);      // DestroyItemInfoSlot
         for (int i = 0; i < 3; i++)
             if (Host.Child(FilterBoxes[i]) is { } box) filters[i] = Rt.ToBoolean(Host.Get(box, "selected"));
         base.Close();

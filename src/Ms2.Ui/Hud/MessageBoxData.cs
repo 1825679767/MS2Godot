@@ -483,7 +483,7 @@ public sealed class MessageBoxData
             // CreateItemInfoSlot(bag, item, 0, m_48, 0)) and is the entry's bind id.
             var e = ItemEntry;
             string bag = "MsgBoxData_" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            model.ItemSlots.Remove(bag);
+            model.UnregisterItemSlot(bag);
             model.ItemSlots[bag] = new Items.ItemInfoSlot(bag, e.Item, 0, e.IconType, 0);
             e.BindId = bag;
             o["bagId"] = e.BindId;
@@ -559,7 +559,7 @@ public sealed class MessageBoxData
             item.SetCountClamped(count);
             string bind = "MsgBoxRequieData_" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" +
                 i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            model.ItemSlots.Remove(bind);
+            model.UnregisterItemSlot(bind);
             model.ItemSlots[bind] = new Items.ItemInfoSlot(bind, item, 0, 0, 0)
             { CountText = count.ToString(System.Globalization.CultureInfo.InvariantCulture) };
             list.Add(new Dictionary<string, object> { ["binding"] = bind, ["itemCount"] = (uint)count });
@@ -600,7 +600,7 @@ public sealed class MessageBoxData
     /// id). The layer calls it when the box is let go.</summary>
     public void ReleaseItems(UiModel model)
     {
-        if (ItemEntry is { BindId.Length: > 0 } e) model?.ItemSlots.Remove(e.BindId);
+        if (ItemEntry is { BindId.Length: > 0 } e) model?.UnregisterItemSlot(e.BindId);
     }
 }
 

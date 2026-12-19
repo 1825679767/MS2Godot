@@ -134,7 +134,7 @@ public sealed class IndividualPvPDialogController : UiController
     {
         register = unregister = join = nameText = detailText = null;
         arenas.Clear();
-        foreach (var key in icons) Model?.ItemSlots.Remove(key);
+        foreach (var key in icons) Model?.UnregisterItemSlot(key);
         icons.Clear();
         base.Close();
     }

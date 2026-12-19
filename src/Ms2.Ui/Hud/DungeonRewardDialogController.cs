@@ -462,7 +462,7 @@ public sealed class DungeonRewardDialogController : UiController
 
     void ReleaseBag()
     {
-        foreach (var n in bagSlots) Model?.ItemSlots.Remove(n);
+        foreach (var n in bagSlots) Model?.UnregisterItemSlot(n);
         bagSlots.Clear();
     }
 

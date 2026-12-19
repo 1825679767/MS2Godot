@@ -45,7 +45,7 @@ public class AdventureLevelController : UiController
     /// so the next ones count on), then UIDialog's.</summary>
     public override void Close()
     {
-        foreach (var b in binds) Model.ItemSlots.Remove(b);      // DestroyItemInfoSlot
+        foreach (var b in binds) Model.UnregisterItemSlot(b);      // DestroyItemInfoSlot
         base.Close();
     }
 

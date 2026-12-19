@@ -327,7 +327,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
 
     void ClearInventoryBag()
     {
-        if (Host?.Model is { } m) foreach (var n in invSlots) m.ItemSlots.Remove(n);
+        if (Host?.Model is { } m) foreach (var n in invSlots) m.UnregisterItemSlot(n);
         invSlots.Clear();
     }
 

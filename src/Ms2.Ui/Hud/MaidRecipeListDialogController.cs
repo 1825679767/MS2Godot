@@ -115,7 +115,7 @@ public sealed class MaidRecipeListDialogController : UiController
     {
         if (IsClosed) return;
         MaidId = 0;
-        foreach (var b in binds) Model?.ItemSlots.Remove(b);
+        foreach (var b in binds) Model?.UnregisterItemSlot(b);
         binds.Clear();
         base.Close();
     }

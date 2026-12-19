@@ -109,7 +109,7 @@ public sealed class VipGoodsShopDialogController : UiController
     void ReleaseBindIds()
     {
         if (Host?.Model is { } m)
-            foreach (var id in bindIds) m.ItemSlots.Remove(id);
+            foreach (var id in bindIds) m.UnregisterItemSlot(id);
         bindIds.Clear();
     }
 

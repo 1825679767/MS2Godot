@@ -56,7 +56,7 @@ public sealed class DailyMissionController : UiController
     /// <summary>vfunc_67 (@0x140bff7d0): the bound reward slots destroyed and forgotten, then UIDialog's.</summary>
     public override void Close()
     {
-        foreach (var s in slots) Model.ItemSlots.Remove(s);      // DestroyItemInfoSlot
+        foreach (var s in slots) Model.UnregisterItemSlot(s);      // DestroyItemInfoSlot
         slots.Clear();
         base.Close();
     }

@@ -194,7 +194,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
             {
                 item.SetCountClamped(recipe.ProductCount);
                 progressKey = $"{TypeName}_prgress";
-                Model.ItemSlots.Remove(progressKey);
+                Model.UnregisterItemSlot(progressKey);
                 Model.ItemSlots[progressKey] = new ItemInfoSlot(progressKey, item, 0, 0x415, 0x800);
                 Host.Invoke(e, "bindProgress", progressKey, t.ItemName(recipe.ProductItemId) ?? "");
             }
@@ -247,7 +247,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
             Model.ItemSlots[productKey] = new ItemInfoSlot(productKey, product, 0, 0x415, 0x800);
             Host.Invoke(e, "bindProduct", productKey);
         }
-        foreach (var k in ingredientKeys) Model.ItemSlots.Remove(k);
+        foreach (var k in ingredientKeys) Model.UnregisterItemSlot(k);
         ingredientKeys.Clear();
         float lower = AbilityRate(IngredientAbility);
         for (int k = 0; k < recipe.Ingredients.Count; k++)
@@ -551,10 +551,10 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         recipes.Clear();
         if (Model != null)
         {
-            foreach (var k in rowKeys) Model.ItemSlots.Remove(k);
-            foreach (var k in ingredientKeys) Model.ItemSlots.Remove(k);
-            if (productKey != null) Model.ItemSlots.Remove(productKey);
-            if (progressKey != null) Model.ItemSlots.Remove(progressKey);
+            foreach (var k in rowKeys) Model.UnregisterItemSlot(k);
+            foreach (var k in ingredientKeys) Model.UnregisterItemSlot(k);
+            if (productKey != null) Model.UnregisterItemSlot(productKey);
+            if (progressKey != null) Model.UnregisterItemSlot(progressKey);
         }
         rowKeys.Clear();
         ingredientKeys.Clear();

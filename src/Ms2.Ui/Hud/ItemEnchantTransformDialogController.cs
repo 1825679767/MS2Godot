@@ -111,7 +111,7 @@ public sealed class ItemEnchantTransformDialogController : UiController
         if (closing) return;
         closing = true;
         DestroyTargets();
-        if (Model != null) Model.ItemSlots.Remove(SelectSlot);
+        if (Model != null) Model.UnregisterItemSlot(SelectSlot);
         DestroyOutputs();
         Selected = null;
         outputs.Clear();
@@ -160,13 +160,13 @@ public sealed class ItemEnchantTransformDialogController : UiController
 
     void DestroyTargets()
     {
-        if (Model != null) foreach (var n in targetSlots) Model.ItemSlots.Remove(n);
+        if (Model != null) foreach (var n in targetSlots) Model.UnregisterItemSlot(n);
         targetSlots.Clear();
     }
 
     void DestroyOutputs()
     {
-        if (Model != null) foreach (var n in outputNames) Model.ItemSlots.Remove(n);
+        if (Model != null) foreach (var n in outputNames) Model.UnregisterItemSlot(n);
         outputNames.Clear();
     }
 

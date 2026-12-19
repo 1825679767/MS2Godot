@@ -394,7 +394,7 @@ public sealed class MailListController : UiController
     void ClearAttachmentTooltips()
     {
         if (Host?.Model is not { } model) return;
-        for (int i = 0; i < 5; i++) model.ItemSlots.Remove(SlotName(i));
+        for (int i = 0; i < 5; i++) model.UnregisterItemSlot(SlotName(i));
         slotValues.Clear();
     }
 
