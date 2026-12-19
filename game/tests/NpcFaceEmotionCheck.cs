@@ -90,7 +90,9 @@ public partial class NpcFaceEmotionCheck : Node3D
             }
             var own = mesh.GetSurfaceOverrideMaterial(0);
             npcs.Process(0.1f);
-            Expect(fe.Frame == -1 && fe.Current == "", $"{at}: a face before any emotion: '{fe.Current}' frame {fe.Frame}");
+            // the idle sequence's emo_ text keys (NpcLayer.StepNpcFaceKeys) may already have named a face (the rest, or e.g. 'Idle'
+            // with no texture in this group): what counts here is that no texture frame shows and it is not the emotion under test
+            Expect(fe.Frame == -1 && fe.Current != name, $"{at}: a face before any emotion: '{fe.Current}' frame {fe.Frame}");
 
             Expect(npcs.TriggerFace(oid, name), $"{at}: not taken");
             npcs.Process(1f / 60);
