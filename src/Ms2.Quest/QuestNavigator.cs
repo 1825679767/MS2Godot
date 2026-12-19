@@ -99,8 +99,32 @@ public sealed class QuestNavigator
     /// </summary>
     public void OnQuestStarted(QuestRecord q)
     {
-        if (table.Quest(q.Id)?.Type is 3 or 4 or 5 or 7 or 10) return;
+        if (MissionType(q.Id)) return;
         OnQuestAccepted(q);
+    }
+
+    /// <summary>The quest types the dispatcher's vfunc_1 / _2 / _3 send to listener slots 8 to 12 (uiquesteventlistener.cpp:222-320),
+    /// none of which CQuestNavigator overrides.</summary>
+    bool MissionType(int questId) => table.Quest(questId)?.Type is 3 or 4 or 5 or 7 or 10;
+
+    /// <summary>
+    /// UIQuestEventDispatcher::vfunc_2 (@0x141aa8a30) for the navigator, a quest rewarded (OnQuest mode 4,
+    /// questmanager_2.cpp:1034-1049): the mission types go to slots 8 to 12 and change nothing here; every other type reaches
+    /// vfunc_o178_2 (@0x140c99d20, questnavigator.cpp:171-176), which drops the quest from the beam.
+    /// </summary>
+    public void OnQuestRewarded(int questId)
+    {
+        if (MissionType(questId)) return;
+        OnQuestDropped(questId);
+    }
+
+    /// <summary>UIQuestEventDispatcher::vfunc_3 (@0x141aa8b70) for the navigator, a quest's progress (OnQuest mode 3,
+    /// questmanager_2.cpp:1023-1033, and UpdateQuestProgress :1416): only the types outside slots 8 to 12 reach
+    /// vfunc_o178_3.</summary>
+    public void OnQuestProgressed(int questId)
+    {
+        if (MissionType(questId)) return;
+        OnQuestProgress();
     }
 
     /// <summary>vfunc_o178_1 (@0x140c99c40): a quest was accepted or changed; with none selected, a tracked navi quest is.</summary>
@@ -110,14 +134,16 @@ public sealed class QuestNavigator
         if (IsSelected(0) && TrackingState(q) != 0 && UseNavi(q.Id)) SelectQuest(q.Id);
     }
 
-    /// <summary>vfunc_o178_2 (@0x140c99d20) and vfunc_o178_5 (@0x140c99da0): the quest is dropped from the beam.</summary>
+    /// <summary>vfunc_o178_2 (@0x140c99d20) and vfunc_o178_5 (@0x140c99da0, questnavigator.cpp:185-190, a quest given up or
+    /// expired, for every type): the quest is dropped from the beam.</summary>
     public void OnQuestDropped(int questId)
     {
         dirty = true; traceGen++;
         if (IsSelected(questId)) SelectQuest(0);
     }
 
-    /// <summary>vfunc_o178_3 (@0x140c99d80) and vfunc_o178_7 (@0x140c99e00): progress changed.</summary>
+    /// <summary>vfunc_o178_3 (@0x140c99d80) and vfunc_o178_7 (@0x140c99e00, questnavigator.cpp:193-196, a quest result for every
+    /// type, also the mode 5 removal): the context is rebuilt and the selection is kept.</summary>
     public void OnQuestProgress() { dirty = true; traceGen++; }
 
     /// <summary>vfunc_o178_6 (@0x140c99be0): the selected quest is dropped when it is no longer tracked.</summary>
