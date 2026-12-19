@@ -702,6 +702,10 @@ public class AsTextField : AsInteractiveObject
         Html = html ?? "";
         IsHtml = true;
         var src = translate ? Tr(Html) : Html;
+        // a set html that is a key: the document is the translator's answer (SetResultHtml), so that answer is the field's html, as for
+        // a key set through text. The set key was kept, and the view draws a field from its html (FieldTextSource): a movie subtitle
+        // key the VideoPlayer sets as htmlText (no "$", the usm subtitle table's keys) was drawn as the raw key (GitHub issue #227).
+        if (!ReferenceEquals(src, Html) && src != Html) { SetHtml(src, false); return; }
         if (ParsedHtml.Find(src, multiline) is { } hit)
         {
             bool hitBreak = hit.EndsInBreak && EndsParagraph(Html);

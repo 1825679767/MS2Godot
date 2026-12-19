@@ -52,9 +52,8 @@ public class FieldTextSourceTests
                 if (html != value) { bad.Add(key + ": not the table's value"); break; }
                 var direct = Field(rt, p, multiline);
                 direct.htmlText = html;
-                // the last P's break: AsTextField.SetHtml tests the key, not the value, for an end P (a runtime gap, logged)
-                static string Chars(string t) => t.TrimEnd('\r', '\n');
-                if (Chars(direct.text) != Chars(tf.text)) { bad.Add(key + ": text differs"); break; }
+                // the key's field holds the value as its html, so its last P's break is the value's, as in a direct set
+                if (direct.text != tf.text) { bad.Add(key + ": text differs"); break; }
             }
         }
         Assert.That(checkedKeys, Is.GreaterThan(100), "the Flash table's marked-up keys");
