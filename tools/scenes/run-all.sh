@@ -78,6 +78,11 @@ for s in "${scenes[@]}"; do
         DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono --display-driver x11 --audio-driver Dummy --resolution 1280x720 \
         --position 0,0 --log-file "$tmp/godot-$run.log" --path . "res://tests/$s.tscn" ${a:+-- $a} > "$tmp/run-$run.out" 2>&1 )
     rc=$?
+    # NO_LOAD_ERRORS=1 in a scene's env: an engine "Failed loading resource" line in its log fails the scene, even when the
+    # scene itself passed (a font or texture it asked for was not loadable and it fell back without noticing)
+    if [ $rc = 0 ] && [[ " $e " == *" NO_LOAD_ERRORS=1 "* ]] && grep -a -q 'Failed loading resource' "$tmp/godot-$run.log" "$tmp/run-$run.out" 2>/dev/null; then
+      echo "FAIL: engine 'Failed loading resource' in the scene log: $(grep -a -h -m1 'Failed loading resource' "$tmp/godot-$run.log" "$tmp/run-$run.out" | cut -c1-160)" >> "$tmp/run-$run.out"; rc=1
+    fi
     [ $rc = 0 ] || break
   done
   secs=$(( $(date +%s) - start ))

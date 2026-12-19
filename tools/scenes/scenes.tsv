@@ -3,7 +3,8 @@
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
 #          live-script (needs a server its own script stops and starts: always skipped here),
 #          display>=WxH or display<WxH (the display's size; else skipped with the size)
-#   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder
+#   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
+#          "Failed loading resource" line in its log
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
 #          never write the shared user file); ;; separates runs of one scene in order that share @OPTS@ and @TMP@
 #   limit: seconds the scene may run when it needs more than the default (SCENES_TIMEOUT); never less than the default
@@ -55,3 +56,4 @@ own_dash_cancel	-		--options-file @OPTS@ --no-npcs
 plot_cubes	-		--dir @TMP@ --frames 8	
 closed_retention	-			900
 cube_dup	-		--dir @TMP@ --frames 40	
+language_pick	-	NO_LOAD_ERRORS=1	--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg

@@ -284,6 +284,62 @@ public static class GameOptions
     /// GameOptionLocale.StringDirectory). Every string table reads from it.</summary>
     public static string StringLanguage => GameOptionLocale.StringDirectory(Language);
 
+    // the language choice of the data in use (LanguageChoice): what it offers, what the pick starts on, whether it must ask
+    static int[] offered = { 0 };
+    static int preselected;
+    static bool askLanguage, languageFromArgument;
+
+    /// <summary>The languages this data offers (its locale row limited to the languages it has strings for).</summary>
+    public static int[] OfferedLanguages { get { EnsureLoaded(); return offered; } }
+    /// <summary>The language the pick starts on: the region's own, the system's UI language on NA.</summary>
+    public static int PreselectedLanguage { get { EnsureLoaded(); return preselected; } }
+    /// <summary>True when the player has not chosen a language on this data set (and gave no --language): show the pick and call
+    /// <see cref="ConfirmLanguage"/>; <see cref="Language"/> is the preselection until then.</summary>
+    public static bool LanguagePickNeeded { get { EnsureLoaded(); return askLanguage; } }
+
+    /// <summary>The pick of the data set: the language and its voice, kept for this data's region (the pick file) and in memory.
+    /// The options file is not written here (it stays absent on a fresh install, so the first-run display setup still happens).</summary>
+    public static void ConfirmLanguage(int index)
+    {
+        EnsureLoaded();
+        if (Array.IndexOf(offered, index) < 0) return;
+        var o = current;
+        o.LanguageOption.LanguageIndex = index;
+        var row = Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null ? ReadLocaleRow(PackSet.Shared(data), region) : null;
+        int voice = GameOptionLocale.VoiceForRegion(index, region, row);
+        if (!GameOptionLocale.IsRegionVoice(row, voice)) voice = region;
+        o.LanguageOption.VoiceIndex = voice;
+        Voice = voice;
+        language = index;
+        askLanguage = false;
+        // no Save(): the setup screen runs before the game's first-run display setup, which keys on "no options file yet"
+        // (FromDefault); the pick file is what GameOptions.Load reads back, the options file gets the index at its first save
+        RecordPick(region, index);
+    }
+
+    /// <summary>Where the picks of the data sets are kept: beside the options file (so a run on its own --options-file keeps its own).</summary>
+    static string PickFile => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(FilePath) ?? ".", "language-choice.txt");
+
+    static Dictionary<string, int> ReadPicks()
+    {
+        try { return System.IO.File.Exists(PickFile) ? LanguageChoice.Parse(System.IO.File.ReadAllText(PickFile)) : new(); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    static void RecordPick(int regionIndex, int lang)
+    {
+        try
+        {
+            var picks = ReadPicks();
+            string code = GameOptionLocale.RegionCode(regionIndex);
+            if (picks.TryGetValue(code, out int current) && current == lang) return;
+            picks[code] = lang;
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PickFile) ?? ".");
+            System.IO.File.WriteAllText(PickFile, LanguageChoice.Format(picks));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+    }
+
     /// <summary>The --language user argument (the client's "-language"), or null.</summary>
     static string LanguageArgument()
     {
@@ -348,27 +404,37 @@ public static class GameOptions
             lang = GameOptionLocale.LanguageByCode(code, 0);    // DAT_143ab0240 starts at 0 (KR)
             voice = GameOptionLocale.LanguageByCode(code, 0);
         }
-        // a saved language outside this region's gameoptionlocale.xml list or without strings in this data (a KMS2 run's
-        // languageIndex 0 on GMS2 data, or a GMS2 run's languageIndex 2 on KMS2 data whose stale string/en/korflash.xml lacks
-        // KMS-only keys) gives the region's own language and voice, as a fresh file would (Unk_LgState reset
-        // gameoptionstruct.cpp:2466: both set to the region index; CLocaleLanguage::GetLocaleData @0x14064f070,
-        // localepath.cpp:223-235). The client applies the saved languageIndex unchecked and has no cross-region file; this is
-        // ours for a data folder the file was not written for. The options dialog and the running voice then hold the same pick.
+        // The language follows the data set. Offered: this region's gameoptionlocale.xml row limited to the languages the data
+        // has strings for (CLocaleLanguage::GetLocaleData @0x14064f070, localepath.cpp:223-235). The client applies the saved
+        // languageIndex unchecked and has no options file shared by the data of two regions; ours has: a data set the player
+        // has not chosen a language on (LanguageChoice) does not inherit the index another region's data was run with, it
+        // asks, and a data set offering one language takes it (a fresh file's pick, Unk_LgState reset gameoptionstruct.cpp:2466).
+        offered = new[] { regionIndex };
+        askLanguage = false;
         if (argument == null && packs != null)
         {
             var localeRow = ReadLocaleRow(packs, regionIndex);
-            int picked = GameOptionLocale.LanguageWithStrings(lang, regionIndex, localeRow, HasStrings(packs));
-            if (picked != lang)
+            offered = LanguageChoice.Offered(localeRow, regionIndex, HasStrings(packs));
+            preselected = LanguageChoice.Preselect(regionIndex, offered, GameOptionLocale.WindowsLangId(OS.GetLocale()));
+            var picks = ReadPicks();
+            int? chosen = picks.TryGetValue(GameOptionLocale.RegionCode(regionIndex), out int c) ? c : null;
+            var d = LanguageChoice.Decide(offered, preselected, chosen, System.IO.File.Exists(PickFile), !fromDefault, lang);
+            askLanguage = d.Ask;
+            if (d.Ask) preselected = d.Language;
+            if (d.Language != lang)
             {
-                lang = o.LanguageOption.LanguageIndex = picked;
-                voice = o.LanguageOption.VoiceIndex = regionIndex;
+                lang = o.LanguageOption.LanguageIndex = d.Language;
+                voice = o.LanguageOption.VoiceIndex = GameOptionLocale.VoiceForRegion(lang, regionIndex, localeRow);
+                if (!GameOptionLocale.IsRegionVoice(localeRow, voice)) voice = o.LanguageOption.VoiceIndex = regionIndex;
             }
             else
             {
                 int pickedVoice = GameOptionLocale.VoiceForRegion(voice, regionIndex, localeRow);
                 if (pickedVoice != voice) voice = o.LanguageOption.VoiceIndex = pickedVoice;
             }
+            if (d.Record) RecordPick(regionIndex, lang);
         }
+        languageFromArgument = argument != null;
         Voice = voice;
         language = lang;
         region = regionIndex;
@@ -414,6 +480,9 @@ public static class GameOptions
         GameOption.SetOptionVersion(accountDoc);
         try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        // the Language tab's change is this data set's pick from now on (not while the pick is still to be asked or --language rules)
+        if (!askLanguage && !languageFromArgument && Array.IndexOf(offered, o.LanguageOption.LanguageIndex) >= 0)
+            RecordPick(region, o.LanguageOption.LanguageIndex);
         Write(accountPath, accountDoc);
         StartupDisplay.Write(g);
     }

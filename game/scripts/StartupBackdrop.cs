@@ -232,13 +232,14 @@ public sealed partial class StartupBackdrop : Control
 
     public void SetProgress(double value) => ProgressBar.Value = value;
 
-    /// <summary>Creates a readable dark translucent panel for the first-run data-folder setup form over the cover.</summary>
-    public static PanelContainer MakeFormPanel()
+    /// <summary>Creates a readable dark translucent panel for the first-run data-folder setup form over the cover
+    /// (<paramref name="opaque"/>: no cover or wordmark shows through).</summary>
+    public static PanelContainer MakeFormPanel(bool opaque = false)
     {
         var panel = new PanelContainer { Name = "SetupPanel" };
         var style = new StyleBoxFlat
         {
-            BgColor = new Color(0.08f, 0.06f, 0.05f, 0.92f),
+            BgColor = new Color(0.08f, 0.06f, 0.05f, opaque ? 1f : 0.92f),
             BorderColor = new Color(1f, 0.86f, 0.68f, 0.25f),
             BorderWidthLeft = 1,
             BorderWidthTop = 1,

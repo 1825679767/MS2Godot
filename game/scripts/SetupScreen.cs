@@ -61,9 +61,12 @@ public partial class SetupScreen : Control
         if (Settings.Ready)
         {
             StartupBackdrop.ResetCubeClock();
-            backdrop = new StartupBackdrop(showProgress: true);
+            // a data folder the player has not chosen a language on asks first (LanguagePick); a normal restart goes straight on
+            bool ask = GameOptions.LanguagePickNeeded;
+            backdrop = new StartupBackdrop(showProgress: !ask);
             AddChild(backdrop);
-            CallDeferred(nameof(PrepareUiCode), false);
+            if (ask) ShowLanguagePick(() => PrepareUiCode(false));
+            else CallDeferred(nameof(PrepareUiCode), false);
             return;
         }
         dataDir = Settings.DataDir;
@@ -193,7 +196,21 @@ public partial class SetupScreen : Control
         if (dirDialog != null) { dirDialog.QueueFree(); dirDialog = null; }
         if (fileDialog != null) { fileDialog.QueueFree(); fileDialog = null; }
         if (http != null) { http.QueueFree(); http = null; }
-        PrepareUiCode(true);
+        if (GameOptions.LanguagePickNeeded) ShowLanguagePick(() => PrepareUiCode(true));
+        else PrepareUiCode(true);
+    }
+
+    /// <summary>The language pick over the backdrop; the choice is saved with the data set (GameOptions.ConfirmLanguage), then <paramref name="next"/>.</summary>
+    void ShowLanguagePick(System.Action next)
+    {
+        Control pick = null;
+        pick = LanguagePick.Build(GameOptions.OfferedLanguages, GameOptions.PreselectedLanguage, lang =>
+        {
+            GameOptions.ConfirmLanguage(lang);
+            pick.QueueFree();
+            next();
+        });
+        AddChild(pick);
     }
 
     /// <summary>
