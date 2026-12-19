@@ -38,6 +38,10 @@ public sealed class PlayerState
     /// <summary>The job group (PC::GetJobGroupId, pc.cpp:1269: the job's jobGroupID in table/job.xml, 1 Beginner, 10 Knight
     /// ... 110).</summary>
     public int JobGroup;
+    /// <summary>The job group of a sub job, as the job tables pair them (KMS table/job.xml jobGroupID with subJob1/subJob2, GMS2
+    /// table/jobgroup.xml jobCode with subJobCode): 10 is the beginner's (group 1), else the group × 10 and group × 10 + 1 (100/101
+    /// Knight ... 1100/1101 Soul Binder). Live the user block carries both (JobCode, Job); the offline HUD has the sub job only.</summary>
+    public static int JobGroupOfSubJob(int subJob) => subJob < 100 ? 1 : subJob / 100 * 10;
     /// <summary>PC::GetGender: 0 male, 1 female (the user block's gender).</summary>
     public int Gender;
     public long HpCur, HpMax, SpCur, SpMax, EpCur, EpMax;

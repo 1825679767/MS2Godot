@@ -51,7 +51,7 @@ public sealed class SandboxQuests : IQuestContext
     public int? Selector => 0;
     public int? Level => StubHudData.Instance.Player.Level;
     public int? GearScore => StubHudData.Instance.Player.GearScore;
-    public int? JobGroup => StubHudData.Instance.Player.Job;
+    public int? JobGroup => Ms2.Ui.PlayerState.JobGroupOfSubJob(SubJob.Value);
     public int? SubJob => StubHudData.Instance.Player.Job <= 1 ? 100 : (StubHudData.Instance.Player.Job / 10 + 1) * 100;
     public long? CharacterTime => null;
     public bool? InGuild => false;
