@@ -25,6 +25,28 @@ public class ClientTablesTests
     }
 
     [Test]
+    public void LocaleCompareIsExactLikeTheClients()
+    {
+        // IsElementAvailable and FUN_14036dfa0 compare the locale with CString ==, so a row for "kr" is not the KR row.
+        Assert.That(Kr.Available(XElement.Parse("<r locale='kr'/>")), Is.False);
+        var root = Root("<x id='1' locale='kr' v='a'/><x id='1' v='b'/>");
+        Assert.That(Kr.Collect(root, "x", "id").Select(e => (string)e.Attribute("v")), Is.EqualTo(new[] { "b" }));
+    }
+
+    [TestCase("exchange", ExchangeScrollTable.Kind.Exchange)]
+    [TestCase("Exchange", ExchangeScrollTable.Kind.Exchange)]
+    [TestCase("UPGRADE", ExchangeScrollTable.Kind.Upgrade)]
+    [TestCase("Trading", ExchangeScrollTable.Kind.Trading)]
+    [TestCase("trade", ExchangeScrollTable.Kind.None)]
+    public void ExchangeScrollTypeIgnoresCaseLikeTheClients(string type, ExchangeScrollTable.Kind kind)
+    {
+        // Parse_14021a270 compares with CompareNoCase.
+        Assert.That(ExchangeScrollTable.ParseKind(type), Is.EqualTo(kind));
+        var rows = ExchangeScrollTable.Read(Root($"<exchange id='1' type='{type}'/>"), Kr);
+        Assert.That(rows[1].Type, Is.EqualTo(kind));
+    }
+
+    [Test]
     public void CollectKeepsHigherFeatureThenOwnLocaleInTheKeptPlace()
     {
         var root = Root(
