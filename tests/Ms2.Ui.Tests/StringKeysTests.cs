@@ -167,6 +167,52 @@ public class StringKeysTests
         return lits;
     }
 
+    /// <summary>
+    /// The bag's Limit Break button and its dialog (CFeatureManager feature UnlimitedEnchant, shown while the data's feature.xml
+    /// level is within the Live row) ask the Flash table for these keys. The GMS2 data enables the feature but its string tables
+    /// carry no row for any of them (the client's translator then shows the key itself, "$s_inventory_unlimited_enchant"); the
+    /// KMS tables have them. Every language of every data set gives words for each.
+    /// </summary>
+    static readonly string[] LimitBreakKeys =
+    {
+        "$s_inventory_unlimited_enchant", "$s_inventory_unlimited_enchant_tooltip", "$s_inventory_unlimited_enchant_disable_tooltip",
+        "$s_unlimited_enchant_dialog_title", "$s_unlimited_enchant_dialog_notice", "$s_unlimited_enchant_dialog_desc",
+        "$s_unlimited_enchant_dialog_enchant", "$s_unlimited_enchant_dialog_retry",
+    };
+
+    [Test]
+    [GameData]
+    public void TheLimitBreakKeysHaveWordsInEveryLanguage()
+    {
+        var packs = Packs();
+        string locale = LobbyFeatures.LocaleOf(packs);
+        var bad = new List<string>();
+        foreach (var l in Languages(packs))
+        {
+            var table = GameStrings.FlashTable(packs, l, locale);
+            foreach (var key in LimitBreakKeys)
+                if (!table.TryGetValue(key, out var text) || string.IsNullOrWhiteSpace(text) || text == key || GameStrings.IsUntranslated(text))
+                    bad.Add($"{l}: {key} -> {(table.TryGetValue(key, out var v) ? v : "(no row)")}");
+        }
+        Assert.That(bad, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TheLimitBreakFillOnlyFillsWhatTheDataLacks()
+    {
+        var packs = Packs();
+        string locale = LobbyFeatures.LocaleOf(packs);
+        foreach (var l in Languages(packs))
+        {
+            var folder = GameStrings.FlashKeys(packs.Read("Xml", $"string/{l}/korflash.xml"), locale);
+            var table = GameStrings.FlashTable(packs, l, locale);
+            foreach (var key in LimitBreakKeys)
+                if (folder.TryGetValue(key, out var own) && !GameStrings.IsUntranslated(own))
+                    Assert.That(table[key], Is.EqualTo(own), $"{l}: the data's own row for {key} wins");
+        }
+    }
+
     /// <summary>One literal key, not derived from the fill code: the en subtitle row of a movie caption is only the localisation
     /// marker, so the table gives the kr folder's text for it.</summary>
     [Test]
