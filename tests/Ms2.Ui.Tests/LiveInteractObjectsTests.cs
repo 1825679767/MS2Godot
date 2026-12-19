@@ -314,6 +314,139 @@ public class LiveInteractObjectsTests
         Assert.That(req.Names, Is.EqualTo(new[] { "chest-1" }));
     }
 
+    static InteractObjectMessage State1(string name, byte kind = 1) =>
+        new() { Mode = InteractObjectMessage.ModeState, Name = name, State = 1, Kind = kind };
+
+    [Test]
+    public void UseByNameSendsTheSamePacketAsThePollAndUseForTheObjectTheKeyPicks()
+    {
+        var host = new Host();
+        var tbl = MakeTable(new InteractObjectRow { Id = 200, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = 0 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("chest-1", 200, new Vec3(0, 0, 0)) });
+        var near = new Vec3(100, 0, 0);
+
+        Assert.That(live.UseByName("chest-1", near, out var why), Is.False, "state 0: not reactable, nothing is sent");
+        Assert.That(why, Does.Contain("not reactable"));
+        Assert.That(live.UseByName("nobody", near, out why), Is.False);
+        Assert.That(why, Does.Contain("no such"));
+        Assert.That(host.Sent, Is.Empty);
+
+        live.Apply(State1("chest-1"));
+        Assert.That(live.UseByName("CHEST-1", near, out why), Is.True, "any case");
+        Assert.That(why, Is.Null);
+        var req = (InteractObjectCompleteRequest)host.Sent.Single();
+        Assert.That(req.Names, Is.EqualTo(new[] { "chest-1" }));
+
+        // the same wire bytes as the action key's own press
+        host.Sent.Clear();
+        Assert.That(live.Poll(near), Is.True);
+        Assert.That(live.Use(near), Is.True);
+        Assert.That(((InteractObjectCompleteRequest)host.Sent.Single()).Names, Is.EqualTo(req.Names));
+    }
+
+    [Test]
+    public void UseByNameRefusesAnInstantObjectOutOfReachAndSendsNothing()
+    {
+        var host = new Host();
+        var tbl = MakeTable(new InteractObjectRow { Id = 200, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = 0 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("chest-1", 200, new Vec3(0, 0, 0)) });
+        live.Apply(State1("chest-1"));
+        var far = new Vec3(5000, 0, 0);
+
+        Assert.That(live.UseByName("chest-1", far, out var why), Is.False);
+        Assert.That(why, Does.StartWith("out of reach").And.Contain("5000").And.Contain("250"));
+        Assert.That(host.Sent, Is.Empty);
+
+        // the one way past the pick is an explicit force, which sends what the client never could from here
+        Assert.That(live.UseByName("chest-1", far, out why, force: true), Is.True);
+        Assert.That(why, Is.Null);
+        Assert.That(host.Sent.Single(), Is.InstanceOf<InteractObjectCompleteRequest>());
+    }
+
+    [Test]
+    public void UseByNameRefusesATimedObjectOutOfReachWithoutStartingTheCast()
+    {
+        var host = new Host();
+        var tbl = MakeTable(new InteractObjectRow { Id = 300, Type = InteractObjectMessage.KindMesh, InteractionDistance = 200, ReactTimeMs = 1500 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("lever-1", 300, new Vec3(0, 0, 0)) });
+        live.Apply(State1("lever-1"));
+
+        Assert.That(live.UseByName("lever-1", new Vec3(1600, 0, 0), out var why), Is.False);
+        Assert.That(why, Does.StartWith("out of reach"));
+        Assert.That(host.Sent, Is.Empty);
+        Assert.That(live.IsCasting, Is.False);
+
+        Assert.That(live.UseByName("lever-1", new Vec3(10, 0, 0), out why), Is.True);
+        Assert.That(host.Sent.Single(), Is.InstanceOf<InteractObjectStartRequest>());
+        Assert.That(live.IsCasting, Is.True);
+    }
+
+    [TestCase(0u)]
+    [TestCase(1500u)]
+    public void NamingTheFartherOfTwoObjectsInReachIsRefusedAndTheNearerOneIsNotSentInItsPlace(uint reactTimeMs)
+    {
+        var host = new Host();
+        var tbl = MakeTable(new InteractObjectRow { Id = 200, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = reactTimeMs });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("near-1", 200, new Vec3(50, 0, 0)), XblockEntity("far-1", 200, new Vec3(200, 0, 0)) });
+        live.Apply(State1("near-1"));
+        live.Apply(State1("far-1"));
+        var me = new Vec3(0, 0, 0);
+
+        Assert.That(live.UseByName("far-1", me, out var why), Is.False);
+        Assert.That(why, Is.EqualTo("another object takes the key: near-1"));
+        Assert.That(host.Sent, Is.Empty, "no packet for either object");
+        Assert.That(live.IsCasting, Is.False);
+
+        Assert.That(live.UseByName("near-1", me, out why), Is.True);
+        Assert.That(host.Sent, Has.Count.EqualTo(1));
+        if (reactTimeMs == 0) Assert.That(((InteractObjectCompleteRequest)host.Sent[0]).Names, Is.EqualTo(new[] { "near-1" }));
+        else Assert.That(host.Sent[0], Is.InstanceOf<InteractObjectStartRequest>());
+    }
+
+    [Test]
+    public void UseByNameRefusesWhileInteractionIsRestricted()
+    {
+        var host = new Host { Restricted = true };
+        var tbl = MakeTable(new InteractObjectRow { Id = 200, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = 0 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("chest-1", 200, new Vec3(0, 0, 0)) });
+        live.Apply(State1("chest-1"));
+        Assert.That(live.UseByName("chest-1", new Vec3(10, 0, 0), out var why), Is.False);
+        Assert.That(why, Does.Contain("restricted"));
+        Assert.That(host.Sent, Is.Empty);
+    }
+
+    [Test]
+    public void UseByNameOnAGatheringObjectFollowsTheGatheringPick()
+    {
+        var host = new Host();   // the mastery distance is 300
+        var tbl = MakeTable(
+            new InteractObjectRow { Id = 600, Type = InteractObjectMessage.KindGathering, InteractionDistance = 150, ReactTimeMs = 500, GatheringRecipeId = 30000001 },
+            new InteractObjectRow { Id = 100, Type = InteractObjectMessage.KindMesh, InteractionDistance = 250, ReactTimeMs = 0 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("ore-1", 600, new Vec3(0, 0, 0)), XblockEntity("chest-1", 100, new Vec3(100, 0, 0)) });
+        live.Apply(State1("ore-1", InteractObjectMessage.KindGathering));
+        live.Apply(State1("chest-1"));
+
+        // the gathering action takes the key before the interact action: the chest is not the pick while the ore is in range
+        Assert.That(live.UseByName("chest-1", new Vec3(50, 0, 0), out var why), Is.False);
+        Assert.That(why, Is.EqualTo("another object takes the key: ore-1"));
+        Assert.That(host.Sent, Is.Empty);
+
+        // beyond the mastery distance the ore is out of reach
+        Assert.That(live.UseByName("ore-1", new Vec3(900, 0, 0), out why), Is.False);
+        Assert.That(why, Does.StartWith("out of reach").And.Contain("300"));
+        Assert.That(host.Sent, Is.Empty);
+
+        Assert.That(live.UseByName("ore-1", new Vec3(50, 0, 0), out why), Is.True);
+        Assert.That(host.Sent.OfType<InteractObjectStartRequest>().Count(), Is.EqualTo(1));
+        Assert.That(live.IsCasting, Is.True);
+    }
+
     [Test]
     public void ASpawnedObjectIsSentBackUnderTheNameTheServerGaveIt()
     {

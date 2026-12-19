@@ -61,6 +61,22 @@ class ArgTests(unittest.TestCase):
             ms2dbg.parse_pairs(["nope"])
 
 
+class InteractTests(unittest.TestCase):
+    def test_interact_args_keep_their_types(self):
+        self.assertIn("interact", ms2dbg.COMMANDS)
+        a = ms2dbg.parse_pairs(["action=use", "object=0123456789", "row=11000004", "max=5"])
+        # an entity name that looks like a number stays a string; the row id is an int
+        self.assertEqual(a, {"action": "use", "object": "0123456789", "row": 11000004, "max": 5})
+        with Fake() as f:
+            r = ms2dbg.request(f.file, "interact", a)
+            self.assertEqual(r["echo"], "interact")
+            self.assertEqual(r["args"], a)
+
+    def test_force_is_a_boolean_and_off_unless_given(self):
+        self.assertEqual(ms2dbg.parse_pairs(["action=use", "object=x", "force=true"])["force"], True)
+        self.assertNotIn("force", ms2dbg.parse_pairs(["action=use", "object=x"]))
+
+
 class ClientTests(unittest.TestCase):
     def test_round_trip_carries_token_and_args(self):
         with Fake() as f:

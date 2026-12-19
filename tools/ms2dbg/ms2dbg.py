@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ms2dbg: client for the MS2Godot in-game debug endpoint (read-only inspection of a running game).
+"""ms2dbg: client for the MS2Godot in-game debug endpoint (inspection of a running game; input and interact also act on it).
 
 Run it isolated:  python3 -I tools/ms2dbg/ms2dbg.py [--file PORTFILE] <command> [name=value ...]
                   python3 -I tools/ms2dbg/ms2dbg.py [--file PORTFILE] mcp      (stdio MCP server)
@@ -38,7 +38,7 @@ COMMANDS = {
         "file": ("s", "plain file name, e.g. door.png")}),
     "monitors": ("Godot Performance monitors plus managed GC counts and bytes.", {
         "names": ("l", "monitor enum names; none = all")}),
-    "input": ("Send a key, mouse, action or game pad event (the only command that changes the game).", {
+    "input": ("Send a key, mouse, action or game pad event (changes the game, like interact).", {
         "key": ("s", "key name, e.g. Space, Enter, A"), "text": ("s", "typed characters (each a key press and release carrying its character, as a keyboard sends them)"), "mouse": ("s", "move|left|right|middle|wheel_up|wheel_down"),
         "action": ("s", "InputMap action"), "x": ("n", "mouse x"), "y": ("n", "mouse y"),
         "pad": ("s", "game pad 0: a JoyAxis name (LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight) set to value, or a JoyButton name (A, B, X, Y, DpadUp, LeftShoulder, Back, ...)"),
@@ -57,6 +57,12 @@ COMMANDS = {
         "field": ("s", "enhance action: enchant, limit, socket or rarity"), "value": ("i", "enhance/bonus action: the value"),
         "index": ("i", "gem action: the socket (0-4, -1 every one)"), "gemid": ("i", "gem action: the gem item id"),
         "kind": ("s", "bonus action: stat (default) or special"), "statid": ("i", "bonus action: the client stat or special id")}),
+    "interact": ("Interact objects of the live field: list them, or press the action key on one by name or row id (the client's own pick must be that object, else refused with a reason; changes the game).", {
+        "action": ("s", "list (default) or use"),
+        "object": ("s", "use: the object's entity name as list shows it (any case)"),
+        "row": ("i", "use: the nearest object of this interact row id (it must still be in reach to be used)"),
+        "force": ("b", "use: skip the client's pick and range test (debugging only, off by default, echoed as forced)"),
+        "max": ("i", "list: most objects shown, nearest first (default 20)")}),
 }
 LIST_ARGS = {"props", "names"}
 

@@ -38,10 +38,11 @@ stderr with exit code 1. `--help` lists every command and argument.
 | `pick x= y=` | 3D nodes along the camera ray at the pixel, UI controls and AS3 display objects |
 | `screenshot file=door.png` | viewport PNG under `MS2_DEBUG_OUT` |
 | `monitors names=` | Performance monitors (enum names, any case) and managed GC counts and bytes; with no names: fps, process times, memory, object and node counts, render objects, primitives, draw calls and video, texture and buffer memory |
-| `input key=Space` / `text=/item 1 --drop` / `mouse=left x= y=` / `action=` | send an input event (the only command that changes the game) |
+| `input key=Space` / `text=/item 1 --drop` / `mouse=left x= y=` / `action=` | send an input event (changes the game, like interact) |
 | `log since=` | print output, `push_error` and `push_warning` lines after a sequence number |
 | `as3 movie= path= depth=` | no args lists the movies; with `movie` a display-list and variable view; `depth` (default 1, at most 6) is how many child levels show |
 | `creative action= search= tab= spawn= amount= rarity= stack=` | the debug item browser: `status` (default), `open`, `close`, `toggle`, `search`, `tab`, `amount` (the amount box), `hover`/`click` (the first visible cell), `spawn`; the catalog is built on the first open |
+| `interact action= object= row= max=` | the live field's interact objects: `list` (default) shows the nearest with name, row id, kind, state, position, distance, reach and react time; `use` with `object=<name>` or `row=<row id>` presses the action key on that object: the client's own pick (nearest reactable object within its row's interaction distance, not restricted) must be that object, then the client's gates and the packet it sends (InteractObject mode 0x0c for a row with react time 0, mode 0x0b and the cast for a timed row); out of reach, a nearer object or a restriction is refused with a `why` and nothing is sent; `used` is true only when a packet left (`sent`); `force=true` skips the pick (debugging only, off by default, echoed as `forced`). Drives a trigger step that waits on `object_interacted` without `trigger reset`; changes the game |
 
 There is no eval, no method call and no property write. A request that throws returns an error and never reaches the game.
 
