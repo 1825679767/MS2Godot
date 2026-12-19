@@ -127,7 +127,7 @@ public sealed class FaceTexture : IFaceTexture
         var cur = mi.GetSurfaceOverrideMaterial(0);
         if (layerOn != mi || layer == null || (cur != layer && cur != before))
         {
-            if (mi.GetActiveMaterial(0) is not ShaderMaterial sm || !ModelBuilder.IsCharacterShader(sm.Shader)) return false;
+            if (NodeFade.Unfaded(mi, 0) is not ShaderMaterial sm || !ModelBuilder.IsCharacterShader(sm.Shader)) return false;
             Stop();
             before = cur;
             layer = MaterialCopy.Of(sm);
@@ -144,6 +144,9 @@ public sealed class FaceTexture : IFaceTexture
             layer.SetShaderParameter(ShaderParam.HasCtrl, ctrl != null);
             if (ctrl != null) SetTexture(ShaderParam.CtrlTex, ctrl);
         }
+        // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the frame
+        // goes on it too (SetNodeAlpha leaves the texturing as it is)
+        NodeFade.Resync(mi);
         shown = true;
         return true;
     }
@@ -167,6 +170,8 @@ public sealed class FaceTexture : IFaceTexture
             // the makeup decal put on or taken off while the frame showed (MaterialCopy.CarryDecal)
             before = MaterialCopy.CarryDecal(layer, before, layerOn, 0);
             layerOn.SetSurfaceOverrideMaterial(0, before);
+            // the fade's blended copy took the frame: it takes back the material put back
+            NodeFade.Resync(layerOn);
         }
         // a texture override went on over the layer and holds it as the material it puts back: the layer leaves the stack
         // under it (LayerEntry::RemoveLayer :92-100, not the top: nothing shown changes), so the override's end puts back
