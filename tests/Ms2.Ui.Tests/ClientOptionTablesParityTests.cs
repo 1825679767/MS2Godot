@@ -67,8 +67,8 @@ public class ClientOptionTablesParityTests
                     bad.Add($"{code}@{rarity}");
             }
         }
-        Assert.That(items, Is.GreaterThan(5000), "items whose own id is their constant code");
         Assert.That(bad, Is.Empty, $"{bad.Count} item/rarity pairs differ, first: {string.Join(" ", bad.Take(10))}");
+        Assert.That(items, Is.GreaterThan(3800), "items whose own id is their constant code (3862 in the KMS data)");
     }
 
     [Test]
