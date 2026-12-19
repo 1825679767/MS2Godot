@@ -156,6 +156,52 @@ public sealed class PlayInstrumentStateTests
         Assert.That(log, Is.EqualTo(new[] { "enter:34000001:0x7d", "sub:0x7f", "exit" }));
     }
 
+    /// <summary>GMS2 StatePlayInstrumentData::vfunc_1 (@0x1407555f0) writes the instrument id with "%d" into the record's string
+    /// (bit 3), no item id in bit 0 (the recorded 0x2f records: "24", "35", "67", flag 1 always 0); vfunc_2 (@0x140755650)
+    /// reads it back and StatePlayInstrument::vfunc_4 (@0x1407558f0) looks the instrument row up by it. A remote in this state
+    /// must reach the enter with that id, or its instrument animation never starts.</summary>
+    [Test]
+    public void AGms2InstrumentRecordCarriesTheInstrumentIdAsItsString()
+    {
+        var rec = new StateSync { State = PlayInstrumentState.StateId, SubState = PlayInstrumentState.SubIdle, Gms2Wire = true,
+            Flags = StateSync.Flag.Animation, AnimationName = "67" };
+        var w = new Maple2.PacketLib.Tools.ByteWriter(); rec.WriteGms2(w);
+        var bytes = w.ToArray();
+        Assert.That(bytes[2] & 1, Is.EqualTo(0), "no bit 0 (item id) on the GMS2 record");
+        Assert.That(bytes[2] & 8, Is.EqualTo(8), "bit 3: the instrument id string");
+        var back = StateSync.ReadGms2(new Maple2.PacketLib.Tools.ByteReader(bytes));
+        var r = SyncRecord.From(back, ProtocolProfile.Gms2);
+        Assert.That((r.InstrumentId, r.SkillId), Is.EqualTo((67, 0)));
+        // KMS carries the item id in bit 0 and no instrument id
+        var k = SyncRecord.From(new StateSync { State = PlayInstrumentState.StateId, SubState = PlayInstrumentState.SubIdle,
+            Flags = StateSync.Flag.Flag1, Flag1Value = 34000001 });
+        Assert.That((k.InstrumentId, k.SkillId), Is.EqualTo((0, 34000001)));
+        // another state's string is not an instrument id
+        Assert.That(SyncRecord.From(new StateSync { State = RemotePcStates.StateIdle, Flags = StateSync.Flag.Animation, AnimationName = "67" },
+            ProtocolProfile.Gms2).InstrumentId, Is.EqualTo(0));
+
+        var states = new RemotePcStates(new FakeRemotePc());
+        var log = new List<string>();
+        states.PlayInstrumentEntered = (itemId, sub) => log.Add($"enter:{itemId}:{states.PlayInstrumentId}:0x{sub:x}");
+        states.Push(r);
+        states.Update(0.05f);
+        Assert.That(states.Cur, Is.EqualTo(PlayInstrumentState.StateId));
+        Assert.That(log, Is.EqualTo(new[] { "enter:0:67:0x7d" }), "the enter sees the instrument id");
+        // left and entered again with another instrument: the id is the new record's, never the old one
+        states.Push(SyncRecord.From(new StateSync { State = RemotePcStates.StateIdle }, ProtocolProfile.Gms2));
+        states.Update(0.05f);
+        states.Push(SyncRecord.From(new StateSync { State = PlayInstrumentState.StateId, SubState = PlayInstrumentState.SubIdle,
+            Flags = StateSync.Flag.Animation, AnimationName = "24" }, ProtocolProfile.Gms2));
+        states.Update(0.05f);
+        Assert.That(log, Is.EqualTo(new[] { "enter:0:67:0x7d", "enter:0:24:0x7d" }));
+        // a KMS-shaped record (item id, no string) enters with no instrument id: the row comes from the item
+        states.Push(SyncRecord.From(new StateSync { State = RemotePcStates.StateIdle }));
+        states.Update(0.05f);
+        states.Push(k);
+        states.Update(0.05f);
+        Assert.That(log[^1], Is.EqualTo("enter:34000001:0:0x7d"));
+    }
+
     [Test]
     public void RemotePcStatesPlayInstrumentEntersState0x2fAndResetsAnimSpeedOnExit()
     {

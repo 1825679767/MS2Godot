@@ -3604,6 +3604,7 @@ public partial class LiveSession : Node
         if (HeldItem.Held || ownCostume.Items.Count > 0) RedressOwn();   // the AddUser hold (PC::vfunc_12, pc.cpp:853-855) or an early costume buff can come before the body is dressed
         player.Live = true;
         player.WalkRecordByAge = game?.Profile.IsGms2 ?? false;   // the recorded GMS2 client's walk cadence, see Player.WalkRecordByAge
+        player.Gms2InstrumentRecord = game?.Profile.IsGms2 ?? false;   // the GMS2 instrument record, see Player.Gms2InstrumentRecord
         player.TaxiHold = TaxiHoldsMove;
         player.CallRuns = CallRuns;
         player.InInteractionState = inInteractionStateFn ??= InInteractionStateNow;

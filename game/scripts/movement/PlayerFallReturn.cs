@@ -42,6 +42,10 @@ public partial class Player
     /// </summary>
     public bool WalkRecordByAge;
 
+    /// <summary>GMS2 client: StatePlayInstrumentData carries the instrument id, written with "%d" into the record's string (bit 3),
+    /// not the KMS item id in m_n64 (GMS2 x64 vfunc_1 @0x1407555f0, <see cref="Ms2.Net.Replay.SyncRecord.InstrumentId"/>).</summary>
+    public bool Gms2InstrumentRecord;
+
     /// <summary>The server processed a state sync: the synced position and whether it carried a cube (SyncNumber).</summary>
     public event Action<Vector3, bool> ServerSynced;
 
@@ -346,7 +350,12 @@ public partial class Player
             // StateObserverData::vfunc_1 (@0x140ac3b90, stateobserver.cpp:240-244): m_str70 carries the observed character id
             rec.ObserverTarget = !skillNow && State == MoveState.Observer ? ObserverTargetId : 0;
             // StatePlayInstrumentData::vfunc_1 (@0x140dde130, stateplayinstrumentdata.cpp:186-190): item id into m_n64 (Flag1Value)
-            if (!skillNow && State == MoveState.PlayInstrument && PlayInstrument.Active) rec.Emotion = PlayInstrument.ItemId;
+            // (KMS); GMS2 vfunc_1 (@0x1407555f0): the instrument id as the record's string
+            if (!skillNow && State == MoveState.PlayInstrument && PlayInstrument.Active)
+            {
+                if (Gms2InstrumentRecord) { rec.Emotion = 0; rec.GrabNode = PlayInstrument.InstrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                else rec.Emotion = PlayInstrument.ItemId;
+            }
             // StateMicroGameCoupleDanceData::vfunc_1 (@0x1417c1890, state.cpp:2217-2225): partner, good flag and action
             if (!skillNow && State == MoveState.MicroGameCoupleDance && Dance.Active) { rec.Dance = Dance.Tail; rec.HasDance = true; rec.CoupleTail = rec.Dance.ToBytes(); }
             if (!skillNow && State == MoveState.TriggerFollowNpc) rec.Emotion = followNpc;   // StateDataTriggerFollowNpc::vfunc_1 (stateemotionidle.cpp:473-476): the npc id
@@ -514,7 +523,8 @@ public partial class Player
             if (q.GrabId != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.GrabId; }
             if (!string.IsNullOrEmpty(q.GrabNode)) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation; rec.AnimationName = q.GrabNode; }
         }
-        if (!q.Skill && q.State == MoveState.Fishing && !string.IsNullOrEmpty(q.GrabNode))
+        // the rod id (StateFishingData::vfunc_1), or on GMS2 the instrument id (StatePlayInstrumentData::vfunc_1 @0x1407555f0)
+        if (!q.Skill && q.State is MoveState.Fishing or MoveState.PlayInstrument && !string.IsNullOrEmpty(q.GrabNode))
         {
             rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation;
             rec.AnimationName = q.GrabNode;

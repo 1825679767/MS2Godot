@@ -36,6 +36,8 @@ public sealed class PlayInstrumentModels
     /// <summary>The item's preset flag and the row's asset and ready animation; null without an instrument row (vfunc_4
     /// returns before any model).</summary>
     public Func<int, InstrumentModelRow?> Lookup;
+    /// <summary>The same fields by instrument row id, for a GMS2 record (it names the instrument, not the item).</summary>
+    public Func<int, InstrumentModelRow?> LookupInstrument;
     /// <summary>The held item changed (<see cref="Held"/>): the owner dresses its body again (vfunc_127 / vfunc_128).</summary>
     public Action HeldChanged;
     /// <summary>The Effect archive model hung on the owner: its handle, 0 when it did not load.</summary>
@@ -76,11 +78,12 @@ public sealed class PlayInstrumentModels
     /// <summary>Whether a row asset is a kfm entity (m_strAsset.Find(".kfm") != -1, case as written), else an Effect model.</summary>
     public static bool IsKfm(string asset) => asset != null && asset.Contains(".kfm", StringComparison.Ordinal);
 
-    /// <summary>vfunc_4's models for <paramref name="itemId"/>; the last state's are taken off first.</summary>
-    public void Enter(int itemId)
+    /// <summary>vfunc_4's models for <paramref name="itemId"/>, or on GMS2 for the record's <paramref name="instrumentId"/>
+    /// (<see cref="LookupInstrument"/>); the last state's are taken off first.</summary>
+    public void Enter(int itemId, int instrumentId = 0)
     {
         Exit();
-        if (Lookup?.Invoke(itemId) is not { } row) return;
+        if ((instrumentId > 0 ? LookupInstrument?.Invoke(instrumentId) : Lookup?.Invoke(itemId)) is not { } row) return;
         if (!string.IsNullOrEmpty(row.Asset))
         {
             if (IsKfm(row.Asset)) Actor = Spawn?.Invoke(KfmName(row.Asset), row.Ready);
