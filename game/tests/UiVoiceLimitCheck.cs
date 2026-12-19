@@ -110,7 +110,7 @@ public partial class UiVoiceLimitCheck : Node
                          $"{left} sounding and {loopingLeft} looping after the field audio left");
                 if (voice == 0) fails.Add("the rolling sound did not play as a 3D sound");
                 if (holds != 2) fails.Add($"the rolling sound holds {holds} instances, not 2 (a handle and a 3D sound)");
-                if (looping < 1) fails.Add($"{looping} looping voices while the 3D rolling sound plays");
+                if (looping != 2) fails.Add($"{looping} looping voices while the handle and the 3D rolling sound play, not 2");
                 if (left != 0) fails.Add($"{left} instances of the rolling sound stay after the field audio left");
                 if (loopingLeft != 0) fails.Add($"{loopingLeft} looping voices stay after the field audio left");
                 Finish();
