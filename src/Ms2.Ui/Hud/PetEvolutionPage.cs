@@ -134,7 +134,7 @@ public sealed class PetEvolutionPage : PetSystemTab
         c.ReleaseBag(IngredientBag, true);
         c.ReleaseBag(EnchantBag, true);
         c.ReleaseBag(TargetBag, false);
-        Model?.ItemSlots.Remove(ResultSlot);                  // DestroyItemInfoSlot
+        Model?.UnregisterItemSlot(ResultSlot);                  // DestroyItemInfoSlot
     }
 
     /// <summary>vfunc_6 (@0x140acabf0): OnSelectPetCard / OnSelectPetIngredient / OnSelectPetEnchant / OnPetEnchantDebug (an
@@ -472,7 +472,7 @@ public sealed class PetEvolutionPage : PetSystemTab
         preview.Record = r;
         if (Host.Child("m_evolutionSlot", part) is not { } evo || Host.Child("m_slot", evo) is not { } slot) return null;
         if (Model == null) return null;
-        Model.ItemSlots.Remove(ResultSlot);
+        Model.UnregisterItemSlot(ResultSlot);
         Model.ItemSlots[ResultSlot] = new ItemInfoSlot(ResultSlot, preview, 0, 0, ResultFlags);
         Host.Invoke(slot, "setData", ResultSlot);
         return preview;

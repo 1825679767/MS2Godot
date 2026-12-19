@@ -306,7 +306,7 @@ public sealed class QuestDialogController : UiController
     {
         if (Model != null)
             foreach (var name in openedSlots)
-                if (name.Length > 0) Model.ItemSlots.Remove(name);
+                if (name.Length > 0) Model.UnregisterItemSlot(name);
         openedSlots.Clear();
     }
 

@@ -472,12 +472,17 @@ public sealed class UiHost
 
     void Push(string name, object fn, object scope) => Call(name, fn, scope, ToAs(Controller.GetBinding(name)));
 
-    /// <summary>BindData::ClearBinding (notifycontext.cpp:83) of an unregistered item slot: the setters bound to the name
-    /// are called with null, so their slots drop the item.</summary>
+    /// <summary>
+    /// Unk_NotifyContext::UnregisterBinding (notifycontext.cpp:190-197) of an unregistered item slot: BindData::ClearBinding
+    /// (:81-89) calls the setters bound to the name with null, so their slots drop the item, then the BindData goes with
+    /// its setter list (RemoveKey, :197). A setter of a clip the movie threw away without an unbind does not outlive the
+    /// name, and a name registered again starts from the clips that bind it anew.
+    /// </summary>
     void ClearBinding(string name)
     {
-        if (Player == null || !bindings.TryGetValue(name, out var l) || l.Count == 0) return;
+        if (Player == null || !bindings.TryGetValue(name, out var l)) return;
         foreach (var (fn, scope) in l.ToArray()) Call(name, fn, scope, null);
+        bindings.Remove(name);
     }
 
     void Call(string name, object fn, object scope, object v) =>

@@ -118,7 +118,7 @@ public sealed class RouletteDialogController : UiController
     /// <summary>vfunc_67 (@0x141ac4c50): the slots destroyed; the movie asked to hide when it is loaded (its onHideComplete closes), else UIDialog's close.</summary>
     public override void Close()
     {
-        foreach (var b in binds) Model?.ItemSlots.Remove(b);   // DestroyItemInfoSlot
+        foreach (var b in binds) Model?.UnregisterItemSlot(b);   // DestroyItemInfoSlot
         binds.Clear();
         if (Host?.Entity != null && !IsClosed) { Host.Invoke(Host.Entity, "hide"); Hidden++; }
         else base.Close();

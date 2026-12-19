@@ -202,14 +202,14 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
 
     void DropBag()
     {
-        if (Model != null) foreach (var n in bagSlots) Model.ItemSlots.Remove(n);
+        if (Model != null) foreach (var n in bagSlots) Model.UnregisterItemSlot(n);
         bagSlots.Clear();
     }
 
     /// <summary>BindItemToSlot (@0x1412a0720, :743): the slot of the key is made again for the item and the key kept in the list.</summary>
     string BindItemToSlot(Item item, string key, List<string> names)
     {
-        Model.ItemSlots.Remove(key);
+        Model.UnregisterItemSlot(key);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, SlotFlags, TipFlags);
         names.Add(key);
         return key;
@@ -220,8 +220,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     {
         if (Model != null)
         {
-            foreach (var n in names198) Model.ItemSlots.Remove(n);
-            foreach (var n in names1b8) Model.ItemSlots.Remove(n);
+            foreach (var n in names198) Model.UnregisterItemSlot(n);
+            foreach (var n in names1b8) Model.UnregisterItemSlot(n);
         }
         names198.Clear();
         names1b8.Clear();

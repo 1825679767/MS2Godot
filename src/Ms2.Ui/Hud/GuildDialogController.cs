@@ -575,7 +575,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>DestroyItemSlotBag(m_strStorageName): the bag's slots unregistered (also on the dialog's close, vfunc_26 @0x1419617e0).</summary>
     void DestroyStorageBag()
     {
-        foreach (var n in storageSlots) Model?.ItemSlots.Remove(n);
+        foreach (var n in storageSlots) Model?.UnregisterItemSlot(n);
         storageSlots.Clear();
     }
 

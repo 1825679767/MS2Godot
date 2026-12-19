@@ -228,7 +228,7 @@ public sealed class PvPTeamResultDialogController : UiController
     /// <summary>UnbindRewardSlots: every bound slot destroyed (DestroyItemInfoSlot).</summary>
     void UnbindRewardSlots()
     {
-        if (Host?.Model is { } model) foreach (var s in slots) model.ItemSlots.Remove(s);
+        if (Host?.Model is { } model) foreach (var s in slots) model.UnregisterItemSlot(s);
         slots.Clear();
     }
 }

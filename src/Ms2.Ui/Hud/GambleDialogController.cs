@@ -73,7 +73,7 @@ public sealed class GambleDialogController : UiController
 
     void DestroyBinds()
     {
-        foreach (var b in binds) Model?.ItemSlots.Remove(b);   // DestroyItemInfoSlot
+        foreach (var b in binds) Model?.UnregisterItemSlot(b);   // DestroyItemInfoSlot
         binds.Clear();
         shown.Clear();
     }

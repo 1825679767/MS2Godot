@@ -256,4 +256,62 @@ public class QuestDialogItemSlotsTests
             (QuestDetail.GuildCoinItemId, 4, 5, "reward1"),
         }));
     }
+
+    /// <summary>
+    /// The setter lists of the dropped reward names over 5 quest switches (riyukuro/MS2Godot#221): ClearOpened drops each
+    /// slot (DestroyItemInfoSlot -> Unk_NotifyContext::UnregisterBinding, notifycontext.cpp:190-197), which calls the
+    /// setters with null and removes the BindData with its list (RemoveKey, :197); the movie then throws the old slot clips
+    /// away without an unbind and binds the new ones. Every setter left under a QuestDialog_ name is an attached clip
+    /// bound to that name, and each name holds one setter per such clip; the lists kept the thrown-away clips before (about
+    /// 24 more per switch), and every unregister called them all again.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void QuestSwitchesKeepOneSetterPerAttachedSlotClip()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var quests = QuestTable.Load(packs, new[] { "en", "kr" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+        int Rewards(QuestData q) => q.Complete.ChoiceRewards.Count(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(10));
+        var picks = new List<QuestData>();
+        picks.AddRange(quests.Quests.Where(q => Rewards(q) > 0).OrderByDescending(Rewards).Take(1));
+        picks.AddRange(quests.Quests.Where(q => Rewards(q) == 1).Take(1));
+        picks.AddRange(quests.Quests.Where(q => q.Conditions.Any(cd => cd.Type == 2 && tables.Items.Get((int)cd.Code.FirstValue) != null)).Take(1));
+        Assert.That(picks, Has.Count.EqualTo(3));
+        var state = new State();
+        foreach (var q in picks) state.ById[q.Id] = new QuestRecord(q.Id, 1, 0, 0, 0, false, false);
+        var (h, c, model) = OpenDialog(quests, state, jobGroup: 10);
+        var bindings = (System.Collections.IDictionary)typeof(UiHost)
+            .GetField("bindings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(h)!;
+        int bound = 0, firstTotal = -1;
+        var bad = new List<string>();
+        foreach (var id in new[] { picks[0].Id, picks[1].Id, picks[2].Id, picks[0].Id, picks[1].Id })
+        {
+            c.SelectQuest(id);
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            int total = 0;
+            foreach (System.Collections.DictionaryEntry e in bindings)
+            {
+                var name = (string)e.Key;
+                if (!name.StartsWith("QuestDialog_", StringComparison.Ordinal)) continue;
+                int setters = 0, attached = 0;
+                foreach (var b in (System.Collections.IEnumerable)e.Value!)
+                {
+                    setters++;
+                    var clip = ((ValueTuple<object, object>)b).Item2;
+                    if (Ms2.Avm2.Rt.IsNullish(clip) || h.Get(clip, "binding")?.ToString() != name || Ms2.Avm2.Rt.IsNullish(h.Get(clip, "parent"))) continue;
+                    attached++;
+                    if (model.ItemSlots.ContainsKey(name) && Ms2.Avm2.Rt.IsNullish(h.Get(clip, "data"))) bad.Add($"quest {id}: {name} is registered but its clip holds no item");
+                }
+                total += setters;
+                bound += attached;
+                if (setters != attached) bad.Add($"quest {id}: {name} has {setters} setters for {attached} attached clips");
+            }
+            if (id == picks[0].Id && firstTotal < 0) firstTotal = total;
+            else if (id == picks[0].Id) Assert.That(total, Is.EqualTo(firstTotal), $"quest {id} again: the QuestDialog_ setters grew");
+            TestContext.Out.WriteLine($"quest {id}: {total} QuestDialog_ setters");
+        }
+        Assert.That(bound, Is.GreaterThan(0), "no slot clip was bound");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
 }

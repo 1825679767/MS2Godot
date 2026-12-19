@@ -343,7 +343,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
 
     void ReleaseBindings()
     {
-        foreach (var b in rewardBinds) Model.ItemSlots.Remove(b);
+        foreach (var b in rewardBinds) Model.UnregisterItemSlot(b);
         rewardBinds.Clear();
     }
 

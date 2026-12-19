@@ -121,7 +121,7 @@ public sealed class CardReverseGameDialogController : UiController
 
     void ReleaseBinds()
     {
-        foreach (var n in binds) Model?.ItemSlots.Remove(n);
+        foreach (var n in binds) Model?.UnregisterItemSlot(n);
         binds.Clear();
     }
 

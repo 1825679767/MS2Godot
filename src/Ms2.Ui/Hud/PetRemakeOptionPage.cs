@@ -142,7 +142,7 @@ public sealed class PetRemakeOptionPage : PetSystemTab
         c.ReleaseBag(CardBag, false);
         c.ReleaseBag(IngredientBag, true);
         c.ReleaseBag(TargetBag, false);
-        foreach (var n in names) Model?.ItemSlots.Remove(n);    // DestroyItemInfoSlot
+        foreach (var n in names) Model?.UnregisterItemSlot(n);    // DestroyItemInfoSlot
         names.Clear();
     }
 
@@ -462,7 +462,7 @@ public sealed class PetRemakeOptionPage : PetSystemTab
     /// <summary>BindItemToSlot (@0x140b94260): the slot made again (flags 0x405, 0x2020) and kept in the board's names.</summary>
     string BindItemToSlot(Item item, string key)
     {
-        Model.ItemSlots.Remove(key);
+        Model.UnregisterItemSlot(key);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, SlotFlags, TipFlags);
         names.Add(key);
         return key;

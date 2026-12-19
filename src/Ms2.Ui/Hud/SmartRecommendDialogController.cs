@@ -77,7 +77,7 @@ public sealed class SmartRecommendNotifyDialogController : UiController
     void ReleasePreviewSlot()
     {
         if (boundSlotKey != null && Model != null)
-            Model.ItemSlots.Remove(boundSlotKey);
+            Model.UnregisterItemSlot(boundSlotKey);
         boundSlotKey = null;
         closeTick = 0;
     }
@@ -184,7 +184,7 @@ public sealed class SmartRecommendBillingDialogController : UiController
     void ReleasePreviewSlot()
     {
         if (boundSlotKey != null && Model != null)
-            Model.ItemSlots.Remove(boundSlotKey);
+            Model.UnregisterItemSlot(boundSlotKey);
         boundSlotKey = null;
         confirmPending = false;
     }

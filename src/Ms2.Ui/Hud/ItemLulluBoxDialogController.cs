@@ -269,7 +269,7 @@ public sealed class ItemLulluBoxDialogController : UiController
 
     void DestroyBag()
     {
-        foreach (var n in bagSlots) Model?.ItemSlots.Remove(n);
+        foreach (var n in bagSlots) Model?.UnregisterItemSlot(n);
         bagSlots.Clear();
     }
 
@@ -557,7 +557,7 @@ public sealed class ItemLulluBoxDialogController : UiController
     /// <summary>ReleaseSlotBinds @0x140e9c0d0.</summary>
     void ReleaseSlotBinds()
     {
-        foreach (var n in slotBinds) Model?.ItemSlots.Remove(n);
+        foreach (var n in slotBinds) Model?.UnregisterItemSlot(n);
         slotBinds.Clear();
     }
 }

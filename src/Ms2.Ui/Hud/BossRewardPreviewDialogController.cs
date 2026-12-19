@@ -123,7 +123,7 @@ public sealed class BossRewardPreviewDialogController : UiController
     /// <summary>FUN_140f25170: the bag's slots unregistered.</summary>
     void ClearBag()
     {
-        foreach (var n in slots) Model?.ItemSlots.Remove(n);
+        foreach (var n in slots) Model?.UnregisterItemSlot(n);
         slots.Clear();
         items.Clear();
     }

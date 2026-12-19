@@ -128,7 +128,7 @@ public sealed class UnlimitedEnchantDialogController : UiController
 
     void DestroyBag()
     {
-        if (Model != null) foreach (var n in bagSlots) Model.ItemSlots.Remove(n);
+        if (Model != null) foreach (var n in bagSlots) Model.UnregisterItemSlot(n);
         bagSlots.Clear();
     }
 

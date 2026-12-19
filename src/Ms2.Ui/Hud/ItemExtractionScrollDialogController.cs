@@ -239,7 +239,7 @@ public sealed class ItemExtractionScrollDialogController : UiController, IDragSl
     /// <summary>FUN_140e49c50: the bag unregistered.</summary>
     void ClearBag()
     {
-        foreach (var n in slots) Model?.ItemSlots.Remove(n);
+        foreach (var n in slots) Model?.UnregisterItemSlot(n);
         slots.Clear();
         Target = Made = null;
     }

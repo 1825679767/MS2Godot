@@ -143,7 +143,7 @@ public sealed class InteriorPreviewDialogController : UiController
         ItemId = 0;
         HasPlace = false;
         X = Y = 0;
-        foreach (var k in binds) Host?.Model?.ItemSlots.Remove(k);
+        foreach (var k in binds) Host?.Model?.UnregisterItemSlot(k);
         binds.Clear();
     }
 }

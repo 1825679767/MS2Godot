@@ -410,7 +410,7 @@ public sealed class ItemGachaBoxDialogController : UiController
     /// <summary>ReleaseSlotBinds @0x140c43010.</summary>
     void ReleaseSlotBinds()
     {
-        foreach (var n in slotBinds) Model?.ItemSlots.Remove(n);
+        foreach (var n in slotBinds) Model?.UnregisterItemSlot(n);
         slotBinds.Clear();
     }
 
@@ -418,7 +418,7 @@ public sealed class ItemGachaBoxDialogController : UiController
     void ReleaseBagBinds()
     {
         foreach (var bag in bagIds)
-            if (bagSlots.Remove(bag, out var names)) foreach (var n in names) Model?.ItemSlots.Remove(n);
+            if (bagSlots.Remove(bag, out var names)) foreach (var n in names) Model?.UnregisterItemSlot(n);
         bagIds.Clear();
     }
 }

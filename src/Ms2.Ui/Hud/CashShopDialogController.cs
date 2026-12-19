@@ -325,9 +325,13 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         ShowGiftAcceptBoxes();
     }
 
+    /// <summary>
+    /// FUN_140b05680 (cashinventorybag.cpp:228-229): the bag's slots cleared (DragSlotBag::ClearSlots), then the binding
+    /// unregistered; called on a dirty 2 refresh before the bag is made again (uicashshopdialog.cpp:454) and on close (:380).
+    /// </summary>
     void ClearInventoryBag()
     {
-        if (Host?.Model is { } m) foreach (var n in invSlots) m.ItemSlots.Remove(n);
+        if (Host?.Model is { } m) foreach (var n in invSlots) m.UnregisterItemSlot(n);
         invSlots.Clear();
     }
 

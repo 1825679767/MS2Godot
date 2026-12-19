@@ -70,7 +70,7 @@ public sealed class HideAndSeekResultDialogController : UiController
     /// <summary>ReleaseBoundIcons @0x140c1f590: DestroyItemInfoSlot of every bound id.</summary>
     void ReleaseBoundIcons()
     {
-        foreach (var b in boundIcons) Model?.ItemSlots.Remove(b);
+        foreach (var b in boundIcons) Model?.UnregisterItemSlot(b);
         boundIcons.Clear();
     }
 

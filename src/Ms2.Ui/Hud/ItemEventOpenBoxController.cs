@@ -123,7 +123,7 @@ public sealed class ItemEventOpenBoxController : UiController
     /// <summary>UnbindBoxItem @0x140e48990: DestroyItemInfoSlot of the bound name.</summary>
     void UnbindBoxItem()
     {
-        if (boundSlot.Length > 0) Model?.ItemSlots.Remove(boundSlot);
+        if (boundSlot.Length > 0) Model?.UnregisterItemSlot(boundSlot);
         boundSlot = "";
     }
 

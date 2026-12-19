@@ -60,7 +60,7 @@ public sealed class DtEventDialogController : UiController
     /// <summary>vfunc_67 (@0x140f35c00): the destroyed binders (DestroyItemInfoSlot), then UIDialog's close.</summary>
     public override void Close()
     {
-        foreach (var b in binds) Model.ItemSlots.Remove(b);
+        foreach (var b in binds) Model.UnregisterItemSlot(b);
         binds.Clear();
         base.Close();
     }

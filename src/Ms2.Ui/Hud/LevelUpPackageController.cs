@@ -39,7 +39,7 @@ public sealed class LevelUpPackageController : UiController
     /// </summary>
     public override void Close()
     {
-        foreach (var s in rowSlots) Model.ItemSlots.Remove(s);
+        foreach (var s in rowSlots) Model.UnregisterItemSlot(s);
         Binder.Clear();
         base.Close();
     }
