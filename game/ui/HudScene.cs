@@ -63,7 +63,7 @@ public partial class HudScene : Node, IUiStageHost
     CanvasLayer guideEventLayer;            // CommonDepth.GuideEvent (35): over the dialogs, under the tooltip and the cursor
     CanvasLayer cartoonOverModalLayer;      // CommonDepth.PopupModal (34): a story book over a modal box, under the guide
     readonly Ms2.Ui.KeptEffectHandle guideLoopEffect = new();   // UIGuideEvent's m_sound with the field effect service it is of
-    /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (21).</summary>
+    /// <summary>The canvas layer of the guide movie: over the message box layer (<see cref="UiCanvasOrder.MessageBox"/>), under <see cref="TooltipLayer"/>.</summary>
     public const int GuideEventCanvasLayer = UiCanvasOrder.GuideEvent;
     /// <summary>UIGuideEvent's C++ side (0x4e53): the guide's tutorial balloon, summary panel, text tips and arrows.</summary>
     public Ms2.Ui.Hud.GuideEventController GuideEvent { get; private set; }
@@ -1728,6 +1728,17 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Guide.GuideMenuMoved? GameMenuChildPos(string element, Ms2.Ui.Guide.GuideNode clip) =>
         Ms2.Ui.Hud.GameMenuController.MenuChildPos(gameMenu?.Table, element, clip);
 
+    /// <summary>A canvas of its own at <paramref name="layer"/> holding one movie slot, at the movies' origin, taking no mouse.</summary>
+    void SlotCanvas(string name, int layer, Control slot)
+    {
+        var canvas = new CanvasLayer { Name = name, Layer = layer, Offset = UiScale.MovieOrigin };
+        AddChild(canvas);
+        var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        holder.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        canvas.AddChild(holder);
+        holder.AddChild(slot);
+    }
+
     /// <summary>
     /// The system lines (UISystemText, uisystemtext.cpp), run by their movie; kept across relayouts, placed under the target
     /// HP bar (vfunc_43). A message shown before the movie is loaded is parked and shown at OnLoadComplete. The controller
@@ -1739,14 +1750,12 @@ public partial class HudScene : Node, IUiStageHost
         // in their movies' layers (m_2c = 0x24, uisystemtext.cpp:140; 0x26, uitoplayernotify.cpp:39), over every dialog of the
         // HUD's stage (a Scene layer game board, a window), and over the talk (28), the cut scene movie (33), the message box
         // (34) and the guide (35), which the client draws under them and which the talk and cut scene scenes keep showing
-        // (FUN_141ada6f0, uiservice.cpp:834-848): their own canvas over those (UiCanvasOrder.SystemText)
-        var linesLayer = new CanvasLayer { Name = "SystemTextLayer", Layer = UiCanvasOrder.SystemText, Offset = UiScale.MovieOrigin };
-        AddChild(linesLayer);
-        var lines = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        lines.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        linesLayer.AddChild(lines);
-        lines.AddChild(systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore });
-        lines.AddChild(topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore });
+        // (FUN_141ada6f0, uiservice.cpp:834-848): their own canvas over those (UiCanvasOrder.SystemText). The top layer notice
+        // (38) is over the tooltip (37) too, so it takes a canvas of its own over the tooltip's (UiCanvasOrder.TopLayerNotify)
+        systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore };
+        SlotCanvas("SystemTextLayer", UiCanvasOrder.SystemText, systemTextSlot);
+        topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore };
+        SlotCanvas("TopLayerNotifyLayer", UiCanvasOrder.TopLayerNotify, topLayerSlot);
         TopLayer ??= new Ms2.Ui.Hud.TopLayerNotifyController { LoadMovie = LoadTopLayer, UnloadMovie = UnloadTopLayer };
         CommunityPopupSlot(ui);
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete

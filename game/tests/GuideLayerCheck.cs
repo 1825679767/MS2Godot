@@ -66,9 +66,9 @@ public partial class GuideLayerDriver : Node
         foreach (var l in layers)
         {
             if (l == gl || l == tooltip || l == cursor || l.Layer >= 100) continue;     // 100: the loading shot and the cursor
-            if (l.Name == "SystemTextLayer")
+            if (l.Name == "SystemTextLayer" || l.Name == "TopLayerNotifyLayer")   // SystemText 36 and TopLayerNotify 38, over the guide (35)
             {
-                if (l.Layer <= gl.Layer) failures.Add($"the system lines' layer ({l.Layer}) is not over the guide's ({gl.Layer})");
+                if (l.Layer <= gl.Layer) failures.Add($"the {l.Name} layer ({l.Layer}) is not over the guide's ({gl.Layer})");
                 continue;
             }
             if (l.Layer >= gl.Layer && l.GetChildCount() > 0)

@@ -112,7 +112,7 @@ public partial class DialogLayerOrderDriver : Node
     /// <summary>The system lines' slot (their movie's layer 0x24, uisystemtext.cpp:140) and the top layer announce's (0x26,
     /// uitoplayernotify.cpp:39) must draw over every dialog of the HUD's stage, loaded or not: the client draws a line in its
     /// layer over a game board or window opened after the lines' movie was loaded. Every HUD dialog is of a lower layer, so
-    /// the slots sit in their own canvas layer over the dialogs' (UiCanvasOrder.SystemText).</summary>
+    /// the slots sit in their own canvas layers over the dialogs' (UiCanvasOrder.SystemText, UiCanvasOrder.TopLayerNotify).</summary>
     void SlotsAfterLowerDialogs(string step, Node parent)
     {
         var dialogs = CanvasOf(parent);

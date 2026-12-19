@@ -367,7 +367,7 @@ public partial class CreativeMenu
     }
 
     /// <summary>The tooltip layer sits above the window while it is open (CommonDepth.Tooltip 37 is over the dialogs in the
-    /// client; the window is a native layer 16), and back where the HUD put it on close.</summary>
+    /// client; the window is a native layer, CanvasLayerIndex), and back where the HUD put it on close.</summary>
     void RaiseTooltipLayer()
     {
         var layer = TooltipLayer.Ensure(this);

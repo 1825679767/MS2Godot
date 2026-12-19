@@ -366,11 +366,13 @@ public partial class MinimapAndScaleDriver : Node
         var banner = FirstRunScaleBanner.Ensure(this);
         await Frames(8);
         if (banner == null || !banner.Shown) Fail("FirstRunScaleBanner did not show on fresh 4K suggestion");
-        // HIGH-1: banner layer must stay strictly below MessageBoxLayer (12) and MouseCursorLayer (100)
+        // HIGH-1: banner layer must stay strictly below the talk (UiCanvasOrder.Talk), MessageBoxLayer and MouseCursorLayer
         var msgLayer = MessageBoxLayer.Ensure(this);
         var curLayer = MouseCursorLayer.Instance;
-        if (banner != null && banner.Layer >= (msgLayer?.Layer ?? 12))
-            Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MessageBoxLayer ({msgLayer?.Layer ?? 12})");
+        if (banner != null && banner.Layer >= (msgLayer?.Layer ?? UiCanvasOrder.MessageBox))
+            Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MessageBoxLayer ({msgLayer?.Layer ?? UiCanvasOrder.MessageBox})");
+        if (banner != null && banner.Layer >= UiCanvasOrder.Talk)
+            Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below the talk ({UiCanvasOrder.Talk})");
         if (banner != null && curLayer != null && banner.Layer >= curLayer.Layer)
             Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MouseCursorLayer ({curLayer.Layer})");
         Shot("p15_scale_after_150_banner");

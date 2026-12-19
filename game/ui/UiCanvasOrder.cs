@@ -12,10 +12,11 @@ namespace Ms2Godot.Ui;
 /// <item>Over the talk, as the client draws them over Cinematic (28) while the talk scene shows them (FUN_141ada6f0 for
 /// 0x6200031, uiservice.cpp:834-842, and FUN_141adb4c0, uiservice.cpp:1808-1844, which never hides 33, 34 or 38):
 /// <see cref="Dialogs"/> (the cut scene movie, Cutscene 33; the system menu and the reconnect notice, hidden in a talk),
-/// <see cref="MessageBox"/> (the box, 25 or a modal box's PopupModal 34; the massive event, 30),
+/// <see cref="MassiveEvent"/> (30), <see cref="MessageBox"/> (the box, 25 or a modal box's PopupModal 34),
 /// <see cref="GuideEvent"/> (the guide, 35, and a story book over a modal box, 34),
-/// <see cref="SystemText"/> (the system lines, 36, and the top layer notice, 38), <see cref="Tooltip"/> (37) and the
+/// <see cref="SystemText"/> (the system lines, 36), <see cref="Tooltip"/> (37), <see cref="TopLayerNotify"/> (38) and the
 /// <see cref="MouseCursor"/> (39).</item>
+/// <item><see cref="HudOverlay"/>: our own HUD texts, between the HUD's stage and the talk.</item>
 /// </list>
 /// </summary>
 public static class UiCanvasOrder
@@ -24,18 +25,26 @@ public static class UiCanvasOrder
     public const int ScreenMask = 9;
     /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35), the party frame and the popup talk line.</summary>
     public const int Hud = 10;
+    /// <summary>Our own HUD texts that are not client movies (the first-run scale banner, the offline quest guide label): over
+    /// the HUD's stage, under the talk, as HUD dialogs are.</summary>
+    public const int HudOverlay = 11;
     /// <summary>The talk cinematic (Cinematic, 28): over the HUD's stage, under every canvas after it.</summary>
-    public const int Talk = 11;
+    public const int Talk = 12;
     /// <summary>The cut scene movie (Cutscene, 33), the system menu and options, the party popup menu and the reconnect notice.</summary>
-    public const int Dialogs = 12;
-    /// <summary>The message box (Dialog 25, Cutscene 33 or PopupModal 34) and the massive event (MassiveEvent, 30).</summary>
-    public const int MessageBox = 13;
+    public const int Dialogs = 13;
+    /// <summary>The massive event (MassiveEvent, 30): over the talk, under the message box. Its own number, as two canvases of
+    /// one number in different parents are not drawn in add order.</summary>
+    public const int MassiveEvent = 14;
+    /// <summary>The message box (Dialog 25, Cutscene 33 or PopupModal 34).</summary>
+    public const int MessageBox = 15;
     /// <summary>The guide (GuideEvent, 35) and a story book over a modal box (PopupModal, 34).</summary>
-    public const int GuideEvent = 14;
-    /// <summary>The system lines (SystemText, 36) and the top layer notice (TopLayerNotify, 38).</summary>
-    public const int SystemText = 15;
+    public const int GuideEvent = 16;
+    /// <summary>The system lines (SystemText, 36).</summary>
+    public const int SystemText = 17;
     /// <summary>The tooltip (Tooltip, 37): over every dialog.</summary>
     public const int Tooltip = 21;
+    /// <summary>The top layer notice (TopLayerNotify, 38): over the tooltip, under the cursor.</summary>
+    public const int TopLayerNotify = 22;
     /// <summary>The mouse cursor (MouseCursor, 39) and the loading cover: over everything above.</summary>
     public const int MouseCursor = 100;
 }

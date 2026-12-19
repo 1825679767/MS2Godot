@@ -21,7 +21,9 @@ namespace Ms2Godot.Tests;
 /// <item>the box movie's canvas layer is over the talk window's, and the system lines' canvas layer is over the talk's;</item>
 /// <item>the cut scene, message box, guide and system line canvases are over the talk and under the tooltip, the tooltip
 /// under the cursor (<see cref="UiCanvasOrder"/>);</item>
-/// <item>a mouse click on the box's first button answers the box, and the talk stays open on the same page.</item>
+/// <item>the top layer notice's canvas is over the tooltip's (TopLayerNotify 38 over Tooltip 37);</item>
+/// <item>a mouse click on the box's first button answers the box, and the talk stays open on the same page; the same for a tall
+/// box whose button lies on the talk window's shapes, so the click lands where both are drawn.</item>
 /// </list>
 /// <c>--shot &lt;dir&gt;</c> saves the screen with the box over the talk. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -127,14 +129,20 @@ public partial class TalkMessageBoxLayerDriver : Node
         var linesCanvas = lines == null ? null : CanvasOf(lines);
         Check(talkCanvas != null && linesCanvas != null && linesCanvas.Layer > talkCanvas.Layer,
             $"the system lines' canvas layer ({linesCanvas?.Layer}) is over the talk's ({talkCanvas?.Layer})");
-        Check(UiCanvasOrder.Hud < UiCanvasOrder.Talk && UiCanvasOrder.Talk < UiCanvasOrder.Dialogs && UiCanvasOrder.Dialogs < UiCanvasOrder.MessageBox
-            && UiCanvasOrder.MessageBox < UiCanvasOrder.GuideEvent && UiCanvasOrder.GuideEvent < UiCanvasOrder.SystemText
-            && UiCanvasOrder.SystemText < UiCanvasOrder.Tooltip && UiCanvasOrder.Tooltip < UiCanvasOrder.MouseCursor,
-            "the canvas layers run in the client's depth order: HUD, talk, cut scene, message box, guide, system lines, tooltip, cursor");
+        Check(UiCanvasOrder.Hud < UiCanvasOrder.HudOverlay && UiCanvasOrder.HudOverlay < UiCanvasOrder.Talk
+            && UiCanvasOrder.Talk < UiCanvasOrder.Dialogs && UiCanvasOrder.Dialogs < UiCanvasOrder.MassiveEvent
+            && UiCanvasOrder.MassiveEvent < UiCanvasOrder.MessageBox && UiCanvasOrder.MessageBox < UiCanvasOrder.GuideEvent
+            && UiCanvasOrder.GuideEvent < UiCanvasOrder.SystemText && UiCanvasOrder.SystemText < UiCanvasOrder.Tooltip
+            && UiCanvasOrder.Tooltip < UiCanvasOrder.TopLayerNotify && UiCanvasOrder.TopLayerNotify < UiCanvasOrder.MouseCursor,
+            "the canvas layers run in the client's depth order: HUD, own HUD texts, talk, cut scene, massive event, message box, guide, system lines, tooltip, top layer notice, cursor");
         Check(TooltipLayer.Instance == null || (talkCanvas != null && TooltipLayer.Instance.Layer > (boxCanvas?.Layer ?? 0) && TooltipLayer.Instance.Layer > talkCanvas.Layer),
             $"the tooltip ({TooltipLayer.Instance?.Layer}) is over the box and the talk");
-        Check(MouseCursorLayer.Instance == null || MouseCursorLayer.Instance.Layer > (TooltipLayer.Instance?.Layer ?? 0),
-            $"the cursor ({MouseCursorLayer.Instance?.Layer}) is over the tooltip");
+        var notice = hud.FindChild("uitoplayernotify", true, false);
+        var noticeCanvas = notice == null ? null : CanvasOf(notice);
+        Check(noticeCanvas != null && TooltipLayer.Instance != null && noticeCanvas.Layer > TooltipLayer.Instance.Layer,
+            $"the top layer notice's canvas layer ({noticeCanvas?.Layer}) is over the tooltip's ({TooltipLayer.Instance?.Layer})");
+        Check(MouseCursorLayer.Instance == null || MouseCursorLayer.Instance.Layer > Mathf.Max(TooltipLayer.Instance?.Layer ?? 0, noticeCanvas?.Layer ?? 0),
+            $"the cursor ({MouseCursorLayer.Instance?.Layer}) is over the tooltip and the top layer notice");
         Shot("talk-msgbox");
 
         var at = boxes.ButtonPoint(0);
@@ -150,14 +158,34 @@ public partial class TalkMessageBoxLayerDriver : Node
             Check(talk.Open && side.Page == page && side.ScriptId == script,
                 $"the talk stays open on its page (open {talk.Open}, page {side.Page} of script {side.ScriptId}, was {page} of {script})");
         }
-        if (ShotDir != null && talk.Open)
+        // a box tall enough that its button lies on the talk window's shapes: the click there must reach the box, which is
+        // drawn over the talk, and not the talk window under it
+        var window = Get(talk, "window") as MovieDialog;
+        Vector2? over = null;
+        TalkBoxListener tallListener = null;
+        for (int n = 14; n <= 30 && over == null && talk.Open; n += 4)
         {
-            // a box tall enough to reach into the talk window, so the shot shows which draws on top
-            MessageBoxQueue.Show(MessageBoxQueue.Create(1, string.Join("\n", Enumerable.Range(1, 14).Select(i => "Line " + i + " of a long question")), new TalkBoxListener(), "talkboxtall"));
-            await Frames(40);
+            tallListener = new TalkBoxListener();
+            MessageBoxQueue.Show(MessageBoxQueue.Create(1, string.Join("\n", Enumerable.Range(1, n).Select(i => "Line " + i + " of a long question")), tallListener, "talkboxtall"));
+            await Frames(30);
+            await Until(() => !boxes.Controller.InputGuarded, 120);
+            if (boxes.ButtonPoint(0) is { } bp && window?.View != null && window.View.HitsShapesAt(bp)) over = bp;
+            else { MessageBoxQueue.Next(); await Frames(5); }
+        }
+        Check(over != null, $"a tall box puts its first button over the talk window's shapes (at {over})");
+        if (over is { } q)
+        {
             Shot("talk-msgbox-tall");
-            MessageBoxQueue.Next();
-            await Frames(5);
+            int tallPage = side.Page, tallScript = side.ScriptId;
+            SendButton(q, true);
+            await Frames(2);
+            SendButton(q, false);
+            await Until(() => tallListener.Button >= 0, 60);
+            Check(tallListener.Button == 0, $"a click on the box's button over the talk window answered the box (button {tallListener.Button})");
+            await Frames(10);
+            Check(talk.Open && side.Page == tallPage && side.ScriptId == tallScript,
+                $"the talk under the box did not take that click (open {talk.Open}, page {side.Page} of script {side.ScriptId}, was {tallPage} of {tallScript})");
+            if (boxes.Drawn) { MessageBoxQueue.Next(); await Frames(5); }
         }
         if (talk.Open) talk.End();
         Finish();
