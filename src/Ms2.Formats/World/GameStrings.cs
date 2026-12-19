@@ -382,9 +382,9 @@ public sealed class GameStrings
         ["$s_inventory_unlimited_enchant"] = "Limit Break",
         ["$s_inventory_unlimited_enchant_tooltip"] = "<FONT color='#FFD200' size='15' >Limit Break</FONT>\n<FONT size='3'> </FONT>\nPush a piece of equipment past its enchant cap.\nCalls the NPC who performs limit breaks.",
         ["$s_inventory_unlimited_enchant_disable_tooltip"] = "<FONT color='#FFD200' size='15' >Limit Break</FONT>\n<FONT size='3'> </FONT>\nPush a piece of equipment past its enchant cap.",
-        ["$s_unlimited_enchant_dialog_title"] = "Equipment for limit break",
-        ["$s_unlimited_enchant_dialog_notice"] = "Select an item to limit break",
-        ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Select an equipment item to limit break.</font>",
+        ["$s_unlimited_enchant_dialog_title"] = "Gear to take past its cap",
+        ["$s_unlimited_enchant_dialog_notice"] = "Pick the piece to push further",
+        ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
     };
