@@ -36,6 +36,9 @@ public sealed class PlayInstrumentState
     public int ItemId { get; private set; }
     /// <summary>The instrument table id (item param1, StatePlayInstrumentData::GetInstrumentId @0x140dde200).</summary>
     public int InstrumentId { get; private set; }
+    /// <summary>The instrument id as a GMS2 record writes it ("%d", GMS2 StatePlayInstrumentData::vfunc_1 @0x1407555f0), made once
+    /// on <see cref="Enter"/>; null when there is no instrument id, so no string goes out.</summary>
+    public string InstrumentIdText { get; private set; }
     /// <summary>Current sub-state m_n10 (0x7d..0x81).</summary>
     public int Sub { get; private set; }
     /// <summary>m_bA0: true once a score M-event requested a level animation (keeps replaying <see cref="LastAnim"/> on sequence end).</summary>
@@ -88,6 +91,7 @@ public sealed class PlayInstrumentState
         Active = true;
         ItemId = itemId;
         InstrumentId = instrumentId;
+        InstrumentIdText = instrumentId > 0 ? instrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
         Anims = anims;
         EnterPos = enterPos;
         Sub = SubIdle;
@@ -191,6 +195,7 @@ public sealed class PlayInstrumentState
         Active = false;
         ItemId = 0;
         InstrumentId = 0;
+        InstrumentIdText = null;
         Sub = 0;
         HasEventMotion = false;
         LastAnim = "";

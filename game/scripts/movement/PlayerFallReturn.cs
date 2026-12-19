@@ -353,7 +353,7 @@ public partial class Player
             // (KMS); GMS2 vfunc_1 (@0x1407555f0): the instrument id as the record's string
             if (!skillNow && State == MoveState.PlayInstrument && PlayInstrument.Active)
             {
-                if (Gms2InstrumentRecord) { rec.Emotion = 0; rec.GrabNode = PlayInstrument.InstrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                if (Gms2InstrumentRecord) { rec.Emotion = 0; rec.GrabNode = PlayInstrument.InstrumentIdText; }
                 else rec.Emotion = PlayInstrument.ItemId;
             }
             // StateMicroGameCoupleDanceData::vfunc_1 (@0x1417c1890, state.cpp:2217-2225): partner, good flag and action

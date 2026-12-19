@@ -202,6 +202,23 @@ public sealed class PlayInstrumentStateTests
         Assert.That(log[^1], Is.EqualTo("enter:34000001:0:0x7d"));
     }
 
+    /// <summary>Our own GMS2 record's string (GMS2 StatePlayInstrumentData::vfunc_1 @0x1407555f0 formats the instrument id with
+    /// "%d"): made once when the state is entered, not per record, and absent when there is no instrument id, so no "0" goes
+    /// out (no recorded GMS2 client sent one).</summary>
+    [Test]
+    public void TheOwnInstrumentIdStringIsMadeOnEnterAndAbsentWithoutAnId()
+    {
+        var s = new PlayInstrumentState();
+        s.Enter(34000001, 67, DemoAnims, new Vector3(100, 200, 300));
+        var text = s.InstrumentIdText;
+        Assert.That(text, Is.EqualTo("67"));
+        Assert.That(s.InstrumentIdText, Is.SameAs(text), "the same string for every record");
+        s.Exit();
+        Assert.That(s.InstrumentIdText, Is.Null);
+        s.Enter(34000001, 0, DemoAnims, new Vector3(100, 200, 300));
+        Assert.That(s.InstrumentIdText, Is.Null, "no instrument id, no string");
+    }
+
     [Test]
     public void RemotePcStatesPlayInstrumentEntersState0x2fAndResetsAnimSpeedOnExit()
     {
