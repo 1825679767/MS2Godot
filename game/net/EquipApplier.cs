@@ -1775,9 +1775,12 @@ public sealed partial class EquipApplier
         under.AddChild(made);
     }
 
-    /// <summary>The radius (world units, about 3 m) around an item effect part inside which its particle systems count as in
-    /// view: wide enough for the smoke and sparks the item effect nifs emit around the item.</summary>
-    public const float IdleViewRadius = 300f;
+    /// <summary>The radius (world units, about 4 m) around an item effect part inside which it counts as in view (off view it
+    /// is hidden and its particles stop): wide enough for every item idle effect's meshes and particles. Of the 158 item idle
+    /// nif parts (KMS itemdata idle / battleIdle / characterIdle / characterBattleIdle) the farthest reach from the effect's
+    /// origin over 300 frames is 361 (the dimsum hat's particles; three fishing rods 313-354), so 400 leaves a margin and no
+    /// part is cut at the screen edge.</summary>
+    public const float IdleViewRadius = 400f;
 
     /// <summary>An effect nif's scene (a swoosh's nifPath), shared through the process's model cache.</summary>
     EffectScene Scene(string nifPath)
