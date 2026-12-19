@@ -74,6 +74,35 @@ public static class FsrScaling
         return scale.ToString("0.####", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>The values of the named levels on the Experimental page's dropdown, in its order (the [render] fsr text of each).</summary>
+    public static readonly string[] LevelValues = { "off", "quality", "balanced", "performance", "ultra" };
+
+    /// <summary>The dropdown label of each entry of <see cref="LevelValues"/>.</summary>
+    public static readonly string[] LevelLabels = { "Off", "Quality", "Balanced", "Performance", "Ultra performance" };
+
+    /// <summary>True when <paramref name="scale"/> is one of the five named levels (off included).</summary>
+    public static bool IsNamed(float scale)
+    {
+        if (!IsOn(scale)) return true;
+        return scale == Quality || scale == Balanced || scale == Performance || scale == Ultra;
+    }
+
+    /// <summary>The label of the extra dropdown entry a custom scale gets: the render scale as a whole percent.</summary>
+    public static string CustomLabel(float scale)
+        => "Custom (" + ((int)System.MathF.Round(scale * 100f)).ToString(CultureInfo.InvariantCulture) + "%)";
+
+    /// <summary>The dropdown entries (value text, label) for the scale now in force: the five named levels, and for a custom
+    /// scale a sixth entry whose value is the scale's own text (<see cref="Name"/>), so it stays selected and unchanged until a
+    /// named level is picked. The value of the entry for <paramref name="scale"/> is <see cref="Name"/>(scale) in every case.</summary>
+    public static (string Value, string Label)[] ChoiceRows(float scale)
+    {
+        bool custom = !IsNamed(scale);
+        var rows = new (string, string)[LevelValues.Length + (custom ? 1 : 0)];
+        for (int i = 0; i < LevelValues.Length; i++) rows[i] = (LevelValues[i], LevelLabels[i]);
+        if (custom) rows[LevelValues.Length] = (Name(scale), CustomLabel(scale));
+        return rows;
+    }
+
     /// <summary>The 3D render size for a window size: the window times the scale, cut to whole pixels, at least 1.</summary>
     public static (int Width, int Height) InternalSize(int width, int height, float scale)
         => (System.Math.Max(1, (int)(width * scale)), System.Math.Max(1, (int)(height * scale)));

@@ -72,7 +72,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
         "rt_ao" => Settings.RtAo,
-        "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
@@ -176,10 +175,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)
             case "rt_shadows": Settings.RtShadows = on; break;
             case "rt_ao": Settings.RtAo = on; break;
-            case "fsr":   // on picks Quality; a mode the settings file names (performance...) stays while the box stays checked
-                if (on != FsrScaling.IsOn(Settings.Fsr)) Settings.Fsr = on ? FsrScaling.Quality : FsrScaling.Off;
-                RendererSettings.ApplyFsr();   // live: the viewport reallocates at the next frame
-                break;
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
@@ -721,12 +716,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("discord", discordKey, on);
                 discordChanged = true;
             }
-            else if (key == "fsr")
-            {
-                // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
-                // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-                cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
-            }
             else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints"
                 or "talk_single_click" or "talk_fast" or "system_cursor") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
@@ -761,6 +750,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts_voice" => Settings.TtsVoice,
         "tts_rate" => Settings.TtsRate,
         "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "fsr" => FsrScaling.Name(Settings.Fsr),   // a named level, or the custom number the settings file holds
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -769,6 +759,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts_voice" => GameTts.VoiceChoices(),
         "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
         "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
+        "fsr" => FsrScaling.ChoiceRows(Settings.Fsr),   // the five levels, plus "Custom (NN%)" while the file holds another scale
         _ => Array.Empty<(string, string)>(),
     };
 
@@ -785,6 +776,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
                 case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
                 case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
+                case "fsr":   // live: the viewport reallocates at the next frame
+                    Settings.Fsr = FsrScaling.Parse(val, out _);
+                    RendererSettings.ApplyFsr();
+                    break;
             }
             GD.Print($"options: experimental {key} '{val}'");
         }

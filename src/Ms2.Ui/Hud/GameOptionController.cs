@@ -120,6 +120,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     Func<object[], object> dropdownSelectOwn, dropdownSelectTab;
     TabTemplates? cachedTemplates;
     bool ownSliderDirty;
+    Func<object[], object> dropdownChanged;
     Func<object[], object> sliderChanged;
 
     struct TabTemplates
@@ -241,6 +242,8 @@ public sealed class GameOptionController : UiController, IOptionTab
             ? (dropdownSelectOwn ??= OnDropdownSelectOwn)
             : (dropdownSelectTab ??= OnDropdownSelectTab);
         Host.Invoke(dd, "addEventListener", "select", listener, false, 0, false);
+        if (own)   // an entry picked: the page re-reads what depends on the dropdown (Update -> TakeOwnSliderChanged)
+            Host.Invoke(dd, "addEventListener", "change", dropdownChanged ??= _ => { ownSliderDirty = true; return null; }, false, 0, false);
     }
 
     /// <summary>Hooks every AnimationDropDownMenu on <paramref name="tabIndex"/> so opening any dropdown raises its

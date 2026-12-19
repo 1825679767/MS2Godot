@@ -454,6 +454,7 @@ public sealed class OwnOptionSlice
                 tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
             }
         }
+        SyncDependents(tab);
     }
 
     public void ReadControls(IOptionTab tab)
@@ -501,11 +502,29 @@ public sealed class OwnOptionSlice
         }
     }
 
-    /// <summary>Refreshes slider readout/note text live while the player drags a thumb (0 allocations when idle).</summary>
+    /// <summary>Refreshes slider readout/note text live while the player drags a thumb (0 allocations when idle), and the
+    /// rows that depend on a dropdown when one of its entries is picked.</summary>
     public void Update(IOptionTab tab, bool isCurrentTab)
     {
         if (!isCurrentTab || !loaded || !tab.TakeOwnSliderChanged()) return;
         SyncSliders(tab);
+        SyncDependents(tab);
+    }
+
+    /// <summary>The FSR sharpness slider only does something while FSR 1 runs: it is greyed out while the FSR dropdown shows
+    /// Off (a lock on the row, such as path tracing, keeps it greyed).</summary>
+    void SyncDependents(IOptionTab tab)
+    {
+        int f = -1, sh = -1;
+        for (int i = 0; i < choices.Length; i++) if (choices[i].Key == "fsr") f = i;
+        for (int i = 0; i < ints.Length; i++) if (ints[i].Key == "fsr_sharpness") sh = i;
+        if (f < 0 || sh < 0 || !choiceShown[f] || !intShown[sh]) return;
+        string value = choiceStringValues[f];
+        var items = choiceItems[f];
+        if (items != null && tab.GetSelectedIndex(choices[f].Control) is int idx && idx >= 0 && idx < items.Count)
+            value = items[idx].Value;
+        bool fsrOn = FsrScaling.IsOn(FsrScaling.Parse(value, out _));
+        tab.SetEnabled(ints[sh].Control, intLocks[sh] == null && fsrOn);
     }
 
     void SyncSliders(IOptionTab tab)
@@ -755,10 +774,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <paramref name="Items"/> (index 0 = default, stored by index), dynamic int rows from
     /// <see cref="IExperimentalStore.Choices"/> (<see cref="DefaultValue"/>), or dynamic string rows from
     /// <see cref="IExperimentalStore.ChoicesOf"/> (<see cref="DefaultStringValue"/>).</summary>
-    public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, string[] Items, int DefaultValue = 0, string DefaultStringValue = null)
+    public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, string[] Items, int DefaultValue = 0, string DefaultStringValue = null, bool Leading = false)
     {
         public ChoiceOption(string key, string control, string label, string note, string[] items, string defaultStringValue)
             : this(key, control, label, note, items, 0, defaultStringValue) { }
+        /// <summary>A dynamic string choice drawn before the check boxes and sliders of its section (the row it replaced was first there).</summary>
+        public static ChoiceOption First(string key, string control, string label, string note, string defaultStringValue)
+            => new(key, control, label, note, null, 0, defaultStringValue, true);
         /// <summary>True when dropdown rows come dynamically from <see cref="IExperimentalStore.Choices"/> (int values).</summary>
         public bool IsDynamicInt => Items == null && DefaultStringValue == null;
         /// <summary>True when dropdown rows come dynamically from <see cref="IExperimentalStore.ChoicesOf"/> (string values).</summary>
@@ -792,8 +814,6 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         }),
         (OwnOptionTab.Graphics, "Performance", new[]
         {
-            B("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
-                "Draws the world smaller and upscales it. Applies at once."),
             Slide("fsr_sharpness", "m_fsrSharpness", "FSR 1 sharpness",
                 "0.0 sharpest to 2.0 softest. Applies at once.",
                 RenderFilterOptions.DefaultFsrSharpnessSteps,
@@ -1067,6 +1087,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Overrides Interface slider (up to 200%). Applies at once.", ReadabilityOptions.DamageTextScaleLabels),
             new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
                 "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
+        }),
+        (OwnOptionTab.Graphics, "Performance", new[]
+        {
+            ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
+                "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
         (OwnOptionTab.Graphics, "Display", new[]
         {
@@ -1358,6 +1383,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
             rows.Add(new OwnRow(OwnRowKind.Header, null, header));
             int bi = startB, ii = startI;
+            for (int j = 0; j < inlineChoices.Length; j++)
+            {
+                var c = inlineChoices[j];
+                if (!c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
+                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
+                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
+            }
             for (int j = 0; j < items.Length; j++)
             {
                 if (items[j].Bool is { } o)
@@ -1389,7 +1421,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             for (int j = 0; j < inlineChoices.Length; j++)
             {
                 var c = inlineChoices[j];
-                if (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) continue;
+                if (c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
                 rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
                 rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
             }

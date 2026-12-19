@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -115,7 +115,7 @@ public partial class ExperimentalOptionsDriver : Node
         string section = Settings.SectionOfKey(key);
         if (!cfg.HasSectionKey(section, key)) return false;
         var v = cfg.GetValue(section, key);
-        on = key == "fsr" ? FsrScaling.IsOn(FsrScaling.Parse(v.AsString(), out _)) : v.AsBool();   // fsr is stored as a mode name
+        on = v.AsBool();
         return true;
     }
 
@@ -143,7 +143,6 @@ public partial class ExperimentalOptionsDriver : Node
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
-        "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "screenshot_png" => Settings.ScreenshotPng,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "discord_presence" => Settings.DiscordPresence,
@@ -168,15 +167,111 @@ public partial class ExperimentalOptionsDriver : Node
         _ => 0,
     };
 
-    /// <summary>The option puts FSR 1 on the world's viewport at once (quality: 2/3 of the window), and off puts the engine's
-    /// own bilinear mode at scale 1 back.</summary>
-    void FsrApplied(string where, bool on)
+    /// <summary>A scale in force sits on the world's viewport at once: FSR 1 at that scale, or the engine's own bilinear mode
+    /// at scale 1 when it is off.</summary>
+    void FsrApplied(string where, float scale)
     {
         var vp = GetTree().Root;
-        bool ok = on
-            ? vp.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && Mathf.IsEqualApprox(vp.Scaling3DScale, FsrScaling.Quality)
+        bool ok = FsrScaling.IsOn(scale)
+            ? vp.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && Mathf.IsEqualApprox(vp.Scaling3DScale, scale)
             : vp.Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear && vp.Scaling3DScale == 1f;
-        if (!ok) Fail($"{where}: the viewport is {vp.Scaling3DMode} at {vp.Scaling3DScale}, want {(on ? "Fsr at 2/3" : "Bilinear at 1")}");
+        if (!ok) Fail($"{where}: the viewport is {vp.Scaling3DMode} at {vp.Scaling3DScale}, want {(FsrScaling.IsOn(scale) ? "Fsr at " + scale : "Bilinear at 1")}");
+    }
+
+    /// <summary>The [render] fsr text of user://settings.cfg, or null when missing.</summary>
+    static string StoredFsr()
+    {
+        var cfg = new ConfigFile();
+        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey("render", "fsr")) return null;
+        return cfg.GetValue("render", "fsr").AsString();
+    }
+
+    /// <summary>The FSR dropdown on the Graphics tab: every named level picked and OK puts its scale on the viewport and
+    /// its text in settings.cfg; the sharpness slider is greyed while Off; a custom scale of the file shows as an extra
+    /// "Custom (NN%)" entry that stays untouched through an OK until a named level is picked.</summary>
+    async System.Threading.Tasks.Task FsrLevels()
+    {
+        var levels = new (int Row, string Text, float Scale)[]
+        {
+            (1, "quality", FsrScaling.Quality), (2, "balanced", FsrScaling.Balanced), (3, "performance", FsrScaling.Performance),
+            (4, "ultra", FsrScaling.Ultra), (0, "off", FsrScaling.Off),
+        };
+        var o = await OpenDialog("fsr levels");
+        if (o == null) return;
+        var c = o.Host.Movie;
+        var h = c.Host;
+        await Select(o, 1, 0);   // Graphics
+        await ScrollToRow(o, "fsr");
+        Shot("20_fsr_closed.png");
+        foreach (var (row, text, scale) in levels)
+        {
+            c.SetSelectedIndex(Control("fsr"), row);
+            await Frames(5);
+            bool sharpOn = Ms2.Avm2.Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", Control("fsr_sharpness"), -1), "enabled"));
+            if (sharpOn != FsrScaling.IsOn(scale)) Fail($"fsr {text}: the sharpness slider is {(sharpOn ? "enabled" : "greyed")}");
+            c.OnCallback("OnSave", System.Array.Empty<object>());
+            await Frames(3);
+            if (Settings.Fsr != scale) Fail($"fsr {text}: Settings.Fsr is {Settings.Fsr}, want {scale}");
+            FsrApplied("fsr " + text, scale);
+            if (StoredFsr() != text) Fail($"fsr {text}: settings.cfg [render] fsr is {StoredFsr() ?? "missing"}");
+        }
+        // an open dropdown, same window size
+        var dd = h.Invoke(h.Entity, "getTabChild", Control("fsr"), -1);
+        await ScrollToRow(o, "fsr");
+        h.Invoke(dd, "open");
+        await Frames(10);
+        Shot("21_fsr_open.png");
+        h.Invoke(dd, "close");
+        await Close("fsr levels", o);
+
+        // a custom number of the file: an extra selected entry, kept through OK, replaced only by a named level
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        cfg.SetValue("render", "fsr", "0.6");
+        cfg.Save(Settings.UserConfig);
+        Settings.ReloadFromDisk();
+        FsrApplied("fsr custom load", 0.6f);
+        o = await OpenDialog("fsr custom");
+        if (o == null) return;
+        c = o.Host.Movie;
+        h = c.Host;
+        await Select(o, 1, 0);
+        await ScrollToRow(o, "fsr");
+        var dd2 = h.Invoke(h.Entity, "getTabChild", Control("fsr"), -1);
+        int count = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(dd2, "dataProvider"), "length"));
+        if (count != 6) Fail($"fsr custom: the dropdown has {count} entries, want 6");
+        if (c.GetSelectedIndex(Control("fsr")) != 5) Fail($"fsr custom: shows entry {c.GetSelectedIndex(Control("fsr"))}, want 5 (Custom (60%))");
+        Shot("22_fsr_custom.png");
+        c.OnCallback("OnSave", System.Array.Empty<object>());
+        await Frames(3);
+        if (StoredFsr() != "0.6" || !Mathf.IsEqualApprox(Settings.Fsr, 0.6f)) Fail($"fsr custom: OK rewrote it (stored {StoredFsr()}, in force {Settings.Fsr})");
+        FsrApplied("fsr custom ok", 0.6f);
+        c.SetSelectedIndex(Control("fsr"), 2);
+        c.OnCallback("OnSave", System.Array.Empty<object>());
+        await Frames(3);
+        if (StoredFsr() != "balanced" || Settings.Fsr != FsrScaling.Balanced) Fail($"fsr custom: a named pick left {StoredFsr()} / {Settings.Fsr}");
+        FsrApplied("fsr custom replaced", FsrScaling.Balanced);
+        await Close("fsr custom", o);
+        cfg.Load(Settings.UserConfig);
+        cfg.SetValue("render", "fsr", "off");
+        cfg.Save(Settings.UserConfig);
+        Settings.ReloadFromDisk();
+    }
+
+    /// <summary>Scrolls the page so the row of control <paramref name="name"/> sits near the top of the view (the dropdown's list
+    /// then opens on screen).</summary>
+    async System.Threading.Tasks.Task ScrollToRow(FrontEndOptions o, string name)
+    {
+        var h = o.Host.Movie.Host;
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        // the scroll position runs 0 to the bottom one over the tab's height past the 524 px view
+        double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", Control(name), -1), "y"));
+        double tabH = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabComponent", o.Dialog.Tab), "height"));
+        h.Set(sb, "position", 10000.0);
+        await Frames(2);
+        double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+        h.Set(sb, "position", bottom * System.Math.Clamp((rowY - 70) / (tabH - 524), 0, 1));
+        await Frames(5);
     }
 
     static bool StoredNumber(string key, out float value)
@@ -256,7 +351,6 @@ public partial class ExperimentalOptionsDriver : Node
         foreach (var (key, on) in want)
         {
             if (InForce(key) != on) Fail($"{where}: {key} in force is {InForce(key)}, not {on}");
-            if (key == "fsr") FsrApplied(where, on);
             if (!Stored(key, out bool s) || s != on) Fail($"{where}: settings.cfg [render] {key} is {(Stored(key, out _) ? s.ToString() : "missing")}, not {on}");
         }
     }
@@ -278,6 +372,11 @@ public partial class ExperimentalOptionsDriver : Node
         if (vp.AnisotropicFilteringLevel != wantAniso) Fail($"{where}: AnisotropicFilteringLevel is {vp.AnisotropicFilteringLevel}, not {wantAniso}");
         var wantAa = changed ? Viewport.ScreenSpaceAAEnum.Smaa : Viewport.ScreenSpaceAAEnum.Disabled;
         if (vp.ScreenSpaceAA != wantAa) Fail($"{where}: ScreenSpaceAA is {vp.ScreenSpaceAA}, not {wantAa}");
+        float wantFsr = changed ? FsrScaling.Performance : FsrScaling.Off;
+        if (Settings.Fsr != wantFsr) Fail($"{where}: Settings.Fsr is {Settings.Fsr}, not {wantFsr}");
+        FsrApplied(where, wantFsr);
+        string storedFsr = StoredFsr();
+        if (changed ? storedFsr != "performance" : storedFsr is not (null or "off")) Fail($"{where}: settings.cfg [render] fsr is {storedFsr ?? "missing"}");
         if (changed && !Mathf.IsEqualApprox(vp.FsrSharpness, 0.7f)) Fail($"{where}: FsrSharpness is {vp.FsrSharpness}, not 0.7");
     }
 
@@ -287,6 +386,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 1, 0);   // Graphics
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetSelectedIndex(Control("fsr"), 3);   // Performance
         c.SetValue(Control("fsr_sharpness"), 7f);
         c.SetSelectedIndex(Control("anisotropic"), 4);
         c.SetSelectedIndex(Control("screen_aa"), 1);
@@ -309,6 +409,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 1, 0);   // Graphics
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq("fsr", c.GetSelectedIndex(Control("fsr")), changed ? 3 : 0);
         Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
         Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);
         Eq("screen_aa", c.GetSelectedIndex(Control("screen_aa")), changed ? 1 : 0);
@@ -683,6 +784,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
         }
 
+        await FsrLevels();
         Done(null);
     }
 
