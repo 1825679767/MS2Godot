@@ -159,17 +159,20 @@ public sealed class UiHost
     public void Unload()
     {
         Model.Changed -= OnStatus;
-        Model.ItemSlotUnregistered -= ClearBinding;
         Model.AlignWidgets?.Remove(Controller);
         if (Player == null)
         {
             // released (its dialog was freed): no movie to unload; the hook still runs once per load, so a movie freed
             // without an unload (a scene change) clears its controller's per-movie values here
+            Model.ItemSlotUnregistered -= ClearBinding;   // Release dropped it already: no setters left to clear
             Controller.RunUnload();
             Entity = null;
             return;
         }
         RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
+        // after the hook: a binder clear it runs (DestroyItemInfoSlot -> BindData::ClearBinding) still calls the movie's
+        // setters with null, as the client's does before the movie's closures go
+        Model.ItemSlotUnregistered -= ClearBinding;
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
         DestroyOwnedTooltips();
         Entity = null;
