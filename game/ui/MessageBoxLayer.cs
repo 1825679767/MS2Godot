@@ -61,7 +61,7 @@ public partial class MessageBoxLayer : CanvasLayer
         if (instance != null && IsInstanceValid(instance)) return instance;
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) return null;
-        instance = new MessageBoxLayer { Name = "MessageBoxLayer", Layer = 12, ProcessMode = ProcessModeEnum.Always };
+        instance = new MessageBoxLayer { Name = "MessageBoxLayer", Layer = UiCanvasOrder.MessageBox, ProcessMode = ProcessModeEnum.Always };
         instance.Build(UiAssets.Shared(PackSet.Shared(dataDir)), any.GetTree().Root);
         any.GetTree().Root.CallDeferred(Node.MethodName.AddChild, instance);   // the movie runs from now; the node joins the tree next
         return instance;

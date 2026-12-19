@@ -58,7 +58,7 @@ public partial class MouseCursorLayer : CanvasLayer
         if (instance != null && IsInstanceValid(instance)) return instance;
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) return null;
-        instance = new MouseCursorLayer { Name = "MouseCursorLayer", Layer = 100, ProcessMode = ProcessModeEnum.Always };
+        instance = new MouseCursorLayer { Name = "MouseCursorLayer", Layer = UiCanvasOrder.MouseCursor, ProcessMode = ProcessModeEnum.Always };
         instance.Build(UiAssets.Shared(PackSet.Shared(dataDir)), any.GetTree().Root);
         any.GetTree().Root.CallDeferred(Node.MethodName.AddChild, instance);
         return instance;

@@ -17,7 +17,7 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
 {
     /// <summary>CanvasLayer above HUD (10) and front-end scenes (0), strictly below MessageBoxLayer (12), TooltipLayer (14),
     /// and MouseCursorLayer (100) so the software cursor and modal boxes always render on top.</summary>
-    public const int BannerLayer = 11;
+    public const int BannerLayer = UiCanvasOrder.Dialogs;
 
     static FirstRunScaleBanner instance;
     PanelContainer panel;

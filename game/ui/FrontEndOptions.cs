@@ -50,7 +50,7 @@ public sealed partial class FrontEndOptions : Node
         if (!host.IsClosed) return;
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the options dialog runs interpreted");
         model ??= new UiModel(GameTables.Shared(assets.Packs, assets.Language));
-        if (layer == null) AddChild(layer = new CanvasLayer { Name = "GameOptionLayer", Layer = 11 });
+        if (layer == null) AddChild(layer = new CanvasLayer { Name = "GameOptionLayer", Layer = UiCanvasOrder.Dialogs });
         var c = new GameOptionController { Dialog = dialog };
         host.Movie = c;
         var m = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));

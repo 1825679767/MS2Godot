@@ -90,7 +90,7 @@ public partial class HudScene
             c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(id != 0 ? ", Trigger stop request sent" : "")}");
         }
         cutSceneSwfPane = c;
-        if (cutSceneSwfLayer == null) AddChild(cutSceneSwfLayer = new CanvasLayer { Layer = 11 });   // under the message box layer (12)
+        if (cutSceneSwfLayer == null) AddChild(cutSceneSwfLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });   // Cutscene (33): over the talk, under the message box
         cutSceneSwfMovie = new MovieDialog(assets, c, hudModel, size);
         cutSceneSwfLayer.AddChild(cutSceneSwfMovie);
         bool usm = Ms2.Ui.Hud.CutSceneMovie.IsUsm(path);

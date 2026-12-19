@@ -17,7 +17,7 @@ public partial class HudScene
     void ReconnectNotifySlot(Control _)
     {
         if (reconnectNotifyLayer != null) return;
-        reconnectNotifyLayer = new CanvasLayer { Layer = 11, Offset = UiScale.MovieOrigin };
+        reconnectNotifyLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(reconnectNotifyLayer, ReconnectTopLayerNotifyController.DepthLayer);
         AddChild(reconnectNotifyLayer);
     }

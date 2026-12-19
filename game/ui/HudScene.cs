@@ -64,7 +64,7 @@ public partial class HudScene : Node, IUiStageHost
     CanvasLayer cartoonOverModalLayer;      // CommonDepth.PopupModal (34): a story book over a modal box, under the guide
     readonly Ms2.Ui.KeptEffectHandle guideLoopEffect = new();   // UIGuideEvent's m_sound with the field effect service it is of
     /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (21).</summary>
-    public const int GuideEventCanvasLayer = 13;
+    public const int GuideEventCanvasLayer = UiCanvasOrder.GuideEvent;
     /// <summary>UIGuideEvent's C++ side (0x4e53): the guide's tutorial balloon, summary panel, text tips and arrows.</summary>
     public Ms2.Ui.Hud.GuideEventController GuideEvent { get; private set; }
     DamageText damageText;
@@ -747,7 +747,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void BuildHud()
     {
-        var layer = new CanvasLayer { Layer = 10 };
+        var layer = new CanvasLayer { Layer = UiCanvasOrder.Hud };
         AddChild(layer);
         uiRoot = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         uiRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -879,7 +879,7 @@ public partial class HudScene : Node, IUiStageHost
         string bgMask = "";
         try { bgMask = FieldData.FindByXBlock(assets.Packs, xblock)?.BgMask ?? ""; } catch (Exception ex) { GD.PushWarning("screen mask field data: " + ex.Message); }
         // between the world UI layers (5) and the HUD (10); the movie draws only while its CommonDepth layer is shown
-        screenMaskLayer = new CanvasLayer { Layer = 9, Offset = UiScale.MovieOrigin };
+        screenMaskLayer = new CanvasLayer { Layer = UiCanvasOrder.ScreenMask, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(screenMaskLayer, Ms2.Ui.CommonDepth.ScreenMask);
         AddChild(screenMaskLayer);
         screenMask = new MovieDialog(assets, new Ms2.Ui.Hud.ScreenMaskController(bgMask), hudModel, ScreenMode.PixelSize(GetWindow()));
@@ -1033,7 +1033,7 @@ public partial class HudScene : Node, IUiStageHost
         c.ReplaceObjectAndValueWords = ReplaceWords;
         c.LeaveHome += LeaveHome;
         c.OpenGameOption += OpenGameOption;
-        if (systemMenuLayer == null) AddChild(systemMenuLayer = new CanvasLayer { Layer = 11 });
+        if (systemMenuLayer == null) AddChild(systemMenuLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
@@ -1256,7 +1256,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!optionHost.IsClosed) return;
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the options dialog runs interpreted");
         menuModel ??= NewModel();
-        if (systemMenuLayer == null) AddChild(systemMenuLayer = new CanvasLayer { Layer = 11 });
+        if (systemMenuLayer == null) AddChild(systemMenuLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });
         var c = new GameOptionController { Dialog = optionDialog };
         optionHost.Movie = c;
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
@@ -1565,11 +1565,12 @@ public partial class HudScene : Node, IUiStageHost
         };
         // UIGuideEvent loads its movie into CommonDepth layer 0x23 = GuideEvent (LoadSwf(0x23), uiguideeventarrow.cpp:102),
         // over the dialog layers (25, 26, 29) and the message box (34), under the system text (36), tooltip (37) and cursor
-        // (39). Here that is its own canvas layer over the HUD (10), the dialogs (11), the message box and massive event (12),
-        // under the tooltip (14); a movie in the HUD's layer drew under every dialog added after it.
+        // (39). Here that is its own canvas layer (UiCanvasOrder.GuideEvent) over the HUD, the talk, the dialogs, the message
+        // box and the massive event, under the system lines and the tooltip; a movie in the HUD's layer drew under every dialog
+        // added after it.
         // CommonDepth.PopupModal (34) for a story book opened over a modal box (the UGC terms guide's book, FUN_141900a90
         // uicommon.cpp:1370-1380): the same canvas layer value as the guide, added first, so it draws over the message box
-        // (12, the box's depth 25) and under the guide (35); Godot orders same-value canvas layers by tree order
+        // and under the guide (35); Godot orders same-value canvas layers by tree order
         cartoonOverModalLayer = new CanvasLayer { Layer = GuideEventCanvasLayer, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(cartoonOverModalLayer, Ms2.Ui.CommonDepth.PopupModal);
         AddChild(cartoonOverModalLayer);
@@ -1735,10 +1736,17 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void SystemTextLines(Control ui)
     {
-        // in their movies' layers (m_2c = 0x24, uisystemtext.cpp:140; 0x26, uitoplayernotify.cpp:39): a dialog opened later
-        // (a Scene layer game board, a window) is drawn under the lines, as in the client's one stage
-        ui.AddChild(systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore });
-        ui.AddChild(topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore });
+        // in their movies' layers (m_2c = 0x24, uisystemtext.cpp:140; 0x26, uitoplayernotify.cpp:39), over every dialog of the
+        // HUD's stage (a Scene layer game board, a window), and over the talk (28), the cut scene movie (33), the message box
+        // (34) and the guide (35), which the client draws under them and which the talk and cut scene scenes keep showing
+        // (FUN_141ada6f0, uiservice.cpp:834-848): their own canvas over those (UiCanvasOrder.SystemText)
+        var linesLayer = new CanvasLayer { Name = "SystemTextLayer", Layer = UiCanvasOrder.SystemText, Offset = UiScale.MovieOrigin };
+        AddChild(linesLayer);
+        var lines = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        lines.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        linesLayer.AddChild(lines);
+        lines.AddChild(systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore });
+        lines.AddChild(topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore });
         TopLayer ??= new Ms2.Ui.Hud.TopLayerNotifyController { LoadMovie = LoadTopLayer, UnloadMovie = UnloadTopLayer };
         CommunityPopupSlot(ui);
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete

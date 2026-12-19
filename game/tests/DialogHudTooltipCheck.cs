@@ -267,7 +267,7 @@ public partial class DialogHudTooltipDriver : Node
             }
         }
 
-        // 2. NPC talk (real NpcTalk.Start(npc) with TalkCinematic open on CanvasLayer 20 + EnterTalk hiding HUD layers)
+        // 2. NPC talk (real NpcTalk.Start(npc) with TalkCinematic open on its canvas layer (UiCanvasOrder.Talk) + EnterTalk hiding HUD layers)
         var npc = (Get(talk, "npcs") as List<FieldNpcs.Placed>)?.FirstOrDefault(n => n.Row != null && !n.Mob);
         if (talk == null || npc == null)
         {
