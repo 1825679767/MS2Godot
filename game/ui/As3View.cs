@@ -77,6 +77,7 @@ public partial class As3View : Node2D
         if (what == NotificationPredelete)
         {
             if (IsInstanceValid(caret) && caret.GetParent() == null) caret.Free();
+            if (Rs) RsPredelete();
             // a parked holder (or the mask node over it) is out of the tree, so it does not go with the view
             foreach (var e in parked)
             {
@@ -104,7 +105,7 @@ public partial class As3View : Node2D
             scopes.Clear();
         }
         else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
-        else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
+        else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { rsFilterDirty = true; canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
         else if (what == NotificationExitTree && !retired) LeaveTree();
         // a retired view was hidden once at its release (HideReleased); a later toggle of a parent or its layer while the
         // release queue frees it is not a hide of a live view
@@ -170,6 +171,13 @@ public partial class As3View : Node2D
         public Color Modulate = Colors.White;
         public Material ContentMaterial;
         public ColorMapState Map;        // the colour map its content draws through (ColorMap.For): null or off when only modulated
+        // the server path (Rs): the holder's, the mask's and the content's items, a text or graphics node's proxy, a shape's
+        // commands and whether they drew its clear fills (-2: not issued yet, -1: it has none, ShapeDraw.Emit)
+        public RItem R, RMask, RContent;
+        public ContentProxy Proxy;
+        public ShapeDraw RShape;
+        public int RClear = -1;
+        public int RTextPass;            // the last sync that synced its text field (RsPlaceProxies)
     }
 
     /// <summary>
@@ -353,13 +361,13 @@ public partial class As3View : Node2D
         {
             bool kidsDeep = deep || stage.ChangedDeep;
             stage.ClearMarks();
-            SyncChildren(stage, this, null, null, null, null, kidsDeep);
-            Sweep();
+            if (Rs) { RsSyncStage(stage, kidsDeep); RsSweep(); }
+            else { SyncChildren(stage, this, null, null, null, null, kidsDeep); Sweep(); }
             UpdateMasks();
         }
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
-        else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) Sweep();
+        else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) { if (Rs) RsSweep(); else Sweep(); }
         fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -369,7 +377,7 @@ public partial class As3View : Node2D
         if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
         else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
         ShowSelection(focus, fe?.Content as FieldText);
-        caret.Update(focus, fe?.Holder, fe?.Content, caretTime, activeComp);
+        caret.Update(focus, Rs ? fe?.Proxy : fe?.Holder, fe?.Content, caretTime, activeComp);
         if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
         {
             var win = DisplayServer.WindowGetSize();
@@ -530,7 +538,7 @@ public partial class As3View : Node2D
 
     /// <summary>Whether a shape out of the display list is kept by its clip to place again, and that clip is in this view.</summary>
     bool KeptSpare(AsDisplayObject o) =>
-        o is AsShape { SpareOf: { } mc, Parent: null } && mc.Tag is Entry me && byNode.TryGetValue(me.Holder, out var x) && x == me;
+        o is AsShape { SpareOf: { } mc, Parent: null } && mc.Tag is Entry me && (Rs ? entries.Contains(me) : byNode.TryGetValue(me.Holder, out var x) && x == me);
 
     /// <summary>Whether an object is on this view's stage under a deferred ancestor (<see cref="Defers"/>), which syncs its children only when shown.</summary>
     bool Waiting(AsDisplayObject o)
@@ -601,7 +609,12 @@ public partial class As3View : Node2D
         if (o.Tag is not Entry e || !entries.Contains(e)) return;
         bool visible = Drawn(o) && !set.Contains(o) && !e.ClipMask;
         e.Show.Visible = visible;
-        if (e.Show.Update()) { Checked(true, "mask visible", e); e.Holder.Visible = e.Show.Shown; }
+        if (e.Show.Update())
+        {
+            Checked(true, "mask visible", e);
+            if (Rs) RenderingServer.CanvasItemSetVisible(e.R.Id, e.Show.Shown);
+            else e.Holder.Visible = e.Show.Shown;
+        }
     }
 
     /// <summary>
@@ -927,10 +940,16 @@ public partial class As3View : Node2D
             if (!all.SetEquals(masks)) Checked(true, "script mask set", null);
             masks = all;
             Player.Stage.ClearMarks();
-            SyncChildren(Player.Stage, this, null, null, null, null, true);
-            foreach (var e in parked) if (!Attached(e.Holder) && (Waiting(e.Obj) || KeptSpare(e.Obj))) { e.Seen = gen; SeenBelow(e); }
+            if (Rs) RsSyncStage(Player.Stage, true);
+            else SyncChildren(Player.Stage, this, null, null, null, null, true);
+            foreach (var e in parked)
+                if (!(Rs ? RsAttached(e.R) : Attached(e.Holder)) && (Waiting(e.Obj) || KeptSpare(e.Obj)))
+                {
+                    e.Seen = gen;
+                    if (Rs) RsSeenBelow(e); else SeenBelow(e);
+                }
             foreach (var e in entries) if (e.Seen != gen) Checked(true, "entry kept for an object not in the display list", e);
-            Sweep();
+            if (Rs) RsSweep(); else Sweep();
             UpdateMasks();
             CheckRuns++;
         }
@@ -1400,6 +1419,7 @@ public partial class As3View : Node2D
     /// </summary>
     internal int NodeCount()
     {
+        if (Rs) return RsNodeCount();
         int n = 1 + byNode.Count;
         foreach (var e in entries)
             if (e.Content != null && IsInstanceValid(e.Content))
@@ -1842,6 +1862,19 @@ public partial class MaskShape : Node2D
 
     public MaskShape() { ClipChildren = ClipChildrenMode.Only; }
 
+    /// <summary>
+    /// A mask that clips and draws into <paramref name="target"/>, a canvas item made without a node (As3View's server
+    /// path): the node itself stays out of the tree and draws nothing. The item takes the same clip mode, clip rectangle
+    /// and white polygons this node's own item takes.
+    /// </summary>
+    internal MaskShape(Rid target)
+    {
+        this.target = target;
+        RenderingServer.CanvasItemSetCanvasGroupMode(target, RenderingServer.CanvasGroupMode.ClipOnly);
+    }
+
+    readonly Rid target;
+
     readonly List<Vector2[]> scratch = new(), spare = new();
 
     /// <summary>The scale-9 contexts the mask's shapes are mapped through, one per object of the mask and of the grid sprites
@@ -1868,7 +1901,12 @@ public partial class MaskShape : Node2D
         // Unchanged polygons: the box clip is set again anyway. After a switch to full screen the item ends up unclipped with
         // no redraw and no Apply (the options dialog's scroll pane spilled over the HUD); two RenderingServer calls, no
         // allocation. STILL-OPEN: which Godot step drops it is not identified.
-        if (box is { } b) { RenderingServer.CanvasItemSetCustomRect(GetCanvasItem(), true, b); RenderingServer.CanvasItemSetClip(GetCanvasItem(), true); }
+        if (box is { } b)
+        {
+            var ci = target.IsValid ? target : GetCanvasItem();
+            RenderingServer.CanvasItemSetCustomRect(ci, true, b);
+            RenderingServer.CanvasItemSetClip(ci, true);
+        }
         return false;
     }
 
@@ -1901,6 +1939,16 @@ public partial class MaskShape : Node2D
         // Godot does not nest clip_children (an inner one draws its polygons as plain white shapes over the content), and
         // a list's row masks sit inside the list's own mask. The clip rectangle nests and covers the same pixels.
         box = p.Count == 1 ? AxisRect(p[0]) : null;
+        if (target.IsValid)
+        {
+            // cleared first: a clear after the clip rectangle leaves the item unclipped (as a node's redraw does, _Draw)
+            RenderingServer.CanvasItemClear(target);
+            RenderingServer.CanvasItemSetCanvasGroupMode(target, box == null ? RenderingServer.CanvasGroupMode.ClipOnly : RenderingServer.CanvasGroupMode.Disabled);
+            RenderingServer.CanvasItemSetCustomRect(target, box != null, box ?? default);
+            RenderingServer.CanvasItemSetClip(target, box != null);
+            if (box == null) EmitPolygons(target);
+            return true;
+        }
         ClipChildren = box == null ? ClipChildrenMode.Only : ClipChildrenMode.Disabled;
         var item = GetCanvasItem();
         RenderingServer.CanvasItemSetCustomRect(item, box != null, box ?? default);
@@ -1940,8 +1988,15 @@ public partial class MaskShape : Node2D
             RenderingServer.CanvasItemSetClip(GetCanvasItem(), true);
             return;
         }
+        EmitPolygons(GetCanvasItem());
+    }
+
+    static readonly Color[] white = { Colors.White };
+
+    void EmitPolygons(Rid ci)
+    {
         foreach (var poly in polys)
-            if (poly.Length >= 3 && Geometry2D.TriangulatePolygon(poly).Length > 0) DrawColoredPolygon(poly, Colors.White);
+            if (poly.Length >= 3 && Geometry2D.TriangulatePolygon(poly).Length > 0) RenderingServer.CanvasItemAddPolygon(ci, poly, white);
     }
 
     /// <summary>
