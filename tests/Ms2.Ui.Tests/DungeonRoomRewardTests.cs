@@ -165,6 +165,17 @@ public class DungeonRoomRewardTests
     /// </summary>
     [TestCase(0, 60)]
     [TestCase(10, 30)]
+    [TestCase(1, 60)]
+    [TestCase(20, 60)]
+    [TestCase(30, 60)]
+    [TestCase(40, 60)]
+    [TestCase(50, 60)]
+    [TestCase(60, 60)]
+    [TestCase(70, 60)]
+    [TestCase(80, 60)]
+    [TestCase(90, 60)]
+    [TestCase(100, 60)]
+    [TestCase(110, 60)]
     [GameData]
     public void EveryRoomListsItsRewardItems(int job, int level)
     {
@@ -215,6 +226,26 @@ public class DungeonRoomRewardTests
         }
         TestContext.Out.WriteLine($"rooms={rooms} withItems={withItems} job={job} level={level}");
         Assert.That(withItems, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// Blaknov No. 1 (riyukuro/MS2Godot#221) on the KMS data: the room has no preview row, so the grid is its one reward
+    /// box's displayable items for the job (the client's GetUniqueBoxItems): the job's own weapon of the box's one-per-job
+    /// group, the thrown card deck, the ring, the earring and the ore, five icons for a wizard, a thief and an assassin
+    /// alike. The deck stays for every job, as the box lists it without a job.
+    /// </summary>
+    [TestCase(30, 15200151)]
+    [TestCase(70, 13100152)]
+    [TestCase(80, 13400145)]
+    [GameData]
+    public void BlaknovNo1ListsTheJobsWeaponAndTheBoxsSharedItems(int job, int weapon)
+    {
+        if (DataSets.Name != "kms") Assert.Ignore("the KMS reward box of the room");
+        var t = Tables();
+        var room = t.DungeonRooms.RoomList.FirstOrDefault(r => r.Id == 21015001);
+        if (room == null) Assert.Ignore("no Blaknov No. 1");
+        var got = DungeonRoomInfoPanel.PreviewItems(t, room, job, 60).Select(x => x.ItemId).ToList();
+        Assert.That(got, Is.EquivalentTo(new[] { weapon, 13400142, 12030049, 11230044, 30000575 }));
     }
 
     /// <summary>

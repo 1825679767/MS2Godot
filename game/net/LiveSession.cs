@@ -7691,6 +7691,10 @@ public partial class LiveSession : Node
                 // MS2_LIVE_DUNGEON_ROOMS: more rooms (comma list) opened the same way, one shot each, to see several rooms' panels in one run
                 foreach (var more in (TestHooks.Env(Hook.LIVE_DUNGEON_ROOMS) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
                     await Step($"link_{more.Trim()}", () => ph.PartyLinkClick($"dungeonRoom,{more.Trim()}"));
+                // MS2_LIVE_DUNGEON_PICKS: rooms (comma list) picked in the open window's list, as a player clicks rooms of one group
+                foreach (var pickRoom in (TestHooks.Env(Hook.LIVE_DUNGEON_PICKS) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    await Step($"pick_{pickRoom.Trim()}", () => GD.Print($"live: party {role}: pick {pickRoom.Trim()}: " +
+                        (uint.TryParse(pickRoom.Trim(), out var pr) && ph.DungeonRoomPick(pr) ? "selected" : "not listed")));
                 await Step("leave_close", () => pl.LeavePortal());
                 await Step("portal_mode3", () => pl.OpenDungeonRoomDialogWithMode?.Invoke(dPortal, 3));
                 await Step("portal_room", () => pl.OpenDungeonRoomDialogRoom?.Invoke((int)dRoom));

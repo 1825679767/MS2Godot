@@ -1046,6 +1046,45 @@ public class DungeonRoomPanelTests
         Assert.That(RewardSlots(e).Select(s => s.Item.ItemId), Is.EqualTo(expected.Select(x => x.ItemId)));
     }
 
+    /// <summary>
+    /// The reward grid after a room with more items (riyukuro/MS2Godot#221): RefreshRewardPreview's binder clear
+    /// (FUN_140d43990 -> DestroyItemInfoSlot -> Unk_NotifyContext::UnregisterBinding -> BindData::ClearBinding,
+    /// notifycontext.cpp:83) calls each bound slot's setter with null, so a slot past the new list ("setData" "") holds no
+    /// item; without it the slots past the list kept the room before's icons. Every room in turn, after the room with the
+    /// most items: a slot holds an item exactly when the list reaches it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ASlotPastTheListHoldsNoItemAfterARoomWithMoreItems()
+    {
+        var t = Tables();
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0).ToList();
+        var big = rooms.OrderByDescending(r => DungeonRoomInfoPanel.PreviewItems(t, r, 0, 60).Count).FirstOrDefault();
+        if (big == null) Assert.Ignore("no rooms");
+        var e = Make(big);
+        var panel2 = Sub(e, "m_subPanel2");
+        object Data(int i) => e.Host.Get(Child(e, "m_rewardItem" + i, panel2), "data");
+        int bigCount = Math.Min(DungeonRoomInfoPanel.PreviewItems(t, big, 0, 60).Count, DungeonRoomInfoPanel.RewardItemCount);
+        Assert.That(bigCount, Is.GreaterThan(1));
+        for (int i = 0; i < bigCount; i++) Assert.That(Rt.IsNullish(Data(i)), Is.False, $"room {big.Id} slot {i}");
+        int checkedRooms = 0, emptied = 0;
+        foreach (var r in rooms)
+        {
+            if (r == big) continue;
+            e.Panel.SetRoom(big);
+            e.Panel.Refresh();
+            e.Panel.SetRoom(r);
+            e.Panel.Refresh();
+            int n = Math.Min(DungeonRoomInfoPanel.PreviewItems(t, r, 0, 60).Count, DungeonRoomInfoPanel.RewardItemCount);
+            for (int i = 0; i < DungeonRoomInfoPanel.RewardItemCount; i++)
+                Assert.That(Rt.IsNullish(Data(i)), Is.EqualTo(i >= n), $"room {r.Id} after room {big.Id}: slot {i} of {n} items");
+            checkedRooms++;
+            if (n < bigCount) emptied++;
+        }
+        TestContext.Out.WriteLine($"rooms={checkedRooms} with slots emptied={emptied} after room {big.Id} ({bigCount} items)");
+        Assert.That(emptied, Is.GreaterThan(0));
+    }
+
     /// <summary>The dialog's own item tooltip (NotifyDragSlot::GetSlotTooltip): every reward slot of every room answers with its item's lines, an empty slot with none.</summary>
     [Test]
     [GameData]

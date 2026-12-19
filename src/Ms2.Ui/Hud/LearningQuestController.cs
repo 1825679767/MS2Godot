@@ -281,7 +281,8 @@ public sealed class LearningQuestController : UiController
     /// <summary>
     /// SetQuestData (@0x140ea15d0): the selected quest's accept rewards (bound slots) and complete rewards, the tree when
     /// picking, the video when it changed, setData; then the title (s_learning_quest_name with the category's name) and
-    /// the OK button enabled when the learning quest can be taken.
+    /// the OK button enabled when the learning quest can be taken. The client binds without a clear (only vfunc_67, the
+    /// close, clears m_1a8), so the slots of a quest picked before stay registered until the close.
     /// </summary>
     void SetQuestData(bool pick)
     {

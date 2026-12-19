@@ -90,6 +90,7 @@ public static class Hook
     public const string LIVE_DUMP = "MS2_LIVE_DUMP";
     public const string LIVE_DUNGEON_FIELD = "MS2_LIVE_DUNGEON_FIELD";
     public const string LIVE_DUNGEON_ROOMS = "MS2_LIVE_DUNGEON_ROOMS";
+    public const string LIVE_DUNGEON_PICKS = "MS2_LIVE_DUNGEON_PICKS";
     public const string LIVE_EMOTE = "MS2_LIVE_EMOTE";
     public const string LIVE_EMOTE_SHOTS = "MS2_LIVE_EMOTE_SHOTS";
     public const string LIVE_ENCHANT_MODE = "MS2_LIVE_ENCHANT_MODE";
@@ -242,6 +243,7 @@ public static class Hook
     public const string LIVE_DUMP = null;
     public const string LIVE_DUNGEON_FIELD = null;
     public const string LIVE_DUNGEON_ROOMS = null;
+    public const string LIVE_DUNGEON_PICKS = null;
     public const string LIVE_EMOTE = null;
     public const string LIVE_EMOTE_SHOTS = null;
     public const string LIVE_ENCHANT_MODE = null;

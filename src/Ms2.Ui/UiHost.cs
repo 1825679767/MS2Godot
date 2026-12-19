@@ -136,6 +136,7 @@ public sealed class UiHost
         Controller.LayoutAndClear(Player.StageW, Player.StageH);
         RT.Guard("OnLoadComplete " + Id, Controller.OnLoadComplete);
         Model.Changed += OnStatus;
+        Model.ItemSlotUnregistered += ClearBinding;
         Mark?.Invoke("controller-init");
         return true;
     }
@@ -163,11 +164,15 @@ public sealed class UiHost
         {
             // released (its dialog was freed): no movie to unload; the hook still runs once per load, so a movie freed
             // without an unload (a scene change) clears its controller's per-movie values here
+            Model.ItemSlotUnregistered -= ClearBinding;   // Release dropped it already: no setters left to clear
             Controller.RunUnload();
             Entity = null;
             return;
         }
         RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
+        // after the hook: a binder clear it runs (DestroyItemInfoSlot -> BindData::ClearBinding) still calls the movie's
+        // setters with null, as the client's does before the movie's closures go
+        Model.ItemSlotUnregistered -= ClearBinding;
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
         DestroyOwnedTooltips();
         Entity = null;
@@ -185,6 +190,7 @@ public sealed class UiHost
     {
         if (Player == null) return;
         Model.Changed -= OnStatus;   // a movie freed without an unload (a scene change) is still subscribed
+        Model.ItemSlotUnregistered -= ClearBinding;
         Entity = null;
         bindings.Clear();
         tooltipIds?.Clear();
@@ -465,6 +471,14 @@ public sealed class UiHost
     }
 
     void Push(string name, object fn, object scope) => Call(name, fn, scope, ToAs(Controller.GetBinding(name)));
+
+    /// <summary>BindData::ClearBinding (notifycontext.cpp:83) of an unregistered item slot: the setters bound to the name
+    /// are called with null, so their slots drop the item.</summary>
+    void ClearBinding(string name)
+    {
+        if (Player == null || !bindings.TryGetValue(name, out var l) || l.Count == 0) return;
+        foreach (var (fn, scope) in l.ToArray()) Call(name, fn, scope, null);
+    }
 
     void Call(string name, object fn, object scope, object v) =>
         RT.Guard("binding " + name, () => ((AsFunction)fn).Call(Rt.IsNullish(scope) ? null : scope, new[] { v }));
