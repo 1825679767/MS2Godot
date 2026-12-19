@@ -214,7 +214,8 @@ public class EmoticonTests
     /// The quest event dispatcher sends a start, a count change and a completion of quest types 4, 3, 5, 7 and 10 to listener
     /// slots 9, 8, 10, 11 and 12 (UIQuestEventDispatcher vfunc_1 / vfunc_2 / vfunc_3, @0x141aa88e0 / @0x141aa8a30 / @0x141aa8b70),
     /// and the emoticon entity overrides only slots 1, 2, 3, 5 and 7 (uiemoticon.cpp:287-313): such a quest marks no npc
-    /// before the 1000 ms poll. A result, a removal and an expiry go to slots 7 and 5 for every type.
+    /// before the 1000 ms poll. A result, a removal and an expiry go to slots 7 and 5 for every type; a removal or an expiry
+    /// of a quest without data reaches no slot, a result does.
     /// </summary>
     [TestCase(0, true)]
     [TestCase(1, true)]
@@ -247,6 +248,12 @@ public class EmoticonTests
         Check("abandon", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Abandon(100), true));
         Check("expired", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 100 }), true));
         Check("no data", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Start(999, 0, false, none), false));
+        // the client keeps no quest without data (questmanager_2.cpp:1010), so its give-up or expiry reaches no slot 5;
+        // a result reaches slot 7 with the id alone (questmanager_2.cpp:1054)
+        Check("no-data abandon", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Abandon(999), true));
+        Check("no-data expired", false, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 999 }), true));
+        Check("expired with one known", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 999, 100 }), true));
+        Check("no-data result", true, () => c.OnQuestPacket(new Ms2.Net.Packets.QuestMessage.Result(999, 0), false));
         c.UnwatchQuestBook(book);
     }
 
