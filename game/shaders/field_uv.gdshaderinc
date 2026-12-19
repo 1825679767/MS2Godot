@@ -127,3 +127,15 @@ vec2 map_uv(int m, vec2 uv) {
 	}
 	return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0)));
 }
+
+// Per drawn map m its clamp mode (NifModel TexMap.Clamp): bit 2 m clamps S, bit 2 m + 1 clamps T; 0 wraps every map. The
+// client sets the map's clamp mode on its texture stage (MS2FragmentShader::PrepareTextureStage, ms2fragmentshader.cpp:462,
+// :681-682), so a clamped map whose uv leaves 0..1 (a transform scaling it about its centre, a uv controller, the mesh's own
+// uv) repeats its edge texel there instead of tiling (the staff enchant glow planes: a ring scaled 2-3x about its centre).
+// The samplers take their mip levels as before (fl 2): the filter modes stay the samplers' own here.
+uniform int uv_clamp = 0;
+#include "res://shaders/ms2_map_tex.gdshaderinc"
+
+vec4 map_sample(sampler2D s, int m, vec2 uv) {
+	return map_tex(s, uv, (uv_clamp >> (2 * m)) & 3, 2);
+}

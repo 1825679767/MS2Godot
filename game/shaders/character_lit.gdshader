@@ -212,6 +212,10 @@ varying vec2 detail_uv;
 #else
 #define BASE_UV UV
 #define GLOW_UV UV
+// a form without MAP_UV draws no map transform nor clamped map whose uv leaves 0..1 (ModelBuilder.MapUv)
+vec4 map_sample(sampler2D s, int m, vec2 uv) {
+	return texture(s, uv);
+}
 #endif
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
 // the terms the vertex colour (COLOR) stands in for (ModelMesh.VertexColors), and LIGHTING_E (ModelMesh.LightingE)
@@ -461,9 +465,9 @@ void fragment() {
 	vec2 gl_uv = UV;
 #endif
 #ifdef HAS_SEQ_FLIP
-	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)) : texture(base_tex, b_uv);
+	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)) : map_sample(base_tex, 0, b_uv);
 #else
-	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, b_uv);
+	vec4 t = !has_tex ? vec4(1.0) : map_sample(base_tex, 0, b_uv);
 #endif
 #ifdef MAP_UV
 	// NiStandardMaterial::HandlePreLightTextureApplication (NiStandardMaterial.cpp:5469-5560) applies the detail map after the
@@ -476,7 +480,7 @@ void fragment() {
 #else
 		vec2 d_uv = detail_uv;
 #endif
-		vec4 dt = texture(detail_tex, d_uv);
+		vec4 dt = map_sample(detail_tex, 4, d_uv);
 		t.rgb *= dt.rgb * 2.0;
 		if (detail_opacity) {
 			t.a *= dt.a;
@@ -681,7 +685,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += texture(glow_tex, g_uv).rgb * glow_scale;
+		extra += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -711,9 +715,9 @@ void fragment() {
 	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).rgb : texture(glow_tex, g_uv).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * glow_scale;
 #else
-		c += texture(glow_tex, g_uv).rgb * glow_scale;
+		c += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
 #endif
 	}
 	c += spec;

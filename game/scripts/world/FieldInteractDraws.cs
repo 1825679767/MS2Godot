@@ -767,6 +767,7 @@ public sealed class FieldInteractDraws
             CopyParam(src, m, ShaderParam.FrozenTime);
             CopyParam(src, m, ShaderParam.UvTt);
             CopyParam(src, m, ShaderParam.UvTtMethod);
+            CopyParam(src, m, ShaderParam.UvClamp);
             if (IntParam(src, ShaderParam.UvCtlCount) > 0)
             {
                 CopyParam(src, m, ShaderParam.UvCtlCount);

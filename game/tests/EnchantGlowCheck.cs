@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>a weapon enchanted to 13 hangs its glow on the weapon's Point01 node; one at 3 hangs none;</item>
 /// <item>the option off takes every glow off, on puts it back; an applier that does not show the glow (a dialog's avatar)
-/// hangs none;</item>
+/// hangs none; the character select preview's (CharacterListScene.PreviewEquip) hangs it;</item>
 /// <item>an enchant result read in place (no slot forced) keeps the weapon's meshes; the same grade keeps the glow node,
 /// another grade swaps only the glow; a weapon taken off from under a weapon skin takes the skin's glow off;</item>
 /// <item>a dialog avatar's body (PlayerLook.Build's default) hangs no glow, the field's does; the player's enchant result
@@ -111,6 +111,13 @@ public partial class EnchantGlowCheck : Node
         avatar.Apply(a, md, 0, new[] { Weapon(w, 13) }); await Settle();
         if (avatar.GlowNodes(a) != 0) fails.Add("an applier without EnchantGlow hung a glow");
         a.Free();
+
+        // the character select preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439): its weapon glows as on the field
+        var select = Ms2Godot.Ui.CharacterListScene.PreviewEquip(packs, mb);
+        var sp = mb.Build(md, "Male"); AddChild(sp);
+        select.Apply(sp, md, 0, new[] { Weapon(w, 13) }); await Settle();
+        if (select.GlowNodes(sp) == 0) fails.Add($"the character select preview: weapon {w} at 13 hangs no glow");
+        sp.Free();
 
         await SkinOverWeapon(fails, packs, mb, md, applier, w);
         await PlayerBodies(fails, mb, packs, w);

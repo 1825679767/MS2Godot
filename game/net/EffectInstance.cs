@@ -817,35 +817,10 @@ void light_vert(vec3 n, out vec3 amb, out vec3 dif) {
     else dif = sun * ndl + sun_amb * (1.0 - ndl);
 }";
 
-    // A map's sample (MAPDECL): its texture transform's rows (map_uv), then the clamp mode (bit 0 S, bit 1 T) as CLAMP
-    // addressing and the filter mode (TexMap.Filter) as the sampler states the client sets from it
-    // (NiDX9FragmentShader::SetupTextures, NiDX9FragmentShader.cpp:487; ms_akD3DFilterMapping, NiDX9Renderer.cpp:2197-2217):
-    // NEAREST (0) point and BILERP (1) linear read the top level only, TRILERP (2) blends the two mip levels the footprint
-    // falls between. A clamped axis holds the coordinate half a texel of the level read inside the edge, which is what
-    // CLAMP addressing reads; a wrapped trilinear map takes the sampler as it is.
+    // A map's sample (MAPDECL): its texture transform's rows (map_uv), then the clamp and filter modes (TexMap.Clamp /
+    // Filter) through ms2_map_tex's map_tex, the sampler states the client sets from them, shared with the model shaders.
     internal const string MapDecl = @"vec2 map_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
-vec2 map_hold(vec2 o, int cl, ivec2 size) {
-    vec2 h = 0.5 / vec2(max(size, ivec2(1)));
-    if ((cl & 1) != 0) o.x = clamp(o.x, h.x, 1.0 - h.x);
-    if ((cl & 2) != 0) o.y = clamp(o.y, h.y, 1.0 - h.y);
-    return o;
-}
-vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
-    if (fl == 0) {
-        vec2 n = vec2(max(textureSize(s, 0), ivec2(1)));
-        return textureLod(s, (floor(map_hold(o, cl, textureSize(s, 0)) * n) + 0.5) / n, 0.0);
-    }
-    if (fl == 1) return textureLod(s, map_hold(o, cl, textureSize(s, 0)), 0.0);
-    if (cl == 0) return texture(s, o);
-#ifdef RT
-    // the traced stages have no textureQueryLod (engine fork bug 6: a compile error): the top level, held
-    return textureLod(s, map_hold(o, cl, textureSize(s, 0)), 0.0);
-#else
-    float l = textureQueryLod(s, o).x, l0 = floor(l);
-    vec4 c = textureLod(s, map_hold(o, cl, textureSize(s, int(l0))), l0);
-    return l > l0 ? mix(c, textureLod(s, map_hold(o, cl, textureSize(s, int(l0) + 1)), l0 + 1.0), l - l0) : c;
-#endif
-}";
+#include ""res://shaders/ms2_map_tex.gdshaderinc""";
 
     // FogDecl / FogVert in place of the FOGDECL / FOGVERT marks: the height fog goes into the colour, the depth fog
     // through FOG (as character_lit; the colour buffer holds gamma values); LightDecl in place of LIGHTDECL, MapDecl in

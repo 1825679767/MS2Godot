@@ -1185,6 +1185,8 @@ public sealed class ModelBuilder
             tt[2 * map] = new Vector4(t.TU, t.TV, t.SU, t.SV);
             tt[2 * map + 1] = new Vector4(t.Rotate, t.CU, t.CV, 0f);
         }
+        int clamp = UvClamp(m);
+        if (clamp != 0) sm.SetShaderParameter(ShaderParam.UvClamp, clamp);
         if (!any) return;
         sm.SetShaderParameter(ShaderParam.UvTt, tt);
         sm.SetShaderParameter(ShaderParam.UvTtMethod, method);
@@ -1733,10 +1735,50 @@ public sealed class ModelBuilder
         m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial is null or "MS2GlassMaterial");
 
     /// <summary>
+    /// field_uv's uv_clamp: per drawn map (UvMaps order) its clamp mode, bit 2 map for S and 2 map + 1 for T
+    /// (TexMap.ClampS / ClampT), where the clamp can change what is drawn: the map has a transform to draw
+    /// (<see cref="ModelMesh.DrawnTransform"/>), or the mesh's own uv on the map's uv set leaves 0..1 on that axis.
+    /// The client sets every map's clamp mode on its texture stage (MS2FragmentShader::PrepareTextureStage,
+    /// ms2fragmentshader.cpp:462, :681-682); a clamped map whose uv stays inside 0..1 keeps the plain sample (it differs
+    /// by the half texel at the edge alone), so its sampler keeps the anisotropic filter.
+    /// </summary>
+    internal static int UvClamp(ModelMesh m)
+    {
+        int bits = 0;
+        for (int map = 0; map < UvMaps.Length; map++)
+        {
+            if (!m.Maps.TryGetValue(UvMaps[map], out var tm) || !(tm.ClampS || tm.ClampT)) continue;
+            int cl = (tm.ClampS ? 1 : 0) | (tm.ClampT ? 2 : 0);
+            bool moved = false;
+            foreach (var ua in m.UvAnims) moved |= ua.Slot == UvMaps[map];
+            if (m.DrawnTransform(UvMaps[map], moved) == null) cl &= UvLeaves(tm.UvSet == 1 && m.Uvs1 != null ? m.Uvs1 : m.Uvs);
+            bits |= cl << (2 * map);
+        }
+        return bits;
+    }
+
+    // the axes a uv array leaves 0..1 on: bit 0 u, bit 1 v
+    static int UvLeaves(float[] uv)
+    {
+        int r = 0;
+        if (uv == null) return r;
+        for (int i = 0; i + 1 < uv.Length && r != 3; i += 2)
+        {
+            if (uv[i] < 0f || uv[i] > 1f) r |= 1;
+            if (uv[i + 1] < 0f || uv[i + 1] > 1f) r |= 2;
+        }
+        return r;
+    }
+
+    // uv_clamp's base and glow bits: character_lit's plain form samples those two maps (a standard detail map takes MAP_UV)
+    const int CharacterClampBits = 0x3 | 0x3 << 4;
+
+    /// <summary>
     /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
     /// (<see cref="HasStandardDetail"/>), or its base, glow or standard detail map has a transform to draw
-    /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's). Other meshes keep the plain form,
-    /// which reads the mesh uv as it is.
+    /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's), or its base or glow map is clamped
+    /// where its uv leaves 0..1 (<see cref="UvClamp"/>). Other meshes keep the plain form, which reads the mesh uv as it is
+    /// with wrapped maps.
     /// </summary>
     internal static bool MapUv(ModelMesh m)
     {
@@ -1747,7 +1789,7 @@ public sealed class ModelBuilder
             if (slot == "detail" && !detail) continue;
             if (m.DrawnTransform(slot, m.UvAnims.Exists(u => u.Slot == slot)) != null) return true;
         }
-        return false;
+        return (UvClamp(m) & CharacterClampBits) != 0;
     }
 
     static readonly string[] CharacterUvMaps = { "base", "glow", "detail" };

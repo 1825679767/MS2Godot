@@ -432,6 +432,12 @@ public partial class CharacterListScene : LobbyFieldScene
         return new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), window);
     }
 
+    /// <summary>The select preview's equipment applier. The preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439),
+    /// whose CEquipItem hangs the enchant glow while the graphic option shows it (equipitem.cpp:499-518;
+    /// EquipApplier.EnchantEffectShown), as on the field.</summary>
+    internal static EquipApplier PreviewEquip(PackSet packs, ModelBuilder builder) =>
+        new(packs, builder) { Palettes = ColorPalettes.Of(packs), EnchantGlow = true };
+
     /// <summary>
     /// UICharacterListDialog::PreviewCharacter: the selected character at the spawn point (FUN_14107b7e0: the gender's
     /// body, its skin colours and its items), or no preview without one.
@@ -449,7 +455,7 @@ public partial class CharacterListScene : LobbyFieldScene
             var visual = builder.Build(md, g == 0 ? "Male" : "Female");
             var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
             anim.GetAnimationLibrary("").AddAnimation("idle", ModelBuilder.BuildAnimation(builder.LoadKf($"{dir}/idle_a.kf"), md));
-            var equip = new EquipApplier(packs, builder) { Palettes = ColorPalettes.Of(packs) };
+            var equip = PreviewEquip(packs, builder);
             equip.Apply(visual, md, g, e.Equips, e.User.Skin.Primary, e.User.Skin.Secondary);
             Look.FaceRest.Attach(visual, builder, packs, g, equip.FaceItem(visual));      // the face item's rest face (FUN_14166f380)
             // the job's select pose (CHARACTER_SELECT_BORE, then CHARACTER_SELECT_BORE_IDLE for good), else the idle
