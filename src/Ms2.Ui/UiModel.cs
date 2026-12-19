@@ -292,6 +292,22 @@ public sealed class UiModel
     /// <summary>The item slot bindings by name (CreateItemInfoSlot's Unk_NotifyContext::RegisterBinding), which every
     /// movie of the model reads through <see cref="UiController.GetBinding"/>.</summary>
     public readonly Dictionary<string, Items.ItemInfoSlot> ItemSlots = new();
+
+    /// <summary>A slot of <see cref="ItemSlots"/> unregistered by <see cref="UnregisterItemSlot"/>: each loaded movie's setters
+    /// bound to the name are called with null (BindData::ClearBinding).</summary>
+    public event Action<string> ItemSlotUnregistered;
+
+    /// <summary>
+    /// DestroyItemInfoSlot (itemcustomizecontroller_2.cpp:200) -> Unk_NotifyContext::UnregisterBinding (notifycontext.cpp:190):
+    /// the slot leaves the binding table and BindData::ClearBinding (:83) first calls the binding's setter with null, so the
+    /// movie's slot drops its item (a slot the movie then gives "setData" "" stays empty). False when no slot has the name.
+    /// </summary>
+    public bool UnregisterItemSlot(string name)
+    {
+        if (name == null || !ItemSlots.Remove(name)) return false;
+        ItemSlotUnregistered?.Invoke(name);
+        return true;
+    }
     /// <summary>Host look-ups and overrides for item slot badges and state (<see cref="Items.ItemSlot.Sources"/>).</summary>
     public Items.ItemSlot.Sources ItemSlotSources;
     /// <summary>WorldService::GetLocalPlayer is set: a field with the player's character. A model over another's local

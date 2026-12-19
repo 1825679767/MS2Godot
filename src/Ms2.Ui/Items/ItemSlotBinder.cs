@@ -145,13 +145,15 @@ public sealed class ItemSlotBinder
     /// <summary>FUN_140d438f0 (:98): unbinds one of this binder's slots.</summary>
     public void Unbind(string name)
     {
-        if (slots.Remove(name)) model.ItemSlots.Remove(name);           // DestroyItemInfoSlot
+        if (slots.Remove(name)) model.UnregisterItemSlot(name);         // DestroyItemInfoSlot
     }
 
     /// <summary>FUN_140d43990 (:108), also the destructor's: unbinds all.</summary>
     public void Clear()
     {
-        foreach (var s in slots) model.ItemSlots.Remove(s);
+        if (slots.Count == 0) return;
+        var names = slots.ToArray();
         slots.Clear();
+        foreach (var s in names) model.UnregisterItemSlot(s);         // DestroyItemInfoSlot: its setters get null
     }
 }

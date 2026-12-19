@@ -136,6 +136,7 @@ public sealed class UiHost
         Controller.LayoutAndClear(Player.StageW, Player.StageH);
         RT.Guard("OnLoadComplete " + Id, Controller.OnLoadComplete);
         Model.Changed += OnStatus;
+        Model.ItemSlotUnregistered += ClearBinding;
         Mark?.Invoke("controller-init");
         return true;
     }
@@ -158,6 +159,7 @@ public sealed class UiHost
     public void Unload()
     {
         Model.Changed -= OnStatus;
+        Model.ItemSlotUnregistered -= ClearBinding;
         Model.AlignWidgets?.Remove(Controller);
         if (Player == null)
         {
@@ -185,6 +187,7 @@ public sealed class UiHost
     {
         if (Player == null) return;
         Model.Changed -= OnStatus;   // a movie freed without an unload (a scene change) is still subscribed
+        Model.ItemSlotUnregistered -= ClearBinding;
         Entity = null;
         bindings.Clear();
         tooltipIds?.Clear();
@@ -465,6 +468,14 @@ public sealed class UiHost
     }
 
     void Push(string name, object fn, object scope) => Call(name, fn, scope, ToAs(Controller.GetBinding(name)));
+
+    /// <summary>BindData::ClearBinding (notifycontext.cpp:83) of an unregistered item slot: the setters bound to the name
+    /// are called with null, so their slots drop the item.</summary>
+    void ClearBinding(string name)
+    {
+        if (Player == null || !bindings.TryGetValue(name, out var l) || l.Count == 0) return;
+        foreach (var (fn, scope) in l.ToArray()) Call(name, fn, scope, null);
+    }
 
     void Call(string name, object fn, object scope, object v) =>
         RT.Guard("binding " + name, () => ((AsFunction)fn).Call(Rt.IsNullish(scope) ? null : scope, new[] { v }));
