@@ -27,7 +27,9 @@ namespace Ms2Godot.Tests;
 /// the movie at once with the tween off or Instant, else at OnEndClose, uidialog.cpp:893: UISwfEntity::Unload): out of the
 /// live list, no longer shown, so the next Escape is not taken by a closed window that stays on screen (GitHub issue #209:
 /// the enchant choice window stayed with X and Escape dead, Escape opening the game menu). No script exception is logged.
-/// A window whose movie does not load offline is listed, not failed. Quits with 0 when all hold, else 1.
+/// A window whose movie does not load offline is listed, not failed. Every rendering server item a closed window's view made
+/// is freed with it (As3View.RsLeftAtFree stays 0), and the count of live items is back where it was before the first
+/// open once the last window is closed. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class DialogCloseCheck : Node
 {
@@ -84,6 +86,10 @@ public partial class DialogCloseDriver : Node
     MovieDialog m;
     readonly List<string> noMovie = new(), passed = new(), noX = new();
     readonly ulong startMs = Time.GetTicksMsec();
+    int rsLive0, rsLeft0, rsBefore;
+    readonly HashSet<string> windowMovies = new();   // the movies of the windows opened
+    readonly List<string> rsKept = new();     // cases whose close left the live item count changed
+    Dictionary<string, (int Items, int Entries, int Parked)> rsOwned0;         // the live items per movie before the first open
 
     void Fail(string what) { failures++; GD.Print("dialog close: FAIL " + what); }
 
@@ -194,12 +200,37 @@ public partial class DialogCloseDriver : Node
                 if (assets == null || model == null || uiRoot == null) { Fail("the HUD has no assets, model or dialog root"); Finish("no HUD"); return; }
                 exceptions = new Exceptions();
                 OS.AddLogger(exceptions);
+                rsLive0 = rsBefore = As3View.RsLive;
+                rsLeft0 = As3View.RsLeftAtFree;
+                rsOwned0 = As3View.RsOwnedByMovie();
                 at = 0; stage = 1;
                 return;
             case 1:   // open the case's window as its host does
             {
+                if (at > 0)
+                {
+                    if (As3View.RsLive != rsBefore) rsKept.Add($"{Windows[(at - 1) / 4].Name} {As3View.RsLive - rsBefore:+0;-0}");
+                    rsBefore = As3View.RsLive;
+                }
                 if (at >= Windows.Length * 4)
                 {
+                    int left = As3View.RsLeftAtFree - rsLeft0;
+                    GD.Print($"dialog close: rendering server items {rsLive0} before the first open, {As3View.RsLive} after the last close, {left} left by freed views; closes that changed the count {rsKept.Count} [{string.Join(", ", rsKept.Take(12))}]");
+                    if (left != 0) Fail($"the freed windows' views left {left} rendering server items");
+                    // a closed window's movie keeps no items; a HUD movie's items move with its display list (a balloon shown,
+                    // an exp bar's tick), so one that holds more items with no more entries is what fails
+                    var owned = As3View.RsOwnedByMovie();
+                    var moved = new List<string>();
+                    foreach (var k in owned.Keys.Union(rsOwned0.Keys))
+                    {
+                        var a = rsOwned0.GetValueOrDefault(k);
+                        var b = owned.GetValueOrDefault(k);
+                        if (a == b) continue;
+                        moved.Add($"{k} items {a.Items} -> {b.Items}, entries {a.Entries} -> {b.Entries}, parked {a.Parked} -> {b.Parked}");
+                        if (windowMovies.Contains(k) && !rsOwned0.ContainsKey(k)) Fail($"{k}: the closed window keeps {b.Items} rendering server items");
+                        else if (b.Items > a.Items && b.Entries <= a.Entries) Fail($"{k}: {b.Items - a.Items} more rendering server items with no more entries");
+                    }
+                    GD.Print($"dialog close: live items changed per movie [{string.Join("; ", moved)}]");
                     Finish($"{closes} closes of {Windows.Length} windows by X and Escape, Classic and Instant: {passed.Count} held");
                     return;
                 }
@@ -209,6 +240,7 @@ public partial class DialogCloseDriver : Node
                 {
                     c = Windows[Window].Make();
                     m = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
+                    windowMovies.Add(c.Movie);
                 }
                 catch (Exception e) { Fail($"{Case}: the open threw {e.GetBaseException().Message}"); at++; return; }
                 if (EnchantChoice) { Set("enchantSelect", c); Set("enchantSelectMovie", m); }

@@ -34,6 +34,30 @@ public partial class As3View
     /// <summary>The canvas items all server-path views hold now (each holder, mask, content and slot item, and each view's own).</summary>
     public static int RsLive { get; private set; }
 
+    /// <summary>Items a server-path view still held when it was freed, over every view (checks: 0, each view frees its own).</summary>
+    public static int RsLeftAtFree { get; private set; }
+
+    /// <summary>
+    /// Checks: every item made from now on keeps what was last sent to the server for it (<see cref="RSent"/>), as it does
+    /// under MS2_PERF_SYNCCHECK, so a check reads the state the server was given rather than the view's own record.
+    /// </summary>
+    internal static bool RsRecord;
+
+    /// <summary>
+    /// What the view last sent to the server for one item (the server has no getters): kept only under the sync check or
+    /// <see cref="RsRecord"/>, where <see cref="RsCheckSent"/> compares it with the entry's state after each check sync.
+    /// </summary>
+    sealed class RSent
+    {
+        public Rid Parent;
+        public int Index = -1;
+        public Transform2D Xf = Transform2D.Identity;
+        public bool Visible = true;
+        public Color Modulate = Colors.White;
+        public int Z;
+        public Rid Material;
+    }
+
     /// <summary>A canvas item of the server path, with the parent and children the sync last gave it.</summary>
     sealed class RItem
     {
@@ -43,6 +67,7 @@ public partial class As3View
         public int Index = -1;          // its draw index under Parent
         public Entry Entry;             // the entry it belongs to (holder, mask, content or slot)
         public Transform2D Xf = Transform2D.Identity;   // a holder's transform (identity for the others)
+        public RSent Sent;              // what was sent for it (checks only)
     }
 
     RItem rsRoot;
@@ -53,20 +78,83 @@ public partial class As3View
     RenderingServer.CanvasItemTextureFilter rsFilter;
     RenderingServer.CanvasItemTextureRepeat rsRepeat;
     bool rsFilterDirty = true;
+    int rsOwn;                                                // the items this view holds now
+    static readonly HashSet<As3View> rsOwners = new();        // the views holding any (checks: RsOwnedByMovie)
+
+    /// <summary>Per movie of the views holding any server items (checks): the live items, the entries kept and the entries
+    /// parked, so a count that grows can be told from a display list that grew.</summary>
+    internal static Dictionary<string, (int Items, int Entries, int Parked)> RsOwnedByMovie()
+    {
+        var d = new Dictionary<string, (int, int, int)>();
+        foreach (var v in rsOwners)
+        {
+            string k = v.Player.Main?.Key ?? "?";
+            var (i, n, p) = d.GetValueOrDefault(k);
+            d[k] = (i + v.rsOwn, n + v.entries.Count, p + v.parked.Count);
+        }
+        return d;
+    }
 
     RItem NewItem(Entry e)
     {
         RsLive++;
-        return new RItem { Id = RenderingServer.CanvasItemCreate(), Entry = e };
+        if (rsOwn++ == 0) rsOwners.Add(this);
+        return new RItem { Id = RenderingServer.CanvasItemCreate(), Entry = e, Sent = SyncCheck || RsRecord ? new RSent() : null };
     }
 
-    static void FreeItem(RItem it)
+    void FreeItem(RItem it)
     {
         if (it == null || !it.Id.IsValid) return;
         RenderingServer.FreeRid(it.Id);
         it.Id = default;
         it.Parent = null;
         RsLive--;
+        if (--rsOwn == 0) rsOwners.Remove(this);
+    }
+
+    // every state the sync sends for an item goes through these, so the checks' record (RSent) is what the server was given
+    static void SendParent(RItem n, Rid parent)
+    {
+        RenderingServer.CanvasItemSetParent(n.Id, parent);
+        if (n.Sent is { } s) s.Parent = parent;
+    }
+
+    static void SendIndex(RItem n, int index)
+    {
+        RenderingServer.CanvasItemSetDrawIndex(n.Id, index);
+        if (n.Sent is { } s) s.Index = index;
+    }
+
+    static void SendXf(RItem n, Transform2D xf)
+    {
+        RenderingServer.CanvasItemSetTransform(n.Id, xf);
+        if (n.Sent is { } s) s.Xf = xf;
+    }
+
+    static void SendVisible(RItem n, bool visible)
+    {
+        RenderingServer.CanvasItemSetVisible(n.Id, visible);
+        if (n.Sent is { } s) s.Visible = visible;
+    }
+
+    static void SendModulate(RItem n, Color modulate)
+    {
+        RenderingServer.CanvasItemSetModulate(n.Id, modulate);
+        if (n.Sent is { } s) s.Modulate = modulate;
+    }
+
+    static void SendZ(RItem n, int z)
+    {
+        RenderingServer.CanvasItemSetZIndex(n.Id, z);
+        RenderingServer.CanvasItemSetZAsRelativeToParent(n.Id, z == 0);
+        if (n.Sent is { } s) s.Z = z;
+    }
+
+    static void SendMaterial(RItem n, Material m)
+    {
+        var rid = m?.GetRid() ?? default;
+        RenderingServer.CanvasItemSetMaterial(n.Id, rid);
+        if (n.Sent is { } s) s.Material = rid;
     }
 
     List<RItem> RentR() => rsLists.Count > 0 ? rsLists.Pop() : new();
@@ -79,7 +167,7 @@ public partial class As3View
     {
         if (rsRoot != null) return rsRoot;
         rsRoot = NewItem(null);
-        RenderingServer.CanvasItemSetParent(rsRoot.Id, GetCanvasItem());
+        SendParent(rsRoot, GetCanvasItem());
         return rsRoot;
     }
 
@@ -195,11 +283,11 @@ public partial class As3View
     {
         if (n.Parent != into)
         {
-            RenderingServer.CanvasItemSetParent(n.Id, into.Id);
+            SendParent(n, into.Id);
             n.Parent = into;
             n.Index = -1;
         }
-        if (n.Index != index) { RenderingServer.CanvasItemSetDrawIndex(n.Id, index); n.Index = index; }
+        if (n.Index != index) { SendIndex(n, index); n.Index = index; }
     }
 
     /// <summary>
@@ -225,7 +313,7 @@ public partial class As3View
             foreach (var k in kids)
                 if (k.Parent == into && !rsKeep.Contains(k))
                 {
-                    RenderingServer.CanvasItemSetParent(k.Id, default);
+                    SendParent(k, default);
                     k.Parent = null; k.Index = -1;
                     rsDetached.Add(k);
                 }
@@ -249,7 +337,7 @@ public partial class As3View
                 Checked(true, "unsynced object", o);
                 e = new Entry { Obj = o, Show = Ms2.Ui.HolderShow.New(false) };
                 e.R = NewItem(e);
-                RenderingServer.CanvasItemSetVisible(e.R.Id, false);
+                SendVisible(e.R, false);
                 o.Tag = e; entries.Add(e);
             }
             else e = (Entry)o.Tag;
@@ -257,7 +345,7 @@ public partial class As3View
             e.Seen = gen;
             e.ClipMask = false;
             e.Show.Visible = false;
-            if (e.Show.Update()) { Checked(true, "visible", e); RenderingServer.CanvasItemSetVisible(e.R.Id, false); }
+            if (e.Show.Update()) { Checked(true, "visible", e); SendVisible(e.R, false); }
             if (o.MaskObject != null) scriptMasked.Add(e);
             else scriptMasked.Remove(e);
             if (checking) RsSeenBelow(e);
@@ -300,11 +388,10 @@ public partial class As3View
             else childNine = nine?.With(Xf(m.Then(FromXf(nine.Chain.Value))), e.ChildNine);
             e.ChildNine = childNine;
         }
-        var id = e.R.Id;
         if (self)
         {
             var xf = Xf(m);
-            if (xf != e.Xf) { Checked(true, "transform", e); e.R.Xf = e.Xf = xf; RenderingServer.CanvasItemSetTransform(id, xf); }
+            if (xf != e.Xf) { Checked(true, "transform", e); e.R.Xf = e.Xf = xf; SendXf(e.R, xf); }
             e.ClipMask = clipMask;
             e.Show.Visible = Drawn(o) && !masks.Contains(o) && !clipMask;
             int z = o == Player.DrawnOnTop ? (int)RenderingServer.CanvasItemZMax - 1 : 0;
@@ -312,8 +399,7 @@ public partial class As3View
             {
                 Checked(true, "z", e);
                 e.Z = z;
-                RenderingServer.CanvasItemSetZIndex(id, z);
-                RenderingServer.CanvasItemSetZAsRelativeToParent(id, z == 0);
+                SendZ(e.R, z);
             }
             bool mapped = ColorMap.For(map, o, out var cmap, out var modulate);
             if (mapped ? (e.Map ??= new ColorMapState()).Set(cmap) : e.Map is { On: true })
@@ -323,7 +409,7 @@ public partial class As3View
                 kidsDeep = true;
             }
             if (mapped) modulate = Colors.White;
-            if (modulate != e.Modulate) { Checked(true, "modulate", e); e.Modulate = modulate; RenderingServer.CanvasItemSetModulate(id, modulate); }
+            if (modulate != e.Modulate) { Checked(true, "modulate", e); e.Modulate = modulate; SendModulate(e.R, modulate); }
             RsSyncContent(e, nine);
             var material = mapped && e.RContent != null ? e.Map.Material(BlendIndex(blend)) : blend;
             if (e.RContent != null && e.ContentMaterial != material)
@@ -335,7 +421,7 @@ public partial class As3View
                     e.Content.Material = material;
                     foreach (var ch in e.Content.Kids()) if (ch is CanvasItem ci) ci.UseParentMaterial = true;
                 }
-                else RenderingServer.CanvasItemSetMaterial(e.RContent.Id, material?.GetRid() ?? default);
+                else SendMaterial(e.RContent, material);
             }
             RsDrawShape(e);
             if (o.MaskObject != null) scriptMasked.Add(e);
@@ -371,7 +457,7 @@ public partial class As3View
                 break;
             }
         }
-        if (e.Show.Update()) { Checked(true, "visible", e); RenderingServer.CanvasItemSetVisible(id, e.Show.Shown); }
+        if (e.Show.Update()) { Checked(true, "visible", e); SendVisible(e.R, e.Show.Shown); }
         return e;
     }
 
@@ -436,6 +522,7 @@ public partial class As3View
                 var s = t.GetSize();
                 var f = Fit(t, bm.bitmapData);
                 e.RContent = NewItem(e);
+                e.RTex = t;
                 RsFilterOf(e);
                 RenderingServer.CanvasItemSetTransform(e.RContent.Id, new Transform2D(new Vector2(f.X, 0), new Vector2(0, f.Y), Vector2.Zero));
                 t.DrawRectRegion(e.RContent.Id, new Rect2(Vector2.Zero, s), new Rect2(Vector2.Zero, s), null, false, false);
@@ -445,6 +532,7 @@ public partial class As3View
             {
                 if (Scope(isc).Bitmap(ib.bitmapData.ImageId) is not { } r) return;
                 e.RContent = NewItem(e);
+                e.RTex = r.Tex;
                 RsFilterOf(e);
                 r.Tex.DrawRectRegion(e.RContent.Id, new Rect2(Vector2.Zero, r.Region.Size), r.Region, null, false, false);
                 return;
@@ -473,6 +561,7 @@ public partial class As3View
             e.Proxy = null;
         }
         e.RShape = null;
+        e.RTex = null;
         e.RClear = -1;
         if (e.RContent != null)
         {
@@ -491,8 +580,11 @@ public partial class As3View
     {
         foreach (var e in rsProxied)
         {
-            if (!Chain(e.R, out var t)) continue;
+            if (!Chain(e.R, out var t, out bool shown)) continue;
             var p = e.Proxy;
+            // under a hidden holder item the content node is hidden too: Godot skips a hidden node's draw and draws it
+            // again when it is shown, as under a hidden holder node
+            p.Show(shown);
             bool scaled = p.Place(t);
             if (p.GetParent() == null) AddChild(p);
             // a field lays out at its global scale: RsSyncContent places its proxy before it syncs, but a holder moved to
@@ -502,12 +594,18 @@ public partial class As3View
         }
     }
 
-    bool Chain(RItem it, out Transform2D t)
+    bool Chain(RItem it, out Transform2D t) => Chain(it, out t, out _);
+
+    /// <summary>The transform from the view's item down to <paramref name="it"/>, and whether every holder item on the way
+    /// is shown; false when it is not under the view's item.</summary>
+    bool Chain(RItem it, out Transform2D t, out bool shown)
     {
         t = Transform2D.Identity;
+        shown = true;
         for (var p = it; p != null; p = p.Parent)
         {
             if (p == rsRoot) return true;
+            if (p.Entry is { } pe && p == pe.R && !pe.Show.Shown) shown = false;
             t = p.Xf * t;
         }
         return false;
@@ -528,7 +626,7 @@ public partial class As3View
         foreach (var n in rsDetached)
             if (n.Entry is { } e && (n == e.R || n == e.RMask) && entries.Contains(e) && !RsAttached(e.R))
             {
-                if (Waiting(e.Obj) || KeptSpare(e.Obj)) parked.Add(e);
+                if (Waiting(e.Obj) || KeptSpare(e.Obj)) { parked.Add(e); RsParkProxies(e); }
                 else RsFree(e);
             }
         rsDetached.Clear();
@@ -545,6 +643,22 @@ public partial class As3View
 
     readonly Stack<RItem> rsStack = new();
     readonly List<Entry> rsDrop = new();
+
+    /// <summary>
+    /// A parked entry's proxies leave the view with it, as a parked holder node takes its content out of the tree: they
+    /// enter again once their chain is back under the view's item (<see cref="RsPlaceProxies"/>), or go with the entry.
+    /// </summary>
+    void RsParkProxies(Entry root)
+    {
+        rsStack.Push(root.R);
+        if (root.RMask != null) rsStack.Push(root.RMask);
+        while (rsStack.Count > 0)
+        {
+            var it = rsStack.Pop();
+            if (it.Entry is { Proxy: { } p } pe && it == pe.RContent && p.GetParent() == this) RemoveChild(p);
+            if (it.Kids != null) foreach (var k in it.Kids) if (k.Parent == it) rsStack.Push(k);
+        }
+    }
 
     /// <summary>Frees an entry's items and those of every entry under them (<see cref="Free"/>).</summary>
     void RsFree(Entry root)
@@ -593,6 +707,9 @@ public partial class As3View
         rsRoot = null;
         rsProxied.Clear();
         rsDetached.Clear();
+        RsLeftAtFree += rsOwn;    // an item no entry held any more would stay on the server
+        rsOwn = 0;
+        rsOwners.Remove(this);
     }
 
     /// <summary>The nodes a server-path view has in the tree: itself, its proxies and their content nodes (its mask nodes are out of it).</summary>
@@ -611,6 +728,112 @@ public partial class As3View
             };
         }
         return n;
+    }
+
+    /// <summary>
+    /// The check sync, last: what was sent to the server for each holder (<see cref="RSent"/>) is the entry's transform,
+    /// visibility, colour and z, a content item's material is the entry's, and every child under the view's item has the
+    /// parent and draw index the sync recorded, the indices rising in its parent's list.
+    /// </summary>
+    void RsCheckSent()
+    {
+        if (rsRoot?.Sent == null) return;
+        foreach (var e in entries)
+        {
+            if (e.R.Sent is not { } s) continue;
+            Checked(s.Xf != e.Xf, "sent transform", e);
+            Checked(s.Visible != e.Show.Shown, "sent visibility", e);
+            Checked(s.Modulate != e.Modulate, "sent modulate", e);
+            Checked(s.Z != e.Z, "sent z", e);
+            if (e.RContent?.Sent is { } cs && e.Content == null) Checked(cs.Material != (e.ContentMaterial?.GetRid() ?? default), "sent material", e);
+        }
+        rsStack.Push(rsRoot);
+        while (rsStack.Count > 0)
+        {
+            var it = rsStack.Pop();
+            if (it.Kids == null) continue;
+            int last = -1;
+            foreach (var k in it.Kids)
+            {
+                if (k.Parent != it) continue;   // moved to another parent since this list was given
+                Checked(k.Sent is { } ks && (ks.Parent != it.Id || ks.Index != k.Index || k.Index <= last), "sent parent or draw index", k.Entry);
+                last = k.Index;
+                rsStack.Push(k);
+            }
+        }
+    }
+
+    // ---- checks' accessors (both paths) --------------------------------------------------------------------------
+
+    Entry EntryOf(AsDisplayObject o) => o?.Tag is Entry e && entries.Contains(e) ? e : null;
+
+    /// <summary>What draws an object's own content (checks): its content item on the server path, its content node on
+    /// the node path; null when it has none. Compare with <see cref="HandleLive"/>.</summary>
+    internal object ContentHandleOf(AsDisplayObject o) => EntryOf(o) is { } e ? (Rs ? e.RContent : e.Content) : null;
+
+    /// <summary>Whether a <see cref="ContentHandleOf"/> handle still exists (an item not freed, a node not freed).</summary>
+    internal static bool HandleLive(object h) => h is RItem it ? it.Id.IsValid : h is GodotObject g && IsInstanceValid(g);
+
+    /// <summary>Whether an object's content draws as a symbol shape (checks).</summary>
+    internal bool ContentIsShape(AsDisplayObject o) => EntryOf(o) is { } e && (Rs ? e.RShape != null && e.RContent != null : e.Content is ShapeNode);
+
+    /// <summary>The material an object's own content draws with (checks), both paths: a content node's material, else on
+    /// the server path the one sent for its content item (the sync check compares the sent one). False when nothing draws
+    /// the object's content, so a check never reads "no material" off a missing node.</summary>
+    internal bool ContentMaterialOf(AsDisplayObject o, out Material m)
+    {
+        m = null;
+        if (EntryOf(o) is not { } e) return false;
+        if (e.Content != null) { m = e.Content.Material; return true; }
+        if (!Rs || e.RContent == null) return false;
+        m = e.ContentMaterial;
+        return true;
+    }
+
+    /// <summary>The colour an object's holder is modulated by (checks): on the server path the one last sent for its item
+    /// when recorded (<see cref="RsRecord"/>, the sync check), else the entry's; null when the view keeps no entry.</summary>
+    internal Color? HolderModulateOf(AsDisplayObject o) => EntryOf(o) is not { } e ? null : Rs ? e.R.Sent?.Modulate ?? e.Modulate : e.Holder?.Modulate;
+
+    /// <summary>
+    /// What draws under an object's holder (checks), both paths: each content node, content item or proxied content node
+    /// shown all the way up to the holder (the holder's own visibility is not counted). On the server path an item's
+    /// visibility is the one last sent when recorded (<see cref="RsRecord"/>), else the entry's. Null when the view keeps
+    /// no entry for the object.
+    /// </summary>
+    internal List<string> DrawnUnder(AsDisplayObject o)
+    {
+        if (EntryOf(o) is not { } root) return null;
+        var r = new List<string>();
+        if (!Rs)
+        {
+            if (root.Holder == null) return r;
+            var nodes = new Stack<Node>();
+            foreach (var ch in root.Holder.Kids()) nodes.Push(ch);
+            while (nodes.Count > 0)
+            {
+                var n = nodes.Pop();
+                if (n is CanvasItem { Visible: false }) continue;
+                if (n.GetChildCount() == 0) { if (n is CanvasItem) r.Add($"{n.Name} ({n.GetType().Name})"); }
+                else foreach (var ch in n.Kids()) nodes.Push(ch);
+            }
+            return r;
+        }
+        var items = new Stack<RItem>();
+        if (root.R.Kids != null) foreach (var k in root.R.Kids) if (k.Parent == root.R) items.Push(k);
+        while (items.Count > 0)
+        {
+            var it = items.Pop();
+            bool shown = it.Sent?.Visible ?? (it.Entry is not { } ie || it != ie.R || ie.Show.Shown);
+            if (!shown) continue;
+            if (it.Entry is { } ce && it == ce.RContent)
+            {
+                string at = $"{ce.Obj.Class?.LocalName} {ce.Obj.InstanceName}";
+                if (ce.Proxy == null) r.Add($"{at} ({(ce.RShape != null ? "shape" : "bitmap")} item)");
+                else if (ce.Proxy.GetParent() != null && ce.Proxy.Shown && ce.Content is { Visible: true } cn) r.Add($"{at} ({cn.GetType().Name} under a proxy)");
+            }
+            if (it.Kids != null) foreach (var k in it.Kids) if (k.Parent == it) items.Push(k);
+        }
+        return r;
     }
 
     /// <summary>The check sync: the entries under a deferred object were walked as far as the sync goes (they are kept).</summary>
@@ -635,6 +858,18 @@ internal partial class ContentProxy : Node2D
 {
     readonly Rid slot;
     Transform2D placed = Transform2D.Identity;
+    bool shown = true;
+
+    /// <summary>Whether every holder item above the slot is shown (<see cref="Show"/>).</summary>
+    internal bool Shown => shown;
+
+    /// <summary>Shows or hides the proxy with the holder items above its slot.</summary>
+    internal void Show(bool on)
+    {
+        if (on == shown) return;
+        shown = on;
+        Visible = on;
+    }
 
     public ContentProxy() { }
 

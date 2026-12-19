@@ -176,6 +176,7 @@ public partial class As3View : Node2D
         public RItem R, RMask, RContent;
         public ContentProxy Proxy;
         public ShapeDraw RShape;
+        public Texture2D RTex;           // a bitmap item's texture: the item holds only its RID and the atlas cache a weak reference
         public int RClear = -1;
         public int RTextPass;            // the last sync that synced its text field (RsPlaceProxies)
     }
@@ -951,6 +952,7 @@ public partial class As3View : Node2D
             foreach (var e in entries) if (e.Seen != gen) Checked(true, "entry kept for an object not in the display list", e);
             if (Rs) RsSweep(); else Sweep();
             UpdateMasks();
+            if (Rs) RsCheckSent();
             CheckRuns++;
         }
         finally { checking = false; }
