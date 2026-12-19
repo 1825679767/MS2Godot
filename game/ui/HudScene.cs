@@ -169,7 +169,6 @@ public partial class HudScene : Node, IUiStageHost
         xblockFieldId = XblockFieldId();
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
-        ShapeNode.Warm(this);
         WatchParty();
         WatchPartySearch();
         WatchMapleSurvivalParty();

@@ -415,27 +415,6 @@ public partial class ShapeNode : Node2D
     internal int ClearFillsDrawn => clearFills;
 
     public override void _Draw() => clearFills = draw.Emit(GetCanvasItem(), clearFillShows ??= ClearFillShows);
-
-    /// <summary>
-    /// Draws one small shape out of sight for a frame under <paramref name="parent"/>, then frees it. The window movies
-    /// draw their shapes as server items (As3View.Rs), so the first node shape (a HUD movie clip's) would compile this
-    /// node's draw, the shape commands it issues and the image list's first insert in the middle of play; this does it at
-    /// HUD setup.
-    /// </summary>
-    internal static void Warm(Node parent)
-    {
-        var sym = new JsonObject
-        {
-            ["kind"] = "shape",
-            ["paths"] = new JsonArray(
-                new JsonObject { ["pts"] = new JsonArray(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0), ["fill"] = "#000000" },
-                new JsonObject { ["pts"] = new JsonArray(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0), ["fill"] = "#00000000" }),
-        };
-        var n = new ShapeNode(sym, null, null) { Position = new Vector2(-4096, -4096), Name = "ShapeWarm" };
-        parent.AddChild(n);
-        RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePostDraw, Callable.From(() => { if (IsInstanceValid(n)) n.QueueFree(); }), (uint)ConnectFlags.OneShot);
-        new LinkedList<string>().AddFirst("");
-    }
 }
 
 /// <summary>A flash text field drawn with a Godot Label. The game font is not loadable here, so a system font stands in.</summary>
