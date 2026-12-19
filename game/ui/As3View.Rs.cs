@@ -56,6 +56,9 @@ public partial class As3View
         public Color Modulate = Colors.White;
         public int Z;
         public Rid Material;
+        public RenderingServer.CanvasItemTextureFilter Filter = RenderingServer.CanvasItemTextureFilter.Default;
+        public RenderingServer.CanvasItemTextureRepeat Repeat = RenderingServer.CanvasItemTextureRepeat.Default;
+        public Transform2D DrawXf = Transform2D.Identity;   // the transform its drawn content starts at (cleared to identity)
     }
 
     /// <summary>A canvas item of the server path, with the parent and children the sync last gave it.</summary>
@@ -157,6 +160,25 @@ public partial class As3View
         if (n.Sent is { } s) s.Material = rid;
     }
 
+    static void SendFilter(RItem n, RenderingServer.CanvasItemTextureFilter filter, RenderingServer.CanvasItemTextureRepeat repeat)
+    {
+        RenderingServer.CanvasItemSetDefaultTextureFilter(n.Id, filter);
+        RenderingServer.CanvasItemSetDefaultTextureRepeat(n.Id, repeat);
+        if (n.Sent is { } s) { s.Filter = filter; s.Repeat = repeat; }
+    }
+
+    static void SendClear(RItem n)
+    {
+        RenderingServer.CanvasItemClear(n.Id);
+        if (n.Sent is { } s) s.DrawXf = Transform2D.Identity;
+    }
+
+    static void SendDrawXf(RItem n, Transform2D xf)
+    {
+        RenderingServer.CanvasItemAddSetTransform(n.Id, xf);
+        if (n.Sent is { } s) s.DrawXf = xf;
+    }
+
     List<RItem> RentR() => rsLists.Count > 0 ? rsLists.Pop() : new();
     readonly Stack<List<(RItem Mask, List<RItem> Kids)>> rsClipLists = new();
     List<(RItem Mask, List<RItem> Kids)> RentRClips() => rsClipLists.Count > 0 ? rsClipLists.Pop() : new();
@@ -193,13 +215,11 @@ public partial class As3View
             if (e.RContent != null && e.Content == null) RsFilterOf(e);
     }
 
-    void RsFilterOf(Entry e)
-    {
-        // every DefineShape bitmap fill is Render::Sample_Linear (ShapeNode's sprites); a shape with fills has no grid pieces
-        var f = e.RShape is { Fills.Count: > 0 } ? RenderingServer.CanvasItemTextureFilter.Linear : rsFilter;
-        RenderingServer.CanvasItemSetDefaultTextureFilter(e.RContent.Id, f);
-        RenderingServer.CanvasItemSetDefaultTextureRepeat(e.RContent.Id, rsRepeat);
-    }
+    void RsFilterOf(Entry e) => SendFilter(e.RContent, RsFilterFor(e), rsRepeat);
+
+    // every DefineShape bitmap fill is Render::Sample_Linear (ShapeNode's sprites); a shape with fills has no grid pieces
+    RenderingServer.CanvasItemTextureFilter RsFilterFor(Entry e) =>
+        e.RShape is { Fills.Count: > 0 } ? RenderingServer.CanvasItemTextureFilter.Linear : rsFilter;
 
     // ---- sync ----------------------------------------------------------------------------------------------------
 
@@ -216,7 +236,7 @@ public partial class As3View
     {
         var wanted = RentR();
         bool draws = content != null;
-        if (content != null) wanted.Add(content);
+        if (content != null && content != into) wanted.Add(content);
         RItem clip = null; List<RItem> clipped = null; int clipEnd = 0;
         List<(RItem Mask, List<RItem> Kids)> clips = null;
         Mat? toC = null;
@@ -434,7 +454,7 @@ public partial class As3View
             {
                 var wanted = RentR();
                 bool draws = e.RContent != null;
-                if (draws) wanted.Add(e.RContent);
+                if (draws && e.RContent != e.R) wanted.Add(e.RContent);
                 foreach (var s in b.Drawn)
                 {
                     var se = kidsDeep || s.ChangedBelow || s.Tag is not Entry ? RsSyncObject(s, childNine, blend, e.Map, false, kidsDeep) : (Entry)s.Tag;
@@ -448,9 +468,9 @@ public partial class As3View
             }
             default:
             {
-                // a leaf's only child is its content item (none: no children)
+                // a leaf's only child is its content's slot (none: no children, its content drawn in its holder item)
                 var wanted = RentR();
-                if (e.RContent != null) wanted.Add(e.RContent);
+                if (e.RContent != null && e.RContent != e.R) wanted.Add(e.RContent);
                 e.Show.Draws = e.RContent != null;
                 RsApply(e.R, wanted);
                 ReturnR(wanted);
@@ -469,7 +489,7 @@ public partial class As3View
         if (e.RClear == -2 || e.RClear >= 0 && e.RClear != (clear ? 1 : 0))
         {
             var ci = e.RContent.Id;
-            if (e.RClear != -2) RenderingServer.CanvasItemClear(ci);
+            if (e.RClear != -2) SendClear(e.RContent);
             e.RClear = e.RShape.Emit(ci, clear);
             e.RShape.EmitFills(ci);
         }
@@ -513,39 +533,42 @@ public partial class As3View
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null:
                 e.RShape = new ShapeDraw(o.Symbol, sn, Scope(o.Scope), null);
                 e.RClear = -2;
-                e.RContent = NewItem(e);
+                e.RContent = e.R;
                 RsFilterOf(e);
                 return;
             case AsBitmap bm when bm.bitmapData?.Source is string url:
             {
                 if (ResolveImage(url) is not { } t) return;
                 var s = t.GetSize();
-                var f = Fit(t, bm.bitmapData);
-                e.RContent = NewItem(e);
+                e.RContent = e.R;
                 e.RTex = t;
                 RsFilterOf(e);
-                RenderingServer.CanvasItemSetTransform(e.RContent.Id, new Transform2D(new Vector2(f.X, 0), new Vector2(0, f.Y), Vector2.Zero));
-                t.DrawRectRegion(e.RContent.Id, new Rect2(Vector2.Zero, s), new Rect2(Vector2.Zero, s), null, false, false);
+                SendDrawXf(e.R, FitXf(Fit(t, bm.bitmapData)));
+                t.DrawRectRegion(e.R.Id, new Rect2(Vector2.Zero, s), new Rect2(Vector2.Zero, s), null, false, false);
                 return;
             }
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
             {
                 if (Scope(isc).Bitmap(ib.bitmapData.ImageId) is not { } r) return;
-                e.RContent = NewItem(e);
+                e.RContent = e.R;
                 e.RTex = r.Tex;
                 RsFilterOf(e);
-                r.Tex.DrawRectRegion(e.RContent.Id, new Rect2(Vector2.Zero, r.Region.Size), r.Region, null, false, false);
+                r.Tex.DrawRectRegion(e.R.Id, new Rect2(Vector2.Zero, r.Region.Size), r.Region, null, false, false);
                 return;
             }
         }
         var node = MakeContent(o, sn);
         if (node == null) return;
         e.Content = node;
-        e.RContent = NewItem(e);
+        // a leaf has no other children, so its proxy goes straight under its holder item; a container's content goes in a
+        // slot item of its own, at the bottom of its children
+        e.RContent = o is AsContainer or AsSimpleButton ? NewItem(e) : e.R;
         e.Proxy = new ContentProxy(e.RContent.Id);
         e.Proxy.AddChild(node);
         rsProxied.Add(e);
     }
+
+    static Transform2D FitXf(Vector2 f) => new(new Vector2(f.X, 0), new Vector2(0, f.Y), Vector2.Zero);
 
     void RsDropContent(Entry e)
     {
@@ -563,6 +586,14 @@ public partial class As3View
         e.RShape = null;
         e.RTex = null;
         e.RClear = -1;
+        if (e.RContent != null && e.RContent == e.R)
+        {
+            // content drawn in its holder item: the item keeps its children's state, its own drawing goes
+            SendClear(e.R);
+            SendMaterial(e.R, null);
+            SendFilter(e.R, RenderingServer.CanvasItemTextureFilter.Default, RenderingServer.CanvasItemTextureRepeat.Default);
+            e.RContent = null;
+        }
         if (e.RContent != null)
         {
             // the holder's list still names the old item: given a list without it, RsApply would take it out again
@@ -677,6 +708,7 @@ public partial class As3View
 
     void RsDropEntry(Entry e)
     {
+        if (e.RContent == e.R) e.RContent = null;   // drawn in the holder item, freed below
         RsDropContent(e);
         entries.Remove(e);
         parked.Remove(e);
@@ -732,7 +764,8 @@ public partial class As3View
 
     /// <summary>
     /// The check sync, last: what was sent to the server for each holder (<see cref="RSent"/>) is the entry's transform,
-    /// visibility, colour and z, a content item's material is the entry's, and every child under the view's item has the
+    /// visibility, colour and z, a content item's material, transform and texture filter are the entry's, a proxied content
+    /// node's visibility and transform are its holder chain's, and every child under the view's item has the
     /// parent and draw index the sync recorded, the indices rising in its parent's list.
     /// </summary>
     void RsCheckSent()
@@ -745,7 +778,22 @@ public partial class As3View
             Checked(s.Visible != e.Show.Shown, "sent visibility", e);
             Checked(s.Modulate != e.Modulate, "sent modulate", e);
             Checked(s.Z != e.Z, "sent z", e);
-            if (e.RContent?.Sent is { } cs && e.Content == null) Checked(cs.Material != (e.ContentMaterial?.GetRid() ?? default), "sent material", e);
+            if (e.RContent?.Sent is { } cs && e.Content == null)
+            {
+                Checked(cs.Material != (e.ContentMaterial?.GetRid() ?? default), "sent material", e);
+                // a URL bitmap draws at the fit of its texture to the bitmap data's size, every other content at identity
+                var fit = e.Obj is AsBitmap { bitmapData: { Source: string } bd } && e.RTex != null ? FitXf(Fit(e.RTex, bd)) : Transform2D.Identity;
+                Checked(cs.DrawXf != fit, "sent content transform", e);
+                Checked(cs.Filter != RsFilterFor(e) || cs.Repeat != rsRepeat, "sent texture filter", e);
+            }
+        }
+        // a proxied content node is shown with the holder items above its slot and placed at their chain: the node's own
+        // Visible and Transform are what Godot was given for it
+        foreach (var e in rsProxied)
+        {
+            if (e.Proxy.GetParent() == null || !Chain(e.R, out var t, out bool shown)) continue;
+            Checked(e.Proxy.Visible != shown || e.Proxy.Shown != shown, "sent proxy visibility", e);
+            Checked(e.Proxy.Transform != t, "sent proxy transform", e);
         }
         rsStack.Push(rsRoot);
         while (rsStack.Count > 0)
@@ -819,21 +867,24 @@ public partial class As3View
             return r;
         }
         var items = new Stack<RItem>();
+        if (root.RContent == root.R) RsDrawnAdd(root, r);   // its content drawn in its own item
         if (root.R.Kids != null) foreach (var k in root.R.Kids) if (k.Parent == root.R) items.Push(k);
         while (items.Count > 0)
         {
             var it = items.Pop();
             bool shown = it.Sent?.Visible ?? (it.Entry is not { } ie || it != ie.R || ie.Show.Shown);
             if (!shown) continue;
-            if (it.Entry is { } ce && it == ce.RContent)
-            {
-                string at = $"{ce.Obj.Class?.LocalName} {ce.Obj.InstanceName}";
-                if (ce.Proxy == null) r.Add($"{at} ({(ce.RShape != null ? "shape" : "bitmap")} item)");
-                else if (ce.Proxy.GetParent() != null && ce.Proxy.Shown && ce.Content is { Visible: true } cn) r.Add($"{at} ({cn.GetType().Name} under a proxy)");
-            }
+            if (it.Entry is { } ce && it == ce.RContent) RsDrawnAdd(ce, r);
             if (it.Kids != null) foreach (var k in it.Kids) if (k.Parent == it) items.Push(k);
         }
         return r;
+    }
+
+    static void RsDrawnAdd(Entry e, List<string> r)
+    {
+        string at = $"{e.Obj.Class?.LocalName} {e.Obj.InstanceName}";
+        if (e.Proxy == null) r.Add($"{at} ({(e.RShape != null ? "shape" : "bitmap")} item)");
+        else if (e.Proxy.GetParent() != null && e.Proxy.Shown && e.Content is { Visible: true } cn) r.Add($"{at} ({cn.GetType().Name} under a proxy)");
     }
 
     /// <summary>The check sync: the entries under a deferred object were walked as far as the sync goes (they are kept).</summary>

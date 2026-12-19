@@ -110,6 +110,20 @@ public partial class SpareShapeSyncCheck : Node
         for (int i = 0; i < 3; i++) Frame();
         Is(ContentOf(Only()) != null, "the new shape is not drawn");
 
+        // a url bitmap shown at a size other than its image's: its content is scaled to the bitmap's size, and with the sync
+        // check on, the full syncs compare that scale with the one last sent for it
+        var img = ImageTexture.CreateFromImage(Image.CreateEmpty(4, 4, false, Image.Format.Rgba8));
+        view.ImageLookup = url => url == "test:fit" ? img : null;
+        var bd = (AsBitmapData)rt.GetClass("flash.display.BitmapData").Construct(Rt.Box(8), Rt.Box(12));
+        bd.Source = "test:fit";
+        var bm = (AsBitmap)rt.GetClass("flash.display.Bitmap").Construct(bd);
+        player.Stage.addChild(bm);
+        for (int i = 0; i < 3; i++) Frame();
+        Is(ContentOf(bm) != null, "a url bitmap is not drawn");
+        if (!rs) Is(ContentOf(bm) is Sprite2D { Scale: var sc } && sc == new Vector2(2, 3), "a url bitmap is not scaled to its size");
+        player.Stage.removeChild(bm);
+        Frame();
+
         if (checks) Is(As3View.CheckDiffs == diffs0, $"the full syncs found {As3View.CheckDiffs - diffs0} differences");
         Is(rt.Errors.Count == 0, "script errors");
         view.QueueFree();
