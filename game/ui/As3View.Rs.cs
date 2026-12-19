@@ -839,7 +839,9 @@ public partial class As3View
     /// <summary>The check sync: the entries under a deferred object were walked as far as the sync goes (they are kept).</summary>
     void RsSeenBelow(Entry root)
     {
-        if (root.R.Kids != null) foreach (var k in root.R.Kids) if (k.Parent == root.R) rsStack.Push(k);
+        // from the mask item when there is one: a timeline mask's item holds the objects it masks beside its own holder
+        var top = root.RMask ?? root.R;
+        if (top.Kids != null) foreach (var k in top.Kids) if (k.Parent == top) rsStack.Push(k);
         while (rsStack.Count > 0)
         {
             var it = rsStack.Pop();

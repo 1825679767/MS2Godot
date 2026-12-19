@@ -8,6 +8,7 @@
 #   SCENES_OUT         the folder for logs and results.tsv (default: tmp/scenes-<time> under the tree's parent folder)
 #   SCENES_TIMEOUT     seconds a scene may run (default 600)
 #   SCENES_WRAP        a command put in front of each Godot run (e.g. the machine's heavy-slot script)
+#   MS2_PERF_SYNCCHECK when set (here or in a scene's row), a scene whose full syncs logged differences fails (rc 3)
 #   MS2_SCENES_SERVER  ip:port of a login server, with MS2_RETRY_ACCOUNT=user:password: runs the live scenes; else skipped
 # Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11.
 set -u
@@ -83,12 +84,19 @@ for s in "${scenes[@]}"; do
     if [ $rc = 0 ] && [[ " $e " == *" NO_LOAD_ERRORS=1 "* ]] && grep -a -q 'Failed loading resource' "$tmp/godot-$run.log" "$tmp/run-$run.out" 2>/dev/null; then
       echo "FAIL: engine 'Failed loading resource' in the scene log: $(grep -a -h -m1 'Failed loading resource' "$tmp/godot-$run.log" "$tmp/run-$run.out" | cut -c1-160)" >> "$tmp/run-$run.out"; rc=1
     fi
+    # under the sync check (the scene's row or the caller's env) a scene that passed but whose full syncs found differences
+    # fails: As3View logs one line per difference (the first 200), so any line means the scene ended with CheckDiffs > 0
+    if [ $rc = 0 ] && [ -n "$(env $e sh -c 'printf %s "${MS2_PERF_SYNCCHECK:-}"')" ]; then
+      diffs=$(grep -a -c -E '^MS2_PERF_SYNCCHECK [^:]*: ' "$tmp/run-$run.out")
+      [ "$diffs" = 0 ] || { rc=3; echo "FAIL: the sync check logged $diffs differences (MS2_PERF_SYNCCHECK lines)" >> "$tmp/run-$run.out"; }
+    fi
     [ $rc = 0 ] || break
   done
   secs=$(( $(date +%s) - start ))
   if [ $rc = 0 ]; then st=PASS; elif [ $rc = 124 ]; then st=TIMEOUT; fails=$((fails + 1)); else st=FAIL; fails=$((fails + 1)); fi
   note=
   [ $rc = 0 ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
+  [ $rc != 3 ] || note=$(tail -1 "$tmp/run-$run.out")
   printf '%s\t%s\trc=%s\t%s s\t%s\n' "$st" "$s" "$rc" "$secs" "$note" | tee -a "$out/results.tsv"
 done
 echo "run-all: $(grep -c '^PASS' "$out/results.tsv") passed, $fails failed, $(grep -c '^SKIP' "$out/results.tsv") skipped of ${#scenes[@]}"

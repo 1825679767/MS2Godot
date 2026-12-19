@@ -970,7 +970,8 @@ public partial class As3View : Node2D
     void SeenBelow(Entry root)
     {
         var stack = new Stack<Node>();
-        foreach (var ch in root.Holder.Kids()) stack.Push(ch);
+        // from the mask node when there is one: a timeline mask's node holds the objects it masks beside its own holder
+        foreach (var ch in (root.Mask ?? root.Holder).Kids()) stack.Push(ch);
         while (stack.Count > 0)
         {
             var n = stack.Pop();
