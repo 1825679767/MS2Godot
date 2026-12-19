@@ -948,7 +948,9 @@ public sealed partial class NpcLayer
     /// <summary>The removed npcs whose bodies still stay (for checks).</summary>
     public int Leaving => leaving.Count;
 
-    /// <summary>StartAlphaAnimation on the npc's body: its marked meshes are collected once and set to the fade's first value.</summary>
+    /// <summary>StartAlphaAnimation on the npc's body: its marked meshes are collected once and set to the fade's first value.
+    /// The fade's start and end change the materials the body draws (NodeFade's blended copies go on and off): the hit
+    /// flash's list is gathered again at its next write (SetColorScale writes the render objects of the moment).</summary>
     void StartFade(Inst i, Ms2.Net.Replay.AlphaFade fade)
     {
         if (i.Visual == null) return;
@@ -956,6 +958,7 @@ public sealed partial class NpcLayer
         NodeFade.Collect(i.Visual, i.FadeMeshes);
         i.Fade = fade;
         NodeFade.Set(i.FadeMeshes, fade.Alpha(Now));
+        i.BoostMaterials = null;
     }
 
     /// <summary>A frame of the npc's fade; past its end the last value is set and the fade is over.</summary>
@@ -964,7 +967,7 @@ public sealed partial class NpcLayer
         var f = i.Fade.Value;
         bool over = f.Over(Now);
         NodeFade.Set(i.FadeMeshes, over ? f.To : f.Alpha(Now));
-        if (over) i.Fade = null;
+        if (over) { i.Fade = null; i.BoostMaterials = null; }
     }
 
     /// <summary>CEffectService::RemoveTracked on a live npc (effectservice.cpp:1688-1701): its spawn fade (the tracked

@@ -129,6 +129,36 @@ public partial class NpcStatesCheck : Node3D
         Run(npcs, 0.05f);
         Check(npcs.Leaving == 0 && second.IsQueuedForDeletion(), $"npc {npcId}: the waiting body was not freed the next frame");
 
+        // a hit during the spawn fade: its flash takes the materials the body draws then (the fade's blended copies); a hit after
+        // the fade's end flashes the materials drawn after it (PCBase::AddColorBoost writes the render objects of the moment)
+        const int hit = 3;
+        var add = new FieldAddNpc { ObjectId = hit, NpcId = npcId };
+        add.Stats[0].Health = 100; add.Stats[2].Health = 100;
+        npcs.Add(new NpcAddedEvent(0, add));
+        float scale = table.Find(npcId).DamagedColorScale;
+        MeshInstance3D swapped = null;
+        if (npcs.HoldInfo(hit, out _, out _, out var hitBody) && hitBody != null)
+        {
+            var list = new System.Collections.Generic.List<MeshInstance3D>();
+            NodeFade.Collect(hitBody, list);
+            swapped = list.Find(m => m.HasMeta(NodeFade.Swap));
+        }
+        float Drawn() => (swapped?.GetActiveMaterial(0) as ShaderMaterial)?.GetShaderParameter(ShaderParam.ColorBoost).AsSingle() ?? float.NaN;
+        Check(swapped != null && scale != 0, $"npc {npcId}: no opaque body mesh or no damagedColorScale for the hit flash");
+        Run(npcs, 0.1f);
+        npcs.Hit(hit, NpcHitKind.Cast, -10, true, Ms2.Ui.Skills.HitOwner.Pc, null);
+        npcs.Process(0);
+        Check(npcs.FadeAlpha(hit) != null && Drawn() == 1 + scale, $"npc {npcId}: a hit during the spawn fade drew color_boost {Drawn()}, not {1 + scale}");
+        Run(npcs, 0.6f);
+        npcs.Hit(hit, NpcHitKind.Cast, -10, true, Ms2.Ui.Skills.HitOwner.Pc, null);
+        npcs.Process(0);
+        Check(npcs.FadeAlpha(hit) == null && Drawn() == 1 + scale,
+            $"npc {npcId}: a hit after the spawn fade (with one during it) drew color_boost {Drawn()}, not {1 + scale}: the flash writes the fade's dropped copies");
+        Run(npcs, 0.2f);
+        Check(Drawn() == 1f, $"npc {npcId}: the flash after the fade did not run out ({Drawn()})");
+        npcs.Remove(hit, false);
+        Run(npcs, 0.6f);
+
         // a row that turns the fade off: the first by id with a body
         int still = 0;
         foreach (var row in System.Linq.Enumerable.OrderBy(table.Rows, r => r.Id))
