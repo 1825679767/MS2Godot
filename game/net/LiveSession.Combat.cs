@@ -563,6 +563,53 @@ public partial class LiveSession
                 await frames(60);
                 continue;
             }
+            if (step.StartsWith("magicwatch:"))  // magicwatch:<skill id>:<secs>:<shots>: waits up to secs for an npc magic of that skill, then logs every shown one's place every 6 frames until none is left (5 s at most), with a shot at the first sighting and then every 12 frames up to <shots>
+            {
+                var a = step.Split(':');
+                int sid = int.Parse(a[1]), secs = int.Parse(a[2]), maxShots = int.Parse(a[3]);
+                var scenes = new List<Ms2.Ui.Hud.MagicSceneEffect>();
+                bool Seen() { scenes.Clear(); live.remote?.AllNpcMagicScenes(scenes); return scenes.Exists(m => m.SkillId == sid); }
+                int n = 0;
+                for (; n < 60 * secs && !Seen(); n++) await frames(1);
+                if (!Seen()) { GD.Print($"live: combat magicwatch {sid}: none in {secs} s"); continue; }
+                int taken = 0;
+                for (int f = 0; f < 60 * 5 && Seen(); f++)
+                {
+                    if (f % 6 == 0)
+                        foreach (var m in scenes)
+                            if (m.SkillId == sid) GD.Print($"live: combat magicwatch {sid}: frame {f} magic {m.Key} at {m.At.X:F0} {m.At.Y:F0} {m.At.Z:F0}");
+                    if (f % 12 == 0 && taken < maxShots) Shot($"magic_{sid}_{taken++}.png");
+                    await frames(1);
+                }
+                continue;
+            }
+            if (step.StartsWith("climbup:"))     // climbup:x y z:<frames>: a run at a wall toward a map point, the jump key pressed until the climb starts (cube wall hit in the air), then the up input held for that many frames; logs the highest feet z of the climb
+            {
+                var a = step.Split(':');
+                var c = a[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var at = new Vector3(float.Parse(c[0]), float.Parse(c[2]), -float.Parse(c[1]));
+                int hold = a.Length > 2 ? int.Parse(a[2]) : 600;
+                var pc = live.OwnPlayer;
+                int n = 0;
+                for (; n < 60 * 8 && pc.State != Player.MoveState.Climb; n++)
+                {
+                    hud.DriveTowardScripted(at, false);
+                    pc.JumpHeld = n % 45 < 6;
+                    await frames(1);
+                }
+                pc.JumpHeld = false;
+                bool climbed = pc.State == Player.MoveState.Climb;
+                double top = FieldPortals.ToMs2(pc.GlobalPosition).Z, start = top;
+                for (int f = 0; climbed && f < hold; f++)
+                {
+                    hud.DriveScripted(new Vector2(0, 1), false);
+                    await frames(1);
+                    top = Math.Max(top, FieldPortals.ToMs2(pc.GlobalPosition).Z);
+                }
+                hud.DriveEnd();
+                GD.Print($"live: combat climbup {a[1]}: climb {(climbed ? "taken" : "not taken")} after {n} frames from z {start:F0}, highest feet z {top:F0}, state {pc.State}, at {FieldPortals.ToMs2(pc.GlobalPosition)}");
+                continue;
+            }
             if (step.StartsWith("scan:"))      // scan:x0 y0 x1 y1 cell: the ground height under each cell centre (a ray down), one row per y
             {
                 var c = step[5..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(float.Parse).ToArray();

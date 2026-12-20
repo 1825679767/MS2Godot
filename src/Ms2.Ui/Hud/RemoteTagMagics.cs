@@ -161,6 +161,12 @@ public sealed class RemoteTagMagics
         if (owners.TryGetValue(ownerId, out var o)) o.Magics.SceneEffects(into);
     }
 
+    /// <summary>Every owner's magics still alive (<see cref="OwnTagMagics.LiveMagics"/>).</summary>
+    public void LiveMagics(List<MagicSceneEffect> into)
+    {
+        foreach (var o in owners.Values) o.Magics.LiveMagics(into);
+    }
+
     /// <summary>Every owner's magics' target keep effects now (<see cref="OwnTagMagics.TargetKeepEffects"/>).</summary>
     public void TargetKeepEffects(List<MagicTargetKeepEffect> into)
     {
