@@ -386,6 +386,14 @@ public sealed class MarketBillDialogController : ModalDialogController
         };
     }
 
+    /// <summary>vfunc_13 (@0x140ea7270, uimarketbilldialog.cpp:331): Tab (DIK 0xf), while the movie is loaded, invokes "onTabKey" and takes the key.</summary>
+    public bool TabKey()
+    {
+        if (IsClosed || CloseAsked || Host?.Entity is not { } e) return false;
+        Host.Invoke(e, "onTabKey");
+        return true;
+    }
+
     /// <summary>Cancel (the basket's onClickBuy): m_dgCancel once, then the close.</summary>
     public void Cancel()
     {

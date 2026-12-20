@@ -315,6 +315,23 @@ public class MarketBillDialogTests
         }
     }
 
+    // vfunc_13 (@0x140ea7270): Tab invokes the movie's onTabKey and takes the key while the bill is open.
+    [GameData]
+    [Test]
+    public void TabInvokesTheMoviesOnTabKeyWhileTheBillIsOpen()
+    {
+        var r = new Rig();
+        var invoked = new List<string>();
+        r.Host.Invoked += (_, method, _) => invoked.Add(method);
+        Assert.That(r.C.TabKey(), Is.True);
+        Assert.That(invoked, Is.EqualTo(new[] { "onTabKey" }));
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True);
+        invoked.Clear();
+        Assert.That((r.C.TabKey(), invoked), Is.EqualTo((false, new List<string>())), "a closed bill does not take the key");
+    }
+
     [GameData]
     [Test]
     public void ChangingAnOptionMovesTheSums()

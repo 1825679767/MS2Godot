@@ -101,4 +101,11 @@ public partial class HudScene
         GD.Print($"merat bill: load={marketBillMovie.Loaded}");
         uiRoot.AddChild(marketBillMovie);
     }
+
+    /// <summary>UIMarketBillDialog::vfunc_13's Tab: the movie's onTabKey moves the text focus (uimarketbilldialog.cpp:331).</summary>
+    bool MarketBillKeys(InputEventKey k)
+    {
+        if (!MarketBillOpen || !ViewShown(marketBillMovie) || k.Keycode != Key.Tab) return false;
+        return marketBill.TabKey();
+    }
 }
