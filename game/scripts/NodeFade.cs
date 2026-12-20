@@ -100,13 +100,28 @@ public static class NodeFade
     public static ShaderMaterial GlowFadeCopy(MeshInstance3D g) => g.HasMeta(GlowCopy) ? g.GetMeta(GlowCopy).As<ShaderMaterial>() : null;
 
     /// <summary>Puts <paramref name="m"/> on as the glow twin's material outside the fade: under a fade it is kept for the
-    /// restore and the twin draws a new fade copy of it (its form kept), else it is the override.</summary>
+    /// restore and the twin draws a new fade copy of it (its form kept), else it is the override. The fade copy it replaces
+    /// is disposed (its only holders are the metas and ActorSeqEffects' slot, which reads GlowFadeCopy again right after).
+    /// Under a fade with a null <paramref name="m"/> or one with no glow form, the fade state goes: no copy, no kept material,
+    /// node_alpha 1, and <paramref name="m"/> is the override (the fade's next step makes a copy of it again if it can).</summary>
     public static void SetGlowBase(MeshInstance3D g, ShaderMaterial m)
     {
-        if (!g.HasMeta(GlowCopy) || FadeCopy(g, m) is not { } copy) { g.MaterialOverride = m; return; }
-        g.SetMeta(GlowOwn, m);
-        g.SetMeta(GlowCopy, copy);
-        g.MaterialOverride = copy;
+        if (!g.HasMeta(GlowCopy)) { g.MaterialOverride = m; return; }
+        var old = g.GetMeta(GlowCopy).As<ShaderMaterial>();
+        if (FadeCopy(g, m) is { } copy)
+        {
+            g.SetMeta(GlowOwn, m);
+            g.SetMeta(GlowCopy, copy);
+            g.MaterialOverride = copy;
+        }
+        else
+        {
+            g.RemoveMeta(GlowCopy);
+            g.RemoveMeta(GlowOwn);
+            g.MaterialOverride = m;
+            g.SetInstanceShaderParameter(ShaderParam.NodeAlpha, 1f);
+        }
+        if (!ReferenceEquals(old, m)) old?.Dispose();
     }
 
     /// <summary>Sets a parameter of the glow twin's material outside the fade (<see cref="GlowBase"/>) and of the fade's copy

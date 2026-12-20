@@ -293,8 +293,19 @@ public partial class NodeFadeCheck : Node
         static bool Casting(GeometryInstance3D m) => m.Visible && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off;
 
         NodeFade.Set(root, 0.5f, false);
-        Check(NodeFade.GlowBase(g) == own && NodeFade.GlowFadeCopy(g) is { } first && g.MaterialOverride == first,
+        var first = NodeFade.GlowFadeCopy(g);
+        Check(NodeFade.GlowBase(g) == own && first != null && g.MaterialOverride == first,
             "glow followers: under the fade the twin's base is not its own material or it does not draw the fade's copy");
+        // a null base mid-fade (a writer taking its material off): the fade state goes with the copy, the next step makes one again
+        NodeFade.SetGlowBase(g, null);
+        Check(g.MaterialOverride == null && NodeFade.GlowFadeCopy(g) == null && NodeFade.GlowBase(g) == null && Param(g) == 1f
+            && first != null && !GodotObject.IsInstanceValid(first),
+            $"glow followers: a null base mid-fade left fade state (copy {NodeFade.GlowFadeCopy(g) != null}, node_alpha {Param(g)}, old copy alive {first != null && GodotObject.IsInstanceValid(first)})");
+        NodeFade.SetGlowBase(g, own);
+        NodeFade.Set(root, 0.5f, false);
+        first = NodeFade.GlowFadeCopy(g);
+        Check(first != null && g.MaterialOverride == first && NodeFade.GlowBase(g) == own && Param(g) == 0.5f,
+            "glow followers: after a null base the fade's next step did not make a copy of the base put back");
         // ActorSeqEffects.EnsureGlowMat's SEQ_UV copy, put on mid-fade
         var seq = MaterialCopy.Of(own);
         seq.Shader = ModelBuilder.SeqUvForm(own.Shader);
@@ -303,6 +314,7 @@ public partial class NodeFadeCheck : Node
         Check(fc != null && fc != seq && NodeFade.GlowBase(g) == seq && fc == NodeFade.GlowFadeCopy(g) && ModelBuilder.HasSeqUv(fc.Shader)
             && ModelBuilder.HasInstanceParams(fc.Shader) && Param(g) == 0.5f,
             $"glow followers: a SEQ_UV copy put on mid-fade does not draw in the SEQ_UV fade form ({(fc == seq ? "the copy itself" : fc?.Shader?.ResourcePath)}, node_alpha {Param(g)})");
+        Check(first != null && !GodotObject.IsInstanceValid(first), "glow followers: the fade copy SetGlowBase replaced was not disposed");
         // a chaos layer on the twin's mesh, mid-fade: the switch writes the base and the fade's copy
         var onLit = ChaosLayers.Add(l, 5, default);
         Check(fc.GetShaderParameter(ShaderParam.ChaosGlow).AsBool() && seq.GetShaderParameter(ShaderParam.ChaosGlow).AsBool(),
