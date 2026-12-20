@@ -17,6 +17,26 @@ public partial class HudScene
     string eventFieldXBlock;                           // the field data UpdateVisible reads, cached per field
     FieldData eventFieldData;
 
+    /// <summary>Scripted runs: whether the "Go to Event Map" dialog is up.</summary>
+    public bool EnterEventFieldOpenScripted => enterEventFieldMovie != null && enterEventField is { Closing: false };
+
+    /// <summary>Scripted runs: the top-right event row (table/alignwidget.xml's first widget) as laid out, per entity its stage x, y,
+    /// width, visibility, editAlign and whether the align widgets hold it; null for an entity not loaded.</summary>
+    public (string Name, int X, int Y, int W, bool Visible, int EditAlign, bool Held)?[] EventRowScripted()
+    {
+        Ms2.Ui.UiController[] row = { enterEventField, dtEvent, dtAttend };
+        var r = new (string, int, int, int, bool, int, bool)?[row.Length];
+        for (int i = 0; i < row.Length; i++)
+        {
+            if (row[i]?.Host?.Entity is not { } e) continue;
+            var h = row[i].Host;
+            r[i] = (row[i].TypeName, (int)Ms2.Avm2.Rt.ToNumber(h.Get(e, "x")), (int)Ms2.Avm2.Rt.ToNumber(h.Get(e, "y")),
+                (int)Math.Ceiling(Ms2.Avm2.Rt.ToNumber(h.Get(e, "width"))), Ms2.Avm2.Rt.ToBoolean(h.Get(e, "visible")), row[i].EditAlign,
+                alignWidgets?.HasWidgetForEntity(row[i], false) == true);
+        }
+        return r;
+    }
+
     void EventFieldPane()
     {
         enterEventField ??= NewEnterEventField();
@@ -90,10 +110,13 @@ public partial class HudScene
         enterEventFieldMovie = null;
     }
 
-    /// <summary>The minimap's OnLoadComplete (uiminimapentity.cpp:1120): LayoutAndClear on 0x4f00.</summary>
+    /// <summary>The minimap's OnLoadComplete (uiminimapentity.cpp:1119-1124): LayoutAndClear (FUN_1422dc450) on 0x4f00, 0x4f01 and the
+    /// level-up package widget (0x4f5e), the dialogs that place themselves by the minimap when the align widgets do not hold them.</summary>
     void EventFieldMinimapLoaded()
     {
         if (enterEventFieldMovie != null) enterEventFieldMovie.LayoutLoaded();
+        if (dtEventMovie != null && dtEvent is { IsClosed: false }) dtEventMovie.LayoutLoaded();
+        if (eventWidgets?.Find(m => m.Host.Controller is LevelUpPackageWidgetController) is { } package) package.LayoutLoaded();
     }
 
     /// <summary>UIEnterEventFieldDialog::vfunc_72 while it is loaded.</summary>

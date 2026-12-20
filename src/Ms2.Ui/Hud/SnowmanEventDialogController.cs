@@ -25,6 +25,9 @@ public sealed class SnowmanEventDialogController : UiController
     public override string TypeName => "SnowmanEventDialog";
     /// <summary>The ctor's SetFlag(0, 1).</summary>
     public override bool AlwaysOn => true;
+    /// <summary>No SetTweenEnabled in the ctor (@0x140e943b0): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
 
     readonly SnowmanBoard board;
     bool listening;

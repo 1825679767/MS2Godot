@@ -23,6 +23,9 @@ public sealed class OxQuizDialogController : UiController
     public override string TypeName => Name;
     protected override string EntityMethod => "setQuizPromoteCooltime";
     public override bool AlwaysOn => true;
+    /// <summary>No SetTweenEnabled in the ctor (@0x140e6e400): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>The HomeAction send (SendOp 0x90).</summary>
     public Action<UgcOxRequest> Send = _ => { };

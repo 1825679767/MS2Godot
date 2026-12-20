@@ -26,6 +26,9 @@ public sealed class EnterEventFieldDialogController : UiController
     protected override string EntityMethod => "alignment";
     public override string TypeName => "EnterEventFieldDialog";   // GetTypeName (@0x140f3fbe0)
     public override bool AlwaysOn => true;                         // ctor SetFlag(0, 1)
+    /// <summary>No SetTweenEnabled in the ctor (@0x140f3fb10): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>The ms tick of m_tick (Unk_IntervalTimer).</summary>
     public Func<uint> NowMs = () => (uint)Environment.TickCount;

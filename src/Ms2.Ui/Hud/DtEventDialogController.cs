@@ -14,8 +14,8 @@ namespace Ms2.Ui.Hud;
 /// <see cref="UpdateItem"/> (vfunc_85) on the active ones: a changed step is a new slot (vfunc_87, updateItem with change = 1), a past-the-end step
 /// is removeItem (vfunc_86) and the item goes back to the pending map. The movie's createTooltip asks getTooltip(eventID), the item tooltip of the
 /// event's current step (vfunc_49 @0x140f38160).
-/// STILL-OPEN: the dialog's place near the minimap (vfunc_43 @0x140f35e30) and its align-widget layout request after addItem have no counterpart;
-/// no DTReward event row in either data set, so only injected events and the unit tests cover it.
+/// The align widgets (table/alignwidget.xml, top right) hold the dialog; addItem asks them for a layout. Not held, <see cref="Layout"/>
+/// (vfunc_43) places it left of the minimap. No DTReward event row in either data set, so only injected events and the unit tests cover it.
 /// </summary>
 public sealed class DtEventDialogController : UiController
 {
@@ -27,6 +27,9 @@ public sealed class DtEventDialogController : UiController
     public override string TypeName => "DTEventDialog";
     /// <summary>The ctor's SetFlag(0, 1) (@0x140f359b0).</summary>
     public override bool AlwaysOn => true;
+    /// <summary>No SetTweenEnabled in the ctor (@0x140f359b0): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>RewardItem: the event and its current step, start and seconds done.</summary>
     sealed class Reward
@@ -47,6 +50,9 @@ public sealed class DtEventDialogController : UiController
     long lastTickMs = long.MinValue;
 
     public DtEventDialogController(DtEventBoard board) { this.board = board; }
+
+    /// <summary>FindMinimapDialog(0x4e29): its load state and its clip's global x; null without a minimap.</summary>
+    public Func<(bool Loaded, double? X)?> Minimap = () => null;
     public DtEventBoard Board => board;
 
     public int ActiveCount => active.Count;
@@ -145,7 +151,24 @@ public sealed class DtEventDialogController : UiController
         Host.Invoke(Host.Entity, "addItem", Host.Obj(
             ("eventID", (uint)r.Ctx.Id), ("bindID", bind), ("itemCount", step.E),
             ("remainTime", DtEventBoard.FormatTimeSpan(p.Remain)), ("gaugeRate", p.Gauge), ("vibrate", p.Vibrate ? 1 : 0)));
+        Host.Model?.AlignWidgets?.RequestLayout(false);   // (uidteventdialog.cpp:374) the row widens: lay it out again
         return 1;
+    }
+
+    /// <summary>
+    /// vfunc_43 (@0x140f35e30, uidteventdialog.cpp:245), when the align widgets do not hold the dialog: one that keeps its place stays; else,
+    /// with the minimap there, a minimap not loaded yet marks the dialog for re-alignment (m_60), a loaded one places it at y 0x1c with its
+    /// right edge on the minimap clip's global x (not left of 0). No minimap: nothing.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (Host?.Entity == null) return;
+        if (KeepsPlace(stageW, stageH)) return;
+        if (Minimap() is not { } mm) return;
+        if (!mm.Loaded) { MarkRealign(); return; }
+        int x = 0;
+        if (mm.X is { } gx) x = (int)(gx - Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width"))));
+        SetPositionInt(x > 0 ? x : 0, 0x1c);
     }
 
     /// <summary>vfunc_85 (@0x140f36fb0): 0 past the last step (removeItem), a changed step is vfunc_87, else updateItem {eventID, remainTime, gaugeRate, vibrate}.</summary>

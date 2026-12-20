@@ -58,7 +58,7 @@ public partial class HudScene
     {
         if (DtEventOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         if (dtEventMovie != null) { dtEventMovie.Host.Unload(); dtEventMovie.QueueFree(); dtEventMovie = null; }
-        var c = new DtEventDialogController(live.DtEventBoard);
+        var c = new DtEventDialogController(live.DtEventBoard) { Minimap = EventFieldMinimap };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
