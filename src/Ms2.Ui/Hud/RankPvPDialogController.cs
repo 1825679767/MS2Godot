@@ -18,6 +18,7 @@ public sealed class RankPvPDialogController : UiController, IMessageBoxListener,
     public RankPvPDialogController(PvpManager pvp) => Pvp = pvp ?? new PvpManager(new PvpRankingList());
 
     public override string Movie => "uirankpvpdialog";
+    protected override bool TweenEnabled => true;   // UIRankPvPDialog ctor: SetTweenEnabled(1) (uirankpvpdialog.cpp:93)
     /// <summary>Unused: the movie classes (RankPvPDialog, PvpRankDialog) add no public method, see FindEntity.</summary>
     protected override string EntityMethod => "";
     public override string TypeName => Name;                 // GetTypeName (@0x140f920b0)

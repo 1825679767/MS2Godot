@@ -21,6 +21,7 @@ public sealed class CartoonDialogController : UiController, ICartoonPages
     public CartoonBook Book => book;
 
     public override string Movie => "uicartoondialog";
+    protected override bool TweenEnabled => true;   // UICartoonDialog ctor: SetTweenEnabled(1) (uicameraeditdialog.cpp:605)
     public override string TypeName => "CartoonDialog";           // GetTypeName
     protected override string EntityMethod => "alignment";        // Dialog's
 

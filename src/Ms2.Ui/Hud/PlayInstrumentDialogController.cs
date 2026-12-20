@@ -36,6 +36,7 @@ public sealed class PlayInstrumentDialogController : UiController
     };
 
     public override string Movie => "uiplayinstrumentdialog";
+    protected override bool TweenEnabled => true;   // UIPlayInstrumentDialog ctor: SetTweenEnabled(1) (uiplayinstrumentdialog.cpp:396)
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.Instrument.PlayInstrumentDialog";
     public override string TypeName => "PlayInstrumentDialog";

@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 public partial class PetSystemDialogController : UiController, IPetEquipSlotOwner
 {
     public override string Movie => "uipetsystemdialog";
+    protected override bool TweenEnabled => true;   // UIPetSystemDialog ctor: SetTweenEnabled(1) (uipetsystemdialog.cpp:81)
     protected override string EntityMethod => "alignment";     // Dialog's public method (onChangeTab is private)
     public override string TypeName => "PetSystemDialog";
     /// <summary>UIPetSystemDialog::vfunc_82 (@0x140e74420, uipetsystemdialog.cpp:203): current page's vfunc_8, -1 without one.</summary>

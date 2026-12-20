@@ -47,6 +47,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public override int ListedType => PcInfoDialog ? 0x4ec8 : 0x2711;
 
     public override string Movie => "uimyinfodialog";
+    protected override bool TweenEnabled => true;   // UIMyInfoDialog: its base UIPCInfoDialog ctor SetTweenEnabled(1) (uipcinfodialog.cpp:237)
     protected override string EntityMethod => "setTodayMemo";
     public override string TypeName => "MyInfoDialog";
     /// <summary>m_5c: UIPCInfoDialog's ctor sets it (FUN_1422dc3b0(1), uipcinfodialog.cpp:238) and UIMyInfoDialog inherits UIPCInfoDialog (uimyinfodialog.h:32).</summary>

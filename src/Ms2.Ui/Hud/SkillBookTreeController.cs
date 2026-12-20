@@ -24,6 +24,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public bool JobChange01;
 
     public override string Movie => JobChange01 ? "uiskillbooktreedialog_jobchange01" : "uiskillbooktreedialog";
+    protected override bool TweenEnabled => true;   // UISkillBookTreeDialog ctor: SetTweenEnabled(1) (uiskillbookautodistributedialog.cpp:461)
     protected override string EntityMethod => "setRemainSkillPoint";
     /// <summary>GetTypeName @0x140ec51c0.</summary>
     public override string TypeName => JobChange01 ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog";

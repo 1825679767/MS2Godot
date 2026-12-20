@@ -94,6 +94,7 @@ public static class SystemShopFlow
 public sealed class SystemShopController : UiController, Hud.IItemScrollSlotOwner
 {
     public override string Movie => "uisystemshopdialog";
+    protected override bool TweenEnabled => true;   // UISystemShopDialog ctor: SetTweenEnabled(1) (uisystemshopdialog.cpp:202)
     protected override string EntityMethod => "setShop";
     public override string TypeName => "SystemShopDialog";   // GetTypeName (@0x140fa4250)
     public override bool AlwaysOn => true;                   // ctor SetFlag(0, 1) (uisystemshopdialog.cpp:201)

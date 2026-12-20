@@ -152,6 +152,7 @@ public sealed class CubeBillDialogController : UiController
     public const int RedMeratUGCDesign = 0x61;
 
     public override string Movie => "uiugccubebilldialog";
+    protected override bool TweenEnabled => true;   // UIUGCCubeBillDialog ctor: SetTweenEnabled(1) (uiugccubebilldialog.cpp:63)
     protected override string EntityMethod => "setData";
     public override string TypeName => "UGCCubeBillDialog";
 

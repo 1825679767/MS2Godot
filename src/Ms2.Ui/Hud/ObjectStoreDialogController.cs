@@ -20,6 +20,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ObjectStoreDialogController : StoreDialogController
 {
     public override string Movie => "uiobjectstoredialog";
+    protected override bool TweenEnabled => true;   // UIObjectStoreDialog ctor: SetTweenEnabled(1) (uiobjectstoredialog.cpp:92)
     /// <summary>GetTypeName (@0x141a725e0).</summary>
     public override string TypeName => "ObjectStoreDialog";
     /// <summary>UIObjectStoreDialog inherits UIDialog directly and leaves m_5c = 0 (uiobjectstoredialog.cpp:88).</summary>

@@ -18,6 +18,7 @@ public sealed class PvPResultDialogController : UiController
     public PvPResultDialogController(PvpRankingList ranking, GameTables tables) { Ranking = ranking; Tables = tables; }
 
     public override string Movie => "uipvpresultdialog";
+    protected override bool TweenEnabled => true;   // UIPvPResultDialog ctor: SetTweenEnabled(1) (uipvpresultdialog.cpp:86)
     /// <summary>PvPResultDialog's own method (scaleform.ms2.controls.dialog.PVP.PvPResultDialog).</summary>
     protected override string EntityMethod => "showLastResult";
     public override string TypeName => Name;                 // GetTypeName (@0x141343a70)

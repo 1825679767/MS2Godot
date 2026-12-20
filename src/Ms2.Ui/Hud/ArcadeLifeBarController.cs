@@ -16,6 +16,7 @@ public sealed class ArcadeLifeBarController : UiController
     public const int OffsetY = 120;
 
     public override string Movie => "uiarcadelifebar";
+    protected override bool TweenEnabled => true;   // UIArcadeLifeBar ctor: SetTweenEnabled(1) (uiarcadelifebar.cpp:25)
     protected override string EntityMethod => "setlife";
     /// <summary>GetTypeName (@0x140ef5030).</summary>
     public override string TypeName => "ArcadeLifeBar";

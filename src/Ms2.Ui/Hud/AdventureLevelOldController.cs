@@ -13,5 +13,6 @@ public sealed class AdventureLevelOldController : AdventureLevelController
 {
     public override string TypeName => "AdventureLevelOldDialog";      // GetTypeName (@0x140ba54f0)
     public override string Movie => "uiadventurelevelolddialog";
+    protected override bool TweenEnabled => true;   // UIAdventureLevelOldDialog ctor: SetTweenEnabled(1) (uiadventurelevelolddialog.cpp:197)
     protected override bool HasMissions => false;
 }

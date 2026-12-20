@@ -26,6 +26,7 @@ public sealed class ShadowExpeditionBossBarController : UiController, IScoreBoar
     public const int TopOffset = 0x8c;
 
     public override string Movie => "uishadowexpeditionbossbar";
+    protected override bool TweenEnabled => true;   // UIShadowExpeditionBossBar ctor: SetTweenEnabled(1) (uishadowexpeditionbossbar.cpp:243)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x140f9cdb0).</summary>
     public override string TypeName => "ShadowExpeditionBossBar";

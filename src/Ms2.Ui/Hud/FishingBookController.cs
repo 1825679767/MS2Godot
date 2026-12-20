@@ -27,6 +27,7 @@ public sealed class FishingBookController : UiController
 
     public override string TypeName => "FishingBookDialog";          // GetTypeName (@0x140f412e0)
     public override string Movie => "uifishingbookdialog";
+    protected override bool TweenEnabled => true;   // UIFishingBookDialog ctor: SetTweenEnabled(1) (uifishingbookdialog.cpp:105)
     protected override string EntityMethod => "setFisher";
 
     /// <summary>Slots per page (0x14, IsValidPage @0x140f42cd0).</summary>

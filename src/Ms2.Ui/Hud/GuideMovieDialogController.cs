@@ -17,6 +17,7 @@ public sealed class GuideMovieDialogController : ModalDialogController
     public override int TypeId => UiId;
 
     public override string Movie => "uiguidemoviedialog";
+    protected override bool TweenEnabled => true;   // UIIGuideMovieDialog ctor: SetTweenEnabled(1) (unit_1412c3ac0_uiiguide-moviedialog.cpp:36)
     protected override string EntityMethod => "initData";
     public override string TypeName => "GuideMovieDialog";
 

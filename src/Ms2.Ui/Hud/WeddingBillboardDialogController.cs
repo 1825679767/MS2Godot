@@ -22,6 +22,7 @@ public sealed class WeddingBillboardDialogController : UiController
     public const int PageSize = 12;
 
     public override string Movie => "uiweddingbillboarddialog";
+    protected override bool TweenEnabled => true;   // UIWeddingBillboardDialog ctor: SetTweenEnabled(1) (uiweddingbillboarddialog.cpp:123)
     /// <summary>Unused: the movie class adds no public method (only the compiler's component setup), see <see cref="FindEntity"/>.</summary>
     protected override string EntityMethod => "";
     /// <summary>The movie class (dialog.Wedding.WeddingBillboardDialog) adds no public method, so the entity is found by its class.</summary>

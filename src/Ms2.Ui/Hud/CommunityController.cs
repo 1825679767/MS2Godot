@@ -28,6 +28,7 @@ public sealed record NearbyPlayer(long CharacterId, string Name, string Portrait
 public sealed class CommunityController : UiController, IMessageBoxListener
 {
     public override string Movie => "uicommunitydialog";
+    protected override bool TweenEnabled => true;   // UICommunityDialog ctor: SetTweenEnabled(1) (uibuddyeventlistener.cpp:289)
     protected override string EntityMethod => "buildBuddyList";
     /// <summary>GetTypeName (@0x1418d3bf0).</summary>
     public override string TypeName => "CommunityDialog";

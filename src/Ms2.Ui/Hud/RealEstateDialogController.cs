@@ -27,6 +27,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
     public const int UiId = 0x4e76;
 
     public override string Movie => "uirealestatedialog";
+    protected override bool TweenEnabled => true;   // UIRealEstateDialog ctor: SetTweenEnabled(1) (uirealestatedialog.cpp:157)
     protected override string EntityMethod => "initData";
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uirealestatedialog.cpp:182 and :210): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>

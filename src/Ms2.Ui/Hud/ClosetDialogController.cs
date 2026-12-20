@@ -56,6 +56,7 @@ public sealed class ClosetTab
 public sealed class ClosetDialogController : UiController
 {
     public override string Movie => "uiclosetdialog";
+    protected override bool TweenEnabled => true;   // UIClosetDialog ctor: SetTweenEnabled(1) (uiclosetdialog.cpp:400)
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => Name;

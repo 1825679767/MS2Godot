@@ -27,6 +27,7 @@ public sealed class WeddingInvitationDialogController : UiController
     const string EntityClass = "scaleform.ms2.controls.dialog.Wedding.WeddingInvitationDialog";
 
     public override string Movie => "uiweddinginvitationdialog";
+    protected override bool TweenEnabled => true;   // UIWeddingInvitationDialog ctor: SetTweenEnabled(1) (uiweddinginvitationdialog.cpp:104)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName (@0x140fe5860).</summary>

@@ -20,6 +20,7 @@ public sealed class VipGoodsShopDialogController : UiController
     public const int BonusSlotIconType = 0x415; // CreateItemInfoSlot(bindId, item, 0, 0x415, 0) (uivipgoodsshopdialog.cpp:374)
 
     public override string Movie => "uivipgoodsshopdialog";
+    protected override bool TweenEnabled => true;   // UIVIPGoodsShopDialog ctor: SetTweenEnabled(1) (uivipgoodsshopdialog.cpp:127)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x140fb9c30, uivipgoodsshopdialog.cpp:137).</summary>
     public override string TypeName => "VIPGoodsShopDialog";

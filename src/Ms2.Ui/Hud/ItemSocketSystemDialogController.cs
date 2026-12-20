@@ -17,6 +17,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemSocketSystemDialogController : ModalDialogController
 {
     public override string Movie => "uiitemsocketsystemdialog";
+    protected override bool TweenEnabled => true;   // UIItemSocketSystemDialog ctor: SetTweenEnabled(1) (uiitemsocketsystemdialog.cpp:144)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemSocketSystemDialog";
 

@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemRepackingScrollDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitemrepackingscrolldialog";
+    protected override bool TweenEnabled => true;   // UIItemRePackingScrollDialog ctor: SetTweenEnabled(1) (uiitemrepackingscrolldialog.cpp:181)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemRePackingScrollDialog";
 

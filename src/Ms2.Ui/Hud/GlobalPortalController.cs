@@ -22,6 +22,7 @@ public sealed class GlobalPortalController : UiController
     public const int GameSceneId = 0x620000c;
 
     public override string Movie => "uiglobalportaldialog";
+    protected override bool TweenEnabled => true;   // UIGlobalPortalDialog ctor: SetTweenEnabled(1) (uiglobalportaldialog.cpp:78)
     protected override string EntityMethod => "alignment";        // Dialog's
     public override string TypeName => "GlobalPortalDialog";      // GetTypeName (@0x1412c22b0)
     public override bool AlwaysOn => true;                          // ctor SetFlag(0, 1)

@@ -51,6 +51,7 @@ public class HomeSaveSlotDialogController : UiController
     public const int SlotCount = 5;
 
     public override string Movie => "uihomesaveslotdialog";
+    protected override bool TweenEnabled => true;   // UIHomeSaveSlotDialog ctor: SetTweenEnabled(1) (unit_140fa9eb0_uihomesaveslotdialog.cpp:143)
     protected override string EntityMethod => "setSlot";
     public override string TypeName => "HomeSaveSlotDialog";
 

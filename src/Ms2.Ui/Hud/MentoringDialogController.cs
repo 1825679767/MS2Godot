@@ -20,6 +20,7 @@ public sealed class MentoringDialogController : UiController
 {
     public override string TypeName => "MentoringDialog";        // GetTypeName (@0x140e5e330)
     public override string Movie => "uimentoringdialog";
+    protected override bool TweenEnabled => true;   // UIMentoringDialog ctor: SetTweenEnabled(1) (uimentoringrewardpage.cpp:54)
     protected override string EntityMethod => "setTabCount";
 
     /// <summary>vfunc_48: the dialog's UI id.</summary>

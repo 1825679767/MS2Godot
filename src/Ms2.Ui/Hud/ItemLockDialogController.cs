@@ -24,6 +24,7 @@ public interface IItemLockSlotOwner
 public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IItemLockSlotOwner
 {
     public override string Movie => "uiitemlockdialog";
+    protected override bool TweenEnabled => true;   // UIItemLockDialog ctor: SetTweenEnabled(1) (uiitemlockdialog.cpp:106)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemLockDialog";
 

@@ -18,6 +18,7 @@ namespace Ms2.Ui.Hud;
 public sealed class WorldChampionRewardDialogController : UiController
 {
     public override string Movie => "uiworldchampionrewarddialog";
+    protected override bool TweenEnabled => true;   // UIWorldChampionRewardDialog ctor: SetTweenEnabled(1) (uiworldchampionrewarddialog.cpp:194)
     public override string TypeName => Name;
     public const string Name = "WorldChampionRewardDialog";
     public const int UiId = 0x4f68;

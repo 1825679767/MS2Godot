@@ -26,6 +26,7 @@ public sealed class TimeRunEventDialogController : UiController
     public const int TimeRunMission = 3;
 
     public override string Movie => "uitimeruneventdialog";
+    protected override bool TweenEnabled => true;   // UITimeRunEventDialog ctor: SetTweenEnabled(1) (uitimeruneventdialog.cpp:74)
     protected override string EntityMethod => "setDay";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "TimeRunEventDialog";

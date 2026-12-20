@@ -24,6 +24,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The blocked action of OnClickCreateGuild (uiguilddialog.cpp:737).</summary>
     public const int CreateGuildAction = 7;
     public override string Movie => "uiguilddialog";
+    protected override bool TweenEnabled => true;   // UIGuildDialog ctor: SetTweenEnabled(1) (uiguilddialog.cpp:279)
     protected override string EntityMethod => "showGuildDialog";
     /// <summary>GetTypeName (@0x1419625d0).</summary>
     public override string TypeName => "GuildDialog";

@@ -68,6 +68,7 @@ public sealed class MarketBillParam
 public sealed class MarketBillDialogController : ModalDialogController
 {
     public override string Movie => "uimarketbilldialog";
+    protected override bool TweenEnabled => true;   // UIMarketBillDialog ctor: SetTweenEnabled(1) (uimarketbilldialog.cpp:283)
     protected override string EntityMethod => "initData";
     public override string TypeName => "MarketBillDialog";
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uimarketbilldialog.cpp:284)

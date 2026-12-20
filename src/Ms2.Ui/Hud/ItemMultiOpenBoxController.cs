@@ -17,6 +17,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemMultiOpenBoxController : ModalDialogController
 {
     public override string Movie => "uiitemmultiopenboxdialog";
+    protected override bool TweenEnabled => true;   // UIItemMultiOpenBoxDialog ctor: SetTweenEnabled(1) (uiitemmultiopenboxdialog.cpp:48)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemMultiOpenBoxDialog";   // @0x140c3f470
     public const int UiId = 0x4f88;

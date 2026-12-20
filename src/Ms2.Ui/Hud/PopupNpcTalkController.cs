@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class PopupNpcTalkController : UiController
 {
     public override string Movie => "uipopupnpctalkdialog";
+    protected override bool TweenEnabled => true;   // UIPopupNpcTalkDialog ctor: SetTweenEnabled(1) (uipopupnpctalkdialog.cpp:74)
     /// <summary>scaleform.ms2.controls.dialog.PopupNpcTalk's own method.</summary>
     protected override string EntityMethod => "setPortrait";
     public override string TypeName => "PopupNpcTalkDialog";     // GetTypeName (:@0x140e769d0)

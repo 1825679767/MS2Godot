@@ -16,6 +16,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemPetTrainingDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitempettrainingdialog";
+    protected override bool TweenEnabled => true;   // UIItemPetTrainingDialog ctor: SetTweenEnabled(1) (uiitempettrainingdialog.cpp:95)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemPetTrainingDialog";
 

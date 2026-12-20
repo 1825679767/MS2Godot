@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 /// </remarks>
 public sealed class LearningQuestController : UiController
 {
+    protected override bool TweenEnabled => true;   // UILearningQuestDialog ctor: SetTweenEnabled(1) (uilearningquestdialog.cpp:117)
     /// <summary>CLearningQuestData (learningquesttable.cpp), one &lt;learning&gt; row. <see cref="QuestKind"/> is the
     /// required quest's GetKind (basic account, m_2c): 0 a character quest, else an account quest.</summary>
     public sealed record Learning(int Id, int Category, string Movie, ushort ReqLevel, int ReqQuest, int ReqField, int GotoField,

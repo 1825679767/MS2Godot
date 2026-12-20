@@ -18,6 +18,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
     public const string ConfirmTag = "confirmName";
 
     public override string Movie => "uirealestatesell";
+    protected override bool TweenEnabled => true;   // UIRealEstateSell ctor: SetTweenEnabled(1) (uirealestatesell.cpp:84)
     protected override string EntityMethod => "initData";
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uirealestatesell.cpp:111 and :137): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>

@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 public sealed class DesignLabBrowseController : UiController
 {
     public override string Movie => "uimaillistdialog";
+    protected override bool TweenEnabled => true;   // UIMailListDialog ctor: SetTweenEnabled(1) (uimaillistdialog.cpp:330)
     protected override string EntityMethod => "setMailInfo";
     public override string TypeName => "DesignLabBrowseDialog";
 

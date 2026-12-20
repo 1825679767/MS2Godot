@@ -32,6 +32,7 @@ public sealed class JobChangeDialogController : UiController
     }
 
     public override string Movie => "uijobchangedialog";
+    protected override bool TweenEnabled => true;   // UIJobChangeDialog ctor: SetTweenEnabled(1) (uijobchangedialog.cpp:114)
     public override string TypeName => TypeNameOf;     // GetTypeName (@0x1419db1b0)
     public override int LoadLayer => CommonDepth.Scene;         // m_2c = 0xc in the ctor
     protected override string EntityMethod => "alignment";

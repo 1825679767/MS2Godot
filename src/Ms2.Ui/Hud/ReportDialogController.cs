@@ -66,6 +66,7 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     public const string SirenSound = "PremiumShop_ReportSiren";
 
     public override string Movie => "uireportdialog";
+    protected override bool TweenEnabled => true;   // UIReportDialog ctor: SetTweenEnabled(1) (uireportdialog.cpp:71)
     protected override string EntityMethod => "SetMode";
     /// <summary>GetTypeName (@0x141ab8b40).</summary>
     public override string TypeName => "ReportDialog";

@@ -16,6 +16,7 @@ public sealed class PvPRankDuelResultDialogController : UiController
     public PvPRankDuelResultDialogController(GameTables tables) { Tables = tables; }
 
     public override string Movie => "uipvprankduelresultdialog";
+    protected override bool TweenEnabled => true;   // UIPvPRankDuelResultDialog ctor: SetTweenEnabled(1) (uipvprankduelresultdialog.cpp:78)
     /// <summary>PvPRankDuelResultDialog's own method (scaleform.ms2.controls.dialog.PVP.PvPRankDuelResultDialog).</summary>
     protected override string EntityMethod => "setLeftData";
     public override string TypeName => Name;

@@ -25,6 +25,7 @@ public sealed class PaybackDialogController : UiController
     public const int BillSlotFlags = 0x1c03f;
 
     public override string Movie => "uipaybackdialog";
+    protected override bool TweenEnabled => true;   // UIPaybackDialog ctor: SetTweenEnabled(1) (uipaybackdialog.cpp:93)
     protected override string EntityMethod => "setEntity";
     /// <summary>GetTypeName (@0x140e6ee70).</summary>
     public override string TypeName => "PaybackDialog";

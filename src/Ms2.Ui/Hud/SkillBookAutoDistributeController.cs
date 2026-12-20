@@ -15,6 +15,7 @@ namespace Ms2.Ui.Hud;
 public sealed class SkillBookAutoDistributeController : ModalDialogController
 {
     public override string Movie => "uiskillbookautodistributedialog";
+    protected override bool TweenEnabled => true;   // UISkillBookAutoDistributeDialog ctor: SetTweenEnabled(1) (uiskillbookautodistributedialog.cpp:163)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "SkillBookAutoDistributeDialog";
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiskillbookautodistributedialog.cpp:164)

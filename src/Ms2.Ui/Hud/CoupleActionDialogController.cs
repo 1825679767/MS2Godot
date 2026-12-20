@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class CoupleActionDialogController : UiController
 {
     public override string Movie => "uicoupleaction";
+    protected override bool TweenEnabled => true;   // UICoupleActionDialog ctor: SetTweenEnabled(1) (uicoupleactiondialog.cpp:174)
     protected override string EntityMethod => "buildActions";
     public override string TypeName => "CoupleAction";
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uicoupleactiondialog.cpp:173)

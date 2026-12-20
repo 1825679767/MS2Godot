@@ -18,6 +18,7 @@ public sealed class TalkPanelSettingController : UiController
     public const int DikReturn = 0x1c;
 
     public override string Movie => "uitalkpanelsettingdialog";
+    protected override bool TweenEnabled => true;   // UITalkPanelSettingDialog ctor: SetTweenEnabled(1) (uitalkpanelsettingdialog.cpp:75)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass("scaleform.ms2.controls.dialog.TalkPanelSettingDialog");
     public override string TypeName => "TalkPanelSettingDialog";

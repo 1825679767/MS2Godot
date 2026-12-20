@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemSocketScrollDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitemsocketscrolldialog";
+    protected override bool TweenEnabled => true;   // UIItemSocketScrollDialog ctor: SetTweenEnabled(1) (uiitemsocketscrolldialog.cpp:164)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemSocketScrollDialog";
 

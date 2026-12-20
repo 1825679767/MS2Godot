@@ -15,6 +15,7 @@ public sealed class TokenPocketController : UiController
     public const int UiId = 0x4ece;
 
     public override string Movie => "uitokenpocketdialog";
+    protected override bool TweenEnabled => true;   // UITokenPocketDialog ctor: SetTweenEnabled(1) (uitokenpocketdialog.cpp:41)
     public override string TypeName => "TokenPocketDialog";       // GetTypeName (@:50)
     protected override string EntityMethod => "alignment";        // Dialog's
 

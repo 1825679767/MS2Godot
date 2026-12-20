@@ -67,7 +67,9 @@ public sealed class GameRankingDialogController : UiController
     public Func<string, bool> GuildMarkExists = _ => true;
 
     protected override string EntityMethod => "setList";
-    protected override bool TweenEnabled => true;
+    /// <summary>The ctor (@0x140e2cc90, uigamerankingdialog.cpp:215) has no SetTweenEnabled: m_c4 stays 0, so the dialog opens without
+    /// startOpen and CloseDialog unloads it at once.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>CFeatureManager::IsEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;

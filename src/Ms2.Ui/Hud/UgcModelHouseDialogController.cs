@@ -14,6 +14,7 @@ public sealed class UgcModelHouseDialogController : UiController
     public const int UiId = 0x4f3f;
 
     public override string Movie => "uiugcmodelhousedialog";
+    protected override bool TweenEnabled => true;   // UIUGCModelHouseDialog ctor: SetTweenEnabled(1) (uiugcmodelhousedialog.cpp:41)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "UGCModelHouseDialog";
 

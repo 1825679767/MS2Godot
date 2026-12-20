@@ -32,6 +32,7 @@ public class WebBrowserDialogController : UiController
     public const int Home = 0, Forward = 1, Back = 2, Refresh = 3;
 
     public override string Movie => "uiwebbrowser";
+    protected override bool TweenEnabled => true;   // UIWebBrowser ctor: SetTweenEnabled(1) (uiwebbrowser.cpp:97)
     protected override string EntityMethod => "setBrowserSize";        // WebBrowser's own method
     public override string TypeName => "WebBrowser";                   // GetTypeName (@0x141b4f620)
     protected override string DialogOpenSound => MaviewOpenSound;

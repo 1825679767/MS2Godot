@@ -15,6 +15,7 @@ public sealed class LevelUpPackageController : UiController
 {
     public override string TypeName => "LevelUpPackageDialog";      // GetTypeName (@0x140ea4660)
     public override string Movie => "uileveluppackagedialog";
+    protected override bool TweenEnabled => true;   // UILevelUpPackageDialog ctor: SetTweenEnabled(1) (uileveluppackagedialog.cpp:93)
     protected override string EntityMethod => "setPC";
 
     public QuestTable Table;

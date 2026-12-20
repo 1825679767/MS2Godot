@@ -24,6 +24,7 @@ public class AdventureLevelController : UiController
 {
     public override string TypeName => "AdventureLevelDialog";      // GetTypeName (@0x140ba2ba0)
     public override string Movie => "uiadventureleveldialog";
+    protected override bool TweenEnabled => true;   // UIAdventureLevelDialog ctor: SetTweenEnabled(1) (uiadventureleveldialog.cpp:175)
     protected override string EntityMethod => "setLevelAndExp";
 
     /// <summary>The older dialog (<see cref="AdventureLevelOldController"/>) has no mission list.</summary>

@@ -16,6 +16,7 @@ public sealed class DailyMissionController : UiController
 {
     public override string TypeName => "DailyMissionDialog";      // GetTypeName (@0x140bff660)
     public override string Movie => "uidailymissiondialog";
+    protected override bool TweenEnabled => true;   // UIDailyMissionDialog ctor: SetTweenEnabled(1) (uidailymissiondialog.cpp:112)
     protected override string EntityMethod => "refreshClearCount";     // DailyMissionDialog's own (setPC is the guide bar's too)
 
     /// <summary>vfunc_48: the dialog's UI id.</summary>

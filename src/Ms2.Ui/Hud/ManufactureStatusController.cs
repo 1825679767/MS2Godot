@@ -17,6 +17,7 @@ public sealed class ManufactureStatusController : UiController, IMessageBoxListe
     public const int UiId = 0x4ec9;
 
     public override string Movie => "uimanufacturestatus";
+    protected override bool TweenEnabled => true;   // UIManufactureStatus ctor: SetTweenEnabled(1) (uimaidrecipelistdialog.cpp:429)
     protected override string EntityMethod => "destoryAll";
     public override string TypeName => "ManufactureStatus";
 

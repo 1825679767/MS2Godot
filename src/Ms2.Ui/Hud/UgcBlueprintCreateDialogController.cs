@@ -75,6 +75,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
     public const int ImageType = 9, IconType = 0xd1;
 
     public override string Movie => "uiitemblueprintcreatedialog";
+    protected override bool TweenEnabled => true;   // UIItemBlueprintCreateDialog ctor: SetTweenEnabled(1) (uiitemblueprintcreatedialog.cpp:5253)
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.ItemBlueprintCreateDialog";
     public override string TypeName => "ItemBlueprintCreateDialog";

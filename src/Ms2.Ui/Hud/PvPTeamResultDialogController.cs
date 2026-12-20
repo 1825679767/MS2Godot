@@ -18,6 +18,7 @@ public sealed class PvPTeamResultDialogController : UiController
     public PvPTeamResultDialogController(PvpTeamTables teams, GameTables tables) { Teams = teams; Tables = tables; }
 
     public override string Movie => "uipvpteamresultdialog";
+    protected override bool TweenEnabled => true;   // UIPvPTeamResultDialog ctor: SetTweenEnabled(1) (uipvpteamresultdialog.cpp:112)
     protected override string EntityMethod => "showLastResult";
     public override string TypeName => Name;
     public const string Name = "PvPTeamResultDialog";

@@ -19,6 +19,7 @@ public sealed class BirthdayCardDialogController : UiController
     public const string SoundGroup = "ms2sound/sound/system", SoundName = "02100303";
 
     public override string Movie => "uibirthdaycarddialog";
+    protected override bool TweenEnabled => true;   // UIBirthdayCardDialog ctor: SetTweenEnabled(1) (uibirthdaycarddialog.cpp:54)
     protected override string EntityMethod => "setBirthDay";
     /// <summary>GetTypeName (@0x140bb9810).</summary>
     public override string TypeName => "BirthdayCardDialog";

@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 /// </remarks>
 public sealed class LevelUpGuideController : UiController
 {
+    protected override bool TweenEnabled => true;   // UILevelUpGuideDialog ctor: SetTweenEnabled(1) (uilevelupguidedialog.cpp:153)
     /// <summary>RecommendContnets (@0x140f8a590), one &lt;contents&gt; row. <see cref="Kind"/> is 0 common, 1 boss (Code
     /// is the npc), 2 dungeon; the ctor leaves it unset for another type (the data has none: -1 here).</summary>
     public sealed record Contents(int Id, ushort MinLevel, ushort MaxLevel, int Code, int Sorting, string Type, string Img,

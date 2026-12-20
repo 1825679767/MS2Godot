@@ -13,6 +13,7 @@ namespace Ms2.Ui.Hud;
 public sealed class GameOptionController : UiController, IOptionTab
 {
     public override string Movie => "uigameoptiondialog";
+    protected override bool TweenEnabled => true;   // UIGameOptionDialog ctor: SetTweenEnabled(1) (uigameoptiondialog.cpp:126)
     protected override string EntityMethod => "setTabComponent";
     public override string TypeName => "GameOptionDialog";      // GetTypeName @0x141942880
 

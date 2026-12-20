@@ -34,6 +34,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
     public const string Bag = "MeratMarketRegisterDialog";
 
     public override string Movie => "uimeratmarketregisterdialog";
+    protected override bool TweenEnabled => true;   // UIMeratMarketRegisterDialog ctor: SetTweenEnabled(1) (uimeratmarketregisterdialog.cpp:218)
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.MeratMarket.MeratMarketRegDialog";
     public override string TypeName => "MeratMarketRegisterDialog";

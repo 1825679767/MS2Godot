@@ -24,6 +24,7 @@ public sealed class RpsEventDialogController : UiController
     public const int NoticeNotAvailable = 0xcfd, NoticeCannotStart = 0xcff, NoticeNotReady = 0xcfe, BannerCloseText = 0xd0c;
 
     public override string Movie => "uirpseventdialog";
+    protected override bool TweenEnabled => true;   // UIRpsEventDialog ctor: SetTweenEnabled(1) (uirpseventdialog.cpp:172)
     protected override string EntityMethod => "init";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "RpsEventDialog";

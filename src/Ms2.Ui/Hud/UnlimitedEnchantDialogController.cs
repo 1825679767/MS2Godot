@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class UnlimitedEnchantDialogController : UiController
 {
     public override string Movie => "uiunlimitedenchantdialog";
+    protected override bool TweenEnabled => true;   // UIUnlimitedEnchantDialog ctor: SetTweenEnabled(1) (uiunlimitedenchantdialog.cpp:120)
     /// <summary>The ctor's m_2c = 0x1b.</summary>
     public override int LoadLayer => CommonDepth.CinematicDialog;
     protected override string EntityMethod => "alignment";

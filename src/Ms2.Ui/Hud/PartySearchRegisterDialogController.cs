@@ -21,6 +21,7 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     public const int DefaultMaxMembers = 10;
 
     public override string Movie => "uipartysearchregisterdialog";
+    protected override bool TweenEnabled => true;   // UIPartySearchRegisterDialog ctor: SetTweenEnabled(1) (uipartysearchregisterdialog.cpp:106)
     /// <summary>Unused: the movie class adds no public method (only the compiler's component setup), see FindEntity.</summary>
     protected override string EntityMethod => "";
     /// <summary>The movie class (dialog.PartySearchRegisterDialog) adds no public method, so the entity is found by its class.</summary>

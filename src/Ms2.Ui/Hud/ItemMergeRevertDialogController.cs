@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemMergeRevertDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitemmergerevertdialog";
+    protected override bool TweenEnabled => true;   // UIItemMergeRevertDialog ctor: SetTweenEnabled(1) (uiitemmergerevertdialog.cpp:99)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemMergeRevertDialog";
 

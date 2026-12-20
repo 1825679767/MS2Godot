@@ -7,6 +7,7 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class WebBrowserPopupController : WebBrowserDialogController
 {
+    protected override bool TweenEnabled => true;   // UIWebBrowserPopup: its base UIWebBrowser ctor SetTweenEnabled(1) (uiwebbrowser.cpp:97)
     public new const int UiId = 0x4f40;                               // vfunc_48 (@0x140fc2080)
 
     /// <summary>m_nBrowserId = 5 in the ctor (@0x140fc1e20).</summary>

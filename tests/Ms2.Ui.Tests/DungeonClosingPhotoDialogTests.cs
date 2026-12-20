@@ -459,21 +459,19 @@ public class DungeonClosingPhotoDialogTests
         Assert.That(e.Unloads, Is.EqualTo(1), "unloaded at once");
     }
 
-    /// <summary>The timer's close is vfunc_67 (vfunc_72 :243): the close tween runs, and OnEndClose unloads the movie.</summary>
+    /// <summary>The timer's close is vfunc_67 (vfunc_72 :243) -> UIDialog::vfunc_67 -> FUN_141924330(m_c4) (uidialog.cpp:393).
+    /// The ctor has no SetTweenEnabled, so m_c4 is 0: no startClose, the movie unloads at once.</summary>
     [Test]
     [GameData]
-    public void TheTimerClosesThePhotoWithItsTween()
+    public void TheTimerClosesThePhotoAtOnce()
     {
         var e = Opened(2);
         e.Open = true;
         e.Now += 60_000;
         e.W.Tick();
         Assert.That(e.Open, Is.False, "the timer closed it");
-        Assert.That(e.C.IsClosed, Is.False, "the close tween runs (vfunc_55 0)");
-        Assert.That(e.Unloads, Is.Zero);
-        Settle(e);
-        Assert.That(e.C.IsClosed, Is.True);
-        Assert.That(e.Unloads, Is.EqualTo(1), "OnEndClose unloaded the movie");
+        Assert.That(e.C.IsClosed, Is.True, "no close tween (m_c4 0)");
+        Assert.That(e.Unloads, Is.EqualTo(1), "unloaded at once");
     }
 
     // ---- the buddy answer ----

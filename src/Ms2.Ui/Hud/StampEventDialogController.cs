@@ -23,6 +23,7 @@ public sealed class StampEventDialogController : UiController
     public const int StampMission = 2;
 
     public override string Movie => "uistampeventdialog";
+    protected override bool TweenEnabled => true;   // UIStampEventDialog ctor: SetTweenEnabled(1) (uistampeventdialog.cpp:71)
     protected override string EntityMethod => "addStamp";
     /// <summary>GetTypeName (@0x140ed7680).</summary>
     public override string TypeName => "StampEventDialog";

@@ -20,6 +20,7 @@ public sealed class PcBangDialogController : UiController
     public const string GiftSoundFormat = "system_pcbang_gift{0}";
 
     public override string Movie => "uipcbangdialog";
+    protected override bool TweenEnabled => true;   // UIPcBangDialog ctor: SetTweenEnabled(1) (uipcbangdialog.cpp:128)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x141323490, uipcbangdialog.cpp:146).</summary>
     public override string TypeName => "PcBangDialog";

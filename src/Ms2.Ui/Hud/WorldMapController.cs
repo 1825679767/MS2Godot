@@ -18,6 +18,7 @@ namespace Ms2.Ui.Hud;
 public sealed class WorldMapController : UiController, IMessageBoxListener
 {
     public override string Movie => "uiworldmapdialog";
+    protected override bool TweenEnabled => true;   // UIWorldMapDialog ctor: SetTweenEnabled(1) (uiworldmapdialog.cpp:260)
 
     /// <summary>The dialog's UI id (uiworldmapdialog.cpp), the layer it holds on s_keyInput.</summary>
     public const int UiId = 0x4e42;

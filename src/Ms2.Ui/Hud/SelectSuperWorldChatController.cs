@@ -22,6 +22,7 @@ public sealed class SelectSuperWorldChatController : UiController
     const string EntityClass = "scaleform.ms2.controls.dialog.SelectSuperWorldChatDialog";
 
     public override string Movie => "uiselectsuperworldchatdialog";
+    protected override bool TweenEnabled => true;   // UISelectSuperWorldChatDialog ctor: SetTweenEnabled(1) (uisidepopuptalk_2.cpp:50)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName (@0x140e8be80).</summary>

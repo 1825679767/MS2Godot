@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemAutoUseOptionController : UiController, IDragSlotOwner
 {
     public override string Movie => "uiitemautouseoptiondialog";
+    protected override bool TweenEnabled => true;   // UIItemAutoUseOptionDialog ctor: SetTweenEnabled(1) (uiitemautouseoptiondialog.cpp:498)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemAutoUseOptionDialog";
 

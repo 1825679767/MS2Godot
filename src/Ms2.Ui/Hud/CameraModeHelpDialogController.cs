@@ -14,6 +14,7 @@ public class CameraModeHelpDialogController : UiController
     public const int UiId = 0x4f3e;
 
     public override string Movie => "uicameramodehelpdialog";
+    protected override bool TweenEnabled => true;   // UICameraModeHelpDialog ctor: SetTweenEnabled(1) (uicameramodehelpdialog.cpp:23)
     /// <summary>Unused: the movie class adds no public method, see FindEntity.</summary>
     protected override string EntityMethod => "";
     const string EntityClass = "UICameraHelpDialog";

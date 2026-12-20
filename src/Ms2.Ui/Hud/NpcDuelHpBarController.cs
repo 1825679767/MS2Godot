@@ -17,6 +17,7 @@ public sealed class NpcDuelHpBarController : UiController, Skills.IDuelBuffPanel
     public const int UiId = 0x4f62;
 
     public override string Movie => "uinpcduelhpbardialog";
+    protected override bool TweenEnabled => true;   // UINpcDuelHPBarDialog ctor: SetTweenEnabled(1) (uinpcduelhpbardialog.cpp:63)
     protected override string EntityMethod => "setHpBarRight";
     public override string TypeName => "NpcDuelHPBarDialog";      // GetTypeName (@0x140e6b8a0)
     public override bool AlwaysOn => true;                         // ctor SetFlag(0, 1)

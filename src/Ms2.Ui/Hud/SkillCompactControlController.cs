@@ -18,6 +18,7 @@ namespace Ms2.Ui.Hud;
 public sealed class SkillCompactControlController : UiController, IMessageBoxListener
 {
     public override string Movie => "uiskillcompactcontrol";
+    protected override bool TweenEnabled => true;   // UISkillCompactControlDialog ctor: SetTweenEnabled(1) (uiskillcompactcontroldialog.cpp:133)
     protected override string EntityMethod => "buildSkills";
     /// <summary>GetTypeName @0x140f9e330.</summary>
     public override string TypeName => "SkillCompactControl";

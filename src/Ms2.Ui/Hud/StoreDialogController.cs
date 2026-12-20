@@ -24,6 +24,7 @@ namespace Ms2.Ui.Hud;
 public class StoreDialogController : UiController, IStoreSlotOwner
 {
     public override string Movie => "uistoredialog";
+    protected override bool TweenEnabled => true;   // UIStoreDialog ctor: SetTweenEnabled(1) (uistatuseventlistener.cpp:471)
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "StoreDialog";
