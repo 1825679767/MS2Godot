@@ -27,8 +27,6 @@ public class EffectCasterKindSiteTests
         // the own PC: MyPC::vfunc_58 1
         new("scripts/movement/PlayerFace.cs", "int h = Net.LiveSession.Instance?.SpawnKeptEffect(file, Visual,", "CasterMyPc",
             "1: an emotion's effect on the own pc, kept until the next face play clears it (FUN_1411a49c0 with the pc as the actor, object kind 1)"),
-        new("ui/HudScene.Cast.cs", "if (!r.Level.HasSequenceName) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual,", "CasterMyPc",
-            "1: the own motion effect of a level without a sequence, inserted on the PC (PlayCastStartEffect, stateskill.cpp:1834)"),
         new("net/LiveSession.cs", "deathEffect.Start(SpawnKeptEffect(path, player.Visual,", "CasterMyPc",
             "1: StateDead's revive-in-place effect started at the own PC (SetActor) and kept as m_nEffect (statedead.cpp:155-160)"),
         new("net/LiveSession.cs", "int h = player.Visual != null ? SpawnKeptEffect(fx, player.Visual,", "CasterMyPc",
@@ -45,7 +43,7 @@ public class EffectCasterKindSiteTests
             "1: the own motion effect kept on the state's owner, the PC or its ridee with the rider's kind (AnimActivated SetActor, stateskill.cpp:750-761; Ridee::vfunc_58, ridee.cpp:539-545)"),
         new("ui/HudScene.Cast.cs", "if (played) ownTagIds.Motion = live.SpawnKeptEffect(motion.MotionEffect, player.CasterVisual,", "CasterMyPc",
             "1: the motion effect of a cast the server started, kept on the state's owner, the PC or its ridee with the rider's kind (stateskill.cpp:750-761, ridee.cpp:539-545)"),
-        new("ui/HudScene.Cast.cs", "live.ReleaseKeptEffect(live.SpawnKeptEffect(motion.MotionEffect, player.Visual,", "CasterMyPc",
+        new("ui/HudScene.Cast.cs", "int fx = live.SpawnKeptEffect(motion.MotionEffect, player.Visual,", "CasterMyPc",
             "1: the same without a sequence, inserted on the PC (stateskill.cpp:1834)"),
         new("ui/HudScene.Cast.cs", "FieldAudio.Instance?.PlayEventVoice(Ms2.Audio.EventSoundTable.TextKeyType(key), player.Gender,", "CasterMyPc",
             "1: the own PC's EventSound key voice, PlayEventVoice's GetObjectKind (effectservice.cpp:1381)"),
@@ -410,6 +408,28 @@ public class EffectCasterKindSiteTests
             else if (c == ')' && --depth == 0) return text[lineStart..(i + 1)];
         }
         return text[lineStart..];
+    }
+
+    /// <summary>The no-sequence cast-start effect is the server's SkillUse answer (PlayCastStartEffect, stateskill.cpp:1820-1838,
+    /// called only from OnSkillUse / OnSkillSync): the own StartServerOwnCast inserts it for the echo through the gate, the cast
+    /// itself inserts nothing, and a remote caster's insert goes through its own gate with the sync passing sync: true.</summary>
+    [Test]
+    public void TheNoSequenceCastStartEffectInsertsOnTheServersSkillUse()
+    {
+        string game = GameDir();
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.Cast.cs")).Replace("\r\n", "\n");
+        int at = hud.IndexOf("void StartServerOwnCast(", StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), "StartServerOwnCast not found");
+        int end = hud.IndexOf("\n    }\n", at, StringComparison.Ordinal);
+        var own = hud[at..end];
+        Assert.That(own, Does.Contain("else if (offer == null && ownEchoGate.Take(r.CastId, r.Motion, sync))"),
+            "the own SkillUse echo must insert the effect through the gate");
+        Assert.That(own, Does.Not.Contain("offer == null && sync)"), "an insert for the sync alone leaves the own echo without its effect");
+        Assert.That(hud, Does.Not.Contain("InsertsMotionEffectAtCast"), "the cast itself inserts no no-sequence effect");
+
+        var remote = File.ReadAllText(Path.Combine(game, "net", "RemoteLayer.Casts.cs")).Replace("\r\n", "\n");
+        Assert.That(remote, Does.Contain("if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId);"));
+        Assert.That(remote, Does.Contain("castUid: s.CastUid, sync: true);"), "a remote SkillSync inserts every time, as the client does");
     }
 
     static string GameDir()
