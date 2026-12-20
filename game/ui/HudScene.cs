@@ -5299,6 +5299,15 @@ public partial class HudScene : Node, IUiStageHost
             SkyFortressEnabled = SkyFortressMenuEnabled,
             PostboxQuests = PostboxQuests, QuestType = PostboxQuestType,
         };
+        // Live, the menu opens at the own MyPC (GameSceneHudOpen), after CharacterAbility() ran at the HUD build: it takes the
+        // ability state here, so its first RefreshMenu raises the characterability up mark (FUN_141938850,
+        // uigamemenudialog.cpp:1278-1300) as the client's does. Offline the menu is built first and SetCharacterAbility gives it.
+        if (characterAbility is { } ability)
+        {
+            c.AbilityTable = ability.Table;
+            c.Abilities = ability.Data;
+            c.IsQuestRewarded = ability.IsQuestRewarded;
+        }
         c.SetNotifyRedCircle7Flag(agreementReminder);
         c.ToggleDialog += GameMenuToggle;
         c.HomeReturnShown = () => Ms2Godot.Net.LiveSession.Instance?.HomeReturnShown(id => HomeOptionHost.FieldIsHome(assets.Packs, id)) ?? true;

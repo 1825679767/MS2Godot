@@ -79,7 +79,7 @@ public partial class HudScene
                 gameMenu?.OnDialogClosed(GameMenuController.CharacterAbilityUiId);
             };
         }
-        gameMenu?.SetCharacterAbility(table, abilities, rewarded);   // the game menu is built first: its mark is redone
+        gameMenu?.SetCharacterAbility(table, abilities, rewarded);   // offline the game menu is built first: its mark is redone (live OpenGameMenu takes the state)
         Action<StatusEvent> onStatus = e =>
         {
             if (e != StatusEvent.Level) return;
