@@ -46,6 +46,32 @@ public class SceneClockTests
     }
 
     [Test]
+    public void TenHoursInTheLoopPhaseKeepsToTheFloatSpacing()
+    {
+        // after 10 hours the shader's float time steps by 2^-8 s (3.9 ms): each 60 fps step of a loop is off by at most a few
+        // of those, and a second of steps adds up to the loop's second within them (no drift from the float read)
+        const double Step = 1.0 / 60.0;
+        const float Spacing = 1f / 256f;
+        (float Start, float Stop, float Freq, float Phase)[] loops = [(0f, 7f, 1f, 0f), (0.1f, 0.5f, 1.3f, 0.05f)];
+        foreach (var (start, stop, freq, phase) in loops)
+        {
+            float span = stop - start;
+            double t = 36000.0;
+            float sum = 0f;
+            for (int i = 0; i < 60; i++)
+            {
+                double next = SceneClock.Advance(t, Step);
+                float d = LoopTime(start, stop, freq, phase, (float)next) - LoopTime(start, stop, freq, phase, (float)t);
+                if (d < -span / 2) d += span;
+                Assert.That(d, Is.EqualTo((float)(freq * Step)).Within(3 * Spacing), $"loop {start}..{stop} x{freq} stepped {d} at {t:F4}");
+                sum += d;
+                t = next;
+            }
+            Assert.That(sum, Is.EqualTo(freq).Within(3 * Spacing), $"loop {start}..{stop} x{freq}: a second at 10 h moved its phase {sum}");
+        }
+    }
+
+    [Test]
     public void TheShadersReadTheSceneClock()
     {
         // FrameRateClock moves ShaderTime by SceneClock (the cap, no wrap), and nothing under game/ wraps it again

@@ -11,6 +11,11 @@ namespace Ms2Godot;
 /// m_maxDelta a tick (0.25 s, GameTimeClock ctor :34; the client never sets another), never back, and never wraps it.
 /// MS2 never pauses it (no GameTimeClock::Pause caller) and keeps one for the process, so a field change or a reload
 /// keeps the phase running.
+/// - Precision: the time is a double here and a float in the shaders (as the client reads it), so a controller's time
+///   steps by the float's spacing at the time: about 3.9 ms after 10 hours, 7.8 ms after 24 (a frame at 60 fps is 16.7 ms);
+///   the shaders' GLSL mod rounds once more than a CPU fmod. The client's float read loses the same.
+/// - The cap: a clock that sums the raw frame step (a lamp cycle, a C# timer) runs ahead of this one after a stall of more
+///   than 0.25 s, as the client's do against its GameTimeClock.
 /// </summary>
 public static class SceneClock
 {
