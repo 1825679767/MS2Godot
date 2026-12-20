@@ -338,6 +338,13 @@ public enum GameRuleSaleKind
     /// <summary>GameEventSaleAutoPlayInstrument (gameevent.cpp:1608-1665): as <see cref="AutoFishing"/> on FUN_140479a00 (m_700) and
     /// SetAutoPlayInstrumentName (m_708).</summary>
     AutoPlayInstrument,
+    /// <summary>GameEventMasteryReward (gameevent.cpp:3417-3478): vfunc_4 (@0x1403c7dc0) reads the mastery type m_d0 (carried in
+    /// <see cref="GameRuleSaleEvent.Rate"/>) and the field list xml m_d8 (<see cref="GameRuleSaleEvent.Name"/>); OnStart (@0x1403c7ca0)
+    /// hands both to CGameEventValueMasteryReward::Load (a type of 0 is skipped), vfunc_6 (@0x1403c7d10) removes the event's rates.</summary>
+    MasteryReward,
+    /// <summary>GameEventMeratMarketOpenTab (gameevent.cpp:3480-3523): vfunc_4 (@0x1403c8060) reads the tab name m_d0 (<see cref="GameRuleSaleEvent.Name"/>);
+    /// OnStart (@0x1403c80f0) SetTab(m_d0) on CGameEventValueMeratMarketOpenTab, vfunc_6 (@0x1403c8140) SetTab(""). One value, the last start wins.</summary>
+    MeratMarketOpenTab,
 }
 
 /// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
@@ -354,7 +361,8 @@ public sealed record WorldmapIconEvent(int Id, string Xml);
 /// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311). A SaleChat event (:618-622) holds
 /// three rates: m_d0 is <paramref name="Rate"/> (the constructor's 10000, never on the wire), m_d4 the <paramref name="WorldRate"/> and
 /// m_d8 the <paramref name="ChannelRate"/>. A SaleAutoFishing or SaleAutoPlayInstrument event (:1580, :1639) reads the sale m_d0 (<paramref name="Rate"/>)
-/// and the smart push package name m_d8 (<paramref name="Name"/>).</summary>
+/// and the smart push package name m_d8 (<paramref name="Name"/>). A MasteryReward event (:3467) reads the mastery type m_d0
+/// (<paramref name="Rate"/>) and the field list xml m_d8 (<paramref name="Name"/>); a MeratMarketOpenTab event (:3506) the tab name (<paramref name="Name"/>).</summary>
 public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0,
     int WorldRate = 0, int ChannelRate = 0, string Name = "");
 
@@ -974,10 +982,21 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                     id, sale, Name: r.ReadUnicodeString()));
                 return true;
             }
-            // id, I, W: MasteryReward (:3467)
+            // id, I, W: MasteryReward (:3467), the mastery type and the field list xml OnStart hands to the value manager
             case "MasteryReward":
-                r.ReadInt(); r.ReadInt(); W(r);
+            {
+                int id = r.ReadInt();
+                int type = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.MasteryReward, id, type, Name: r.ReadUnicodeString()));
                 return true;
+            }
+            // id, W: MeratMarketOpenTab (:3506), the tab name the market opens on while the event runs
+            case "MeratMarketOpenTab":
+            {
+                int id = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.MeratMarketOpenTab, id, 0, Name: r.ReadUnicodeString()));
+                return true;
+            }
 
             case "LevelUpPackage":   // :2577-2582: id, i32 package, W quest ids
             {
@@ -994,8 +1013,8 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardLinkEvent(id, r.ReadUnicodeString()));
                 return true;
             }
-            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075), MeratMarketOpenTab (:3506)
-            case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
+            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075)
+            case "UpdateString": case "RankDuel":
                 r.ReadInt(); W(r);
                 return true;
 

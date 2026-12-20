@@ -247,6 +247,26 @@ public class GameEventPacketTests
         }));
     }
 
+    /// <summary>GameEventMasteryReward::vfunc_4 (@0x1403c7dc0, gameevent.cpp:3467) reads the id, the mastery type m_d0 and the field list xml m_d8;
+    /// GameEventMeratMarketOpenTab::vfunc_4 (@0x1403c8060) the id and the tab name m_d0. OnStart hands them to the value manager, so both are kept.</summary>
+    [Test]
+    public void MasteryRewardAndMeratMarketOpenTabEventsKeepTheirValues()
+    {
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(3);
+            w.WriteUnicodeString("MasteryReward"); w.WriteInt(31); w.WriteInt(2); w.WriteUnicodeString("<ms2><v fieldID=\"2000001\" rate=\"500\"/></ms2>");
+            w.WriteUnicodeString("MeratMarketOpenTab"); w.WriteInt(32); w.WriteUnicodeString("limited");
+            w.WriteUnicodeString("UpdateString"); w.WriteInt(33); w.WriteUnicodeString("no");
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
+        {
+            new GameRuleSaleEvent(GameRuleSaleKind.MasteryReward, 31, 2, Name: "<ms2><v fieldID=\"2000001\" rate=\"500\"/></ms2>"),
+            new GameRuleSaleEvent(GameRuleSaleKind.MeratMarketOpenTab, 32, 0, Name: "limited"),
+        }));
+    }
+
     [Test]
     public void StringBoardAndLinkEventsKeepTheirTextAndAddress()
     {

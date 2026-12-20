@@ -88,6 +88,8 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<string, string> BanText = _ => null;
     /// <summary>The default tab (DefaultTab @0x14130a... with the game event's open tab, the opener's query), -1 for none.</summary>
     public int OpenTab = -1;
+    /// <summary>CGameEventValueMeratMarketOpenTab::GetTab (@0x140424020): the tab name of the running MeratMarketOpenTab game event, "" for none.</summary>
+    public Func<string> EventTab = () => "";
     /// <summary>The host's handling of the buttons that open other windows (STILL-OPEN, see the class text): buy meret, the refresh buttons,
     /// the star shop.</summary>
     public Action BuyMerat = () => { }, StarShop = () => { };
@@ -338,10 +340,30 @@ public sealed partial class MeratMarketDialogController : UiController
         return box;
     }
 
-    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): the asked tab (the client's MeratMarketOpenTab game event),
-    /// the limited tab only with a limited product on sale (HasLimitedTab). The query branch (m_query active) is not held.</summary>
+    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5455): the tab of a MeratMarketOpenTab event's name, compared without
+    /// case; 9 for a name it does not know.</summary>
+    public static int TabFromName(string name)
+    {
+        string n = name ?? "";
+        if (n.Equals("designers", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (n.Equals("blue", StringComparison.OrdinalIgnoreCase) || n.Equals("premium", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (n.Equals("red", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (n.Equals("limited", StringComparison.OrdinalIgnoreCase)) return 7;
+        if (n.Equals("myShop", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (n.Equals("bookmark", StringComparison.OrdinalIgnoreCase)) return 5;
+        if (n.Equals("home", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (n.Equals("search", StringComparison.OrdinalIgnoreCase)) return 8;
+        return 9;
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): with no query open, the tab the running MeratMarketOpenTab game
+    /// event names (TabFromName; a name it does not know is no tab); else the asked tab (m_250). The limited tab only with a limited
+    /// product on sale (HasLimitedTab).</summary>
     int DefaultTab()
     {
+        int eventTab = queryActive ? 9 : TabFromName(EventTab());
+        if (eventTab < TabCount)
+            return eventTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(eventTab);
         if (OpenTab < 0 || OpenTab >= TabCount) return ResolveTab(Tab);
         if (OpenTab == 7 && !HasLimitedTab()) return ResolveTab(0);
         return ResolveTab(OpenTab);

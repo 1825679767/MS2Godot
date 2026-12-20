@@ -907,6 +907,43 @@ public partial class MeratMarketDialogTests
         Assert.That(c.Tab, Is.EqualTo(7));
     }
 
+    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5455) compares the event's tab name without case; a name it does not know is 9.</summary>
+    [Test]
+    public void TheOpenTabEventNamesMapToTheirTabs()
+    {
+        var names = new (string, int)[]
+        {
+            ("designers", 3), ("BLUE", 1), ("Premium", 1), ("red", 2), ("Limited", 7), ("MYSHOP", 4), ("bookmark", 5), ("home", 0), ("Search", 8),
+            ("", 9), ("blue ", 9), ("other", 9),
+        };
+        foreach (var (n, tab) in names) Assert.That(MeratMarketDialogController.TabFromName(n), Is.EqualTo(tab), n);
+        Assert.That(MeratMarketDialogController.TabFromName(null), Is.EqualTo(9));
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603) opens the tab a running MeratMarketOpenTab event names ahead of the
+    /// asked tab; a name it does not know falls back to the asked tab; the limited tab needs a limited product.</summary>
+    [Test, GameData]
+    public void TheOpenTabEventPicksTheMarketsFirstTab()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { OpenTab = 5, EventTab = () => "bookmark" };
+        var (_, errs, _) = Load(c, model);
+        Assert.That(errs, Is.Empty);
+        Assert.That(c.Tab, Is.EqualTo(5), "the event's tab");
+
+        var c2 = new MeratMarketDialogController { OpenTab = 5, EventTab = () => "red" };
+        Load(c2, model);
+        Assert.That(c2.Tab, Is.EqualTo(2), "the event beats the asked tab");
+
+        var c3 = new MeratMarketDialogController { OpenTab = 5, EventTab = () => "nonsense" };
+        Load(c3, model);
+        Assert.That(c3.Tab, Is.EqualTo(5), "an unknown name leaves the asked tab");
+
+        var c4 = new MeratMarketDialogController { OpenTab = 5, EventTab = () => "limited" };
+        Load(c4, model);
+        Assert.That(c4.Tab, Is.Not.EqualTo(7), "no limited product: the home tab");
+    }
+
     /// <summary>An empty answer skips the refresh (OnAdProducts passes m_270.IsEmpty()), and an ad the buyer cannot take adds no tab.</summary>
     [Test, GameData]
     public void AnAdTheBuyerCannotTakeAddsNoLimitedTab()

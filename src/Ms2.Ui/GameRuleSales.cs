@@ -31,6 +31,13 @@ namespace Ms2.Ui;
 /// refresh the smart push strip (CSmartPushManager::FUN_140dd87d0), see <see cref="AutoActionChanged"/>. <see cref="AutoFishingSale"/> is
 /// FUN_140479900, <see cref="AutoPlayInstrumentSale"/> GetAutoPlayInstrumentSale @0x140479a20, <see cref="AutoFishingName"/> and
 /// <see cref="AutoPlayInstrumentName"/> the getters @0x140479970 and @0x140479a90, which give the default name when the stored one is empty.</item>
+/// <item>MasteryReward (CGameEventValueMasteryReward m_events, gameeventvalue.cpp:542-594): OnStart (@0x1403c7ca0) skips a mastery type of 0, else
+/// Load (@0x140423b10) reads the field list xml, a root of any name whose "v" children each give a fieldID and a rate (a zero of either is
+/// skipped, the first of a repeated field wins) and keeps them under the event id unless that id is held already; vfunc_6 (@0x1403c7d10) Remove
+/// (@0x140423da0) drops them. <see cref="MasteryRewardRate"/> is GetRate (@0x1404239c0): the sum over the held events. The client has no caller of GetRate.</item>
+/// <item>MeratMarketOpenTab (CGameEventValueMeratMarketOpenTab m_tab): OnStart (@0x1403c80f0) SetTab(name), vfunc_6 (@0x1403c8140) SetTab("");
+/// one value, the last start wins and any stop clears it. <see cref="MeratMarketOpenTab"/> is GetTab (@0x140424020); the market's DefaultTab
+/// (@0x14130abd0) reads it.</item>
 /// </list>
 /// Each key's rate is the largest of its running events' rates (Recompute @0x1404a6e40), 0 with none.
 /// <para>The manager keys its events by id across every type; this holder only sees these types, so an id it shares with
@@ -75,6 +82,21 @@ public sealed class GameRuleSales
     /// the base class sets or clears the value, CSmartPushManager::FUN_140dd87d0 adds every wanted push to the strip again so its sale
     /// popup follows. Raised for each start or stop of such an event, and once when Clear stops them.</summary>
     public event Action AutoActionChanged;
+
+    /// <summary>CGameEventValueMeratMarketOpenTab::GetTab (@0x140424020): the tab name of the last MeratMarketOpenTab event started, "" after a stop.</summary>
+    public string MeratMarketOpenTab { get; private set; } = "";
+
+    // event id -> (mastery type, field id) -> rate; the events CGameEventValueMasteryReward::Load kept
+    readonly Dictionary<int, Dictionary<(int Type, uint Field), int>> masteryRewards = new();
+
+    /// <summary>CGameEventValueMasteryReward::GetRate (@0x1404239c0): the sum of the held events' rates for the mastery type and field, 0 with none.</summary>
+    public int MasteryRewardRate(int type, uint fieldId)
+    {
+        int sum = 0;
+        foreach (var rates in masteryRewards.Values)
+            if (rates.TryGetValue((type, fieldId), out int rate)) sum = unchecked(sum + rate);
+        return sum;
+    }
 
     /// <summary>GetBlackMarketFeeDiscountRate: -1 (the ctor and every vfunc_6) or the rate in 0..10000.</summary>
     public int BlackMarketFeeDiscountRate { get; private set; } = -1;
@@ -157,6 +179,8 @@ public sealed class GameRuleSales
         foreach (var k in keyOf.Values) auto |= k.Item1 is GameRuleSaleKind.AutoFishing or GameRuleSaleKind.AutoPlayInstrument;
         maps.Clear();
         keyOf.Clear();
+        masteryRewards.Clear();
+        MeratMarketOpenTab = "";
         ResetFeeDiscount();
         SetAuto(GameRuleSaleKind.AutoFishing, 0, "");
         SetAuto(GameRuleSaleKind.AutoPlayInstrument, 0, "");
@@ -196,6 +220,18 @@ public sealed class GameRuleSales
             AutoActionChanged?.Invoke();
             return;
         }
+        if (e.Kind == GameRuleSaleKind.MeratMarketOpenTab)
+        {
+            keyOf[e.Id] = (e.Kind, 0);
+            MeratMarketOpenTab = e.Name ?? "";
+            return;
+        }
+        if (e.Kind == GameRuleSaleKind.MasteryReward)
+        {
+            keyOf[e.Id] = (e.Kind, 0);
+            if (e.Rate != 0) LoadMasteryReward(e.Id, e.Rate, e.Name);   // OnStart: a type of 0 returns
+            return;
+        }
         var key = (e.Kind, e.Kind == GameRuleSaleKind.Remake ? e.ItemClass : 0);
         if (!maps.TryGetValue(key, out var rates)) maps[key] = rates = new Dictionary<int, int>();
         rates[e.Id] = e.Rate;
@@ -232,6 +268,8 @@ public sealed class GameRuleSales
             AutoActionChanged?.Invoke();
             return;
         }
+        if (key.Item1 == GameRuleSaleKind.MeratMarketOpenTab) { MeratMarketOpenTab = ""; return; }   // vfunc_6: SetTab("")
+        if (key.Item1 == GameRuleSaleKind.MasteryReward) { masteryRewards.Remove(id); return; }       // vfunc_6: Remove(id)
         if (key.Item1 == GameRuleSaleKind.BlackMarketFeeDiscount) { ResetFeeDiscount(); return; }   // vfunc_6 (:1325)
         if (maps.TryGetValue(key, out var rates) && rates.Remove(id) && rates.Count == 0) maps.Remove(key);
         if (key.Item1 == GameRuleSaleKind.SuperChat)
@@ -241,6 +279,26 @@ public sealed class GameRuleSales
         }
         else if (key.Item1 == GameRuleSaleKind.PetMastery) RemoveSecond((GameRuleSaleKind.PetTaming, 0), id);
     }
+
+    /// <summary>CGameEventValueMasteryReward::Load (@0x140423b10, gameeventvalue.cpp:561-585).</summary>
+    void LoadMasteryReward(int eventId, int type, string xml)
+    {
+        System.Xml.Linq.XElement root;
+        try { root = System.Xml.Linq.XDocument.Parse(xml ?? "").Root; }
+        catch (System.Xml.XmlException) { return; }   // LoadXmlFromString fails: nothing is kept
+        if (root == null || masteryRewards.ContainsKey(eventId)) return;
+        var rates = new Dictionary<(int Type, uint Field), int>();
+        foreach (var node in root.Elements("v"))
+        {
+            uint field = UIntAttr(node, "fieldID"), rate = UIntAttr(node, "rate");
+            if (field == 0 || rate == 0) continue;
+            rates.TryAdd((type, field), unchecked((int)rate));   // the first of a repeated field wins
+        }
+        masteryRewards[eventId] = rates;
+    }
+
+    static uint UIntAttr(System.Xml.Linq.XElement e, string name) =>
+        uint.TryParse(e.Attribute(name)?.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out uint v) ? v : 0;
 
     uint Get(GameRuleSaleKind kind, int itemClass)
     {

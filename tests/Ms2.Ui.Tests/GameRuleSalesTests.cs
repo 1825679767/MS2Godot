@@ -70,6 +70,54 @@ public class GameRuleSalesTests
         Assert.That(changed, Is.EqualTo(0), "nothing was running");
     }
 
+    static GameRuleSaleEvent Reward(int id, int type, string xml) => new(GameRuleSaleKind.MasteryReward, id, type, Name: xml);
+    static GameRuleSaleEvent OpenTab(int id, string tab) => new(GameRuleSaleKind.MeratMarketOpenTab, id, 0, Name: tab);
+
+    /// <summary>GameEventMasteryReward OnStart (@0x1403c7ca0) skips a type of 0, else CGameEventValueMasteryReward::Load (@0x140423b10) keeps the
+    /// "v" children of the xml root (any name) with a fieldID and a rate, the first of a repeated field, under the event id, unless that id is
+    /// held; GetRate (@0x1404239c0) sums the events; vfunc_6 Remove drops the id.</summary>
+    [Test]
+    public void MasteryRewardEventsKeepTheirFieldRatesUnderTheEventId()
+    {
+        var s = new GameRuleSales();
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(0), "no event");
+        s.Apply(Events(0, Reward(1, 2, "<any><v fieldID=\"100\" rate=\"50\"/><v fieldID=\"100\" rate=\"90\"/><v fieldID=\"0\" rate=\"7\"/><v fieldID=\"101\" rate=\"0\"/><w fieldID=\"102\" rate=\"4\"/></any>")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(50), "the first of a repeated field wins");
+        Assert.That(s.MasteryRewardRate(2, 0) + s.MasteryRewardRate(2, 101) + s.MasteryRewardRate(2, 102), Is.EqualTo(0), "zero ids and rates and other children are skipped");
+        Assert.That(s.MasteryRewardRate(3, 100), Is.EqualTo(0), "the rate is under the event's mastery type");
+        s.Apply(Events(0, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"25\"/></x>"), Reward(3, 0, "<x><v fieldID=\"100\" rate=\"1000\"/></x>"), Reward(4, 2, "not xml")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "GetRate sums the held events; type 0 and a broken xml add nothing");
+        s.Apply(Events(1, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"999\"/></x>")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "an id already held is not loaded again");
+        s.Apply(Removed(1));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(25), "vfunc_6 removes that event's rates");
+        s.Apply(Events(3, Reward(2, 4, "<x><v fieldID=\"7\" rate=\"3\"/></x>")));
+        Assert.That((s.MasteryRewardRate(2, 100), s.MasteryRewardRate(4, 7)), Is.EqualTo((0, 3)), "an update removes, then loads");
+        s.Clear();
+        Assert.That(s.MasteryRewardRate(4, 7), Is.EqualTo(0));
+    }
+
+    /// <summary>GameEventMeratMarketOpenTab OnStart (@0x1403c80f0) SetTab(name); vfunc_6 (@0x1403c8140) SetTab(""): one value, the last start wins,
+    /// any stop clears it.</summary>
+    [Test]
+    public void MeratMarketOpenTabEventSetsTheTabNameUntilAnyStop()
+    {
+        var s = new GameRuleSales();
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""));
+        s.Apply(Events(0, OpenTab(1, "red")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("red"));
+        s.Apply(Events(1, OpenTab(1, "blue")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("red"), "an id already held is not started again");
+        s.Apply(Events(0, OpenTab(2, "limited")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("limited"), "the last start wins");
+        s.Apply(Removed(1));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""), "a stop of any of the events clears the name");
+        s.Apply(Events(3, OpenTab(2, "home")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("home"), "an update stops, then starts");
+        s.Clear();
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""));
+    }
+
     static GameRuleSaleEvent Chat(int id, int world, int channel) =>
         new(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: channel);
 
