@@ -289,6 +289,25 @@ public class ClosetDialogTests
 
     [Test]
     [GameData]
+    public void AClearAnsweredAfterTheMovieWentDownSendsNothing()
+    {
+        // OnClearConfirmed (@0x140be00d0, uiclosetdialog.cpp:1292) and OnClear (:1027) return while m_30 (the movie) is 0;
+        // the question's text is the key's, unformatted (:1032)
+        var e = Open();
+        e.C.OnWardrobe(Tab(0, 0, "look"));
+        e.Sent.Clear();
+        e.C.OnClear();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1));
+        Assert.That(e.Boxes[0].Msg, Is.EqualTo(e.Host.Model.Tables.Common("s_closet_ask_clear_tab_not_empty") ?? ""));
+        e.Host.Unload();
+        e.Boxes[0].Callback(0, e.Boxes[0]);
+        Assert.That(e.Sent, Is.Empty, "the answer is dropped with the movie down");
+        e.C.OnClear();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1), "no question without the movie");
+    }
+
+    [Test]
+    [GameData]
     public void PutOnNeedsItemsAndNoBattle()
     {
         var (_, _, other) = Items();
