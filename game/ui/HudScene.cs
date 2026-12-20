@@ -2697,6 +2697,7 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
+        OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
         PartyDpsOnEntry();          // opt-in remember utility panel state
         UpdateDiscordPresence();
@@ -3688,21 +3689,38 @@ public partial class HudScene : Node, IUiStageHost
 
     List<MovieDialog> eventWidgets;     // the event widgets opened at field entry, kept across a window relayout
 
+    Control eventWidgetRoot;            // the HUD root the event widgets open in
+
     /// <summary>
-    /// UIEventWidgetDialog::FUN_140c59350 (uiservice.cpp:777), at field entry: each event widget whose event is on
-    /// (vfunc_84) opens. The level-up package reads the quest tables and the character's quest state; the burning widget reads
-    /// the session's held burning contexts and event values (<see cref="NewBurningWidget"/>).
+    /// The HUD build: the event widgets' listeners, then the field entry's open (<see cref="OpenEventWidgets"/>).
     /// </summary>
     void EventWidgets(Control ui)
     {
         eventWidgets = new List<MovieDialog>();
-        var log = QuestLogSource();
-        var live = Ms2Godot.Net.LiveSession.Instance;
-        var widgets = new List<Ms2.Ui.Hud.EventWidgetController> { NewBurningWidget(live) };
-        WatchBurning(live);
-        if (log != null) widgets.Insert(0, new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
+        eventWidgetRoot = ui;
+        WatchBurning(Ms2Godot.Net.LiveSession.Instance);
         unwatchEventWidgets?.Invoke();
         unwatchEventWidgets = null;
+        OpenEventWidgets();
+        WatchGuideQuests();     // the guide window is a quest listener of its own (vfunc_o178_8 @0x140f84f30), widget open or not
+    }
+
+    /// <summary>
+    /// UIEventWidgetDialog::FUN_140c59350 (@0x140c59350), which CUIService::FUN_141ad9e50(0x620001d) runs at every field entry
+    /// (uiservice.cpp:777; the scene leave's FUN_141ada610 clears its gate, uiservice.cpp:1149): each event widget whose event is on
+    /// (vfunc_84) opens, one already open stays as it is. The level-up package reads the quest tables and the character's quest
+    /// state; the burning widget reads the session's held burning contexts and event values (<see cref="NewBurningWidget"/>), so an
+    /// event that starts in the field shows its widget at the next field entry.
+    /// </summary>
+    void OpenEventWidgets()
+    {
+        if (eventWidgetRoot == null || !IsInstanceValid(eventWidgetRoot) || eventWidgets == null) return;
+        var log = QuestLogSource();
+        var widgets = new List<Ms2.Ui.Hud.EventWidgetController>();
+        if (log != null && !EventWidgetOpen<Ms2.Ui.Hud.LevelUpPackageWidgetController>())
+            widgets.Add(new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
+        if (!EventWidgetOpen<Ms2.Ui.Hud.BurningEventWidgetController>()) widgets.Add(NewBurningWidget(Ms2Godot.Net.LiveSession.Instance));
+        var ui = eventWidgetRoot;
         foreach (var c in widgets)
         {
             if (!c.ShouldOpen()) continue;
@@ -3713,8 +3731,9 @@ public partial class HudScene : Node, IUiStageHost
             eventWidgets.Add(m);
             ui.AddChild(m);
         }
-        WatchGuideQuests();     // the guide window is a quest listener of its own (vfunc_o178_8 @0x140f84f30), widget open or not
     }
+
+    bool EventWidgetOpen<T>() where T : Ms2.Ui.Hud.EventWidgetController => eventWidgets.Exists(m => m.Host.Controller is T);
 
     Action unwatchEventWidgets;
 
