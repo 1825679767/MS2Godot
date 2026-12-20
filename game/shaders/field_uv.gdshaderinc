@@ -4,8 +4,9 @@
 // (SceneGraphService.cpp:2380 SetIsDynamic(!IsStatic), :1255-1262 AddToUpdateOnce), so its controllers hold that value:
 // frozen_time is that time. -1: the entity is dynamic and its controllers run on the scene time.
 // The scene time is ms2_scene_time, FrameRateClock.ShaderTime set once per process frame, so the C# side (the traced
-// signal lamps' colour) reads the number the controllers run on, also across frames the renderer does not draw.
-// STILL-OPEN: the scene time wraps at the 3600 s rollover and does not follow the game's pause or a reload's phase.
+// signal lamps' colour) reads the number the controllers run on, also across frames the renderer does not draw. It is the
+// client's game clock (SceneClock: GameTimeClock as MS2SceneGraphService::UpdateDynamicEntities @0x1414f12f0 reads it):
+// a float that never wraps, never pauses and keeps running across a field change.
 uniform float frozen_time = -1.0;
 global uniform float ms2_scene_time;
 

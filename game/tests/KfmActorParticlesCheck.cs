@@ -21,6 +21,9 @@ namespace Ms2Godot.Tests;
 ///   field_glow ShaderMaterial before animating; playing "on" on instance 1 copies materials once on instance 1 only
 ///   (instance 2 stays shared), slides seq_base_r0/r1 and seq_glow_r0/r1 across the 1.3 s intro with 0 material copies
 ///   per frame and 0 B/frame in steady state, and disables _Process on constant-only "off".
+/// - Actor end: freeing a disco ball's ActorSeqEffects puts the build's glow and surface materials back; on a fadable
+///   character-material mesh with a glow twin the same holds outside a fade and under a running NodeFade (the build's glow
+///   material is kept for the restore, which puts it back).
 /// - Housing plot stress test: 25 speakers ("on") + 25 disco balls ("on") report component ms/frame, node/draw counts,
 ///   and 0 B/frame allocation in steady state.
 /// - Busy map KFM actors (02020310_bf, or 02000110_bf if absent): places all map KFM actors, steps 180 frames, verifies
@@ -50,6 +53,9 @@ public partial class KfmActorParticlesCheck : Node
 
             CheckSpeaker(packs, spec, assets);
             CheckDiscoBall(packs, spec, assets);
+            CheckReleaseRestore(packs, spec, assets);
+            CheckReleaseRestoreFaded(packs, spec, false);
+            CheckReleaseRestoreFaded(packs, spec, true);
             CheckOffscreenCulling(packs, spec, assets);
             CheckMaterialDisposal(packs, spec, assets);
             CheckHousingStress(packs, spec, assets);
@@ -247,7 +253,112 @@ public partial class KfmActorParticlesCheck : Node
         if (g1 != null && glowMaskAfterSwap != 3) fails.Add($"disco: mid-playback material replacement dropped glow seq_uv_mask to {glowMaskAfterSwap}, want 3");
 
         GD.Print($"kfm actor check: disco shared->copy={copiesAfterStart} (d2={fx2.MaterialCopies}, mask={mask1}, postSwapMask={meshMaskAfterSwap}/{glowMaskAfterSwap}), baseR0 {r0Start.Z:F3}->{r0Mid.Z:F3}->{r0End.Z:F3}, steady60f={bytes} B");
+        // the replacements the copies were made from are disposed above: the actor's end must not put a disposed material back
+        fx1.Free();
+        if (m1.GetSurfaceOverrideMaterial(0) != null || (g1 != null && g1.MaterialOverride != null))
+            fails.Add("disco: the actor's end put back a material its writer had disposed (or left its own copy on)");
         holder.Free();
+    }
+
+    /// <summary>ActorSeqEffects' end (its node freed, Release) puts the build's materials back on a disco ball's Editable Poly
+    /// and its glow twin, not null (a twin without its override draws the mesh's own material in the glow pass).</summary>
+    // the disco's glow map and the archives its load looked textures up in, for the fadable fixture below
+    string discoGlow;
+    string[] discoArchives;
+
+    void CheckReleaseRestore(PackSet packs, Ms2.Formats.Nif.NifSpec spec, AssetIndex assets)
+    {
+        const string tag = "release";
+        var holder = new Node3D { Name = "ReleaseCheck" };
+        AddChild(holder);
+        var builder = new ModelBuilder(spec, packs) { TextureArchives = new[] { ModelBuilder.TextureArchive } };
+        var fnpcs = new FieldNpcs(packs, assets, builder);
+        var d = fnpcs.PlaceSpawned(holder, new FieldEntity { Raw = new XEntity { Name = "ReleaseDisco" } }, DiscoKfm);
+        var editable = d?.Model.Meshes.FirstOrDefault(m => m.Name == "Editable Poly");
+        if (d?.SeqEffects == null || editable == null) { fails.Add($"{tag}: no disco with SeqEffects and Editable Poly"); holder.Free(); return; }
+        string path = ModelBuilder.MeshNodePath(d.Model, editable);
+        var m = d.Root.GetNode<MeshInstance3D>("Body/Model/" + path);
+        var g = d.Root.GetNodeOrNull<MeshInstance3D>("Body/Model/" + path + ModelBuilder.GlowSuffix);
+        var p = PlayerOf(d);
+        editable.Textures.TryGetValue("glow", out discoGlow);
+        discoArchives = builder.TextureArchives;
+        ReleaseCase(tag, d.Root, m, g, d.SeqEffects, () => d.PlayAnimation(discoOn, force: true), fx => Step(p, fx, Dt), false);
+        holder.Free();
+    }
+
+    /// <summary>The same end under a running NodeFade, on a mesh the fade walk takes (a character-material mesh with a glow
+    /// twin and a KF texture transform, the shape a fading actor has; the disco's Editable Poly is not a character material,
+    /// so no fade takes it): the build's glow material is kept for the restore, the twin draws a fade copy of it meanwhile,
+    /// and the restore puts it back. Outside a fade too, so both paths run on one fixture.</summary>
+    void CheckReleaseRestoreFaded(PackSet packs, Ms2.Formats.Nif.NifSpec spec, bool faded)
+    {
+        if (discoGlow == null) { fails.Add("release: the disco's Editable Poly has no glow map for the fadable fixture"); return; }
+        string tag = faded ? "release under a fade" : "release (fadable mesh)";
+        var mesh = new ModelMesh
+        {
+            Name = "SeqQuad", FileName = "SeqQuad", Material = "MS2CharacterMaterial", HasSeqUv = true,
+            Positions = new[] { -1f, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0 }, Normals = new[] { 0f, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+            Indices = new[] { 0, 1, 2, 0, 2, 3 }, Ambient = new float[] { 0, 0, 0 }, Diffuse = new float[] { 0, 0, 0 }, Emissive = new float[] { 1, 1, 1 },
+        };
+        mesh.Textures["glow"] = discoGlow;
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.Add(mesh);
+        var mb = new ModelBuilder(spec, packs) { TextureArchives = discoArchives };
+        var root = mb.Build(md, "seqrelease");
+        AddChild(root);
+        ModelBuilder.WarmInstanceForms();
+        var skel = root.GetNode("Model/" + ModelBuilder.SkeletonName);
+        var m = skel.GetNode<MeshInstance3D>("SeqQuad");
+        var g = skel.GetNodeOrNull<MeshInstance3D>("SeqQuad" + ModelBuilder.GlowSuffix);
+        if (!m.HasMeta(NodeFade.Meta) || g == null || NodeFade.TwinOf(m) != g)
+        {
+            fails.Add($"{tag}: the fixture mesh is not fadable or has no linked glow twin (marked {m.HasMeta(NodeFade.Meta)}, twin {g != null}, linked {g != null && NodeFade.TwinOf(m) == g})");
+            RemoveChild(root); root.Free(); return;
+        }
+        var fx = new ActorSeqEffects();
+        root.AddChild(fx);
+        fx.Init(root, root, md, null, null, mb, 0);
+        var kf = new KfAnimation { Name = "SeqOn", Duration = 2.0 };
+        kf.TextureTransforms.Add(new KfTextureTransform { Node = "SeqQuad", Map = 0, Operation = 0, Curve = t => 0.35 + 0.5 * t });
+        kf.TextureTransforms.Add(new KfTextureTransform { Node = "SeqQuad", Map = 4, Operation = 0, Curve = t => 0.35 + 0.5 * t });
+        StringName seqOn = "SeqOn";
+        fx.Register(seqOn, kf);
+        ReleaseCase(tag, root, m, g, fx, () => { fx.NotifyPlay(seqOn, forceRestart: true); return true; },
+            a => { if (a.IsProcessing()) a._Process(Dt); }, faded);
+        RemoveChild(root);
+        root.Free();
+    }
+
+    /// <summary>Plays a SEQ_UV sequence on <paramref name="m"/> and its twin <paramref name="g"/>, optionally fades the actor to
+    /// half, frees the ActorSeqEffects and checks that the twin and the mesh are back on the build's materials.</summary>
+    void ReleaseCase(string tag, Node root, MeshInstance3D m, MeshInstance3D g, ActorSeqEffects fx, Func<bool> play, Action<ActorSeqEffects> step, bool faded)
+    {
+        var own = g?.MaterialOverride as ShaderMaterial;
+        if (g == null || own == null) { fails.Add($"{tag}: the glow twin has no build material"); return; }
+        var meshOwn = m.GetSurfaceOverrideMaterial(0);
+        if (!play()) fails.Add($"{tag}: the sequence did not play");
+        for (int i = 0; i < 5; i++) step(fx);
+        var seqGlow = NodeFade.GlowBase(g);
+        if (seqGlow == null || seqGlow == own || !ModelBuilder.HasSeqUv(seqGlow.Shader)) fails.Add($"{tag}: the sequence did not put a SEQ_UV glow copy on the twin");
+        if (faded)
+        {
+            NodeFade.Set(root, 0.5f, false);
+            if (NodeFade.GlowFadeCopy(g) is not { } fc || g.MaterialOverride != fc || NodeFade.GlowBase(g) != seqGlow)
+                fails.Add($"{tag}: the twin does not draw the fade's copy of its SEQ_UV copy before the end");
+        }
+        fx.Free();
+        if (faded)
+        {
+            var fc = NodeFade.GlowFadeCopy(g);
+            if (NodeFade.GlowBase(g) != own || fc == null || g.MaterialOverride != fc || ModelBuilder.HasSeqUv(fc.Shader))
+                fails.Add($"{tag}: mid-fade the twin's kept material is not the build's ({NodeFade.GlowBase(g)?.Shader?.ResourcePath ?? "null"}) or it does not draw a fade copy of it");
+            NodeFade.Set(root, 1f, true);
+        }
+        if (g.MaterialOverride != own)
+            fails.Add($"{tag}: the glow twin's material after the actor's end is {(g.MaterialOverride == null ? "null" : (g.MaterialOverride as ShaderMaterial)?.Shader?.ResourcePath)}, not the build's");
+        if (m.GetSurfaceOverrideMaterial(0) != meshOwn || m.MaterialOverride != null)
+            fails.Add($"{tag}: the mesh's surface material after the actor's end is not the build's");
+        GD.Print($"kfm actor check: {tag}: twin back on the build's glow material {g.MaterialOverride == own}");
     }
 
     void CheckOffscreenCulling(PackSet packs, Ms2.Formats.Nif.NifSpec spec, AssetIndex assets)

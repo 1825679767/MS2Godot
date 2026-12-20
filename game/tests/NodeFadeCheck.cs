@@ -20,6 +20,11 @@ namespace Ms2Godot.Tests;
 ///   is added, and the restore gives the casts back; an owner's shadow disabled during the fade keeps them until it is
 ///   enabled again, one enabled during the fade gives none back before the restore, and a model whose casters were cleared
 ///   during the fade gets none back (FieldShadows);
+/// - the walk-skipped meshes (an alpha controller, the particle flag) are not faded but stop casting with the faded tree
+///   (the same shadow culling) and cast again with the restore; a marked mesh's glow twin fades with it (the glow pass reads
+///   the same material alpha, MS2GlowMaterial ms2glowmaterial.cpp:30-108): a blended copy of its glow material in the
+///   instance form takes the factor, the restore puts its own material back, and the cached fade (Collect, Set(list)) does
+///   the same;
 /// - the meshes draw in their shaders' form that declares no instance uniform until a fade (the opaque mesh's swapped form,
 ///   the blended mesh's own material copied) puts them in the INSTANCE_PARAMS form; the alpha-controller mesh is built in it;
 /// - the instance forms of the built meshes' forms are warmed (ModelBuilder.WarmInstanceForms, as the load does): no fade,
@@ -180,6 +185,178 @@ public partial class NodeFadeCheck : Node
         FieldShadows.CastersOff(root);
         NodeFade.Set(root, 1f, true);
         Check(None(), $"the restore gave a cast back to a model whose casters were cleared: {State()}");
+        RemoveChild(root);
+        root.Free();
+    }
+
+    /// <summary>The meshes SetNodeAlpha's walk skips stop casting with the faded tree (ShadowCullingProcess::Process
+    /// @0x141753590, unit_141753550.cpp:92-99), and a marked mesh's glow twin fades with its mesh, through the walk and the
+    /// cached fade.</summary>
+    void FadeSkippedAndGlow(ModelBuilder mb)
+    {
+        bool wanted = GlowPass.Wanted;
+        GlowPass.Wanted = true;
+        var cache = (Dictionary<string, Texture2D>)typeof(ModelBuilder).GetField("textures", Private).GetValue(mb);
+        var img = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        img.Fill(Colors.White);
+        cache["glow.dds"] = ImageTexture.CreateFromImage(img);
+        var lit = Quad("lit"); lit.Textures["glow"] = "glow.dds";
+        var ctl = Quad("ctl"); ctl.AlphaFlags = 0xED; ctl.HasAlphaController = true;
+        ctl.AlphaAnim = new AlphaAnim { Start = 0, Stop = 1, KeyType = 1, Times = new[] { 0f, 1f }, Values = new[] { 0.5f, 0.5f } };
+        var part = Quad("part"); part.Flags = 0x400;
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.AddRange(new[] { lit, ctl, part });
+        var root = mb.Build(md, "glowfade");
+        GlowPass.Wanted = wanted;
+        AddChild(root);
+        var skel = root.GetNode("Model/" + ModelBuilder.SkeletonName);
+        var l = skel.GetNode<MeshInstance3D>("lit");
+        var c = skel.GetNode<MeshInstance3D>("ctl");
+        var p = skel.GetNode<MeshInstance3D>("part");
+        var g = skel.GetNodeOrNull<MeshInstance3D>("lit" + ModelBuilder.GlowSuffix);
+        Check(g != null && g.MaterialOverride is ShaderMaterial, "the glow-mapped mesh has no glow twin");
+        Check(!c.HasMeta(NodeFade.Meta) && !p.HasMeta(NodeFade.Meta), "a walk-skipped mesh is marked for the fade");
+        // the blended controller mesh casts through its shadow-only twin (ModelBuilder.Attached), the opaque particle mesh itself
+        var ct = c.GetNodeOrNull<MeshInstance3D>("ctl_shadow");
+        static bool Casting(GeometryInstance3D m) => m != null && m.Visible && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off;
+        Check(Casting(ct) && Casting(p), $"a walk-skipped mesh casts nothing before the fade: controller twin {ct?.CastShadow}, particle {p.CastShadow}");
+        if (g == null || ct == null) { RemoveChild(root); root.Free(); return; }
+        var own = g.MaterialOverride;
+        bool Off() => !Casting(ct) && !Casting(p);
+        bool Back() => Casting(ct) && Casting(p);
+        string Casts() => $"controller twin {(ct.Visible ? ct.CastShadow.ToString() : "hidden")}, particle {p.CastShadow}";
+
+        void Fades(string how, System.Action<float> set)
+        {
+            set(0.5f);
+            var copy = g.MaterialOverride as ShaderMaterial;
+            Check(copy != null && copy != own && g.HasMeta(NodeFade.Glow)
+                && copy.Shader == ModelBuilder.GlowFadeForm(((ShaderMaterial)own).Shader, g.GetMeta(NodeFade.Glow).AsBool())
+                && ModelBuilder.HasInstanceParams(copy.Shader), $"{how}: the glow twin does not draw the blended instance form at the fade");
+            Check(Param(g) == 0.5f, $"{how}: the glow twin's node_alpha is {Param(g)} at the factor 0.5");
+            Check(Off(), $"{how}: a walk-skipped mesh casts during the fade: {Casts()}");
+            Check(Param(c) == 1f && Param(p) == 1f, $"{how}: a walk-skipped mesh took the factor");
+            set(0.7f);
+            Check(g.MaterialOverride == copy && Param(g) == 0.7f, $"{how}: the glow twin's next factor made a new copy or kept {Param(g)}");
+            Check(Off(), $"{how}: the fade's next factor gave a walk-skipped mesh its cast back: {Casts()}");
+            set(1f);
+            Check(g.MaterialOverride == own && Param(g) == 1f, $"{how}: the restore did not put the glow twin's material back");
+            Check(Back(), $"{how}: the restore did not give the walk-skipped meshes their casts back: {Casts()}");
+        }
+        Fades("the walk", f => NodeFade.Set(root, f, false));
+        var list = new List<MeshInstance3D>();
+        Fades("the cached fade", f => NodeFade.SetCached(root, list, f));
+        // the sight fade's frames (SetCached on most frames): no allocation, and the cost per model frame
+        NodeFade.SetCached(root, list, 0.5f);
+        NodeFade.SetCached(root, list, 0.6f);
+        var sw = new System.Diagnostics.Stopwatch();
+        long bytes = System.GC.GetAllocatedBytesForCurrentThread();
+        sw.Start();
+        for (int i = 0; i < 1000; i++) NodeFade.SetCached(root, list, (i & 1) == 0 ? 0.5f : 0.6f);
+        sw.Stop();
+        bytes = System.GC.GetAllocatedBytesForCurrentThread() - bytes;
+        GD.Print($"node fade: cached fade frame on {list.Count} meshes {sw.Elapsed.TotalMilliseconds:0.000} us ({bytes} B in 1000 frames)");
+        Check(bytes == 0, $"1000 cached fade frames allocated {bytes} B");
+        NodeFade.SetCached(root, list, 1f);
+        RemoveChild(root);
+        root.Free();
+    }
+
+    /// <summary>
+    /// A glow twin's other writers and its mesh's visibility under the fade: a KF texture transform's SEQ_UV copy put on
+    /// mid-fade (ActorSeqEffects, through NodeFade.SetGlowBase) draws in its own fade form and is what the restore puts back;
+    /// a chaos layer's switch mid-fade (ChaosLayers, NodeFade.GlowParam) shows on the fade's copy and is kept after it; a
+    /// chaos layer's made twin (ChaosGlowSource) fades with its mesh, joining a fade that runs, in a form the load warmed. A
+    /// mesh hidden at the fade's start, shown and hidden again before the restore leaves no fade state behind, and the next
+    /// fade takes its cast again.
+    /// </summary>
+    void FadeGlowFollowers(ModelBuilder mb)
+    {
+        bool wanted = GlowPass.Wanted;
+        GlowPass.Wanted = true;
+        var lit = Quad("flit"); lit.Textures["glow"] = "glow.dds"; lit.Material = "MS2CharacterMaterial";
+        var bare = Quad("fbare"); bare.Material = "MS2CharacterMaterial";
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.AddRange(new[] { lit, bare });
+        var root = mb.Build(md, "glowfollow");
+        GlowPass.Wanted = wanted;
+        AddChild(root);
+        ModelBuilder.WarmInstanceForms();
+        var skel = root.GetNode("Model/" + ModelBuilder.SkeletonName);
+        var l = skel.GetNode<MeshInstance3D>("flit");
+        var b = skel.GetNode<MeshInstance3D>("fbare");
+        var g = skel.GetNodeOrNull<MeshInstance3D>("flit" + ModelBuilder.GlowSuffix);
+        Check(g != null && NodeFade.TwinOf(l) == g && b.HasMeta(NodeFade.Meta) && b.HasMeta(ChaosLayers.GlowSource),
+            "glow followers: the fixture has no linked glow twin or no chaos glow source");
+        if (g == null || !b.HasMeta(ChaosLayers.GlowSource)) { RemoveChild(root); root.Free(); return; }
+        var own = (ShaderMaterial)g.MaterialOverride;
+        static bool Casting(GeometryInstance3D m) => m.Visible && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off;
+
+        NodeFade.Set(root, 0.5f, false);
+        var first = NodeFade.GlowFadeCopy(g);
+        Check(NodeFade.GlowBase(g) == own && first != null && g.MaterialOverride == first,
+            "glow followers: under the fade the twin's base is not its own material or it does not draw the fade's copy");
+        // a null base mid-fade (a writer taking its material off): the fade state goes with the copy, the next step makes one again
+        NodeFade.SetGlowBase(g, null);
+        Check(g.MaterialOverride == null && NodeFade.GlowFadeCopy(g) == null && NodeFade.GlowBase(g) == null && Param(g) == 1f
+            && first != null && !GodotObject.IsInstanceValid(first),
+            $"glow followers: a null base mid-fade left fade state (copy {NodeFade.GlowFadeCopy(g) != null}, node_alpha {Param(g)}, old copy alive {first != null && GodotObject.IsInstanceValid(first)})");
+        NodeFade.SetGlowBase(g, own);
+        NodeFade.Set(root, 0.5f, false);
+        first = NodeFade.GlowFadeCopy(g);
+        Check(first != null && g.MaterialOverride == first && NodeFade.GlowBase(g) == own && Param(g) == 0.5f,
+            "glow followers: after a null base the fade's next step did not make a copy of the base put back");
+        // ActorSeqEffects.EnsureGlowMat's SEQ_UV copy, put on mid-fade
+        var seq = MaterialCopy.Of(own);
+        seq.Shader = ModelBuilder.SeqUvForm(own.Shader);
+        NodeFade.SetGlowBase(g, seq);
+        var fc = g.MaterialOverride as ShaderMaterial;
+        Check(fc != null && fc != seq && NodeFade.GlowBase(g) == seq && fc == NodeFade.GlowFadeCopy(g) && ModelBuilder.HasSeqUv(fc.Shader)
+            && ModelBuilder.HasInstanceParams(fc.Shader) && Param(g) == 0.5f,
+            $"glow followers: a SEQ_UV copy put on mid-fade does not draw in the SEQ_UV fade form ({(fc == seq ? "the copy itself" : fc?.Shader?.ResourcePath)}, node_alpha {Param(g)})");
+        Check(first != null && !GodotObject.IsInstanceValid(first), "glow followers: the fade copy SetGlowBase replaced was not disposed");
+        // a chaos layer on the twin's mesh, mid-fade: the switch writes the base and the fade's copy
+        var onLit = ChaosLayers.Add(l, 5, default);
+        Check(fc.GetShaderParameter(ShaderParam.ChaosGlow).AsBool() && seq.GetShaderParameter(ShaderParam.ChaosGlow).AsBool(),
+            $"glow followers: the chaos switch mid-fade missed the fade's copy ({fc.GetShaderParameter(ShaderParam.ChaosGlow)}) or the base ({seq.GetShaderParameter(ShaderParam.ChaosGlow)})");
+        // a chaos layer on the mesh without a twin, mid-fade: the made twin joins the fade, in a warmed form
+        int cold = ModelBuilder.ColdInstanceForms;
+        var onBare = ChaosLayers.Add(b, 5, default);
+        var ct = b.GetNodeOrNull<MeshInstance3D>("fbare" + ChaosGlowSource.TwinSuffix);
+        var ctOwn = ct != null ? NodeFade.GlowBase(ct) : null;
+        Check(ct != null && ct.Visible && ct.HasMeta(NodeFade.Glow) && NodeFade.TwinOf(b) == ct && ct.MaterialOverride is ShaderMaterial cm
+            && cm != ctOwn && ModelBuilder.HasInstanceParams(cm.Shader) && Param(ct) == 0.5f,
+            $"glow followers: the chaos layer's made twin does not fade with its mesh (node_alpha {(ct != null ? Param(ct) : -1)})");
+        Check(ModelBuilder.ColdInstanceForms == cold, "glow followers: the made chaos twin's fade form was not warmed with the load");
+        NodeFade.Set(root, 0.6f, false);
+        Check(ct != null && Param(ct) == 0.6f && Param(g) == 0.6f, "glow followers: a twin did not take the fade's next factor");
+        NodeFade.Set(root, 1f, true);
+        Check(g.MaterialOverride == seq && seq.GetShaderParameter(ShaderParam.ChaosGlow).AsBool() && Param(g) == 1f && !NodeFade.Active(l),
+            "glow followers: the restore did not put the SEQ_UV copy back with its chaos switch");
+        Check(ct != null && ct.MaterialOverride == ctOwn && ctOwn != null && !NodeFade.Active(b), "glow followers: the restore did not put the made twin's chaos glow back");
+        ChaosLayers.Remove(onLit);
+        ChaosLayers.Remove(onBare);
+        Check(!seq.GetShaderParameter(ShaderParam.ChaosGlow).AsBool() && g.MaterialOverride == seq, "glow followers: the chaos layer's end missed the twin's base");
+        NodeFade.SetGlowBase(g, own);
+        Check(g.MaterialOverride == own, "glow followers: SetGlowBase outside a fade is not the override");
+
+        // hidden at the start, shown, hidden again before the restore
+        Check(Casting(l), "glow followers: the glow-mapped mesh casts nothing before the fade");
+        l.Visible = false;
+        NodeFade.Set(root, 0.5f, false);
+        Check(NodeFade.Active(l) && NodeFade.AlphaOf(l) == null && NodeFade.GlowFadeCopy(g) == null && l.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off,
+            "glow followers: a mesh hidden at the fade's start is not held by it (its cast) or its twin faded without it");
+        l.Visible = true;
+        NodeFade.Set(root, 0.6f, false);
+        Check(NodeFade.AlphaOf(l) == 0.6f && NodeFade.GlowFadeCopy(g) != null && Param(g) == 0.6f, "glow followers: a mesh shown mid-fade did not join it with its twin");
+        l.Visible = false;
+        NodeFade.Set(root, 1f, false);
+        l.Visible = true;
+        Check(!NodeFade.Active(l) && l.MaterialOverride == null && g.MaterialOverride == own && Casting(l),
+            $"glow followers: a mesh hidden again before the restore kept the fade (active {NodeFade.Active(l)}, override {l.MaterialOverride != null}, casting {Casting(l)})");
+        NodeFade.Set(root, 0.5f, false);
+        Check(!Casting(l) && l.MaterialOverride != null, "glow followers: the next fade did not take the cast or swap of a mesh hidden at the last restore");
+        NodeFade.Set(root, 1f, true);
         RemoveChild(root);
         root.Free();
     }
@@ -447,6 +624,8 @@ public partial class NodeFadeCheck : Node
         PortraitCopy(mb);
         FaceLayer(mb);
         FadeCasts(mb);
+        FadeSkippedAndGlow(mb);
+        FadeGlowFollowers(mb);
         FadeDye(mb);
         FadeOverride(mb);
 

@@ -23,18 +23,18 @@ public partial class FrameRateClock : Node
         if (MemProbe.Enabled) AddChild(new MemProbe());                 // diagnostic, off unless MS2_MEMPROBE is set
     }
 
-    /// <summary>The scene time the field and character shaders run their controllers on: the scaled process steps summed
-    /// from start-up and wrapped at the one-hour rollover (<see cref="ModelBuilder.TimeRollover"/>), handed to the shaders
-    /// as the ms2_scene_time global every process frame. The shaders read it instead of TIME, which moves only on frames
-    /// the renderer draws (a minimised window draws none), so the C# side reading this value (the traced signal lamps)
-    /// stays in phase with the lens it follows.</summary>
+    /// <summary>The scene time the field and character shaders run their controllers on: the client's game clock
+    /// (<see cref="SceneClock"/>), the scaled process steps summed from start-up, each cut to 0.25 s and never wrapped, handed
+    /// to the shaders as the ms2_scene_time global every process frame, as a float as the client's scene update reads it.
+    /// The shaders read it instead of TIME, which moves only on frames the renderer draws (a minimised window draws none),
+    /// so the C# side reading this value (the traced signal lamps) stays in phase with the lens it follows.</summary>
     public static float ShaderTime => (float)shaderTime;
     static double shaderTime;
     static readonly StringName SceneTime = "ms2_scene_time";
 
     public override void _Process(double delta)
     {
-        shaderTime = (shaderTime + delta) % ModelBuilder.TimeRollover;
+        shaderTime = SceneClock.Advance(shaderTime, delta);
         RenderingServer.GlobalShaderParameterSet(SceneTime, (float)shaderTime);
         FrameRateMeter.Process.Tick(Time.GetTicksUsec() / 1_000_000.0);
         GcRecorder.Tick();

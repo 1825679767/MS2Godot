@@ -681,9 +681,11 @@ public sealed class ModelBuilder
     /// <param name="effectMorph">An effect mesh's keyed morph (ModelMesh.AnyMorph, at most <see cref="EffectMorphTargets"/>
     /// offset targets): its target 0 as the vertices, the offsets in CUSTOM0-3 (EffectInstance's morph shader), and a bound
     /// that holds every weight the keys reach.</param>
-    public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null)
+    /// <param name="fieldColor">with instanceColor: this colour as every vertex's COLOR (<see cref="WithFieldColor"/>), for a
+    /// field mesh drawn as no MultiMesh instance</param>
+    public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
-        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph);
+        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
@@ -811,7 +813,7 @@ public sealed class ModelBuilder
 
     /// <summary><see cref="BuildMesh"/>'s surface arrays and custom formats, with no engine object (a worker thread may make
     /// them).</summary>
-    public static Godot.Collections.Array MeshArrays(ModelMesh m, out ulong format, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null)
+    public static Godot.Collections.Array MeshArrays(ModelMesh m, out ulong format, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
         var positions = effectMorph?.Base ?? m.Positions;
         int nv = positions.Length / 3;
@@ -890,6 +892,12 @@ public sealed class ModelBuilder
                 for (int t = 0; t < m.Morph.Deltas.Length; t++) arrays[(int)Mesh.ArrayType.Custom1 + t] = m.Morph.Deltas[t];
             else if (GlowHighUvs(m) is { } gu) arrays[(int)Mesh.ArrayType.Custom1] = gu;
             format |= FieldCustomFormat(m);
+            if (fieldColor is { } fc)
+            {
+                var c = new Color[nv];
+                Array.Fill(c, fc);
+                arrays[(int)Mesh.ArrayType.Color] = c;
+            }
         }
         else if (effectMorph != null)
             for (int t = 0; t < effectMorph.Deltas.Length && t < EffectMorphTargets; t++)
@@ -923,6 +931,24 @@ public sealed class ModelBuilder
             for (int t = 0; t < m.Morph.Deltas.Length; t++) format |= (ulong)Mesh.ArrayCustomFormat.RgbFloat << CustomShift[t + 1];
         else if (GlowHighUvs(m) != null) format |= (ulong)Mesh.ArrayCustomFormat.RgFloat << CustomShift[1];
         return format;
+    }
+
+    /// <summary>A copy of the field mesh <paramref name="src"/> (<paramref name="m"/>'s, built by <see cref="BuildMesh"/> with
+    /// the instance colour and <paramref name="skin"/>) with <paramref name="col"/> as every vertex's COLOR, for a draw that is
+    /// no MultiMesh instance: field_lit reads the material colour from COLOR (alpha 0: the NIF's own ambient and diffuse), and
+    /// Godot reads a mesh without a COLOR array as white, which would replace them. Keeps the material, bounds, face source
+    /// and material type tags. The arrays are made again from the model (<see cref="MeshArrays"/>): reading src's surface
+    /// back would wait on the render thread.</summary>
+    public static ArrayMesh WithFieldColor(ArrayMesh src, ModelMesh m, Color col, bool skin)
+    {
+        var arrays = MeshArrays(m, out ulong format, skin, instanceColor: true, fieldColor: col);
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
+        mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (BuildMesh)
+        SetFaceSource(mesh, m);             // its vertices and indices are src's
+        TagMaterialType(mesh, m);           // MaterialTypeMeta and NoOutlineMeta
+        return mesh;
     }
 
     /// <summary>The uv set a field mesh's glow map reads when that is the third or fourth (TEXCOORD2, TEXCOORD3: the lapenta
@@ -1106,6 +1132,13 @@ public sealed class ModelBuilder
     static Shader GlowVariantOf(string defines)
     {
         if (glowShaders.TryGetValue(defines, out var sh)) return sh;
+        // one shader a define set, whatever order its forms were added in (the SEQ_UV form of a fade form is the fade form of
+        // the SEQ_UV form), so a form the load warmed is the one a later use reaches
+        var lines = defines.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Array.Sort(lines, StringComparer.Ordinal);
+        var canon = lines.Length == 0 ? "" : string.Join('\n', lines) + "\n";
+        if (canon != defines && glowShaders.TryGetValue(canon, out sh)) { glowShaders[defines] = sh; return sh; }
+        defines = canon;
         glowCode ??= GD.Load<Shader>("res://shaders/field_glow.gdshader").Code;
         int nl = glowCode.IndexOf('\n', glowCode.IndexOf("shader_type")) + 1;
         glowShaders[defines] = sh = new Shader { Code = defines.Length == 0 ? glowCode : glowCode.Insert(nl, defines) };
@@ -1442,16 +1475,12 @@ public sealed class ModelBuilder
     }
 
     /// <summary>
-    /// The time a field's static entities are added at, in seconds wrapped at the one-hour rollover.
-    /// <see cref="Freeze"/> holds their material controllers there. It is wall time since start, not the shaders' scene
-    /// time (FrameRateClock.ShaderTime, the sum of the frame steps, which differs under --fixed-fps or after a stall). Only the held value matters, as
-    /// the client's controllers hold the game time at the add.
+    /// The time a field's static entities are added at: the scene time (<see cref="FrameRateClock.ShaderTime"/>), as the
+    /// client's update-once list updates them at the game clock's time of the add (SceneGraphService::UpdateDynamicEntities
+    /// with performUpdateOnce, SceneGraphService.cpp:241-262, MS2SceneGraphService @0x1414f12f0). <see cref="Freeze"/> holds
+    /// their material controllers there.
     /// </summary>
-    public static float FreezeTimeNow() => (float)(Time.GetTicksMsec() / 1000.0 % TimeRollover);
-
-    /// <summary>The scene time's rollover in seconds (FrameRateClock.ShaderTime, the ms2_scene_time global): one hour, as
-    /// the shader TIME's default (rendering/limits/time/time_rollover_secs).</summary>
-    public const double TimeRollover = 3600.0;
+    public static float FreezeTimeNow() => FrameRateClock.ShaderTime;
 
     /// <summary>
     /// A static entity's field mesh: every field material on it (and its next passes) holds its controllers at
@@ -1919,6 +1948,24 @@ public sealed class ModelBuilder
         return s;
     }
 
+    /// <summary>The form a fading mesh's glow twin draws in (NodeFade): the BLEND form of its glow shader (SetNodeAlpha turns
+    /// the NiAlphaProperty's blending on, alphaanimation.cpp:524-541, and the glow swap keeps that property), with ZWRITE when
+    /// the mesh writes depth, in the INSTANCE_PARAMS form (node_alpha); null for a shader that is no glow form. The form is
+    /// made from the shader the twin draws when the fade starts, so it keeps that shader's other defines: a baked body's
+    /// BAKED_SKIN (AnimBake, RemoteBakes), a KF texture transform's SEQ_UV (ActorSeqEffects).</summary>
+    internal static Shader GlowFadeForm(Shader glow, bool zwrite)
+    {
+        if (glow == null) return null;
+        if (glowFadeForms.TryGetValue((glow, zwrite), out var made)) return made;
+        if (!glowDefines.TryGetValue(glow, out var g)) return null;
+        if (!g.Contains("#define BLEND\n", StringComparison.Ordinal)) g = "#define BLEND\n" + (zwrite ? "#define ZWRITE\n" : "") + g;
+        if (!g.Contains(InstanceParamsDefine, StringComparison.Ordinal)) g += InstanceParamsDefine;
+        return glowFadeForms[(glow, zwrite)] = GlowVariantOf(g);
+    }
+
+    // a fade's start asks for the form of the twin's shader: one lookup, no define strings made then
+    static readonly Dictionary<(Shader, bool), Shader> glowFadeForms = new();
+
     /// <summary>The define of the shaders' SEQ_UV form (ActorSeqEffects): per-instance KF texture transform rows in fragment().</summary>
     internal const string SeqUvDefine = "#define SEQ_UV\n";
 
@@ -2053,10 +2100,27 @@ public sealed class ModelBuilder
             made++;
         }
         seqUvPending.Clear();
+        // the blended forms of the fading meshes' glow twins (Attached, NodeFade)
+        for (int i = 0; i < glowFadePending.Count; i++)
+        {
+            if (!instanceMade.Add(glowFadePending[i])) continue;
+            instanceWarm.Add(new ShaderMaterial { Shader = glowFadePending[i] });
+            MaterialCopy.UniformNames(glowFadePending[i]);
+            made++;
+        }
+        glowFadePending.Clear();
         return made;
     }
 
     static readonly List<Shader> bakedPending = new();
+    static readonly List<Shader> glowFadePending = new();
+
+    /// <summary>Marks the fade form of a glow twin (<see cref="GlowFadeForm"/>, NodeFade) to be warmed by the next
+    /// <see cref="WarmInstanceForms"/>.</summary>
+    internal static void WantGlowFadeForm(Shader form)
+    {
+        if (form != null && !instanceMade.Contains(form) && !glowFadePending.Contains(form)) glowFadePending.Add(form);
+    }
     static readonly List<Shader> seqUvPending = new();
 
     /// <summary>Marks the SEQ_UV form of <paramref name="form"/> to be warmed by the next <see cref="WarmInstanceForms"/>.</summary>
@@ -2157,14 +2221,32 @@ public sealed class ModelBuilder
             if (fade != own.Shader) mi.SetMeta(NodeFade.Swap, true);
             // no NiMaterialProperty of its own: it draws with the root's added one (EnsureAlphaProperties :426-441)
             if (m.Diffuse == null) mi.SetMeta(NodeFade.Inherit, true);
+            // its glow twin: the glow pass reads the same NiMaterialProperty (MS2GlowMaterial, ms2glowmaterial.cpp:30-108),
+            // so it fades with the mesh in its blended form
+            if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix) is { } twin && twin.MaterialOverride is ShaderMaterial gm
+                && GlowFadeForm(gm.Shader, m.ZWrite) is { } glowFade)
+            {
+                NodeFade.LinkGlow(mi, twin, m.ZWrite);
+                WantGlowFadeForm(glowFade);
+                // a KF texture transform's SEQ_UV form (ActorSeqEffects) fades in the SEQ_UV fade form
+                if (m.HasSeqUv) WantGlowFadeForm(GlowFadeForm(SeqUvForm(gm.Shader), m.ZWrite));
+            }
         }
+        // a mesh the walk skips still stops casting with the faded tree: the shadow culling skips the blended root with
+        // everything under it (ShadowCullingProcess::Process @0x141753590, unit_141753550.cpp:92-99)
+        else if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial skipped && IsCharacterShader(skipped.Shader))
+            mi.SetMeta(NodeFade.Skipped, true);
         // ChaosLightEffect::AddLayers puts its layers on the character materials; a mesh without a glow pass twin gets one
         // when a layer first goes on (ChaosLayers: the layer's glow map puts the mesh in the glow pass)
         if (Net.ChaosLightEffect.TakesLayer(m) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial chaos && IsCharacterShader(chaos.Shader))
         {
             mi.SetMeta(Net.ChaosLayers.Meta, true);
             if (builder != null && GlowPass.Wanted && mi.GetParent()?.GetNodeOrNull(mi.Name + "_glow") == null)
+            {
                 mi.SetMeta(Net.ChaosLayers.GlowSource, new Net.ChaosGlowSource(builder, m));
+                // the twin it makes fades with the mesh (NodeFade.LinkGlow): the fade form of its chaos glow material's shader
+                if (mi.HasMeta(NodeFade.Meta)) WantGlowFadeForm(GlowFadeForm(GlowVariant(CullDefine(m), m.AlphaBlendOn, m.ZWrite, false), m.ZWrite));
+            }
         }
         CharacterAlphaSort.Register(mi, m, skel, skelBone);
     }

@@ -90,6 +90,12 @@ public sealed partial class ActorSeqEffects : Node
         public MeshInstance3D GlowMesh;
         public ShaderMaterial OwnMat;
         public ShaderMaterial OwnGlowMat;
+        // what each own copy was made from (the surface override, null for the mesh's own material; the twin's glow
+        // material outside a fade), put back by Release
+        public Material MeshSrc;
+        public ShaderMaterial GlowSrc;
+        // the fade's copy of OwnGlowMat the twin draws while its mesh fades (NodeFade.GlowFadeCopy): the rows go on it too
+        public ShaderMaterial FadeGlow;
         public readonly TexTransform[] Transforms = new TexTransform[5];
         public readonly Vector3[] LastR0 = { IdR0, IdR0, IdR0, IdR0, IdR0 };
         public readonly Vector3[] LastR1 = { IdR1, IdR1, IdR1, IdR1, IdR1 };
@@ -410,10 +416,14 @@ public sealed partial class ActorSeqEffects : Node
                     {
                         gmat.SetShaderParameter(ParamR0[cm], r0);
                         gmat.SetShaderParameter(ParamR1[cm], r1);
+                        var fade = slot.FadeGlow;
+                        fade?.SetShaderParameter(ParamR0[cm], r0);
+                        fade?.SetShaderParameter(ParamR1[cm], r1);
                         if ((slot.GlowMask & gbit) == 0)
                         {
                             slot.GlowMask |= gbit;
                             gmat.SetShaderParameter(ShaderParam.SeqUvMask, slot.GlowMask);
+                            fade?.SetShaderParameter(ShaderParam.SeqUvMask, slot.GlowMask);
                         }
                     }
                 }
@@ -453,6 +463,7 @@ public sealed partial class ActorSeqEffects : Node
         var copy = MaterialCopy.Of(src);
         copy.Shader = form;
         slot.Mesh.SetSurfaceOverrideMaterial(0, copy);
+        slot.MeshSrc = cur;
         int prevMask = slot.OwnMat != null ? slot.MeshMask : 0;
         if (slot.OwnMat != null) slot.OwnMat.Dispose();
         slot.OwnMat = copy;
@@ -461,21 +472,31 @@ public sealed partial class ActorSeqEffects : Node
         return copy;
     }
 
+    /// <summary>The twin's SEQ_UV copy of its glow material outside a fade (NodeFade.GlowBase): under its mesh's fade the
+    /// twin draws the fade's copy of it (<see cref="UvMeshSlot.FadeGlow"/>, kept in the slot so a frame reads no meta), and a
+    /// new copy goes on through NodeFade.SetGlowBase, so the fade's restore puts the SEQ_UV copy back, not a blended one.</summary>
     ShaderMaterial EnsureGlowMat(UvMeshSlot slot)
     {
-        if (slot.GlowMesh == null || !IsInstanceValid(slot.GlowMesh)) return null;
-        var cur = slot.GlowMesh.MaterialOverride as ShaderMaterial;
-        if (cur != null && ReferenceEquals(cur, slot.OwnGlowMat)) return cur;
+        var g = slot.GlowMesh;
+        if (g == null || !IsInstanceValid(g)) return null;
+        var drawn = g.MaterialOverride;
+        if (drawn != null && ReferenceEquals(drawn, slot.OwnGlowMat)) { slot.FadeGlow = null; return slot.OwnGlowMat; }
+        if (drawn != null && ReferenceEquals(drawn, slot.FadeGlow)) return slot.OwnGlowMat;
+        // a fade put its copy on or took it off, or another writer replaced the material
+        var cur = NodeFade.GlowBase(g);
+        if (cur != null && ReferenceEquals(cur, slot.OwnGlowMat)) { slot.FadeGlow = NodeFade.GlowFadeCopy(g); return cur; }
         if (cur == null) return null;
         var form = ModelBuilder.SeqUvForm(cur.Shader);
         if (form == null) return null;
         var copy = MaterialCopy.Of(cur);
         copy.Shader = form;
-        slot.GlowMesh.MaterialOverride = copy;
         int prevMask = slot.OwnGlowMat != null ? slot.GlowMask : 0;
+        slot.GlowMask = PreserveSeqUvMask(copy, slot, prevMask, GlowMaskBit);
+        NodeFade.SetGlowBase(g, copy);
+        slot.FadeGlow = NodeFade.GlowFadeCopy(g);
+        slot.GlowSrc = cur;
         if (slot.OwnGlowMat != null) slot.OwnGlowMat.Dispose();
         slot.OwnGlowMat = copy;
-        slot.GlowMask = PreserveSeqUvMask(copy, slot, prevMask, GlowMaskBit);
         MaterialCopies++;
         return copy;
     }
@@ -563,15 +584,20 @@ public sealed partial class ActorSeqEffects : Node
                 var s = uvSlots[i];
                 if (s.OwnMat != null)
                 {
+                    // back to what the copy was made from (a dye's or decal's override), not to the mesh's own material
+                    // (a source its writer disposed meanwhile goes back to the mesh's own material)
                     if (s.Mesh != null && IsInstanceValid(s.Mesh) && ReferenceEquals(s.Mesh.GetSurfaceOverrideMaterial(0), s.OwnMat))
-                        s.Mesh.SetSurfaceOverrideMaterial(0, null);
+                        s.Mesh.SetSurfaceOverrideMaterial(0, IsInstanceValid(s.MeshSrc) ? s.MeshSrc : null);
                     s.OwnMat.Dispose();
                     s.OwnMat = null;
                 }
                 if (s.OwnGlowMat != null)
                 {
-                    if (s.GlowMesh != null && IsInstanceValid(s.GlowMesh) && ReferenceEquals(s.GlowMesh.MaterialOverride, s.OwnGlowMat))
-                        s.GlowMesh.MaterialOverride = null;
+                    // back to the glow material the copy was made from (the build's): a twin without its override draws the
+                    // mesh's own material in the glow pass; under a fade it is kept for the restore (NodeFade.SetGlowBase)
+                    if (s.GlowMesh != null && IsInstanceValid(s.GlowMesh) && ReferenceEquals(NodeFade.GlowBase(s.GlowMesh), s.OwnGlowMat))
+                        NodeFade.SetGlowBase(s.GlowMesh, IsInstanceValid(s.GlowSrc) ? s.GlowSrc : null);
+                    s.FadeGlow = null;
                     s.OwnGlowMat.Dispose();
                     s.OwnGlowMat = null;
                 }

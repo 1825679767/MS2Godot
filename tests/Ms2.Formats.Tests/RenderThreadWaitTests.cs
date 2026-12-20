@@ -41,7 +41,6 @@ public class RenderThreadWaitTests
         new("scripts/ModelBuilder.cs", "return mesh.GetFaces()",
             "ModelBuilder.Faces for a mesh made of no known model mesh only (counted in FacesReadBack); its callers keep the " +
             "result: the field fade once per mesh in faces, the build mode click pick once per mesh the ray comes near in pickMeshes"),
-        new("scripts/world/FieldProps.cs", "src.SurfaceGetArrays(0)", "the field build, once per prop mesh"),
         new("ui/native/NativeArt.cs", "img = tex.GetImage()", "once per atlas, kept in atlasImages"),
         new("ui/HudScene.Ride.cs", "rideeAvatar?.Image?.GetImage()", "the ridee avatar check (RideeAvatarScripted), a test step"),
         new("ui/SystemCursor.cs", "img = tex?.GetImage()",

@@ -11,6 +11,15 @@ public readonly record struct AlphaFade(double Start, float From, float To)
     /// <summary>The last key's time: the npc fades' half second (CNpc::vfunc_12, OnFieldRemoveNpc).</summary>
     public const float Seconds = 0.5f;
 
+    /// <summary>The length the fades run: <see cref="Seconds"/>, times MS2_FADE_SCALE when that is set to a positive number
+    /// (a debug override, read once, that slows the fades so a shot catches one midway; the removed object's stay,
+    /// <see cref="NpcSpawnFade.RemovedStay"/>, is not scaled, so a removal still ends at 0.5 s).</summary>
+    public static readonly double Length = Seconds * DebugScale();
+
+    static double DebugScale() =>
+        double.TryParse(System.Environment.GetEnvironmentVariable("MS2_FADE_SCALE"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double k) && k > 0 && double.IsFinite(k) ? k : 1.0;
+
     /// <summary>vfunc_40(0, 1, 0, 0.5): CNpc::vfunc_12's spawn fade (unit_14108e1e0_npcactorandvibrate.cpp:593-597).</summary>
     public static AlphaFade In(double now) => new(now, 0f, 1f);
 
@@ -22,12 +31,12 @@ public readonly record struct AlphaFade(double Start, float From, float To)
     {
         double t = now - Start;
         if (t <= 0) return From;
-        if (t >= Seconds) return To;
-        return From + (To - From) * (float)(t / Seconds);
+        if (t >= Length) return To;
+        return From + (To - From) * (float)(t / Length);
     }
 
     /// <summary>CAlphaAnimation::vfunc_2: the fade is over once the clock is past its end.</summary>
-    public bool Over(double now) => now > Start + Seconds;
+    public bool Over(double now) => now > Start + Length;
 }
 
 /// <summary>

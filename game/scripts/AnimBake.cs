@@ -918,6 +918,9 @@ public sealed class AnimBake
             for (int s = 0; s < g.GetSurfaceOverrideMaterialCount(); s++)
                 if (g.GetSurfaceOverrideMaterial(s) is ShaderMaterial so) ModelBuilder.WantBakedForm(so.Shader);
             if (g.HasMeta(NodeFade.Meta)) ModelBuilder.WantBakedForm(g.GetMeta(NodeFade.Meta).As<Shader>());
+            // a glow twin's fade on the bake draws the fade form of its baked copy (NodeFade.LinkGlow)
+            if (g.HasMeta(NodeFade.Glow) && g.MaterialOverride is ShaderMaterial go)
+                ModelBuilder.WantGlowFadeForm(ModelBuilder.GlowFadeForm(ModelBuilder.BakedForm(go.Shader), g.GetMeta(NodeFade.Glow).AsBool()));
         }
     }
 

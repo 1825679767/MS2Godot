@@ -38,10 +38,14 @@ namespace Ms2Godot.World;
 /// Data census: 0 of 2,649 reactable MS2InteractMesh entities across 1,927 KMS xblocks and 0 of 2,531 across 1,869 GMS2
 /// xblocks carry the EffectMesh mixin required by <see cref="FieldEntity.PlaysAsEffect"/>, so no reactable interact mesh plays
 /// as an effect in KMS or GMS2 data.
-/// STILL-OPEN: how the client's BGTransparencyMgr element
-/// carries over a scene graph swap (here the fade is dropped and the next test fades the new model again); a
-/// spawned MS2InteractMesh (InteractObject mode 9 with "urn:gamebryo-scenegraph:" assets: the billboards the InstallBillBoard
-/// items place, 10 of the 12 such items; no field event sends one) has no drawn entity here; EnableHighlight / DisableDynamicUpdate (the scene graph's update list) have no draw effect.
+/// <item>A scene graph swap drops the entity's BGTransparencyMgr fade, as the client's does: the NifAsset change replaces the
+/// asset (SceneGraphService::ReplaceAsset -> RemoveEntityFromAssetData -> UnsetSceneGraph @0x142005300, SceneGraphService.cpp:2134,
+/// :2530), whose SceneGraphRemoved message reaches WorldService::FUN_141bc0290 @0x141bc0290 (worldservice_1.cpp:3688), which
+/// calls BGTransparencyMgr::EraseEntity @0x140a0d450: the elements are deleted without a restore, and the next 300 ms test
+/// fades the new model again (<see cref="SetVisible"/>, <see cref="FieldFade.Release"/>).</item>
+/// <item>A spawned MS2InteractMesh (InteractObject mode 9 with "urn:gamebryo-scenegraph:" assets: the billboards the
+/// InstallBillBoard items place) is drawn from its two scene graph models (<see cref="SpawnMesh"/>).</item>
+/// EnableHighlight / DisableDynamicUpdate (the scene graph's update list) have no draw effect.
 /// <item>The outline (<see cref="Highlight"/>): the action key's pick in range gets the entity's highlight.</item>
 /// </summary>
 public sealed class FieldInteractDraws
@@ -952,21 +956,44 @@ public sealed class FieldInteractDraws
         spawnedMeshes[o] = (nodeA, nodeB);
     }
 
+    /// <summary>A spawned interact mesh's draws under a new node at <paramref name="xf"/>, built as a placed cube's are
+    /// (FieldCubes.Build): each colour mesh with the entity's material colour (no MaterialColor: the NIF's own), and a shimmer
+    /// mesh never as colour (ms2renderlistprocessor.cpp:198, :693) but as one draw of its field_lit SHIMMER form on the
+    /// shimmer layer, no shadow, watched for ShimmerPass with its translate for fastshimmer mode 1's near test; a glow map's
+    /// mask joins the glow pass for both (ModelBuilder.HasGlowTwin). The draws are children of the node, so the asset swap's
+    /// and the visibility's switch (<see cref="SetVisible"/>) take the haze with the model, as the client's shimmer list
+    /// walks the visible array only (unit_14150c5e0.cpp:97-128).</summary>
     Node3D BuildSpawnedMeshNode(string name, FieldBuilder.ModelEntry me, Transform3D xf)
     {
         var node = new Node3D { Name = name, Transform = xf };
         foreach (var (mesh, local) in me.Meshes)
         {
             if (!spawnedMeshCache.TryGetValue(mesh, out var built))
-                spawnedMeshCache[mesh] = built = (meshBuilder.BuildFieldMesh(mesh, traced: false), meshBuilder.GlowOf(mesh));   // a spawned entity is no traced lamp
-            // a shimmer mesh draws no colour (ms2renderlistprocessor.cpp:198, :693); its glow map's mask still joins the glow
-            // pass (ModelBuilder.HasGlowTwin). STILL-OPEN: a spawned mesh's heat shimmer itself is not drawn.
-            if (!mesh.Shimmer) node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local });
+            {
+                var field = meshBuilder.BuildFieldMesh(mesh, traced: false);   // a spawned entity is no traced lamp
+                // a spawned entity carries no MaterialColor (FieldBuilder.ColorOf of its raw entity: alpha 0)
+                spawnedMeshCache[mesh] = built = (mesh.Shimmer ? field : ModelBuilder.WithFieldColor(field, mesh, SpawnedColor, skin: false), meshBuilder.GlowOf(mesh));
+            }
+            if (mesh.Shimmer)
+            {
+                var sm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = built.Mesh, InstanceCount = 1 };
+                InstanceRows.SetTransform(sm, 0, local);
+                InstanceRows.SetColor(sm, 0, SpawnedColor);
+                var shim = new MultiMeshInstance3D { Multimesh = sm, Layers = Field.ShimmerLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                node.AddChild(shim);
+                ShimmerPass.Watch(shim, sm.GetAabb(), new[] { local.Origin });
+                if (built.Glow != null)
+                    node.AddChild(new MultiMeshInstance3D { Multimesh = sm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                continue;
+            }
+            node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local });
             if (built.Glow != null)
                 node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
         return node;
     }
+
+    static readonly Color SpawnedColor = new(0, 0, 0, 0);
 
     static string Fields(Vec3 v) => string.Create(CultureInfo.InvariantCulture, $"{v.X:R}, {v.Y:R}, {v.Z:R}");
 
