@@ -74,7 +74,7 @@ public abstract class UiController
     {
         if (IsDialog && KeepsPlace(stageW, stageH)) return;
         if (Host.Player.FindOwner("alignment") is { } al) { Host.Invoke(al, "alignment"); if (IsDialog) CentreByVisibleSize(stageW, stageH); }
-        if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW);
+        if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW, stageH);
     }
 
     /// <summary>
@@ -102,17 +102,17 @@ public abstract class UiController
     /// A movable window the movie's alignment() centred on a stage smaller than the window (a 979 high dungeon directory on a stage
     /// under 979 high: UI scale above 100%, a small window) has a negative top, which hides its title bar and close button and, with
     /// the drag bar above the stage, leaves nothing to grab. The client has no such step (its drag rectangle only applies once the
-    /// player drags); here the top left corner is lifted to the drag clamp's own limits (<see cref="WindowDragPolicy.ClampBounds"/>:
-    /// top 0, left 0, or for a window wider than the stage the position that puts its right edge on the stage edge). The bottom and
-    /// right are left to the alignment. The window size is the entity's width property, not getWindowWidth, which some movies lack.
+    /// player drags); here the top left corner is lifted to the minimum of <see cref="WindowDragPolicy.ClampBounds"/> for the window's
+    /// clamp size (<see cref="WindowClampWidth"/> / <see cref="WindowClampHeight"/>, the size every other drag and keep-place test uses):
+    /// top 0, left 0, or for a window wider than the stage the position that puts its right edge on the stage edge. The bottom and right
+    /// are left to the alignment.
     /// </summary>
-    void KeepTopLeftOnStage(double stageW)
+    void KeepTopLeftOnStage(double stageW, double stageH)
     {
         var (x, y) = Position();
         var (ox, oy) = WindowDragOrigin();
-        double w = Rt.ToNumber(Host.Get(Host.Entity, "width"));
-        float minX = double.IsFinite(w) && w > stageW ? (float)(stageW - w) : 0f;
-        float nx = MathF.Max(x + ox, minX) - ox, ny = MathF.Max(y + oy, 0f) - oy;
+        var (minX, minY, _, _) = WindowDragPolicy.ClampBounds(stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+        float nx = MathF.Max(x + ox, minX) - ox, ny = MathF.Max(y + oy, minY) - oy;
         if (nx != x || ny != y) SetPosition(nx, ny);
     }
 
