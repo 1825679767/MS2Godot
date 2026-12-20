@@ -213,6 +213,7 @@ public sealed partial class MeratMarketDialogController : UiController
         base.OnLoadComplete();
         ApplyBanners(MeratBanners());   // OnLoadInit (@0x1412e91a0)
         layerPage = Host.Child("m_layerPage");
+        HookModelHouseButton();
         var tabs = new List<object>();
         BuildTabs(tabs);
         Tab = DefaultTab();
@@ -698,9 +699,11 @@ public sealed partial class MeratMarketDialogController : UiController
     /// path when already on disk, or starts a bounded icon download (<see cref="UgcProductIcons"/>), sets <c>iconPath</c> to
     /// <see cref="UgcProductIcons.DefaultIconPath"/> while loading, and records the callback target for
     /// <see cref="OnProductIconReady"/> (<c>vfunc_ugc_3</c>).
+    /// A product with a blueprint first gets its calculate and model house functions (<see cref="ApplyBlueprintFunctions"/>).
     /// </summary>
     void ApplyProductIcon(MeratProduct p, Dictionary<string, object> row)
     {
+        ApplyBlueprintFunctions(p, row);
         if (row == null || ProductIcons == null || p is not { Kind: 1, Ugc: { Look: { } look } u }) return;
         if (MeratHeldProducts.IsMusicType(u)) return;
         bool isBlueprint = Model?.Tables.Items.Get(u.ItemId)?.IsType16 == true
@@ -763,9 +766,8 @@ public sealed partial class MeratMarketDialogController : UiController
 
     /// <summary>FillProductRow (@0x1412ef330, uimeratmarketdialog.cpp:1612) of a My Shop user-designed product
     /// (OnRegisterItem :6265 and OnUpdateItem :6316 pass Unk_MmViewScope::Set with m_bDebug=true at :7189 so sellCount and
-    /// period are populated): its row, null without a local player or for a premium product. STILL-OPEN: the blueprint's
-    /// calculate / model house functions are not set.</summary>
-    Dictionary<string, object> ProductRow(MeratProduct p)
+    /// period are populated): its row, null without a local player or for a premium product.</summary>
+    internal Dictionary<string, object> ProductRow(MeratProduct p)
     {
         if (!Buyer.HasPlayer()) return null;
         var row = MeratMarketRows.Ugc(p, Model, myShop: true, isBlind: IsBlindProduct);
