@@ -26,6 +26,10 @@ namespace Ms2Godot.Tests;
 ///   push moves the mount with the rider's push control and then calls the rider's vfunc_110 (pcbase.cpp:3735-3741), MyPC's
 ///   m_b15d5 (mypc.cpp:1052-1054), which the mount's record test does not read (ridee.cpp:924): no RideSync for it, and the
 ///   flag waits for the rider's own records after the ride off (mypc.cpp:2308-2314).
+/// - Carried by a moving platform (PCBase::vfunc_68's ride, pcbase.cpp:1797-1817): a carry that joins the frame's move calls
+///   vfunc_110 (:1820-1823), MyPC's m_b15d5 on foot (mypc.cpp:1052-1054, read at :2308-2314) and the ridee's m_bDF8 on a mount
+///   (ridee.cpp:631-633), so a body standing on a platform moving sideways sends a record on every frame it moves; an upward
+///   carry of a still body is set at once (vfunc_19) with no move and no vfunc_110 (:1778-1780), so it sends none.
 /// - On a fall-return cube the record's cell (m_nA0, mypc.cpp:2353-2366) is the cube's Position cell, not the feet's.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -232,6 +236,99 @@ public partial class MovementSyncCheck : Node3D
         GD.Print($"movement sync check: mount standing sent {idle} RideSync record(s) in 30 frames; a zone moved it {zoneMoved:0.#} with {zone}"
                  + $" (rider's flag {zoneHeld}); a hit's push moved it {pushMoved:0.#} with {push} (rider's flag {pushHeld}); on foot"
                  + $" the first frame made a record {made != null}, sent {foot} UserSync record(s) (flag {offHeld}): {(ok ? "OK" : "FAIL")}");
+        return ok;
+    }
+
+    // field (x, y, z) to Godot (x, z, -y)
+    static Vector3 FieldToGodot(Ms2.Formats.Model.Vec3 v) => new((float)v.X, (float)v.Z, (float)-v.Y);
+
+    // A moving NIF breakable as a field's platform (PlatformNpcCheck's): 600 along dir in 2 s after a 1 s start wait, with its
+    // box (1200 x 20 x 1200, top at the marker) as FieldBreakables makes it: the marker's name on the shape as its entity.
+    (Ms2.Ui.BreakableObjects Markers, Ms2.Ui.BreakableObjects.Marker Marker, StaticBody3D Box) MakePlatform(string id, string dir)
+    {
+        var raw = new Ms2.Formats.World.XEntity { Id = id, ModelName = "MS2BreakableNIF", Name = id };
+        raw.Props["Position"] = "100, 200, 300";
+        raw.Props["Rotation"] = "0, 0, 0";
+        raw.Props["moveDirection"] = dir;
+        raw.Props["moveDistance"] = "600";
+        raw.Props["moveDuration"] = "2";
+        raw.Props["moveStopDurationS"] = "1";
+        raw.Props["moveStopDurationE"] = "5";
+        raw.Props["moveRoundType"] = "2";
+        var flat = new Ms2.Formats.World.FlatModel { Name = "MS2BreakableNIF" };
+        flat.Mixins.Add("MS2Breakable");
+        var markers = new Ms2.Ui.BreakableObjects();
+        markers.AttachField(new[] { new Ms2.Formats.World.FieldEntity { Raw = raw, Flat = flat } });
+        var box = new StaticBody3D { Name = "Box_" + id, CollisionLayer = 1, CollisionMask = 0 };
+        var shape = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1200, 20, 1200) } };
+        shape.SetMeta(FieldBuilder.BreakableMeta, id);
+        box.AddChild(shape);
+        AddChild(box);
+        return (markers, markers.Find(id), box);
+    }
+
+    // A body standing on a platform, on foot and on a mount, through the platform's start wait and its first 0.5 s of moving:
+    // the records of the last 30 still frames and of the 30 moving frames, and how far the body went along the move
+    bool PlatformPushSync()
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var step = typeof(Player).GetMethod("Step", Private);
+        int foot = 0, ride = 0;
+        runner.StateSyncOut += list => foot += list.Count;
+        runner.RideSyncOut += list => ride += list.Count;
+        var home = runner.GlobalPosition;
+        int n = 0;
+        (int Idle, int Moving, float Travel, bool OnBox) Stand(string dir, bool mounted)
+        {
+            var p = MakePlatform("platform_sync_" + n++, dir);
+            runner.Platforms = p.Markers;
+            p.Markers.Update(0, 0);
+            p.Box.GlobalPosition = FieldToGodot(p.Marker.Position) + new Vector3(0, -10, 0);
+            p.Box.ForceUpdateTransform();
+            runner.GlobalPosition = FieldToGodot(p.Marker.Position) + new Vector3(0, 0.5f, 0);
+            runner.ResetMotion();
+            if (mounted) runner.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+            int Count() => mounted ? ride : foot;
+            int idle = 0, moving = 0;
+            Vector3 start = default;
+            // WorldService's tick: the markers move before the actors (worldservice_1.cpp:9648-9655), the box follows (OnMoved);
+            // the platform starts at 1000 ms: frames 33..49 stand still; frame 50 makes a record, so the record test's one-second
+            // term on foot falls after the window and the forced record's send (the traffic limit) before it; frames 63..92 move
+            const int Ms = 1000 / 60;
+            for (int i = 0; i < 93; i++)
+            {
+                long ms = (long)i * Ms;
+                p.Markers.Update(ms, (int)ms);
+                p.Box.GlobalPosition = FieldToGodot(p.Marker.Position) + new Vector3(0, -10, 0);
+                p.Box.ForceUpdateTransform();
+                if (i == 63) start = runner.GlobalPosition;
+                if (i == 50) runner.ForceSyncStep();
+                int before = Count();
+                step.Invoke(runner, new object[] { 1.0 / 60 });
+                if (i >= 33 && i < 50) idle += Count() - before;
+                else if (i >= 63) moving += Count() - before;
+            }
+            var travel = runner.GlobalPosition - start;
+            bool onBox = Mathf.Abs(runner.GlobalPosition.Y - FieldToGodot(p.Marker.Position).Y) < 2f;
+            if (mounted) runner.RideOff();
+            runner.Platforms = null;
+            p.Box.Free();
+            return (idle, moving, dir.StartsWith("0, 0") ? travel.Y : travel.X, onBox);
+        }
+        var footSide = Stand("1, 0, 0", false);
+        var footUp = Stand("0, 0, 1", false);
+        var rideSide = Stand("1, 0, 0", true);
+        var rideUp = Stand("0, 0, 1", true);
+        runner.GlobalPosition = home;
+        runner.ResetMotion();
+        for (int i = 0; i < 30; i++) step.Invoke(runner, new object[] { 1.0 / 60 });
+        // 30 frames of 1/60 s at 300/s: 150 (the first moving frame may still be in the start wait)
+        bool Carried((int Idle, int Moving, float Travel, bool OnBox) r) => r.Idle == 0 && r.OnBox && r.Travel > 130f;
+        bool ok = Carried(footSide) && footSide.Moving >= 25 && Carried(footUp) && footUp.Moving == 0
+                  && Carried(rideSide) && rideSide.Moving >= 25 && Carried(rideUp) && rideUp.Moving == 0;
+        string Line((int Idle, int Moving, float Travel, bool OnBox) r) => $"{r.Idle} still / {r.Moving} moving, went {r.Travel:0.#} (on the box {r.OnBox})";
+        GD.Print($"movement sync check: on a platform, UserSync on foot sideways {Line(footSide)}, upward {Line(footUp)};"
+                 + $" RideSync on a mount sideways {Line(rideSide)}, upward {Line(rideUp)}: {(ok ? "OK" : "FAIL")}");
         return ok;
     }
 
@@ -825,6 +922,7 @@ public partial class MovementSyncCheck : Node3D
         bool camMode = CameraModeAtMake();
         bool runX = RunX();
         bool ridePush = RidePush();
+        bool platformPush = PlatformPushSync();
         var floor = new StaticBody3D { Position = new Vector3(0, -50, 0) };
         floor.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(20000, 100, 20000) } });
         AddChild(floor);
@@ -836,7 +934,7 @@ public partial class MovementSyncCheck : Node3D
         bool oneSided = OneSidedMeshes();
         bool walls = OneSidedWalls(floor);
         bool graze = StartOverlapAndGrazing();
-        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls && graze;
+        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && platformPush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls && graze;
         GetTree().Quit(ok ? 0 : 1);
     }
 
