@@ -35,7 +35,8 @@ namespace Ms2Godot.Tests;
 /// move keeps (flag 2, or reopened at the next entry: uiservice.cpp:714-790, 1503) is listed for that case. A window whose
 /// movie does not load offline, whose open throws without its data, or a route that opens nothing offline (it needs a server
 /// answer or a field) is listed with the reason, not failed.
-/// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run.
+/// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run; a
+/// controller name also takes the routes named after its window (<see cref="RouteStem"/>).
 /// MS2_DIALOG_CLOSE_SIZE (WxH, default 1280x720) runs it at another window size; MS2_DIALOG_BOUNDS_OUT appends one row per
 /// window and HUD movie (shown bounds in window pixels, the window, the edges it crosses); MS2_DIALOG_SHOT_DIR saves the screen
 /// once per window when the run has a display.
@@ -69,6 +70,8 @@ public partial class DialogCloseAllDriver : Node
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     const int OpenFrames = 24, CloseFrames = 120, MenuFrames = 30;
+    /// <summary>With MS2_DIALOG_BOUNDS_OUT: the frames past <see cref="OpenFrames"/> a first open may take to stop moving.</summary>
+    const int SettleFrames = 120;
 
     /// <summary>The HUD's no-argument opens that are no dialog window (a mode, an overlay switch, a harness shot) or that
     /// leave the HUD (the photo mode hides it).</summary>
@@ -251,7 +254,8 @@ public partial class DialogCloseAllDriver : Node
         {
             // a harness entry beside the player's own route is the same window
             if (x.Name.EndsWith("Scripted", StringComparison.Ordinal) && names.Contains(x.Name[..^"Scripted".Length])) continue;
-            if (keep != null && !keep.Contains(x.Name)) continue;
+            if (keep != null && !keep.Contains(x.Name) && !keep.Contains(RouteStem(x.Name) + "Controller")
+                && !keep.Contains(RouteStem(x.Name) + "DialogController")) continue;
             cases.Add(new Case { Name = x.Name, Route = x });
         }
         // the routes that take an argument, with the argument a player's use gives them
@@ -276,6 +280,19 @@ public partial class DialogCloseAllDriver : Node
     /// <summary>The system menu's options entry (UIGameOptionDialog on its first page, HudScene's own open with page 0).</summary>
     static void OpenGameOptionPage() =>
         typeof(HudScene).GetMethod("OpenGameOption", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(int) })!.Invoke(routeHud, new object[] { 0 });
+
+    /// <summary>
+    /// A route's window name: ToggleWorldMap and OpenWorldMapScripted give WorldMap. A limited run naming a controller
+    /// (WorldMapController, PvPRankingDialogController) also takes the routes of that name, so the window opens the way the full
+    /// sweep opens it; a controller made with empty arguments while a route opens it (a world map with no tables and none of the
+    /// HUD's close wiring) is a state no player reaches, and the full sweep never makes one.
+    /// </summary>
+    static string RouteStem(string route)
+    {
+        var s = route.StartsWith("Toggle", StringComparison.Ordinal) ? route["Toggle".Length..]
+            : route.StartsWith("Open", StringComparison.Ordinal) ? route["Open".Length..] : route;
+        return s.EndsWith("Scripted", StringComparison.Ordinal) ? s[..^"Scripted".Length] : s;
+    }
 
     /// <summary>The controllers no route opened: each one made with empty arguments.</summary>
     void AddControllerCases()
@@ -551,6 +568,7 @@ public partial class DialogCloseAllDriver : Node
                 }
                 if (ki < 0)
                 {
+                    if (!BoxSettled(m) && wait < OpenFrames + SettleFrames) return;
                     var newExc = exceptions.Since(exceptionsAtClose);
                     if (newExc.Count > 0 && k.Route == null) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
                     if (newExc.Count > 0) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
@@ -723,6 +741,27 @@ public partial class DialogCloseAllDriver : Node
         string edges = (tl.X < -2 ? "L" : "") + (tl.Y < -2 ? "T" : "") + (br.X > win.X + 2 ? "R" : "") + (br.Y > win.Y + 2 ? "B" : "");
         System.IO.File.AppendAllText(boundsOut,
             $"{kind}\t{name}\t{tl.X:F0}\t{tl.Y:F0}\t{br.X - tl.X:F0}\t{br.Y - tl.Y:F0}\t{win.X}x{win.Y}\t{(edges.Length == 0 ? "in" : edges)}\n");
+    }
+
+    object settleOf;
+    Ms2.Avm2.Flash.RectD settleBox;
+    int settleSame;
+
+    /// <summary>
+    /// With MS2_DIALOG_BOUNDS_OUT: whether the window's shown box held still over the last 3 frames, so the census reads the
+    /// window where it rests, not a frame of its open tween (a time-based tween is still running 24 frames in on a fast
+    /// headless run). Without a census every open counts as settled.
+    /// </summary>
+    bool BoxSettled(MovieDialog md)
+    {
+        if (boundsOut == null || md?.Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject e) return true;
+        var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Ms2.Avm2.Flash.Mat.Identity);
+        if (!ReferenceEquals(settleOf, e)) { settleOf = e; settleBox = b; settleSame = 0; return false; }
+        bool same = b.IsEmpty == settleBox.IsEmpty && Math.Abs(b.X - settleBox.X) < 0.5 && Math.Abs(b.Y - settleBox.Y) < 0.5
+                    && Math.Abs(b.W - settleBox.W) < 0.5 && Math.Abs(b.H - settleBox.H) < 0.5;
+        settleBox = b;
+        settleSame = same ? settleSame + 1 : 0;
+        return settleSame >= 3;
     }
 
     readonly string shotDir = System.Environment.GetEnvironmentVariable("MS2_DIALOG_SHOT_DIR");
