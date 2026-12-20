@@ -200,11 +200,6 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
     }
 
-    void NoteQuestMark(int i, Item item)
-    {
-        SetQuestMark(i, ItemSlot.QuestMarkOf(item, Model, Model.ItemSlotSources));
-    }
-
     void SetQuestMark(int i, int mark)
     {
         if (i >= questMarks.Length)
@@ -1131,7 +1126,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (mode == 5) { RequestEquip(item, 0, item.Data.HasSkinType ? 1 : 0); return; }   // case 5 (:992-998): bCodi = HasSkin
         if (mode == 11)                                                           // case 11 (:1016-1029): the black market's register slot
         {
-            if (CanRegisterToBlackMarket(item)) BlackMarketRegister?.Invoke(item, GetBinding($"{BagName}.{i}"));
+            if (CanRegisterToBlackMarket(item)) BlackMarketRegister?.Invoke(item, BuildSlot(i, false));
             return;
         }
         if (mode == 13 && InstrumentDialog?.Invoke() is { } play) { AddScoreFromBag(play, item); return; }   // case 13 (:1030-1055)
@@ -2119,13 +2114,27 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (!name.StartsWith(BagName + ".", StringComparison.Ordinal) || !int.TryParse(name.AsSpan(BagName.Length + 1), out int i))
             return base.GetBinding(name);
-        SetQuestMark(i, NoMark);
+        return BuildSlot(i, true);
+    }
+
+    /// <summary>The binding of bag slot <paramref name="name"/> for a reader of its own (test hooks): the drawn quest marks stay as they are.</summary>
+    public object GetBindingUnrecorded(string name) =>
+        name != null && name.StartsWith(BagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(BagName.Length + 1), out int i) ? BuildSlot(i, false) : null;
+
+    /// <summary>
+    /// The binding of slot <paramref name="i"/>. <paramref name="record"/> notes the quest mark it drew for OnQuestChanged,
+    /// which only the host's draw may do: a caller that reads the binding for its own use leaves the drawn marks as they are.
+    /// </summary>
+    public object BuildSlot(int i, bool record)
+    {
+        if (i < 0 || i >= slotCount) return null;
+        if (record) SetQuestMark(i, NoMark);
         if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources)) return null;
-        NoteQuestMark(i, item);
+        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources, out int mark)) return null;
+        if (record) SetQuestMark(i, mark);
         slot.Add(("updateIconSearchOn", SearchOn(item)));
         return Host.Obj(slot.ToArray());
     }

@@ -129,6 +129,8 @@ public class ItemSlotUnregisterSweepTests
         new Site("SkillBookTreeController:Close", typeof(SkillBookTreeController), "Close") { EmptyFill = true, Seed = SeedSkillBook },
         new Site("ItemMergeOptionDialogController:Close", typeof(ItemMergeOptionDialogController), "Close") { EmptyFill = true, Seed = SeedMergeBags },
         new Site("ItemSocketSystemPage:ClearSlots", typeof(ItemSocketSystemPage), "ClearSlots") { Make = SocketPage, Owner = SocketOwner, Seed = SeedSocketPage },
+        new Site("GemStoneSwapPage:DestroyGemSlots", typeof(GemStoneSwapPage), "DestroyGemSlots") { EmptyFill = true, Make = GemSwapPage, Owner = SocketOwner, Seed = SeedGemSwap, Args = (_, _) => new object[] { GemStoneSwapPage.SourceGemPrefix } },
+        new Site("LapenshardUpgradePanels:DropBag", typeof(LapenshardUpgradeTabPage), "DropBag") { EmptyFill = true, Make = LapenshardPage, Owner = LapenshardOwner, Seed = SeedLapenshardBag, Args = (_, _) => new object[] { LapenshardUpgradeTabPage.SourceBag } },
         S("ItemRemakeOptionDialogController:223-224", typeof(ItemRemakeOptionDialogController), "ReleaseSlotKeys", "names198", "names1b8"),
     };
 
@@ -190,6 +192,41 @@ public class ItemSlotUnregisterSweepTests
 
     static UiController SocketOwner(object page) =>
         (UiController)typeof(ItemSocketSystemPage).GetProperty("Owner", All)!.GetValue(page);
+
+    static object GemSwapPage() => new ItemSocketSystemDialogController().Pages.OfType<GemStoneSwapPage>().First();
+
+    static void SeedGemSwap(object page, List<string> names)
+    {
+        var d = (Dictionary<string, GemStoneManagePage.SocketRecord>)Field(page, "gemSlots");
+        for (int i = 0; i < 2; i++)
+        {
+            string n = GemStoneSwapPage.SourceGemPrefix + i;
+            d[n] = new GemStoneManagePage.SocketRecord();
+            names.Add(n);
+        }
+    }
+
+    static object LapenshardPage()
+    {
+        var owner = new LapenshardSystemController();
+        var page = new LapenshardUpgradeTabPage();
+        owner.AddTab(page);
+        return page;
+    }
+
+    static UiController LapenshardOwner(object page) =>
+        (UiController)typeof(LapenshardTabPage).GetProperty("Owner", All)!.GetValue(page);
+
+    static void SeedLapenshardBag(object page, List<string> names)
+    {
+        var pushed = (HashSet<string>)Field(page, "pushed");
+        for (int i = 0; i < 3; i++)
+        {
+            string n = LapenshardUpgradeTabPage.SourceBag + "." + i;
+            pushed.Add(n);
+            names.Add(n);
+        }
+    }
 
     static void SeedSocketPage(object page, List<string> names)
     {
@@ -387,6 +424,9 @@ public class ItemSlotUnregisterSweepTests
         foreach (var form in DropForms)
             foreach (System.Text.RegularExpressions.Match m in form.Matches(text))
             {
+                // UnregisterBinding's own removal: the event follows it unconditionally
+                if (model && text.AsSpan(m.Index).StartsWith("ItemSlots.Remove(name);", StringComparison.Ordinal)
+                    && text.AsSpan(m.Index).IndexOf("ItemSlotUnregistered?.Invoke(name)", StringComparison.Ordinal) is >= 0 and < 60) continue;
                 if (model && text.AsSpan(m.Index).StartsWith("ItemSlots.Remove(name)", StringComparison.Ordinal)
                     && m.Index > 0 && text[m.Index - 1] == '!') continue;
                 int line = 1;

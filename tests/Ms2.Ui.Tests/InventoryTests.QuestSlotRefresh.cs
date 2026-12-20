@@ -38,3 +38,29 @@ public partial class InventoryTests
         Assert.That(marks, Is.EqualTo(unchanged), "a quest change that leaves the state alone builds nothing");
     }
 }
+
+public class QuestSlotListenerTests
+{
+    /// <summary>The slots' listener slots run for start and complete of every quest type but 3/4/5/7/10, and for the removal of
+    /// every type; progress and tracking never reach them.</summary>
+    [Test]
+    public void StartAndCompleteSkipTheListedTypesButRemovalDoesNot()
+    {
+        var types = new Dictionary<int, int> { [1] = 1, [2] = 4, [3] = 3 };
+        var book = new Ms2.Net.Packets.QuestBook();
+        int refreshes = 0;
+        QuestSlotListener.Attach(book, id => types.GetValueOrDefault(id, -1), () => refreshes++);
+        int Count(Action a) { int before = refreshes; a(); return refreshes - before; }
+        var none = new List<long>();
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Start(1, 0, false, none))), Is.EqualTo(1), "a type 1 start");
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Update(1, none))), Is.EqualTo(0), "progress");
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Tracking(1, true))), Is.EqualTo(0), "tracking");
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Complete(1, 1, 0))), Is.EqualTo(1), "a type 1 complete");
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Start(2, 0, false, none))), Is.EqualTo(0), "a type 4 start is skipped");
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Complete(2, 1, 0))), Is.EqualTo(0), "a type 4 complete is skipped");
+        book.Apply(new Ms2.Net.Packets.QuestMessage.Start(3, 0, false, none));
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Abandon(3))), Is.EqualTo(1), "a type 3 abandon still refreshes the slots");
+        book.Apply(new Ms2.Net.Packets.QuestMessage.Start(2, 0, false, none));
+        Assert.That(Count(() => book.Apply(new Ms2.Net.Packets.QuestMessage.Expired(new[] { 2 }))), Is.EqualTo(1), "a type 4 expiry refreshes the slots");
+    }
+}

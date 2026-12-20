@@ -752,7 +752,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (closing || Host?.Entity == null || Book == null || Model == null) return;
         for (int i = 0; i < Book.Capacity; i++)
-            if (Book.Slot(i) is { } e && Model.IsItemUsedByQuest(InventoryController.ToItem(e, Model.Tables.Items))) PushSlot(SlotOf(i));
+            if (Book.Slot(i) is { } e && Model.MayBeUsedByQuest(e.Id) && Model.IsItemUsedByQuest(InventoryController.ToItem(e, Model.Tables.Items))) PushSlot(SlotOf(i));
     }
 
     public override IEnumerable<string> GetBagSlotBindings(string bag)

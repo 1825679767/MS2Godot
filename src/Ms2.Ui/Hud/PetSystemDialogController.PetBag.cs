@@ -144,7 +144,7 @@ public partial class PetSystemDialogController : IPetSlotOwner
         if (Host?.Entity == null || Model == null) return;
         if (petSlots != null)
             for (int i = 0; i < petSlots.Length; i++)
-                if (Model.IsItemUsedByQuest(AsItem(PetSlotItem(i)))) Host.Push(PetBagSlot(i));
+                if (PetSlotItem(i) is { } pe && Model.MayBeUsedByQuest(pe.Id) && Model.IsItemUsedByQuest(AsItem(pe))) Host.Push(PetBagSlot(i));
         foreach (var b in bags.Values)
             for (int i = 0; i < b.Slots; i++)
                 if (b.TryEntry(i, out var e) && Model.IsItemUsedByQuest(FindItem(e.Uid))) Host.Push(b.SlotName(i));

@@ -21,7 +21,7 @@ public partial class HudScene
 
     /// <summary>The open bag slot <paramref name="slot"/> draws the red seal mark (its itemSeal binding).</summary>
     public bool BagSlotSealedScripted(string slot) =>
-        slot != null && inventory is { IsClosed: false } && inventory.GetBinding(slot) is { } b && Ms2.Avm2.Rt.ToNumber(inventory.Host.Get(b, "itemSeal")) == 1;
+        slot != null && inventory is { IsClosed: false } && inventory.GetBindingUnrecorded(slot) is { } b && Ms2.Avm2.Rt.ToNumber(inventory.Host.Get(b, "itemSeal")) == 1;
 
     /// <summary>The viewport point over the open bag (its tab bar's middle), or null when it is shut.</summary>
     public Vector2? BagScreenPoint()
@@ -78,7 +78,7 @@ public partial class HudScene
     public (bool Marked, int Scroll) BagSearchState(string slot)
     {
         var host = inventoryMovie.Host;
-        bool marked = Ms2.Avm2.Rt.ToBoolean(host.Get(inventory.GetBinding(slot), "updateIconSearchOn"));
+        bool marked = Ms2.Avm2.Rt.ToBoolean(host.Get(inventory.GetBindingUnrecorded(slot), "updateIconSearchOn"));
         int scroll = host.Child("m_itemBagEx") is { } list ? (int)Ms2.Avm2.Rt.ToNumber(host.Get(list, "scrollPosition")) : -1;
         return (marked, scroll);
     }

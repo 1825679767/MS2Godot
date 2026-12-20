@@ -328,7 +328,7 @@ public sealed class UiModel
     public void UnregisterBinding(string name)
     {
         if (name == null) return;
-        if (!ItemSlots.Remove(name) && ItemSlotUnregistered == null) return;
+        ItemSlots.Remove(name);
         ItemSlotUnregistered?.Invoke(name);
     }
 
@@ -353,6 +353,10 @@ public sealed class UiModel
     public Func<Items.Item, IReadOnlyList<Items.QuestItemLink>> QuestItemLinks;
     /// <summary>CQuestManager::IsItemUsedByQuest (questmanager_2.cpp:1217): a quest links the item (GetQuestItemLinks is not empty).</summary>
     public bool IsItemUsedByQuest(Items.Item item) => item != null && QuestItemLinks?.Invoke(item) is { Count: > 0 };
+    /// <summary>Whether a quest can link the item id at all, asked before an Item is built for it (IsItemUsedByQuest's cheap pre-check);
+    /// null = unknown, which answers true.</summary>
+    public Func<int, bool> ItemIdInQuests;
+    public bool MayBeUsedByQuest(int itemId) => ItemIdInQuests?.Invoke(itemId) ?? true;
     /// <summary>The quest table an item tooltip's quest line names its quests from (GetQuestName, GetQuestData).</summary>
     public Ms2.Quest.QuestTable Quests;
     /// <summary>DAT_143ab291c, the own housing grade (<see cref="HousingState.Grade"/>) an install item's guide lines read;
