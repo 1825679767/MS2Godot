@@ -1888,6 +1888,17 @@ public sealed class ModelBuilder
         return s;
     }
 
+    /// <summary>The form a fading mesh's glow twin draws in (NodeFade): the BLEND form of its glow shader (SetNodeAlpha turns
+    /// the NiAlphaProperty's blending on, alphaanimation.cpp:524-541, and the glow swap keeps that property), with ZWRITE when
+    /// the mesh writes depth, in the INSTANCE_PARAMS form (node_alpha); null for a shader that is no glow form.</summary>
+    internal static Shader GlowFadeForm(Shader glow, bool zwrite)
+    {
+        if (glow == null || !glowDefines.TryGetValue(glow, out var g)) return null;
+        if (!g.Contains("#define BLEND\n", StringComparison.Ordinal)) g = "#define BLEND\n" + (zwrite ? "#define ZWRITE\n" : "") + g;
+        if (!g.Contains(InstanceParamsDefine, StringComparison.Ordinal)) g += InstanceParamsDefine;
+        return GlowVariantOf(g);
+    }
+
     /// <summary>The define of the shaders' SEQ_UV form (ActorSeqEffects): per-instance KF texture transform rows in fragment().</summary>
     internal const string SeqUvDefine = "#define SEQ_UV\n";
 
@@ -2022,10 +2033,20 @@ public sealed class ModelBuilder
             made++;
         }
         seqUvPending.Clear();
+        // the blended forms of the fading meshes' glow twins (Attached, NodeFade)
+        for (int i = 0; i < glowFadePending.Count; i++)
+        {
+            if (!instanceMade.Add(glowFadePending[i])) continue;
+            instanceWarm.Add(new ShaderMaterial { Shader = glowFadePending[i] });
+            MaterialCopy.UniformNames(glowFadePending[i]);
+            made++;
+        }
+        glowFadePending.Clear();
         return made;
     }
 
     static readonly List<Shader> bakedPending = new();
+    static readonly List<Shader> glowFadePending = new();
     static readonly List<Shader> seqUvPending = new();
 
     /// <summary>Marks the SEQ_UV form of <paramref name="form"/> to be warmed by the next <see cref="WarmInstanceForms"/>.</summary>
@@ -2126,7 +2147,20 @@ public sealed class ModelBuilder
             if (fade != own.Shader) mi.SetMeta(NodeFade.Swap, true);
             // no NiMaterialProperty of its own: it draws with the root's added one (EnsureAlphaProperties :426-441)
             if (m.Diffuse == null) mi.SetMeta(NodeFade.Inherit, true);
+            // its glow twin: the glow pass reads the same NiMaterialProperty (MS2GlowMaterial, ms2glowmaterial.cpp:30-108),
+            // so it fades with the mesh in its blended form
+            if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix) is { } twin && twin.MaterialOverride is ShaderMaterial gm
+                && GlowFadeForm(gm.Shader, m.ZWrite) is { } glowFade)
+            {
+                twin.SetMeta(NodeFade.Glow, glowFade);
+                if (m.Diffuse == null) twin.SetMeta(NodeFade.Inherit, true);
+                if (!instanceMade.Contains(glowFade) && !glowFadePending.Contains(glowFade)) glowFadePending.Add(glowFade);
+            }
         }
+        // a mesh the walk skips still stops casting with the faded tree: the shadow culling skips the blended root with
+        // everything under it (ShadowCullingProcess::Process @0x141753590, unit_141753550.cpp:92-99)
+        else if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial skipped && IsCharacterShader(skipped.Shader))
+            mi.SetMeta(NodeFade.Skipped, true);
         // ChaosLightEffect::AddLayers puts its layers on the character materials; a mesh without a glow pass twin gets one
         // when a layer first goes on (ChaosLayers: the layer's glow map puts the mesh in the glow pass)
         if (Net.ChaosLightEffect.TakesLayer(m) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial chaos && IsCharacterShader(chaos.Shader))

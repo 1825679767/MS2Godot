@@ -27,9 +27,17 @@ namespace Ms2Godot;
 /// A swapped mesh is an alpha object while the factor is below 1 (the blending SetNodeAlpha turns on): the client sorts it by
 /// its own bound's key (MS2RenderListProcessor ComputeDepth), so it joins CharacterAlphaSort with the override and leaves it
 /// with the restore.
-/// STILL-OPEN: the glow twins keep their alpha; a material on a node
-/// above the mesh (which it would inherit instead of the root's) is not read; a mesh SetNodeAlpha's walk skips (an alpha
-/// controller, the particle flag: not marked) keeps casting while the tree fades.
+/// A marked mesh's glow twin (<see cref="Glow"/>) fades with it: the glow pass reads the same NiMaterialProperty
+/// (MS2GlowMaterial::GeneratePixelShadeTree, ms2glowmaterial.cpp:30-108) and the glow swap keeps the NiAlphaProperty whose
+/// blending SetNodeAlpha turned on, so while the factor is below 1 the twin draws a blended copy of its glow material
+/// (ModelBuilder.GlowFadeForm) with the factor as its node_alpha.
+/// The shadow culling skips the faded root with everything under it (ShadowCullingProcess::Process @0x141753590,
+/// unit_141753550.cpp:92-99: an ancestor that blends with a material alpha off 1, FUN_141753a00 :149-157), so a mesh the
+/// walk skips (<see cref="Skipped"/>: an alpha controller, the particle flag) and a hidden one it does not reach stop casting
+/// too, and cast again with the restore.
+/// A mesh without its own material under a node with one would inherit that node's (scaled by the walk, not the root's
+/// added one): no character, item or npc model has such a mesh (NodeFadeCensusTests), so <see cref="Inherit"/> stays the
+/// root's.
 /// </summary>
 public static class NodeFade
 {
@@ -39,6 +47,15 @@ public static class NodeFade
     public static readonly StringName Swap = "ms2_node_fade_swap";
     /// <summary>The mesh has no NiMaterialProperty of its own (ModelBuilder.Attached).</summary>
     public static readonly StringName Inherit = "ms2_node_fade_inherit";
+    /// <summary>The mesh is a marked mesh's glow twin: the blended instance form its glow material fades in (ModelBuilder.Attached).</summary>
+    public static readonly StringName Glow = "ms2_node_fade_glow";
+    /// <summary>The mesh is not faded (SetNodeAlpha's walk skips it) but stops casting with the faded tree (ModelBuilder.Attached).</summary>
+    public static readonly StringName Skipped = "ms2_node_fade_skipped";
+    // a glow twin under a fade: its blended copy and the material it drew before
+    static readonly StringName GlowCopy = "node_fade_glow_copy";
+    static readonly StringName GlowOwn = "node_fade_glow_own";
+    // the fade took the cast of a mesh it does not set (Skipped, or a marked mesh the walk did not reach)
+    static readonly StringName CastTaken = "node_fade_cast_on";
     static readonly StringName Override = "node_fade";
     // a blended mesh under a fade: put in the instance form when its fade started (one UseInstanceParams a fade, not one a frame)
     static readonly StringName Fading = "node_fade_on";
@@ -118,7 +135,7 @@ public static class NodeFade
 
     static void CollectWalk(Node n, List<MeshInstance3D> into)
     {
-        if (n is MeshInstance3D mi && mi.HasMeta(Meta)) into.Add(mi);
+        if (n is MeshInstance3D mi && (mi.HasMeta(Meta) || mi.HasMeta(Glow) || mi.HasMeta(Skipped))) into.Add(mi);
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) CollectWalk(n.GetChild(i), into);
     }
@@ -161,18 +178,32 @@ public static class NodeFade
 
     static void Walk(Node n, float alpha, bool force, bool restore)
     {
-        if (n is MeshInstance3D mi && (force || mi.Visible) && mi.HasMeta(Meta)) Apply(mi, alpha, restore);
+        if (n is MeshInstance3D mi)
+        {
+            // a hidden node the walk skips (AppCulled, alphaanimation.cpp:494-495) still stops casting with the root
+            if (mi.HasMeta(Meta)) { if (force || mi.Visible) Apply(mi, alpha, restore); else CastOnly(mi, restore); }
+            else if (mi.HasMeta(Glow)) { if (force || mi.Visible) ApplyGlow(mi, alpha, restore); }
+            else if (mi.HasMeta(Skipped)) CastOnly(mi, restore);
+        }
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) Walk(n.GetChild(i), alpha, force, restore);
     }
 
     static void Apply(MeshInstance3D mi, float alpha, bool restore)
     {
+        if (!mi.HasMeta(Meta))
+        {
+            if (mi.HasMeta(Glow)) ApplyGlow(mi, alpha, restore);
+            else CastOnly(mi, restore);
+            return;
+        }
         if (restore)
         {
+            bool taken = mi.HasMeta(CastTaken);
+            if (taken) mi.RemoveMeta(CastTaken);
             // a mesh no fade reached keeps no node_alpha: setting a name its materials do not declare still takes a block of
             // the instance uniform buffer until the instance is freed (InstanceUniformCensus)
-            if (!mi.HasMeta(Fading) && !mi.HasMeta(Override)) return;
+            if (!mi.HasMeta(Fading) && !mi.HasMeta(Override)) { if (taken) Casts(mi, false); return; }
             mi.SetInstanceShaderParameter(ShaderParam.NodeAlpha, 1f);
             if (mi.HasMeta(Fading)) mi.RemoveMeta(Fading);
             if (mi.HasMeta(Override))
@@ -200,6 +231,44 @@ public static class NodeFade
         }
         // the root's added material: -1 * factor, clamped to 0 by the target
         mi.SetInstanceShaderParameter(ShaderParam.NodeAlpha, mi.HasMeta(Inherit) ? Mathf.Max(-1f * alpha, 0f) : alpha);
+    }
+
+    /// <summary>A glow twin (<see cref="Glow"/>): the fade's start draws it with a blended copy of its glow material in the
+    /// fade form, each value sets that copy's node_alpha (as its mesh's), the restore puts its material back (unless something
+    /// else replaced the copy meanwhile).</summary>
+    static void ApplyGlow(MeshInstance3D g, float alpha, bool restore)
+    {
+        if (restore)
+        {
+            if (!g.HasMeta(GlowCopy)) return;
+            var copy = g.GetMeta(GlowCopy).As<Material>();
+            if (g.MaterialOverride == copy) g.MaterialOverride = g.GetMeta(GlowOwn).As<Material>();
+            g.RemoveMeta(GlowCopy);
+            g.RemoveMeta(GlowOwn);
+            g.SetInstanceShaderParameter(ShaderParam.NodeAlpha, 1f);
+            return;
+        }
+        if (!g.HasMeta(GlowCopy))
+        {
+            if (g.MaterialOverride is not ShaderMaterial own) return;
+            var copy = MaterialCopy.Of(own);
+            copy.Shader = g.GetMeta(Glow).As<Shader>();
+            ModelBuilder.InstanceMaterialMade(copy.Shader, true);
+            g.SetMeta(GlowOwn, own);
+            g.SetMeta(GlowCopy, copy);
+            g.MaterialOverride = copy;
+        }
+        g.SetInstanceShaderParameter(ShaderParam.NodeAlpha, g.HasMeta(Inherit) ? Mathf.Max(-1f * alpha, 0f) : alpha);
+    }
+
+    /// <summary>A mesh the fade does not set (<see cref="Skipped"/>, or a hidden marked one the walk skips): only its cast, taken
+    /// once at the fade's start and given back by the restore.</summary>
+    static void CastOnly(MeshInstance3D mi, bool restore)
+    {
+        if (restore != mi.HasMeta(CastTaken)) return;   // a restore with nothing taken, or taken already
+        if (restore) mi.RemoveMeta(CastTaken);
+        else mi.SetMeta(CastTaken, true);
+        Casts(mi, !restore);
     }
 
     /// <summary>The fade's start (<paramref name="off"/>) takes the cast from <paramref name="mi"/> and its shadow-only twin

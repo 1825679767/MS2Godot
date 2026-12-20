@@ -72,6 +72,8 @@ uniform float mat_alpha = 1.0;   // the NiMaterialProperty alpha (1 without a ma
 // seq_flip_glow, the same tracks), a layer of flip_base_tex / flip_glow_tex; -1 = the stored map
 #ifdef INSTANCE_PARAMS
 instance uniform float seq_alpha = -1.0;
+// SetNodeAlpha's factor on the material alpha, as character_lit's (NodeFade: the glow pass reads the faded NiMaterialProperty)
+instance uniform float node_alpha = 1.0;
 // the traced form binds no array textures (bindless 2D only, engine fork bug 5: one blacks out the traced frame): it keeps the stored maps
 #if !defined(BAKED_SKIN) && !defined(RT)
 #define HAS_SEQ_FLIP
@@ -83,6 +85,7 @@ uniform int flip_maps = 0;   // the flip arrays set: 1 base, 2 glow (ModelBuilde
 #endif
 #else
 const float seq_alpha = -1.0;
+const float node_alpha = 1.0;
 const float seq_flip_base = -1.0;
 const float seq_flip_glow = -1.0;
 #endif
@@ -145,10 +148,10 @@ void fragment() {
 #endif
 #ifdef HAS_SEQ_FLIP
 	float a = (!has_tex ? 1.0 : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? flip_sample(flip_base_tex, 0, vec3(b_uv, seq_flip_base)).a : map_sample(base_tex, 0, b_uv).a)
-		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
+		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha * node_alpha));
 #else
 	float a = (!has_tex ? 1.0 : map_sample(base_tex, 0, b_uv).a)
-		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
+		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha * node_alpha));
 #endif
 	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;
