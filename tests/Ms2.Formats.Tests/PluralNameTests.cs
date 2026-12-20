@@ -21,10 +21,12 @@ public class PluralNameTests
     [TestCase("Star 7", "Star 7"), TestCase("Gold Star (Thrown Weapon)", "Gold Stars (Thrown Weapon)")]
     public void SimpleEnglishRules(string singular, string plural) => Assert.That(GameStrings.EnglishPlural(singular), Is.EqualTo(plural));
 
-    /// <summary>The rows of the data's own plural files (every language) whose text is the marker or Hangul.</summary>
+    /// <summary>The ids the load builds the plural for: the row that wins for the id (the first language that has a row with text)
+    /// is the marker or Hangul. An id whose English row is plain text keeps that row, whatever the kr row says (npc 11000935: the
+    /// English row is the data's own "Greedleses", the kr row "&lt;Hangul&gt;:s").</summary>
     static HashSet<string> MarkedIds(PackSet packs, GameStrings text, string table)
     {
-        var ids = new HashSet<string>();
+        var winner = new Dictionary<string, string>();
         foreach (var lang in text.Languages)
         {
             var files = new List<string> { $"string/{lang}/{table}.xml" };
@@ -32,11 +34,13 @@ public class PluralNameTests
             foreach (var f in files.Where(f => packs.Exists("Xml", f)))
                 foreach (var e in GameStrings.Parse(packs.Read("Xml", f)).Root?.Descendants() ?? Enumerable.Empty<System.Xml.Linq.XElement>())
                 {
-                    string raw = (string)e.Attribute("name");
-                    if (raw != null && e.Attribute("id") != null && (raw.EndsWith(":s", StringComparison.Ordinal) || GameStrings.HasHangul(raw)))
-                        ids.Add((string)e.Attribute("id"));
+                    string raw = (string)e.Attribute("name"), id = (string)e.Attribute("id");
+                    if (!string.IsNullOrEmpty(raw) && id != null && !(winner.TryGetValue(id, out var had) && !GameStrings.IsUntranslated(had))) winner[id] = raw;
                 }
         }
+        var ids = new HashSet<string>();
+        foreach (var (id, raw) in winner)
+            if (raw.EndsWith(":s", StringComparison.Ordinal) || GameStrings.HasHangul(raw)) ids.Add(id);
         return ids;
     }
 
@@ -65,7 +69,10 @@ public class PluralNameTests
                 if (names.GetValueOrDefault(id, "").EndsWith("es", StringComparison.Ordinal)) Assert.That(rows.GetValueOrDefault(id, ""), Does.Not.EndWith("eses"), $"{plural} {id}");
                 fixedRows++;
             }
-            TestContext.Out.WriteLine($"{DataSets.Name}: {plural} {rows.Count} rows, {marked.Count} with the marker or Hangul");
+            // the data's own plain English rows are kept as they are ("Greedleses"); none of the rows built here is a double plural
+            int builtDouble = marked.Count(id => rows.TryGetValue(id, out var v) && (v.EndsWith("eses", StringComparison.Ordinal) || v.EndsWith("ssses", StringComparison.Ordinal)));
+            Assert.That(builtDouble, Is.Zero, $"{plural}: rows built from the singular name that read as a double plural");
+            TestContext.Out.WriteLine($"{DataSets.Name}: {plural} {rows.Count} rows, {marked.Count} with the marker or Hangul, {rows.Count(kv => !marked.Contains(kv.Key) && kv.Value.EndsWith("eses", StringComparison.Ordinal))} plain data rows ending eses (kept)");
         }
         Assert.That(fixedRows, Is.GreaterThan(0));
     }
