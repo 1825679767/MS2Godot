@@ -5517,8 +5517,11 @@ public partial class LiveSession
             }
             if (step.StartsWith("cubeuse"))      // cubeuse[:range]: a run to the nearest function cube, then the use of the nearest usable one (vfunc_8's request)
             {
-                float range = step.Length > 8 ? float.Parse(step[8..]) : 300;
-                if (live.NearestFunctionCube() is { } near)
+                // cubeuse:<range>:<item>: only the cubes of that item
+                var ua = step.Length > 8 ? step[8..].Split(':') : System.Array.Empty<string>();
+                float range = ua.Length > 0 ? float.Parse(ua[0]) : 300;
+                int onlyItem = ua.Length > 1 ? int.Parse(ua[1]) : 0;
+                if (live.NearestFunctionCube(onlyItem) is { } near)
                 {
                     var at = new Vector3(near.Position.X, near.Position.Z, -near.Position.Y);
                     float dist = hud.DriveTowardScripted(at, false);
@@ -5526,9 +5529,15 @@ public partial class LiveSession
                     hud.DriveEnd(); hud.FaceScripted(at); await frames(60);
                     GD.Print($"live: combat {step}: at {dist:F0} from {near.Id}");
                 }
-                var c = live.UseNearestFunctionCube(range);
+                var c = live.UseNearestFunctionCube(range, onlyItem);
                 GD.Print($"live: combat {step}: {(c != null ? $"use sent for {c.Id} (item {c.ItemId}, state {c.State})" : "no usable cube in range")}");
                 await frames(180);
+                // the state the server's answer left and the box group it wrote (a generated cube's still state: 9 or 5)
+                if (c != null)
+                {
+                    var body = (live.player?.GetParent() as Field)?.PlacedCubes?.BodyAt(c.CellKey);
+                    GD.Print($"live: combat {step}: {c.Id} state {c.State}, group {c.CollisionGroup}, box layer {body?.CollisionLayer.ToString() ?? "none"}");
+                }
                 Shot("cubeuse.png");
                 continue;
             }
