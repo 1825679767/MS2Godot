@@ -499,6 +499,43 @@ public class AsContainer : AsInteractiveObject
 
     protected virtual RectD OwnGraphicsBounds() => RectD.None;
 
+    /// <summary>
+    /// What this object shows, in its own coordinates: <see cref="LocalBounds"/> without the hidden children and the timeline masks, and
+    /// with every child a clip-depth mask covers cut to the mask's rectangle. A scrolled panel keeps all of its content under a mask, so
+    /// its full bounds (what the movie's width and height read) are the content's, not the window's. UI layout only: it walks the
+    /// subtree every call, and hit tests keep using the full bounds.
+    /// </summary>
+    public RectD VisibleBounds()
+    {
+        var r = base.LocalBounds();
+        if (this is AsMovieClip || this is AsSprite) r = OwnGraphicsBounds();
+        RectD mask = RectD.None;
+        int maskEnd = -1;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            var k = Children[i];
+            if (k == null) continue;
+            if (k.ClipDepth is > 0 and var clip)
+            {
+                mask = k.Matrix.Apply(k is AsContainer kc ? kc.VisibleBounds() : k.LocalBounds());
+                maskEnd = clip;
+                continue;
+            }
+            if (!k.IsVisible || k.MaskOwner != null) continue;
+            var kb = k is AsContainer cc ? cc.VisibleBounds() : k.LocalBounds();
+            if (kb.IsEmpty) continue;
+            kb = k.Matrix.Apply(kb);
+            if (k.Depth <= maskEnd)
+            {
+                double x0 = Math.Max(kb.X, mask.X), y0 = Math.Max(kb.Y, mask.Y), x1 = Math.Min(kb.X + kb.W, mask.X + mask.W), y1 = Math.Min(kb.Y + kb.H, mask.Y + mask.H);
+                if (mask.IsEmpty || x1 <= x0 || y1 <= y0) continue;
+                kb = new RectD(x0, y0, x1 - x0, y1 - y0);
+            }
+            r = r.Union(kb);
+        }
+        return r;
+    }
+
     [As] public AsDisplayObject addChild(AsDisplayObject child) => addChildAt(child, child?.Parent == this ? Children.Count - 1 : Children.Count);
 
     [As] public AsDisplayObject addChildAt(AsDisplayObject child, int index)

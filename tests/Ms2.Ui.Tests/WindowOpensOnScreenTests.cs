@@ -28,6 +28,9 @@ public class WindowOpensOnScreenTests
     // smaller ones a UI scale above 100% or an ultrawide safe zone gives, and the one that showed #237 (a stage 880 high: top -49.5)
     public static readonly (int W, int H)[] Stages = { (1922, 1082), (1763, 992), (1837, 1034), (1600, 900), (1920, 880), (1280, 720) };
 
+    /// <summary>The stages of a 1920x1080 and a 1280x720 window (UiScale.MovieStage), where the dungeon directory's frame fits.</summary>
+    public static readonly (int W, int H)[] WindowStages = { (1922, 1082), (1837, 1034) };
+
     static GameTables Init()
     {
         var d = DataSets.Dir();
@@ -60,6 +63,24 @@ public class WindowOpensOnScreenTests
         Assert.That(r.Y, Is.GreaterThanOrEqualTo(-0.5), $"top on a {stage.W}x{stage.H} stage ({r.W}x{r.H} window at {r.X},{r.Y})");
         Assert.That(r.X, Is.GreaterThanOrEqualTo(-0.5), $"left on a {stage.W}x{stage.H} stage");
         if (stage.H >= r.H) Assert.That(r.Y + r.H, Is.LessThanOrEqualTo(stage.H + 0.5), "a window that fits stays whole on the stage");
+    }
+
+    /// <summary>
+    /// The movie centres by the entity's height, which counts the content its scroll panel keeps under a mask: in the current game data
+    /// the dungeon directory's entity is 1181 high around a 979 high frame, so on the 1922x1082 stage of a 1920x1080 window it opened at
+    /// -49.5 with its title bar cut off (riyukuro/MS2Godot#237, the tester's -46). A window that fits its stage is centred by what it shows.
+    /// </summary>
+    [Test, GameData]
+    public void TheDungeonDirectoryIsCentredByItsFrameNotByTheContentUnderItsScrollMask([ValueSource(nameof(WindowStages))] (int W, int H) stage)
+    {
+        var (w, h) = stage;
+        var (_, host, _) = OpenDungeonRoom(w, h);
+        var vis = ((AsContainer)host.Entity).VisibleBounds();
+        var r = Rect(host);
+        TestContext.Out.WriteLine($"entity {r.W}x{r.H}, shows {vis.W}x{vis.H}, on a {w}x{h} stage at {r.X},{r.Y}");
+        Assert.That(vis.H, Is.LessThanOrEqualTo(h), "the frame fits the stage");
+        Assert.That(r.Y, Is.EqualTo((h - vis.H) / 2).Within(1), $"top: centred by the {vis.H} high frame, not by the {r.H} high entity");
+        Assert.That(r.X, Is.EqualTo((w - vis.W) / 2).Within(1), "left");
     }
 
     /// <summary>The window is open and the stage shrinks and grows (a window resize, a UI scale change): UIDialog's resize keeps the
