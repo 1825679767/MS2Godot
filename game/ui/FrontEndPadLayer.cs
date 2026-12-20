@@ -333,7 +333,8 @@ public partial class FrontEndPadLayer : Node
             : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
         if (Osk == OskPath.Steam)
         {
-            // the field in window pixels (the root viewport's stretch applied), so the floating keyboard can keep clear of it
+            // the field in window pixels, so the floating keyboard can keep clear of it: the root's screen transform holds the
+            // stretch of a content drawn at another size (scale and bars; res://tests/steam_osk.tscn with MS2_OSK_SCREEN)
             var r = GetViewport().GetScreenTransform() * rect;
             OpenSteamLink(OskPlatform.SteamOpenUrl((int)r.Position.X, (int)r.Position.Y, (int)r.Size.X, (int)r.Size.Y,
                 OskPlatform.SteamMode(target)));
