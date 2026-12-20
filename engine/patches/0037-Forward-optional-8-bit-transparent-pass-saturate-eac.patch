@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:30:48 -0600
+Subject: [PATCH] Forward+: optional 8-bit transparent pass (saturate each
+ blend)
+
+Adds the project setting rendering/transparency/saturate_each_blend
+(default false). When it is on, the Forward+ renderer copies the scene
+color into an R8G8B8A8_UNORM target before the transparent pass, draws
+the transparent list there against the scene depth and copies the result
+back. Every blend's result then clamps to 0-1 as in an 8-bit back
+buffer: additive layers that pass white stay white instead of carrying
+their excess into later alpha-blended layers, which otherwise read
+brighter and less saturated than in an 8-bit target.
+
+- MSAA: the float color is resolved first and copied into an 8-bit MSAA
+  target that uses the MSAA depth; its resolve replaces the usual color
+  resolve after the pass.
+- Not used for reflection probes, multiview, path-traced frames, a base
+  format that is already R8G8B8A8_UNORM, or MSAA with an OIT pass.
+- No copies when the transparent list is empty.
+- Pipelines for the 8-bit target are compiled with the others when the
+  setting is on; the setting is read through GLOBAL_GET_CACHED, so it can
+  change at run time (it is meant to be off while the scene keeps HDR
+  values above 1).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ doc/classes/ProjectSettings.xml               |  3 +
+ .../render_forward_clustered.cpp              | 69 ++++++++++++++++++-
+ .../render_forward_clustered.h                |  4 ++
+ servers/rendering/rendering_server.cpp        |  1 +
+ 4 files changed, 74 insertions(+), 3 deletions(-)
+
+diff --git a/doc/classes/ProjectSettings.xml b/doc/classes/ProjectSettings.xml
+index 9aae8d6..1390f72 100644
+--- a/doc/classes/ProjectSettings.xml
++++ b/doc/classes/ProjectSettings.xml
+@@ -3710,6 +3710,9 @@
+ 		<member name="rendering/textures/webp_compression/lossless_compression_factor" type="float" setter="" getter="" default="25">
+ 			The default compression factor for lossless WebP. Decompression speed is mostly unaffected by the compression factor. Supported values are 0 to 100.
+ 		</member>
++		<member name="rendering/transparency/saturate_each_blend" type="bool" setter="" getter="" default="false">
++			If [code]true[/code], the Forward+ renderer blends the transparent pass in an 8-bit unsigned normalized target, so each blend's result clamps to [code]0.0[/code]-[code]1.0[/code] as in an 8-bit back buffer: additive layers above white then stay white instead of carrying their excess through later layers. The scene is copied into that target before the pass and back after it. Not used for reflection probes, multiview or path-traced frames. Values above [code]1.0[/code] in the scene before the pass are clamped too, so leave it off for scenes that keep HDR values.
++		</member>
+ 		<member name="rendering/viewport/hdr_2d" type="bool" setter="" getter="" default="false">
+ 			If [code]true[/code], enables [member Viewport.use_hdr_2d] on the root Viewport. 2D rendering will use a high dynamic range (HDR) [code]RGBA16[/code] format framebuffer. Additionally, 2D rendering will be performed on linear values and will be converted using the appropriate transfer function immediately before blitting to the screen.
+ 			Practically speaking, this means that the end result of the Viewport will not be clamped to the [code]0-1[/code] range and can be used in 3D rendering without color encoding adjustments. This allows 2D rendering to take advantage of effects requiring high dynamic range (e.g. 2D glow) as well as substantially improves the appearance of effects requiring highly detailed gradients.
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 22f34d8..6625f2e 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -288,6 +288,34 @@ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_color_pass_fb(
+ 	}
+ }
+ 
++RID RenderForwardClustered::RenderBufferDataForwardClustered::get_alpha_saturate_texture(bool p_msaa) {
++	ERR_FAIL_NULL_V(render_buffers, RID());
++	const bool msaa = render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
++	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE)) {
++		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(msaa, false, render_buffers->get_can_be_storage()));
++		if (msaa) {
++			render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE_MSAA, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(false, true, render_buffers->get_can_be_storage()), render_buffers->get_texture_samples());
++		}
++	}
++	return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, (p_msaa && msaa) ? RB_TEX_ALPHA_SATURATE_MSAA : RB_TEX_ALPHA_SATURATE);
++}
++
++RID RenderForwardClustered::RenderBufferDataForwardClustered::get_alpha_saturate_fb(bool p_with_depth) {
++	ERR_FAIL_NULL_V(render_buffers, RID());
++	const bool msaa = render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
++	RID color = get_alpha_saturate_texture(true);
++	if (!p_with_depth) {
++		return FramebufferCacheRD::get_singleton()->get_cache_multiview(1, color);
++	}
++	// Same attachments as the transparent color pass (no separate specular, no motion vectors), so the pipelines match.
++	RID depth = msaa ? render_buffers->get_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH_MSAA) : render_buffers->get_depth_texture();
++	if (render_buffers->has_texture(RB_SCOPE_VRS, RB_TEXTURE)) {
++		RID vrs_texture = render_buffers->get_texture(RB_SCOPE_VRS, RB_TEXTURE);
++		return FramebufferCacheRD::get_singleton()->get_cache_multiview(1, color, RID(), RID(), depth, vrs_texture);
++	}
++	return FramebufferCacheRD::get_singleton()->get_cache_multiview(1, color, RID(), RID(), depth);
++}
++
+ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_depth_fb(DepthFrameBufferType p_type) {
+ 	ERR_FAIL_NULL_V(render_buffers, RID());
+ 	bool use_msaa = render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
+@@ -2736,6 +2764,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data);
+ 	}
+ 
++	// The transparent list blends in an 8-bit target when the project asks for it (rendering/transparency/saturate_each_blend):
++	// not for reflection probes, stereo, path tracing (its scene holds linear values above 1) or an HDR buffer the project keeps
++	// above 1 on purpose (the setting is then off). With MSAA the OIT pass would composite into the MSAA color this skips.
++	const bool alpha_saturate = rb_data.is_valid() && !is_reflection_probe && rb->get_view_count() == 1 && render_list[RENDER_LIST_ALPHA].elements.size() > 0 &&
++			GLOBAL_GET_CACHED(bool, "rendering/transparency/saturate_each_blend") && rb->get_base_data_format() != RD::DATA_FORMAT_R8G8B8A8_UNORM &&
++			!(p_render_data->environment.is_valid() && environment_get_pathtracing_enabled(p_render_data->environment)) &&
++			!(use_msaa && scene_state.oit_pass_available && render_list[RENDER_LIST_OIT].elements.size() > 0);
++
+ 	RENDER_TIMESTAMP("Render 3D Transparent Pass");
+ 
+ 	RD::get_singleton()->draw_command_begin_label("Render 3D Transparent Pass");
+@@ -2750,8 +2786,26 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		transparent_color_pass_flags &= ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS);
+ 
+ 		RID alpha_framebuffer = rb_data.is_valid() ? rb_data->get_color_pass_fb(transparent_color_pass_flags) : color_only_framebuffer;
++		if (alpha_saturate) {
++			// Saturate each blend: copy the scene into an 8-bit UNORM target, blend the transparent list there (every
++			// blend's result clamps to [0, 1] as in an A8R8G8B8 back buffer), then copy the result back.
++			RENDER_TIMESTAMP("Copy Color to 8-bit Transparent Target");
++			if (use_msaa) {
++				RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(0), rb->get_internal_texture(0));
++			}
++			copy_effects->copy_to_fb_rect(rb->get_internal_texture(0), rb_data->get_alpha_saturate_fb(false), Rect2i(), false, false, false, false, RID(), false, false, false, false, Rect2(), 1.0, false);
++			alpha_framebuffer = rb_data->get_alpha_saturate_fb(true);
++		}
+ 		RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, transparent_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
+ 		_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
++		if (alpha_saturate) {
++			RENDER_TIMESTAMP("Copy 8-bit Transparent Target to Color");
++			RID result = rb_data->get_alpha_saturate_texture(false);
++			if (use_msaa) {
++				RD::get_singleton()->texture_resolve_multisample(rb_data->get_alpha_saturate_texture(true), result);
++			}
++			copy_effects->copy_to_fb_rect(result, FramebufferCacheRD::get_singleton()->get_cache_multiview(1, rb->get_internal_texture(0)), Rect2i(), false, false, false, false, RID(), false, false, false, false, Rect2(), 1.0, false);
++		}
+ 	}
+ 
+ 	RD::get_singleton()->draw_command_end_label();
+@@ -2785,9 +2839,12 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		bool resolve_transparent_depth = (using_taa || using_upscaling || using_dof || compositor_needs_resolved_depth);
+ 		bool resolve_velocity_buffer = (using_taa || using_upscaling || ce_needs_motion_vectors) && rb->has_velocity_buffer(true);
+ 
+-		RENDER_TIMESTAMP("Resolve Color");
+-		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+-			RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(v), rb->get_internal_texture(v));
++		if (!alpha_saturate) {
++			// (The 8-bit transparent target already resolved into the color texture.)
++			RENDER_TIMESTAMP("Resolve Color");
++			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
++				RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(v), rb->get_internal_texture(v));
++			}
+ 		}
+ 		if (resolve_transparent_depth) {
+ 			RENDER_TIMESTAMP("Resolve Depth");
+@@ -4978,6 +5035,12 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+ 				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false, view_count);
+ 				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+ 
++				if (alpha && !multiview && GLOBAL_GET_CACHED(bool, "rendering/transparency/saturate_each_blend")) {
++					// The transparent list in the 8-bit target.
++					pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(RD::DATA_FORMAT_R8G8B8A8_UNORM, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false, view_count);
++					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
++				}
++
+ 				// Generate all the possible variants used during the advanced color passes.
+ 				const uint32_t separate_specular_iterations = p_global.use_separate_specular ? 2 : 1;
+ 				const uint32_t motion_vectors_iterations = p_global.use_motion_vectors ? 2 : 1;
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+index 22268fe..af6abf3 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+@@ -60,6 +60,8 @@
+ #define RB_TEX_VOXEL_GI_MSAA SNAME("voxel_gi_msaa")
+ #define RB_TEX_OIT_ACCUM SNAME("oit_accum")
+ #define RB_TEX_OIT_REVEAL SNAME("oit_reveal")
++#define RB_TEX_ALPHA_SATURATE SNAME("alpha_saturate")
++#define RB_TEX_ALPHA_SATURATE_MSAA SNAME("alpha_saturate_msaa")
+ namespace RendererSceneRenderImplementation {
+ 
+ class RenderForwardClustered : public RendererSceneRenderRD {
+@@ -170,6 +172,8 @@ public:
+ 
+ 		RID get_color_only_fb();
+ 		RID get_color_pass_fb(uint32_t p_color_pass_flags);
++		RID get_alpha_saturate_texture(bool p_msaa);
++		RID get_alpha_saturate_fb(bool p_with_depth);
+ 		RID get_depth_fb(DepthFrameBufferType p_type = DEPTH_FB);
+ 		RID get_specular_only_fb();
+ 		RID get_velocity_only_fb();
+diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
+index 9b1eaeb..934f8b9 100644
+--- a/servers/rendering/rendering_server.cpp
++++ b/servers/rendering/rendering_server.cpp
+@@ -3809,6 +3809,7 @@ void RenderingServer::init() {
+ 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley", false);
+ 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley.mobile", true);
+ 	GLOBAL_DEF_RST("rendering/shading/overrides/preserve_front_facing_when_mirrored", false);
++	GLOBAL_DEF("rendering/transparency/saturate_each_blend", false);
+ 
+ 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/enable", true);
+ 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/disable_for_vendors", "PowerVR,Mali,Adreno,Apple");
+-- 
+2.56.1
+

@@ -281,15 +281,6 @@ public partial class AlphaRenderCheck : Node
 
     Func<Color, string> Grey(float want, string what) => c => Near(L(c), new Vector3(want, want, want), what);
     Func<Color, string> Rgb(float r, float g, float b, string what) => c => Near(L(c), new Vector3(r, g, b), what);
-    /// <summary>A known gap: the client's value passes (the gap is closed); our recorded value passes and prints a GAP line
-    /// (STILL-OPEN); anything else fails.</summary>
-    Func<Color, string> Gap(float client, float ours, string what) => c =>
-    {
-        if (Near(L(c), new Vector3(client, client, client), what) == null) return null;
-        var err = Near(L(c), new Vector3(ours, ours, ours), what);
-        if (err == null) GD.Print($"alpha_render: GAP {what}: got {L(c)}, the client's {client} (STILL-OPEN)");
-        return err;
-    };
 
     public override async void _Ready()
     {
@@ -430,15 +421,24 @@ public partial class AlphaRenderCheck : Node
         // so is the opacity the blend takes: material alpha 1.5 (the crystal ring's controller peak) gives emissive
         // (0.4, 0.2, 0.3) over black as it is, not weighed by 1.5 to (0.6, 0.3, 0.45)
         Effect("fx_opacity_saturated", Rgb(0.4f, 0.2f, 0.3f, "effect emissive (0.4, 0.2, 0.3) at alpha 1.5"), Emit(Quad("q", 0), 0.4f, 0.2f, 0.3f), 1.5f);
-        // the saturation is per draw (the shader clamps its own colour and opacity), not per blend: two additive (SRCALPHA /
-        // ONE) layers of 0.8 and then a black SRCALPHA / INVSRCALPHA layer at 0.5. The client's 8-bit target saturates each
-        // blend's result, min(1.6, 1) = 1, then 1 * 0.5 = 0.5; the float scene target keeps 1.6, then 0.8 (STILL-OPEN: an
-        // 8-bit or clamped scene target)
+        // the client's 8-bit target also saturates each blend's result, which the transparent pass keeps by blending in an 8-bit
+        // target (rendering/transparency/saturate_each_blend): two additive layers of 0.8 and then a black SRCALPHA / INVSRCALPHA
+        // layer at 0.5 give min(1.6, 1) = 1, then 1 * 0.5 = 0.5; a float target keeps 1.6, then 0.8 (the flames' white cores
+        // under their smoke). Each blend the effects use reaches above 1 here: SRCALPHA / ONE (blend_add) and ONE / ONE
+        // (unweighted, blend_premul_alpha), then a SRCALPHA / INVSRCALPHA layer (blend_mix); a coloured last layer checks
+        // the channels saturate one by one: (1, 1, 1) under red at 0.5 is (1, 0.5, 0.5), a float target gives (1, 0.8, 0.8)
+        foreach (var (name, flags, what) in new[] { ("fx_stack_saturated", 0x100D, "SRCALPHA / ONE"), ("fx_stack_saturated_one", 0x1001, "ONE / ONE") })
+        {
+            var add1 = Emit(Quad("add1", 0), 0.8f, 0.8f, 0.8f); add1.AlphaFlags = flags; add1.ZFlags = 1; add1.MaterialAlpha = 1f;
+            var add2 = Emit(Quad("add2", 0.5f), 0.8f, 0.8f, 0.8f); add2.AlphaFlags = flags; add2.ZFlags = 1; add2.MaterialAlpha = 1f;
+            var black = Emit(Quad("black", 1f), 0, 0, 0); black.AlphaFlags = 0xED; black.ZFlags = 1; black.MaterialAlpha = 0.5f;
+            EffectStack(name, Grey(0.5f, $"two {what} 0.8 layers under a black layer at alpha 0.5"), add1, add2, black);
+        }
         {
             var add1 = Emit(Quad("add1", 0), 0.8f, 0.8f, 0.8f); add1.AlphaFlags = 0x100D; add1.ZFlags = 1; add1.MaterialAlpha = 1f;
             var add2 = Emit(Quad("add2", 0.5f), 0.8f, 0.8f, 0.8f); add2.AlphaFlags = 0x100D; add2.ZFlags = 1; add2.MaterialAlpha = 1f;
-            var black = Emit(Quad("black", 1f), 0, 0, 0); black.AlphaFlags = 0xED; black.ZFlags = 1; black.MaterialAlpha = 0.5f;
-            EffectStack("fx_stack_saturated", Gap(0.5f, 0.8f, "two additive 0.8 layers under a black layer at alpha 0.5"), add1, add2, black);
+            var red = Emit(Quad("red", 1f), 1, 0, 0); red.AlphaFlags = 0xED; red.ZFlags = 1; red.MaterialAlpha = 0.5f;
+            EffectStack("fx_stack_saturated_hue", Rgb(1f, 0.5f, 0.5f, "two SRCALPHA / ONE 0.8 layers under a red layer at alpha 0.5"), add1, add2, red);
         }
         // MINOR 4: the particle quads draw through the same standard material (SoftParticlesMaterial) into the same target
         Particle("fx_part_saturated", Grey(0.5f, "particle emissive (1.6, 1, 2) at alpha 0.5"), Emit(Quad("q", 0), 1.6f, 1f, 2f), 0.5f);

@@ -54,6 +54,7 @@ limits/global_shader_variables/buffer_size=262144
 rendering_device/driver.linuxbsd="vulkan"
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
 pathtracing/world_unit_scale=0.01
+transparency/saturate_each_blend=true
 
 [shader_globals]
 
