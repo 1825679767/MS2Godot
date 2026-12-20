@@ -26,13 +26,11 @@ public class QuestNavigationTests
 
     static UiModel Model()
     {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
-            tables = GameTables.Shared(packs, "en");
-        }
+        // each static is filled on its own: a test that set only packs (the real-fields test) used to leave src and
+        // tables null for every test that ran after it, and a test run alone got an NRE in Load
+        packs ??= TestData.Packs(DataSets.Dir());
+        src ??= TestData.Movies(packs);
+        tables ??= GameTables.Shared(packs, "en");
         return new UiModel(tables);
     }
 
