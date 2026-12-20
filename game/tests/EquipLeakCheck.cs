@@ -24,6 +24,9 @@ namespace Ms2Godot.Tests;
 /// and the live managed wrappers are back where they were; a warm put-on / put-off pair allocates under AllocKb;</item>
 /// <item>the same body dressed again with Apply Cycles times, half of them bare: the counts are back too, and the bare body shows
 /// the body meshes a fresh bare body shows (the coat's hidden ones come back);</item>
+/// <item>a kfm weapon (the first fishing rod's held model, with its End_Point01 bone) put off with Reapply and taken off by an
+/// Apply over it: in that same frame the body has no kfm weapon in the slot (the queued model is still valid and in the tree,
+/// so a glow, effect point or fishing line asked for then would hang on it);</item>
 /// <item>Bodies worn bodies are built, dressed and freed, and Bodies worn remote PCs are made and freed the way the field drops a
 /// player (RemotePc.Free): the counts are back at the start.</item>
 /// </list>
@@ -42,9 +45,10 @@ public partial class EquipLeakCheck : Node
     };
     const int Cycles = 20;
     const int Bodies = 10;
-    /// <summary>The ceiling of a warm put-off / put-on of the outfit: 2202 KB measured (the cape's idle nif effect 1.3 MB of it,
-    /// EffectNif.Build reading the effect nif's model per instance).</summary>
-    const long AllocKb = 3072;
+    /// <summary>The ceiling of a warm put-off / put-on of the outfit, about 15% over the most measured (2202-2264 KB; the cape's
+    /// idle nif effect 1.3-1.7 MB of it, EffectNif.Build reading the effect nif's model per instance: lower it when that is cached).</summary>
+    const long AllocKb = 2600;
+    static readonly StringName EndPoint = "End_Point01";
     static readonly bool Verbose = OS.GetEnvironment("MS2_LEAK_VERBOSE") == "1";
 
     PackSet packs;
@@ -66,6 +70,7 @@ public partial class EquipLeakCheck : Node
             applier = new EquipApplier(packs, mb);
             await Swap(fails);
             await Redress(fails);
+            await KfmWeapon(fails);
             await Despawn(fails);
             await DespawnRemotes(fails);
         }
@@ -108,6 +113,31 @@ public partial class EquipLeakCheck : Node
         for (int i = 0; i < Cycles; i++) { applier.Reapply(v, Worn(true)); await Frames(2); applier.Reapply(v, Worn(false)); await Frames(2); }
         var b = await Take();
         Compare($"put off / on x{Cycles}", a, b, fails);
+        v.Free();
+        await Frames(2);
+    }
+
+    async System.Threading.Tasks.Task KfmWeapon(List<string> fails)
+    {
+        var row = Ms2.Ui.FishingRods.Load(packs).All.OrderBy(r => r.Code).Select(r => FieldFishingModels.Row(packs, r.Code))
+            .FirstOrDefault(r => r?.HeldItemId > 0);
+        if (row is not { } held) { fails.Add("kfm weapon: no fishing rod with a held item"); return; }
+        var rod = new[] { new EquipItem { Id = held.HeldItemId, Uid = held.HeldItemId, Slot = held.HeldSlot } };
+        GD.Print($"equip leak: kfm weapon {held.HeldItemId} {held.HeldSlot}");
+        var v = mb.Build(md, "Male"); v.Position = new Vector3(900, 0, 0); AddChild(v);
+        applier.Apply(v, md, 0, rod);
+        if (!EquipApplier.KfmWeaponBone(v, held.HeldSlot, EndPoint, out _, out _)) fails.Add($"kfm weapon {held.HeldItemId}: no {EndPoint} worn");
+        else
+        {
+            applier.Reapply(v, Worn(false));
+            if (EquipApplier.KfmWeaponBone(v, held.HeldSlot, EndPoint, out _, out _))
+                fails.Add($"kfm weapon {held.HeldItemId}: put off, still the body's {held.HeldSlot} kfm weapon in the same frame");
+            await Frames(2);
+            applier.Reapply(v, rod);
+            applier.Apply(v, md, 0, Worn(false));
+            if (EquipApplier.KfmWeaponBone(v, held.HeldSlot, EndPoint, out _, out _))
+                fails.Add($"kfm weapon {held.HeldItemId}: dressed again bare, still the body's {held.HeldSlot} kfm weapon in the same frame");
+        }
         v.Free();
         await Frames(2);
     }

@@ -908,9 +908,15 @@ public sealed partial class EquipApplier
         SaveDyeCycleRig(visual, look);
     }
 
-    /// <summary>The nodes under the skeleton a part's meshes belong to (a skinned mesh itself, a rigid one's attach node, a kfm's).</summary>
+    /// <summary>The nodes under the skeleton a part's meshes belong to (a skinned mesh itself, a rigid one's attach node, a kfm's).
+    /// A kfm model under a freed node leaves the body's kfm follows and its slot's kfm weapon now, not when the node is gone: in the
+    /// same frame the queued model is still valid and in the tree, so the glows, effect points and fishing line built next would
+    /// hang on it and go with it.</summary>
     static void FreeNodes(BuiltLook look, Part part)
     {
+        kfmFollows.TryGetValue(look.Skel.GetParent(), out var follows);
+        Dictionary<EquipSlot, Skeleton3D> weapons = null;
+        if (part.Item != null) kfmWeapons.TryGetValue(look.Skel, out weapons);
         foreach (var mi in part.Meshes)
         {
             if (!GodotObject.IsInstanceValid(mi)) continue;
@@ -919,6 +925,11 @@ public sealed partial class EquipApplier
             if (top.IsQueuedForDeletion()) continue;
             top.Name = "old_" + top.Name;        // a rebuilt model of the same item keeps its name
             top.QueueFree();
+            if (follows != null)
+                for (int i = follows.Count - 1; i >= 0; i--)
+                    if (!GodotObject.IsInstanceValid(follows[i].Player) || top.IsAncestorOf(follows[i].Player)) follows.RemoveAt(i);
+            if (weapons != null && weapons.TryGetValue(part.Item.Slot, out var w) && (!GodotObject.IsInstanceValid(w) || top.IsAncestorOf(w)))
+                weapons.Remove(part.Item.Slot);
         }
     }
 
@@ -3170,9 +3181,9 @@ public sealed partial class EquipApplier
             catch (Exception ex) { GD.PushWarning($"item {item.Id} Idle_A: {ex.Message}"); }
         }
         // the model then follows the wearer's body sequences (CEquipment::FUN_1411e8b60, equipment.cpp:1831-1844)
-        // the models a put-off or a re-dress freed leave the list here (FollowKfms drops them only when the body plays a sequence)
+        // FreeNodes takes a put-off's or a re-dress's models out of the list; one gone another way (its visual freed) leaves it here
         var follows = kfmFollows.GetOrCreateValue(skel.GetParent());
-        follows.RemoveAll(f => !GodotObject.IsInstanceValid(f.Player) || f.Player.IsQueuedForDeletion());
+        follows.RemoveAll(f => !GodotObject.IsInstanceValid(f.Player));
         follows.Add(follow);
         var made = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         foreach (var mi in made) mi.SetMeta("mesh", mi.Name.ToString());
