@@ -32,7 +32,9 @@ public interface IHouseVisitHost
 /// The question the client asks in the player's own house until the house visit group is agreed: who may visit (public, password,
 /// private). FUN_141262180 asks, FUN_141262830 takes the answer, FUN_141262b70 the six digit password, FUN_141262f10 asks again after the error box.
 /// The live session calls <see cref="Ask"/> after ResponseCube 0x14 stored the home info and the player has a home (scenestategame.cpp:10231-10234, HudScene.OnHomeInfoApplied).
-/// After it, the same tail always runs <see cref="AfterAnswer"/> (FUN_141262650). STILL-OPEN: the field entry caller is not ported.
+/// After it, the same tail always runs <see cref="AfterAnswer"/> (FUN_141262650). That tail (CSceneStateGame::OnResponseCube
+/// @0x141723670, scenestategame.cpp:10232-10236) is the only caller outside the question's own retries in the KMS exe; the field
+/// entry reaches it through the home info the server sends on every field entry, so there is no other entry caller to port.
 /// </summary>
 public sealed class HouseVisitQuestion
 {
