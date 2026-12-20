@@ -169,6 +169,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "camera_zoom_max" => Settings.CameraZoomMax,
         "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
         "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
+        "pad_dead_zone" => Settings.PadDeadZone,
+        "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
@@ -330,6 +332,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "camera_mouse_sensitivity": Settings.CameraMouseSensitivity = value; break;   // read each frame
             case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
+            case "pad_dead_zone": Settings.PadDeadZone = value; break;            // PadPoll.Poll reads it each frame
+            case "pad_rumble_strength": Settings.PadRumbleStrength = value; break; // and the rumble gates before each start/update
             case "fsr_sharpness":
                 Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
                 RendererSettings.ApplyFsr();

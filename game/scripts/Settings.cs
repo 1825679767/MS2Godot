@@ -1536,6 +1536,34 @@ public static class Settings
     }
     static bool? cameraPadInvertY;
 
+    /// <summary>The pad sticks' dead zone in percent of full push (5..50, default 20 = the 0.2 used before the option,
+    /// <see cref="Ms2.Formats.Options.PadOptions"/>). [game] pad_dead_zone, MS2_PAD_DEAD_ZONE overrides. Live (PadPoll.Poll).</summary>
+    public static int PadDeadZone
+    {
+        get => padDeadZone ??= Text("MS2_PAD_DEAD_ZONE", "game", "pad_dead_zone") is { Length: > 0 } v
+            ? ParsePadPercent("pad_dead_zone", v, Ms2.Formats.Options.PadOptions.DeadZoneMinPercent, Ms2.Formats.Options.PadOptions.DeadZoneMaxPercent, Ms2.Formats.Options.PadOptions.DeadZoneDefaultPercent)
+            : Ms2.Formats.Options.PadOptions.DeadZoneDefaultPercent;
+        set => padDeadZone = Ms2.Formats.Options.PadOptions.ClampDeadZone(value);
+    }
+    static int? padDeadZone;
+
+    /// <summary>The pad's rumble strength in percent (0..100, default 100 = the client's full strength; 0 = no rumble).
+    /// [game] pad_rumble_strength, MS2_PAD_RUMBLE_STRENGTH overrides. Live (PadPoll's rumble gates).</summary>
+    public static int PadRumbleStrength
+    {
+        get => padRumbleStrength ??= Text("MS2_PAD_RUMBLE_STRENGTH", "game", "pad_rumble_strength") is { Length: > 0 } v
+            ? ParsePadPercent("pad_rumble_strength", v, Ms2.Formats.Options.PadOptions.RumbleMinPercent, Ms2.Formats.Options.PadOptions.RumbleMaxPercent, Ms2.Formats.Options.PadOptions.RumbleDefaultPercent)
+            : Ms2.Formats.Options.PadOptions.RumbleDefaultPercent;
+        set => padRumbleStrength = Ms2.Formats.Options.PadOptions.ClampRumble(value);
+    }
+    static int? padRumbleStrength;
+
+    static int ParsePadPercent(string key, string v, int min, int max, int def)
+    {
+        int pct = Ms2.Formats.Options.PadOptions.ParsePercent(v, min, max, def, out bool known);
+        return known ? pct : Unknown(key, v, $"{min}..{max}", def, pct);
+    }
+
     /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
@@ -1603,6 +1631,8 @@ public static class Settings
         "camera_mouse_invert_y" => "MS2_CAMERA_MOUSE_INVERT_Y",
         "camera_pad_sensitivity" => "MS2_CAMERA_PAD_SENSITIVITY",
         "camera_pad_invert_y" => "MS2_CAMERA_PAD_INVERT_Y",
+        "pad_dead_zone" => "MS2_PAD_DEAD_ZONE",
+        "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1612,7 +1642,8 @@ public static class Settings
     public static string SectionOfKey(string key) => key switch
     {
         "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect"
-            or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y" => "game",
+            or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y"
+            or "pad_dead_zone" or "pad_rumble_strength" => "game",
         "tooltip_delay" => "ui",
         _ => "render",
     };
@@ -1772,6 +1803,7 @@ public static class Settings
         cameraPadSensitivity = null;
         cameraMouseInvertY = null;
         cameraPadInvertY = null;
+        padDeadZone = null; padRumbleStrength = null;
         cameraSmoothCollision = null; cameraSmoothFollow = null; cameraZoomNoStop = null;
         quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;

@@ -70,6 +70,8 @@ public partial class ExperimentalOptionsDriver : Node
         ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
         ("camera_mouse_sensitivity", 150, CameraSensitivity.DefaultPercent),
         ("camera_pad_sensitivity", 50, CameraSensitivity.DefaultPercent),
+        ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
+        ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
         ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
         ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
@@ -165,6 +167,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_zoom_max" => Settings.CameraZoomMax,
         "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
         "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
+        "pad_dead_zone" => Settings.PadDeadZone,
+        "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
@@ -413,6 +417,8 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control("camera_pad_sensitivity"), 50f);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
+        c.SetValue(Control("pad_dead_zone"), 30f);
+        c.SetValue(Control("pad_rumble_strength"), 40f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
     }
@@ -438,6 +444,8 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
+        Eq("pad_dead_zone", (int?)System.MathF.Round(c.GetValue(Control("pad_dead_zone")) ?? -1f), changed ? 30 : PadOptions.DeadZoneDefaultPercent);
+        Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
     }
@@ -559,17 +567,22 @@ public partial class ExperimentalOptionsDriver : Node
                     double visY = scrolledY + rawY;
                     if (visY < 0 || visY > 515) Fail($"{nav.Tab}: scrolling did not bring {lastCtrl.Name} into view (y={visY:F1})");
                 }
-                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("tooltip_delay"))
+                // mid-page rows in view (the system cursor and tooltip delay rows; the Gamepad rows); the scroll position
+                // runs 0 to the bottom one (just set) over the tab's height past the 524 px view
+                double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                foreach (var (key, control, file) in new[]
                 {
-                    // the system cursor and tooltip delay rows in view; the scroll position runs 0 to the bottom one
-                    // (just set) over the tab's height past the 524 px view
-                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_tooltipDelay", -1), "y"));
-                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    ("tooltip_delay", "m_tooltipDelay", "tab_interface_tooltip_delay.png"),
+                    ("pad_dead_zone", "m_padDeadZone", "tab_interface_gamepad.png"),
+                })
+                {
+                    if (shotDir == null || nav.Tab != ExperimentalOptionPage.TabOf(key) || !slice.Has(key)) continue;
+                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", control, -1), "y"));
                     double at = bottom * System.Math.Clamp((rowY - 300) / (tabH - 524), 0, 1);
-                    GD.Print($"experimental options: tooltip delay row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
+                    GD.Print($"experimental options: {key} row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
                     h.Set(sb, "position", at);
                     await Frames(5);
-                    Shot("tab_interface_tooltip_delay.png");
+                    Shot(file);
                 }
                 h.Set(sb, "position", 0.0);
                 await Frames(3);
@@ -763,6 +776,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_zoom_no_stop", true);
             cfg.SetValue("game", "camera_mouse_sensitivity", 200);
             cfg.SetValue("game", "camera_pad_invert_y", true);
+            cfg.SetValue("game", "pad_rumble_strength", 0);
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -779,6 +793,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (!Settings.CameraZoomNoStop) Fail("reload: CameraZoomNoStop stayed false");
             if (Settings.CameraMouseSensitivity != 200) Fail($"reload: CameraMouseSensitivity is {Settings.CameraMouseSensitivity}, want 200");
             if (!Settings.CameraPadInvertY) Fail("reload: CameraPadInvertY stayed false");
+            if (Settings.PadRumbleStrength != 0) Fail($"reload: PadRumbleStrength is {Settings.PadRumbleStrength}, want 0");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -794,6 +809,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_zoom_no_stop", false);
             cfg.SetValue("game", "camera_mouse_sensitivity", CameraSensitivity.DefaultPercent);
             cfg.SetValue("game", "camera_pad_invert_y", false);
+            cfg.SetValue("game", "pad_rumble_strength", PadOptions.RumbleDefaultPercent);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);

@@ -964,6 +964,15 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("responsive_rope", "m_responsiveRope", "Responsive rope",
                 "Turn at once; held Up takes a rope. Applies at once."),
         }),
+        (OwnOptionTab.Interface, "Gamepad", new[]
+        {
+            Slide("pad_dead_zone", "m_padDeadZone", "Stick dead zone",
+                "Stick push that still reads as centred. Applies at once.",
+                PadOptions.DeadZoneDefaultPercent, PadOptions.DeadZoneMinPercent, PadOptions.DeadZoneMaxPercent, PadOptions.DeadZoneStepPercent, "%"),
+            Slide("pad_rumble_strength", "m_padRumbleStrength", "Rumble strength",
+                "Pad vibration strength; 0 % is off. Applies at once.",
+                PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
+        }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
             B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
