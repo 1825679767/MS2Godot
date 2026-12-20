@@ -320,6 +320,18 @@ public sealed class UiModel
         ItemSlotUnregistered?.Invoke(name);
         return true;
     }
+    /// <summary>
+    /// Unk_NotifyContext::UnregisterBinding (notifycontext.cpp:190) of a name a controller's own GetBinding answers (a page's bag,
+    /// a pet bag, a gem slot): the setters bound to the name are called with null and leave the table, as
+    /// <see cref="UnregisterItemSlot"/> does for a slot of <see cref="ItemSlots"/>. A name in <see cref="ItemSlots"/> goes too.
+    /// </summary>
+    public void UnregisterBinding(string name)
+    {
+        if (name == null) return;
+        if (!ItemSlots.Remove(name) && ItemSlotUnregistered == null) return;
+        ItemSlotUnregistered?.Invoke(name);
+    }
+
     /// <summary>Host look-ups and overrides for item slot badges and state (<see cref="Items.ItemSlot.Sources"/>).</summary>
     public Items.ItemSlot.Sources ItemSlotSources;
     /// <summary>WorldService::GetLocalPlayer is set: a field with the player's character. A model over another's local

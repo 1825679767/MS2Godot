@@ -5,6 +5,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Skills;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -58,6 +59,9 @@ public class ItemSlotUnregisterSweepTests
         public Action<object, List<string>> Seed;
         /// <summary>False when the data set has nothing for the site to drop (the site is counted as skipped).</summary>
         public Func<bool> Present;
+        /// <summary>The controller answers its own names from its store, which the sweep seeds without items: the bound setter
+        /// starts null and only the null call after the drop is checked.</summary>
+        public bool EmptyFill;
     }
 
     static Site S(string where, Type t, string method, params string[] members) => new(where, t, method, members);
@@ -120,6 +124,11 @@ public class ItemSlotUnregisterSweepTests
         new Site("MessageBoxData:603", typeof(MessageBoxData), "ReleaseItems") { Make = () => new MessageBoxData(0), Owner = _ => new LevelUpPackageController(), Seed = SeedMessageBox, Args = (_, m) => new object[] { m } },
         S("ItemRemakeOptionDialogController:205", typeof(ItemRemakeOptionDialogController), "DropBag", "bagSlots"),
         new Site("ItemRemakeOptionDialogController:212", typeof(ItemRemakeOptionDialogController), "BindItemToSlot") { Seed = (_, n) => n.Add("ItemRemakeOption_sweep"), Args = (_, m) => new object[] { SweepItem(m), "ItemRemakeOption_sweep", new List<string>() } },
+        new Site("ItemExchangeScrollDialogController:121 (dragKeys)", typeof(ItemExchangeScrollDialogController), "ClearSlots") { EmptyFill = true, Seed = SeedDragKeys },
+        new Site("PetSystemDialogController:383", typeof(PetSystemDialogController), "ReleaseBag") { EmptyFill = true, Seed = SeedPetBag, Args = (_, _) => new object[] { "PetBagSweep", false } },
+        new Site("SkillBookTreeController:Close", typeof(SkillBookTreeController), "Close") { EmptyFill = true, Seed = SeedSkillBook },
+        new Site("ItemMergeOptionDialogController:Close", typeof(ItemMergeOptionDialogController), "Close") { EmptyFill = true, Seed = SeedMergeBags },
+        new Site("ItemSocketSystemPage:ClearSlots", typeof(ItemSocketSystemPage), "ClearSlots") { Make = SocketPage, Owner = SocketOwner, Seed = SeedSocketPage },
         S("ItemRemakeOptionDialogController:223-224", typeof(ItemRemakeOptionDialogController), "ReleaseSlotKeys", "names198", "names1b8"),
     };
 
@@ -141,6 +150,57 @@ public class ItemSlotUnregisterSweepTests
 
     /// <summary>The first field mission round whose reward is of the type (1 item, 2 stat point, 3 skill point), 0 when none is.</summary>
     static int MissionRound(int type) => Ms2.Ui.WorldMap.FieldMissionTable.Load(packs).Rewards.FirstOrDefault(kv => kv.Value.Type == type).Key;
+
+    static object Field(object o, string name)
+    {
+        for (var t = o.GetType(); t != null; t = t.BaseType)
+            if (t.GetField(name, All) is { } f) return f.GetValue(o);
+        throw new MissingFieldException(o.GetType().Name, name);
+    }
+
+    static void SeedDragKeys(object c, List<string> names)
+    {
+        var d = (Dictionary<string, (long Target, Item Item)>)Field(c, "dragKeys");
+        for (int i = 0; i < 3; i++) { d["ExchSweep." + i] = (0, null); names.Add("ExchSweep." + i); }
+    }
+
+    static void SeedPetBag(object c, List<string> names)
+    {
+        var bag = new PetSlotBag("PetBagSweep", false, new List<(long, int)> { (1, 1), (2, 1) }, 30);
+        ((Dictionary<string, PetSlotBag>)Field(c, "bags"))[bag.Name] = bag;
+        names.AddRange(bag.Bindings());
+    }
+
+    static void SeedSkillBook(object c, List<string> names)
+    {
+        var l = (List<JobSkill>)Field(c, "bag");
+        for (int i = 0; i < 3; i++) { l.Add(new JobSkill((uint)(1000 + i))); names.Add(SkillBookTreeController.BagName + "." + i); }
+    }
+
+    static void SeedMergeBags(object c, List<string> names)
+    {
+        var ctl = (ItemMergeOptionDialogController)c;
+        ((List<Item>)Field(c, "mergeItems")).AddRange(new Item[] { null, null });
+        ((List<Item>)Field(c, "materialItems")).Add(null);
+        for (int i = 0; i < 2; i++) names.Add(ItemMergeOptionDialogController.SlotName(ctl.MergeBag, i));
+        names.Add(ItemMergeOptionDialogController.SlotName(ctl.MaterialBag, 0));
+    }
+
+    static object SocketPage() => new ItemSocketSystemDialogController().Pages[0];
+
+    static UiController SocketOwner(object page) =>
+        (UiController)typeof(ItemSocketSystemPage).GetProperty("Owner", All)!.GetValue(page);
+
+    static void SeedSocketPage(object page, List<string> names)
+    {
+        var bagType = typeof(ItemSocketSystemPage).GetNestedType("Bag", All)!;
+        var bag = Activator.CreateInstance(bagType)!;
+        bagType.GetField("Items")!.SetValue(bag, new List<Item> { null, null });
+        ((System.Collections.IDictionary)Field(page, "bags"))["SocketBagSweep"] = bag;
+        names.Add("SocketBagSweep.0"); names.Add("SocketBagSweep.1");
+        ((Dictionary<string, ItemInfoSlot>)Field(page, "infos"))["SocketInfoSweep"] = new ItemInfoSlot("SocketInfoSweep", "itemicon/sweep.png", "sweep", 1, 4, "1");
+        names.Add("SocketInfoSweep");
+    }
 
     static void SeedMail(object c, List<string> names)
     {
@@ -253,7 +313,7 @@ public class ItemSlotUnregisterSweepTests
                 m.ItemSlots[n] = slots[n] = new ItemInfoSlot(n, "itemicon/sweep.png", "sweep", 1, 4, "1");
                 var rec = seen[n] = new Seen();
                 create.Call(null, new object[] { n, new AsPlainFunction(h.RT, new NativeMethod("sweep", (_, a) => { rec.Values.Add(a is { Length: > 0 } ? a[0] : null); return null; })), null });
-                if (rec.Values.Count == 0 || Rt.IsNullish(rec.Values[^1]))
+                if (!s.EmptyFill && (rec.Values.Count == 0 || Rt.IsNullish(rec.Values[^1])))
                     failures.Add($"{s.Where}: {n} was not filled (the bound setter got {(rec.Values.Count == 0 ? "no call" : "null")})");
             }
             var mark = seen.ToDictionary(kv => kv.Key, kv => kv.Value.Values.Count);

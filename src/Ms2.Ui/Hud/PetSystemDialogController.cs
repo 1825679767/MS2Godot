@@ -381,7 +381,10 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
     /// <summary>FUN_140b77500 (a card bag) / FUN_140b77e50 (a consume bag): the bag of that name dropped when it is of that kind.</summary>
     public void ReleaseBag(string name, bool consume)
     {
-        if (bags.TryGetValue(name, out var b) && b.Consume == consume) bags.Remove(name);
+        if (!bags.TryGetValue(name, out var b) || b.Consume != consume) return;
+        bags.Remove(name);
+        // DragSlotBag::ClearSlots -> UnregisterBinding per slot (dragslotbag.cpp:42)
+        if (Model != null) foreach (var n in b.Bindings()) Model.UnregisterBinding(n);
     }
 
     bool FindBag(string binding, out PetSlotBag bag, out int index)

@@ -123,7 +123,7 @@ public sealed partial class LapenshardUpgradeTabPage
     void DropBag(string bag)
     {
         var drop = pushed.Where(n => n.StartsWith(bag + ".", StringComparison.Ordinal)).ToList();
-        foreach (var n in drop) pushed.Remove(n);
+        foreach (var n in drop) { pushed.Remove(n); Owner?.Model?.UnregisterBinding(n); }   // DragSlotBag::ClearSlots, dragslotbag.cpp:42
     }
 
     // ---- LapenshardSourceItemSlotBagPanel ---------------------------------------------------------------------

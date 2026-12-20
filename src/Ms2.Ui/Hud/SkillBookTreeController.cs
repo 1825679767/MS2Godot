@@ -151,11 +151,19 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
 
     bool closeSent;
 
+    /// <summary>The slot bag's slots unregistered before the list goes (DragSlotBag::ClearSlots, dragslotbag.cpp:42): each bound
+    /// setter is called with null.</summary>
+    void DropBagBindings()
+    {
+        if (Model != null) for (int i = 0; i < bag.Count; i++) Model.UnregisterBinding(SlotName(i));
+    }
+
     /// <summary>vfunc_67 @0x140ec5340 (:505): the local player's JobSystem RequestReset (Job mode 8), the slot bag dropped, the
     /// state cleared, UIDialog's close. The mode 8 packet goes out once per open.</summary>
     public override void Close()
     {
         if (Jobs != null && !closeSent) { closeSent = true; TrySend(new JobCloseRequest()); }
+        DropBagBindings();
         bag.Clear();
         ready = false;
         WaitServer = false;
@@ -330,6 +338,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         if (sim == null) return;
         if (!keep)
         {
+            DropBagBindings();
             bag.Clear();
             bag.AddRange(sim.GetMerged(0));
             slotOrder.Clear();

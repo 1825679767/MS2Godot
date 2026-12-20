@@ -120,6 +120,7 @@ public sealed class ItemExchangeScrollDialogController : UiController, IItemScro
     {
         if (Model != null) foreach (var k in infoKeys) Model.UnregisterItemSlot(k);
         infoKeys.Clear();
+        if (Model != null) foreach (var k in dragKeys.Keys) Model.UnregisterBinding(k);
         dragKeys.Clear();
         dragOrder.Clear();
     }

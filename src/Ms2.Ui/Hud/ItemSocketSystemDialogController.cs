@@ -535,7 +535,16 @@ public abstract class ItemSocketSystemPage
         for (int i = 0; i < b.Items.Count; i++) Host.Push(Idx(name, i));
     }
 
-    protected void DestroyItemSlotBag(string name) => bags.Remove(name);
+    /// <summary>DestroyItemSlotBag: DragSlotBag::ClearSlots -> Unk_NotifyContext::UnregisterBinding per slot (dragslotbag.cpp:42).</summary>
+    protected void DestroyItemSlotBag(string name)
+    {
+        if (bags.Remove(name, out var b)) UnregisterBag(name, b);
+    }
+
+    void UnregisterBag(string name, Bag b)
+    {
+        if (Model is { } m) for (int i = 0; i < b.Items.Count; i++) m.UnregisterBinding(Idx(name, i));
+    }
 
     /// <summary>CreateItemInfoSlot(name, item, 0, icon, flags).</summary>
     protected void CreateItemInfoSlot(string name, Item item, int style, int tipFlags)
@@ -552,7 +561,7 @@ public abstract class ItemSocketSystemPage
         Host?.Push(name);
     }
 
-    protected void DestroyItemInfoSlot(string name) { if (infos.Remove(name)) Host?.Push(name); }
+    protected void DestroyItemInfoSlot(string name) { if (infos.Remove(name)) Model?.UnregisterBinding(name); }
 
     protected void RefreshInfoSlot(string name) => Host?.Push(name);
 
@@ -615,7 +624,13 @@ public abstract class ItemSocketSystemPage
     }
 
     /// <summary>The page's slot bags and info slots dropped.</summary>
-    protected void ClearSlots() { bags.Clear(); infos.Clear(); }
+    protected void ClearSlots()
+    {
+        foreach (var (name, b) in bags) UnregisterBag(name, b);
+        if (Model is { } m) foreach (var name in infos.Keys) m.UnregisterBinding(name);
+        bags.Clear();
+        infos.Clear();
+    }
 
     /// <summary>The item an info slot holds now (tests and the live run's log).</summary>
     public Item InfoSlotItem(string name) => infos.TryGetValue(name, out var s) ? s.Item : null;

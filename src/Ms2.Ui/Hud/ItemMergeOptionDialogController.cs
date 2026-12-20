@@ -180,6 +180,12 @@ public sealed class ItemMergeOptionDialogController : UiController
         if (closing) return;
         closing = true;
         ItemUid = 0; MaterialUid = 0; Special = false;
+        if (Model != null)
+        {
+            // both bags released (DragSlotBag::ClearSlots -> UnregisterBinding per slot, dragslotbag.cpp:42)
+            for (int i = 0; i < mergeItems.Count; i++) Model.UnregisterBinding(SlotName(MergeBag, i));
+            for (int i = 0; i < materialItems.Count; i++) Model.UnregisterBinding(SlotName(MaterialBag, i));
+        }
         mergeItems.Clear(); materialItems.Clear(); materials.Clear();
         Phase = 0;
         base.Close();
