@@ -52,6 +52,8 @@ public sealed class EquipItem {
     public bool HasUgc;
     /// <summary>The UGC block's look (CItem::GetUgcLook); null without one.</summary>
     public UgcLook Ugc;
+    /// <summary>The UGC block's blueprint (CItemUgc::m_blueprint, CItem::GetBlueprintData item.cpp:2045); null without the block.</summary>
+    public UgcBlueprint Blueprint;
     /// <summary>CItemStatus (itemsocketsystemutil.cpp:1868): the option sets, the enchant and the limit break.</summary>
     public ItemOptions Options = new();
     public ItemEnchant Enchant = new();
@@ -228,6 +230,15 @@ public sealed class UgcLook {
     public int Value34; public long AccountId, CharacterId;
     /// <summary>The look's state byte, the last one CUgcItemLook::Read (0x140893250) reads (m_n60); CUgcItemLook::FUN_140893520 tests it for 2.</summary>
     public byte State;
+}
+
+/// <summary>CBlueprintItemData (blueprintitemdata.h, Read ugcdef.cpp:1385), the blueprint a UGC block carries after its look:
+/// i64 m_n18, three i32, i64, i32, two i64 and a string. <see cref="Uid"/> (m_n18) is what the client reads back
+/// (CItemUgc::FUN_1406320c0, itemsocketsystemutil.cpp:1688) and the blueprint upload sends; the rest is kept as read, named by the
+/// servers' ItemBlueprint (blueprint uid, length, width, height, creation time, type, account, character, character name).</summary>
+public sealed class UgcBlueprint {
+    public long Uid; public int Length, Width, Height; public long CreationTime; public int Type; public long AccountId, CharacterId;
+    public string CharacterName = "";
 }
 
 /// <summary>
@@ -596,8 +607,11 @@ public static class ItemReader {
         it.HasUgc = (extra & ItemExtra.Ugc) != 0;
         if (it.HasUgc) {
             it.Ugc = ReadUgcLook(r);
-            // ItemBlueprint: i64, 3 x i32, i64, i32 type, i64, i64, string
-            r.ReadLong(); r.ReadInt(); r.ReadInt(); r.ReadInt(); r.ReadLong(); r.ReadInt(); r.ReadLong(); r.ReadLong(); r.ReadUnicodeString();
+            // CItemUgc::ReadFromStream (itemsocketsystemutil.cpp:1650): the look, then CBlueprintItemData::Read (ugcdef.cpp:1385)
+            it.Blueprint = new UgcBlueprint {
+                Uid = r.ReadLong(), Length = r.ReadInt(), Width = r.ReadInt(), Height = r.ReadInt(), CreationTime = r.ReadLong(),
+                Type = r.ReadInt(), AccountId = r.ReadLong(), CharacterId = r.ReadLong(), CharacterName = r.ReadUnicodeString(),
+            };
         }
         if (gms2 && (badge || (extra & ItemExtra.Gem) != 0)) {
             // upstream Item.WriteTo writes ItemBadge for any badge-tab item, in an inventory list as in a worn badge

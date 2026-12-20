@@ -1398,7 +1398,7 @@ public sealed class UgcManager
             int itemId = FindItemId(itemUid);
             if (itemId != 0)
             {
-                viewer.N18 = blueprintUid;
+                viewer.BlueprintUid = blueprintUid;
                 viewer.ItemUid = itemUid;
                 viewer.ItemId = itemId;
                 ctrl.ItemUid = itemUid;

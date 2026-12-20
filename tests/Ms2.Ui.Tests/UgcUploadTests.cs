@@ -527,7 +527,7 @@ public class UgcUploadTests
         m.SendUpload = c =>
         {
             var bv = (UgcBlueprintImageViewer)c.Viewer;
-            events.Add($"mode1:kind={c.Kind},bp={bv.N18},item={bv.ItemUid},id={bv.ItemId},name={bv.Name}");
+            events.Add($"mode1:kind={c.Kind},bp={bv.BlueprintUid},item={bv.ItemUid},id={bv.ItemId},name={bv.Name}");
         };
         m.SendConfirm = c => events.Add($"mode3:uid={c.Uid},path={c.Path}");
         m.Post = (body, done) =>

@@ -115,6 +115,10 @@ public sealed class Item
         return data?.IconPath ?? "";
     }
 
+    /// <summary>CItem::FUN_140528540 (item.cpp:2052): the UGC block's blueprint uid (CItemUgc::FUN_1406320c0, the blueprint's m_n18,
+    /// itemsocketsystemutil.cpp:1688); 0 without the block.</summary>
+    public long BlueprintUid => Record is { HasUgc: true, Blueprint: { } b } ? b.Uid : 0;
+
     /// <summary>GetUgcTag (:2065): with a UGC look whose m_n30 is set (CItemUgc::FUN_1406320e0), FUN_14088de00 of the data: 1 for an
     /// equipment item (type 1), 2 for an install item (type 6) or a UGC type (0x16), 3 for a ride item (type 9); else 0.</summary>
     public int UgcTag => Record is { HasUgc: true, Ugc.Flag30: not 0 }

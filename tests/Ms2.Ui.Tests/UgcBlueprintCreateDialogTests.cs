@@ -134,6 +134,25 @@ public class UgcBlueprintCreateDialogTests
         Assert.That(r.C.Upload.ItemUid, Is.EqualTo(77L));
     }
 
+    /// <summary>FUN_140c37d50 (uiitemblueprintcreatedialog.cpp:5432-5437): an edited item's proxy takes the item's blueprint uid
+    /// (CItem::FUN_140528540, the UGC block's blueprint m_n18), its uid and its item id before the item upload.</summary>
+    [GameData]
+    [Test] public void AnEditedItemsUploadCarriesItsBlueprintUid() {
+        var r = new Rig(itemUid: 77);
+        var edited = Item.Create(new ItemData(), 1);
+        edited.Uid = 77;
+        edited.Record = new Ms2.Net.Packets.EquipItem { HasUgc = true, Blueprint = new Ms2.Net.Packets.UgcBlueprint { Uid = 900 } };
+        var sent = new List<UgcBlueprintImageViewer>();
+        r.C.FindItem = uid => uid == 77 ? edited : null;
+        r.C.SendItemUpload = sent.Add;
+        r.Type("Plan"); r.Pick(true); r.UploadUp = 0; r.Pick(false);
+        r.C.OnCreateClick();
+        r.Terms[0].Callback(0, r.Terms[0]);
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That((sent[0].BlueprintUid, sent[0].ItemUid, sent[0].Name), Is.EqualTo((900L, 77L, "Plan")));
+        Assert.That(Item.Create(new ItemData(), 1).BlueprintUid, Is.EqualTo(0L), "no UGC block");
+    }
+
     [GameData]
     [Test] public void TheAddButtonsOpenTheUploadDialogOnTheBlueprintUpload() {
         var r = new Rig();

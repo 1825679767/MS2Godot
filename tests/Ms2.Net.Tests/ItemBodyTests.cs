@@ -126,13 +126,17 @@ public class ItemBodyTests {
         // UgcItemLook, then the blueprint
         w.WriteLong(5); w.WriteUnicodeString("5"); w.WriteUnicodeString("Look"); w.WriteByte(0); w.WriteInt(0); w.WriteLong(0); w.WriteLong(0);
         w.WriteUnicodeString("Maker"); w.WriteLong(1700000000); w.WriteUnicodeString(""); w.WriteByte(2);
-        w.WriteLong(0); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0); w.WriteLong(0); w.WriteInt(0); w.WriteLong(0); w.WriteLong(0); w.WriteUnicodeString("");
+        w.WriteLong(900); w.WriteInt(10); w.WriteInt(11); w.WriteInt(12); w.WriteLong(1700000001); w.WriteInt(1); w.WriteLong(13); w.WriteLong(14); w.WriteUnicodeString("Planner");
         w.WriteBytes(body[cut..]);
         var r = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
         var it = ItemReader.ReadEquip(r);
         Assert.That(it.HasUgc, Is.True);
         Assert.That((it.Ugc.Uid, it.Ugc.Author, it.Ugc.CreationTime), Is.EqualTo((5L, "Maker", 1700000000L)));
         Assert.That(it.Ugc.State, Is.EqualTo((byte) 2), "the look's last byte");
+        // CBlueprintItemData::Read (ugcdef.cpp:1385): m_n18 the blueprint uid first, the name last
+        var b = it.Blueprint;
+        Assert.That((b.Uid, b.Length, b.Width, b.Height, b.CreationTime, b.Type, b.AccountId, b.CharacterId, b.CharacterName),
+            Is.EqualTo((900L, 10, 11, 12, 1700000001L, 1, 13L, 14L, "Planner")));
         Assert.That(r.ReadInt(), Is.EqualTo(-12345));
     }
 

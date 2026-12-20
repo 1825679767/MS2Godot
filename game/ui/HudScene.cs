@@ -5744,7 +5744,7 @@ public partial class HudScene : Node, IUiStageHost
                     iv.Rarity, iv.Price, iv.Flags == 1));
                 break;
             case Ms2.Ui.Hud.UgcBlueprintImageViewer bv:
-                live.SendUgc(new Ms2.Net.Packets.UgcBlueprintUploadRequest(c.ItemUid, head, bv.N18, bv.ItemUid, bv.ItemId, bv.Name));
+                live.SendUgc(new Ms2.Net.Packets.UgcBlueprintUploadRequest(c.ItemUid, head, bv.BlueprintUid, bv.ItemUid, bv.ItemId, bv.Name));
                 break;
             case Ms2.Ui.Hud.GuildMarkUploadViewer gm:
                 live.SendUgc(new Ms2.Net.Packets.UgcUploadRequest(c.ItemUid, head, gm.GuildId));

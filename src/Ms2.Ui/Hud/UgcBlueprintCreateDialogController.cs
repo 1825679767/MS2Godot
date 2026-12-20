@@ -20,15 +20,15 @@ public sealed class UgcBlueprintImageViewer : IUgcViewer
     readonly UgcManager manager;
     public UgcBlueprintImageViewer(UgcManager manager) { this.manager = manager; }
 
-    /// <summary>The proxy's name (the item's trimmed name), m_n18 (the item's value), m_n20 (its uid) and m_n28 (its item id).</summary>
+    /// <summary>The proxy's name (the item's trimmed name), m_n18 (the blueprint uid, the edited item's or the new one's), m_n20 (its uid) and m_n28 (its item id).</summary>
     public string Name { get; set; } = "";
-    public long N18 { get; set; }
+    public long BlueprintUid { get; set; }
     public long ItemUid { get; set; }
     public int ItemId { get; set; }
     public bool Refreshed { get; private set; }
 
     public bool HasContent => false;
-    public long Value => N18;
+    public long Value => BlueprintUid;
 
     public bool Preview(UgcUploadFile file)
     {
@@ -107,8 +107,6 @@ public sealed class UgcBlueprintCreateDialogController : UiController
     public Action<IOutPacket> Send = _ => { };
     /// <summary>SaveIconImage(path): the icon's copy; STILL-OPEN, the host's.</summary>
     public Action<string> SaveIconImage = _ => { };
-    /// <summary>FUN_140528540: the item's value the viewer's proxy keeps (m_n18).</summary>
-    public Func<Ms2.Ui.Items.Item, long> ItemValue = _ => 0;
     /// <summary>The name shown for the made item in the result box (the common resource of the item entry).</summary>
     public Func<string, string> EntryName = n => n;
 
@@ -307,7 +305,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         var item = Upload.ItemUid > 0 ? FindItem(Upload.ItemUid) : null;
         if (item != null)
         {
-            Viewer.N18 = ItemValue(item);
+            Viewer.BlueprintUid = item.BlueprintUid;   // FUN_140528540 (uiitemblueprintcreatedialog.cpp:5434)
             Viewer.ItemUid = item.Uid;
             Viewer.ItemId = item.Data?.Id ?? 0;
             Manager.SetCurrentUpload(Upload);
