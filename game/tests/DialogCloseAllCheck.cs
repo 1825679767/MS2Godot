@@ -36,12 +36,19 @@ namespace Ms2Godot.Tests;
 /// movie does not load offline, whose open throws without its data, or a route that opens nothing offline (it needs a server
 /// answer or a field) is listed with the reason, not failed.
 /// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run.
+/// MS2_DIALOG_CLOSE_SIZE (WxH, default 1280x720) runs it at another window size; MS2_DIALOG_BOUNDS_OUT appends one row per
+/// window and HUD movie (shown bounds in window pixels, the window, the edges it crosses); MS2_DIALOG_SHOT_DIR saves the screen
+/// once per window when the run has a display.
 /// </summary>
 public partial class DialogCloseAllCheck : Node
 {
     public override void _Ready()
     {
-        GetTree().Root.Size = new Vector2I(1280, 720);   // a headless window is 64x64
+        // a headless window is 64x64; MS2_DIALOG_CLOSE_SIZE (WxH) runs the sweep at another window size
+        var size = new Vector2I(1280, 720);
+        if (System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_SIZE") is { } wh && wh.Split('x') is [var sw, var sh]
+            && int.TryParse(sw, out int w) && int.TryParse(sh, out int hh)) size = new Vector2I(w, hh);
+        GetTree().Root.Size = size;
         if (System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_SESSION") == "1")
         {
             // a session with no connection (its sends return): the windows whose opens need the session's books open over
@@ -490,6 +497,9 @@ public partial class DialogCloseAllDriver : Node
                 exceptions = new Exceptions();
                 OS.AddLogger(exceptions);
                 BuildList();
+                Shot("hud");
+                foreach (var hm in h.FindChildren("*", "", true, false).OfType<MovieDialog>())
+                    if (hm.Visible && hm.Host?.Controller is { } hc) Bounds("hud", hc, hm);
                 Clean();
                 ci = 0; ki = -1; wait = 0; stage = 1;
                 return;
@@ -545,6 +555,8 @@ public partial class DialogCloseAllDriver : Node
                     if (newExc.Count > 0 && k.Route == null) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
                     if (newExc.Count > 0) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
                     k.Controller ??= c.GetType();
+                    Bounds("open", c, m);
+                    Shot(c.GetType().Name);
                     seenTypes.Add(c.GetType());
                     if (k.Route != null) routeOf[c.GetType().Name] = routeOf.TryGetValue(c.GetType().Name, out var r) ? r + ", " + k.Name : k.Name;
                     if (c.NotClosable) notClosable.Add(c.GetType().Name);
@@ -687,6 +699,50 @@ public partial class DialogCloseAllDriver : Node
         ci++; ki = -1; wait = 0; stage = 1;
         c = null; m = null;
         Clean();
+    }
+
+    readonly string boundsOut = System.Environment.GetEnvironmentVariable("MS2_DIALOG_BOUNDS_OUT");
+    readonly HashSet<string> boundsSeen = new();
+
+    /// <summary>
+    /// MS2_DIALOG_BOUNDS_OUT: one TSV row per opened window and per HUD movie at the start: the movie entity's bounds in
+    /// window pixels and the window edges it passes by more than 2 pixels (the inside-the-screen census at a window size).
+    /// </summary>
+    void Bounds(string kind, UiController dc, MovieDialog md)
+    {
+        if (boundsOut == null || md?.Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject e || md.View == null) return;
+        string name = dc.GetType().Name;
+        if (!boundsSeen.Add(kind + name)) return;
+        // the shown content only: GetBounds also holds hidden children (closed tabs, tooltips, popups not raised)
+        var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Ms2.Avm2.Flash.Mat.Identity);
+        if (b.IsEmpty) return;
+        var xf = md.View.GetGlobalTransformWithCanvas();
+        var tl = xf * new Vector2((float)b.X, (float)b.Y);
+        var br = xf * new Vector2((float)(b.X + b.W), (float)(b.Y + b.H));
+        var win = ScreenMode.PixelSize(GetWindow());
+        string edges = (tl.X < -2 ? "L" : "") + (tl.Y < -2 ? "T" : "") + (br.X > win.X + 2 ? "R" : "") + (br.Y > win.Y + 2 ? "B" : "");
+        System.IO.File.AppendAllText(boundsOut,
+            $"{kind}\t{name}\t{tl.X:F0}\t{tl.Y:F0}\t{br.X - tl.X:F0}\t{br.Y - tl.Y:F0}\t{win.X}x{win.Y}\t{(edges.Length == 0 ? "in" : edges)}\n");
+    }
+
+    readonly string shotDir = System.Environment.GetEnvironmentVariable("MS2_DIALOG_SHOT_DIR");
+
+    /// <summary>MS2_DIALOG_SHOT_DIR (with a window): the screen as drawn, once per name (the HUD, each window at its first open).</summary>
+    void Shot(string name)
+    {
+        if (shotDir == null || DisplayServer.GetName() == "headless" || !boundsSeen.Add("shot" + name)) return;
+        GetViewport().GetTexture().GetImage()?.SavePng(System.IO.Path.Combine(shotDir, name + ".png"));
+    }
+
+    /// <summary>The stage bounds of what is shown under <paramref name="o"/>: visible leaves only, a hidden branch adds nothing.</summary>
+    static Ms2.Avm2.Flash.RectD Shown(Ms2.Avm2.Flash.AsDisplayObject o, Ms2.Avm2.Flash.Mat parent)
+    {
+        if (!o.IsVisible || o.ClipDepth != null) return Ms2.Avm2.Flash.RectD.None;   // a mask layer is not drawn
+        var m = o.Matrix.Then(parent);
+        if (o is not Ms2.Avm2.Flash.AsContainer c || c.Children.Count == 0) { var lb = o.LocalBounds(); return lb.IsEmpty ? lb : m.Apply(lb); }
+        var r = Ms2.Avm2.Flash.RectD.None;
+        foreach (var ch in c.Children) r = r.Union(Shown(ch, m));
+        return r;
     }
 
     void Finish(string what)
