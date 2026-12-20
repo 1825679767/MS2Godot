@@ -1440,8 +1440,10 @@ public partial class HudScene
         // AnimActivated, so it keeps none (FUN_1417f0940's PlayAnimation of the empty name, :2206-2252)
         if (castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion)?.MotionEffect is { Length: > 0 } fx && live != null && me.Visual != null)
         {
-            if (!r.Level.HasSequenceName) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
-            else if ((object)ownCast == r && !ownNoSequence && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
+            // a state skill (the item ride / pet, glide, swim dash, climb) gets no SkillUse back, so PlayCastStartEffect never
+            // runs for it (SkillCast.InsertsMotionEffectAtCast): the ride item's effect plays at the ride-on alone
+            if (SkillCast.InsertsMotionEffectAtCast(r)) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
+            else if (r.Level.HasSequenceName && (object)ownCast == r && !ownNoSequence && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
                 ownTagIds.Motion = live.SpawnKeptEffect(fx, me.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} level {r.Level.Level} motion {r.Motion}{(waterHeld ? " held on water" : stateRefused ? " refused in state " + OwnCurStateId() : sent ? " sent" : " (offline, not sent)")}");
