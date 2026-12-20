@@ -412,6 +412,10 @@ public sealed partial class EquipApplier
     /// <summary>The last cap placement of an applied character; null when its cap was not placed (no capAttach cap, no hair).</summary>
     public CapPlacement CapOf(Node3D visual) => looks.TryGetValue(visual, out var l) ? l.Cap : null;
 
+    /// <summary>The drawn meshes of a slot's worn item with their file meshes (the worn glow census); empty for a bare slot.</summary>
+    public IReadOnlyList<(MeshInstance3D Node, ModelMesh Mesh)> MeshesOf(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? p.Picks : Array.Empty<(MeshInstance3D, ModelMesh)>();
+
     /// <summary>What a built character keeps so one slot can change without rebuilding the body.</summary>
     sealed class BuiltLook
     {
