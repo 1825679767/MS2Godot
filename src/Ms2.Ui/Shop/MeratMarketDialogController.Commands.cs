@@ -449,10 +449,89 @@ public sealed partial class MeratMarketDialogController
     void OnSelectItem(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
-        var key = ExtractOid(args[0]);
-        var product = Tab == 7 ? Held.FindAdProduct(key) : Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab());
+        if (Tab == 7) { OnSelectLimited(args[0]); return; }
+        var product = Held.FindProduct(ExtractOid(args[0]), CurrentSearchId(), IsCurrentShopTab());
         if (product == null) return;
         PreviewProduct(product);
+    }
+
+    /// <summary>
+    /// OnSelectLimited (@0x141305e70, uimeratmarketdialog.cpp:4658), the limited tab's row click ({data, renderer}, ASOutData
+    /// uimeratmarketcommon.cpp:1423): the held ad of the row's productOID; a row whose sold out (soldOut || soldOutBuyLimit,
+    /// ASMeratMarketLimitedProduct::vfunc_4) or expired (vfunc_5) differs from the product's IsSoldOut / IsNotSelling gets the
+    /// fresh row (vfunc_2) through the renderer's updateItemData, which neither data set's MeratMarketLimitedItemRenderer
+    /// declares, so it is only sent to a renderer that has it; a product sold out or not on sale is not previewed, any other
+    /// is (<see cref="PreviewBundle"/>).
+    /// </summary>
+    void OnSelectLimited(object arg)
+    {
+        var data = Host.Get(arg, "data");
+        if (Rt.IsNullish(data)) return;
+        var product = Held.FindAdProduct(ExtractOid(arg));
+        if (product?.Premium is not { } m) return;
+        var env = RowEnv();
+        bool soldOut = MeratProductRules.IsSoldOut(m), notSelling = !MeratProductRules.IsSelling(m, env.Now);
+        bool rowSoldOut = Rt.ToBoolean(Host.Get(data, "soldOut")) || Rt.ToBoolean(Host.Get(data, "soldOutBuyLimit"));
+        bool rowExpired = Rt.ToBoolean(Host.Get(data, "expired"));
+        if ((soldOut != rowSoldOut || notSelling != rowExpired)
+            && Host.Get(arg, "renderer") is { } renderer && Host.Has(renderer, "updateItemData")
+            && MeratMarketRows.Update(product, env, home: false) is { } row)
+            Host.Invoke(renderer, "updateItemData", Host.ToAs(row));
+        if (soldOut || notSelling) return;
+        PreviewBundle(product);
+    }
+
+    /// <summary>
+    /// PreviewBundle (@0x1412f1180, uimeratmarketdialog.cpp:1793): a limited set (type 3) previews its items. Split as
+    /// <see cref="SplitPackageItems"/> does: with equips, the ones the player wears (<see cref="SplitEquipItems"/>) dress the
+    /// main avatar, else the rest dress the player's own (FUN_1418bb3f0, a new item of each), the first of them the shown
+    /// item; with plain items beside them on the main avatar, the first previewable one that is not a pet
+    /// (FindPreviewablePackageItem) is shown instead. With no equips the first previewable plain item, a pet too, is shown.
+    /// The set takes one preview slot (AddPreviewSlot event 0x7a) with the product, of the shown item's slot. Here both
+    /// avatars are the one preview avatar.
+    /// </summary>
+    void PreviewBundle(MeratProduct product)
+    {
+        if (product?.Premium is not { Type: 3 } m || Model == null) return;
+        var first = new List<ItemData>();
+        var second = new List<ItemData>();
+        SplitPackageItems(m, first, second);
+        if (first.Count == 0 && second.Count == 0) return;
+        ItemData pick;
+        Item shown = null;
+        if (first.Count != 0)
+        {
+            var equip = new List<ItemData>();
+            var other = new List<ItemData>();
+            SplitEquipItems(first, equip, other);
+            if (equip.Count == 0 && other.Count == 0) return;
+            bool main = equip.Count != 0;
+            var items = main ? equip : other;
+            bool dressed = false;
+            foreach (var d in items)
+                if (AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn))
+                {
+                    dressed = true;
+                    shown ??= worn;
+                }
+            if (!dressed) return;
+            pick = items[0];
+            if (second.Count != 0 && main && Hud.ItemPackagePreview.FindPreviewable(second, true) is { } o && TryOn(o) is { } oShown)
+            {
+                pick = o;
+                shown = oShown;
+            }
+        }
+        else
+        {
+            pick = Hud.ItemPackagePreview.FindPreviewable(second, false);
+            if (pick == null || (shown = TryOn(pick)) == null) return;
+        }
+        SelectedProduct = product;
+        PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (shown, product, 0);
+        PreviewChanged?.Invoke();
+
+        Item TryOn(ItemData d) => AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn) ? worn : null;
     }
 
     /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1751): refuses an already-blinded design item
