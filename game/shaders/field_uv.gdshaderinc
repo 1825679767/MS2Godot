@@ -132,16 +132,33 @@ vec2 map_uv(int m, vec2 uv) {
 // client sets the map's clamp mode on its texture stage (MS2FragmentShader::PrepareTextureStage, ms2fragmentshader.cpp:462,
 // :681-682), so a clamped map whose uv leaves 0..1 (a transform scaling it about its centre, a uv controller, the mesh's own
 // uv) repeats its edge texel there instead of tiling (the staff enchant glow planes: a ring scaled 2-3x about its centre).
-// The samplers take their mip levels as before (fl 3, their anisotropic trilinear filter): the filter modes stay the
-// samplers' own here.
 uniform int uv_clamp = 0;
+// Per drawn map m (the uv_clamp order, then 5 the normal map and 6 the gloss map) its filter mode (NifModel TexMap.Filter),
+// 2 bits a map: 0 TRILERP, read by the sampler's own anisotropic trilinear filter (fl 3); 1 NEAREST; 2 BILERP. The client
+// sets the map's filter mode on its texture stage (MS2FragmentShader::PrepareTextureStage, ms2fragmentshader.cpp:463, :682;
+// NiD3DTextureStage::SetFilterMode, NiD3DTextureStage.cpp:200-209): NEAREST takes POINT min and mag filters and no mip
+// filter, BILERP LINEAR ones and no mip filter (ms_akD3DFilterMapping, NiDX9Renderer.cpp:2197-2262), so both read the top
+// level alone, point or linear (the bow, knuckle and throwing star enchant glows' sparks: NEAREST). Every model map of
+// both data sets is one of these three (ModelMapFilterTests). ModelBuilder.UvFilter sets it.
+uniform int uv_filter = 0;
 #include "res://shaders/ms2_map_tex.gdshaderinc"
 
-vec4 map_sample(sampler2D s, int m, vec2 uv) {
-	return map_tex(s, uv, (uv_clamp >> (2 * m)) & 3, 3);
+// map m's map_tex filter: TRILERP the sampler's anisotropic one (3), NEAREST 0, BILERP 1
+int map_fl(int m) {
+	int f = (uv_filter >> (2 * m)) & 3;
+	return f == 0 ? 3 : f - 1;
 }
 
-// a flipbook frame on map m (layer z of its array), through the map's clamp mode as the map itself
+vec4 map_sample(sampler2D s, int m, vec2 uv) {
+	return map_tex(s, uv, (uv_clamp >> (2 * m)) & 3, map_fl(m));
+}
+
+// a flipbook frame on map m (layer z of its array), through the map's clamp and filter modes as the map itself
 vec4 flip_sample(sampler2DArray s, int m, vec3 uv) {
-	return map_tex_layer(s, uv, (uv_clamp >> (2 * m)) & 3);
+	return map_tex_layer(s, uv, (uv_clamp >> (2 * m)) & 3, map_fl(m));
+}
+
+// map m (normal 5, gloss 6) through its filter mode alone: those maps wrap (ModelBuilder.UvClamp leaves them out)
+vec4 filter_sample(sampler2D s, int m, vec2 uv) {
+	return map_tex(s, uv, 0, map_fl(m));
 }

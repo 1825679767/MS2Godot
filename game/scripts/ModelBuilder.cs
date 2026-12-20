@@ -1187,6 +1187,8 @@ public sealed class ModelBuilder
         }
         int clamp = UvClamp(m);
         if (clamp != 0) sm.SetShaderParameter(ShaderParam.UvClamp, clamp);
+        int filter = UvFilter(m);
+        if (filter != 0) sm.SetShaderParameter(ShaderParam.UvFilter, filter);
         if (!any) return;
         sm.SetShaderParameter(ShaderParam.UvTt, tt);
         sm.SetShaderParameter(ShaderParam.UvTtMethod, method);
@@ -1758,6 +1760,33 @@ public sealed class ModelBuilder
         return bits;
     }
 
+    // the maps field_uv's uv_filter takes, in its map order: UvMaps', then the normal and the gloss map
+    static readonly string[] FilterMaps = { "base", "dark", "glow", "decal0", "detail", "normal", "gloss" };
+
+    /// <summary>
+    /// field_uv's uv_filter: per map (<see cref="FilterMaps"/> order) its filter mode (TexMap.Filter), 2 bits a map: 1 NEAREST,
+    /// 2 BILERP, 0 TRILERP (the sampler's own anisotropic trilinear filter, as before). The client sets every map's filter
+    /// mode on its texture stage (MS2FragmentShader::PrepareTextureStage @0x140D88750, ms2fragmentshader.cpp:463, :682;
+    /// NiD3DTextureStage::SetFilterMode, NiD3DTextureStage.cpp:200-209, by ms_akD3DFilterMapping, NiDX9Renderer.cpp:2197-2262):
+    /// NEAREST draws POINT with no mip filter, BILERP LINEAR with no mip filter, so both read the top level alone (the bow,
+    /// knuckle and throwing star enchant glows draw their sparks NEAREST, crisp texels at any size). TRILERP is LINEAR with
+    /// a LINEAR mip filter; the client's draws take it at anisotropy 1 (the stored captures' sampler rows), the model
+    /// shaders keep their anisotropic sampler for it. A texture without mip levels drops the mip filter in the client
+    /// (NiD3DTextureStage::ModifyFilterMode, :224-255); ours keeps the levels the file has, so it reads the top level the same.
+    /// No model map of either data set takes another mode (ModelMapFilterTests).
+    /// </summary>
+    internal static int UvFilter(ModelMesh m)
+    {
+        int bits = 0;
+        for (int map = 0; map < FilterMaps.Length; map++)
+            if (m.Maps.TryGetValue(FilterMaps[map], out var tm) && tm.Filter is TexMap.FilterNearest or TexMap.FilterBilerp)
+                bits |= (tm.Filter + 1) << (2 * map);
+        return bits;
+    }
+
+    // uv_filter's maps character_lit's plain form samples: base, glow, normal, gloss (a standard detail map takes MAP_UV)
+    const int CharacterFilterBits = 0x3 | 0x3 << 4 | 0x3 << 10 | 0x3 << 12;
+
     // the axes a uv array leaves 0..1 on: bit 0 u, bit 1 v
     static int UvLeaves(float[] uv)
     {
@@ -1778,8 +1807,9 @@ public sealed class ModelBuilder
     /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
     /// (<see cref="HasStandardDetail"/>), or its base, glow or standard detail map has a transform to draw
     /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's), or its base or glow map is clamped
-    /// where its uv leaves 0..1 (<see cref="UvClamp"/>). Other meshes keep the plain form, which reads the mesh uv as it is
-    /// with wrapped maps.
+    /// where its uv leaves 0..1 (<see cref="UvClamp"/>), or its base, glow, normal or gloss map has a NEAREST or BILERP
+    /// filter mode (<see cref="UvFilter"/>). Other meshes keep the plain form, which reads the mesh uv as it is with
+    /// wrapped maps through the samplers' own filter.
     /// </summary>
     internal static bool MapUv(ModelMesh m)
     {
@@ -1790,7 +1820,7 @@ public sealed class ModelBuilder
             if (slot == "detail" && !detail) continue;
             if (m.DrawnTransform(slot, m.UvAnims.Exists(u => u.Slot == slot)) != null) return true;
         }
-        return (UvClamp(m) & CharacterClampBits) != 0;
+        return (UvClamp(m) & CharacterClampBits) != 0 || (UvFilter(m) & CharacterFilterBits) != 0;
     }
 
     static readonly string[] CharacterUvMaps = { "base", "glow", "detail" };

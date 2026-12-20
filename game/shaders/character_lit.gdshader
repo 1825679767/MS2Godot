@@ -212,11 +212,15 @@ varying vec2 detail_uv;
 #else
 #define BASE_UV UV
 #define GLOW_UV UV
-// a form without MAP_UV draws no map transform nor clamped map whose uv leaves 0..1 (ModelBuilder.MapUv)
+// a form without MAP_UV draws no map transform, clamped map whose uv leaves 0..1, nor map with a NEAREST or BILERP filter
+// mode (ModelBuilder.MapUv)
 vec4 map_sample(sampler2D s, int m, vec2 uv) {
 	return texture(s, uv);
 }
 vec4 flip_sample(sampler2DArray s, int m, vec3 uv) {
+	return texture(s, uv);
+}
+vec4 filter_sample(sampler2D s, int m, vec2 uv) {
 	return texture(s, uv);
 }
 #endif
@@ -523,7 +527,7 @@ void fragment() {
 	vec3 tg = normalize(world_tangent);
 	vec3 bn = normalize(world_binormal);
 	if (has_normal) {
-		vec3 m = texture(normal_tex, n_uv).rgb * 2.0 - 1.0;
+		vec3 m = filter_sample(normal_tex, 5, n_uv).rgb * 2.0 - 1.0;
 		n = normalize(tg * m.x + bn * m.y + n * m.z);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
@@ -637,7 +641,7 @@ void fragment() {
 
 	// Sample Gloss once and reuse for both light specular and env reflection (NiStandardMaterial::HandleGlossMap,
 	// NiStandardMaterial.cpp:5602-5611; NiStandardMaterialDescriptor::SetGlossMapDescriptor, :789-794).
-	vec3 gloss = has_gloss && (specular_on || has_env) ? clamp(texture(gloss_tex, gl_uv).rgb, 0.0, 1.0) : vec3(1.0);
+	vec3 gloss = has_gloss && (specular_on || has_env) ? clamp(filter_sample(gloss_tex, 6, gl_uv).rgb, 0.0, 1.0) : vec3(1.0);
 	vec3 spec = specular_on ? spec_light * mat_specular * gloss : vec3(0.0);
 	// Spherical environment map reflection (MS2StandardMaterial::HandleMS2PostLightTextureApplication @0x142752f80,
 	// ms2standardmaterial.cpp:1502-1540, through NiStandardMaterial::HandleEnvMap): world reflection projected onto

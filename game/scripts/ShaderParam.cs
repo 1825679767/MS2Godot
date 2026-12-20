@@ -28,7 +28,7 @@ static class ShaderParam
         AlphaAnimCurve = "alpha_anim_curve",
         FadeVcSwap = "fade_vc_swap",
         FrozenTime = "frozen_time",
-        UvTt = "uv_tt", UvTtMethod = "uv_tt_method", UvClamp = "uv_clamp",
+        UvTt = "uv_tt", UvTtMethod = "uv_tt_method", UvClamp = "uv_clamp", UvFilter = "uv_filter",
         UvCtlCount = "uv_ctl_count", UvCtlTarget = "uv_ctl_target", UvCtlKeys = "uv_ctl_keys", UvCtlTime = "uv_ctl_time",
         UvCtlT = "uv_ctl_t", UvCtlV = "uv_ctl_v", UvCtlIn = "uv_ctl_in", UvCtlOut = "uv_ctl_out",
         BbMode = "bb_mode", BbX = "bb_x", BbXInv = "bb_x_inv",
