@@ -208,8 +208,11 @@ public class TradeTests
     {
         string Key(string k) => k + "|{0}|{1}|{2}";
         Assert.That(NumberText.NumberString("123", Key, 2), Is.EqualTo(NumberText.Group("123", 2)), "one group: grouped");
-        // language 2 (3 digits a group): 1,000,005 -> groups 5, 0, 1, 0
-        Assert.That(NumberText.NumberString("1000005", Key, 2), Is.EqualTo("s_number_string_0101|5|0|1"));
+        // language 2 (3 digits a group): 1,000,005 -> groups 5, 0, 1, 0; below the top group padded to 3 digits and the
+        // zero group between two others kept (the client gives "s_number_string_0101|5|0|1": English "1,5")
+        Assert.That(NumberText.NumberString("1000005", Key, 2), Is.EqualTo("s_number_string_0111|005|000|1"));
+        Assert.That(NumberText.NumberString("37035", Key, 2), Is.EqualTo("s_number_string_0011|035|37|0"));
+        Assert.That(NumberText.NumberString("1005000", Key, 2), Is.EqualTo("s_number_string_0110|0|005|1"), "trailing zero groups stay out (the K/M rows)");
         // language 0 (4 digits a group): 120000 -> 0, 12
         Assert.That(NumberText.NumberString("120000", Key, 0), Is.EqualTo("s_number_string_0010|0|12|0"));
         // 10,000,000: KR (lang 0) -> group 1 = 1,000 (mask 0010); EN (lang 2) -> group 2 = 10 (mask 0100)

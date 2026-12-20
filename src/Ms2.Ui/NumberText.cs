@@ -94,6 +94,10 @@ public static class NumberText
     /// language's digit groups (at least 4 groups; the last takes the rest), each grouped (FUN_1409404f0), the common string
     /// "s_number_string_" + the mask of the non-zero groups as 4 binary digits formatted with the first three groups
     /// (FUN_14028dfa0, <paramref name="common"/> by key). A text no longer than a group is <see cref="Group"/>.
+    /// Deviation for the 3-digit languages: the client (KMS here, GMS2 x64 @0x140608340 the same) prints every group with
+    /// "%I64d", which suits the 4-digit tables' unit words ("{1}\uB9CC {0}") but drops the zeros the English separators need
+    /// (37035 as "37,35"); below the highest non-zero group each group is padded to 3 digits, and a zero group between two
+    /// non-zero ones counts as present, so "{2},{1},{0}" prints it as "000" (the English row 0101 "{2},{0}" has no place for it).
     /// </summary>
     public static string NumberString(string number, Func<string, string> common, int lang = DefaultLanguage)
     {
@@ -102,15 +106,26 @@ public static class NumberText
         if (number.Length - group <= 0) return Group(number, lang);
         int count = Math.Max(4, number.Length / group);
         var groups = new string[count];
+        var values = new long[count];
         string rest = number;
         int mask = 0;
         for (int i = 0; i < count; i++)
         {
             // CStringW::Right / Left clamp: Right(n) of a shorter text is the text, Left(n <= 0) is empty.
-            long value = ParseInt64W(i == count - 1 ? rest : rest.Length <= group ? rest : rest[^group..]);
+            long value = values[i] = ParseInt64W(i == count - 1 ? rest : rest.Length <= group ? rest : rest[^group..]);
             if (value != 0) mask |= 1 << i;
             groups[i] = Group(value.ToString(CultureInfo.InvariantCulture), lang);
             rest = rest.Length - group <= 0 ? "" : rest[..(rest.Length - group)];
+        }
+        if (group == 3 && mask != 0)
+        {
+            int high = 31 - System.Numerics.BitOperations.LeadingZeroCount((uint)mask);
+            int low = System.Numerics.BitOperations.TrailingZeroCount(mask);
+            for (int i = low; i < high; i++)
+            {
+                mask |= 1 << i;
+                if (values[i] >= 0) groups[i] = values[i].ToString(CultureInfo.InvariantCulture).PadLeft(group, '0');
+            }
         }
         string key = "s_number_string_" + Convert.ToString(mask, 2).PadLeft(4, '0');   // StringFormat("{0:04b}")
         return ClientFormat.Format(common(key) ?? "", groups[0], groups[1], groups[2]);

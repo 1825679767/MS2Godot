@@ -680,7 +680,8 @@ public class BlackMarketDialogTests
     {
         // The total under the buy box (s_number_string_meso of FUN_141275790): the game reads the region's own string folder
         // (GameOptions.StringLanguage on a fresh pick). With the English templates ("{1},{0}") the digits are grouped by 3,
-        // as the GMS2 client (EN, GetDigitGroupSize localepath.cpp:406) shows them: 1234567 is "1,234,567", not "123,4,567".
+        // as the GMS2 client (EN, GetDigitGroupSize localepath.cpp:406) groups them, and the groups below the top one keep their
+        // zeros: 37035 is "37,035" (the client's "%I64d" groups give "37,35").
         new Rig();
         string folder = Ms2.Formats.Options.GameOptionLocale.StringDirectory(LobbyFeatures.RegionOf(packs));
         var t = GameTables.Shared(packs, folder);
@@ -688,6 +689,8 @@ public class BlackMarketDialogTests
         if (key("s_number_string_0011") != "{1},{0}") Assert.Ignore("this data's " + folder + " number table is not the English one");
         Assert.That(t.NumberLanguage, Is.EqualTo(NumberText.EnglishLanguage), folder + " folder with the English number table");
         Assert.That(NumberText.NumberString("1234567", key, t.NumberLanguage), Is.EqualTo("1,234,567"));
+        Assert.That(NumberText.NumberString("37035", key, t.NumberLanguage), Is.EqualTo("37,035"));
+        Assert.That(NumberText.NumberString("1000005", key, t.NumberLanguage), Is.EqualTo("1,000,005"));
         Assert.That(NumberText.NumberString("5000", key, t.NumberLanguage), Is.EqualTo("5K"));
     }
 
