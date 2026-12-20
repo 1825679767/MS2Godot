@@ -2531,7 +2531,7 @@ public partial class FieldText : Node2D
         if (policyShrink) scale = Math.Clamp(scale, 1f / built.TextScale, 1f);
         var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
         node.Scale = new Vector2(scale, scale);
-        node.RecenterScaled(scale);
+        node.RecenterScaled(scale, nativeAuto);
         node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
     }
 

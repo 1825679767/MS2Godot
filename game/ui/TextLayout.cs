@@ -79,12 +79,11 @@ public partial class TextNode
         /// <summary>An array, not a list: moving a kept line (<see cref="MoveLine"/>, each time the oldest line of a full log drops) reads and
         /// writes every glyph, and a list's accessors over this struct are JIT-compiled when the first line moves.</summary>
         public PlacedGlyph[] Shaped = new PlacedGlyph[0];
-        /// <summary>TextNode.ClientLineX's last answer for the line and what it was for (its shown length, the alignment, the
-        /// label's width and scale): a redraw of an unchanged line does not shape its runs again.</summary>
+        /// <summary>TextNode.ClientLineX's width of the line's shown chars (label pixels) and what it was for (their count, the
+        /// label's scale): a redraw of an unchanged line does not shape its runs again.</summary>
         public int ClientXLength = -1;
-        public HorizontalAlignment ClientXAlign;
-        public float ClientXWidth, ClientXScale;
-        public float? ClientX;
+        public float ClientXScale;
+        public double ClientXSum;
         /// <summary>TextNode.ClientLine's height and next-line offset for the line at its runs' sizes (field units) and the
         /// IMG boxes they were measured with: the text height asks for every line's on each clip update, and a kept line's
         /// glyphs, formats and boxes are the same.</summary>
