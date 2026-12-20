@@ -21,6 +21,12 @@ public sealed partial class GameTables
     /// <summary>Client::Constants RegistUgcDistance (default 225; actionkeyobject.cpp:1768).</summary>
     public float RegistUgcDistance => packs != null ? FeatureElements.Constants(packs).Float("RegistUgcDistance", 225f) : 225f;
 
+    /// <summary>Client::Constants hairGuideMoviePath (+0xccb0, unit_1402ab440_constantsblocks.cpp:1483); "" when the tables do not set it.</summary>
+    public string HairGuideMoviePath => packs != null ? FeatureElements.Constants(packs).String("hairGuideMoviePath", "") : "";
+
+    /// <summary>Client::Constants makeUpGuideMoviePath (+0xcd10, :1484); "" when the tables do not set it.</summary>
+    public string MakeUpGuideMoviePath => packs != null ? FeatureElements.Constants(packs).String("makeUpGuideMoviePath", "") : "";
+
     WebGuideTable webGuides;
 
     /// <summary>TSingleton&lt;WebGuideTable&gt; (<c>Table/WebGuide.xml</c>; webguide.cpp @0x141b81bd0); empty without packs.</summary>

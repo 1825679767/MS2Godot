@@ -1217,6 +1217,40 @@ public class BeautyShopDialogTests
         return found;
     }
 
+    /// <summary>SetGuideInfo (@0x1418cb750, uibeautyshopdialog.cpp:2081-2108): the hair and makeup shops show the guide panel
+    /// (guideCategory "hair" / "makeUp" with the Client::Constants movie path), the other kinds leave it hidden.</summary>
+    [GameData]
+    [TestCase(BeautyShopDialogController.KindHair, true)]
+    [TestCase(BeautyShopDialogController.KindMakeup, true)]
+    [TestCase(4, false)]
+    public void TheHairAndMakeupShopsShowTheGuidePanel(int kind, bool shown)
+    {
+        var r = new Rig();
+        var tables = r.Model.Tables;
+        var hairs = FindColorableHairIds(tables, 1);
+        Assume.That(hairs.Count, Is.EqualTo(1));
+        r.Cu.EditItemId = hairs[0];
+        r.C.OnPacket(new BeautyShopPacket(0)
+        {
+            Kind = BeautyShopDialogController.PageItems, SlotCount = 3, SavedStyles = 0, Context = 42,
+            Shop = new BeautyShopData(7, kind, 0, false, 0, 0, false, Pay, Recolor),
+            Items = new[] { new BeautyShopItem(hairs[0], 0, 0, 0, 0, new BeautyPayment(1, 0, 530, "")) },
+        });
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        var guide = r.Host.Child("m_movieGuideDialog");
+        if (!shown)
+        {
+            Assert.That(guide == null || !Equals(r.Host.Get(guide, "visible"), true), "no guide info: the movie makes no panel");
+            return;
+        }
+        {
+            Assert.That(guide, Is.Not.Null, "the movie places the panel");
+            Assert.That(r.Host.Get(guide, "visible"), Is.EqualTo(true));
+            string left = Rt.ToString(r.Host.Get(r.Host.Get(guide, "m_descLeftClick"), "text"));
+            Assert.That(left, Is.Not.Empty, "the category's mouse hint is set");
+        }
+    }
+
     /// <summary>Runtime failing-before test for UIBeautyShopDialog::BuildPage -> vfunc_84/vfunc_87 (@0x1418c5dc0/:1084):
     /// uses only pre-existing controller API so it compiles and fails at runtime against the unfixed base.</summary>
     [GameData]
