@@ -106,6 +106,10 @@ public sealed record BurningLevelupEvent(int Id, int EventId, long EndTime, int 
     IReadOnlyList<int> Targets, IReadOnlyList<GuildStorageItem> RewardItems, GuildStorageItem? JumpingItem, int TargetLevel, int TutorialEndFieldId,
     string JumpingItemDescPopupKey, string JumpingItemNotifyKey, string JumpingCompleteKey);
 
+/// <summary>One GameEventGameMenuPopup (commonfiles/gameevent.cpp:1456-1495, vfunc_4 @0x1403bf3c0): the base id, the game menu id whose
+/// entry gets the popup (an i16 widened to int) and the popup text.</summary>
+public sealed record GameMenuPopupEvent(int Id, int MenuId, string Text);
+
 /// <summary>One GameEventFieldEffect (commonfiles/gameevent.cpp:6240-6300, FieldEffectContext::Read @0x140405610, gameeventcontext.cpp:2149):
 /// the base id, the fields the event dresses (u8 count of i32 field ids) and the effect XML that replaces their map effect.</summary>
 public sealed record FieldEffectEvent(int Id, IReadOnlyList<int> FieldIds, string Effect)
@@ -926,9 +930,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 saleEvents?.Add(new PremiumMarketSaleEvent(id, rate, ids, r.ReadInt()));
                 return true;
             }
-            case "GameMenuPopup":       // :1482: id, i16, W
-                r.ReadInt(); r.ReadShort(); W(r);
+            case "GameMenuPopup":       // :1482, vfunc_4 @0x1403bf3c0: id, i16 (sign-extended), W
+            {
+                int id = r.ReadInt();
+                int menuId = r.ReadShort();
+                string text = r.ReadUnicodeString();
+                contexts?.Add(new GameMenuPopupEvent(id, menuId, text));
                 return true;
+            }
             case "DungeonExtraReward":  // :1899-1905: id, CAtlMap i32 n x (i32 key, I, I, I)
             {
                 int id = r.ReadInt();

@@ -2711,6 +2711,7 @@ public partial class LiveSession : Node
         CashAttends.Clear();
         BurningLevelups.Clear();
         FieldEffectEvents.Clear();
+        GameMenuPopups.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();

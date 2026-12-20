@@ -1599,6 +1599,7 @@ public partial class LiveSession
         CashAttends.Apply(m);
         BurningLevelups.Apply(m);
         FieldEffectEvents.Apply(m);
+        GameMenuPopups.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

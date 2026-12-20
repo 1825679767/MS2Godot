@@ -196,6 +196,7 @@ public partial class LiveSession
         r.Register(nameof(CashAttends), () => CashAttends.Clear());
         r.Register(nameof(BurningLevelups), () => BurningLevelups.Clear());
         r.Register(nameof(FieldEffectEvents), () => FieldEffectEvents.Clear());
+        r.Register(nameof(GameMenuPopups), () => GameMenuPopups.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });

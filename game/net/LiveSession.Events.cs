@@ -70,6 +70,9 @@ public partial class LiveSession
     /// <summary>The running field effect events (GameEventFieldEffect) and CGameEventValueFieldEffect's slot, kept across fields;
     /// their start and end swap the current field's area effect (<see cref="WatchFieldEffectEvents"/>).</summary>
     public readonly Ms2.Ui.FieldEffectEvents FieldEffectEvents = new();
+    /// <summary>The running game menu popup events (GameEventGameMenuPopup) and the game menu's text map they write (m_menuText),
+    /// kept across fields; the HUD's game menu reads it (UpdateEventPopups).</summary>
+    public readonly Ms2.Ui.GameMenuPopups GameMenuPopups = new();
 
     /// <summary>
     /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its

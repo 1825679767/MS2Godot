@@ -536,6 +536,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob?.Invoke();
         unwatchQuestPostBox?.Invoke();
         unwatchQuestPostBox = null;
+        unwatchGameMenuPopups?.Invoke();
+        unwatchGameMenuPopups = null;
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
@@ -5276,6 +5278,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchGuild();
         WatchChangeJob();
         WatchQuestPostBox();
+        WatchGameMenuPopups();
         WatchAttend();
         WatchItemEventBox();
         WatchQuestEvents();
@@ -5317,6 +5320,7 @@ public partial class HudScene : Node, IUiStageHost
             AdventureBarCount = () => Ms2Godot.Net.LiveSession.Instance?.AdventurerBarCount ?? 0,
             SkyFortressEnabled = SkyFortressMenuEnabled,
             PostboxQuests = PostboxQuests, QuestType = PostboxQuestType,
+            MenuTexts = GameMenuPopupTexts,
         };
         // Live, the menu opens at the own MyPC (GameSceneHudOpen), after CharacterAbility() ran at the HUD build: it takes the
         // ability state here, so its first RefreshMenu raises the characterability up mark (FUN_141938850,
