@@ -1010,15 +1010,13 @@ public partial class LiveSession
     }
 
     /// <summary>A scripted use of the nearest usable function cube within <paramref name="range"/> of the own pc: the request
-    /// CFunctionCubeObject::vfunc_8 (@0x1412265d0, functioncubeobject.cpp:608-621) sends for it. Returns the cube, or null.
-    /// A non-zero <paramref name="onlyItem"/> keeps the cubes of that item only (a scripted run's pick, not the client's).</summary>
-    public Ms2.Ui.FunctionCubes.Cube UseNearestFunctionCube(float range, int onlyItem = 0)
+    /// CFunctionCubeObject::vfunc_8 (@0x1412265d0, functioncubeobject.cpp:608-621) sends for it. Returns the cube, or null.</summary>
+    public Ms2.Ui.FunctionCubes.Cube UseNearestFunctionCube(float range)
     {
         var cubes = FieldCubeCells()?.Functions;
         if (cubes == null || OwnPlayer == null || game == null) return null;
         var g = OwnPlayer.GlobalPosition;
-        var at = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
-        var c = onlyItem == 0 ? cubes.NearestUsable(at, range, OwnAccountId) : NearestOfItem(cubes, at, range, onlyItem);
+        var c = cubes.NearestUsable(new System.Numerics.Vector3(g.X, -g.Z, g.Y), range, OwnAccountId);
         if (c != null) Send(new FunctionCubeUseRequest(c.Id));
         return c;
     }
@@ -1265,29 +1263,13 @@ public partial class LiveSession
         return key;
     }
 
-    /// <summary>The nearest function cube of the field to the own pc (any state), or null; a non-zero <paramref name="onlyItem"/>
-    /// keeps the cubes of that item only.</summary>
-    public Ms2.Ui.FunctionCubes.Cube NearestFunctionCube(int onlyItem = 0)
+    /// <summary>The nearest function cube of the field to the own pc (any state), or null.</summary>
+    public Ms2.Ui.FunctionCubes.Cube NearestFunctionCube()
     {
         var cubes = FieldCubeCells()?.Functions;
         if (cubes == null || OwnPlayer == null) return null;
         var g = OwnPlayer.GlobalPosition;
-        var at = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
-        return onlyItem == 0 ? cubes.NearestUsable(at, float.MaxValue) : NearestOfItem(cubes, at, float.MaxValue, onlyItem);
-    }
-
-    // the scripted run's pick of one item's cubes: the nearest usable one within range
-    static Ms2.Ui.FunctionCubes.Cube NearestOfItem(Ms2.Ui.FunctionCubes cubes, System.Numerics.Vector3 at, float range, int item)
-    {
-        Ms2.Ui.FunctionCubes.Cube found = null;
-        float best = range;
-        foreach (var c in cubes.All)
-        {
-            if (c.ItemId != item || !c.Usable) continue;
-            float d = System.Numerics.Vector3.Distance(at, c.Position);
-            if (d <= best) { found = c; best = d; }
-        }
-        return found;
+        return cubes.NearestUsable(new System.Numerics.Vector3(g.X, -g.Z, g.Y), float.MaxValue);
     }
 
     /// <summary>The trigger editor (UITriggerEditorDialog, 0x4e6b): opened by the own use reply that asks for it
