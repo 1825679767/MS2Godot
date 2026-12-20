@@ -12,17 +12,19 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless census (res://tests/html_shrink_census.tscn, needs the game data) of the text fields the movies shrink to their
-/// box (TextFieldEx.setTextAutoSize(field, TEXTAUTOSZ_SHRINK)). Args after --: --sites FILE (tab separated: movie, the
-/// shrunk field's instance name, its vertical align from the movie's own setVerticalAlign or "none", "html" when the movie
-/// sets that name's htmlText else "text"), --out FILE; windowed only: --shots DIR (a shot of each box), --only
-/// movie:symbol:initial|long,... and --scale S (the cases taken). A field is html when its symbol is or the movie sets its htmlText. Each text
-/// symbol placed under one of those names in its movie is built as a script field with the shrink and the align, under a
-/// layer scaled 1 (1280x720) and 1.5 (1920x1080), once with its own initial text (translated) and once with a text about
-/// twice what its box holds. Per field and case it writes the lines laid out and drawn, the last drawn line's bottom (its
-/// client line box) against the box's bottom, and how far a centred line's centre is off the box's. The summary counts
-/// the html fields with a line hidden, a last line below the box, or a centred line more than 2 units off, apart from
-/// the texts held at the 6 px line ("clamped") and the fields whose line count differs from their label's ("lines"). Quits with 0.
+/// Headless census (res://tests/html_shrink_census.tscn, needs the game data) of the text fields the movies shrink to
+/// their box (TextFieldEx.setTextAutoSize(field, TEXTAUTOSZ_SHRINK)). Args after --: --sites FILE (tab separated:
+/// movie, the shrunk field's instance name, its vertical align from the movie's own setVerticalAlign or "none", "html"
+/// when the movie sets that name's htmlText else "text"), --out FILE; windowed only: --shots DIR (a shot of each box),
+/// --only movie:symbol:initial|long|paras,... and --scale S (the cases taken). A field is html when its symbol is or the
+/// movie sets its htmlText. Each text symbol placed under one of those names in its movie is built as a script field
+/// with the shrink and the align, under a layer scaled 1 (1280x720) and 1.5 (1920x1080), once with its own initial text
+/// (translated) and once with a text about twice what its box holds, and once with three short paragraphs (plain fields
+/// too: "lines" counts them). Per field and case it writes the lines laid out and drawn, the last drawn line's bottom
+/// (its client line box) against the box's bottom, and how far a centred line's centre is off the box's. The summary
+/// counts the html fields with a line hidden, a last line below the box, or a centred line more than 2 units off, apart
+/// from the texts held at the 6 px line ("clamped") and the fields whose line count differs from their label's
+/// ("lines"). Quits with 0.
 /// </summary>
 public partial class HtmlShrinkCensus : Node
 {
@@ -115,7 +117,7 @@ public partial class HtmlShrinkCensus : Node
                 // about twice what the box holds: its lines at the font's size, each about 0.5 em a character
                 int chars = (int)Math.Clamp(2 * (bw / (size * 0.5)) * Math.Max(1, Math.Floor(bh / (size * 1.2))), 20, 2000);
                 string stress = string.Concat(Enumerable.Repeat(Words, chars / Words.Length + 1))[..chars];
-                foreach (var which in new[] { "initial", "long" })
+                foreach (var which in new[] { "initial", "long", "paras" })
                     foreach (float scale in scales)
                     {
                         if (only != null && !only.Contains($"{movie}:{id}:{which}")) continue;
@@ -125,6 +127,8 @@ public partial class HtmlShrinkCensus : Node
                         tf.Symbol = sym;
                         tf.FromSymbol(sym);
                         if (which == "long") { if (html) tf.htmlText = stress; else tf.text = stress; }
+                        // three short paragraphs: html content keeps CR and LF breaks (condenseWhite off), a plain text its own CR
+                        if (which == "paras") { if (html) tf.htmlText = "One\rTwo\nThree"; else tf.text = "One\nTwo\nThree"; }
                         if (string.IsNullOrWhiteSpace(tf.text)) { layer.QueueFree(); continue; }
                         tf.TextAutoSize = "shrink";
                         if (va != "none") tf.VerticalAlign = va;
@@ -177,8 +181,8 @@ public partial class HtmlShrinkCensus : Node
                         if (dx > 2) verdicts.Add("offcentre");
                         string v = verdicts.Count == 0 ? "ok" : string.Join(",", verdicts);
                         rows.Add(row + $"\t{all.Count}\t{shown.Count}\t{lastBottom:0.0}\t{bottom:0.0}\t{dx:0.0}\t{v}\t{node.Scale.Y:0.###}\t{ft.DebugScaleInfo()}\t{tf.Box.Y:0.#}+{tf.Box.H:0.#}");
-                        if (html)
-                            foreach (var k in verdicts) Count($"{which}/{scale}/{k}", $"{movie}:{name}");
+                        if (html || which == "paras")
+                            foreach (var k in verdicts) Count($"{which}/{(html ? "" : "plain/")}{scale}/{k}", $"{movie}:{name}");
                         layer.RemoveChild(ft);
                         ft.QueueFree();
                         layer.QueueFree();

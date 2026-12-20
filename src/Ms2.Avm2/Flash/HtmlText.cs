@@ -161,10 +161,13 @@ public static class HtmlText
 
         void Add(char c, HtmlFormat f, ParaFormat pf)
         {
+            // a CR or LF in the content ends its paragraph and is kept as the document's own new line (StyledText::AppendString,
+            // sfr_render_01c.cpp:959 / :1015, NLP_ReplaceCRLF: a CR LF pair is two paragraphs); no game script sets condenseWhite
+            if (c is '\r' or '\n') c = newLine;
             if (!perChar && char.IsLowSurrogate(c) && text.Length > 0 && char.IsHighSurrogate(text[^1])) { text.Append(c); return; }
             SetPara(pf);
             text.Append(c);
-            if (c is '\r' or '\n') { paraStart = text.Length; SetPara(pf); }   // the paragraph after a line break in content takes the content's format
+            if (c == newLine) { paraStart = text.Length; SetPara(pf); }   // the paragraph after a line break in content takes the content's format
             if (Count == styles.Length)
             {
                 var grown = new HtmlFormat[styles.Length * 2];

@@ -1646,7 +1646,8 @@ public class RuntimeTests
             player.ExportedImageSize = (movie, name) => name == "icon" ? (22, 22) : null;
             var tf = Field(rt, 200, false);
             tf.SetHtml("Title\n<img src='icon' vspace='-6'/> 5");
-            Assert.That(tf.text, Is.EqualTo("Title\n  5"));
+            // the content's LF ends a paragraph (StyledText::AppendString): text reads it as the field's CR
+            Assert.That(tf.text, Is.EqualTo("Title\r  5"));
             Assert.That(tf.textWidth, Is.EqualTo(Math.Max(TextMeasure.Width("", 12, "Title"), TextMeasure.Width("", 12, " 5") + 24)));
             // line 1: 9.6 + 2.4 px; line 2: the image's 16 above and 6 below the baseline
             Assert.That(tf.textHeight, Is.EqualTo((240 + 440) / 20.0));

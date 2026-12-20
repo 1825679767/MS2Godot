@@ -174,7 +174,8 @@ public class CutSceneMovieUsmPaneTests
                 string drawn = FieldTextSource.Html(field) ?? text;
                 if (table.TryGetValue(key, out var want) && want.Trim().Length > 0 && want != key)
                 {
-                    if (!text.Contains(want.Trim())) bad.Add($"{language} {key}: [{text}] want [{want}]");
+                    // the caption is set as htmlText: each CR or LF of it ends a paragraph, which the field's text reads as CR (StyledText::AppendString)
+                    if (!text.Contains(want.Trim().Replace('\n', '\r'))) bad.Add($"{language} {key}: [{text}] want [{want}]");
                     else if (drawn.Contains(key, StringComparison.Ordinal)) { bad.Add($"{language} {key}: drawn from [{drawn}]"); drawnKey++; }
                     else shown++;
                 }
