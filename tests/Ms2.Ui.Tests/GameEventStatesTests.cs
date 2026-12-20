@@ -94,6 +94,25 @@ public class GameEventStatesTests
         Assert.That((s.GuildVsGameOpen, s.GuildChampionshipOpen), Is.EqualTo((false, false)), "cleared");
     }
 
+    /// <summary>CreateClassObject finds the event class by a case-insensitive name (classobject.cpp:24-30), so a name sent in
+    /// another case still runs the class's OnStart and vfunc_6; IsEnabled keys the count by the name as sent (case-sensitive).</summary>
+    [Test]
+    public void ANameInAnotherCaseStillStartsItsEvent()
+    {
+        var s = new GameEventStates { GuildChampionshipFeature = () => true };
+        int started = 0;
+        s.GuildVsGameStarted += () => started++;
+        s.Apply(M(1, new[] { (9, "guildvsgameopen") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((true, 1)), "OnStart in any case");
+        Assert.That((s.IsEnabled("guildvsgameopen"), s.IsEnabled("GuildVsGameOpen")), Is.EqualTo((true, false)), "IsEnabled by the sent name");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 9));
+        Assert.That(s.GuildVsGameOpen, Is.False, "vfunc_6");
+        s.Apply(M(0, new[] { (12, "GUILDCHAMPIONSHIP") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "the championship in any case");
+        s.Apply(M(3, new[] { (12, "guildVsGameOpen") }));
+        Assert.That((s.GuildChampionshipOpen, s.GuildVsGameOpen, started), Is.EqualTo((false, true, 2)), "the update stops and starts by class");
+    }
+
     /// <summary>CGuildManager::NotifyVsGameCanRegister (guildmanager.cpp:1459-1467): only in a guild and while the flag is set,
     /// ShowSystemNotice(GetStringCommonByKey(s_guild_vsGame_can_regist), 4, 1).</summary>
     [Test]

@@ -80,8 +80,10 @@ public sealed class GameEventStates
                 foreach (var (id, name) in m.Names)
                     if (held.TryAdd(id, name))
                     {
-                        if (name == GuildChampionshipName && !championships.Contains(id)) Start(id);   // Add: OnStart, then SetAt (gameeventmanagercli.cpp:211)
-                        if (name == GuildVsGameOpenName && !vsGames.Contains(id)) StartVsGame(id);
+                        // Add: OnStart, then SetAt (gameeventmanagercli.cpp:211); the class comes from the name in any case (BodyName)
+                        string body = GameEventMessage.BodyName(name);
+                        if (body == GuildChampionshipName && !championships.Contains(id)) Start(id);
+                        if (body == GuildVsGameOpenName && !vsGames.Contains(id)) StartVsGame(id);
                         counts[name] = counts.GetValueOrDefault(name) + 1;
                         if (m.Kind == 1) Changed?.Invoke(id, name, 0);
                     }
@@ -100,8 +102,9 @@ public sealed class GameEventStates
                     // Update (@0x140ceba50, :238): the event of the id it replaces stops, then the new one starts (vfunc_7)
                     if (championships.Remove(id)) GuildChampionshipOpen = false;
                     if (vsGames.Remove(id)) GuildVsGameOpen = false;
-                    if (name == GuildChampionshipName) Start(id);
-                    if (name == GuildVsGameOpenName) StartVsGame(id);
+                    string body = GameEventMessage.BodyName(name);
+                    if (body == GuildChampionshipName) Start(id);
+                    if (body == GuildVsGameOpenName) StartVsGame(id);
                     if (held.ContainsKey(id))      // Update replaces a held event; an id not held stays unheld (gameeventmanagercli.cpp:238)
                     {
                         Remove(id, out _);
