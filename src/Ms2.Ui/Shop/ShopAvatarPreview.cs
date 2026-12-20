@@ -342,13 +342,43 @@ public sealed class ShopAvatarPreview
         foreach (int t in models.ForItem(item.Data).SlotTypes) yield return t == 0x13 ? 5 : t;
     }
 
+    /// <summary>The merat market's preview colour palette (UIMeratMarketDialog::PreviewColorCode @0x141310e10,
+    /// uimeratmarketdialog.cpp:6800-6807: 0x2711 while the preview colouring box is on, else 0).</summary>
+    public const int ColoringPalette = 0x2711;
+
+    /// <summary>
+    /// The merat market's preview colouring (UIMeratMarketDialog::OnCheckPreviewColoring @0x1412fe6a0, uimeratmarketdialog.cpp:3573
+    /// -> UIAvatarPC::FUN_1418bc280 @0x1418bc280, uiavatarbase.cpp:1277 -> Customize::FUN_140cd3480 @0x140cd3480,
+    /// customize.cpp): on, every item the preview added wears colour 0 of palette <see cref="ColoringPalette"/>
+    /// (CItemDataTable::GetPaletteColor(0x2711, 0) put on by FUN_141423cf0, itemugcmesh.cpp:677); off, each goes back to its own
+    /// palette default (FUN_141424230 -> InitColorsFromPalette, itemugcmesh.cpp:728). An item tried on while it is on takes the
+    /// colour too (PreviewColorCode into UIAvatarPC::FUN_1418bafa0 @0x1418bafa0, uiavatarbase.cpp:1040, and the package and data
+    /// paths FUN_1418bb3f0 / FUN_1418bb2a0). FUN_141423cf0's eye values only apply to the hair palette, which 0x2711 is not.
+    /// </summary>
+    public bool PaletteColoring;
+
+    /// <summary>The colour <see cref="PaletteColoring"/> puts on a preview item: palette 0x2711's first colour; default (the
+    /// item's palette default) when it is off or the palette has no colour.</summary>
+    EquipColor ColoringColour()
+    {
+        if (!PaletteColoring || tables == null) return default;
+        var rows = tables.ColorPalettes.Rows(ColoringPalette);
+        if (rows.Count == 0) return default;
+        var row = rows[0];
+        return new EquipColor(Rgb(row.Ch0), Rgb(row.Ch1), Rgb(row.Ch2), row.ColorSN, row.PaletteId);
+    }
+
+    static Rgba Rgb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+
     /// <summary>
     /// What the avatar wears: <paramref name="own"/> without the items of the slots the preview items cover and the slots Unequip All left
     /// bare (<see cref="BareSlots"/>), then the preview items in
-    /// the order they were put on, each as an equip record of its slot, uid and rarity with the colour <paramref name="colour"/> gives.
+    /// the order they were put on, each as an equip record of its slot, uid and rarity with the colour <paramref name="colour"/> gives
+    /// (none: the <see cref="PaletteColoring"/> colour, package pieces included).
     /// </summary>
     public List<EquipItem> Dress(IReadOnlyList<EquipItem> own, Func<Item, EquipColor> colour)
     {
+        var tint = ColoringColour();
         var covered = new HashSet<int>(stripped);
         foreach (var item in items)
             foreach (int s in CoveredSlots(item)) covered.Add(s);
@@ -367,12 +397,12 @@ public sealed class ShopAvatarPreview
                     {
                         var slot = (EquipSlot)SlotOf(d);
                         worn.RemoveAll(e => e.Slot == slot);
-                        worn.Add(new EquipItem { Id = d.Id, Uid = item.Uid, Slot = slot, Rarity = 1, Amount = 1 });
+                        worn.Add(new EquipItem { Id = d.Id, Uid = item.Uid, Slot = slot, Rarity = 1, Amount = 1, Color = tint });
                     }
                 continue;
             }
             if (IsDressed(item.Data))
-                worn.Add(new EquipItem { Id = item.ItemId, Uid = item.Uid, Slot = (EquipSlot)item.Slot, Rarity = item.Rarity, Color = colour?.Invoke(item) ?? default });
+                worn.Add(new EquipItem { Id = item.ItemId, Uid = item.Uid, Slot = (EquipSlot)item.Slot, Rarity = item.Rarity, Color = colour?.Invoke(item) ?? tint });
         }
         return worn;
     }

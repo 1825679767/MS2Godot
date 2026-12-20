@@ -420,6 +420,7 @@ public sealed partial class MeratMarketDialogController
     void OnCheckPreviewColoring(object[] args)
     {
         if (args.Length > 0) PreviewColoring = Rt.ToBoolean(args[0]);
+        if (AvatarPreview != null) AvatarPreview.PaletteColoring = PreviewColoring;   // UIAvatarPC::FUN_1418bc280 (:3577-3580)
         PreviewChanged?.Invoke();
     }
 

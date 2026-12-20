@@ -641,4 +641,70 @@ public class ShopAvatarTests
         long per = Alloc.Least(() => { for (int i = 0; i < 200; i++) { c.Process(); } }) / 200;
         Assert.That(per, Is.LessThanOrEqualTo(64), "the dialog's own per-frame work does not build the avatar again");
     }
+
+    [Test]
+    [GameData]
+    public void PaletteColoringPutsColourZeroOfPalette10001OnEveryPreviewItem()
+    {
+        // UIMeratMarketDialog::OnCheckPreviewColoring -> Customize::FUN_140cd3480(on, 0x2711): GetPaletteColor(0x2711, 0) on every added item
+        Packs();
+        var model = NewModel();
+        var rows = model.Tables.ColorPalettes.Rows(ShopAvatarPreview.ColoringPalette);
+        TestContext.Out.WriteLine($"{DataSets.Name}: palette 0x2711 has {rows.Count} colours");
+        Assert.That(rows, Is.Not.Empty, "the data has the preview colouring palette");
+        var first = rows[0];
+        var p = new ShopAvatarPreview(model.Tables.ItemModels, model.Tables) { Gender = () => 1, Now = () => 100 };   // as MeratMarketDialogController.InitAvatars
+        var items = Dressable(model, p);
+        Assert.That(items, Is.Not.Empty);
+        foreach (var item in items) p.TryOnItem(item);
+        var own = new List<EquipItem> { Own(111, 1) };
+        var mine = p.Items.Select(i => i.Uid).ToHashSet();
+
+        Assert.That(p.Dress(own, null).Where(e => mine.Contains(e.Uid)).Select(e => e.Color), Is.All.EqualTo(default(EquipColor)), "off: palette defaults");
+        p.PaletteColoring = true;
+        var worn = p.Dress(own, null);
+        var tinted = worn.Where(e => mine.Contains(e.Uid)).ToList();
+        Assert.That(tinted, Is.Not.Empty);
+        TestContext.Out.WriteLine($"{DataSets.Name}: {items.Count} dressable items tried on, {tinted.Count} preview pieces coloured");
+        foreach (var e in tinted)
+        {
+            Assert.That(e.Color.PaletteId, Is.EqualTo(first.PaletteId), $"item {e.Id}");
+            Assert.That(e.Color.Index, Is.EqualTo(first.ColorSN), $"item {e.Id}");
+            Assert.That(e.Color.Primary, Is.EqualTo(new Rgba((byte)first.Ch0, (byte)(first.Ch0 >> 8), (byte)(first.Ch0 >> 16), (byte)(first.Ch0 >> 24))), $"item {e.Id}");
+            Assert.That(e.Color.Secondary.R, Is.EqualTo((byte)(first.Ch1 >> 16)), $"item {e.Id}");
+        }
+        Assert.That(worn.Single(e => e.Id == 111).Color, Is.EqualTo(default(EquipColor)), "the player's own items keep their colour");
+        p.PaletteColoring = false;
+        Assert.That(p.Dress(own, null).Where(e => mine.Contains(e.Uid)).Select(e => e.Color), Is.All.EqualTo(default(EquipColor)), "off again: the palette defaults back");
+    }
+
+    [Test]
+    [GameData]
+    public void PaletteColoringColoursEveryDressableItem()
+    {
+        // the whole item list: every item ApplyItemToAvatar dresses, tried on alone with the preview colouring on, wears palette
+        // 0x2711's first colour (Customize::FUN_140cd3480 colours every added item, no per-item exception)
+        var packs = Packs();
+        var model = NewModel();
+        var first = model.Tables.ColorPalettes.Rows(ShopAvatarPreview.ColoringPalette)[0];
+        int items = 0, dressable = 0, tried = 0, coloured = 0;
+        var wrong = new List<int>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            items++;
+            var d = model.Tables.Items.Get(id);
+            int gender = d == null ? -1 : d.IsGenderAllowed(1) ? 1 : d.IsGenderAllowed(0) ? 0 : -1;
+            var p = new ShopAvatarPreview(model.Tables.ItemModels, model.Tables) { Gender = () => gender, Now = () => 100, PaletteColoring = true };
+            if (gender < 0 || !p.IsDressed(d)) continue;
+            dressable++;
+            if (!p.TryOnItem(Make(model, id))) continue;
+            tried++;
+            var pieces = p.Dress(new List<EquipItem>(), null);
+            if (pieces.Count > 0 && pieces.All(e => e.Color.PaletteId == first.PaletteId && e.Color.Index == first.ColorSN)) coloured++;
+            else wrong.Add(id);
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {items} items, {dressable} dressable, {tried} tried on, {coloured} coloured; not coloured: {string.Join(' ', wrong.Take(20))}");
+        Assert.That(tried, Is.GreaterThan(0));
+        Assert.That(wrong, Is.Empty, "every tried-on item wears the colouring palette's first colour");
+    }
 }
