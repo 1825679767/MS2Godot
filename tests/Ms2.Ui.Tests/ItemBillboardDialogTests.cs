@@ -258,6 +258,41 @@ public class ItemBillboardDialogTests
     };
 
     [Test]
+    public void TheAntiSpamGateTakesTheHighestListedLevelAndTheAdventureLevel()
+    {
+        // RefreshSelection (uicharacterlistdialog.cpp:1270-1279): the highest listed level, at least 1
+        Assert.That(CharacterListController.HighestLevel(new[] { 12, 70, 3 }), Is.EqualTo(70));
+        Assert.That(CharacterListController.HighestLevel(System.Array.Empty<int>()), Is.EqualTo(1));
+        Assert.That(CharacterListController.HighestLevel(null), Is.EqualTo(1));
+
+        // FUN_1409313b0 (unit_14092f420_accountsessionstate.cpp:989-1000): max(highest, level) < min level -> 1
+        Assert.That(BillboardInstallEnv.SpammerBlock(1, 10, 30, 50, 20), Is.EqualTo(1));
+        // a level 10 character of an account with a level 60 one passes the level part: the highest comes from the list
+        Assert.That(BillboardInstallEnv.SpammerBlock(60, 10, 30, 50, 20), Is.EqualTo(0));
+        Assert.That(BillboardInstallEnv.SpammerBlock(1, 50, 30, 50, 20), Is.EqualTo(0), "the minimum itself passes");
+        // adventure level under its minimum -> 2
+        Assert.That(BillboardInstallEnv.SpammerBlock(60, 10, 19, 50, 20), Is.EqualTo(2));
+        // no kind 34 yet: both minimums 0, nothing blocks
+        Assert.That(BillboardInstallEnv.SpammerBlock(1, 1, 0, 0, 0), Is.EqualTo(0));
+
+        // CanInstallBillboard (uiitembillboarddialog.cpp:374-380): error 1 and 2 raise their notices and stop the install
+        var notices = new List<string>();
+        var e = ClearEnv();
+        e.SpammerBlockError = BillboardInstallEnv.SpammerBlock(1, 10, 30, 50, 20); e.MinSpammerLevel = 50; e.MinSpammerAdventureLevel = 20;
+        Assert.That(ItemBillboardDialogController.CanInstallBillboard(e, null, notices.Add), Is.False);
+        Assert.That(notices[^1], Is.EqualTo("s_common_block_for_spamer_not_enough_max_level"));
+        e = ClearEnv();
+        e.SpammerBlockError = BillboardInstallEnv.SpammerBlock(60, 10, 19, 50, 20); e.MinSpammerLevel = 50; e.MinSpammerAdventureLevel = 20;
+        Assert.That(ItemBillboardDialogController.CanInstallBillboard(e, null, notices.Add), Is.False);
+        Assert.That(notices[^1], Is.EqualTo("s_common_block_for_spamer_not_enough_adventure_level"));
+        e = ClearEnv();
+        e.SpammerBlockError = BillboardInstallEnv.SpammerBlock(60, 10, 30, 50, 20); e.MinSpammerLevel = 50; e.MinSpammerAdventureLevel = 20;
+        notices.Clear();
+        Assert.That(ItemBillboardDialogController.CanInstallBillboard(e, null, notices.Add), Is.True);
+        Assert.That(notices, Is.Empty);
+    }
+
+    [Test]
     public void CanInstallBillboardChecksAllSpatialAndStateGates()
     {
         // UIItemBillBoardDialog::CanInstallBillboard (@0x140c323f0, uiitembillboarddialog.cpp:367-513)

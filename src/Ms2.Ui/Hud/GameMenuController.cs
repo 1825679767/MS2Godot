@@ -623,6 +623,19 @@ public sealed class GameMenuController : UiController
         return false;
     }
 
+    /// <summary>FUN_1419381f0 @0x1419381f0 (uigamemenudialog.cpp:1201-1214), the dialog's handler of packet 0x53 (party, registered
+    /// in the ctor :797): modes 2, 3, 4, 7, 8 and 9 run FUN_14193a120 (<see cref="UpdateEventPopups"/>). Returns whether it ran.</summary>
+    public bool OnPartyPacket(int mode)
+    {
+        if (mode is not (2 or 3 or 4 or 7 or 8 or 9)) return false;
+        UpdateEventPopups();
+        return true;
+    }
+
+    /// <summary>OnNotifySurvivalState @0x14193a0f0 (uigamemenudialog.cpp:1578-1581, the "NotifySurvivalState" notify of the
+    /// survival manager, registered at :857): FUN_14193a120, <see cref="UpdateEventPopups"/>.</summary>
+    public void OnSurvivalState() => UpdateEventPopups();
+
     /// <summary>UIGameMenuDialog::m_menuText (menu id to event popup text, written by the GameMenuPopup events) in its walk order
     /// (<see cref="Ms2.Ui.GameMenuPopups.MenuTexts"/>).</summary>
     public Func<IReadOnlyList<KeyValuePair<int, string>>> MenuTexts = () => Array.Empty<KeyValuePair<int, string>>();

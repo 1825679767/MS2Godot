@@ -304,6 +304,8 @@ public partial class HudScene
             IsAvatarColorId = id => id == WornEquipment.AvatarColorItemId,
             NewItem = slots.NewItem,
             HasItemData = i => tables.Items.Get(i) != null,
+            IsHairId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.HR,
+            IsCapAttachId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.CapAttach == true,
             NextUid = () => --beautyPreviewUid,   // GenerateUniqueId is not recovered: a preview uid never meets a real one
         };
     }

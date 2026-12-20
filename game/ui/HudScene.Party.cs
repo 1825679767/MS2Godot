@@ -186,6 +186,7 @@ public partial class HudScene
         Action<PartyMessage> applied = msg =>
         {
             popupMenu?.OnPartyMessage(msg);                     // UIPopUpMenu's 0x53 handler
+            gameMenu?.OnPartyPacket(msg.Mode);                  // UIGameMenuDialog's 0x53 handler (FUN_1419381f0)
             if (PartyWindowOpen) party.OnPartyMessage(msg);     // UIPartyDialog::OnPartyPacket
             notices.OnApplied(partyBook, msg);                  // the manager handler's own lines, after the state
         };

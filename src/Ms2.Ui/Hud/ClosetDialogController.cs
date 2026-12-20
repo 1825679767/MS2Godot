@@ -505,30 +505,47 @@ public sealed class ClosetDialogController : UiController
         var box = MessageBoxQueue.Create(1, Fmt("s_closet_ask_save_tab_not_empty", tab.Index + 1, LayerName(Layer)), null, "");
         box.Append(tab.Index);
         box.Append(Layer);
-        box.Callback = (button, b) =>
-        {
-            if (button != 0) return true;
-            if (TabAt(b.ArgInt(0, -1)) is { HasInfo: true } t) SendSave(t.Index);
-            return true;
-        };
+        box.Callback = OnSaveConfirmed;
         ShowBox(box);
     }
 
-    void SendSave(int index) => Send(WardrobeRequest.SaveTab(index, Layer));
+    /// <summary>UIClosetDialog::OnSaveConfirmed (@0x140bdfdd0, uiclosetdialog.cpp:1244-1258): not on button 1; else the tab of
+    /// arg 0, when it has info, is saved with the layer of arg 1 (the layer the box was asked for, not the one shown now).</summary>
+    public bool OnSaveConfirmed(int button, MessageBoxData b)
+    {
+        if (button == 1) return true;
+        int index = b.ArgInt(0, -1), layer = b.ArgInt(1, 0);
+        if (index < 0) return true;
+        if (TabAt(index) is { HasInfo: true } t) SendSave(t.Index, layer);
+        return true;
+    }
 
+    void SendSave(int index) => SendSave(index, Layer);
+    void SendSave(int index, int layer) => Send(WardrobeRequest.SaveTab(index, layer));
+
+    /// <summary>UIClosetDialog::OnClear (@0x140bde400, uiclosetdialog.cpp:1024-1039): with the movie up (m_30), the question for the
+    /// selected tab, any tab (the info is checked when it is answered); the text is the key's, unformatted (:1032).</summary>
     public void OnClear()
     {
-        var tab = TabAt(Selected);
-        if (tab == null || !tab.HasInfo) return;
-        var box = MessageBoxQueue.Create(1, Fmt("s_closet_ask_clear_tab_not_empty", tab.Index + 1), null, "");
-        box.Append(tab.Index);
-        box.Callback = (button, b) =>
-        {
-            if (button != 0) return true;
-            if (TabAt(b.ArgInt(0, -1)) is { HasInfo: true, ItemsEmpty: false } t) Send(WardrobeRequest.ClearTab(t.Index));
-            return true;
-        };
+        if (Host?.Entity == null) return;
+        int index = Selected;
+        if (index < 0) return;
+        var box = MessageBoxQueue.Create(1, Str("s_closet_ask_clear_tab_not_empty"), null, "");
+        box.Append(index);
+        box.Callback = OnClearConfirmed;
         ShowBox(box);
+    }
+
+    /// <summary>UIClosetDialog::OnClearConfirmed (@0x140be00d0, uiclosetdialog.cpp:1290-1305): nothing once the movie is down (m_30,
+    /// :1292) or on button 1; else the tab of arg 0 is cleared when the server described it (CTab::IsEmpty false), saved items or not.</summary>
+    public bool OnClearConfirmed(int button, MessageBoxData b)
+    {
+        if (Host?.Entity == null) return true;
+        if (button == 1) return true;
+        int index = b.ArgInt(0, -1);
+        if (index < 0) return true;
+        if (TabAt(index) is { HasInfo: true } t) Send(WardrobeRequest.ClearTab(t.Index));
+        return true;
     }
 
     public void OnPutOn()

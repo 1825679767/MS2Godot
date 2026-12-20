@@ -48,10 +48,24 @@ public sealed class BillboardInstallEnv
 
     public bool HasLocalPlayer;
     public bool HasFieldData;
-    /// <summary>FUN_1409313b0 (unit_14092f420_accountsessionstate.cpp:989): 0 ok, 1 max level too low, 2 adventure level too low, else both.</summary>
+    /// <summary>FUN_1409313b0 (unit_14092f420_accountsessionstate.cpp:989): 0 ok, 1 max level too low, 2 adventure level too low, else both
+    /// (<see cref="SpammerBlock"/>).</summary>
     public int SpammerBlockError;
     public int MinSpammerLevel;
     public int MinSpammerAdventureLevel;
+
+    /// <summary>
+    /// FUN_1409313b0 (@0x1409313b0, unit_14092f420_accountsessionstate.cpp:989-1000): the higher of the account's highest character
+    /// level (DAT_143ab2944, <see cref="CharacterListController.HighestLevel"/>) and the player's level, both as u16, under the
+    /// server's minimum level (DAT_143ab2964) gives 1; else the player's adventure level under the minimum adventure level
+    /// (DAT_143ab2970, unsigned) gives 2; else 0.
+    /// </summary>
+    public static int SpammerBlock(int highestCharacterLevel, int level, int adventureLevel, int minLevel, int minAdventureLevel)
+    {
+        if (Math.Max((ushort)highestCharacterLevel, (ushort)level) < (ushort)minLevel) return 1;
+        if ((uint)adventureLevel < (uint)minAdventureLevel) return 2;
+        return 0;
+    }
     /// <summary>FUN_140930b10() || !FUN_140930b70() || the field data's massiveEventField == 1 (uiitembillboarddialog.cpp:385-386):
     /// the field enter's field type != 0, its instance type != 0, or a massive event field.</summary>
     public bool FieldDisallowsBillboard;

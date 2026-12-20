@@ -81,10 +81,18 @@ public partial class HudScene
             var np = Ms2Godot.World.FieldPortals.ToMs2(npc.Root.GlobalPosition);
             npcPositions.Add(new System.Numerics.Vector3((float)np.X, (float)np.Y, (float)np.Z));
         }
+        // DAT_143ab2944: RefreshSelection's highest level over the character list (the session's list is what the dialog's m_1a8
+        // held at its last list, add or delete); DAT_143ab2964 / 2970: OnGvg kind 34's minimums
+        int highest = Ms2.Ui.CharacterListController.HighestLevel(System.Linq.Enumerable.Select(
+            Ms2Godot.Flow.Session.Characters ?? new(), c => (int)(c.User?.Level ?? 0)));
+        var me = live.Me?.User;
         return new BillboardInstallEnv
         {
             HasLocalPlayer = hudModel.HasLocalPlayer && p != null,
             HasFieldData = fieldId != 0,
+            SpammerBlockError = BillboardInstallEnv.SpammerBlock(highest, me?.Level ?? 0, me?.PrestigeLevel ?? 0, live.SpammerMinLevel, live.SpammerMinAdventureLevel),
+            MinSpammerLevel = live.SpammerMinLevel,
+            MinSpammerAdventureLevel = live.SpammerMinAdventureLevel,
             // FUN_140930b10() || !FUN_140930b70() || massiveEventField == 1 (uiitembillboarddialog.cpp:385-386)
             FieldDisallowsBillboard = live.CurrentFieldType != 0 || live.CurrentInstanceType != 0 || live.CurrentFieldIsMassiveEvent,
             PlayerStateId = p?.ClientStateId ?? 0,

@@ -252,6 +252,62 @@ public class ClosetDialogTests
 
     [Test]
     [GameData]
+    public void ASaveAnsweredLaterSavesTheLayerTheBoxAskedFor()
+    {
+        // OnSaveConfirmed (@0x140bdfdd0): SendSave(arg 1, tab of arg 0); the shown layer may have changed since the box was asked
+        var (_, _, other) = Items();
+        if (other == 0) Assert.Ignore("no equipment item in this data");
+        var e = Open();
+        e.C.OnWardrobe(Tab(0, 0, "look", new WardrobeSlot(41, other, 8, 1)));
+        e.Sent.Clear();
+        e.C.OnSave();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1));
+        Assert.That((e.Boxes[0].ArgInt(0, -1), e.Boxes[0].ArgInt(1, -1)), Is.EqualTo((0, 0)), "the tab and the layer go into the box");
+        var asked = MessageBoxQueue.Create(1, "", null, "");
+        asked.Append(0);
+        asked.Append(2);
+        Assert.That(e.C.OnSaveConfirmed(0, asked), Is.True);
+        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { WardrobeRequest.SaveTab(0, 2) }));
+        e.Sent.Clear();
+        e.C.OnSaveConfirmed(1, asked);
+        Assert.That(e.Sent, Is.Empty, "button 1 sends nothing");
+    }
+
+    [Test]
+    [GameData]
+    public void ClearOfADescribedTabWithoutItemsIsSentToo()
+    {
+        // OnClearConfirmed (@0x140be00d0) checks CTab::IsEmpty (no info) only, not the saved items
+        var e = Open();
+        e.C.OnWardrobe(Tab(0, 0, "look"));
+        e.Sent.Clear();
+        e.C.OnClear();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1));
+        e.Boxes[0].Callback(0, e.Boxes[0]);
+        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { WardrobeRequest.ClearTab(0) }));
+    }
+
+    [Test]
+    [GameData]
+    public void AClearAnsweredAfterTheMovieWentDownSendsNothing()
+    {
+        // OnClearConfirmed (@0x140be00d0, uiclosetdialog.cpp:1292) and OnClear (:1027) return while m_30 (the movie) is 0;
+        // the question's text is the key's, unformatted (:1032)
+        var e = Open();
+        e.C.OnWardrobe(Tab(0, 0, "look"));
+        e.Sent.Clear();
+        e.C.OnClear();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1));
+        Assert.That(e.Boxes[0].Msg, Is.EqualTo(e.Host.Model.Tables.Common("s_closet_ask_clear_tab_not_empty") ?? ""));
+        e.Host.Unload();
+        e.Boxes[0].Callback(0, e.Boxes[0]);
+        Assert.That(e.Sent, Is.Empty, "the answer is dropped with the movie down");
+        e.C.OnClear();
+        Assert.That(e.Boxes, Has.Count.EqualTo(1), "no question without the movie");
+    }
+
+    [Test]
+    [GameData]
     public void PutOnNeedsItemsAndNoBattle()
     {
         var (_, _, other) = Items();

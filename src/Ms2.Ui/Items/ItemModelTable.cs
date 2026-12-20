@@ -101,10 +101,11 @@ public sealed class ItemModelTable
     /// Palette is "colorPalette" (FUN_140547250), DefaultColors is "defaultColorIndex" split at "," (default "-1"; GetIdAt
     /// :1049), MultiColor is more than one default (flag11), and ColorDelays is "colorDelay" split at "," (FUN_1405472d0
     /// @0x1405472d0, :1058). SlotTypes are the groups' types in order: ModelGroup::Load (0x140544cf0) reads "name" through
-    /// ReadSlotAttr and Parse_14021bdc0 (SlotType); a missing name keeps 0.
+    /// ReadSlotAttr and Parse_14021bdc0 (SlotType); a missing name keeps 0. CapAttach is ItemModelHead::IsCapAttach
+    /// (customize@capAttach; GMS2 customize/CP@attach): the cap sits on attach points the mirror editor moves.
     /// </summary>
     public sealed record Model(bool ColorEnabled, int Palette, IReadOnlyList<int> DefaultColors, IReadOnlyList<int> SlotTypes,
-        bool Scale = false, bool Rotation = false, bool Translation = false, IReadOnlyList<int> ColorDelays = null)
+        bool Scale = false, bool Rotation = false, bool Translation = false, IReadOnlyList<int> ColorDelays = null, bool CapAttach = false)
     {
         /// <summary>ItemModelHead::FUN_1405471d0 (itemdatastruct.cpp:1030-1034): any of the customize flags scale, rotation or
         /// translation (the cap transform the mirror editor offers); the talk with a mirror npc needs it of the worn cap.</summary>
@@ -134,7 +135,7 @@ public sealed class ItemModelTable
     /// <summary>ItemModelHead::Load (@0x140546a90, itemdatastruct.cpp:930-950) of a &lt;customize&gt; element (none: no dye).</summary>
     public static Model HeadOf(XElement customize, IReadOnlyList<int> slotTypes)
     {
-        bool color = false, scale = false, rotation = false, translation = false; int palette = 0;
+        bool color = false, scale = false, rotation = false, translation = false, capAttach = false; int palette = 0;
         var ids = new List<int>();
         IReadOnlyList<int> delays = Array.Empty<int>();
         if (customize != null)
@@ -143,6 +144,7 @@ public sealed class ItemModelTable
             ItemData.Bool(customize, "scale", ref scale);
             ItemData.Bool(customize, "rotation", ref rotation);
             ItemData.Bool(customize, "translation", ref translation);
+            capAttach = (string)customize.Attribute("capAttach") == "1" || (string)customize.Element("CP")?.Attribute("attach") == "1";
             // GMS2 presets spell the transform flags per part instead: <customize><HR scale pony/>, <FD scale rotation translation/>
             // or <CP scale xrotation yrotation zrotation/></customize>; no KMS model has those children. The model's own part
             // counts (its first slot; a cap without slots, as before), so a hair's flags are the ones its KMS row carries on the
@@ -162,7 +164,7 @@ public sealed class ItemModelTable
             }
             if (palette == 0) color = false;
         }
-        return new Model(color, palette, ids, slotTypes, scale, rotation, translation, delays);
+        return new Model(color, palette, ids, slotTypes, scale, rotation, translation, delays, capAttach);
     }
 
     /// <summary>

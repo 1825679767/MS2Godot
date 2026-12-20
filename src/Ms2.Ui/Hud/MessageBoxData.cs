@@ -453,10 +453,14 @@ public sealed class MessageBoxData
 
     /// <summary>FillObj @0x141a034d0, for the members this port keeps: the common members, the timer (4), the input (2), the first item
     /// (1), the check boxes (8), the size (0x10) and the terms boxes' agreement (WriteAgreement @0x141a056f0, types 0x1b,
-    /// 0x1c and 0x1f), the UGC terms flags (FillUgcNoticeObj, 0x1e) and the hyper link (0x40); the second item and the other per-type members are not ported.
+    /// 0x1c and 0x1f), the UGC terms flags (FillUgcNoticeObj, 0x1e), the hyper link (0x40) and the per-type members of
+    /// FillObjByType (@0x141a051e0, uimessageboxdata.cpp:401-447) but FillTwoLabelObj (0xf).
     /// <paramref name="showModaless"/> is FUN_14151f9c0, <paramref name="rbMerat"/> is feature 0x61. <paramref name="model"/>
-    /// holds the item slot bindings (CreateItemInfoSlot); without it the item block is left out.</summary>
-    public Dictionary<string, object> FillObj(bool showModaless, bool rbMerat = false, UiModel model = null)
+    /// holds the item slot bindings (CreateItemInfoSlot) and the features; without it the item block is left out and every
+    /// feature is off. <paramref name="localize"/> is GFxManager::Localize ("$key" to its text; null leaves the key),
+    /// <paramref name="padKind"/> is MS2InputService::GetPadKind (0 none, 1 XInput, 2 DualShock, 3 Steam).</summary>
+    public Dictionary<string, object> FillObj(bool showModaless, bool rbMerat = false, UiModel model = null,
+        Func<string, string> localize = null, int padKind = 0)
     {
         var o = new Dictionary<string, object>
         {
@@ -546,11 +550,18 @@ public sealed class MessageBoxData
             o["charDetail"] = CharDetail;
             o["profile"] = Profile;
         }
+        if (Type == 0x15)                               // FillGroupObj (@0x141a05470, uimessageboxdata.cpp:459-465)
+        {
+            o["alpha"] = ArgInt(1, 0);
+            o["groupName"] = ArgString(0, "");
+        }
         if (Type == 0x16 && Choices.Count > 0)          // FillGroupListObj (@0x141a05540, uimessageboxdata.cpp:468)
             o["dropdownList"] = Choices.Select(c => (object)new Dictionary<string, object> { ["label"] = c }).ToList();
         if (Type == 0x23 && model != null) o["requireItems"] = FillRequireItems(model);
         if (Type == 0x25 && model != null) o["dropdownList"] = FillClubBuffList(model);   // FUN_141a05f30, then FillBuffObj
         if (Type is 0x20 or 0x24 or 0x25 or 0x26 && model != null) FillBuffObj(o, model);
+        if (Type == 0x21) o["itemLockConfirmDesc"] = ItemLockConfirmDesc(model, localize);
+        if (Type == 6) FillInputSelectList(o, model, padKind);
         if ((Flags & 8) != 0)
         {
             if (Check0.Length > 0) o["checkbox0"] = Check0;
@@ -583,6 +594,38 @@ public sealed class MessageBoxData
         // uimessageboxdata.cpp:226-230: each extra value is set on the object (FUN_1409adbe0), in the map's key order
         foreach (var kv in Values) o[kv.Key] = kv.Value;
         return o;
+    }
+
+    /// <summary>FillItemLockConfirmObj @0x141a05930 (uimessageboxdata.cpp:515-528): the lock's "enable" text (with feature 0x38
+    /// its repacking line), a blank line, then the "disable" text (with feature 0x2e its socket line) and its remake-option line.</summary>
+    static string ItemLockConfirmDesc(UiModel model, Func<string, string> localize)
+    {
+        string L(string key) => localize?.Invoke(key) ?? key;
+        bool On(int id) => model?.IsFeatureEnabled(id) == true;
+        string enable = L("$s_itemlock_msgbox_lock_desc_enable");
+        if (On(0x38)) enable += L("$s_itemlock_msgbox_lock_desc_enable_repacking");
+        string disable = L("$s_itemlock_msgbox_lock_desc_disable");
+        if (On(0x2e)) disable += L("$s_itemlock_msgbox_lock_desc_disable_socket");
+        disable += L("$s_itemlock_msgbox_lock_desc_disable_remakeoption");
+        return enable + "\n\n" + disable;
+    }
+
+    /// <summary>FillInputSelectList @0x141a06250 (uimessageboxdata.cpp:582-600): "index" is the first argument (when there is
+    /// one); "inputList" is the keyboard entry, then with feature 0xb5 the pad's entry by GetPadKind (1 Xbox, 2 PS, 3 Steam).
+    /// The entries stay "$" keys; the movie localizes them.</summary>
+    void FillInputSelectList(Dictionary<string, object> o, UiModel model, int padKind)
+    {
+        if (Args.Count > 0) o["index"] = Args[0];
+        var list = new List<object> { "$s_gameoption_input_select_keyboard" };
+        if (model?.IsFeatureEnabled(Feature.GamePad) == true)
+        {
+            string pad = padKind switch
+            {
+                1 => "$s_gameoption_input_select_xbox", 2 => "$s_gameoption_input_select_ps", 3 => "$s_gameoption_input_select_steam", _ => null,
+            };
+            if (pad != null) list.Add(pad);
+        }
+        o["inputList"] = list;
     }
 
     /// <summary>FillRequireItemsObj @0x141a05bd0: per required item the bag "MsgBoxRequieData_&lt;id&gt;_&lt;i&gt;" (the item

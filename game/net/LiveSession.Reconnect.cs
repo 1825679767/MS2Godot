@@ -136,6 +136,14 @@ public partial class LiveSession
     /// seconds (UIBlueprintMarketDialog::Preview @0x140bbc870 waits it times 1000 ms); 0 until the server sends it.</summary>
     public int BlueprintPreviewCooldownSeconds { get; private set; }
 
+    /// <summary>OnGvg kind 34's first value (DAT_143ab2964, networkservice.cpp:829): the max character level FUN_1409313b0
+    /// (unit_14092f420_accountsessionstate.cpp:989-1000) asks of a billboard install; 0 until the server sends it.</summary>
+    public int SpammerMinLevel { get; private set; }
+
+    /// <summary>OnGvg kind 34's second value (DAT_143ab2970, networkservice.cpp:829): the adventure level FUN_1409313b0 asks of a
+    /// billboard install; 0 until the server sends it.</summary>
+    public int SpammerMinAdventureLevel { get; private set; }
+
     /// <summary>CNetworkService::OnGvg (@0x14153a8f0, networkservice.cpp:811-832): ClientSession already applied kind 43 to the socket;
     /// kind 7 updates <see cref="ContentShutdown"/> (:817); kind 42 sets the dungeon record's rates (OnRates, :819); kind 34 keeps
     /// its values (DAT_143ab2964 / 2970 / 2974, :829); the rest is decoded for the live check log only.</summary>
@@ -143,7 +151,12 @@ public partial class LiveSession
     {
         if (GvgOptions.FindContentShutdown(p.Reader()) is { } shutdown) ContentShutdown.Apply(shutdown.DisabledContents);
         if (GvgOptions.FindDungeonRates(p.Reader()) is { } rates) DungeonRecords.OnRates(rates.RateA, rates.RateB);
-        if (GvgOptions.FindGroupState(p.Reader()) is { } group) BlueprintPreviewCooldownSeconds = group.Value2;
+        if (GvgOptions.FindGroupState(p.Reader()) is { } group)
+        {
+            SpammerMinLevel = (ushort)group.Value0;
+            SpammerMinAdventureLevel = group.Value1;
+            BlueprintPreviewCooldownSeconds = group.Value2;
+        }
         if (!LiveCheck) return;
         var entries = GvgOptions.ReadAll(p.Reader());
         GD.Print($"live: Gvg ({entries.Count} group(s): {string.Join(", ", entries.Select(e => e.Kind))})");
