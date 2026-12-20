@@ -9,7 +9,8 @@ using Ms2.Formats.Pack;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless check (res://tests/model_map_filter_check.tscn, game data) of the model shaders' map filter modes
+/// Check (res://tests/model_map_filter_check.tscn, game data, needs a renderer: it reads its draws back, so not
+/// --headless) of the model shaders' map filter modes
 /// (ModelBuilder.UvFilter, field_uv's uv_filter, ms2_map_tex): the bow, knuckle and throwing star enchant glows
 /// (item/enchant, the +12..+15 weapon glow) draw their sparks' base and glow maps NEAREST. The client sets the map's filter
 /// mode on its texture stage (MS2FragmentShader::PrepareTextureStage, ms2fragmentshader.cpp:463, :682;
@@ -136,6 +137,7 @@ public partial class ModelMapFilterCheck : Node
         {
             var a = nearest.GetTexture().GetImage();
             var b = trilerp.GetTexture().GetImage();
+            if (a == null || b == null) { fails.Add($"{name}: no image read back (no renderer, e.g. --headless)"); continue; }
             var (nLit, nEqual) = Flat(a);
             var (tLit, tEqual) = Flat(b);
             int differ = Differ(a, b);
