@@ -284,7 +284,7 @@ public sealed class GameStrings
 
     /// <summary>Whether the client's cache of the table reads <paramref name="attr"/> (CStringTable::FUN_141813c80: "name", or
     /// the customValue parser's attribute, stringFieldEnterance's uiDescription).</summary>
-    bool LoadsAttribute(string name, string attr)
+    public bool LoadsAttribute(string name, string attr)
     {
         if (!IsClientTable(name)) return false;
         return clientAttrs.Contains((name.ToLowerInvariant(), attr));

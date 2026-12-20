@@ -226,7 +226,11 @@ public class BossNoticeTests
         Assert.That(rows.Select(r => r.Key), Is.EqualTo(new[] { (uint)ArmoredChecky }), "the data's one BossRegen row");
         var p = rows[0].Param;
         Assert.That((p.Kind, p.Icon, p.Duration, p.Sound, p.Scripts), Is.EqualTo((0, "Neirin_surprise", 10000, "ko/Npc/00002113", new[] { 93000158 })));
-        Assert.That(tables.SidePopupScript(93000158), Does.Contain("$npcName:23000094$"));
+        // the client's string load replaces the object word with the npc's name
+        var popup = tables.SidePopupScript(93000158);
+        Assert.That(tables.NpcName(23000094), Is.Not.Empty);
+        Assert.That(popup, Does.Contain(tables.NpcName(23000094)));
+        Assert.That(popup, Does.Not.Contain("$npcName"));
         Assert.That(tables.BossNotifyAbsLevel, Is.EqualTo(1), "Constants BossNotifyAbsLevel");
     }
 
