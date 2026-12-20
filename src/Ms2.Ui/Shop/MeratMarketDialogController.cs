@@ -775,53 +775,108 @@ public sealed partial class MeratMarketDialogController : UiController
 
     /// <summary>OnProductStateChanged (@0x14130deb0, uimeratmarketdialog.cpp:6217), from 0x15 (OnProductSaleStateChanged,
     /// meratmarketman.cpp:2379): my shop's page gets changeState with {saleState, period}, the product key and the preview model's
-    /// index when it shows the product (the preview model m_model is not ported: -1). STILL-OPEN: the item log (0xa32, my shop's
-    /// tab with state 3 and sale kind 1).</summary>
+    /// index (m_model.IndexOf: the client never fills m_model, so it is always -1 there too); then on my shop's tab a product
+    /// that went to state 3 with sale kind 1 shows its item with common 0xa32 (:6238-6257).</summary>
     public void OnProductStateChanged(MeratProduct p)
     {
         if (Host?.Entity == null || p?.Ugc is not { } u) return;
         if (Page(4) is { } page)
             Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd))),
                 MeratMarketRows.Key(p.Key), -1);
+        if (Tab == 4 && u.State == 3 && u.SellKind == 1) ShowProductItemMessage(p, 0xa32);
     }
 
     /// <summary>OnRegisterItem (@0x14130e2e0, uimeratmarketdialog.cpp:6262), from 0x0d: on my shop's tab registerItemComplete with
-    /// the row, then RefreshMyShop. STILL-OPEN: the item log (FUN_141349ae0 0xa33).</summary>
+    /// the row, the product's item with common 0xa33, then RefreshMyShop.</summary>
     public void OnRegisterItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Tab == 4 && Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "registerItemComplete", Host.ToAs(row));
+        ShowProductItemMessage(p, 0xa33);
         RefreshMyShop();
     }
 
     /// <summary>OnRemoveItem (@0x14130e560, uimeratmarketdialog.cpp:6287), from 0x0e: removeItemComplete with the listing id as
-    /// text and the preview model's index when it shows the product (the preview model m_model is not ported: -1), then
-    /// RefreshMyShop. STILL-OPEN: the item log (0xa34).</summary>
+    /// text and the preview model's index (m_model's key never matches: -1, as in the client), the product's item with common
+    /// 0xa34, then RefreshMyShop.</summary>
     public void OnRemoveItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Page(4) is { } page)
             Host.Invoke(page, "removeItemComplete", (p.Ugc?.Uid ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture), -1);
+        ShowProductItemMessage(p, 0xa34);
         RefreshMyShop();
     }
 
-    /// <summary>OnUpdateItem (@0x14130e790, uimeratmarketdialog.cpp:6311), from 0x12 / 0x13: updateItemData with the row, then the
-    /// register dialog closed when the product has an item (CreateProductItem @0x140ebc070). STILL-OPEN: the item log (0xa35).</summary>
+    /// <summary>OnUpdateItem (@0x14130e790, uimeratmarketdialog.cpp:6311), from 0x12 / 0x13: updateItemData with the row, then when
+    /// the product has an item (CreateProductItem @0x140ebc070) the register dialog closed and the item shown with common 0xa35.</summary>
     public void OnUpdateItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "updateItemData", Host.ToAs(row));
-        if (HasProductItem(p)) CloseRegisterDialog();
+        if (CreateProductItem(p) is not { } item) return;
+        CloseRegisterDialog();
+        ShowItemMessageBox(item, Common(0xa35));
     }
 
-    /// <summary>CreateProductItem (@0x140ebc070) is not null: the item of the product (a music score's item of the constants for
-    /// a music product, category 400..499).</summary>
-    bool HasProductItem(MeratProduct p) => p.Kind switch
+    /// <summary>FUN_141349ae0 (unit_141347b10.cpp:504): the product's item (CreateProductItem) in an item box with common
+    /// <paramref name="stringId"/>; nothing when the product has no item.</summary>
+    void ShowProductItemMessage(MeratProduct p, int stringId)
     {
-        1 => p.Ugc != null && (p.Ugc.CategoryId is >= 400 and <= 499 || Model.Tables.Items.Get(p.Ugc.ItemId) != null),
-        0 => p.Premium != null && Model.Tables.Items.Get(p.Premium.ItemId) != null,
-        _ => false,
-    };
+        if (CreateProductItem(p) is { } item) ShowItemMessageBox(item, Common(stringId));
+    }
+
+    /// <summary>ShowItemMessageBox (@0x141349ba0, unit_141347b10.cpp:518): a type 0x11 box with the text, a callback that only
+    /// closes it, no sound (every caller passes an empty one) and the item entry (its name coloured by rarity, count 0, max
+    /// -1, price -1, unit count 1).</summary>
+    void ShowItemMessageBox(Item item, string text)
+    {
+        var box = MessageBoxQueue.Create(0x11, text, null, "");
+        box.Callback = (_, _) => true;   // FUN_141349e10
+        box.SetItemEntry(item, new ItemTooltip(Model, 0).Name(item), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
+        ShowData(box);
+    }
+
+    /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
+    /// a music product is made of.</summary>
+    public int MusicScoreItemId = 35100001;
+
+    /// <summary>CreateProductItem (@0x140ebc070, uimeratmarketcommon.cpp:254): a UGC product's item (the score item of the
+    /// constants for music, category 400..499) at the item's grade (m_n1f8 = GetItemGrade, ugcdef.cpp:2091), with the score
+    /// copied in (SetFromScoreInfo, itemsocketsystemutil.cpp:1816) and, when the item has a UGC block, the look and (a type 0x16
+    /// item) the blueprint; a premium product's item at its grade; null for an unknown item.</summary>
+    public Item CreateProductItem(MeratProduct p)
+    {
+        if (Host?.Model is not { } model || p == null) return null;
+        var items = model.Tables.Items;
+        if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
+        if (p.Kind != 1 || p.Ugc is not { } u) return null;
+        bool music = MeratHeldProducts.IsMusicType(u);
+        var data = items.Get(music ? MusicScoreItemId : u.ItemId);
+        if (data == null) return null;
+        var item = Item.Create(data, items.Get(u.ItemId)?.Rank ?? 0);
+        var rec = new Ms2.Net.Packets.EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };
+        if (music && u.Music is { } m)
+        {
+            rec.HasMusic = true;
+            rec.MusicDuration = m.Length; rec.MusicCategory = m.Instrument;      // m_n18 = info.m_n20, m_n1c = info.m_n24
+            rec.MusicTitle = m.Text30 ?? ""; rec.MusicWriter = m.Text28 ?? "";   // m_str28 = info.m_str30, m_str20 = info.m_str28
+            rec.MusicState = 1;                                                  // m_n38 = 1
+        }
+        if (data.HasCubeTextureMesh || data.IsUgcType)
+        {
+            rec.HasUgc = true;
+            rec.Ugc = u.Look;
+            if (data.IsUgcType && u.Blueprint is { } b)                          // CItem::FUN_140526010: GetType() == 0x16
+                rec.Blueprint = new Ms2.Net.Packets.UgcBlueprint
+                {
+                    Uid = b.Uid, Length = b.Length, Width = b.Width, Height = b.Height, CreationTime = b.CreationTime, Type = b.Type,
+                    AccountId = b.AccountId, CharacterId = b.CharacterId, CharacterName = b.Name ?? "",
+                };
+        }
+        item.Record = rec;
+        return item;
+    }
 
     /// <summary>GetPage (@0x14130a410, uimeratmarketdialog.cpp:5500): the layer's child named the tab's name and "Page" (the
     /// movie's createPage adds it with addChild, so it is a child, not a member).</summary>
