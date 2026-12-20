@@ -1561,6 +1561,7 @@ public partial class LiveSession : Node
                 return false;
             };
             guilds.CommonBox = id => CommonBoxSink?.Invoke(id);
+            guilds.GuildVsGameOpen = () => EventStates.GuildVsGameOpen;   // CGameRule::IsGuildVsGameOpen
             return guilds;
         }
     }

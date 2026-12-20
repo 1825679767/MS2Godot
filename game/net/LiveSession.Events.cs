@@ -45,8 +45,16 @@ public partial class LiveSession
     /// <summary>The running FinishPayback events (GameEventManagerCli::IsEnabled(L"FinishPayback")), kept across fields.</summary>
     public readonly HeldEventContexts<FinishPaybackEvent> FinishPaybacks = new(e => e.Id);
     /// <summary>GameEventManagerCli's held events per type name (IsEnabled), kept across fields.</summary>
-    public GameEventStates EventStates => eventStates ??= new GameEventStates { GuildChampionshipFeature = ChampionshipFeature };
+    public GameEventStates EventStates => eventStates ??= NewEventStates();
     GameEventStates eventStates;
+
+    GameEventStates NewEventStates()
+    {
+        var states = new GameEventStates { GuildChampionshipFeature = ChampionshipFeature };
+        // GameEventGuildVsGameOpen::OnStart (gameevent.cpp:4632): CGuildManager::NotifyVsGameCanRegister
+        states.GuildVsGameStarted += () => Guilds.NotifyVsGameCanRegister();
+        return states;
+    }
     /// <summary>CGameEventValueFestival's running festivals (GameEventFestival), kept across fields.</summary>
     public readonly HeldEventContexts<FestivalEvent> Festivals = new(e => e.Id);
 
