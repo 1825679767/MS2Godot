@@ -18,7 +18,11 @@ namespace Ms2.Ui.Hud;
 /// notifySlotUse (vfunc_14) comes either; SelectSourceItem (@0x140c63bb0) and SelectIngredientItem (@0x140c64390) play no sound.
 /// The fee is FUN_1418fec00(1, meso, false) (:2391): the feature variant FUN_14036d6d0 only applies to currency 3 with bAlt
 /// (uicommon.cpp FUN_1418fec00), never to meso.</para>
-/// <para>STILL-OPEN: FUN_1422dd1d0 and vfunc_24(true) of the tile lists.</para>
+/// <para>Not ported, because nothing differs: the client resets (FUN_1422dd1d0, the data provider's cleanUp) and validates (vfunc_24(true))
+/// the source and ingredient tile lists around the bagId (@0x140c5d530, @0x140c63a00, @0x140c63d40). In the movie the bagId setter
+/// rebuilds the data provider itself, so a rebuilt bag keeps no row of the last one and the list is validated when it is shown
+/// (ARebuiltTileListKeepsNoRowOfTheLastBag runs the rebuild with a shorter bag). The tab bar's vfunc_24(true) (:741) is the
+/// dialog's, not this page's.</para>
 /// </summary>
 public sealed partial class LapenshardUpgradeTabPage
 {

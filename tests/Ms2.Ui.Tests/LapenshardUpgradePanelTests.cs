@@ -122,6 +122,27 @@ public class LapenshardUpgradePanelTests
 
     [Test]
     [GameData]
+    public void ARebuiltTileListKeepsNoRowOfTheLastBag()
+    {
+        // the client empties the list (FUN_1422dd1d0) and validates it (vfunc_24(true)) around the bagId; the movie does both when the bagId changes
+        var r = Load(t => { var x = Rows(t); return new[] { Make(t, x.Source, 11, 1), Make(t, x.Source, 13, 1), Make(t, x.Fodder, 12, 3) }; });
+        var h = r.Host;
+        var page = h.Get(h.Child("m_body"), "m_upgradePage");
+        var bag = h.Get(page, "m_sourceItemBag") ?? h.Child("m_sourceItemBag", page);
+        Assert.That(bag, Is.Not.Null);
+        int Rows_() => (int)Convert.ToDouble(h.Get(h.Get(bag, "dataProvider"), "length"));
+        Assert.That(Rows_(), Is.EqualTo(r.Page.SourceItems.Count));
+        int before = r.Page.SourceItems.Count;
+        r.Bag.RemoveAll(i => i.Uid == 13);
+        r.C.NotifyPage(2);
+        for (int i = 0; i < 10; i++) r.Tick();
+        Assert.That(r.Page.SourceItems.Count, Is.EqualTo(before - 1));
+        Assert.That(Rows_(), Is.EqualTo(r.Page.SourceItems.Count), "no row of the last bag stays in the list");
+        Assert.That(h.Get(bag, "initialized"), Is.EqualTo(true), "validated");
+    }
+
+    [Test]
+    [GameData]
     public void SelectingASourceFillsTheIngredientBagAndTheSlotPanel()
     {
         var r = Load(t => { var x = Rows(t); return new[] { Make(t, x.Source, 11, 1), Make(t, x.Fodder, 12, 3) }; });
