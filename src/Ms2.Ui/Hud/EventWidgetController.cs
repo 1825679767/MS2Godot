@@ -198,23 +198,65 @@ public sealed class LevelUpPackageWidgetController : EventWidgetController
 }
 
 /// <summary>
-/// UIBurningEventWidgetDialog (UI id 0x4f6a): the burning level-up event, from the game event's contexts
-/// (CGameEventValueBurningLevelup::GetAll) and the player's event values (DAT_143ab2fc0). Neither is fed yet; with no
-/// context vfunc_84 (@0x140c5a220) and vfunc_85 (@0x140c5a420) give 0, so the widget stays closed.
+/// UIBurningEventWidgetDialog (UI id 0x4f6a, uileveluppackagewidgetdialog.cpp:441-590): the burning level-up event's reward widget, from
+/// the running events' contexts (CGameEventValueBurningLevelup::GetAll, <see cref="BurningLevelupEvents"/>) and the player's event values
+/// (DAT_143ab2fc0, list 0).
 /// </summary>
 public sealed class BurningEventWidgetController : EventWidgetController
 {
+    readonly UiModel model;
+
     public override string TypeName => "BurningEventWidget";      // GetTypeName (@0x140c5a0b0)
 
+    /// <summary>The running burning events (the game rule's CGameEventValueBurningLevelup).</summary>
+    public BurningLevelupEvents Events;
+    /// <summary>The player's event values (DAT_143ab2fc0).</summary>
+    public Func<GameEventUserValues> Values = () => null;
+    /// <summary>The local character's id (PC::FUN_141656a80).</summary>
+    public Func<long> CharacterId = () => 0;
+    /// <summary>FUN_140710590 of EventReward u8 0x0f, i32 the event id.</summary>
+    public Action<int> SendClaim;
+
+    /// <summary>m_190: the event id of the context vfunc_85 last showed.</summary>
+    public int EventId { get; private set; }
+
     /// <summary>The ctor (@0x140c59f10): the binder "BurningEventWidget".</summary>
-    public BurningEventWidgetController(UiModel model) { Binder = new ItemSlotBinder(model, "BurningEventWidget"); }
+    public BurningEventWidgetController(UiModel model)
+    {
+        this.model = model;
+        Binder = new ItemSlotBinder(model, "BurningEventWidget");
+        ClickReward += OnClickReward;
+    }
 
-    public override bool ShouldOpen() => false;
+    /// <summary>vfunc_84 (@0x140c5a220): a local player and a context with rewards, picked for the character and not taken.</summary>
+    public override bool ShouldOpen() => model.HasLocalPlayer && Events?.WidgetContext(Values(), CharacterId()) != null;
 
+    /// <summary>vfunc_85 (@0x140c5a420): the base's; with a local player, the first context with rewards picked for the character and not taken
+    /// (m_190 = its event id): the title (GetStringCommonByKey of its reward title key), the first reward item bound as a new item (its rarity
+    /// and count), the end level as the max, the level as the current value and "{level}/{endLevel}".</summary>
     protected override bool BuildData(Dictionary<string, object> data)
     {
         base.BuildData(data);
-        return false;
+        if (!model.HasLocalPlayer) return false;
+        var e = Events?.WidgetContext(Values(), CharacterId());
+        if (e == null) return false;
+        EventId = e.EventId;
+        var reward = e.RewardItems[0];
+        int level = (ushort)model.Player.Level;
+        data["title"] = model.Tables?.Common(e.RewardUiTitleKey) ?? "";
+        data["binding"] = Binder.BindNewItem(reward.ItemId, reward.Rank, reward.Count);
+        data["max"] = e.EndLevel;
+        data["current"] = level;
+        data["text"] = $"{level}/{e.EndLevel}";
+        return true;
+    }
+
+    /// <summary>vfunc_86 (@0x140c5a930), onClickReward: with a local player, EventReward 0x0f with m_190 when <see cref="BurningLevelupEvents.CanClaim"/>.</summary>
+    void OnClickReward()
+    {
+        if (!model.HasLocalPlayer || Events == null) return;
+        if (!Events.CanClaim(EventId, Values(), CharacterId())) return;
+        SendClaim?.Invoke(EventId);
     }
 
     /// <summary>vfunc_oa0_9 (@0x140c5a1f0): a level change updates the data.</summary>

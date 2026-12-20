@@ -21,7 +21,7 @@ public partial class LiveSession
     {
         if (Me.User is not { } u) return null;
         return new NametagSymbols.Player(u.Level, u.PrestigeLevel, u.GmGrade, Me.Titles, AchieveSum, ServerTime, Me.PremiumTime,
-            u.Birthday, u.MentorRole, u.SurvivalLevel, ShownGear(Me.Equips));
+            u.Birthday, u.MentorRole, u.SurvivalLevel, ShownGear(Me.Equips), id => BurningLevelups.NametagMet(id, UserValues, u.CharacterId));
     }
 
     /// <summary>The (rarity, enchant level) of the shown game-layer items among a player's worn ones (the symbol conditions'
@@ -53,8 +53,7 @@ public partial class LiveSession
     /// <summary>
     /// MyPC::SendNametag (@0x14152fc20, from MyPC::vfunc_53's end): once a second, when the symbol's condition (CheckCondition) differs
     /// from the shown flag the server last gave, the own symbol is sent again so the server shows or hides it. Only the conditions
-    /// <see cref="NametagSymbols"/> evaluates take part: a burning symbol (its widget is not fed) would read as "not met" here and
-    /// be sent every second.
+    /// <see cref="NametagSymbols"/> evaluates take part (every condition but none).
     /// </summary>
     void TickNametag()
     {

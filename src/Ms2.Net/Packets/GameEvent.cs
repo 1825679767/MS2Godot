@@ -96,6 +96,16 @@ public sealed record CollectItemGroupEvent(int Id, int EventId, string Name, lon
 /// reward rows, the ticket item id (m_20: the rps state's FUN_140b883c0 counts it in the inventory; the dialog reads only m_48), the key (m_48) the play count (user value 0x708) and the received list (0x709) are held under, and the end time.</summary>
 public sealed record RpsEvent(int Id, string Title, IReadOnlyList<RpsReward> Rewards, int UnreadValue, int Key, long EndTime);
 
+/// <summary>One GameEventBurningLevelup (BurningLevelupContext::Read @0x140404920, commonfiles/gameeventcontext.cpp:2022; the class at gameevent.h:194-230):
+/// the game event's id, the event id (m_eventId, the key of the attend values 2000-2004), the end time, the burning level range (m_beginLevel and
+/// m_endLevel, read as i32 and kept as u16), the bonus (m_burningBonus) and additional effect, the four popup string keys, the name tag symbol the
+/// event lends (m_equipNametagSymbolId), the target set (m_28), the reward items, and the jumping item with its target level (m_8c, u16), the
+/// tutorial end field and its three string keys (all empty and 0 when the bool before them is false).</summary>
+public sealed record BurningLevelupEvent(int Id, int EventId, long EndTime, int BeginLevel, int EndLevel, int BurningBonus, int AdditionalEffectId,
+    string SetCharacterPopupKey, string SetCharacterPopupBottomKey, string DescPopupKey, string RewardUiTitleKey, short EquipNametagSymbolId,
+    IReadOnlyList<int> Targets, IReadOnlyList<GuildStorageItem> RewardItems, GuildStorageItem? JumpingItem, int TargetLevel, int TutorialEndFieldId,
+    string JumpingItemDescPopupKey, string JumpingItemNotifyKey, string JumpingCompleteKey);
+
 /// <summary>One GameEventCashAttend (gameeventcontext.cpp:497): the event id, its begin and end (unix times), the AttendGiftData table whose
 /// groups are its days, the icon item (its name is the event's name, the button's slot shows it) and the description the tooltip shows.</summary>
 public sealed record CashAttendEvent(int Id, long Begin, long End, int TableId, int IconItem, string Desc);
@@ -1203,15 +1213,33 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                     bonusFlag, bonus2, resources, value, tree, waterItem, stateWater, stateBonus, extra));
                 return true;
             }
-            case "BurningLevelup":      // :6042, BurningLevelupContext::Read
+            case "BurningLevelup":      // :6042 (GameEventBurningLevelup::vfunc_4 @0x1403d2800): the base id, then BurningLevelupContext::Read
             {
-                r.ReadInt(); r.ReadInt(); r.ReadLong(); r.ReadInt(); r.ReadInt(); r.ReadInt(); r.ReadInt();
-                W(r); W(r); W(r); W(r); r.ReadShort();
+                int id = r.ReadInt();
+                int eventId = r.ReadInt();
+                long endTime = r.ReadLong();
+                int beginLevel = (ushort)r.ReadInt(), endLevel = (ushort)r.ReadInt();
+                int bonus = r.ReadInt(), effect = r.ReadInt();
+                string setPopup = r.ReadUnicodeString(), setPopupBottom = r.ReadUnicodeString(), descPopup = r.ReadUnicodeString(), rewardTitle = r.ReadUnicodeString();
+                short symbol = r.ReadShort();
                 int n = (ushort)r.ReadShort();
-                for (int i = 0; i < n; i++) r.ReadInt();
+                var targets = new List<int>(n);
+                for (int i = 0; i < n; i++) targets.Add(r.ReadInt());
                 uint m = (uint)r.ReadInt();
-                for (uint i = 0; i < m; i++) Item(r);
-                if (r.ReadBool()) { Item(r); r.ReadInt(); r.ReadInt(); W(r); W(r); W(r); }
+                var rewards = new List<GuildStorageItem>(m < 4096 ? (int)m : 0);
+                for (uint i = 0; i < m; i++) rewards.Add(GuildStorageItem.Read(r));
+                GuildStorageItem? jumping = null;
+                int targetLevel = 0, tutorialEndField = 0;
+                string jumpingDesc = "", jumpingNotify = "", jumpingComplete = "";
+                if (r.ReadBool())
+                {
+                    jumping = GuildStorageItem.Read(r);
+                    targetLevel = (ushort)r.ReadInt();
+                    tutorialEndField = r.ReadInt();
+                    jumpingDesc = r.ReadUnicodeString(); jumpingNotify = r.ReadUnicodeString(); jumpingComplete = r.ReadUnicodeString();
+                }
+                contexts?.Add(new BurningLevelupEvent(id, eventId, endTime, beginLevel, endLevel, bonus, effect, setPopup, setPopupBottom, descPopup,
+                    rewardTitle, symbol, targets, rewards, jumping, targetLevel, tutorialEndField, jumpingDesc, jumpingNotify, jumpingComplete));
                 return true;
             }
             case "Festival":            // :6100, FestivalContext::Read: id, B, B

@@ -57,6 +57,12 @@ public partial class LiveSession
 
     /// <summary>The running time run event (CGameRule::GetTimeRunEvent, set by TimeRunEvent's OnStart and cleared by its vfunc_6), kept across fields.</summary>
     public readonly HeldEventContexts<TimeRunEvent> TimeRuns = new(e => e.Id);
+    /// <summary>The running burning level-up events (GameEventBurningLevelup) and the event the burning widget holds, kept across fields.</summary>
+    public readonly Ms2.Ui.BurningLevelupEvents BurningLevelups = new();
+    /// <summary>EventReward 0x0f / 0x11 for the running burning events (GameEventBurningLevelupCli::FUN_140ce7250 @0x140ce7250).</summary>
+    public event Action<BurningLevelupReply> BurningLevelupReplied;
+    /// <summary>The reward button's EventReward 0x0f (UIBurningEventWidgetDialog vfunc_86 @0x140c5a930).</summary>
+    public void SendBurningLevelupReward(int eventId) => Send(new BurningLevelupRewardRequest(eventId));
     /// <summary>The running cash attendance events (GameEventCashAttend, gameeventcontext.cpp:497) the cash attendance dialog shows.</summary>
     public readonly HeldEventContexts<CashAttendEvent> CashAttends = new(e => e.Id);
     /// <summary>The running long term attendance event (CGameRule::GetLongTermAttendGift, GameEventLongTermAttendGift), kept across fields.</summary>

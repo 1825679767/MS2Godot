@@ -2707,6 +2707,7 @@ public partial class LiveSession : Node
         BattlePetSpawns.Clear();
         TimeRuns.Clear();
         CashAttends.Clear();
+        BurningLevelups.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -5134,7 +5135,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.BonusGame)) { if (RouletteMessage.Read(p.Reader()) is { } rm) RouletteReceived?.Invoke(rm, Roulette.Apply(rm)); }   // UIRouletteDialog::OnRoulettePacket @0x141ac5e70
             else if (game.Is(p, Inbound.Gamble)) GambleReceived?.Invoke(GambleMessage.Read(p.Reader()));   // UIGambleDialog vfunc_79 @0x1419354f0
-            else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); }   // FUN_140e47f10 @0x140e47f10
+            else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); if (BurningLevelups.Held.Count > 0 && BurningLevelupReply.Read(p.Reader()) is { } burning) BurningLevelupReplied?.Invoke(burning); }   // FUN_140e47f10 @0x140e47f10
             else if (game.Is(p, Inbound.Reactor)) OnReactor(ReactorMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.TreeWatering)) OnTreeWatering(TreeWateringMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.ResponseCube)) OnResponseCube(p);

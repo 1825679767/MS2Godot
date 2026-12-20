@@ -499,6 +499,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchLearningQuest = null;
         unwatchEventWidgets?.Invoke();
         unwatchEventWidgets = null;
+        unwatchBurning?.Invoke();
+        unwatchBurning = null;
         unwatchItemMerge?.Invoke();
         unwatchItemMerge = null;
         UnwatchPhotoMode();
@@ -3684,14 +3686,16 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// UIEventWidgetDialog::FUN_140c59350 (uiservice.cpp:777), at field entry: each event widget whose event is on
-    /// (vfunc_84) opens. The level-up package reads the quest tables and the character's quest state; the burning event's
-    /// contexts are not fed, so it stays closed.
+    /// (vfunc_84) opens. The level-up package reads the quest tables and the character's quest state; the burning widget reads
+    /// the session's held burning contexts and event values (<see cref="NewBurningWidget"/>).
     /// </summary>
     void EventWidgets(Control ui)
     {
         eventWidgets = new List<MovieDialog>();
         var log = QuestLogSource();
-        var widgets = new List<Ms2.Ui.Hud.EventWidgetController> { new Ms2.Ui.Hud.BurningEventWidgetController(hudModel) };
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var widgets = new List<Ms2.Ui.Hud.EventWidgetController> { NewBurningWidget(live) };
+        WatchBurning(live);
         if (log != null) widgets.Insert(0, new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
         unwatchEventWidgets?.Invoke();
         unwatchEventWidgets = null;
