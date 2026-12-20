@@ -374,7 +374,8 @@ public class ShopTests
                 var panel = (Ms2.Avm2.Flash.AsDisplayObject)h.Get(c.ShopView, "m_panel");
                 var pr = panel.GetBounds(null);
                 Assert.That(pr.Y + pr.H, Is.LessThanOrEqualTo(1034), "type 4 re-aligned inside stage height");
-                Assert.That(c.OpenPosition().Y, Is.LessThan(0), "type 4 centred at negative y");
+                // taller than the stage: the alignment centres it at a negative y, which is lifted to the stage top (the title bar stays reachable)
+                Assert.That(c.OpenPosition().Y, Is.EqualTo(0).Within(0.5), "type 4 top lifted to the stage top");
             }
             else
             {

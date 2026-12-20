@@ -74,6 +74,25 @@ public abstract class UiController
     {
         if (IsDialog && KeepsPlace(stageW, stageH)) return;
         if (Host.Player.FindOwner("alignment") is { } al) Host.Invoke(al, "alignment");
+        if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW);
+    }
+
+    /// <summary>
+    /// A movable window the movie's alignment() centred on a stage smaller than the window (a 979 high dungeon directory on a stage
+    /// under 979 high: UI scale above 100%, a small window) has a negative top, which hides its title bar and close button and, with
+    /// the drag bar above the stage, leaves nothing to grab. The client has no such step (its drag rectangle only applies once the
+    /// player drags); here the top left corner is lifted to the drag clamp's own limits (<see cref="WindowDragPolicy.ClampBounds"/>:
+    /// top 0, left 0, or for a window wider than the stage the position that puts its right edge on the stage edge). The bottom and
+    /// right are left to the alignment. The window size is the entity's width property, not getWindowWidth, which some movies lack.
+    /// </summary>
+    void KeepTopLeftOnStage(double stageW)
+    {
+        var (x, y) = Position();
+        var (ox, oy) = WindowDragOrigin();
+        double w = Rt.ToNumber(Host.Get(Host.Entity, "width"));
+        float minX = double.IsFinite(w) && w > stageW ? (float)(stageW - w) : 0f;
+        float nx = MathF.Max(x + ox, minX) - ox, ny = MathF.Max(y + oy, 0f) - oy;
+        if (nx != x || ny != y) SetPosition(nx, ny);
     }
 
     /// <summary>The test of UIDialog::vfunc_43: placed from its settings file (m_78), not marked for re-alignment (m_60),
