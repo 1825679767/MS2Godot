@@ -101,7 +101,10 @@ public class PackXmlTests
         var versions = string.IsNullOrEmpty(data) ? null : Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(data.TrimEnd('/', '\\'))));
         if (versions == null || !Directory.Exists(versions)) Assert.Ignore("MS2_DATA not set");
         int sets = 0;
-        foreach (var dir in Directory.EnumerateDirectories(versions!).Select(d => Path.Combine(d, "Data")).Where(Directory.Exists))
+        // the data set under test too: it need not sit in a Game Versions/<set>/Data layout
+        var dirs = Directory.EnumerateDirectories(versions!).Select(d => Path.Combine(d, "Data")).Where(Directory.Exists)
+            .Append(Path.GetFullPath(data!.TrimEnd('/', '\\'))).Distinct();
+        foreach (var dir in dirs)
         {
             if (!File.Exists(Path.Combine(dir, "Xml.m2d"))) continue;
             using var packs = new PackSet(dir);
