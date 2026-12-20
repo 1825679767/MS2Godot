@@ -40,6 +40,19 @@ public static class MasteryEvents
                 HomemadeCubeSounds = type is 5 or 6,
             };
 
+    /// <summary>OnMastery mode 0's system chat line (FUN_1412751b0(text, 10 or 0x14)): the common string key and its one argument,
+    /// or null for none. Type 1 (fishing) on a grade up: s_fishing_grade_up with the new grade's name, s_fishing_grade_up_max on
+    /// the last grade (scenestategame.cpp:3940-3951). Type 2 (instrument): s_play_instrument_mastery with the gain when there is
+    /// one and the old grade was not 4 (:3957-3961). The other types have no line here (0xb, pet taming, is a still open
+    /// notice: its event test needs CGameRule's pet mastery rates, which the client keeps from the game events).</summary>
+    public static (string Key, object Arg)? OnExpNotice(int type, uint gain, int oldGrade, bool gradeUp, int newGrade, int maxGrade, Func<int, string> fishingGradeName)
+    {
+        if (type == 1 && gradeUp)
+            return (newGrade == maxGrade ? "s_fishing_grade_up_max" : "s_fishing_grade_up", fishingGradeName(newGrade));
+        if (type == 2 && gain > 0 && oldGrade != 4) return ("s_play_instrument_mastery", gain);
+        return null;
+    }
+
     /// <summary>Mode 1 (a grade reward): AddLevelGuide, then FUN_140eb4be0 (the tabs, no pending sub); the game menu's
     /// count is always redone.</summary>
     public static Update OnRewardReceived(uint rewardId) =>

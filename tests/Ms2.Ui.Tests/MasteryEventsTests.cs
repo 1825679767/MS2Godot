@@ -21,6 +21,28 @@ public class MasteryEventsTests
     };
 
     [Test]
+    public void FishingGradeUpAndInstrumentGainTellTheirLine()
+    {
+        string Name(int g) => "Lv" + g;
+        Assert.That(MasteryEvents.OnExpNotice(1, 5, 2, true, 3, 21, Name), Is.EqualTo(("s_fishing_grade_up", (object)"Lv3")));
+        Assert.That(MasteryEvents.OnExpNotice(1, 5, 20, true, 21, 21, Name), Is.EqualTo(("s_fishing_grade_up_max", (object)"Lv21")));
+        Assert.That(MasteryEvents.OnExpNotice(1, 5, 2, false, 2, 21, Name), Is.Null, "no grade up, no line");
+        Assert.That(MasteryEvents.OnExpNotice(2, 7, 1, false, 1, 4, Name), Is.EqualTo(("s_play_instrument_mastery", (object)7u)));
+        Assert.That(MasteryEvents.OnExpNotice(2, 0, 1, false, 1, 4, Name), Is.Null, "no gain");
+        Assert.That(MasteryEvents.OnExpNotice(2, 7, 4, false, 4, 4, Name), Is.Null, "the top instrument grade");
+        Assert.That(MasteryEvents.OnExpNotice(3, 7, 1, true, 2, 4, Name), Is.Null, "a production type has none");
+    }
+
+    [Test]
+    [GameData]
+    public void TheNoticeStringsExistInTheData()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        foreach (var key in new[] { "s_fishing_grade_up", "s_fishing_grade_up_max", "s_play_instrument_mastery" })
+            Assert.That(tables.Common(key), Is.Not.Null.And.Not.Empty, key);
+    }
+
+    [Test]
     public void ModeThreeNeedsItsPcAndModeFiveItsRegion()
     {
         // mode 6 as the reader builds it: no owner (0, not in the field), one record per target; the record's own id is
