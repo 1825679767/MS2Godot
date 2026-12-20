@@ -111,6 +111,10 @@ public class DungeonRoomPanelTests
         return Rt.ToString(e.Host.Get(f, "htmlText"));
     }
     static bool Visible(Env e, object o) => Rt.ToBoolean(e.Host.Get(o, "visible"));
+    /// <summary>The text a component's tooltip shows: its _tooltipData.text when the component's enableTooltip() holds (the
+    /// TooltipManager then shows that data without asking the dialog), else null.</summary>
+    static string TooltipText(Env e, object c) =>
+        Rt.ToBoolean(e.Host.Invoke(c, "enableTooltip")) ? Rt.ToString(e.Host.Get(e.Host.Get(c, "_tooltipData"), "text")) : null;
     static double X(Env e, object o) => Rt.ToNumber(e.Host.Get(o, "x"));
     static double Y(Env e, object o) => Rt.ToNumber(e.Host.Get(o, "y"));
 
@@ -344,7 +348,9 @@ public class DungeonRoomPanelTests
         Assert.That(first.Text, Is.EqualTo(has.Panel.F("s_dungeonRoom_limit_additionalEffect", t.AdditionalDescription(id, 1, "name"))));
         Assert.That(first.Colors, Does.Contain("ffffff").And.Not.Contain("ff0000"));
         string tip = t.StringTableText(0x4c, id);
-        Assert.That(has.Panel.Limits.TooltipText("m_limitLabel0"), Is.EqualTo(string.IsNullOrEmpty(tip) ? null : tip));
+        // AddText (:512-513): a non-empty tooltip is the label's own SetTooltipText, which the movie's TooltipManager shows on hover
+        if (!string.IsNullOrEmpty(tip)) Assert.That(TooltipText(has, has.Panel.Limits.Labels[0]), Is.EqualTo(tip));
+        else Assert.That(Rt.IsNullish(has.Host.Get(has.Panel.Limits.Labels[0], "_tooltipData")), Is.True, "no tooltip, no tooltipData");
         var lacks = Make(room, before: x => x.C.Hooks.AdditionalEffectActive = _ => false);
         Assert.That(LimitLabels(lacks)[0].Colors, Does.Contain("ff0000"));
     }
@@ -618,6 +624,127 @@ public class DungeonRoomPanelTests
         e.C.Refresh();
         Assert.That(Visible(e, Child(e, "m_rewardIcon2")), Is.True);
         Assert.That(Text(e, Child(e, "m_rewardText2")), Does.Contain("/"));
+    }
+
+    // ---- tooltips ----
+
+    /// <summary>The run's tooltip movie as a recorder: every "Tooltip" call a movie makes (createTooltip carries the copied data).</summary>
+    sealed class RecordingTooltips : ITooltipMovie
+    {
+        public readonly List<(string Method, object[] Args)> Calls = new();
+        public void Call(string method, object[] args) => Calls.Add((method, args));
+    }
+
+    /// <summary>Moves the mouse off the window and then onto a point of the component (as the HUD's mouse does) and returns the text
+    /// of the tooltip the movie's TooltipManager created for it, null for none.</summary>
+    static string Hover(Env e, RecordingTooltips tips, object target)
+    {
+        var d = target as AsDisplayObject;
+        Assert.That(d, Is.Not.Null, "a display object to hover");
+        e.P.MouseMove(1, 1);
+        for (int i = 0; i < 3; i++) e.P.Tick();
+        int from = tips.Calls.Count;
+        var b = d.GetBounds(null);
+        (double X, double Y)? pt = null;
+        for (double y = b.Y + 1; y < b.Y + b.H && pt == null; y += 2)
+            for (double x = b.X + 1; x < b.X + b.W && pt == null; x += 2)
+                for (var t = (AsDisplayObject)e.P.MouseTarget(x, y); t != null; t = t.Parent)
+                    if (t == d) { pt = (x, y); break; }
+        Assert.That(pt, Is.Not.Null, "a point on the component");
+        e.P.MouseMove(pt.Value.X, pt.Value.Y);
+        for (int i = 0; i < 4; i++) e.P.Tick();
+        for (int i = tips.Calls.Count - 1; i >= from; i--)
+            if (tips.Calls[i] is ("createTooltip", { Length: > 1 } a) && a[1] is IDictionary<string, object> data)
+                return data.TryGetValue("text", out var text) ? Rt.ToString(text) : null;
+        return null;
+    }
+
+    /// <summary>
+    /// RefreshNormalReward (@0x1412b0da0, uidungeonroomdialog.cpp:880-930): the daily reward icon's tooltip is common block 0x9b1, the
+    /// weekly one GetRewardCooldownTooltip of the reward room, each set by ASUIComponent::SetTooltipText (asuicomponent.cpp:211) into
+    /// the icon's _tooltipData. The movie authors both icons with a placeholder id ("toolTip", "tooltip"), so a text kept anywhere else
+    /// leaves the placeholder to the TooltipManager's hover, which shows the component's own data without asking the dialog.
+    /// </summary>
+    [Test]
+    [GameData]
+    [NonParallelizable]   // UiHost.Tooltips is static
+    public void HoveringTheRewardIconsShowsTheDailyAndWeeklyTextsNotTheMoviePlaceholders()
+    {
+        var room = Room(r => r.GroupType > 0 && r.SubRewardCount > 0 && r.UnionRewardId == 0, "a daily and weekly reward room");
+        var e = Make(room);
+        AddRecord(e, Rec(room.Id, subClears: 1));
+        e.C.Refresh();
+        string daily = Ms2.Quest.ClientFormat.Format(Tables().Common(0x9b1) ?? "");
+        string weekly = e.Panel.RewardCooldownTooltip(room.RewardRoomId);
+        Assert.That(daily, Is.Not.Empty, "common block 0x9b1");
+        Assert.That(weekly, Is.Not.Empty, "the reward room's cooldown tooltip");
+        var tips = new RecordingTooltips();
+        UiHost.Tooltips = tips;
+        try
+        {
+            Assert.That(Hover(e, tips, Child(e, "m_rewardIcon1")), Is.EqualTo(daily), "the daily reward icon");
+            Assert.That(Hover(e, tips, Child(e, "m_rewardIcon2")), Is.EqualTo(weekly), "the weekly reward icon");
+        }
+        finally { UiHost.Tooltips = null; }
+    }
+
+    /// <summary>UIDungeonRoomLimitTextGroup::AddText (@0x1412a9630, uidungeonroomdialog.cpp:503-515): a line with a tooltip is the new
+    /// label's SetTooltipText, shown by the movie on hover; a line without one leaves the label without tooltip data.</summary>
+    [Test]
+    [GameData]
+    public void ALimitLineTooltipIsTheLabelsOwnTooltipData()
+    {
+        var e = Make(Any());
+        e.Panel.Limits.Clear();
+        e.Panel.Limits.AddText("a", 0xffffff, "b");
+        e.Panel.Limits.AddText("c", 0xffffff, "");
+        Assert.That(TooltipText(e, e.Panel.Limits.Labels[0]), Is.EqualTo("b"));
+        Assert.That(Rt.IsNullish(e.Host.Get(e.Panel.Limits.Labels[1], "_tooltipData")), Is.True);
+    }
+
+    /// <summary>
+    /// Every tooltip the room panel shows is a client text: the reward icons, the find buttons, the sub tab bars and the limit labels
+    /// all take theirs through SetTooltipText (uidungeonroomdialog.cpp:513, :671, :832, :848, :894-917, :959, :1071). No shown,
+    /// tooltip-enabled component of the panel may keep a movie placeholder id (a bare ASCII word; the client's texts are sentences
+    /// or string keys; "null" and "#callback" hand the tooltip to the dialog or a tooltip function).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoShownTooltipOfTheRoomPanelIsAMoviePlaceholder()
+    {
+        var rooms = new[]
+        {
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SubRewardCount > 0 && r.UnionRewardId == 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SubRewardCount == 0 && r.RewardCount > 0 && r.UnionRewardId == 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SeasonRankRewardId != 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.HasMissions),
+        }.Where(r => r != null).Distinct().ToList();
+        if (rooms.Count == 0) Assert.Ignore("no group rooms");
+        int shown = 0;
+        foreach (var room in rooms)
+        {
+            var e = Make(room, before: x => { x.Model.Features.Add(0x71); x.Model.Features.Add(0x93); });
+            AddRecord(e, Rec(room.Id, subClears: 1));
+            e.C.Refresh();
+            var info = e.Host.Child("m_dungeonInfo") as AsDisplayObject;
+            var queue = new Queue<AsDisplayObject>();
+            queue.Enqueue(info);
+            while (queue.Count > 0)
+            {
+                var d = queue.Dequeue();
+                if (!Visible(e, d)) continue;
+                // "null" and "#callback" are the movie's own markers for a tooltip asked of the dialog or of a tooltip function
+                // (the reward slots' ASItemSlot::SetTooltipFunction), not texts
+                if (e.Host.Has(d, "enableTooltip") && TooltipText(e, d) is { } text && text != "null" && text != "#callback")
+                {
+                    shown++;
+                    Assert.That(System.Text.RegularExpressions.Regex.IsMatch(text, "^[A-Za-z]+$"), Is.False,
+                        $"room {room.Id}: {Rt.ToString(e.Host.Get(d, "name"))} shows the movie placeholder \"{text}\"");
+                }
+                if (d is AsContainer c) foreach (var k in c.Children) queue.Enqueue(k);
+            }
+        }
+        Assert.That(shown, Is.GreaterThan(0), "tooltips were checked");
     }
 
     [Test]

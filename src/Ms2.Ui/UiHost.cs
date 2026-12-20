@@ -583,6 +583,36 @@ public sealed class UiHost
     /// <summary>ASDisplayObject::vfunc_3 / vfunc_4 (SetDisplayInfo visible).</summary>
     public void SetVisible(object target, bool visible) => Set(target, "visible", visible);
 
+    /// <summary>
+    /// ASUIComponent::SetTooltipText (@0x1422c7b40, asuicomponent.cpp:211): the text into the component's _tooltipData when it has
+    /// one (the authored id, "null" or a movie placeholder, is replaced), else tooltipData = {id: text}; then RegisterTooltip.
+    /// </summary>
+    public void SetTooltipText(object component, string text)
+    {
+        if (Rt.IsNullish(component)) return;
+        var data = Get(component, "_tooltipData");
+        if (!Rt.IsNullish(data)) Set(data, "text", text ?? "");
+        else Set(component, "tooltipData", Obj(("id", text ?? "")));
+        RegisterTooltip(component);
+    }
+
+    /// <summary>ASUIComponent::SetTooltipOffset (@0x1422c7d30, asuicomponent.cpp:236): offsetX and offsetY of an existing _tooltipData.</summary>
+    public void SetTooltipOffset(object component, int x, int y)
+    {
+        if (Rt.IsNullish(component) || Get(component, "_tooltipData") is not { } data || Rt.IsNullish(data)) return;
+        Set(data, "offsetX", x);
+        Set(data, "offsetY", y);
+    }
+
+    /// <summary>ASUIComponent::RegisterTooltip (@0x1422c7e20, asuicomponent.cpp:247): once per component (m_bTooltip), FUN_1422c6380 =
+    /// the movie's TooltipManager.registerMouseEvent(component) (ASTooltipManager::RegisterMouseEvent, astooltipmanager.cpp:26).</summary>
+    public void RegisterTooltip(object component)
+    {
+        if (Rt.IsNullish(component) || RT == null || !tooltipRegistered.TryAdd(component, null)) return;
+        if (RT.GetClass("scaleform.ms2.manager.TooltipManager") is { } tm) Invoke(tm, "registerMouseEvent", component);
+    }
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> tooltipRegistered = new();
+
     /// <summary>SetTextAutoSize (@0x140d013b0) and SetChildTextAutoSize (@0x140d01420): TextFieldEx.setTextAutoSize(field, "shrink"), the
     /// text shrinks to fit the field (the int argument is the movie id, not a mode).</summary>
     public void SetTextAutoSizeShrink(object field)

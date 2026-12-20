@@ -96,7 +96,6 @@ public sealed class DungeonRoomInfoPanel
     readonly RankPanel rank;
     readonly SeasonRankReward season;
     readonly LimitTextGroup limits;
-    readonly Dictionary<string, string> tooltips = new();
     string strBanner = "";
 
     /// <summary>m_spRoom.</summary>
@@ -182,6 +181,7 @@ public sealed class DungeonRoomInfoPanel
             int tab = i;
             if (subTabs[i] != null) Click(subTabs[i], () => OnSubTab(tab));
         }
+        Host.SetTooltipOffset(subTabs[3], 300, 0);   // :588 m_subTabButtons[3]->SetTooltipOffset(300, 0)
         Click(enterSolo, OnEnterSolo);
         Click(enterParty, OnEnterParty);
         Click(partySearch, OnPartySearch);
@@ -296,7 +296,7 @@ public sealed class DungeonRoomInfoPanel
         bool seasonRank = Room.SeasonRankRewardId != 0;
         Show(subTabs[4], seasonRank);
         Show(subPanels[4], seasonRank);
-        if (seasonRank) tooltips["m_subTabButton4"] = Common("s_dungeonRoom_seasonRankBar_tooltip");
+        if (seasonRank) Host.SetTooltipText(subTabs[4], Common("s_dungeonRoom_seasonRankBar_tooltip"));   // :671
     }
 
     // ---- limits ----
@@ -443,7 +443,7 @@ public sealed class DungeonRoomInfoPanel
         else if (!canClaim)
         {
             Show(findHelper, true);
-            tooltips["m_findHelperButton"] = F("s_dungeonRoom_findHelper_button_tooltip", need);
+            Host.SetTooltipText(findHelper, F("s_dungeonRoom_findHelper_button_tooltip", need));   // :832
             SetHtml(findHelperStatus, F("s_dungeonRoom_findHelper_status_beginner"));
             Show(changeExpert, clears >= need);
         }
@@ -455,7 +455,7 @@ public sealed class DungeonRoomInfoPanel
             var helperRoom = owner.Table.GetRoom1004();
             if (helperRoom == null) return;
             Show(findMember, true);
-            tooltips["m_findMemberButton"] = F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount);
+            Host.SetTooltipText(findMember, F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount));   // :848
             var rewardCount = Host.Child("rewardCount", helpCoinInfo);
             SetHtml(rewardCount, F("s_dungeonRoom_helper_reward_count", WeeklyRewardCountText(0x3eb)));
             var icon = Host.Child("m_dungeonHelperIcon", helpCoinInfo);
@@ -659,16 +659,16 @@ public sealed class DungeonRoomInfoPanel
         if (rr.SubRewardCount > 0)
         {
             SetText(rewardText1, ClientFormat.Format("{0} {1}", Common("s_dungeonRoom_reward_daily") + (rr.IsAccountReward ? Common("s_dungeonRoom_reward_account") : ""), DailyRewardCountText(rr.Id)));
-            tooltips["m_rewardIcon1"] = Block(0x9b1) + UnionInfo(room, rr);
+            Host.SetTooltipText(rewardIcon1, Block(0x9b1) + UnionInfo(room, rr));   // :894
             SetText(rewardText2, ClientFormat.Format("{0} {1}", Common("s_dungeonRoom_reward_weekly") + (rr.IsAccountReward ? Common("s_dungeonRoom_reward_account") : ""), WeeklyRewardCountText(rr.Id)));
             Show(rewardIcon2, true);
-            tooltips["m_rewardIcon2"] = RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr);
+            Host.SetTooltipText(rewardIcon2, RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr));   // :904
         }
         else
         {
             SetText(rewardText1, ClientFormat.Format("{0} {1}", Period(rr), WeeklyRewardCountText(rr.Id)));
             SetText(rewardText2, "");
-            tooltips["m_rewardIcon1"] = RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr);
+            Host.SetTooltipText(rewardIcon1, RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr));   // :917
             Show(rewardIcon2, false);
         }
         if (rr.HasExtraRewardTicket)
@@ -690,7 +690,7 @@ public sealed class DungeonRoomInfoPanel
         if (r == null) return;
         SetText(rewardText1, F("s_dungeonRoom_reward_round", Records.BonusRewardCountNow(r), Records.MaxCount(r)));
         SetText(rewardText2, "");
-        tooltips["m_rewardIcon1"] = RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr);
+        Host.SetTooltipText(rewardIcon1, RewardCooldownTooltip(rr.Id) + UnionInfo(room, rr));   // :959
         Show(rewardIcon2, false);
         Show(addExtra, false);
     }
@@ -814,7 +814,7 @@ public sealed class DungeonRoomInfoPanel
         var req = owner.Table.GetRankRequire(room);
         for (int i = 0; req != null && i < req.Count; i++)
             sb.Append(F("s_dungeonRoom_missionBar_tooltip_item", RankName(i + 1), (int) req.GetScore(i)));
-        tooltips["m_subTabButton3"] = sb.ToString();
+        Host.SetTooltipText(subTabs[3], sb.ToString());   // :1071
         rank.Refresh(room);
     }
 
@@ -1017,11 +1017,6 @@ public sealed class DungeonRoomInfoPanel
         if (Room == null || favorite == null) return;
         Send(new RoomDungeonFavoriteRequest(Room.Id, Host.Get(favorite, "selected") is true));
     }
-
-    // ---- tooltips ----
-
-    /// <summary>The text tooltip of a child name set by the last Refresh (the sub tab bars, the find buttons and the reward icons), null for none.</summary>
-    public string TooltipText(string name) => tooltips.TryGetValue(name, out var t) && !string.IsNullOrEmpty(t) ? t : null;
 
     // ---- the rank panels ----
 
@@ -1232,7 +1227,6 @@ public sealed class LimitTextGroup
     readonly object anchor;
     readonly List<object> labels = new();
     double x, y;
-    readonly Dictionary<string, string> tooltips = new();
 
     public LimitTextGroup(UiHost host, object parent, object anchor) { this.host = host; this.parent = parent; this.anchor = anchor; }
 
@@ -1249,10 +1243,9 @@ public sealed class LimitTextGroup
     {
         foreach (var l in labels) host.Invoke(parent, "removeChild", l);
         labels.Clear();
-        tooltips.Clear();
     }
 
-    /// <summary>AddText: a label of the colour, the tooltip (when non-empty) answered for its name.</summary>
+    /// <summary>AddText (@0x1412a9630, :503): a label of the colour; a non-empty tooltip is the label's SetTooltipText (:513).</summary>
     public void AddText(string text, int color, string tooltip)
     {
         object label = null;
@@ -1267,11 +1260,8 @@ public sealed class LimitTextGroup
         host.Set(field, "htmlText", DungeonRoomInfoPanel.Colored(text, color));
         host.Set(label, "x", x);
         host.Set(label, "y", y);
-        if (!string.IsNullOrEmpty(tooltip)) { host.Set(label, "name", "m_limitLabel" + labels.Count); tooltips["m_limitLabel" + labels.Count] = tooltip; }
+        if (!string.IsNullOrEmpty(tooltip)) host.SetTooltipText(label, tooltip);
         y += Math.Ceiling(Rt.ToNumber(host.Get(field, "textHeight")));
         labels.Add(label);
     }
-
-    /// <summary>The tooltip of a label by its instance name.</summary>
-    public string TooltipText(string name) => tooltips.TryGetValue(name, out var t) ? t : null;
 }
