@@ -208,6 +208,8 @@ public partial class LiveSession : Node
     public readonly Ms2.Ui.LobbyMapEvents LobbyMap = new();
     /// <summary>CTrafficOptimizer: the record limits a TrafficOptimizer game event sets (the own pc, mount and guide syncs).</summary>
     public readonly Ms2.Ui.TrafficOptimizerEvents TrafficOptimizer = new();
+    /// <summary>GameEventConstructShowItem: the cube palette boxes (menus) the events hold.</summary>
+    public readonly Ms2.Ui.ConstructShowItemEvents ConstructShowItems = new();
     /// <summary>DAT_143ab2a30 (uicharacterlistdialog.cpp:900,1105,1113; storeslot.cpp:454,480): whether the account
     /// currently has character <paramref name="characterId"/> on the live character list. Returns true when the list is
     /// empty (offline or mid-return to character select) so a living alt is never falsely treated as deleted.</summary>
@@ -268,6 +270,7 @@ public partial class LiveSession : Node
         Party.BattleRecords = BattleRecords;
         WireCashMarket();
         TrafficOptimizer.MapTypeOf = id => FieldData.FindById(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), id)?.MapType;   // CFieldData::FindField
+        ConstructShowItems.Table = () => Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).CubeCategories;   // UGCCubeCategoryTable, the palette's menus
         Wedding.FieldId = () => FieldId ?? 0;   // WeddingManager::OnInvitationTicket (weddingmanager.cpp:260): GetFieldId and FUN_14092f660
         Wedding.NoServerChannel = () => serverChannel == 0;
         Wedding.IsEnabled = WeddingFeature;                     // IsWeddingEnabled (weddingproxy.cpp:474)
@@ -2733,6 +2736,7 @@ public partial class LiveSession : Node
         ReactorRules.Clear();
         TreeWaterings.Clear();
         TrafficOptimizer.Clear();
+        ConstructShowItems.Clear();
         Vip.Reset();
         PcBang.ResetSession();
         CashMarket.Reset();
@@ -5149,6 +5153,7 @@ public partial class LiveSession : Node
                 ReactorRules.Apply(ge);   // GameEventManagerCli's reactor context (CGameRule)
                 TreeWaterings.Apply(ge);  // and its tree watering context (GameEventTreeWatering)
                 TrafficOptimizer.Apply(ge);   // GameEventTrafficOptimizerCli::OnStart / vfunc_6
+                ConstructShowItems.Apply(ge);   // GameEventConstructShowItem::OnStart / vfunc_6
             }
             else if (game.Is(p, Inbound.GameEventUserValue)) UserValues.Apply(GameEventUserValueMessage.Read(p.Reader()));   // FUN_140930fe0 @0x140930fe0
             else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));

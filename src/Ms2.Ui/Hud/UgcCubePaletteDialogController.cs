@@ -474,7 +474,7 @@ public sealed class UgcCubePaletteDialogController : UiController
             if (!Delegated(m.Delegator)) continue;
             Host.Invoke(dp, "push", new Dictionary<string, object>
             {
-                ["label"] = Ctx.Tables.UgcCubeCategoryName(m.Name) ?? "", ["categoryID"] = (uint)m.Category, ["filter"] = m.Filter,
+                ["label"] = m.Text ?? Ctx.Tables.UgcCubeCategoryName(m.Name) ?? "", ["categoryID"] = (uint)m.Category, ["filter"] = m.Filter,
             });
             n++;
         }
@@ -767,6 +767,10 @@ public sealed class UgcCubePaletteDialogController : UiController
 
     /// <summary>vfunc_15 (@0x140eeb480), the item hub's vfunc_14: an item left (the storage's mode 4, scenestategame.cpp:2769).</summary>
     public void OnItemRemoved() => Refresh(3);
+
+    /// <summary>A ConstructShowItem event added or removed a menu (AddMenu / RemoveMenu): the type list is filled again,
+    /// as FillControls does on open, so an open palette shows the event's box or drops it.</summary>
+    public void OnMenusChanged() => FillCubeTypeList();
 
     /// <summary>vfunc_16 (@0x140eeb4c0), the item hub's vfunc_15: an item's count changed (the storage's mode 7, :2794).</summary>
     public void OnItemCountChanged() => Refresh(4);

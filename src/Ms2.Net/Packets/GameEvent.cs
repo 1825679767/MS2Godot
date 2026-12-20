@@ -392,6 +392,11 @@ public sealed record LobbyMapEvent(int Id, int MapId);
 /// CTrafficOptimizer map (0 guide object, 1-2 mount idle / moving, 3-4 pc field part, 5-6 pc idle / moving).</summary>
 public sealed record TrafficOptimizerEvent(int Id, IReadOnlyList<int> Values);
 
+/// <summary>GameEventConstructShowItem::vfunc_4 (@0x1403c8ea0, gameevent.cpp:3754-3766): the event's id, the menu's string table
+/// 0x32 name id (m_d0), the menu's name (m_d8; when empty the id names it), its order (m_e0, a u16) and the item ids its box
+/// lists (m_e8).</summary>
+public sealed record ConstructShowItemEvent(int Id, int NameId, string Name, int Order, IReadOnlyList<int> Items);
+
 /// <summary>
 /// CoupleDanceContext::Read (gameeventcontext.cpp:1486, @0x140401a80): the event id (m_eventId), the begin and end times, the daily
 /// reward items (item id, rarity, count per day; the event window's step rewards), the good end count, the rounds a game plays
@@ -1168,11 +1173,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 questRewards?.Add(new QuestAdditionalRewardEvent(id, type, subtype, rates, items));
                 return true;
             }
-            case "ConstructShowItem":   // :3754-3766: id, I (m_d0), W (m_d8), i16 (m_e0), u16 n x I
+            case "ConstructShowItem":   // :3754-3766: id, I (m_d0), W (m_d8), u16 (m_e0), u16 n x I
             {
-                r.ReadInt(); r.ReadInt(); W(r); r.ReadShort();
+                int id = r.ReadInt(), nameId = r.ReadInt();
+                string boxName = r.ReadUnicodeString();
+                int order = (ushort)r.ReadShort();
                 int n = (ushort)r.ReadShort();
-                for (int i = 0; i < n; i++) r.ReadInt();
+                var items = new int[n];
+                for (int i = 0; i < n; i++) items[i] = r.ReadInt();
+                contexts?.Add(new ConstructShowItemEvent(id, nameId, boxName, order, items));
                 return true;
             }
             // id, i32 n x I: SaleItemsRestricted (:3873), ShutdownFunctionItem (:4385), ShutdownSkillItem (:4466)

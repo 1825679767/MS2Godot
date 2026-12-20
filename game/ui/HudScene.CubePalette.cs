@@ -153,6 +153,7 @@ public partial class HudScene
         var ctx = new CubePaletteContext
         {
             Tables = tables,
+            Boxes = live.ConstructShowItems.Boxes,   // s_mapBoxes, the session's
             Stock = live.Furnishing,
             HasPc = () => hudModel.HasLocalPlayer,
             PcVip = () => 0,   // PC::FUN_141663080 reads m_n119c, set only on the Tencent build (NametagSymbols)
@@ -210,6 +211,7 @@ public partial class HudScene
         live.Furnishing.Added += OnCubePaletteAdded;
         live.Furnishing.Removed += OnCubePaletteRemoved;
         live.Furnishing.Changed += OnCubePaletteCountChanged;
+        live.ConstructShowItems.Changed += OnCubePaletteMenusChanged;
         live.PaletteSelectUid = c.SelectCubeByUid;
         live.PaletteHotKey = c.HotKey;
         live.PalettePlace = c.PlaceOrBuySelected;
@@ -244,6 +246,7 @@ public partial class HudScene
     void OnCubePaletteAdded(FurnishingStock.Stored s) => cubePalette?.OnItemAdded(s.ItemId, s.Uid, s.Look?.Uid ?? 0);
     void OnCubePaletteRemoved(long uid) => cubePalette?.OnItemRemoved();
     void OnCubePaletteCountChanged(long uid) => cubePalette?.OnItemCountChanged();
+    void OnCubePaletteMenusChanged() => cubePalette?.OnMenusChanged();
 
     /// <summary>The session's hooks into the palette go; also from the scene's leave, where the movie goes with the tree but the
     /// session (kept across a warp that builds a new hud) would otherwise keep calling this hud's palette.</summary>
@@ -254,6 +257,7 @@ public partial class HudScene
         live.Furnishing.Added -= OnCubePaletteAdded;
         live.Furnishing.Removed -= OnCubePaletteRemoved;
         live.Furnishing.Changed -= OnCubePaletteCountChanged;
+        live.ConstructShowItems.Changed -= OnCubePaletteMenusChanged;
         live.PaletteSelectUid = null;
         live.PaletteHotKey = null;
         live.PalettePlace = null;
