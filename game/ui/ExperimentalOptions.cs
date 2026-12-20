@@ -32,6 +32,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public Action<bool> OriginalRewardToastsChanged;
     /// <summary>Invoked when the player toggles <c>world_map_zoom_glide</c> so an open world map follows at once.</summary>
     public Action<bool> WorldMapZoomGlideChanged;
+    /// <summary>What the loaded data set shows under the game menu's buttons (feature MainMenuText), the value
+    /// <c>menu_button_labels</c> has while the player has not chosen one. No HUD: on (KMS data, the original's).</summary>
+    public Func<bool> MenuButtonLabelsDefault;
     /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
     public Func<bool> TtsAvailable = TtsAvailableNow;
     /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
@@ -61,6 +64,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => "render",
     };
 
+    bool MenuLabelsDataDefault() => MenuButtonLabelsDefault?.Invoke() ?? true;
+
+    /// <summary>Reset restores the row's default; show button labels goes back to what the data set shows.</summary>
+    public bool DefaultOf(string key) =>
+        key == "menu_button_labels" ? MenuLabelsDataDefault() : Ms2.Formats.Options.ExperimentalOptionPage.DefaultOf(key);
+
     public bool Get(string key) => key switch
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
@@ -87,6 +96,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
         "classic_system_banners" => Settings.ClassicSystemBanners,
+        "menu_button_labels" => Settings.MenuButtonLabels ?? MenuLabelsDataDefault(),
         "minimap_tab_toggle" => Settings.MinimapTabToggle,
         "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
         "window_edge_snap" => Settings.WindowEdgeSnap,
@@ -202,6 +212,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "classic_system_banners":
                 Settings.ClassicSystemBanners = on;
+                break;
+            case "menu_button_labels":
+                Settings.SetMenuButtonLabels(on, MenuLabelsDataDefault());
+                Settings.NotifyMenuButtonLabelsChanged();
                 break;
             case "minimap_tab_toggle": Settings.MinimapTabToggle = on; break;
             case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
@@ -396,6 +410,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (key == "classic_system_banners")
             return Settings.SourceOfClassicSystemBanners() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key == "menu_button_labels")
+            return Settings.SourceOfMenuButtonLabels() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (key is "msgbox_close_fade" or "msgbox_key_hints")
         {
             bool fade = key == "msgbox_close_fade";
@@ -715,6 +731,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 cfg.SetValue("discord", discordKey, on);
                 discordChanged = true;
+            }
+            else if (key == "menu_button_labels")
+            {
+                // the data set's own value is not stored: the key goes, and another data set shows its own
+                if (Settings.MenuButtonLabels is bool forced) cfg.SetValue("ui", key, forced);
+                else if (cfg.HasSectionKey("ui", key)) cfg.EraseSectionKey("ui", key);
             }
             else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints"
                 or "talk_single_click" or "talk_fast" or "system_cursor") cfg.SetValue("ui", key, on);

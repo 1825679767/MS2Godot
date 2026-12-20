@@ -114,6 +114,42 @@ public partial class GameMenuTests
 
     [Test]
     [GameData]
+    public void ButtonLabelsDefaultToTheDataSet()
+    {
+        // with "Show button labels" unset the data set decides, as the client does (feature 0xc4 MainMenuText,
+        // featuremanager.cpp:522): KMS data has it on (captions), GMS2 data off (icons only)
+        var model = NewModel();
+        model.MenuButtonLabels = () => null;
+        Assert.That(model.MenuLabelsShown(), Is.EqualTo(DataSets.HoldsKmsData), DataSets.Name);
+        var (h, c) = Load(model);
+        var tag = (AsTextField)h.Get(h.Invoke(h.Child("m_menus"), "getChildByName", "charactergroup"), "tag");
+        Assert.That(tag.Text, Is.EqualTo(DataSets.HoldsKmsData ? h.Player.Translate(c.Table.Find(1001).Label) : ""));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void ShowButtonLabelsOptionOverridesTheDataSet(bool on)
+    {
+        // the option forces the top entries' captions either way on both data sets, and a change applies at once:
+        // RefreshMenu rebuilds the entries with the new captions (and FitTags sizes them)
+        bool? option = on;
+        var model = NewModel();
+        model.MenuButtonLabels = () => option;
+        var (h, c) = Load(model);
+        string caption = h.Player.Translate(c.Table.Find(1001).Label);
+        AsTextField Tag() => (AsTextField)h.Get(h.Invoke(h.Child("m_menus"), "getChildByName", "charactergroup"), "tag");
+        Assert.That(Tag().Text, Is.EqualTo(on ? caption : ""));
+        option = !on;
+        c.RefreshMenu();
+        Assert.That(Tag().Text, Is.EqualTo(on ? "" : caption), "toggled: the menu follows at once");
+        option = null;
+        c.RefreshMenu();
+        Assert.That(Tag().Text, Is.EqualTo(FeatureOn(UiModel.MainMenuTextFeature) ? caption : ""), "unset: the data set's again");
+    }
+
+    [Test]
+    [GameData]
     public void CaptionWordsFitTheirTagLine()
     {
         // the 56 px tag line was made for the kr captions: an English word wider than the line was broken inside the word

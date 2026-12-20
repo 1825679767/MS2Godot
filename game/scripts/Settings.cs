@@ -933,6 +933,41 @@ public static class Settings
     }
     static bool? classicSystemBanners;
 
+    /// <summary>
+    /// "Show button labels": the captions under the game menu's buttons (bottom right). Null while neither res://local.cfg
+    /// nor user://settings.cfg has [ui] menu_button_labels: the loaded data set decides, as the client does (feature
+    /// MainMenuText, uigamemenudialog.cpp:1636-1664: on in KMS data, off in GMS2 data). Saving the data set's own value
+    /// clears the key again (<see cref="SetMenuButtonLabels"/>), so a reset follows whichever data set is loaded.
+    /// </summary>
+    public static bool? MenuButtonLabels
+    {
+        get
+        {
+            if (menuButtonLabels < 0) menuButtonLabels = Tri(CfgBoolOrNull("ui", "menu_button_labels"));
+            return menuButtonLabels switch { 0 => false, 1 => true, _ => null };
+        }
+        set => menuButtonLabels = Tri(value);
+    }
+    // -1 not read yet; else 0 off, 1 on, 2 unset (the data set decides): a bool? cache could not tell "unset" from "not read"
+    static int menuButtonLabels = -1;
+    static int Tri(bool? v) => v is bool b ? (b ? 1 : 0) : 2;
+
+    /// <summary>The value <see cref="MenuButtonLabels"/> stores for a choice of <paramref name="on"/>: null (the key is
+    /// cleared) when it is what the data set shows anyway.</summary>
+    public static bool? SetMenuButtonLabels(bool on, bool dataDefault) => MenuButtonLabels = on == dataDefault ? null : on;
+
+    /// <summary>Raised when <see cref="MenuButtonLabels"/> changes (the option saved, or a settings import), so the game
+    /// menu rebuilds its captions at once.</summary>
+    public static event System.Action MenuButtonLabelsChanged;
+    internal static void NotifyMenuButtonLabelsChanged() => MenuButtonLabelsChanged?.Invoke();
+
+    /// <summary>Where <see cref="MenuButtonLabels"/> comes from: res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMenuButtonLabels()
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "menu_button_labels") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="ClassicSystemBanners"/> comes from: res://local.cfg [ui], or player.</summary>
     public static Source SourceOfClassicSystemBanners()
     {
@@ -1662,6 +1697,7 @@ public static class Settings
         monitor = null;
         rememberUtilityPanels = null;
         classicSystemBanners = null;
+        menuButtonLabels = -1;
         minimapTabToggle = null;
         minimapWheelZoom = null;
         windowEdgeSnap = null;
@@ -1734,6 +1770,7 @@ public static class Settings
         NotifyCombatOptionsChanged();
         NotifyMinimapOptionsChanged();
         NotifyWorldMapZoomGlideChanged();
+        NotifyMenuButtonLabelsChanged();
         if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } messageBox)
         {
             messageBox.CloseFade = MsgBoxCloseFade;
@@ -2033,6 +2070,18 @@ public static class Settings
         if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return Source.Player;
         var local = new ConfigFile();
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("camera", "shake_strength") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>The first [section] key as a bool in res://local.cfg, then user://settings.cfg; null when neither has it.</summary>
+    static bool? CfgBoolOrNull(string section, string key)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsBool();
+        }
+        return null;
     }
 
     static bool CfgBool(string section, string key, bool otherwise)

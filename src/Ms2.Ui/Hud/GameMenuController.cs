@@ -372,7 +372,9 @@ public sealed class GameMenuController : UiController
         obj.Add(("layerName", name));
         obj.Add(("isBig", 0));                         // m_28: RegisterDefs sets it on no entry
         if (enabled.TryGetValue(id, out int en)) obj.Add(("enabled", en));
-        obj.Add(("tooltipName", !Feature(0xc4) && !child ? "" : tip));
+        // FUN_14193a7b0 (uigamemenudialog.cpp:1636-1664): a top entry's caption only with feature 0xc4 on; our "Show
+        // button labels" option may force it either way (UiModel.MenuLabelsShown)
+        obj.Add(("tooltipName", !Model.MenuLabelsShown() && !child ? "" : tip));
         return true;
     }
 

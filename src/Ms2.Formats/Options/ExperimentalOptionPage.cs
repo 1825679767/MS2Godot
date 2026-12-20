@@ -51,6 +51,9 @@ public interface IExperimentalStore
     void Save(IReadOnlyList<KeyValuePair<string, bool>> values);
     /// <summary>The changed integer values of the rows the player may change: stored and put in force.</summary>
     void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values) { }
+    /// <summary>What Reset restores for boolean <paramref name="key"/>: the row's default, unless the host's depends on
+    /// what is loaded (show button labels follows the data set).</summary>
+    bool DefaultOf(string key) => ExperimentalOptionPage.DefaultOf(key);
     /// <summary>Whether the page has a row for <paramref name="key"/> at all (a choice that needs something the player adds,
     /// such as the denoiser plugin, has none without it). Asked once, as the tab is first laid out.</summary>
     bool Shown(string key) => true;
@@ -597,7 +600,7 @@ public sealed class OwnOptionSlice
     {
         Load();
         for (int i = 0; i < bools.Length; i++)
-            if (shown[i] && locks[i] == null) values[i] = bools[i].Default;
+            if (shown[i] && locks[i] == null) values[i] = store.DefaultOf(bools[i].Key);
         for (int i = 0; i < sliders.Length; i++)
             if (sliderShown[i] && sliderLocks[i] == null) sliderValues[i] = sliders[i].Default;
         for (int i = 0; i < ints.Length; i++)
@@ -908,6 +911,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Keep DPS, quest guide and minimap state. Applies at once."),
             B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
                 "Original banner timers and repeats. Applies at once."),
+            B("menu_button_labels", "m_menuButtonLabels", "Show button labels",
+                "Captions under menu buttons. Applies at once.", true),
             B("minimap_tab_toggle", "m_minimapTabToggle", "Toggle large minimap with Tab",
                 "Tab toggles large map (Esc closes). Applies at once."),
             B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",

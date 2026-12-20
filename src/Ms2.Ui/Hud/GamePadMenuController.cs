@@ -33,8 +33,6 @@ public sealed class GamePadMenuController : UiController
     public const int MenuSet = 1;
     /// <summary>m_nMoveMs (:104): the pause between two menus handed to the movie.</summary>
     public const int MoveMs = 0x32;
-    /// <summary>Feature 0xc4: a top entry keeps its tooltip.</summary>
-    public const int TooltipFeature = 0xc4;
 
     /// <summary>CGameMenuTable (the singleton GetGameMenuTable @0x140c1d2f0 returns).</summary>
     public GameMenuTable Table;
@@ -170,7 +168,8 @@ public sealed class GamePadMenuController : UiController
 
     /// <summary>FUN_140c1c160 (@0x140c1c160): an entry's fields; false when its m_isEnabled says no. An entry with no definition
     /// is answered true with no fields. The name carries "_event" while m_hasNew says so; the tooltip is the localized caption
-    /// (a child's with " [key]" of its key command), empty for a top entry without feature 0xc4.</summary>
+    /// (a child's with " [key]" of its key command), empty for a top entry without feature 0xc4
+    /// (or with our "Show button labels" option off, UiModel.MenuLabelsShown).</summary>
     bool Fields(int id, Members obj, bool child)
     {
         var def = Table.Find(id);
@@ -186,7 +185,7 @@ public sealed class GamePadMenuController : UiController
         string name = def.NewBy != null && NewBy(def) ? def.Name + "_event" : def.Name;
         obj.Add("name", name);
         obj.Add("layerName", name);
-        obj.Add("tooltipName", !Model.IsFeatureEnabled(TooltipFeature) && !isChild ? "" : tip);
+        obj.Add("tooltipName", !Model.MenuLabelsShown() && !isChild ? "" : tip);
         return true;
     }
 
