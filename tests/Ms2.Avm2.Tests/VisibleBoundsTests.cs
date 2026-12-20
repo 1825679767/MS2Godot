@@ -6,7 +6,8 @@ using NUnit.Framework;
 namespace Ms2.Avm2.Tests;
 
 /// <summary>AsContainer.VisibleBounds follows the renderer's mask rules: a timeline mask covers the children up to its clip depth,
-/// children added by script (depth int.MinValue) are neither masks nor clipped, and the range ends at the first deeper child.</summary>
+/// the range ends at the first deeper child, and a script child (depth int.MinValue) is never a mask and is cut only while a
+/// timeline mask's range is open.</summary>
 public class VisibleBoundsTests
 {
     static (Runtime rt, Player p) Make()
@@ -48,5 +49,26 @@ public class VisibleBoundsTests
         script.ClipDepth = 5; other.Depth = 2;
         holder.addChild(script); holder.addChild(other);
         Assert.That(holder.VisibleBounds().W, Is.EqualTo(100).Within(0.01));
+    }
+
+    [Test]
+    public void AScriptChildWithNoMaskOpenCountsInFull()
+    {
+        var (rt, _) = Make();
+        var holder = (AsSprite)rt.GetClass("flash.display.Sprite").Construct();
+        holder.addChild(Box(rt, 200, 10));
+        Assert.That(holder.VisibleBounds().W, Is.EqualTo(200).Within(0.01));
+    }
+
+    [Test]
+    public void AScriptChildIsCutWhileATimelineMasksRangeIsOpen()
+    {
+        var (rt, _) = Make();
+        var holder = (AsSprite)rt.GetClass("flash.display.Sprite").Construct();
+        var mask = Box(rt, 50, 100);
+        mask.Depth = 1; mask.ClipDepth = 5;
+        holder.addChild(mask);
+        holder.addChild(Box(rt, 200, 10));
+        Assert.That(holder.VisibleBounds().W, Is.EqualTo(50).Within(0.01));
     }
 }
