@@ -201,6 +201,34 @@ public class UgcBannerDialogTests
         Assert.That(rows[16]["selected"], Is.EqualTo(1));
     }
 
+    /// <summary>CUgcManager::SetReserveBannerState (@0x141888af0, ugcmanager_4.cpp:2462) only marks hours the banner
+    /// holds; AddReserveBanner (@0x1418889d0, :2440) keeps the first entry of a key.</summary>
+    [Test]
+    public void ReserveConfirmMarksOnlyListedHoursAndFirstEntryOfAKeyStays()
+    {
+        var mgr = new UgcManager(new EmptyFiles(), GameTables.Empty);
+        ulong h14 = UgcReserveDate.PackKey(20261207, 14), h15 = UgcReserveDate.PackKey(20261207, 15);
+        mgr.ApplyBannerPacket(new UgcReserveBannerList(101, new[]
+        {
+            new UgcReserveBannerEntry(h14, "Alice", 0),
+            new UgcReserveBannerEntry(h14, "Bob", 1),
+        }));
+        var hours = mgr.GetReserveBannerHours(101, 20261207);
+        Assert.That(hours[14], Is.EqualTo(("Alice", (byte)0)), "the first entry of a key stays");
+
+        mgr.ReserveChanged = false;
+        mgr.ApplyBannerPacket(new UgcReserveBannersConfirmed(101, new[] { h14, h15 }));
+        hours = mgr.GetReserveBannerHours(101, 20261207);
+        Assert.That(hours[14], Is.EqualTo(("Alice", (byte)1)), "a held hour is confirmed");
+        Assert.That(hours.ContainsKey(15), Is.False, "a confirm never adds an hour the banner does not hold");
+        Assert.That(mgr.ReserveChanged, Is.True);
+
+        mgr.ReserveChanged = false;
+        mgr.ApplyBannerPacket(new UgcReserveBannersConfirmed(102, new[] { h14 }));
+        Assert.That(mgr.GetReserveBannerHours(102, 20261207), Is.Empty);
+        Assert.That(mgr.ReserveChanged, Is.False, "a banner with no list is left alone");
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void FieldBannerTableAndBannerDialogMovieWorkOnRealGameData(string set)
