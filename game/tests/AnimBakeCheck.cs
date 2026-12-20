@@ -251,6 +251,7 @@ public partial class AnimBakeCheck : Node3D
         Body(layer);
         HungModel(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         FadeCast(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
+        FadeGlow(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         FadeSort(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         RigidFadeSort(table);
         npcs = layer;
@@ -385,6 +386,52 @@ public partial class AnimBakeCheck : Node3D
         if (mi.GetChildCount() != children) fails.Add($"the fade gave the baked mesh {mi.GetChildCount() - children} child(ren)");
         NodeFade.Set(body, 1f, true);
         if (mi.CastShadow != cast) fails.Add($"the restore gave the baked mesh {mi.CastShadow}, not its cast {cast}");
+        body.QueueFree();
+    }
+
+    /// <summary>A fade on a baked body with a glow pass twin (a glow-mapped item, a death fade or a remote PC's blink): the
+    /// twin draws the bake's BAKED_SKIN copy, and the fade's blended copy of it keeps that form (NodeFade's fade form of the
+    /// shader the twin draws), so the glow stays on the animated body for the fade; the restore puts the bake's copy back.
+    /// A model without a glow map gets one on its first skinned mesh for the build (its base map), taken off after.</summary>
+    void FadeGlow(AnimBake bake)
+    {
+        var host = bake.Data.Meshes.FirstOrDefault(x => x.Skinned && x.Textures.ContainsKey("glow"));
+        string added = null;
+        if (host == null && (host = bake.Data.Meshes.FirstOrDefault(x => x.Skinned && x.Textures.ContainsKey("base"))) != null)
+            host.Textures["glow"] = added = host.Textures["base"];
+        bool wanted = GlowPass.Wanted;
+        GlowPass.Wanted = true;
+        Node3D body;
+        try { body = mb.Build(bake.Data, "GlowBody"); }
+        finally { GlowPass.Wanted = wanted; if (added != null) host.Textures.Remove("glow"); }
+        AddChild(body);
+        AnimBake.WantForms(body);
+        var bp = bake.Apply(body);
+        ModelBuilder.WarmInstanceForms();
+        bp.Play(bake.Clips.Keys.OrderBy(k => k).First(), AnimClock.Now, fade: 0);
+        var twins = body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+            .Where(m => m.HasMeta(NodeFade.Glow) && m.MaterialOverride is ShaderMaterial).ToList();
+        GD.Print($"anim bake check: fade glow: {twins.Count} glow twin(s) on the baked body{(added != null ? " (glow map added for the check)" : "")}");
+        if (twins.Count == 0) { fails.Add("the baked body has no glow twin: the baked glow fade check cannot tell"); body.QueueFree(); return; }
+        var own = twins.ToDictionary(g => g, g => (ShaderMaterial)g.MaterialOverride);
+        foreach (var (g, o) in own)
+            if (!ModelBuilder.IsBakedForm(o.Shader)) fails.Add($"baked glow twin {g.Name} does not draw a BAKED_SKIN form before the fade");
+        int cold = ModelBuilder.ColdInstanceForms;
+        NodeFade.Set(body, 0.5f, false);
+        foreach (var (g, o) in own)
+        {
+            var copy = g.MaterialOverride as ShaderMaterial;
+            if (copy == null || copy == o) { fails.Add($"the fade gave baked glow twin {g.Name} no blended copy"); continue; }
+            if (!ModelBuilder.IsBakedForm(copy.Shader) || !ModelBuilder.HasInstanceParams(copy.Shader))
+                fails.Add($"the fade's copy of baked glow twin {g.Name} is not a BAKED_SKIN instance form (baked {ModelBuilder.IsBakedForm(copy.Shader)}, instance {ModelBuilder.HasInstanceParams(copy.Shader)})");
+            using var a = g.GetInstanceShaderParameter(ShaderParam.NodeAlpha);
+            float want = g.HasMeta(NodeFade.Inherit) ? 0f : 0.5f;
+            if (a.VariantType == Variant.Type.Nil || a.AsSingle() != want) fails.Add($"baked glow twin {g.Name} has node_alpha {a} at the factor 0.5, not {want}");
+        }
+        if (ModelBuilder.ColdInstanceForms != cold) fails.Add($"the baked glow fade compiled {ModelBuilder.ColdInstanceForms - cold} form(s) the load did not warm");
+        NodeFade.Set(body, 1f, true);
+        foreach (var (g, o) in own)
+            if (g.MaterialOverride != o) fails.Add($"the restore did not put baked glow twin {g.Name}'s bake copy back");
         body.QueueFree();
     }
 

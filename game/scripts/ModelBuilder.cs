@@ -1126,6 +1126,13 @@ public sealed class ModelBuilder
     static Shader GlowVariantOf(string defines)
     {
         if (glowShaders.TryGetValue(defines, out var sh)) return sh;
+        // one shader a define set, whatever order its forms were added in (the SEQ_UV form of a fade form is the fade form of
+        // the SEQ_UV form), so a form the load warmed is the one a later use reaches
+        var lines = defines.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Array.Sort(lines, StringComparer.Ordinal);
+        var canon = lines.Length == 0 ? "" : string.Join('\n', lines) + "\n";
+        if (canon != defines && glowShaders.TryGetValue(canon, out sh)) { glowShaders[defines] = sh; return sh; }
+        defines = canon;
         glowCode ??= GD.Load<Shader>("res://shaders/field_glow.gdshader").Code;
         int nl = glowCode.IndexOf('\n', glowCode.IndexOf("shader_type")) + 1;
         glowShaders[defines] = sh = new Shader { Code = defines.Length == 0 ? glowCode : glowCode.Insert(nl, defines) };
@@ -1890,14 +1897,21 @@ public sealed class ModelBuilder
 
     /// <summary>The form a fading mesh's glow twin draws in (NodeFade): the BLEND form of its glow shader (SetNodeAlpha turns
     /// the NiAlphaProperty's blending on, alphaanimation.cpp:524-541, and the glow swap keeps that property), with ZWRITE when
-    /// the mesh writes depth, in the INSTANCE_PARAMS form (node_alpha); null for a shader that is no glow form.</summary>
+    /// the mesh writes depth, in the INSTANCE_PARAMS form (node_alpha); null for a shader that is no glow form. The form is
+    /// made from the shader the twin draws when the fade starts, so it keeps that shader's other defines: a baked body's
+    /// BAKED_SKIN (AnimBake, RemoteBakes), a KF texture transform's SEQ_UV (ActorSeqEffects).</summary>
     internal static Shader GlowFadeForm(Shader glow, bool zwrite)
     {
-        if (glow == null || !glowDefines.TryGetValue(glow, out var g)) return null;
+        if (glow == null) return null;
+        if (glowFadeForms.TryGetValue((glow, zwrite), out var made)) return made;
+        if (!glowDefines.TryGetValue(glow, out var g)) return null;
         if (!g.Contains("#define BLEND\n", StringComparison.Ordinal)) g = "#define BLEND\n" + (zwrite ? "#define ZWRITE\n" : "") + g;
         if (!g.Contains(InstanceParamsDefine, StringComparison.Ordinal)) g += InstanceParamsDefine;
-        return GlowVariantOf(g);
+        return glowFadeForms[(glow, zwrite)] = GlowVariantOf(g);
     }
+
+    // a fade's start asks for the form of the twin's shader: one lookup, no define strings made then
+    static readonly Dictionary<(Shader, bool), Shader> glowFadeForms = new();
 
     /// <summary>The define of the shaders' SEQ_UV form (ActorSeqEffects): per-instance KF texture transform rows in fragment().</summary>
     internal const string SeqUvDefine = "#define SEQ_UV\n";
@@ -2047,6 +2061,13 @@ public sealed class ModelBuilder
 
     static readonly List<Shader> bakedPending = new();
     static readonly List<Shader> glowFadePending = new();
+
+    /// <summary>Marks the fade form of a glow twin (<see cref="GlowFadeForm"/>, NodeFade) to be warmed by the next
+    /// <see cref="WarmInstanceForms"/>.</summary>
+    internal static void WantGlowFadeForm(Shader form)
+    {
+        if (form != null && !instanceMade.Contains(form) && !glowFadePending.Contains(form)) glowFadePending.Add(form);
+    }
     static readonly List<Shader> seqUvPending = new();
 
     /// <summary>Marks the SEQ_UV form of <paramref name="form"/> to be warmed by the next <see cref="WarmInstanceForms"/>.</summary>
@@ -2152,9 +2173,10 @@ public sealed class ModelBuilder
             if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix) is { } twin && twin.MaterialOverride is ShaderMaterial gm
                 && GlowFadeForm(gm.Shader, m.ZWrite) is { } glowFade)
             {
-                twin.SetMeta(NodeFade.Glow, glowFade);
-                if (m.Diffuse == null) twin.SetMeta(NodeFade.Inherit, true);
-                if (!instanceMade.Contains(glowFade) && !glowFadePending.Contains(glowFade)) glowFadePending.Add(glowFade);
+                NodeFade.LinkGlow(mi, twin, m.ZWrite);
+                WantGlowFadeForm(glowFade);
+                // a KF texture transform's SEQ_UV form (ActorSeqEffects) fades in the SEQ_UV fade form
+                if (m.HasSeqUv) WantGlowFadeForm(GlowFadeForm(SeqUvForm(gm.Shader), m.ZWrite));
             }
         }
         // a mesh the walk skips still stops casting with the faded tree: the shadow culling skips the blended root with
@@ -2167,7 +2189,11 @@ public sealed class ModelBuilder
         {
             mi.SetMeta(Net.ChaosLayers.Meta, true);
             if (builder != null && GlowPass.Wanted && mi.GetParent()?.GetNodeOrNull(mi.Name + "_glow") == null)
+            {
                 mi.SetMeta(Net.ChaosLayers.GlowSource, new Net.ChaosGlowSource(builder, m));
+                // the twin it makes fades with the mesh (NodeFade.LinkGlow): the fade form of its chaos glow material's shader
+                if (mi.HasMeta(NodeFade.Meta)) WantGlowFadeForm(GlowFadeForm(GlowVariant(CullDefine(m), m.AlphaBlendOn, m.ZWrite, false), m.ZWrite));
+            }
         }
         CharacterAlphaSort.Register(mi, m, skel, skelBone);
     }

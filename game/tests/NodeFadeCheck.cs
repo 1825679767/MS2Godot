@@ -230,7 +230,8 @@ public partial class NodeFadeCheck : Node
         {
             set(0.5f);
             var copy = g.MaterialOverride as ShaderMaterial;
-            Check(copy != null && copy != own && g.HasMeta(NodeFade.Glow) && copy.Shader == g.GetMeta(NodeFade.Glow).As<Shader>()
+            Check(copy != null && copy != own && g.HasMeta(NodeFade.Glow)
+                && copy.Shader == ModelBuilder.GlowFadeForm(((ShaderMaterial)own).Shader, g.GetMeta(NodeFade.Glow).AsBool())
                 && ModelBuilder.HasInstanceParams(copy.Shader), $"{how}: the glow twin does not draw the blended instance form at the fade");
             Check(Param(g) == 0.5f, $"{how}: the glow twin's node_alpha is {Param(g)} at the factor 0.5");
             Check(Off(), $"{how}: a walk-skipped mesh casts during the fade: {Casts()}");
