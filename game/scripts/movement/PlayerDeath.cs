@@ -53,9 +53,18 @@ public partial class Player
     /// <summary>
     /// A repeat of the own FieldAddUser on the same field, which keeps this body: OnAddUser makes a new MyPC for every
     /// FieldAddUser (scenestategame.cpp:11115-11120), whose load enters its queued fall (<see cref="EnterLoadFall"/>, with
-    /// the dead flag already synced from the packet).
+    /// the dead flag already synced from the packet). WorldService::OnObjectCreated makes the new body the MyPC
+    /// (worldservice_1.cpp:3126-3145) and drops the old one with its state manager, whose current state is never left
+    /// through vfunc_5; the new body's manager holds only the queued fall (FUN_1416795e0, pcbase.cpp:3557-3567). So a
+    /// skill (StateSkill) or an interaction (StateInteraction's animation) running on this body does not go on: both end
+    /// here, before the fall, the way the body would hold neither (the session drops the interaction's cast record).
     /// </summary>
-    public void EnterAddedAgain() => EnterLoadFall();
+    public void EnterAddedAgain()
+    {
+        CancelSkillSequence();
+        StopInteractAnim();
+        EnterLoadFall();
+    }
 
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>
     public bool DeathHoldsMove => DeadFlag || State is MoveState.Dead or MoveState.Revival;

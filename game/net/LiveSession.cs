@@ -3551,7 +3551,17 @@ public partial class LiveSession : Node
         if (again) SyncDeadFlag();   // its health first: the placement below must not run on the old body's flag
         PlaceAtAddUser(found);
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
-        if (again) { ReapplyOwnRideOnAddedAgain(); player.EnterAddedAgain(); return; }
+        if (again)
+        {
+            // the new MyPC has no StateInteraction, StateInteractionNpc or StateAutoInteraction (WorldService::OnObjectCreated
+            // drops the old body with its states, worldservice_1.cpp:3126-3145): the own cast records end with them
+            autoInteraction?.Cancel();
+            InteractObjects?.CancelCast();
+            InteractNpcs?.CancelCast();
+            ReapplyOwnRideOnAddedAgain();
+            player.EnterAddedAgain();
+            return;
+        }
         BindPlayer(found);
         RefreshHomemadeCubeSounds();   // CHomemadeCubeObject::vfunc_4 once MyPC exists on the field
         ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it

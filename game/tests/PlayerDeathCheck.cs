@@ -389,6 +389,29 @@ public partial class PlayerDeathCheck : Node3D
         Expect(entered == Player.MoveState.Fall && shown && landed && pc.State == Player.MoveState.Idle,
             $"added again alive after a death: entered {entered}, body shown {shown}, landed {landed}, then {pc.State}");
         pc.ResetMotion();
+        AddedAgainInSkill();
+    }
+
+    /// <summary>The own FieldAddUser again while a skill runs: the new MyPC holds no StateSkill (the old body is dropped
+    /// without vfunc_5), so the skill's sequence ends and the body falls, lands and idles.</summary>
+    void AddedAgainInSkill()
+    {
+        pc.GlobalPosition = new Vector3(0, 0, 0);
+        Steps(2);
+        bool cast = pc.PlaySkillSequence("attack_01_a", 1f, default(Ms2.Net.Replay.CastMove), pc.FacingRotZ);
+        Steps(3);
+        string before = pc.SkillSequence;
+        Expect(cast && before != null, $"added again in a skill: no skill sequence before ({cast}, '{before}')");
+        pc.EnterAddedAgain();
+        string after = pc.SkillSequence;
+        var entered = pc.State;
+        bool landed = false;
+        int n = 0;
+        while (pc.State != Player.MoveState.Idle && n < 300) { Steps(1); landed |= pc.State == Player.MoveState.Land; n++; }
+        GD.Print($"player death: added again in a skill: '{before}' -> '{after}', entered {entered}, landed {landed}, {pc.State} after {n} frames, skill '{pc.SkillSequence}'");
+        Expect(after == null && pc.SkillSequence == null && entered == Player.MoveState.Fall && landed && pc.State == Player.MoveState.Idle,
+            $"added again in a skill: skill '{after}' then '{pc.SkillSequence}', entered {entered}, landed {landed}, then {pc.State}");
+        pc.ResetMotion();
     }
 
     /// <summary>
