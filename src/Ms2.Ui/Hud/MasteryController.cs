@@ -22,8 +22,8 @@ namespace Ms2.Ui.Hud;
 /// (<see cref="HomeField"/>, <see cref="MyHome"/>). OnMastery mode 0 refreshes homemade cube loop sounds for types 5 and 6
 /// (CFunctionCubeService::FUN_141232260, functioncubeobject.cpp:2925) and redoes the field's category 6 objects' state effects
 /// for the production types (<see cref="MasteryEvents.OnExpChanged"/>).
-/// STILL-OPEN: the mode 1/2 item lists for
-/// the reward notice (URewardNotify 0x4e5d); the fishing, instrument and pet taming branches of mode 0 (their notices, the
+/// The mode 1/2 item lists go to the reward notice (UIRewardNotify 0x4e5d, <see cref="RewardNotifyController.ShowMasteryItems"/>).
+/// STILL-OPEN: the fishing, instrument and pet taming branches of mode 0 (their notices, the
 /// fishing book 0x4ee6, the instrument dialog 0x4eec) are other systems'. The client's OnMastery returns early without a
 /// local player; the live session raises these messages only with the own user block (LiveSession.MasteryReceived).
 /// </remarks>

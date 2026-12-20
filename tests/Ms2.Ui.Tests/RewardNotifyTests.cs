@@ -315,6 +315,22 @@ public class RewardNotifyTests
         Assert.That(c.Pending, Is.EqualTo(1));
     }
 
+    /// <summary>OnMastery modes 1 and 2: every item of the list is FUN_141abf6e0(id, amount) in the toast queue, the amount in the
+    /// grade's place; an item the data does not know shows nothing.</summary>
+    [Test]
+    [GameData]
+    public void AMasteryRewardListQueuesOneToastPerKnownItem()
+    {
+        var (h, c, _) = Load();
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        int id = Enumerable.Range(20000000, 1000000).First(i => model.Tables.Items.Get(i) is { IconPath.Length: > 0 } && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
+        c.ItemOf = i => i == id ? model.Tables.Items.Get(i) : null;
+        c.Block = true;
+        c.ShowMasteryItems(new[] { (id, 3), (id + 1, 1), (id, 1) });
+        Assert.That(c.Pending, Is.EqualTo(2), "the unknown item has no toast");
+        Assert.That(Rt.ToInt32(h.Get(c.PendingReward(0), "grade")), Is.EqualTo(3), "the amount is the grade argument");
+    }
+
     /// <summary>FUN_141abfa10 puts CItem::FUN_140527b10 in the msg: the dropped item's own name (a UGC look's name, a music title,
     /// a pet's name), not the table name; no name given keeps the table name.</summary>
     [Test]

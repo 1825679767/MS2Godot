@@ -133,13 +133,17 @@ public partial class HudScene
                 }
                 case MasteryMessage.RewardReceived r:
                 {
+                    EnsureRewardNotify()?.ShowMasteryItems(r.Items);                // scenestategame.cpp:4033-4040: FUN_141abf6e0 per item
                     var u = MasteryEvents.OnRewardReceived((uint)r.RewardId);
                     if (u.LevelGuide) mastery.AddLevelGuide(u.Type, u.Grade);
                     if (u.Dialog) mastery.UpdateSubTabsAndRewards();               // FUN_140eb4be0, no pending sub
                     if (u.GameMenu) gameMenu?.UpdateNotifyCount(0x4f1e);
                     break;
                 }
-                case MasteryMessage.Crafted c: mastery.SetPendingSub(c.Type); break;   // mode 2
+                case MasteryMessage.Crafted c:                                         // mode 2
+                    EnsureRewardNotify()?.ShowMasteryItems(c.Items);                   // scenestategame.cpp:4056-4063
+                    mastery.SetPendingSub(c.Type);
+                    break;
                 case MasteryMessage.Result x: mastery.ShowCraftResult(x.Code); break;  // mode 3, FUN_140b6d710
             }
         };

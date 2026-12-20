@@ -266,6 +266,14 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
         ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), Model.Tables.ItemName(itemId), d.IconPath, d.IsPieceItem);
     }
 
+    /// <summary>OnMastery modes 1 and 2 (scenestategame.cpp:4033-4040, 4056-4063): for each (item id, u16 amount) of the message,
+    /// FUN_141abf6e0(id, amount). The client passes the amount where the call takes the grade (the toast's colour and grade
+    /// follow it), so this does too; an item the data does not know shows nothing.</summary>
+    public void ShowMasteryItems(IEnumerable<(int ItemId, int Amount)> items)
+    {
+        foreach (var (id, amount) in items) ShowItemReward(id, amount);
+    }
+
     /// <summary>OnQuest mode 0x1a (questmanager_2.cpp:1112-1123): CFieldMissionTable::GetReward(m_group); an item round (m_nType
     /// 1) is FUN_141abf6e0 with the reward item's id and rank (ItemEntity::vfunc_o18_1); stat and skill point rounds and a
     /// missing round show nothing.</summary>
