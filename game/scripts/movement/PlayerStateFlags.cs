@@ -48,6 +48,8 @@ public partial class Player
         // the move gate's dead and cube mode 1 terms (Unk_PCMove::FUN_141683ef0, unit_141682f80.cpp:504, :513-514)
         Ms2.Ui.InputBlock.OwnDead = () => own is { } p && IsInstanceValid(p) && p.IsDead;
         Ms2.Ui.InputBlock.OwnCubeMode1 = () => own is { } p && IsInstanceValid(p) && p.Craft.CubeMode1;
+        // the mount's Unk_PCMove reads the move keys while the pc rides (MyPC::vfunc_53, mypc.cpp:2941-2946)
+        Ms2.Ui.InputBlock.OwnRiding = () => own is { } p && IsInstanceValid(p) && p.Riding;
         // CMyPCKeyInputController::FUN_141901070 (@0x141901070): AddStateFlags(0x20) or RemoveStateFlags(0x20) on the local pc, if any
         Ms2.Ui.KeyInput.Shared.LocalPcFlag = block =>
         {

@@ -185,6 +185,7 @@ public partial class LiveSession
             ClearOwnRideLook();
             ReleasePc.Clear();
             OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
+            DropOwnRideeBuffs();   // the ridee's list goes with it (PCBase::vfunc_15's ClearAll, pcbase.cpp:873)
             player.RideOff();
             if (remote != null) remote.OwnRideeObjectId = 0;
             if (wasRiding) OwnRideChanged?.Invoke(null);
@@ -242,6 +243,7 @@ public partial class LiveSession
                 ReleasePc.Clear();
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
+                DropOwnRideeBuffs();   // the ridee's list goes with it (PCBase::vfunc_15's ClearAll, pcbase.cpp:873)
                 player.RideOff();
                 if (remote != null) remote.OwnRideeObjectId = 0;
                 OwnRideChanged?.Invoke(null);           // NotifyStatusChanged(0xc, 0) after PC::vfunc_121 (mypc.cpp:3365)
@@ -338,6 +340,7 @@ public partial class LiveSession
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
         InteractObjects?.CancelCast();
         player.LeaveHomemade();
+        DropOwnRideeBuffs();   // a swap: the old ridee's list goes with it; the new ridee starts with an empty one
         player.RideOn(m);
         OwnRideAction = a;
         ApplyOwnRideLook(a);

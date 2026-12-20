@@ -25,6 +25,11 @@ public static class MoveInput
     /// guide as its owner, whose terms leave out the own pc's cube mode 1 (<see cref="Ms2.Ui.InputBlock.GuideKeysBlocked"/>).</summary>
     public static Func<bool> GuideBlocked = () => Ui.UiFocus.IsTyping || Ms2.Ui.InputBlock.GuideKeysBlocked;
 
+    /// <summary>The same block for the own mount's move buffer, which the move keys read while the pc rides (<see cref="Read"/>):
+    /// FUN_141683ef0 with the ridee as its owner (<see cref="Ms2.Ui.InputBlock.RideeKeysBlocked"/>: the mount's own stun, not
+    /// the rider's).</summary>
+    public static Func<bool> RideBlocked = () => Ui.UiFocus.IsTyping || Ms2.Ui.InputBlock.RideeKeysBlocked;
+
     public struct State
     {
         public Vector2 Move;      // x = right, y = forward (camera relative), each -1 / 0 / 1
@@ -130,8 +135,11 @@ public static class MoveInput
     /// unit_141682f80.cpp:233-255) calls WorldService::ResetIdleTimer when CKeyTable says the key is down, after the guide's holds
     /// (FUN_1416840c0) and the input block (FUN_141683ef0) let it through; GetMoveDirection (@0x141683290, :313-338) asks for the eight move actions
     /// 0x30d41-0x30d48. The jump key is not read through it. The other users of IsActionKeyDown: the get key (0x493e3) and the attack key (0x49401) are held state in the HUD (TrackPickupKey), the camera zoom actions (300008, 300009) are polled each frame (HudScene.TickCameraZoomKeys). The console and RPG camera modes' zoom reads (consolecameramode.cpp:142, rpgcameramode.cpp:145) have no port, as no field reaches those modes: only a function cube's camera starts them (CFunctionCubeObject::UpdateCameraEffect, functioncubeobject.cpp:976-982), no placed cube in the data takes a camera (ObjectData.Camera), and the map camera runs the follow mode or the boss target mode (CameraMgr::LoadMapCamera, camera.cpp:1860-1899); the FPS and tool smooth modes built on the console mode have their own reads (fpscameramode.cpp:111, toolsmoothcameramode.cpp:134).
+    /// While the own pc rides the keys are the mount's Unk_PCMove's (MyPC::vfunc_53 leaves the pc's own move direction alone
+    /// then, mypc.cpp:2941-2946; the ridee's states read the ridee's, statewalk.cpp:223), so they read through
+    /// <see cref="RideBlocked"/>.
     /// </summary>
-    public static State Read() => Read(Blocked(), ref keyOrder);
+    public static State Read() => Read(Ms2.Ui.InputBlock.OwnRiding() ? RideBlocked() : Blocked(), ref keyOrder);
 
     /// <summary>The own construction guide's read (CConstructionGuideObject's Unk_PCMove, read by its StateFloat): the same keys
     /// through its owner's gate (<see cref="GuideBlocked"/>).</summary>

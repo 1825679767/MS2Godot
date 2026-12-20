@@ -217,7 +217,7 @@ public partial class Player
         if (!r.WasActive) return;
         if (r.StopEffectHandle != 0) StopFurnitureEffect?.Invoke(r.StopEffectHandle);
         if (!string.IsNullOrEmpty(r.EndEffect)) InsertFurnitureEffect?.Invoke(r.EndEffect);
-        if (r.SendEndPacket) FurnitureExited?.Invoke(r.CubeKey);
+        if (r.SendEndPacket && !loadEntry) FurnitureExited?.Invoke(r.CubeKey);   // not by the load's entry (LoadEnter)
         if (r.HadCube)
             GlobalPosition = new Vector3(r.RestorePosition.X, r.RestorePosition.Z, -r.RestorePosition.Y);
         FaceRotZ(yawDeg);

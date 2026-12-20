@@ -267,7 +267,7 @@ public partial class PlayerLadderCheck : Node3D
             pc.GlobalPosition = at;
             pc.SetRotZ(rotZ);
             pc.DeadFlag = true;
-            pc.EnterAddedDead();
+            pc.EnterLoadFall();
         }
         void Held(string what, Vector3 at, float yaw)
         {

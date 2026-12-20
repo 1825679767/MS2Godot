@@ -4052,6 +4052,57 @@ public partial class LiveSession
                 await frames(30);
                 continue;
             }
+            // ridestunmount:<ride id>:<stun effect>:<level>:<ms>: rides the row as rideraw does, then a raw OnBuff whose owner is
+            // the mount's object id: the buff goes to the mount's own AdditionalCliList (scenestategame.cpp:7591-7603), whose
+            // stun latch (additionalcli_2.cpp:786-835) shuts the mount's move gate (unit_141682f80.cpp:509-511), which the
+            // riding move keys read (mypc.cpp:2941-2946): a held move key leaves the mount in place, the rider's own list enters no
+            // StateStun. The removal opens the gate again and the same move carries the mount off. Then rides off.
+            if (step.StartsWith("ridestunmount:"))
+            {
+                var c = step[14..].Split(':');
+                int rideId = int.Parse(c[0]); uint sid = uint.Parse(c[1]); ushort lv = ushort.Parse(c[2]); uint ms = uint.Parse(c[3]);
+                int rideeObject = 0x7e000100 + (rideId & 0xff);
+                if (hud.ClearShotScripted()) GD.Print("live: combat level-up guide closed for the shots");
+                hud.SubmitChatLine("/debug packet " + live.OwnRideBytes(true, rideId, rideeObject));
+                await until(() => live.OwnRidee?.Id == rideId, 60 * 8);
+                await frames(90);
+                var me = live.OwnPlayer;
+                Check($"ridestunmount {rideId}: riding", live.OwnRidee?.Id == rideId);
+                bool open0 = !Ms2.Ui.InputBlock.RideeKeysBlocked && !live.OwnRideeStunned;
+                const int key = 0x7e000003;
+                int entered0 = live.BuffStunsEntered;
+                bool sent = hud.SubmitChatLine("/debug packet " + live.OwnBuffBytes(0, key, sid, lv, ms + 10000, rideeObject));
+                await until(() => live.OwnRideeStunned, 60 * 5);
+                bool stunned = live.OwnRideeStunned, shut = Ms2.Ui.InputBlock.RideeKeysBlocked, clickShut = Ms2.Ui.InputBlock.ClickedMoveBlocked;
+                // the move key itself through the engine's input: the scripted drive sets the move past the key read
+                static void UpKey(bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = Key.Up, PhysicalKeycode = Key.Up, Pressed = down });
+                var at = me.GlobalPosition;
+                UpKey(true);
+                await frames(60);
+                Shot($"ridestunmount_{rideId}_stunned.png");
+                UpKey(false);
+                var held = me.GlobalPosition - at; held.Y = 0;
+                int riderEntries = live.BuffStunsEntered - entered0;
+                hud.SubmitChatLine("/debug packet " + live.OwnBuffBytes(1, key, 0, 0, 0, rideeObject));
+                await until(() => !live.OwnRideeStunned, 60 * 8);
+                await frames(30);
+                bool open1 = !Ms2.Ui.InputBlock.RideeKeysBlocked && !live.OwnRideeStunned;
+                var at2 = me.GlobalPosition;
+                UpKey(true);
+                await frames(60);
+                Shot($"ridestunmount_{rideId}_free.png");
+                UpKey(false);
+                var moved = me.GlobalPosition - at2; moved.Y = 0;
+                GD.Print($"live: combat {step}: sent {sent}, open before {open0}, mount list stunned {stunned}, keys shut {shut}, click shut {clickShut}, " +
+                    $"moved while stunned {held.Length():0.##}, rider stun entries {riderEntries}, open after {open1}, moved after {moved.Length():0.##}");
+                Check($"ridestunmount {rideId}: a stun buff {sid} on the mount holds the mount against a held move and the rider's list enters no stun",
+                    sent && open0 && stunned && shut && clickShut && held.Length() < 0.05f && riderEntries == 0);
+                Check($"ridestunmount {rideId}: the buff's removal lets the mount move again", open1 && moved.Length() > 1f);
+                hud.SubmitChatLine("/debug packet " + live.OwnRideBytes(false, rideId, 0));
+                await until(() => live.OwnRidee == null, 60 * 8);
+                await frames(30);
+                continue;
+            }
             if (step.StartsWith("ridecast:"))      // ridecast:<ride id>:<skill id>[:<frame>/<frame>...]: rides the row as rideraw does, casts the skill while riding (shots before, at the listed frames and after its end), then rides off
             {
                 var rc = step[9..].Split(':');

@@ -300,7 +300,7 @@ public partial class MouseMove : Node
         if (player.DeathHoldsMove) { Stop(); return; }   // StateDead::vfunc_4: CPushControl::Reset (statedead.cpp:152)
         // FUN_140ad3040 (mousecontroller.cpp:726-729): cube mode 1 ends the walk before anything else, a held pc's too
         if (player.Craft.CubeMode1) { Stop(); return; }
-        if (!player.CanAct || Ms2.Ui.InputBlock.ClickedKeyBlocked)
+        if (!player.CanAct || Ms2.Ui.InputBlock.ClickedMoveBlocked)
         {
             // A state flag on the own pc (a cutscene's key layer, a dialog's): the pc states skip the move vector while
             // PCBase::vfunc_63 is 0 (statewalk.cpp:169, :218); the rest of the move gate (a stun, the camera's hold, ...) gives

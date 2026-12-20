@@ -20,13 +20,15 @@ public partial class RemoteLayer
     internal static event System.Action<string, int, int> BuffEffectPlayed;
 
     /// <summary>The owner a buff effect hangs on (SetActor of the owner's object id): the own player's body, another player's
-    /// visual or an npc's root; null when none is here.</summary>
+    /// visual, the own mount's visual or the own construction guide's root (each a PCBase actor of its own, its object id
+    /// registered by WorldService::OnObjectCreated) or an npc's root; null when none is here.</summary>
     Node3D BuffActor(int objectId)
     {
         if (objectId == 0) return null;
         if (objectId == Tracker.SelfObjectId)
             return LiveSession.Instance?.OwnPlayer?.Visual is { } v && IsInstanceValid(v) ? v : null;
         if (users.TryGetValue(objectId, out var r)) return r.Visual != null && IsInstanceValid(r.Visual) ? r.Visual : null;
+        if (LiveSession.Instance?.OwnHelperNode(objectId) is { } helper && IsInstanceValid(helper)) return helper;
         return npcs.RootOf(objectId);
     }
 

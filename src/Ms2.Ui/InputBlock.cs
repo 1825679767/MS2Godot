@@ -36,6 +36,21 @@ public static class InputBlock
     /// <see cref="Skills.AdditionalBuffList.IsStunned"/>), false without a pc; the game sets it.</summary>
     public static Func<bool> OwnStunned = () => false;
 
+    /// <summary>The own mount's AdditionalCliList stun: the Ridee is a PCBase with its own list (OnBuff finds it by its object
+    /// id, FUN_141bd1200, scenestategame.cpp:7591-7603) and its own AdditionalCliList::Update latch (FUN_1409713b0,
+    /// additionalcli_2.cpp:786-835, alive by the rider's stats the ride on copied, pcbase.cpp:3317-3320); false without a
+    /// mount. The game sets it.</summary>
+    public static Func<bool> RideeStunned = () => false;
+
+    /// <summary>The own construction guide's AdditionalCliList stun, the same way (the guide is a PCBase registered by its
+    /// object id, OnGuideObject scenestategame.cpp:12317, with its owner's stats, cubecraft_1.cpp:368-373); false without a
+    /// guide. The game sets it.</summary>
+    public static Func<bool> GuideStunned = () => false;
+
+    /// <summary>Whether the own pc rides (PCBase m_spB10 set, pcbase.cpp:3314): its move keys and click move are then the
+    /// mount's Unk_PCMove's (<see cref="RideeKeysBlocked"/>); false without a pc. The game sets it.</summary>
+    public static Func<bool> OwnRiding = () => false;
+
     /// <summary>PCBase::IsDead of the local pc (WorldService::GetLocalPlayer), false without a pc; the game sets it. Unk_PCMove::
     /// FUN_141683ef0 asks it first for every owner (unit_141682f80.cpp:504), the own construction guide's and mount's too.</summary>
     public static Func<bool> OwnDead = () => false;
@@ -74,10 +89,12 @@ public static class InputBlock
     /// StateFloat reads, statefloat.cpp:74-145): FUN_141683ef0 asks its owner, the guide, so the local pc's dead test
     /// (unit_141682f80.cpp:504), the held input and the camera (:515) are its terms, and the cube mode 1 test (:513, only for
     /// the local pc) is not: in cube mode 1 the keys move the guide, not the pc.
-    /// STILL-OPEN: the guide's own vfunc_63 and buff stun are not kept (no flag word or buff list is kept for a guide); taken
-    /// as none.
+    /// The guide's own vfunc_63 (:507) reads the guide's flag word, which nothing sets: AddStateFlags passes changes on only to
+    /// the ridee (pcbase.cpp:1228-1244) and the guide's set up (CGuideObject::vfunc_124, cubecraft_1.cpp:360-377) copies the
+    /// owner's stats, not its flags; so it always passes. With m_ready 0 the guide's own list's stun (:509-511,
+    /// <see cref="GuideStunned"/>) shuts it.
     /// </summary>
-    public static bool GuideKeysBlocked => OwnDead() || Active || PhotoModeActive || !OwnCameraAllowsMove();
+    public static bool GuideKeysBlocked => OwnDead() || Active || PhotoModeActive || GuideStunned() || !OwnCameraAllowsMove();
 
     /// <summary>PCBase::vfunc_63 (@0x14166ce00, pcbase.cpp:1248) of the own pc: no state flag held (<see cref="MoveGate.CanAct"/>).
     /// The own skill state's swing cancel asks it first (StateSkill::FUN_1417ed7f0, stateskill.cpp:1515).</summary>
@@ -100,6 +117,13 @@ public static class InputBlock
     public static bool ClickedKeyBlocked => OwnDead() || FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame
         || !OwnCanAct || OwnStunned() || OwnCubeMode1() || !OwnCameraAllowsMove();
 
+    /// <summary>The click move's gate (Unk_PCMove::FUN_141683900, unit_141682f80.cpp:428-430): the own pc's
+    /// (<see cref="ClickedKeyBlocked"/>), or while it rides the mount's Unk_PCMove's, whose owner is the ridee: its own stun
+    /// (<see cref="RideeStunned"/>) instead of the rider's, and no cube mode 1 term (:513, only for the local pc).</summary>
+    public static bool ClickedMoveBlocked => !OwnRiding() ? ClickedKeyBlocked
+        : OwnDead() || FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame || !OwnCanAct || RideeStunned()
+          || !OwnCameraAllowsMove();
+
     /// <summary>
     /// The same gate for the own mount's Unk_PCMove (Ridee m_unk_6d8, whose IsActionKeyDown(0x49401) Ridee::UpdateRunEffects
     /// reads, ridee.cpp:719): FUN_141683ef0 asks its owner, the ridee, so the rider's stun is not its term.
@@ -109,9 +133,14 @@ public static class InputBlock
     /// is the rider's: the ride on copies the rider's flags into the ridee (PCBase m_unk_158, pcbase.cpp:3310) and
     /// PCBase::AddStateFlags / RemoveStateFlags pass each change on to the ridee (:1228-1244), so its flags are the own pc's
     /// while it rides.
-    /// STILL-OPEN: the ridee's own buff list's stun (:509-511) is not kept (no buff list is kept for the own mount); taken as none.
+    /// With m_ready 0 the ridee's own list's stun (:509-511, <see cref="RideeStunned"/>) shuts it.
+    /// The ridee's states read the move keys through this gate while the pc rides: MyPC::vfunc_53 updates the pc's own move
+    /// direction only when it does not ride (mypc.cpp:2941-2946) and the mount's StateIdle / StateWalk read their owner's,
+    /// the ridee's, Unk_PCMove (stateidle.cpp:234, statewalk.cpp:223), so the riding move keys read through
+    /// <see cref="RideeKeysBlocked"/> (MoveInput.Read) and the riding click move through <see cref="ClickedMoveBlocked"/>.
     /// </summary>
-    public static bool RideeKeysBlocked => OwnDead() || Active || PhotoModeActive || !OwnCanAct || !OwnCameraAllowsMove();
+    public static bool RideeKeysBlocked => OwnDead() || Active || PhotoModeActive || !OwnCanAct || RideeStunned()
+        || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The interact key's gate, the field scene's read of action 0x493e2: a press in UISceneGamePlay::vfunc_14 (@0x141aca2b0,

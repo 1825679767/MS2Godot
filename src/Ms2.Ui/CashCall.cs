@@ -293,6 +293,18 @@ public sealed class CashCallState
         Finished = true;
     }
 
+    /// <summary>The owner's body went with its state manager (a new MyPC: the re-add, a field change). The old body goes
+    /// without vfunc_5 (WorldService::OnObjectCreated, worldservice_1.cpp:3126-3145), so neither the "not used" notice nor a
+    /// request goes out. The bar stops and the pc shows, as in <see cref="LeaveState"/>: the next body starts shown.</summary>
+    public void EndWithBody()
+    {
+        if (Finished) return;
+        if (Local) host.CancelCasting();
+        host.SetShown(true);
+        Sent = false;
+        Finished = true;
+    }
+
     /// <summary>vfunc_6 (@0x141023330, :273-278): a damage hit taken while the state is kept (PC::vfunc_33/vfunc_35, pc.cpp:952)
     /// returns it to idle (vfunc_7(1)) unless the phase is 0x69, which this state never sets; before the request, that is the item's
     /// "not used" notice.</summary>

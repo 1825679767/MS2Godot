@@ -456,6 +456,7 @@ public partial class LiveSession
                     if (remote?.OnConstructionGuideRemove(rm.OwnerUid, rm.GuideId) == true && LiveCheck) GD.Print($"live: GuideObject remove {rm.GuideId} of {rm.OwnerUid}");
                     return;
                 }
+                if (rm.GuideId == OwnGuideId) DropOwnGuideBuffs();   // the guide's list goes with it (PCBase::vfunc_15's ClearAll, pcbase.cpp:873)
                 var removal = CubeCraft.RemoveGuide(rm.GuideId, true, Me.Dead);
                 GD.Print($"live: GuideObject remove {rm.GuideId}: {removal}");
                 if (removal == Ms2.Ui.CubeCraftState.GuideRemoval.SendCraftModeOff) EndCraftForRemovedGuide();

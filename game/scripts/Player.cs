@@ -535,7 +535,7 @@ public partial class Player : CharacterBody3D
             // the house's jump permission (Ms2.Ui.JumpLimit), on the click walk's jump too (FUN_140ad2830); the click walk's
             // jump comes from its walk, which has no direction while FUN_141683900's gate holds (unit_141682f80.cpp:428-430)
             JumpHeld = JumpLimit.Filter(k.Jump, Craft.HoldsLift, Craft.CubeMode1)
-                || (!Ms2.Ui.InputBlock.ClickedKeyBlocked && JumpLimit.Mouse(MouseJumpRequest));
+                || (!Ms2.Ui.InputBlock.ClickedMoveBlocked && JumpLimit.Mouse(MouseJumpRequest));
             MouseJumpRequest = false;
             // Offline attack key (defaultkey.xml keyAttack = X): StateSkill::vfunc_4 (@0x1417e5350, stateskill.cpp:432)
             // enters battle stance for UserBattleDurationTick (5 s); the key is read as MyPC reads it, not while
@@ -557,11 +557,11 @@ public partial class Player : CharacterBody3D
         // the guide's PlayerControl / PlayerMove limit: Unk_PCMove::GetMoveDirection returns before the click move too (MoveInput.GuideHoldsMove)
         if (!ScriptDriven && MoveInput.GuideHoldsMove()) MouseInput = Vector2.Zero;
         // Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:495-518): the move, jump and walk keys read nothing through MoveInput
-        // while it says no (Ms2.Ui.InputBlock.OwnKeysBlocked: dead, held input, a state flag, a stun, cube mode 1 - the
+        // while it says no (Ms2.Ui.InputBlock.OwnKeysBlocked, the mount's RideeKeysBlocked while riding: dead, held input, a state flag, a stun, cube mode 1 - the
         // construction guide's own move buffer reads the keys then, LiveSession.OwnGuideMove - or the camera), and
         // FUN_141683900 (:428-430) gives no direction through the same gate, the click move's included
-        // (Ms2.Ui.InputBlock.ClickedKeyBlocked, which leaves out the text focus a click took)
-        if (!ScriptDriven && Ms2.Ui.InputBlock.ClickedKeyBlocked) MouseInput = Vector2.Zero;
+        // (Ms2.Ui.InputBlock.ClickedMoveBlocked, which leaves out the text focus a click took; the mount's gate while riding)
+        if (!ScriptDriven && Ms2.Ui.InputBlock.ClickedMoveBlocked) MouseInput = Vector2.Zero;
         bool skill = SkillHoldsMove();
         // the own buffs' confusion (Ms2.Ui.ConfusionMove): Unk_PCMove::GetMoveDirection turns the keys', the pad's or the click
         // move's direction around (unit_141682f80.cpp:380-381), so do the pressed axes and the held diagonal taken from it
@@ -990,7 +990,8 @@ public partial class Player : CharacterBody3D
         // StateFall::vfunc_5 unless it is the land (statefall.cpp:133-143)
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
-        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }   // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6))
+        // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6)); the load's entry sends nothing (LoadEnter)
+        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
         if (old == MoveState.Dash && s != MoveState.Dash) DashExit();
