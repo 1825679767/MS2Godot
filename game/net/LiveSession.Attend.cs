@@ -100,6 +100,25 @@ public partial class LiveSession
         return string.Join(" ", w.ToArray().Select(b => b.ToString("X2")));
     }
 
+    /// <summary>The live run's raw shop command 12 (ReadMeratItems, uishopdialog.cpp:1722) of one star item: no test server sends
+    /// star items, so the debug packet command adds one (CDBPremiumProduct::ReadBrief layout, type 2, then the display order and
+    /// two ints) to the open shop.</summary>
+    internal string ShopStarItemBytes(int productId, int itemId, int rarity, int achieveId, int achieveGrade)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        w.WriteShort((short)game.Profile.Number(Ms2.Net.Inbound.Shop));
+        w.WriteByte(12); w.WriteByte(1);
+        w.WriteInt(productId); w.WriteByte(0); w.WriteUnicodeString("Star"); w.WriteByte(2);
+        w.WriteInt(0); w.WriteInt(0); w.WriteByte(1); w.WriteByte(0); w.WriteByte(2);
+        w.WriteLong(100); w.WriteLong(100); w.WriteByte(0);
+        w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteInt(0); w.WriteByte(0);
+        w.WriteShort(0); w.WriteShort(0); w.WriteInt(-1); w.WriteInt(itemId); w.WriteByte((byte)Math.Max(rarity, 1));
+        w.WriteInt(1); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0);
+        w.WriteInt(achieveId); w.WriteInt(achieveGrade); w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+        w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
+        return string.Join(" ", w.ToArray().Select(b => b.ToString("X2")));
+    }
+
     /// <summary>The live run's raw Attendance kind 7 (select event): the dialog opens on it.</summary>
     internal string AttendSelectBytes(int eventId)
     {

@@ -1329,6 +1329,57 @@ public partial class LiveSession
                 GD.Print($"live: combat meratbrowse: {ids.Length} premium ids searched, modes kept {string.Join(" ", live.MeretMarketLast.Keys.Order().Select(k => $"0x{k:x2}"))}");
                 continue;
             }
+            if (step == "shopstar" || step.StartsWith("shopstar:"))      // shopstar[:shot name]: the open shop's first star item row hovered (its merat tooltip)
+            {
+                await until(() => hud.ShopWindowOpen, 60 * 5);
+                var (starItem, starRarity) = hud.ShopFirstItemScripted();      // an item the shop's list already shows passes its usable / job filter
+                bool sentStar = hud.SubmitChatLine("/debug packet " + live.ShopStarItemBytes(990001, starItem, starRarity, 23100023, 5));
+                await until(() => hud.ShopHasStarItemScripted(990001), 60 * 5);
+                GD.Print($"live: combat shopstar item {starItem} rarity {starRarity}: held {hud.ShopHasStarItemScripted(990001)}");
+                hud.ShopRefreshStarItemsScripted();
+                await until(() => hud.ShopStarRowPointScripted() != null, 60 * 5);
+                GD.Print($"live: combat shopstar rows: {hud.ShopRowKindsScripted()}");
+                Check($"shopstar: the star item came in (sent {sentStar})", hud.ShopStarRowPointScripted() != null);
+                if (hud.ShopStarRowPointScripted() is not Vector2 star) { Check("the open shop shows a star item row", false); continue; }
+                hud.SendMouseScripted(star - new Vector2(30, 0), null, false); await frames(4);
+                hud.SendMouseScripted(star, null, false); await frames(90);
+                GD.Print($"live: combat shopstar at {star}: {Ui.HudScene.OpenTooltipsScripted()} tooltip(s) open");
+                Shot((step.Length > 9 ? step[9..] : "shop_star_tooltip") + ".png");
+                hud.SendMouseScripted(star - new Vector2(0, 200), null, false); await frames(4);
+                continue;
+            }
+            if (step.StartsWith("meratgift:"))      // meratgift:<blocked name>:<other name>: a cheap premium item's bill, its gift OK to each name
+            {
+                // the blocked name's refusal box (s_cashshop_err_fail_gift_block), then the other name's gift question, answered no
+                var names = step[10..].Split(':');
+                Check("meret market opens", hud.OpenWindowScripted("meratmarket"));
+                var mm = hud.MeratMarketDialog;
+                await until(() => live.MeretMarketLast.ContainsKey(0x65) || live.MeretMarketLast.ContainsKey(0x16), 60 * 6);
+                mm.ChangeTab(1);
+                await frames(45);
+                mm.SearchByText("a");
+                await frames(15);
+                mm.Tick();
+                await until(() => live.MeretMarketLast.ContainsKey(0x1b) || live.MeratHeld.SearchProducts.Count > 0, 60 * 5);
+                await frames(45);
+                var giftable = live.MeratHeld.Premium.Concat(live.MeratHeld.SearchProducts)
+                    .FirstOrDefault(p => p is { Kind: 0, Premium: { Currency: 1, SalePrice: > 0 } m } && !Ms2.Ui.Shop.MeratProductRules.HasLimit(m));
+                if (giftable == null) { GD.Print("live: combat meratgift: no unlimited premium item in the held lists"); continue; }
+                foreach (var name in names)
+                {
+                    bool opened = mm.OpenBuyBill(new[] { (giftable, 0L, 1) }, 1, 1);
+                    await frames(30);
+                    if (!opened || hud.MarketBillDialog is not { } bill) { GD.Print($"live: combat meratgift {name}: no bill"); continue; }
+                    bill.ClickGiftOk(name, "gift");
+                    await frames(45);
+                    var box = hud.ShownBoxScripted();
+                    GD.Print($"live: combat meratgift {name}: product {giftable.Key.PremiumId} box \"{box?.Msg}\" notice '{hud.SystemNoticesScripted.Last}'");
+                    Shot($"meratgift_{name}.png");
+                    for (int i = 0; i < 4 && hud.ShownBoxScripted() is { } b; i++) { hud.BagBoxAnswerScripted(b, b.Type == 0 ? 0 : 1, b.Extra ?? ""); await frames(20); }   // OK, or no to the question
+                    if (hud.MarketBillDialog is { IsClosed: false } still) { still.Cancel(); await frames(30); }
+                }
+                continue;
+            }
             if (step == "markets" || step.StartsWith("markets:"))
             {
                 string modeTag = step.StartsWith("markets:") ? step[8..] : "kms";
@@ -7091,6 +7142,26 @@ public partial class LiveSession
                         Check($"the expand's answer box shows: {done?.Msg}", done != null && done.Msg == hud.CommonText(0x2a2));
                         GD.Print($"live: combat bag expand answer: {(hud.BagBoxAnswerScripted(done, 0, done?.Extra ?? "") ? "answered" : "no box")}");
                         await frames(30);
+                        break;
+                    }
+                    case "baglack":      // baglack[:item id]: the expand with no merets, RequestExpandSlots' meret purchase ask (ShowLackMeratAsk)
+                    {
+                        int id = arg.Length > 0 ? int.Parse(arg) : int.Parse(Env(Hook.LIVE_BAG_ITEM, "0")); int tab = live.Items.TabOf(id);
+                        hud.BagSlotScripted(id, tab);
+                        if (hud.WalletMerat > 0) { hud.SubmitChatLine("/player currency meret 0"); await until(() => hud.WalletMerat == 0, 60 * 5); await frames(30); }
+                        int extra0 = live.Items.ExtraSlots.TryGetValue(tab, out var e0) ? e0 : 0;
+                        GD.Print($"live: combat bag lack tab {tab} (extra {extra0}, merets {hud.WalletMerat}): {(hud.BagExpandScripted() ? "clicked" : "no dialog")}");
+                        await frames(30);
+                        var confirm = Box(Ms2.Ui.Hud.InventoryController.ExpandSlotBox);      // RequestExpandSlots asks the lack only after the expand's yes
+                        Check($"the expand asks first: {confirm?.Msg}", confirm != null);
+                        GD.Print($"live: combat bag lack expand box: {(hud.BagBoxAnswerScripted(confirm, 0, Ms2.Ui.Hud.InventoryController.ExpandSlotBox) ? "answered yes" : "no box")}");
+                        await frames(30);
+                        var ask = hud.ShownBoxScripted();
+                        Check($"the expand with no merets asks to charge: {ask?.Msg}", ask != null && ask.Msg == hud.CommonTextScripted("s_err_lack_merat_ask"));
+                        Shot("bag_lackmerat.png");
+                        GD.Print($"live: combat bag lack box: {(hud.BagBoxAnswerScripted(ask, 1, ask?.Extra ?? "") ? "answered no" : "no box")}");
+                        await frames(30);
+                        Check($"tab {tab} unchanged ({extra0})", (live.Items.ExtraSlots.TryGetValue(tab, out var e1) ? e1 : 0) == extra0);
                         break;
                     }
                     case "bagyes":      // bagyes: the message box shown now answered with its first button (a bind-on-equip box's yes)

@@ -6508,6 +6508,65 @@ public partial class LiveSession : Node
                 await Tab(4);
                 Shot("bm_meso_single_page.png");
             }
+            else if (parts[0] == "look" && parts.Length == 2 && book != null)
+            {
+                // look:<item id>: the item's name typed into the search page's name box as key presses (the name candidates
+                // under it), the search, the confirm of the found row's buy click (the trade-count text of a trade-limited item,
+                // refused), the row's Shift right click (the preview), then the register page's total price number for a
+                // bag item put in its slot. A shot after each step as bm_look_<step>.png.
+                int itemId = int.Parse(parts[1]);
+                string name = bmHud.ItemNameScripted(itemId);
+                void Press(Godot.Key key, long unicode, bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = unicode, Pressed = down });
+                void Shift(bool down) => Input.ParseInputEvent(new InputEventKey
+                {
+                    Keycode = Godot.Key.Shift, PhysicalKeycode = Godot.Key.Shift, Location = KeyLocation.Left, Pressed = down,
+                });
+                GD.Print("live: bm look name click: " + bmHud.ClickBlackMarket("m_searchPage", "m_inputName"));
+                await Frames(20);
+                string typed = name.Length > 2 ? name[..2] : name;
+                foreach (char ch in typed) { Press(Godot.Key.None, ch, true); await Frames(2); Press(Godot.Key.None, ch, false); await Frames(4); }
+                await Frames(60);
+                GD.Print($"live: bm look typed \"{typed}\" of \"{name}\": box text \"{bmHud.BlackMarketTextScripted("m_searchPage", "m_inputName")}\"");
+                Shot("bm_look_candidates.png");
+                GD.Print("live: bm look full name: " + bmHud.SetBlackMarketText(name, "m_searchPage", "m_inputName"));
+                GD.Print("live: bm look search click: " + bmHud.ClickBlackMarket("m_searchPage", "find:m_search"));
+                await Until(() => book.SearchProducts.Count > 0, 60 * 8); await Frames(90);
+                GD.Print($"live: bm look search: {book.SearchProducts.Count} rows");
+                Shot("bm_look_search.png");
+                var row = book.SearchProducts.FirstOrDefault(e => e.Item?.ItemId == itemId) ?? book.SearchProducts.FirstOrDefault();
+                if (row != null)
+                {
+                    GD.Print($"live: bm look row {row.Product.Id} item {row.Item?.ItemId} count {row.Product.Count} trade limit {(row.Item != null ? Ms2.Ui.Items.ItemTradeRules.LimitedTradeCount(row.Item)?.ToString() ?? "none" : "none")}");
+                    bmHud.BlackMarketDialog?.OnCallback("OnClickBuy", new object[] { row.Product.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), "" });
+                    await Frames(60);
+                    GD.Print($"live: bm look buy box: \"{bmHud.ShownBoxScripted()?.Msg}\"");
+                    Shot("bm_look_buybox.png");
+                    if (MessageBoxLayer.Instance?.Shown ?? false) { MessageBoxLayer.Instance.Click(1); await Frames(60); }
+                    Shift(true);
+                    await Frames(10);
+                    bmHud.BlackMarketDialog?.GetUserData("OnRightClick", new object[] { "MarketSN", row.Product.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+                    await Frames(90);
+                    GD.Print($"live: bm look preview: hud {bmHud.ItemPreviewHudOnScripted}, open {bmHud.ItemPreviewOpenScripted} item {bmHud.ItemPreviewItemIdScripted}");
+                    Shot("bm_look_preview.png");
+                    Shift(false);
+                    await Frames(30);
+                }
+                GD.Print("live: bm look tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(60);
+                int regId = bmHud.RegisterableBagItemScripted();
+                GD.Print("live: bm look bag: " + bmHud.OpenInventoryScripted());
+                await Frames(90);
+                if (regId > 0)
+                {
+                    string slot = bmHud.BagSlotScripted(regId, Instance.Items.TabOf(regId));
+                    GD.Print($"live: bm look register item {regId}: {bmHud.BagRightClickScripted(slot)}");
+                    await Frames(180);
+                }
+                Shot("bm_look_register_slot.png");
+                GD.Print($"live: bm look total price: {bmHud.BlackMarketTotalPriceScripted(12345, 3)}");
+                await Frames(30);
+                Shot("bm_look_total.png");
+            }
             else if (parts[0] == "buy" && book != null)
             {
                 GD.Print("live: bm search click: " + bmHud.ClickBlackMarket("m_searchPage", "find:m_search"));

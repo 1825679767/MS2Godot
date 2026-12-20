@@ -187,6 +187,24 @@ public partial class HudScene
         return true;
     }
 
+    /// <summary>Scripted runs: the text of the movie object at <paramref name="path"/> (as <see cref="ClickBlackMarket"/>).</summary>
+    public string BlackMarketTextScripted(params string[] path) =>
+        BlackMarketObject(path) is { } at ? Ms2.Avm2.Rt.ToString(blackMarketMovie.Host.Get(at, "text")) ?? "" : "";
+
+    /// <summary>Scripted runs: the register page's updateTotalPrice as its price and count boxes call it on a change; returns
+    /// the total and its number text after.</summary>
+    public string BlackMarketTotalPriceScripted(double price, int count)
+    {
+        if (BlackMarketObject(new[] { "m_registerPage" }) is not { } page) return "no page";
+        blackMarketMovie.Host.Invoke(page, "updateTotalPrice", price, count);
+        var ctl = blackMarketMovie.Host.Child("m_registerControl", page);
+        string Text(string n) => ctl != null && blackMarketMovie.Host.Child(n, ctl) is { } t ? Ms2.Avm2.Rt.ToString(blackMarketMovie.Host.Get(t, "htmlText")) ?? "" : "";
+        return $"\"{Text("m_totalprice")}\" / \"{Text("m_totalpriceNumberString")}\"";
+    }
+
+    /// <summary>Scripted runs: an item's table name (the text a player types to find it).</summary>
+    public string ItemNameScripted(int id) => hudModel.Tables.ItemName(id) ?? "";
+
     object BlackMarketObject(string[] path)
     {
         if (!BlackMarketOpen || blackMarketMovie is not { } m) return null;

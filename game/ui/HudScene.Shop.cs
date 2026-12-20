@@ -310,4 +310,51 @@ public partial class HudScene
         int row = shop.Tabs(0).ToList().FindIndex(r => r.Tab.NameId == nameId);
         if (row >= 0) h.Set(h.Get(shop.ShopView, "m_categoryList"), "selectedIndex", row);
     }
+
+    /// <summary>Scripted runs: a window point on the first shown star item row (productType 1, the rows whose getTooltip is
+    /// the merat tooltip) of the open shop; null when none shows.</summary>
+    public Vector2? ShopStarRowPointScripted()
+    {
+        if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return null;
+        return StarRow(root) is { } row ? WindowPoint(shopMovie, row) : null;
+    }
+
+    /// <summary>Scripted runs: the open shop lists its star items again (RefreshPremium) after a debug packet added one.</summary>
+    public void ShopRefreshStarItemsScripted() { if (ShopOpen) shop.RefreshPremium(); }
+
+    /// <summary>Scripted runs: the item id and rarity of the open shop's first own product (an item its list already shows).</summary>
+    public (int Id, int Rarity) ShopFirstItemScripted() =>
+        ShopOpen && shop.Products(0).Values.FirstOrDefault(p => p.Item != null) is { } p ? (p.Record.ItemId, p.Record.Rarity) : (0, 0);
+
+    /// <summary>Scripted runs: whether the open shop holds the star item of this product id.</summary>
+    public bool ShopHasStarItemScripted(int productId) => ShopOpen && shop.FindMeratItem(productId) != null;
+
+    /// <summary>Scripted runs: the productType of every shown shop row that carries a serial (on itself or as its data), for the log.</summary>
+    public string ShopRowKindsScripted()
+    {
+        if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return "";
+        var kinds = new List<string>();
+        void Walk(Ms2.Avm2.Flash.AsDisplayObject o, string at)
+        {
+            if (o == null || !o.visible) return;
+            foreach (var (d, on) in new[] { ((object)o, "self"), (shopMovie.Host.Get(o, "data"), "data") })
+                if (!Ms2.Avm2.Rt.IsNullish(d) && !Ms2.Avm2.Rt.IsNullish(shopMovie.Host.Get(d, "serialID")))
+                    kinds.Add($"{o.name}:{on}:{Ms2.Avm2.Rt.ToInt32(shopMovie.Host.Get(d, "productType"))}");
+            if (o is Ms2.Avm2.Flash.AsContainer c) for (int i = 0; i < c.Children.Count; i++) Walk(c.Children[i], at);
+        }
+        Walk(root, "");
+        return string.Join(" ", kinds.Take(12));
+    }
+
+    Ms2.Avm2.Flash.AsDisplayObject StarRow(Ms2.Avm2.Flash.AsDisplayObject o)
+    {
+        if (o == null || !o.visible) return null;
+        // a list row keeps the slot object on itself or as its data
+        foreach (var d in new[] { (object)o, shopMovie.Host.Get(o, "data") })
+            if (!Ms2.Avm2.Rt.IsNullish(d) && Ms2.Avm2.Rt.ToInt32(shopMovie.Host.Get(d, "productType")) == 1
+                && !Ms2.Avm2.Rt.IsNullish(shopMovie.Host.Get(d, "serialID"))) return o;
+        if (o is Ms2.Avm2.Flash.AsContainer c)
+            for (int i = 0; i < c.Children.Count; i++) if (StarRow(c.Children[i]) is { } hit) return hit;
+        return null;
+    }
 }
