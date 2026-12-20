@@ -112,6 +112,10 @@ public static partial class PadModels
             case Microsoft:
                 return Listed(Xbox360Ids, vendor, product) ? PadModel.Xbox360 : PadModel.Xbox;
         }
+        // SDL's third party PlayStation 3 / 4 / 5 pads (Razer, Hori, Nacon, Mad Catz ...): none of these ids is in another list
+        if (Listed(PlayStation5Ids, vendor, product)) return PadModel.DualSense;
+        if (Listed(PlayStation4Ids, vendor, product)) return PadModel.DualShock4;
+        if (Listed(PlayStation3Ids, vendor, product)) return PadModel.DualShock3;
         // the Switch and PlayStation labelled pads that speak the Xbox 360 protocol are in SDL's Xbox 360 list too: they go first
         if (Listed(SwitchIds, vendor, product) || Listed(XInputSwitchIds, vendor, product)) return PadModel.SwitchPro;
         if (Listed(XInputPlayStationIds, vendor, product)) return PadModel.DualShock4;

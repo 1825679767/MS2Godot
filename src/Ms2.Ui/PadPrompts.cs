@@ -62,10 +62,11 @@ public static class PadPrompts
     /// <summary>The height of the game's own pad glyphs in component_v1 (all of them are this tall; the widths differ, <see cref="DataGlyphWidth"/>).</summary>
     public const int DataGlyphHeight = 30;
 
-    /// <summary>The width of the game's own glyph <c>export_icon_key_&lt;layout&gt;_&lt;name&gt;</c> (component_v1's image rect; the pill glyphs start, select, back are 49 wide).</summary>
+    /// <summary>The width of the game's own glyph <c>export_icon_key_&lt;layout&gt;_&lt;name&gt;</c> (component_v1's image rect; the pill glyphs are 49 wide: dual start, select, back2).</summary>
     public static int DataGlyphWidth(string layout, string name) => name switch
     {
-        "start" or "select" or "back2" => 49,
+        "start" => layout == "dual" ? 49 : 25,
+        "select" or "back2" => 49,
         "back" => layout == "dual" ? 49 : 25,
         "lt" or "rt" => 32,
         "lb" or "rb" => layout == "dual" ? 28 : 31,

@@ -94,6 +94,15 @@ public class PadModelTests
     [TestCase(0x33dd, 0x0001, "Generic", PadModel.SwitchPro)]
     [TestCase(0x0f0d, 0x00ed, "Generic", PadModel.DualShock4)]         // a PlayStation labelled stick of the Xbox 360 protocol
     [TestCase(0x146b, 0x0609, "Generic", PadModel.DualShock4)]
+    // SDL's third party PlayStation pads by product (PS3 / PS4 / PS5 controller rows), whatever their USB name says
+    [TestCase(0x1532, 0x1000, "Razer Raiju", PadModel.DualShock4)]
+    [TestCase(0x0f0d, 0x0066, "HORIPAD 4", PadModel.DualShock4)]
+    [TestCase(0x146b, 0x0d01, "Nacon Revolution", PadModel.DualShock4)]
+    [TestCase(0x0738, 0x8250, "Generic", PadModel.DualShock4)]
+    [TestCase(0x0e6f, 0x0209, "Generic", PadModel.DualSense)]
+    [TestCase(0x0f0d, 0x0163, "Generic", PadModel.DualSense)]
+    [TestCase(0x0e6f, 0x0109, "Generic", PadModel.DualShock3)]
+    [TestCase(0x0f0d, 0x0009, "Generic", PadModel.DualShock3)]
     // a product of those makers that no list has says nothing: the name decides, else Unknown (never the maker's vendor id alone)
     [TestCase(0x20d6, 0x9999, "Generic", PadModel.Unknown)]
     [TestCase(0x0e6f, 0x9999, "Generic", PadModel.Unknown)]

@@ -148,6 +148,30 @@ public class PadPromptStyleTests
         Assert.That(missing, Is.EquivalentTo(expected), "only the analog-axis keys lack art, in both sets alike");
     }
 
+    // the width table of the game's own glyphs (what a combo key scales from) is the movie's: every export_icon_key_(xbox|dual)_* of component_v1
+    [Test]
+    [GameData]
+    public void TheDataGlyphSizeTableIsTheMoviesOwn()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var entry = packs.List("Resource/Gfx").FirstOrDefault(e => System.IO.Path.GetFileNameWithoutExtension(e).Equals("component_v1", StringComparison.OrdinalIgnoreCase));
+        Assert.That(entry, Is.Not.Null, "component_v1");
+        var lib = Ms2.Swf.SwfMovie.Parse(packs.Read("Resource/Gfx", entry));
+        var wrong = new List<string>();
+        int seen = 0;
+        foreach (var (id, name) in lib.Exports.Concat(lib.SymbolClasses))
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(name, "^export_icon_key_(xbox|dual)_([a-z0-9_]+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success || !lib.Characters.TryGetValue(id, out var c)) continue;
+            seen++;
+            string layout = m.Groups[1].Value.ToLowerInvariant(), glyph = m.Groups[2].Value.ToLowerInvariant();
+            int w = (int)Math.Round(c.Bounds.W), h = (int)Math.Round(c.Bounds.H);
+            if (w != PadPrompts.DataGlyphWidth(layout, glyph) || h != PadPrompts.DataGlyphHeight) wrong.Add($"{layout}_{glyph} is {w}x{h}, table {PadPrompts.DataGlyphWidth(layout, glyph)}x{PadPrompts.DataGlyphHeight}");
+        }
+        Assert.That(seen, Is.GreaterThan(50), "the glyph exports were found");
+        Assert.That(wrong, Is.Empty);
+    }
+
     // Style -> glyph for every pad key in each style and each pad: Original is the client's prompt; every other style draws the Kenney glyph of
     // the button the pad reads for the key (the face buttons change by slot: the Xbox "a" and the PlayStation "b" are the south button)
     [Test]
