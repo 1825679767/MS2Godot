@@ -90,6 +90,10 @@ public sealed class BeautyCustomize : IBeautyCustomize
     public Func<int, EquipItem> NewItem = _ => null;
     /// <summary>The next preview uid (GenerateUniqueId).</summary>
     public Func<long> NextUid = () => 0;
+    /// <summary>CItemData::FUN_14053cfd0 of an item id: its model's first group is a hair (type 1).</summary>
+    public Func<int, bool> IsHairId = _ => false;
+    /// <summary>ItemModelHead::IsCapAttach of an item id's model.</summary>
+    public Func<int, bool> IsCapAttachId = _ => false;
     /// <summary>Equipment::SendColors (@0x140cd0b30): the two skin colours, sent as mode 6; null does nothing.</summary>
     public Action<int, int> SendColors;
     /// <summary>Equipment::SendAdded (@0x140cd0ca0): mode 3.</summary>
@@ -552,10 +556,38 @@ public sealed class BeautyCustomize : IBeautyCustomize
         if (worn != null && IsModifiedSlot(slot)) modified[worn.Uid] = worn;
         ResetEdit();
         if (color) SendColors?.Invoke(pc.GetSkinColor(0), pc.GetSkinColor(1));
-        foreach (var i in added.Values) SendAdded?.Invoke(i);
+        foreach (var i in added.Values) Added(i);
         foreach (var i in modified.Values) SendModified?.Invoke(i);
         ReapplyHiddenSlots();
         SelectSlot(slot);
+    }
+
+    /// <summary>
+    /// Equipment::SendAdded (@0x140cd0ca0, customize.cpp:1444-1467): nothing without a send (the listener's IsSendEnabled), else
+    /// the mode 3 request and then ResetCapPosition.
+    /// </summary>
+    void Added(EquipItem item)
+    {
+        if (SendAdded == null || item == null) return;
+        SendAdded(item);
+        ResetCapPosition(item);
+    }
+
+    /// <summary>
+    /// Customize::Equipment::ResetCapPosition (@0x140cd12c0, customize.cpp:1543): a hair sent as added (CItemData::FUN_14053cfd0)
+    /// while the worn slot 6 cap (CEquipment::FUN_1411e1860(6, 6, 0)) is a capAttach model: the cap's two attach points
+    /// (CCapExtraData m_aPt2 / m_aPt3, +0x74 / +0x80, written third and fourth by CCapExtraData vfunc_5 @0x14059b8f0,
+    /// itemextradata.cpp:784) go back to efd::Point3::ZERO and the cap is sent as modified.
+    /// </summary>
+    void ResetCapPosition(EquipItem item)
+    {
+        if (!IsHairId(item.Id)) return;
+        var cap = WornBySlot((int)EquipSlot.CP);
+        if (cap == null || !IsCapAttachId(cap.Id)) return;
+        var app = cap.Appearance;
+        if (app == null || app.Length < 12) return;
+        for (int i = 6; i < 12; i++) app[i] = 0f;
+        SendModified?.Invoke(cap);
     }
 
     /// <summary>Customize::RestoreSlot @0x140cd22f0 (Equipment::RestoreSlot @0x140ccfee0).</summary>
@@ -579,7 +611,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
         var modified = GetModified();
         ResetEdit();
         if (color) SendColors?.Invoke(pc.GetSkinColor(0), pc.GetSkinColor(1));
-        foreach (var i in added.Values) SendAdded?.Invoke(i);
+        foreach (var i in added.Values) Added(i);
         foreach (var i in modified.Values) SendModified?.Invoke(i);
         ReapplyHiddenSlots();
         SelectId(id);

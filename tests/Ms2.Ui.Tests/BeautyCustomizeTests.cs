@@ -1,10 +1,13 @@
+using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
 /// <summary>The own-avatar Customize state (customize.cpp CloneItems / EditItems / Equipment) on a fake worn list.</summary>
+[DataFixture]
 public class BeautyCustomizeTests
 {
     sealed class Avatar : IBeautyAvatar
@@ -222,5 +225,89 @@ public class BeautyCustomizeTests
         Assert.That(a.Hidden, Is.EquivalentTo(new[] { EquipSlot.CP }));
         c.ShowSlot(EquipSlot.CP);
         Assert.That(a.Hidden, Is.Empty);
+    }
+
+    static Avatar HairAndCap(int capId)
+    {
+        var a = Worn((100, 1, EquipSlot.HR), (capId, 2, EquipSlot.CP));
+        a.Items[1].Appearance = Enumerable.Range(1, 13).Select(i => (float)i).ToArray();
+        return a;
+    }
+
+    static (BeautyCustomize c, List<string> log) Commit(Avatar a, Func<int, bool> hair, Func<int, bool> capAttach, bool send = true)
+    {
+        var log = new List<string>();
+        var c = new BeautyCustomize(a) { IsHairId = hair, IsCapAttachId = capAttach };
+        if (send)
+        {
+            c.SendAdded = i => log.Add($"added {i.Uid}");
+            c.SendModified = i => log.Add($"modified {i.Uid}");
+        }
+        return (c, log);
+    }
+
+    [Test]
+    public void ABoughtHairPutsACapAttachCapBackOnItsDefaultPoints()
+    {
+        // Equipment::SendAdded -> ResetCapPosition (@0x140cd12c0): the cap's m_aPt2 / m_aPt3 (appearance floats 6..11) go to zero, mode 5
+        var a = HairAndCap(300);
+        var (c, log) = Commit(a, id => id == 101, id => id == 300);
+        a.Equip(new EquipItem { Id = 101, Uid = 50, Slot = EquipSlot.HR });
+        c.CommitSlot((int)EquipSlot.HR);
+        Assert.That(log, Is.EqualTo(new[] { "added 50", "modified 2" }));
+        var cap = a.Items.Single(i => i.Slot == EquipSlot.CP).Appearance;
+        Assert.That(cap, Is.EqualTo(new float[] { 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 13 }), "the scale and the first two points stay");
+
+        a = HairAndCap(300);
+        (c, log) = Commit(a, id => id == 101, id => id == 300);
+        a.Equip(new EquipItem { Id = 101, Uid = 50, Slot = EquipSlot.HR });
+        c.CommitAll();
+        Assert.That(log, Is.EqualTo(new[] { "added 50", "modified 2" }), "CommitAll's SendAddedMap goes through SendAdded too");
+    }
+
+    [Test]
+    public void TheCapStaysWhenItIsNoCapAttachOrTheAddedItemIsNoHairOrNothingIsSent()
+    {
+        foreach (var (hair, attach, send, why) in new (bool, bool, bool, string)[]
+                 { (true, false, true, "a cap without capAttach"), (false, true, true, "an added item that is no hair"), (true, true, false, "IsSendEnabled off: SendAdded returns first") })
+        {
+            var a = HairAndCap(300);
+            var (c, log) = Commit(a, _ => hair, _ => attach, send);
+            a.Equip(new EquipItem { Id = 101, Uid = 50, Slot = EquipSlot.HR });
+            c.CommitSlot((int)EquipSlot.HR);
+            Assert.That(log.Where(l => l.StartsWith("modified")), Is.Empty, why);
+            Assert.That(a.Items.Single(i => i.Slot == EquipSlot.CP).Appearance[6], Is.EqualTo(7f), why);
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void EveryHairResetsEveryCapAttachCapAndNoOtherCap()
+    {
+        // the whole list: the hook the shop wires (HudScene.Beauty: the item's model, first group HR / capAttach) over every item of the data set
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = new GameTables(packs, "en");
+        bool Hair(int id) => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.HR;
+        bool Attach(int id) => tables.ItemModels.ForItem(tables.Items.Get(id))?.CapAttach == true;
+        var ids = ItemFunctionSweepTests.ItemIds(packs);
+        var hairs = ids.Where(Hair).ToList();
+        var caps = ids.Where(id => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.CP).ToList();
+        var attach = caps.Where(Attach).ToList();
+        TestContext.Out.WriteLine($"{DataSets.Name}: {ids.Count} items, {hairs.Count} hairs, {caps.Count} caps, {attach.Count} capAttach caps");
+        Assert.That(hairs, Is.Not.Empty);
+        Assert.That(attach, Is.Not.Empty);
+
+        bool Resets(int hair, int cap)
+        {
+            var a = HairAndCap(cap);
+            var (c, log) = Commit(a, Hair, Attach);
+            a.Equip(new EquipItem { Id = hair, Uid = 50, Slot = EquipSlot.HR });
+            c.CommitSlot((int)EquipSlot.HR);
+            return log.Contains("modified 2") && a.Items.Single(i => i.Slot == EquipSlot.CP).Appearance[6..12].All(f => f == 0f);
+        }
+        var missed = hairs.Where(h => !Resets(h, attach[0])).ToList();
+        Assert.That(missed, Is.Empty, "every hair puts a capAttach cap back");
+        var capsWrong = caps.Where(cap => Resets(hairs[0], cap) != attach.Contains(cap)).ToList();
+        Assert.That(capsWrong, Is.Empty, "exactly the capAttach caps are put back");
     }
 }
