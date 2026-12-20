@@ -42,6 +42,13 @@ public class ItemTargetNodeCensusTests
         }
         var bad = new List<string>();
         var rootTargets = new SortedSet<string>(StringComparer.Ordinal);
+        // a target no body node takes (EquipApplier.TargetMissed: the client makes no attach node) on an asset with a rigid mesh,
+        // which would then be dropped; the misses of the data are all-skinned assets, drawn on the body's bones, the target unused
+        var missed = new SortedSet<string>(StringComparer.Ordinal);
+        int skinnedMisses = 0;
+        const string itemDir = "Data/Resource/Model/Item/";
+        bool RigidMesh(string name) => name == null || !name.StartsWith(itemDir, StringComparison.OrdinalIgnoreCase)
+            || ModelData.Load(NifFile.Load(spec, packs.Read("Resource/Model/Item", name[itemDir.Length..]))).Meshes.Any(m => !m.Skinned);
         int weapons = 0, rootWeapons = 0;
         for (int prefix = 100; prefix < 1000; prefix++)
         {
@@ -54,6 +61,11 @@ public class ItemTargetNodeCensusTests
                 string slotName = slot.Attribute("name")?.Value ?? "";
                 string t = (string)a.Attribute("targetnode"), h = (string)a.Attribute("attachnode");
                 if (t == bodies[0].RootName && (string)a.Attribute("replace") != "1") rootTargets.Add($"{prefix}:{slotName}");
+                if ((string)a.Attribute("replace") != "1" && !string.IsNullOrEmpty(t) && t != "none" && bodies.Any(b => Kind(b, t) == "none"))
+                {
+                    if (RigidMesh((string)a.Attribute("name"))) missed.Add($"{prefix}:{slotName} {im.Attribute("id")?.Value} t={t}");
+                    else skinnedMisses++;
+                }
                 if (slotName is not ("RH" or "LH")) continue;
                 weapons++;
                 foreach (var b in bodies)
@@ -67,6 +79,8 @@ public class ItemTargetNodeCensusTests
         }
         TestContext.Out.WriteLine($"{DataSets.Var}: {weapons} weapon assets, {rootWeapons} on the body root; root targets {string.Join(" ", rootTargets)}");
         Assert.That(bad, Is.Empty);
+        TestContext.Out.WriteLine($"{DataSets.Var}: {skinnedMisses} all-skinned assets aimed at no body node");
+        Assert.That(missed, Is.Empty, "assets with a rigid mesh aimed at no body node (the client attaches nothing)");
         Assert.That(weapons, Is.GreaterThan(1500));
         Assert.That(rootWeapons, Is.GreaterThanOrEqualTo(99));
         Assert.That(rootTargets, Is.EquivalentTo(new[] { "113:CP", "118:MT", "156:RH" }));

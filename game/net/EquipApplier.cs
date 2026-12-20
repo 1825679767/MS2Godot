@@ -2156,7 +2156,11 @@ public sealed partial class EquipApplier
                 var root = SelfRootOf(md, m, selfName);
                 Transform3D? rel = root is { } sr ? sr.Local * sr.Rel : null;
                 // targetLocal: the target node relative to its bone
-                var (bone, targetLocal) = TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", replace && rel != null);
+                if (TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", replace && rel != null, item.Id) is not (var bone, var targetLocal))
+                {
+                    mi.Free();      // no attach node: the mesh is hung nowhere (TargetMissed)
+                    continue;
+                }
                 var att = NewAttach(skel, mi.Name + "_attach", bone);
                 var parentWorld = m.ParentBone >= 0 ? ModelBuilder.ToGodot(md.Bones[m.ParentBone].World) : Transform3D.Identity;
                 // a drawn mesh with no self root (no selfnode, or a root whose name only starts with the selfnode): on the
@@ -2209,9 +2213,11 @@ public sealed partial class EquipApplier
         {
             // no rigid mesh placed the attach node (Empty.nif has no mesh; a skinned item): CNifModel::vfunc_12
             // (nifmodel.cpp:232-242) makes it on the target node before it walks the self nodes, so it is there all the same
-            var (bone, targetLocal) = TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", false);
-            part.FxParent = skel; part.FxBone = bone; part.FxAttach = targetLocal * dummy;
-            part.FxModel = md; part.FxSelf = selfName;
+            if (TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", false, item.Id) is (var bone, var targetLocal))
+            {
+                part.FxParent = skel; part.FxBone = bone; part.FxAttach = targetLocal * dummy;
+                part.FxModel = md; part.FxSelf = selfName;
+            }
         }
         if (motionClip != null)
         {
@@ -2227,8 +2233,9 @@ public sealed partial class EquipApplier
 
     /// <summary>The body bone a nif's target node is on and the target relative to it: the bone of that name; Bip01 Head for a
     /// replace item whose self node is found (<paramref name="replaceHead"/>, the Attach rule); else the body's root (bone
-    /// null, <see cref="IsBodyRoot"/>); else a rigid body mesh of that name, at its place under its bone; else Bip01 Head.</summary>
-    static (string Bone, Transform3D Local) TargetNode(Skeleton3D skel, ModelData body, string target, bool replaceHead)
+    /// null, <see cref="IsBodyRoot"/>); else a rigid body mesh of that name, at its place under its bone; else null, no
+    /// attach node (<see cref="TargetMissed"/>), or Bip01 Head for "none".</summary>
+    static (string Bone, Transform3D Local)? TargetNode(Skeleton3D skel, ModelData body, string target, bool replaceHead, int itemId)
     {
         int b = ModelBuilder.FindBone(skel, target);
         if (b >= 0) return (skel.GetBoneName(b), Transform3D.Identity);
@@ -2237,8 +2244,28 @@ public sealed partial class EquipApplier
             if (IsBodyRoot(body, target)) return (null, Transform3D.Identity);
             var bodyMesh = body.Meshes.FirstOrDefault(x => x.FileName == target && x.ParentBone >= 0);
             if (bodyMesh != null) return (body.Bones[bodyMesh.ParentBone].SkeletonName, ModelBuilder.ToGodot(bodyMesh.Local));
+            if (TargetMissed(target, itemId)) return null;
         }
         return ("Bip01 Head", Transform3D.Identity);
+    }
+
+    static readonly HashSet<string> missedTargets = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A non-replace asset whose target node names no node of the body (no bone, not its root, no rigid body mesh), called
+    /// once the lookups missed: CEquipModel::CreateAttachNode (@0x141202ea0, equipmodel.cpp:1165-1213) makes no attach node
+    /// when GetObjectByName finds nothing, so nothing of the asset hangs there (the port hung it on Bip01 Head before).
+    /// "none" keeps the port's Bip01 Head for an effect node. The data's misses (ItemTargetNodeCensusTests): 8 GMS2 GL/SH/CL/PA
+    /// assets aimed at their slot's name, all skinned, drawn on the body's bones; no asset with a rigid mesh misses. Logged
+    /// once per target name.
+    /// </summary>
+    static bool TargetMissed(string target, int itemId)
+    {
+        if (string.IsNullOrEmpty(target) || target == "none") return false;
+        bool first;
+        lock (missedTargets) first = missedTargets.Add(target);
+        if (first) GD.PushWarning($"item {itemId}: target node {target} is no node of the body; not attached");
+        return true;
     }
 
     /// <summary>
@@ -2250,7 +2277,7 @@ public sealed partial class EquipApplier
     /// (<see cref="NewAttach"/>). The orbs (156: target and hand node both), the kfm mantles (118) and a kfm cap (113) of
     /// both data sets target it; before, the name found no bone and they hung on Bip01 Head.
     /// </summary>
-    static bool IsBodyRoot(ModelData body, string target) => !string.IsNullOrEmpty(target) && target == body.RootName;
+    internal static bool IsBodyRoot(ModelData body, string target) => !string.IsNullOrEmpty(target) && target == body.RootName;
 
     /// <summary>An attach node <paramref name="name"/> on the body skeleton: a bone attachment on <paramref name="bone"/>, or a
     /// plain node at the skeleton's own frame, the body's root, when the bone is null (<see cref="IsBodyRoot"/>).</summary>
@@ -2325,6 +2352,7 @@ public sealed partial class EquipApplier
         else
         {
             var bodyMesh = body.Meshes.FirstOrDefault(x => x.FileName == target && x.ParentBone >= 0);
+            if (bodyMesh == null && TargetMissed(target, item.Id)) { hooks = null; NotAttached++; return new List<MeshInstance3D>(); }
             bone = bodyMesh != null ? body.Bones[bodyMesh.ParentBone].SkeletonName : "Bip01 Head";
             if (bodyMesh != null) targetLocal = ModelBuilder.ToGodot(bodyMesh.Local);
         }
@@ -2835,6 +2863,7 @@ public sealed partial class EquipApplier
             if (h.SheathedTarget == heldTarget) continue;     // the hand node is the node it hangs on (the 99 Scene Root kfm weapons)
             // an attach node on the body's root stays there: no weapon of either data set has the root on one side only (the
             // GMS2 rigid orb nif has it on both; FUN_141201d50 does not move it, equipmodel.cpp:943-944)
+            // (the same as a binding with a null attach would be: the rig's pass skips a binding whose attach is not valid)
             if (h.Att is not BoneAttachment3D att || heldBone == null) continue;
             list.Add(new WeaponBinding(
                 att,
@@ -3060,6 +3089,7 @@ public sealed partial class EquipApplier
             // (ModelData.FindBodyAttach: CKfmModel::vfunc_13 @0x14143e900, kfmmodel.cpp:548-585); for the female
             // body's HR that is the offset from the head bone back to the model root the hair is authored in
             var (kb, kl) = body.FindBodyAttach(target, replaceKfm);
+            if (!replaceKfm && kl == null && TargetMissed(target, item.Id)) { NotAttached++; return new List<MeshInstance3D>(); }
             bone = kb;
             if (kl != null) targetLocal = ModelBuilder.ToGodot(kl.Value);
         }

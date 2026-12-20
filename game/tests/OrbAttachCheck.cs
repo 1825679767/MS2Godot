@@ -14,9 +14,11 @@ namespace Ms2Godot.Tests;
 /// equipmodel.cpp:1165-1213) finds it with GetObjectByName on the actor's root, and CKfmModel's self-node attach
 /// (@0x14143e670, kfmmodel.cpp:518-544) places the kfm's self node there at its own local. Before, the root was no skeleton
 /// bone and the asset fell back to Bip01 Head, turned by the head's frame (the orb at the right of the waist). Checks: the
-/// orb (15600514) and the mantle (11800263) attach is a plain node at the skeleton's identity; the orb's Move_Point01 sits
+/// orb (15600514) and the mantle (11800263 where it resolves) attach is a plain node at the skeleton's identity; the orb's Move_Point01 sits
 /// at the body's right, above the head; the mantle's MT_Point01 at the body's root; a longsword (13200149) still hangs on
-/// bone attachments. Quits with 0 when all hold, else 1.
+/// bone attachments. On both data sets: the mantle 11850265 (rigid, in both sets) is worn as well, and the GMS2 rigid orb
+/// 15600000 (a rigid mesh, no kfm) at the same place where it resolves; <see cref="EquipApplier.IsBodyRoot"/> takes the root's exact name
+/// only. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OrbAttachCheck : Node3D
 {
@@ -57,10 +59,10 @@ public partial class OrbAttachCheck : Node3D
         return null;
     }
 
-    void RootAttach(Skeleton3D skel, int id, string what)
+    void RootAttach(Skeleton3D skel, int id, string what, string tag = "kfm")
     {
-        var att = skel.GetNodeOrNull<Node3D>($"eq{id}_kfm_attach");
-        Check(att != null, $"{what}: no eq{id}_kfm_attach on the body skeleton");
+        var att = skel.GetNodeOrNull<Node3D>($"eq{id}_{tag}_attach");
+        Check(att != null, $"{what}: no eq{id}_{tag}_attach on the body skeleton (its nodes: {string.Join(", ", skel.GetChildren().Select(n => n.Name.ToString()).Where(n => n.StartsWith($"eq{id}_", System.StringComparison.Ordinal)))})");
         if (att == null) return;
         Check(att is not BoneAttachment3D, $"{what}: attach is a bone attachment ({(att as BoneAttachment3D)?.BoneName})");
         Check(att.Transform.IsEqualApprox(Transform3D.Identity), $"{what}: attach not at the skeleton's identity ({att.Transform})");
@@ -72,6 +74,11 @@ public partial class OrbAttachCheck : Node3D
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var md = builder.LoadModel("male/m_body.nif");
         Check(md.RootName == "Scene Root", $"body root is {md.RootName}");
+        Check(EquipApplier.IsBodyRoot(md, md.RootName), "IsBodyRoot: the root's own name is not the root");
+        foreach (string other in new[] { "Bip01 Head", "scene root", "Scene Root ", null, "" })
+            Check(!EquipApplier.IsBodyRoot(md, other), $"IsBodyRoot: '{other ?? "null"}' taken for the root");
+        // an item of one data set only: worn, and checked when the set has it (anything of it on the skeleton)
+        static bool Has(Skeleton3D s, int id) => s.GetChildren().Any(n => n.Name.ToString().StartsWith($"eq{id}_", System.StringComparison.Ordinal));
 
         var orb = Wear(this, packs, builder, md, "orb", 15600514, EquipSlot.RH);
         RootAttach(orb, 15600514, "orb");
@@ -85,10 +92,32 @@ public partial class OrbAttachCheck : Node3D
             Check(p.DistanceTo(new Vector3(-46.865f, 106.867f, -33.617f)) < 1f, $"orb: Move_Point01 at {p}, not at its kfm local");
         }
 
-        var mantle = Wear(this, packs, builder, md, "mantle", 11800263, EquipSlot.MT);
-        RootAttach(mantle, 11800263, "mantle");
-        var mp = KfmBone(mantle, mantle.GetNodeOrNull("eq11800263_kfm_attach") ?? mantle, "MT_Point01");
-        Check(mp is { } m && m.Length() < 0.01f, $"mantle: MT_Point01 at {mp}, not at the body root");
+        // the restore set's skinned mantle (MT bones) when it resolves; the rigid frozen mantle of both sets
+        foreach (int id in new[] { 11800263, 11850265 })
+        {
+            var mantle = Wear(this, packs, builder, md, $"mantle{id}", id, EquipSlot.MT);
+            if (id == 11800263 && !Has(mantle, id)) continue;
+            RootAttach(mantle, id, $"mantle {id}");
+            var mp = KfmBone(mantle, mantle.GetNodeOrNull($"eq{id}_kfm_attach") ?? mantle, "MT_Point01");
+            Check(mp is { } m && m.Length() < 0.01f, $"mantle {id}: MT_Point01 at {mp}, not at the body root");
+        }
+
+        // the GMS2 rigid orb (15600001_Orb_001_A.nif, no kfm): its mesh on a plain root node (the rigid mesh path), at the kfm orb's place
+        var rigid = Wear(this, packs, builder, md, "rigidorb", 15600000, EquipSlot.RH);
+        if (Has(rigid, 15600000))
+        {
+            RootAttach(rigid, 15600000, "rigid orb", "15600001_Orb_001_A");
+            var own = rigid.GetNodeOrNull<Node3D>("eq15600000_15600001_Orb_001_A_attach");
+            var mesh = own?.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().FirstOrDefault();
+            Check(mesh != null, "rigid orb: no mesh");
+            if (mesh != null)
+            {
+                var at = rigid.GetParent().GetParent<Node3D>().GlobalTransform.AffineInverse() * mesh.GlobalTransform.Origin;
+                Check(at.DistanceTo(new Vector3(-46.865f, 106.867f, -33.617f)) < 1f, $"rigid orb: mesh at {at}, head at {head}");
+            }
+        }
+
+        GD.Print($"ORB_ATTACH worn: skinned mantle 11800263 {Has(GetNode<Node3D>("mantle11800263").GetNode<Skeleton3D>("Model/Skeleton"), 11800263)}, rigid orb 15600000 {Has(rigid, 15600000)}");
 
         var sword = Wear(this, packs, builder, md, "sword", 13200149, EquipSlot.RH);
         var atts = sword.GetChildren().OfType<Node3D>().Where(n => n.Name.ToString().EndsWith("_attach")).ToList();
