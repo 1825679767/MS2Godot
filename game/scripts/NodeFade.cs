@@ -24,7 +24,10 @@ namespace Ms2Godot;
 /// A mesh without its own NiMaterialProperty (<see cref="Inherit"/>) draws with the one EnsureAlphaProperties attached to the
 /// root (alphaanimation.cpp:426-441), whose original alpha is -1: SetNodeAlpha gives it -factor (:503-515), which the
 /// NiDX9Renderer's fixed-point target clamps to 0, so the mesh is not seen until the restore detaches that property.
-/// STILL-OPEN: the swapped meshes keep their CharacterAlphaSort place; the glow twins keep their alpha; a material on a node
+/// A swapped mesh is an alpha object while the factor is below 1 (the blending SetNodeAlpha turns on): the client sorts it by
+/// its own bound's key (MS2RenderListProcessor ComputeDepth), so it joins CharacterAlphaSort with the override and leaves it
+/// with the restore.
+/// STILL-OPEN: the glow twins keep their alpha; a material on a node
 /// above the mesh (which it would inherit instead of the root's) is not read; a mesh SetNodeAlpha's walk skips (an alpha
 /// controller, the particle flag: not marked) keeps casting while the tree fades.
 /// </summary>
@@ -176,6 +179,7 @@ public static class NodeFade
             {
                 mi.RemoveMeta(Override);
                 mi.MaterialOverride = null;
+                CharacterAlphaSort.Leave(mi);
             }
             Casts(mi, false);
             return;
@@ -185,6 +189,7 @@ public static class NodeFade
         {
             mi.MaterialOverride = MakeCopy(mi, own);
             mi.SetMeta(Override, true);
+            CharacterAlphaSort.Join(mi);
         }
         // a blended mesh keeps its own material: its instance form (the default form declares no node_alpha), kept after the
         // restore; put in it when the fade starts
