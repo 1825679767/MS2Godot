@@ -82,6 +82,10 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         /// <summary>Explicit tooltip text for non-portal marks (UIMinimapEntityMapObject::GetText :943-951,
         /// UIMinimapEntity::GetText types 3/4/6 :546-559).</summary>
         public string TooltipText;
+        /// <summary>A tooltip read when it is shown (UIMinimapEntityBuddyHome::GetText :932), before <see cref="TooltipText"/>.</summary>
+        public Func<string> TooltipFunc;
+        /// <summary>For a portal: the indoor field it leads to now (what BuildEntities lists in m_homes), else 0.</summary>
+        public Func<int> PortalDest;
         /// <summary>UIMinimapEntity::m_type (1 proxy, 2 taxi, 3 telescope, 4 home, 7 trigger, 8 map object, 10 ping).</summary>
         public int GroupType = 1;
         /// <summary>A trigger object's mark (AddTrigger, uiminimapentity.cpp:2818): <see cref="TriggerId"/> is its id, the key of
@@ -1014,6 +1018,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // RemoveAllEntities: removeEntity for each entity the dialog made
         if (playerClip != null) Host.Invoke("removeEntity", playerClip);
         foreach (var m in Marks) if (m.Clip != null) { Host.Invoke("removeEntity", m.Clip); m.Clip = null; }
+        ClearBuddyHomes();
         RemoveReturn();
         // RemoveProxyEntities: FUN_141a3f730 with the proxy, so a pc's clip goes with its character id
         foreach (var o in others) if (o.Clip != null) { Host.Invoke("removeEntity", o.Clip, CharId(o.CharacterId)); o.Clip = null; }
@@ -1034,7 +1039,15 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // the proxies without a portal (WorldService's CAtlMap order; here the order they were added), before the portals
         foreach (var o in others) CreateOther(o);
         foreach (var n in npcs) CreateNpc(n);
-        foreach (var m in Marks) CreateMark(m);
+        // the portals' indoor destinations are listed, then the friends' homes (BuildBuddyHomes), then each portal is made again
+        // from its state now (AddProxy -> UpdatePortal(true)), so its icon sees the homes
+        ListPortalHomes();
+        BuildBuddyHomes();
+        foreach (var m in Marks)
+        {
+            if (m.HasPortal && m.PortalDest?.Invoke() > 0 && m.FromPortal?.Invoke() is { } e) { m.Entity = e; m.Visible = e.Visible; }
+            CreateMark(m);
+        }
         BuildReturn();      // after the taxi (BuildTaxi, BuildTelescope, BuildReturn); its own layer, so the order is not drawn
         BuildNamed();
         Host.Invoke("buildPlayers");
@@ -1046,12 +1059,13 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         if (m.IsTaxi)
             return Model.Tables.Common(m.IsBestTaxi ? "s_word_besttaxistation" : "s_word_taxistation") ?? "";
+        if (m.TooltipFunc != null) return m.TooltipFunc() ?? "";
         if (m == home)      // type 4: FormatStringId(0x70f, GetHomeAddress())
             return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", HomeAddress() ?? "");
         if (!string.IsNullOrEmpty(m.TooltipText))
             return m.TooltipText;
         if (m.HasPortal)
-            return m.Entity?.Label ?? "";
+            return m.Entity?.PortalState == 2 ? BuildHousingText(m.PortalDest?.Invoke() ?? 0) : m.Entity?.Label ?? "";
         return "";
     }
 

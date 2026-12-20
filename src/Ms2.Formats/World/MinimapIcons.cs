@@ -17,7 +17,12 @@ namespace Ms2.Formats.World;
 /// </summary>
 public sealed class MinimapIcons
 {
-    public sealed record Entity(string Icon, string Frame, string Layer, string Label, bool Visible, bool InFieldNpc);
+    public sealed record Entity(string Icon, string Frame, string Layer, string Label, bool Visible, bool InFieldNpc)
+    {
+        /// <summary>UIMinimapEntityProxyPortal::m_state (SetState): 2 a housing portal drawn as a home (its tooltip is
+        /// BuildHousingText), 1 a portal drawn as its field's npc (BuildFieldText), 0 the plain portal.</summary>
+        public int PortalState { get; init; }
+    }
 
     readonly IReadOnlyDictionary<int, List<int>> fieldNpcs;
     readonly HashSet<int> indoor = new();
@@ -58,6 +63,9 @@ public sealed class MinimapIcons
     }
 
     public bool IsIndoor(int fieldId) => indoor.Contains(fieldId);
+
+    /// <summary>Every indoor field (CFieldDataCli::IsIndoor).</summary>
+    public IReadOnlyCollection<int> IndoorFields => indoor;
 
     public string MapName(int fieldId) => Lookup(mapNames, fieldId);
 
@@ -220,16 +228,24 @@ public sealed class MinimapIcons
     /// UpdatePortal(init) for a portal of <paramref name="fieldId"/>: null for a portal into the field itself.
     /// <paramref name="shown"/> is the portal's shown state (after the quest masks); <paramref name="minimapVisible"/> its
     /// MinimapIconVisible.
+    /// A housing portal (an indoor destination of a type other than 4) takes the home icon first (FUN_141a44850,
+    /// uiminimapentity.cpp:3363-3405): <paramref name="homeIcon"/> is "my_home" when the destination is the player's home
+    /// map, else "friend_home" when a friend's home is listed there, else empty (the npc icon then). That entity is drawn on
+    /// the "home" layer, without text, as a field npc, shown by IsShown (<paramref name="homeShown"/>, else
+    /// <paramref name="shown"/>), and its state is 2.
     /// </summary>
-    public Entity Portal(int fieldId, int targetField, int portalType, bool shown, bool minimapVisible)
+    public Entity Portal(int fieldId, int targetField, int portalType, bool shown, bool minimapVisible, string homeIcon = null, bool? homeShown = null)
     {
         if (targetField == fieldId) return null;
         bool visible = minimapVisible && shown;
         string label = targetField > 0 ? MapName(targetField) : null;
-        if (targetField > 0 && IsIndoor(targetField) && portalType != 4 && PortalNpc(targetField) is { } npc)
+        bool housing = targetField > 0 && IsIndoor(targetField) && portalType != 4;
+        if (housing && !string.IsNullOrEmpty(homeIcon))
+            return new Entity(homeIcon, "", "home", null, homeShown ?? shown, true) { PortalState = 2 };
+        if (housing && PortalNpc(targetField) is { } npc)
         {
             var icon = NpcIcon(npc);     // FUN_141a44c00: the npc's icon, frame = icon, layer npc, label shown
-            return new Entity(icon, icon, "npc", label, visible, true);
+            return new Entity(icon, icon, "npc", label, visible, true) { PortalState = 1 };
         }
         return new Entity(PortalIcon(portalType), "", "portal", label, visible, false);
     }

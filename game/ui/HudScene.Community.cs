@@ -103,6 +103,8 @@ public partial class HudScene
         book.Sound += Sound;
         book.ListRebuild += Rebuild;
         book.MenuCount += Count;
+        void Home(BuddyEventKind kind, long id, int n) => minimapSide?.OnBuddyEvent(kind, id, n);     // UIMinimapDialog's vfunc_buddy_3/4/5/10
+        book.BuddyEvent += Home;
         live.BuddyPacket += Packet;
         // HomeBlockManager's notices (ShowSystemNotice(text, 1, 1)), the dispatcher's slot12..14 to the community dialog and
         // UICommunityQueryDialog::vfunc_79 on a HomeBlock packet.
@@ -130,7 +132,7 @@ public partial class HudScene
             blocks.Notice -= BlockNotice; blocks.Added -= BlockAdded; blocks.MemoChanged -= BlockMemo; blocks.Removed -= BlockRemoved;
             live.HomeBlockPacketReceived -= BlockPacket;
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ListRebuild -= Rebuild;
-            book.MenuCount -= Count; live.BuddyPacket -= Packet;
+            book.MenuCount -= Count; book.BuddyEvent -= Home; live.BuddyPacket -= Packet;
             buddiesWatched = false;
         };
     }

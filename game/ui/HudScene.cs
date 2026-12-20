@@ -2109,6 +2109,13 @@ public partial class HudScene : Node, IUiStageHost
             OtherPlayerVisibility = MinimapOtherPlayerVisibility,
             SystemSound = key => FieldAudio.Instance?.PlayUi(key),
             HomePosition = MinimapHomePosition,
+            FieldId = fc.FieldId,
+            Buddies = CommunityBook(),
+            OwnHomeMapId = () => Ms2Godot.Net.LiveSession.Instance?.Home is { HasNoHome: false, Info: { } hi } ? hi.Field20 : null,
+            HousePosition = MinimapHousePosition,
+            BuddyHomeAddress = b => Ms2Godot.Net.LiveSession.Instance is { } bl
+                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName) : b.HomeName,
+            MapNameOf = id => hudModel.Tables.MapName(id) ?? "",
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
             RememberState = Settings.RememberUtilityPanels,
@@ -2146,6 +2153,11 @@ public partial class HudScene : Node, IUiStageHost
     Vec3? MinimapHomePosition() =>
         Ms2Godot.Net.LiveSession.Instance is { } live && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Map: { } map }
             ? Ms2.Ui.Hud.MinimapController.HomePositionOf(live.Home, live.FieldId, map.Entities) : null;
+
+    /// <summary>CubeMapInformationService::TryGetHouseMarkPosition for a plot of the field the player is on.</summary>
+    Vec3? MinimapHousePosition(int plot) =>
+        GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Map: { } map }
+            ? Ms2.Ui.Hud.MinimapController.SalePostPosition(plot, map.Entities) : null;
 
     Action unwatchMinimapPing;
 
@@ -2284,13 +2296,15 @@ public partial class HudScene : Node, IUiStageHost
             {
                 int field = fc.FieldId, target = p.TargetField, type = (int)p.Entity.Number("PortalType"), id = p.Id;
                 bool own = p.Visible && p.Entity.Bool("MinimapIconVisible", true);
-                var e = icons.Portal(field, target, type, own, true);
+                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible);
                 if (e == null) continue;
                 var at = p.Position;
                 marks.Add(new()
                 {
                     Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
-                    PortalVisible = () => own, FromPortal = () => icons.Portal(field, target, type, own, true),
+                    PortalVisible = () => own,
+                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible),
+                    PortalDest = () => target > 0 && icons.IsIndoor(target) ? target : 0,
                 });
             }
         static bool IsModel(FieldEntity e, string model) =>

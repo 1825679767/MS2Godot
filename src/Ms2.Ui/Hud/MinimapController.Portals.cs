@@ -1,3 +1,4 @@
+using System;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui.Hud;
@@ -13,8 +14,8 @@ public sealed partial class MinimapController
     /// </summary>
     public Action WatchPortals(LivePortals portals, MinimapIcons icons, int fieldId)
     {
-        foreach (var lp in portals.All) AddPortal(PortalMark(icons, fieldId, lp));
-        Action<LivePortal> added = lp => AddPortal(PortalMark(icons, fieldId, lp));
+        foreach (var lp in portals.All) AddPortal(PortalMark(icons, fieldId, lp, HomeIconFor));
+        Action<LivePortal> added = lp => AddPortal(PortalMark(icons, fieldId, lp, HomeIconFor));
         Action<LivePortal> removed = lp => RemovePortal(lp.Id);
         portals.Added += added;
         portals.Removed += removed;
@@ -27,17 +28,19 @@ public sealed partial class MinimapController
     /// is the portal's at the add (UpdateProxyPosition returns for kind 4, so the entity does not follow a later move); the
     /// flags are FUN_14169d1d0 (the minimap flag and IsShown). Null for a portal into the field itself.
     /// </summary>
-    public static Mark PortalMark(MinimapIcons icons, int fieldId, LivePortal lp)
+    public static Mark PortalMark(MinimapIcons icons, int fieldId, LivePortal lp, Func<int, string> homeIcon = null)
     {
         int type = lp.Type, id = lp.Id;
         int Target() => lp.TargetMap != 0 ? lp.TargetMap : (int)(lp.Entity?.Number("TargetFieldSN") ?? 0);
         bool Flags() => lp.Minimap && lp.Shown;
-        if (icons.Portal(fieldId, Target(), type, Flags(), true) is not { } e) return null;
+        MinimapIcons.Entity Resolve() => icons.Portal(fieldId, Target(), type, Flags(), true, homeIcon?.Invoke(Target()), lp.Shown);
+        int Dest() => Target() > 0 && icons.IsIndoor(Target()) ? Target() : 0;
+        if (Resolve() is not { } e) return null;
         var at = lp.Position;
         return new Mark
         {
             Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
-            PortalVisible = Flags, FromPortal = () => icons.Portal(fieldId, Target(), type, Flags(), true),
+            PortalVisible = Flags, FromPortal = Resolve, PortalDest = Dest,
         };
     }
 }
