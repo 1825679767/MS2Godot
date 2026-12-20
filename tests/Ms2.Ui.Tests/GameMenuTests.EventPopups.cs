@@ -63,4 +63,30 @@ public partial class GameMenuTests
         Assert.That(EventPopup(h, button), Is.EqualTo((true, "Kill exp")));
         Assert.That(c.OnGameEventChanged("SomethingElse"), Is.False);
     }
+
+    /// <summary>FUN_1419381f0 @0x1419381f0 (uigamemenudialog.cpp:1201-1214), the menu's party packet handler: the six modes 2, 3,
+    /// 4, 7, 8, 9 send the popups again, every other mode byte does nothing; OnNotifySurvivalState (@0x14193a0f0) always does.</summary>
+    [Test]
+    [GameData]
+    public void PartyModesTwoToFourAndSevenToNineAndTheSurvivalStateSendThePopupsAgain()
+    {
+        var (h, c) = Load();
+        var texts = new List<KeyValuePair<int, string>>();
+        c.MenuTexts = () => texts;
+        var button = TopButton(h, c, 7);
+        var ran = new List<int>();
+        for (int mode = 0; mode < 256; mode++)
+        {
+            texts.Clear();
+            texts.Add(new(7, $"mode {mode}"));
+            bool did = c.OnPartyPacket(mode);
+            Assert.That(EventPopup(h, button).Text == $"mode {mode}", Is.EqualTo(did), $"mode {mode}");
+            if (did) ran.Add(mode);
+        }
+        Assert.That(ran, Is.EqualTo(new[] { 2, 3, 4, 7, 8, 9 }));
+        texts.Clear();
+        texts.Add(new(7, "survival"));
+        c.OnSurvivalState();
+        Assert.That(EventPopup(h, button), Is.EqualTo((true, "survival")));
+    }
 }

@@ -86,6 +86,8 @@ public partial class HudScene
         m.PassSeasonChanged += passSeason;
         m.RecordChanged += passRecord;
         m.SkinsChanged += passSkins;
+        Action menuState = () => gameMenu?.OnSurvivalState();       // UIGameMenuDialog::OnNotifySurvivalState
+        m.StateChanged += menuState;
         WatchSurvivalGame(m);
         unwatchMapleSurvival = () =>
         {
@@ -96,6 +98,7 @@ public partial class HudScene
             m.PassSeasonChanged -= passSeason;
             m.RecordChanged -= passRecord;
             m.SkinsChanged -= passSkins;
+            m.StateChanged -= menuState;
             if (mapleSurvivalPassMovie != null) { mapleSurvivalPassMovie.Host.Unload(); mapleSurvivalPassMovie.QueueFree(); mapleSurvivalPassMovie = null; }
             mapleSurvivalPass = null;
             FreeMapleSurvivalSkinMovie();
