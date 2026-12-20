@@ -581,7 +581,7 @@ public sealed class UiHost
     }
 
     /// <summary>ASDisplayObject::vfunc_3 / vfunc_4 (SetDisplayInfo visible).</summary>
-    public void SetVisible(object target, bool visible) => Set(target, "visible", visible);
+    public void SetVisible(object target, bool visible) => Set(target, "visible", Rt.Box(visible));   // the shared box: a bare bool boxes a new object per call
 
     /// <summary>
     /// ASUIComponent::SetTooltipText (@0x1422c7b40, asuicomponent.cpp:211): the text into the component's _tooltipData when it has
