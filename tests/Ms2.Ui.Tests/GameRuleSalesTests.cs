@@ -68,6 +68,40 @@ public class GameRuleSalesTests
         Assert.That(s.RemakeRateOf(Equip(0x32)), Is.EqualTo(500u), "the all rate reaches any item");
     }
 
+    static GameRuleSaleEvent Fee(int id, int rate, long begin = 10, long end = 20) =>
+        new(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, 0, begin, end);
+
+    [Test]
+    public void TheBlackMarketFeeDiscountIsOneValueTheLastEventSets()
+    {
+        // CGameRule m_690/m_698/m_6a0: -1, 0, 0 from the ctor; OnStart (gameevent.cpp:1314) sets rate and times, vfunc_6 (:1325) resets
+        var s = new GameRuleSales();
+        Assert.That((s.BlackMarketFeeDiscountRate, s.BlackMarketFeeDiscountBegin, s.BlackMarketFeeDiscountEnd), Is.EqualTo((-1, 0L, 0L)));
+        s.Apply(Events(0, Fee(1, 250, 100, 200)));
+        Assert.That((s.BlackMarketFeeDiscountRate, s.BlackMarketFeeDiscountBegin, s.BlackMarketFeeDiscountEnd), Is.EqualTo((250, 100L, 200L)));
+        s.Apply(Events(1, Fee(1, 900, 1, 2)));
+        Assert.That(s.BlackMarketFeeDiscountRate, Is.EqualTo(250), "an id already held is not started again");
+        s.Apply(Events(3, Fee(1, 0, 5, 6)));
+        Assert.That((s.BlackMarketFeeDiscountRate, s.BlackMarketFeeDiscountBegin), Is.EqualTo((0, 5L)), "an update restarts it; rate 0 is a discount of everything");
+        s.Apply(Removed(1));
+        Assert.That((s.BlackMarketFeeDiscountRate, s.BlackMarketFeeDiscountBegin, s.BlackMarketFeeDiscountEnd), Is.EqualTo((-1, 0L, 0L)));
+        s.Apply(Events(0, Fee(2, 10000)));
+        Assert.That(s.BlackMarketFeeDiscountRate, Is.EqualTo(10000), "10000 is inside Unk_GameEventIntRange(0, 10000)");
+        s.Clear();
+        Assert.That(s.BlackMarketFeeDiscountRate, Is.EqualTo(-1), "Clear runs every vfunc_6");
+    }
+
+    [Test]
+    public void ABlackMarketFeeDiscountOutsideItsRangeSetsNothing()
+    {
+        var s = new GameRuleSales();
+        s.Apply(Events(0, Fee(1, 10001), Fee(2, -5)));
+        Assert.That(s.BlackMarketFeeDiscountRate, Is.EqualTo(-1), "OnStart asserts and does not call SetBlackMarketFeeDiscount");
+        s.Apply(Events(0, Fee(3, 100)));
+        s.Apply(Removed(1));
+        Assert.That(s.BlackMarketFeeDiscountRate, Is.EqualTo(-1), "the held event's vfunc_6 resets even when it never started");
+    }
+
     [Test]
     public void ApplyPetComposeSaleScalesOnlyWithARate()
     {

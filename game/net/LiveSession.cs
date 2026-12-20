@@ -1437,7 +1437,12 @@ public partial class LiveSession : Node
     /// <summary>CBlackMarketMan (blackmarketman.cpp): the own listings and the search results from the BlackMarket packets
     /// (0x98, OnBlackMarket @0x140a20650); live only. Its sends (BlackMarket 0x5F) go out while the game connection is up.
     /// The HUD sets the texts, the item data and the dialog.</summary>
-    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook { Send = SendBlackMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null };
+    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook
+    {
+        Send = SendBlackMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null,
+        FeeDiscountRate = () => GameRuleSales.BlackMarketFeeDiscountRate,
+        FeeDiscountBegin = () => GameRuleSales.BlackMarketFeeDiscountBegin, FeeDiscountEnd = () => GameRuleSales.BlackMarketFeeDiscountEnd,
+    };
     Ms2.Ui.BlackMarketBook blackMarket;
     /// <summary>The black market sends (BlackMarket 0x5F).</summary>
     public void SendBlackMarket(Ms2.Net.Wire.IOutPacket packet)

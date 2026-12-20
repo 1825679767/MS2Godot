@@ -389,6 +389,39 @@ public class BlackMarketDialogTests
         Assert.That(item.Count, Is.EqualTo(4u), "nothing local changes before the answer");
     }
 
+    /// <summary>FUN_140f13a10 (@0x140f13a10): with a fee discount the terms yes shows box 0x949 with the event's begin and end dates
+    /// (FUN_14083bab0 with "/") and FormatPercent(rate, true); its close sends the register.</summary>
+    [GameData]
+    [Test]
+    public void TheFeeDiscountNoticeShowsTheEventDatesAndPercent()
+    {
+        var r = new Rig();
+        var item = Item.Create(items, r.Data.Id, 1);
+        item.Uid = 500;
+        item.Count = 4;
+        r.Book.FindItem = uid => uid == 500 ? item : null;
+        r.Book.Common = id => id == 0x949 ? "{0}~{1} {2}" : $"#{id:x}";
+        r.Book.CommonKey = k => k == "s_common_percent" ? "{0}%" : "$" + k;
+        r.C.Language = () => 0;
+        long begin = 1_700_000_000, end = 1_700_864_000;
+        r.Book.FeeDiscountRate = () => 250;
+        r.Book.FeeDiscountBegin = () => begin;
+        r.Book.FeeDiscountEnd = () => end;
+        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
+        r.Answer(0, 0);
+        Assert.That(r.Sent, Is.Empty, "the notice comes before the send");
+        static string Day(long t) { var d = Ms2.Net.MsTime.LocalTm(t); return $"{d.Year:D4}/{d.Month:D2}/{d.Day:D2}"; }
+        Assert.That(r.Boxes[1].Msg, Is.EqualTo($"{Day(begin)}~{Day(end)} 2.50%"));
+        r.Answer(1, 0);
+        Assert.That(r.Sent.OfType<BlackMarketRegisterRequest>(), Has.Exactly(1).Items, "the notice's close sends");
+        r.Boxes.Clear();
+        r.Book.FeeDiscountRate = () => 300;
+        r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
+        r.Answer(0, 0);
+        Assert.That(r.Boxes[1].Msg.EndsWith(" 3%"), Is.True, "a whole percent has no fraction");
+    }
+
     [GameData]
     [Test]
     public void ASlotDropAsksForItsReferencePriceOnce()

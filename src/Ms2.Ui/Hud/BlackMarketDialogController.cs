@@ -620,6 +620,17 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         return whole.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>FormatPercent(nValue, true) (@0x14083cf50): the same number inside the s_common_percent text.</summary>
+    public string FormatPercentLocalized(int value)
+    {
+        int frac = value % 100, whole = value / 100;
+        return KeyFormat("s_common_percent", frac > 0 ? FormatPercent(value) : whole.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>FUN_14083bab0(CMsTime(t), "/") (@0x14083bab0): the date of an MS time in the client language.</summary>
+    string FeeDate(long t) =>
+        HomeSaveSlotDialogController.DateText(Ms2.Net.MsTime.LocalTm(t), Language?.Invoke() ?? Model?.Tables.LanguageId ?? NumberText.DefaultLanguage, "/");
+
     GameTables Tables => Model?.Tables;
     IReadOnlyList<long> Units => Tables?.MesoMarketProductUnit ?? Array.Empty<long>();
     long BasePrice => Tables?.MesoMarketBasePrice ?? 10000000;
@@ -1822,7 +1833,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             {
                 var n = new MessageBoxData(0)
                 {
-                    Msg = ClientFormat.Format(d.Common(0x949), "", "", d.Book.FeeDiscountRate()),
+                    Msg = ClientFormat.Format(d.Common(0x949), d.FeeDate(d.Book.FeeDiscountBegin()), d.FeeDate(d.Book.FeeDiscountEnd()),
+                        d.FormatPercentLocalized(d.Book.FeeDiscountRate())),
                     Callback = (_, _) => { SendRegisterRequest(); return true; },
                 };
                 d.ShowBox(n);

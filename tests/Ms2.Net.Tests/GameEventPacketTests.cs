@@ -308,6 +308,24 @@ public class GameEventPacketTests
     }
 
     [Test]
+    public void BlackMarketFeeDiscountKeepsItsIdRateAndTimes()
+    {
+        // GameEventBlackMarketFeeDiscount vfunc_4 (gameevent.cpp:1304): id, ReadInt m_d0, then the begin and end times (m_28, m_38)
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(2);
+            w.WriteUnicodeString("BlackMarketFeeDiscount"); w.WriteInt(90); w.WriteInt(250); w.WriteLong(1_700_000_000); w.WriteLong(1_700_086_400);
+            w.WriteUnicodeString("MasteryReduce"); w.WriteInt(50); w.WriteInt(20000);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
+        {
+            new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, 90, 250, 0, 1_700_000_000, 1_700_086_400),
+        }));
+        Assert.That(m.MasteryReduceEvents, Is.EqualTo(new[] { new MasteryReduceEvent(50, 20000) }));
+    }
+
+    [Test]
     public void UgcMapSaleEventsKeepTheirIdRateAndKind()
     {
         // GameEventUGCMapContractSale / GameEventUGCMapExtensionSale::vfunc_4 (@0x1403c8800 / @0x1403c8a70): id, then ReadInt
