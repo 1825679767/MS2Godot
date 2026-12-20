@@ -3721,11 +3721,15 @@ public partial class HudScene : Node, IUiStageHost
             widgets.Add(new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
         if (!EventWidgetOpen<Ms2.Ui.Hud.BurningEventWidgetController>()) widgets.Add(NewBurningWidget(Ms2Godot.Net.LiveSession.Instance));
         var ui = eventWidgetRoot;
-        foreach (var c in widgets)
+        foreach (var c in Ms2.Ui.Hud.EventWidgetSet.ToOpen(widgets, t => eventWidgets.Exists(m => m.Host.Controller.GetType() == t)))
         {
-            if (!c.ShouldOpen()) continue;
             var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-            c.Unloaded += () => { eventWidgets.Remove(m); m.Host.Unload(); m.QueueFree(); };
+            c.Unloaded += () =>
+            {
+                eventWidgets.Remove(m); m.Host.Unload(); m.QueueFree();
+                if (burningWidget == c) burningWidget = null;
+            };
+            if (c is Ms2.Ui.Hud.BurningEventWidgetController burning) burningWidget = burning;   // the EventReward 0x0f reply updates the open one
             c.OpenUi += () => { if (c is Ms2.Ui.Hud.LevelUpPackageWidgetController && levelUpGuide is not { IsClosed: false }) OpenLevelUpGuide(); };   // vfunc_87: OpenDialog(0x4efa)
             if (c is Ms2.Ui.Hud.LevelUpPackageWidgetController package) package.SendGuideReward += SendGuideReward;
             eventWidgets.Add(m);
@@ -3966,7 +3970,7 @@ public partial class HudScene : Node, IUiStageHost
             WireWorldMapDungeons(worldMapSide);
             // CFieldMetaTable's guaranteed spawns (LegionBattle) and GetServerTime for a boss's next spawn time
             worldMapSide.SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc);
-        worldMapSide.EventIcon = f => Ms2Godot.Net.LiveSession.Instance?.WorldmapEventIcons.Get(f);
+            worldMapSide.EventIcon = f => Ms2Godot.Net.LiveSession.Instance?.WorldmapEventIcons.Get(f);
             // CQuestManager IsQuestRewarded for the quest tiles (the sky fortress shows once its quest is rewarded); offline none is
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();

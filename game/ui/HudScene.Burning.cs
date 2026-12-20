@@ -16,18 +16,14 @@ public partial class HudScene
     Action unwatchBurning;
 
     /// <summary>The burning widget controller fed from the session (vfunc_84/85/86 read the held contexts, the event values and the
-    /// character id; the reward button sends EventReward 0x0f).</summary>
-    BurningEventWidgetController NewBurningWidget(Ms2Godot.Net.LiveSession live)
+    /// character id; the reward button sends EventReward 0x0f). <see cref="burningWidget"/> holds it only once it opens.</summary>
+    BurningEventWidgetController NewBurningWidget(Ms2Godot.Net.LiveSession live) => new(hudModel)
     {
-        burningWidget = new BurningEventWidgetController(hudModel)
-        {
-            Events = live?.BurningLevelups,
-            Values = () => live?.UserValues,
-            CharacterId = () => live?.Me.User?.CharacterId ?? 0,
-            SendClaim = id => live?.SendBurningLevelupReward(id),
-        };
-        return burningWidget;
-    }
+        Events = live?.BurningLevelups,
+        Values = () => live?.UserValues,
+        CharacterId = () => live?.Me.User?.CharacterId ?? 0,
+        SendClaim = id => live?.SendBurningLevelupReward(id),
+    };
 
     /// <summary>Once per scene: the EventReward replies and the own level changes the running burning events listen to.</summary>
     void WatchBurning(Ms2Godot.Net.LiveSession live)
