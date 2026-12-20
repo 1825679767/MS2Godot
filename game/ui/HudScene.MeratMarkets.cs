@@ -148,6 +148,7 @@ public partial class HudScene
             live.MeratHeld.AdProductsArrived += ads;
             c.MeratBanners = () => live.AdBanners.Running(Ms2.Ui.Shop.AdBannerStore.Merat, ClientLanguageIndex(), live.ServerTime);
             c.Images = Net.BannerImageService.Images;
+            c.OpenUrl = WebBrowser.OpenExternal;   // ShopBanner::OpenBannerLink: FUN_1418fe1c0, no prefix expanded
             c.ProductIcons = Net.ProfileImageService.ProductIcons;
             // OnGameEventChanged (NotifyGameEventChanged): the star shop button
             gameEventChanged = (_, name, type) => { if (!c.IsClosed) c.OnGameEventChanged(name, type); };

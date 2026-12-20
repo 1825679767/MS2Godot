@@ -29,8 +29,7 @@ namespace Ms2.Ui.Shop;
 /// state, random sale picks, queries (<see cref="SearchByCategory"/>) and tooltips (vfunc_49) are in
 /// <c>MeratMarketDialogController.Commands.cs</c>.</item>
 /// </list>
-/// STILL-OPEN: the banner link kind (GetBannerLinkKind, no recovered body; the movie is not given it), UGC terms box (region 1 only),
-/// refresh button cooldown gate (platform vfunc_43), and big-data log.
+/// STILL-OPEN: UGC terms box (region 1 only), refresh button cooldown gate (platform vfunc_43), and big-data log.
 /// </summary>
 public sealed partial class MeratMarketDialogController : UiController
 {
@@ -152,6 +151,12 @@ public sealed partial class MeratMarketDialogController : UiController
     }
     /// <summary>m_2f3: the dialog was opened on a query (<see cref="SearchByCategory"/>, <see cref="SearchByText"/>).</summary>
     bool queryOpened;
+    /// <summary>m_4f8 / m_500: a banner opened before the movie loaded (<see cref="OpenBanner"/>), opened at the load's end (:682).</summary>
+    int pendingBannerKind;
+    string pendingBannerTarget = "";
+    /// <summary>FUN_1418fe1c0 (uicommon.cpp:705) from ShopBanner::OpenBannerLink (@0x141348160): a "link" banner's address in the
+    /// external browser.</summary>
+    public Action<string> OpenUrl = _ => { };
     /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): text search on tab 8, held while the movie is not loaded (once it is, the query is sent and kept only until its result page).</summary>
     public string PendingSearchText => queryActive && queryKind == 4 && !loadDone ? queryText : null;
     /// <summary>OnClickPreview (@0x141301710): GetInteriorPreviewDialog(0x4ee3)->FUN_140f4cd90(item id).</summary>
@@ -191,6 +196,10 @@ public sealed partial class MeratMarketDialogController : UiController
     /// <summary>IsShopTab (@0x1406a5040, meratmarketbasketinfo.cpp:2336): the shop lists 10..12; every other category
     /// (100-300, 40300, 40600 in meratmarketcategory.xml) is a search.</summary>
     public static bool IsShopCategory(int category) => category is >= 10 and <= 12;
+    /// <summary>FUN_1406a5060 (@0x1406a5060, meratmarketbasketinfo.cpp:2345): a shop list (10..12) or a category in 100..10000
+    /// (FUN_1406a4fe0) or 40000..50000 (FUN_1406a5010).</summary>
+    public static bool IsListedCategory(int category) =>
+        IsShopCategory(category) || category is >= 100 and <= 10000 or >= 40000 and <= 50000;
 
     string Text(string key) => key;
 
@@ -233,6 +242,7 @@ public sealed partial class MeratMarketDialogController : UiController
         InitAvatars();
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
         loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
+        if (pendingBannerKind != 0) OpenBanner(pendingBannerKind, pendingBannerTarget);   // :682-683
     }
 
     /// <summary>UIMeratMarketDialog::vfunc_oa0_14 (@0x1412ecf10, blue merat) and vfunc_oa0_15 (@0x1412ecfc0, red merat)
@@ -250,6 +260,8 @@ public sealed partial class MeratMarketDialogController : UiController
     /// tab from an earlier answer. A GMS2 connection sends 0x16 only (<see cref="Gms2"/>).</summary>
     public void Open()
     {
+        pendingBannerKind = 0;                                 // m_4f8 / m_500 cleared
+        pendingBannerTarget = "";
         if (!Gms2) Send(new MeretMarketModeRequest(0x6b));     // SendMeretMarketMode107
         Send(new MeretMarketModeRequest(0x16));                // SendMeretMarketMode22
         eventTabAdded = false;
@@ -510,8 +522,8 @@ public sealed partial class MeratMarketDialogController : UiController
     /// <summary>ApplyBanners (@0x1412ee610, uimeratmarketdialog.cpp:1457): the banners again, typed by their type name (0xcf for
     /// "limited_", 0xd2 for "homeproduct_" with feature 0x108, else 0xcc); a loaded home tab rebuilds them at the next frame.
     /// FUN_141347c30 (@0x141347c30) keeps the type name, the two texts, the type and the image: FUN_14102a0b0 of the type and the
-    /// url in the banner's last string (<see cref="BannerImage"/>). STILL-OPEN: the link kind (GetBannerLinkKind of the first text,
-    /// no recovered body) is not kept; the movie is not given it (vfunc_1 writes imgpath and name).</summary>
+    /// url in the banner's last string (<see cref="BannerImage"/>), and the link kind of the first text (GetBannerLinkKind
+    /// @0x141349e30, :136) that <see cref="OpenBanner"/> reads on a click; the movie is not given it (vfunc_1 writes imgpath and name).</summary>
     void ApplyBanners(IReadOnlyList<AdBannerData> list)
     {
         banners.Clear();
@@ -523,7 +535,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 string name = b.TypeName ?? "";
                 int type = name.StartsWith("limited_", StringComparison.Ordinal) ? 0xcf
                     : home && name.StartsWith("homeproduct_", StringComparison.Ordinal) ? 0xd2 : 0xcc;
-                var mb = new MeratBanner { Name = name, Name2 = b.Str30 ?? "", Name3 = b.Str38 ?? "", Type = type, Url = b.Str40 ?? "" };
+                var mb = new MeratBanner { Name = name, Name2 = b.Str30 ?? "", Name3 = b.Str38 ?? "", Type = type, Url = b.Str40 ?? "", Kind = MeratBanner.LinkKind(b.Str30) };
                 mb.ImgPath = BannerImage(type, mb.Url);
                 banners[name] = mb;
             }

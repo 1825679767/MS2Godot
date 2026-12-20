@@ -54,7 +54,7 @@ public sealed partial class MeratMarketDialogController
 
     // ---- query state (SearchByCategory / SearchByText / BuildQuery / RunQuery) -----------------------------------------
     bool queryActive;
-    int queryKind;          // m_nCategory: 1 text, 2 seller, 3 category, 4 product
+    int queryKind;          // m_nCategory: 3 tab and category, 4 text (sent as searchText), 5 serial search
     int queryTab;           // m_44: target tab
     int queryCategory;      // m_30: category id
     string queryText = "";  // m_strText
@@ -246,7 +246,7 @@ public sealed partial class MeratMarketDialogController
         int listId = tab switch { 1 => 100000, 2 => 100001, 3 => 110000, _ => 0 };
         if (listId != 0)
         {
-            if (category <= 0) return 0;
+            if (!IsListedCategory(category)) return 0;   // BuildQuery: FUN_1406a5060, else index 0
             if (Categories == null) return -1;
             var entries = Categories.StaticTabsWithDepth(listId);
             for (int i = 0; i < entries.Count; i++)
@@ -278,6 +278,13 @@ public sealed partial class MeratMarketDialogController
     /// item-link flag and the empty-result notice, then clears it.</summary>
     void RunQuery()
     {
+        if (queryText.Length > 0)
+        {
+            // a text query is a search-tab query on value 1 (:5218-5223)
+            queryTab = 8;
+            queryCategory = 1;
+            queryActive = queryOpened = true;
+        }
         if (IsClosed || !loadDone || Host?.Entity == null) return;
         SendPending = SearchPending = false;
         var obj = BuildQueryObject();
@@ -1134,15 +1141,106 @@ public sealed partial class MeratMarketDialogController
         OpenMaidRecipe?.Invoke(data.MaidId, dx + 90f, dy + 240f);
     }
 
+    /// <summary>OnClickBanner (@0x141302490, uimeratmarketdialog.cpp:4127): the clicked banner opens by its link kind and its
+    /// target text (OpenBanner(m_nKind, m_strName3)); the banner's product is not previewed.</summary>
     void OnClickBanner(object[] args)
     {
         if (args.Length == 0) return;
-        string name = Rt.ToString(args[0]) ?? "";
-        if (FindBanner(name) is not { } b) return;
-        if (b.Key.PremiumId != 0 || b.Key.UgcId != 0)
+        if (FindBanner(Rt.ToString(args[0]) ?? "") is not { } b) return;
+        OpenBanner(b.Kind, b.Name3);
+    }
+
+    /// <summary>OpenBanner (@0x141310d30, uimeratmarketdialog.cpp:6772): before the movie is loaded the kind and the target are
+    /// held (m_4f8 / m_500) for the load's end; else 1 opens the address (ShopBanner::OpenBannerLink @0x141348160), 3 the tab and
+    /// category, 4 a text search, 5 a serial search. Kind 2 ("product") and 0 do nothing.</summary>
+    public void OpenBanner(int kind, string target)
+    {
+        target ??= "";
+        if (!loadDone)
         {
-            if (Held.FindProduct(b.Key) is { } p) PreviewProduct(p);
+            pendingBannerKind = kind;
+            pendingBannerTarget = target;
+            return;
         }
+        switch (kind)
+        {
+            case 1: OpenUrl(target); break;
+            case 3: OpenBannerProduct(target); break;
+            case 4: OpenBannerSeller(target); break;
+            case 5: OpenBannerSearch(target); break;
+        }
+    }
+
+    /// <summary>FUN_14025a680 (@0x14025a680, commonstringtable.cpp:1044) with ",": CString::Tokenize, so empty tokens are skipped.</summary>
+    static string[] BannerTokens(string target) => target.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5465): the tab of a banner's first token, no case; 9 for none.</summary>
+    public static int TabFromName(string name)
+    {
+        static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        if (Is(name, "designers")) return 3;
+        if (Is(name, "blue") || Is(name, "premium")) return 1;
+        if (Is(name, "red")) return 2;
+        if (Is(name, "limited")) return 7;
+        if (Is(name, "myShop")) return 4;
+        if (Is(name, "bookmark")) return 5;
+        if (Is(name, "home")) return 0;
+        if (Is(name, "search")) return 8;
+        return 9;
+    }
+
+    /// <summary>OpenBannerProduct (@0x1412ee920, uimeratmarketdialog.cpp:1489), the "changeTab" banner: "tab[,category]" as a
+    /// category query (m_nCategory 3) on that tab.</summary>
+    void OpenBannerProduct(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length == 0) return;
+        int tab = TabFromName(tokens[0]);
+        if (tab == 9) return;
+        int category = tokens.Length >= 2 ? Ms2.Formats.Options.GraphicOptionPage.Wtoi(tokens[1]) : 0;   // FUN_1407181a0, _wtoi
+        ClearQuery();
+        queryCategory = category;
+        queryKind = 3;
+        queryTab = tab;
+        queryActive = category != 0;   // SearchQuery::IsActive (@0x141315f60): m_30 != 0
+        queryOpened = true;
+        RunQuery();
+    }
+
+    /// <summary>OpenBannerSeller (@0x1412eeaa0, uimeratmarketdialog.cpp:1510), the "searchByStr" banner: the first token, trimmed,
+    /// as a text query (m_nCategory 4), which RunQuery moves to the search tab.</summary>
+    void OpenBannerSeller(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length < 1) return;
+        ClearQuery();
+        queryText = tokens[0].Trim();
+        queryKind = 4;
+        queryOpened = true;
+        RunQuery();
+    }
+
+    /// <summary>OpenBannerSearch (@0x1412eebe0, uimeratmarketdialog.cpp:1526), the "searchBySN" banner: "tab,category,text,sn[,sn..]"
+    /// with at least four tokens; a category of -1 or a listed one (<see cref="IsListedCategory"/>); the serials go to the movie
+    /// as marketSN, the designers' tab marks them UGC (m_48).</summary>
+    void OpenBannerSearch(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length < 4) return;
+        int tab = TabFromName(tokens[0]);
+        if (tab == 9) return;
+        int category = Ms2.Formats.Options.GraphicOptionPage.Wtoi(tokens[1]);
+        if (category != -1 && !IsListedCategory(category)) return;
+        ClearQuery();
+        queryMarketSn = string.Join(",", tokens, 3, tokens.Length - 3);
+        queryText = tokens[2].Trim();
+        queryCategory = category;
+        queryKind = 5;
+        queryTab = tab;
+        queryIsUgc = tab == 3;
+        queryActive = category != 0;
+        queryOpened = true;
+        RunQuery();
     }
 
     void OnClickExtraButton(object[] args)
