@@ -159,16 +159,20 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>FUN_1418ffba0 (uicommon.cpp:1183-1209): the agreement box is needed when the package's indoor size differs
     /// from the player's plot, or the player has a home but no plot. State not wired = ask (never buy silently).</summary>
-    public bool NeedsUgcAgreement(ItemData data)
+    public bool NeedsUgcAgreement(ItemData data) => NeedsUgcAgreement(data, CanBuyUgcPackage, UgcHome, PackageIndoorSize);
+
+    /// <summary>The body of <see cref="NeedsUgcAgreement(ItemData)"/> for the callers that hold the same three hooks (the shop and the
+    /// merat market bill, uimarketbilldialog.cpp:858 FUN_140ea9df0 over FUN_1418ffba0).</summary>
+    public static bool NeedsUgcAgreement(ItemData data, Func<ItemData, bool> canBuy, Func<UgcHomeState> ugcHome, Func<ItemData, string> packageIndoorSize)
     {
-        if (CanBuyUgcPackage != null) return CanBuyUgcPackage(data);
+        if (canBuy != null) return canBuy(data);
         if (data == null) return false;
-        if (UgcHome == null) return true;
-        var home = UgcHome();
+        if (ugcHome == null) return true;
+        var home = ugcHome();
         if (!home.Known) return false;                    // GetUGCMapInfo() == 0 -> return 0
         if (home.PlotIndoorSize != null)
         {
-            string package = PackageIndoorSize?.Invoke(data);
+            string package = packageIndoorSize?.Invoke(data);
             if (package != null && package != home.PlotIndoorSize) return true;
         }
         return home.PlotId == 0 && !home.HasNoHome;

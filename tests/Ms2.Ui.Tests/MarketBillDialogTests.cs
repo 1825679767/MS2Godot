@@ -203,6 +203,118 @@ public class MarketBillDialogTests
         Assert.That((off.Gifts.Count, off.Boxes.Count), Is.EqualTo((1, 0)));
     }
 
+    static int ItemOfType(int type) =>
+        ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), GameTables.Shared(TestData.Packs(DataSets.Dir()), "en")).First(d => d.Type == type).Id;
+    static int UgcPackageItem() =>
+        ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), GameTables.Shared(TestData.Packs(DataSets.Dir()), "en")).First(d => d.FunctionName == "UGCMapPackage").Id;
+
+    // FUN_140eaad30: a blueprint row with feature 0xec asks before the buy; the bill stays open and only the yes buys (once).
+    [GameData]
+    [Test]
+    public void ABlueprintRowAsksBeforeTheBuyAndOnlyTheYesBuys()
+    {
+        int blueprint = ItemOfType(0x16);
+        var r = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        r.C.FeatureOn = id => id == 0xec;
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((r.Bought, r.Boxes.Count, r.C.IsClosed), Is.EqualTo((0, 1, false)));
+        Assert.That((r.Boxes[0].Type, r.Boxes[0].Msg), Is.EqualTo((1, "s_meratmarket_buy_notice_blueprint")));
+        r.Boxes[0].InvokeCallback(1, null);
+        Assert.That((r.Bought, r.C.IsClosed), Is.EqualTo((0, false)), "the no leaves the bill as it was");
+        r.Boxes[0].InvokeCallback(0, null);
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(r.Bought, Is.EqualTo(1));
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True);
+
+        var off = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        off.C.FeatureOn = _ => false;
+        off.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((off.Bought, off.Boxes.Count), Is.EqualTo((1, 0)), "without feature 0xec the buy goes at once");
+    }
+
+    // FUN_140eaad30 :1038-1063: no home + a UGCMapPackage row -> box 0x6eb; the bill closes, the yes buys.
+    [GameData]
+    [Test]
+    public void AUgcPackageWithoutAHomeAsksTheNoHomeBoxAndTheYesBuys()
+    {
+        int package = UgcPackageItem();
+        var r = new Rig(configure: p => p.Rows[1].ItemId = package);
+        r.C.TextId = id => "c" + id.ToString("x");
+        r.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)));
+        var box = r.Boxes[0];
+        Assert.That((box.Type, box.Msg, box.Check0, box.Width, box.Height), Is.EqualTo((0x1f, "c6eb", "c9d1", 0x1c0, 400)));
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True, "bClose stays true: the bill closes behind the box");
+        box.InvokeCallback(1, null);
+        Assert.That(r.Bought, Is.EqualTo(0));
+        box.InvokeCallback(0, null);
+        box.InvokeCallback(0, null);
+        Assert.That(r.Bought, Is.EqualTo(1));
+
+        var plain = new Rig();                          // no UGC row: the buy goes at once
+        plain.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+        plain.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((plain.Bought, plain.Boxes.Count), Is.EqualTo((1, 0)));
+    }
+
+    // FUN_140ea9df0 over FUN_1418ffba0: with a home, a package that does not fit the plot (or a home without a plot) asks 0x6ec.
+    [GameData]
+    [Test]
+    public void AUgcPackageThatDoesNotFitTheHomeAsksTheLockedBox()
+    {
+        int package = UgcPackageItem();
+        void Row(MarketBillParam p) => p.Rows[0].ItemId = package;
+        Rig Make(ShopController.UgcHomeState home, string packageSize)
+        {
+            var r = new Rig(configure: Row);
+            r.C.TextId = id => "c" + id.ToString("x");
+            r.C.UgcHome = () => home;
+            r.C.PackageIndoorSize = _ => packageSize;
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            return r;
+        }
+        var mismatch = Make(new ShopController.UgcHomeState(true, 7, "small", false), "large");
+        Assert.That((mismatch.Bought, mismatch.Boxes.Count, mismatch.Boxes[0].Msg), Is.EqualTo((0, 1, "c6ec")));
+        var noPlot = Make(new ShopController.UgcHomeState(true, 0, null, false), "large");
+        Assert.That((noPlot.Bought, noPlot.Boxes.Count, noPlot.Boxes[0].Msg), Is.EqualTo((0, 1, "c6ec")));
+        var fits = Make(new ShopController.UgcHomeState(true, 7, "large", false), "large");
+        Assert.That((fits.Bought, fits.Boxes.Count), Is.EqualTo((1, 0)), "a package that fits buys at once");
+        var unknown = Make(new ShopController.UgcHomeState(false, 0, null, false), "large");
+        Assert.That((unknown.Bought, unknown.Boxes.Count), Is.EqualTo((1, 0)), "no map info: FUN_1418ffba0 is 0");
+        mismatch.Boxes[0].InvokeCallback(0, null);
+        Assert.That(mismatch.Bought, Is.EqualTo(1));
+    }
+
+    // The whole list: every blueprint and every UGC package item of the data set asks its box; the counts go to the log.
+    [GameData]
+    [Test]
+    public void EveryBlueprintAndUgcPackageItemOfTheDataSetAsksItsBox()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var all = ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), tables);
+        var blueprints = all.Where(d => d.Type == 0x16).ToList();
+        var packages = all.Where(d => d.FunctionName == "UGCMapPackage").ToList();
+        TestContext.Out.WriteLine($"{DataSets.Dir()}: {all.Count} items, {blueprints.Count} blueprints (type 0x16), {packages.Count} UGCMapPackage");
+        Assert.That(blueprints.Count + packages.Count, Is.GreaterThan(0));
+        foreach (var d in blueprints)
+        {
+            var r = new Rig(1, p => p.Rows[0].ItemId = d.Id);
+            r.C.FeatureOn = _ => true;
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)), "blueprint " + d.Id);
+        }
+        foreach (var d in packages)
+        {
+            var r = new Rig(1, p => p.Rows[0].ItemId = d.Id);
+            r.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)), "package " + d.Id);
+        }
+    }
+
     [GameData]
     [Test]
     public void ChangingAnOptionMovesTheSums()

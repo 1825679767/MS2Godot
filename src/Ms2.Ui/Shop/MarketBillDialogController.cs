@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Shop;
 
@@ -61,7 +62,7 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30), the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
+/// <para>STILL-OPEN: the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
 /// FUN_140eabdc0), the basket mode's rows,
 /// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
 /// </summary>
@@ -307,10 +308,82 @@ public sealed class MarketBillDialogController : ModalDialogController
         if (IsClosed || CloseAsked || Param == null) return;
         if (Mode == 4) { Cancel(); return; }
         if (BuyBlocked()) return;
+        if (AskBuy(out bool close))                 // FUN_140eaad30: a warning box took the buy
+        {
+            if (close) Close();
+            return;
+        }
         var p = Param;
         Param = null;
         p.Buy?.Invoke(p, Prices);
         Close();
+    }
+
+    /// <summary>FUN_1418ffba0's hooks for the locked package check (the shop's: <see cref="ShopController.UgcHomeState"/> and the package
+    /// indoor size); unset = the agreement is asked (never a silent buy).</summary>
+    public Func<ShopController.UgcHomeState> UgcHome;
+    public Func<ItemData, string> PackageIndoorSize;
+    /// <summary>MyPC::HasNoHome (uimarketbilldialog.cpp:1038); unset = the <see cref="UgcHome"/> state's.</summary>
+    public Func<bool> HasNoHome;
+
+    bool NoHome() => HasNoHome != null ? HasNoHome() : UgcHome?.Invoke().HasNoHome ?? false;
+
+    /// <summary>A row's item (vfunc_1, 0 skipped) satisfies the test (the loops of HasItemType, HasUgcMapPackage and FUN_140ea9df0).</summary>
+    bool AnyItem(Func<ItemData, bool> test)
+    {
+        if (Param == null) return false;
+        foreach (var r in Param.Rows)
+            if (r.ItemId != 0 && Model?.Tables.Items.Get(r.ItemId) is { } d && test(d)) return true;
+        return false;
+    }
+
+    /// <summary>FUN_140eaad30 (@0x140eaad30, uimarketbilldialog.cpp:1025): ask before the buy. A blueprint row (item type 0x16) with feature
+    /// 0xec: the yes/no box s_meratmarket_buy_notice_blueprint and the bill stays open (bClose false). Else, with a local player: no home
+    /// and a UGCMapPackage row -> the 0x1f box with common string 0x6eb; a home and a row FUN_1418ffba0 refuses (the package does not fit the
+    /// plot) -> the same box with 0x6ec; the bill closes as OnClickBuy does with bClose true. The yes of any of them (FUN_140eab6b0 @0x140eab6b0,
+    /// :1100) calls m_dgBuy once; the blueprint yes also closes the bill (the client leaves it to CMeratMarketMan::FinishPendingPurchases).
+    /// True when a box was opened; <paramref name="close"/> is OnClickBuy's bClose.</summary>
+    bool AskBuy(out bool close)
+    {
+        close = true;
+        if (Feature(0xec) && AnyItem(d => d.Type == 0x16))
+        {
+            var yesNo = MessageBoxQueue.CreateWithCallback(T("s_meratmarket_buy_notice_blueprint"), 1, BuyAnswer(true));
+            ShowBox(yesNo);
+            close = false;
+            return true;
+        }
+        if (Host?.Model is not { HasLocalPlayer: true }) return false;                      // GetLocalPlayer() null (:1035)
+        int id;
+        if (NoHome()) { if (!AnyItem(d => d.FunctionName == "UGCMapPackage")) return false; id = 0x6eb; }
+        else { if (!AnyItem(d => d.FunctionName == "UGCMapPackage" && ShopController.NeedsUgcAgreement(d, null, UgcHome, PackageIndoorSize))) return false; id = 0x6ec; }
+        var box = MessageBoxQueue.CreateWithCallback(TextId?.Invoke(id) ?? Model?.Tables.Common(id) ?? "", 0x1f, BuyAnswer(false));
+        box.SetButtonPreset(2);
+        box.SetCheckbox0(TextId?.Invoke(0x9d1) ?? Model?.Tables.Common(0x9d1) ?? "", false);
+        box.SetAgreement(false);
+        box.SetSize(0x1c0, 400);
+        ShowBox(box);
+        return true;
+    }
+
+    /// <summary>FUN_140eab6b0: the yes (button 0) with the parameter still held calls m_dgBuy once. The UGC boxes outlive the bill (it closed
+    /// at once), so the answer holds the parameter and the sums itself.</summary>
+    Func<int, MessageBoxData, bool> BuyAnswer(bool closeBill)
+    {
+        var p = Param;
+        var prices = new Dictionary<int, long>(Prices);
+        bool taken = false;
+        return (button, _) =>
+        {
+            if (button == 0 && !taken && p != null && (!closeBill || (!IsClosed && !CloseAsked && Param == p)))
+            {
+                taken = true;
+                if (closeBill) Param = null;
+                p.Buy?.Invoke(p, prices);
+                if (closeBill) Close();
+            }
+            return true;
+        };
     }
 
     /// <summary>Cancel (the basket's onClickBuy): m_dgCancel once, then the close.</summary>
@@ -333,13 +406,7 @@ public sealed class MarketBillDialogController : ModalDialogController
     bool Feature(int id) => FeatureOn != null ? FeatureOn(id) : Model?.IsFeatureEnabled(id) ?? false;
 
     /// <summary>HasItemType (@0x140ea9c30, uimarketbilldialog.cpp:811): a row's item (vfunc_1, 0 skipped) is of the type.</summary>
-    public bool HasItemType(int type)
-    {
-        if (Param == null) return false;
-        foreach (var r in Param.Rows)
-            if (r.ItemId != 0 && Model?.Tables.Items.Get(r.ItemId) is { } d && d.Type == type) return true;
-        return false;
-    }
+    public bool HasItemType(int type) => AnyItem(d => d.Type == type);
 
     /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d; with a local player
     /// (:896-914, none: both checks skipped) the own name is 0xa6e, and outside the cash shop (dialog id 0x4ebc) a name the buddy
