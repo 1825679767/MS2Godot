@@ -35,6 +35,20 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
 
     /// <summary>m_1a8: the characters, in list order.</summary>
     public readonly List<LobbyCharacterRow> Characters = new();
+
+    /// <summary>
+    /// RefreshSelection (@0x1418ef560, uicharacterlistdialog.cpp:1270-1279), run after the list, an add and a delete (:918, :938,
+    /// :963): the highest level of the listed characters, at least 1, kept in DAT_143ab2944 for the billboard's anti-spam gate
+    /// (<see cref="Hud.BillboardInstallEnv.SpammerBlock"/>).
+    /// </summary>
+    public static int HighestLevel(IEnumerable<int> levels)
+    {
+        int highest = 1;
+        if (levels != null)
+            foreach (int level in levels)
+                if ((ushort)level > highest) highest = (ushort)level;
+        return highest;
+    }
     /// <summary>m_198: GameOption's last character name (constructor, :554); its row is selected first.</summary>
     public string SavedName = "";
     /// <summary>m_1a0: GameOption's last character id (constructor, :555), the selection when no name matches.</summary>
