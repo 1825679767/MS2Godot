@@ -463,6 +463,8 @@ public sealed class MessageBoxController : UiController
     /// <summary>FUN_1419fc810 (uimessagebox.cpp:1536-1558): opens the type 0x1a "currency_overflow_ask" box when use_function_item has arg 0 != 0
     /// (item uid, arg 1 currency name, arg 2 overflow amount).</summary>
     public Action<long, string, long> OpenCurrencyOverflowAsk;
+    /// <summary>MS2InputService::GetPadKind for the input select list (FillInputSelectList); null = no pad.</summary>
+    public Func<int> PadKind;
     /// <summary>CFeatureManager::IsFeatureEnabled (uimessagebox.cpp:1196): feature 0xd4 gates "destroy_doll_item".</summary>
     public Func<int, bool> FeatureEnabled;
     /// <summary>HandleDestroyDollItemButton @0x1419fc140 (uimessagebox.cpp:1416-1447): checked yes sends FittingDoll mode 9 and plays default UI material sound.</summary>
@@ -678,7 +680,7 @@ public sealed class MessageBoxController : UiController
         bool allModaless = MessageBoxQueue.AllModaless();
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
-        var obj = data.FillObj(allModaless, RbMerat, Host.Model);
+        var obj = data.FillObj(allModaless, RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
         Host.Invoke(Host.Entity, "open", obj);
         if (KeyHints) FitKeyHints(data);
         SetShown(true);

@@ -2107,4 +2107,83 @@ public class MessageBoxTests
         Assert.That(unported, Is.Empty, "none of the retail two-token tags should raise UnportedTag");
         Assert.That(errors, Is.Empty);
     }
+
+    static UiModel FeatureModel(params int[] on)
+    {
+        var m = new UiModel(null);
+        m.Features.Clear();
+        foreach (int f in on) m.Features.Add(f);
+        return m;
+    }
+
+    [Test]
+    public void TheGroupEditBoxCarriesTheGroupNameAndAlpha()
+    {
+        // FillGroupObj @0x141a05470 (uimessageboxdata.cpp:459-465): groupName = argument 0, alpha = argument 1
+        var box = new MessageBoxData(0x15);
+        box.Args.Add("friends");
+        box.Args.Add("3");
+        var o = box.FillObj(false);
+        Assert.That((o["groupName"], o["alpha"]), Is.EqualTo(("friends", 3)));
+        o = new MessageBoxData(0x15).FillObj(false);
+        Assert.That((o["groupName"], o["alpha"]), Is.EqualTo(("", 0)), "no arguments");
+        Assert.That(new MessageBoxData(0x16).FillObj(false).ContainsKey("groupName"), Is.False, "other types");
+    }
+
+    [Test]
+    public void TheItemLockConfirmBoxDescribesTheLockByTheFeatures()
+    {
+        // FillItemLockConfirmObj @0x141a05930 (uimessageboxdata.cpp:515-528)
+        static string L(string k) => "<" + k[1..] + ">";
+        string Desc(UiModel m) => (string)new MessageBoxData(0x21).FillObj(false, false, m, L)["itemLockConfirmDesc"];
+        Assert.That(Desc(FeatureModel()), Is.EqualTo("<s_itemlock_msgbox_lock_desc_enable>\n\n<s_itemlock_msgbox_lock_desc_disable>"
+            + "<s_itemlock_msgbox_lock_desc_disable_remakeoption>"));
+        Assert.That(Desc(FeatureModel(0x38, 0x2e)), Is.EqualTo("<s_itemlock_msgbox_lock_desc_enable><s_itemlock_msgbox_lock_desc_enable_repacking>"
+            + "\n\n<s_itemlock_msgbox_lock_desc_disable><s_itemlock_msgbox_lock_desc_disable_socket><s_itemlock_msgbox_lock_desc_disable_remakeoption>"));
+        Assert.That(Desc(FeatureModel(0x2e)), Does.Contain("_disable><s_itemlock_msgbox_lock_desc_disable_socket>").And.Not.Contain("repacking"));
+        Assert.That(new MessageBoxData(1).FillObj(false).ContainsKey("itemLockConfirmDesc"), Is.False);
+    }
+
+    [Test]
+    public void TheInputResetBoxListsTheKeyboardAndThePadOfItsKind()
+    {
+        // FillInputSelectList @0x141a06250 (uimessageboxdata.cpp:582-600)
+        var box = new MessageBoxData(6);
+        box.Args.Add("1");
+        string[] pads = { null, "$s_gameoption_input_select_xbox", "$s_gameoption_input_select_ps", "$s_gameoption_input_select_steam", null };
+        for (int kind = 0; kind < pads.Length; kind++)
+        {
+            var o = box.FillObj(false, false, FeatureModel(Feature.GamePad), null, kind);
+            var want = new List<object> { "$s_gameoption_input_select_keyboard" };
+            if (pads[kind] != null) want.Add(pads[kind]);
+            Assert.That((o["index"], o["inputList"]), Is.EqualTo(("1", want)), "pad kind " + kind);
+        }
+        var off = box.FillObj(false, false, FeatureModel(), null, 1);
+        Assert.That(off["inputList"], Is.EqualTo(new List<object> { "$s_gameoption_input_select_keyboard" }), "feature 0xb5 off");
+        Assert.That(new MessageBoxData(6).FillObj(false).ContainsKey("index"), Is.False, "no argument, no index");
+        Assert.That(new MessageBoxData(5).FillObj(false).ContainsKey("inputList"), Is.False, "other types");
+    }
+
+    [Test]
+    [GameData]
+    public void EveryPerTypeBoxTextOfTheDataResolves()
+    {
+        // the keys FillItemLockConfirmObj localizes and FillInputSelectList lists, in the data set's flash table (UiAssets.Str)
+        var d = DataSets.Dir();
+        var set = TestData.Packs(d);
+        var flash = GameStrings.FlashTable(set, "en", LobbyFeatures.LocaleOf(set));
+        var model = new UiModel(null) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(set, f) };
+        string[] keys =
+        {
+            "$s_itemlock_msgbox_lock_desc_enable", "$s_itemlock_msgbox_lock_desc_enable_repacking", "$s_itemlock_msgbox_lock_desc_disable",
+            "$s_itemlock_msgbox_lock_desc_disable_socket", "$s_itemlock_msgbox_lock_desc_disable_remakeoption",
+            "$s_gameoption_input_select_keyboard", "$s_gameoption_input_select_xbox", "$s_gameoption_input_select_ps", "$s_gameoption_input_select_steam",
+        };
+        var missing = keys.Where(k => !flash.ContainsKey(k)).ToList();
+        TestContext.Out.WriteLine($"{DataSets.Name}: {keys.Length} keys, {keys.Length - missing.Count} in the flash table; missing: {string.Join(", ", missing)}; "
+            + $"features 0x38 {model.IsFeatureEnabled(0x38)}, 0x2e {model.IsFeatureEnabled(0x2e)}, 0xb5 {model.IsFeatureEnabled(Feature.GamePad)}");
+        string desc = (string)new MessageBoxData(0x21).FillObj(false, false, model, k => flash.TryGetValue(k, out var v) ? v : k)["itemLockConfirmDesc"];
+        TestContext.Out.WriteLine("  itemLockConfirmDesc: " + desc.Replace("\n", " / "));
+        Assert.That(desc, Does.Not.Contain("$s_itemlock"), "every text the data set's features use resolves");
+    }
 }
