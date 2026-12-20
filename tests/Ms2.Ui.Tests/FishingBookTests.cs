@@ -219,6 +219,23 @@ public class FishingBookTests
 
     [Test]
     [GameData]
+    public void SetFisherSendsTheNewMasteryToTheOpenMovieAfterAnExpChange()
+    {
+        // OnMastery type 1 (scenestategame.cpp:3945-3948): the open book's SetFisher runs again with the new exp
+        var (c, h) = Opened();
+        var g = tables.Fishing;
+        var sent = new List<(string Method, AsObject Arg)>();
+        h.Invoked = (_, method, args) => { if (method == "setFisher") sent.Add((method, (AsObject)args[0])); };
+        h.Model.Player.FishingMastery = g.Value(2) + 7;
+        c.SetFisher();
+        h.Model.Player.FishingMastery = g.Value(2) + 20;
+        c.SetFisher();
+        Assert.That(sent, Has.Count.EqualTo(2));
+        Assert.That(sent.Select(x => Rt.ToNumber(M(h, x.Arg, "curMastery"))), Is.EqualTo(new[] { 7.0, 20.0 }));
+    }
+
+    [Test]
+    [GameData]
     public void BestFisherTitleIdTakesTheFirstOfTheListThePlayerHas()
     {
         var (c, h) = Opened();

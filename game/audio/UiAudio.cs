@@ -273,8 +273,9 @@ public partial class UiAudio : Node
     /// cooltimeID plays only when CooltimeManager::Use lets it. Returns false when nothing is played.
     /// An event with a looping sound loops (FMOD keeps it until its handle is stopped); without a handle here it loops until
     /// the next UI sound takes its player (<see cref="Slot"/> takes a looping one first). Of the table's looping rows only the
-    /// gacha machine's rolling sound is played, by <see cref="FieldAudio.PlayUiHandle"/>. STILL-OPEN: the client keeps a
-    /// dropped handle's looping sound playing beside the next.
+    /// gacha machine's rolling sound is played, by <see cref="FieldAudio.PlayUiHandle"/>, which keeps its handle and stops
+    /// it. The client keeps a looping sound playing whose handle was dropped; no looping row reaches this method, so that case
+    /// cannot come up here.
     /// </summary>
     public bool Play(string key, string arg = "")
     {

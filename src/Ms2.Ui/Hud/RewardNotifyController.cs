@@ -266,6 +266,14 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
         ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), Model.Tables.ItemName(itemId), d.IconPath, d.IsPieceItem);
     }
 
+    /// <summary>OnMastery modes 1 and 2 (scenestategame.cpp:4033-4040, 4056-4063): for each (item id, u16 amount) of the message,
+    /// FUN_141abf6e0(id, amount). The client passes the amount where the call takes the grade (the toast's colour and grade
+    /// follow it), so this does too; an item the data does not know shows nothing.</summary>
+    public void ShowMasteryItems(IEnumerable<(int ItemId, int Amount)> items)
+    {
+        foreach (var (id, amount) in items) ShowItemReward(id, amount);
+    }
+
     /// <summary>OnQuest mode 0x1a (questmanager_2.cpp:1112-1123): CFieldMissionTable::GetReward(m_group); an item round (m_nType
     /// 1) is FUN_141abf6e0 with the reward item's id and rank (ItemEntity::vfunc_o18_1); stat and skill point rounds and a
     /// missing round show nothing.</summary>
@@ -282,13 +290,26 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
         AppendReward(Host.Obj(("type", "boxOpen"), ("nextType", "cashCoupon"), ("icon", d.IconPath), ("msg", Model.Tables.ItemName(itemId))));
     }
 
+    /// <summary>The name and icon a picked-up drop's toast shows (UIRewardNotify::FUN_141abfa10 reads them off the dropped item's
+    /// CItem): CItem::FUN_140527b10 (<see cref="Ms2.Ui.Items.ItemTooltip.FormatName"/>: a UGC look's name, a music title, a pet's
+    /// name) and CItem::GetIconPath (item.cpp:2319, <see cref="Ms2.Ui.Items.Item.GetIconPath(GameTables)"/>: a UGC look's design
+    /// icon, a pet gem's pet icon, else the data icon). Null without the record or its item data.</summary>
+    public static (string Name, string Icon)? PickedItemLook(Ms2.Net.Packets.EquipItem record, GameTables tables)
+    {
+        if (record == null || tables == null) return null;
+        var made = InventoryController.ToItem(record, tables.Items);
+        return made == null ? null : (Ms2.Ui.Items.ItemTooltip.FormatName(tables, made), made.GetIconPath(tables));
+    }
+
     /// <summary>FUN_141abfa10 (uirewardnotify.cpp:358), a picked-up drop's toast: nothing for the special ids (FUN_14053f900, the EP
-    /// and SP balls), else as <see cref="ShowItemReward"/>. STILL-OPEN: the name of a UGC, score or pet item (CItem::FUN_140527b10)
-    /// is the table name here.</summary>
-    public void ShowPickedItem(int itemId, int grade)
+    /// and SP balls), else as <see cref="ShowItemReward"/> with the item's own name and icon (<see cref="PickedItemLook"/>;
+    /// <paramref name="name"/> null is the table name, <paramref name="icon"/> null the data icon).</summary>
+    public void ShowPickedItem(int itemId, int grade, string name = null, string icon = null)
     {
         if (Ms2.Formats.World.DropPickup.IsSpecialId(itemId)) return;
-        ShowItemReward(itemId, grade);
+        if (name == null && icon == null) { ShowItemReward(itemId, grade); return; }
+        if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d) return;
+        ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), name ?? Model.Tables.ItemName(itemId), icon ?? d.IconPath, d.IsPieceItem);
     }
 
     /// <summary>FUN_141abfdc0 (@0x141abfdc0): the achievement toast; emblem when the achievement's type is 9.</summary>

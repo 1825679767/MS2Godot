@@ -315,6 +315,117 @@ public class RewardNotifyTests
         Assert.That(c.Pending, Is.EqualTo(1));
     }
 
+    /// <summary>OnMastery modes 1 and 2: every item of the list is FUN_141abf6e0(id, amount) in the toast queue, the amount in the
+    /// grade's place; an item the data does not know shows nothing.</summary>
+    [Test]
+    [GameData]
+    public void AMasteryRewardListQueuesOneToastPerKnownItem()
+    {
+        var (h, c, _) = Load();
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        int id = Enumerable.Range(20000000, 1000000).First(i => model.Tables.Items.Get(i) is { IconPath.Length: > 0 } && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
+        c.ItemOf = i => i == id ? model.Tables.Items.Get(i) : null;
+        c.Block = true;
+        c.ShowMasteryItems(new[] { (id, 3), (id + 1, 1), (id, 1) });
+        Assert.That(c.Pending, Is.EqualTo(2), "the unknown item has no toast");
+        Assert.That(Rt.ToInt32(h.Get(c.PendingReward(0), "grade")), Is.EqualTo(3), "the amount is the grade argument");
+    }
+
+    /// <summary>FUN_141abfa10 puts CItem::FUN_140527b10 in the msg: the dropped item's own name (a UGC look's name, a music title,
+    /// a pet's name), not the table name; no name given keeps the table name.</summary>
+    [Test]
+    [GameData]
+    public void APickedItemToastCarriesTheItemsOwnName()
+    {
+        var (h, c, _) = Load();
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        int id = Enumerable.Range(20000000, 1000000).First(i => model.Tables.Items.Get(i) is { IconPath.Length: > 0 } && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
+        c.ItemOf = i => model.Tables.Items.Get(i);
+        c.Block = true;
+        c.ShowPickedItem(id, 2, "My Pet Rock");
+        c.ShowPickedItem(id, 2);
+        Assert.That(c.Pending, Is.EqualTo(2));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("My Pet Rock"));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(1), "msg")), Does.Contain(model.Tables.ItemName(id)));
+    }
+
+    /// <summary>The list this covers: every pet of the pet table whose item has item data (the pets' own items, KMS and GMS2 alike):
+    /// FUN_140527b10 wraps the pet's name in the pet word (0xcd5 / 0xcd6) and a named pet shows its own name; CItem::GetIconPath
+    /// is the data icon. The counts print for the report.</summary>
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void EveryPetItemsPickedToastCarriesTheFormattedNameAndTheDataIcon(string variable)
+    {
+        var tables = GameTables.Shared(Packs(), "en");
+        int pets = 0, wrapped = 0, named = 0;
+        var wrong = new List<string>();
+        foreach (uint petId in tables.Pets.Ids)
+        {
+            var pet = tables.Pets.Find(petId);
+            if (tables.Items.Get((int)pet.GetItemId()) is not { IsPetItem: true } d) continue;
+            pets++;
+            var plain = RewardNotifyController.PickedItemLook(new Ms2.Net.Packets.EquipItem { Id = d.Id, Uid = 1, Rarity = 1, Amount = 1 }, tables);
+            var named1 = RewardNotifyController.PickedItemLook(new Ms2.Net.Packets.EquipItem { Id = d.Id, Uid = 2, Rarity = 1, Amount = 1, PetName = "Bibi" }, tables);
+            if (plain is not { } p1 || named1 is not { } p2) { wrong.Add($"{d.Id}: no look"); continue; }
+            if (p1.Name != tables.ItemName(d.Id)) wrapped++;
+            if (p2.Name.Contains("Bibi", StringComparison.Ordinal)) named++; else wrong.Add($"{d.Id}: the pet's own name is missing: {p2.Name}");
+            if (p1.Icon != d.IconPath || p2.Icon != d.IconPath) wrong.Add($"{d.Id}: icon {p1.Icon} / {p2.Icon} is not the data icon {d.IconPath}");
+        }
+        TestContext.WriteLine($"{variable}: pet items {pets}, with the pet word {wrapped}, with the pet's own name {named}");
+        Assert.That(pets, Is.GreaterThan(0), "the pet table's items are read");
+        Assert.That(wrapped, Is.GreaterThan(0), "FUN_140527b10: the pet word wraps a pet item's name");
+        Assert.That(wrong, Is.Empty);
+    }
+
+    /// <summary>The toast's icon is CItem::GetIconPath (item.cpp:2319): a UGC look whose m_n30 is set shows its own design icon (a
+    /// downloaded file under Custom/Download/Icon, or the data icon for the uid 1 look), a pet skin gem shows its pet's item icon,
+    /// else the data icon; the name is the look's own item name, never the table's.</summary>
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void AUgcAndAPetGemPickedToastCarryTheirOwnNameAndIcon(string variable)
+    {
+        var tables = GameTables.Shared(Packs(), "en");
+        var model = new UiModel(tables);
+        int plainId = Enumerable.Range(20000000, 1000000).First(i => tables.Items.Get(i) is { IconPath.Length: > 0, IsPetItem: false, IsScoreItem: false, IsGemItem: false } && !string.IsNullOrEmpty(tables.ItemName(i)));
+        var plainData = tables.Items.Get(plainId);
+        var look = new Ms2.Net.Packets.UgcLook { Uid = 5, Flag30 = 1, Url = "item/ms2/01/11400607/48.m2u", ItemName = "My Own Chair" };
+        var ugc = new Ms2.Net.Packets.EquipItem { Id = plainId, Uid = 3, Rarity = 2, Amount = 1, HasUgc = true, Ugc = look };
+        var got = RewardNotifyController.PickedItemLook(ugc, tables);
+        Assert.That(got, Is.Not.Null);
+        Assert.That(got.Value.Name, Is.EqualTo("My Own Chair"));
+        Assert.That(got.Value.Icon, Is.EqualTo(UgcProductIcons.LocalPath(look)).And.StartWith("./Custom/Download/Icon"));
+        Assert.That(got.Value.Icon, Is.Not.EqualTo(plainData.IconPath), "the design's icon, not the template's");
+
+        var uidOne = new Ms2.Net.Packets.EquipItem { Id = plainId, Uid = 4, Rarity = 2, Amount = 1, HasUgc = true, Ugc = new Ms2.Net.Packets.UgcLook { Uid = 1, Flag30 = 1, Url = look.Url, ItemName = "x" } };
+        Assert.That(RewardNotifyController.PickedItemLook(uidOne, tables)!.Value.Icon, Is.EqualTo(plainData.IconPath), "CUgcItemLook::FUN_1408934f0: uid 1 keeps the data icon");
+
+        // a pet skin gem (type 11) shows its pet's item icon
+        uint petId = tables.Pets.Ids.First(i => tables.Items.Get((int)tables.Pets.Find(i).GetItemId()) is { IconPath.Length: > 0 });
+        var petItem = tables.Items.Get((int)tables.Pets.Find(petId).GetItemId());
+        var gem = new Ms2.Net.Packets.EquipItem { Id = plainId, Uid = 6, Rarity = 1, Amount = 1, GemType = 11, GemPetId = (int)petId };
+        Assert.That(RewardNotifyController.PickedItemLook(gem, tables)!.Value.Icon, Is.EqualTo(petItem.IconPath));
+
+        Assert.That(RewardNotifyController.PickedItemLook(null, tables), Is.Null);
+        Assert.That(RewardNotifyController.PickedItemLook(new Ms2.Net.Packets.EquipItem { Id = -5 }, tables), Is.Null, "no item data, no look");
+    }
+
+    [Test]
+    [GameData]
+    public void APickedItemToastShowsTheGivenIcon()
+    {
+        var (h, c, _) = Load();
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        int id = Enumerable.Range(20000000, 1000000).First(i => model.Tables.Items.Get(i) is { IconPath.Length: > 0 } && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
+        c.ItemOf = i => model.Tables.Items.Get(i);
+        c.Block = true;
+        c.ShowPickedItem(id, 2, "Own", "./Custom/Download/Icon/x.png");
+        c.ShowPickedItem(id, 2, "Own2");
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "icon")), Is.EqualTo("./Custom/Download/Icon/x.png"));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(1), "icon")), Is.EqualTo(model.Tables.Items.Get(id).IconPath));
+    }
+
     [Test]
     [GameData]
     public void ACashCouponIsTheBoxOpenToastWithTheItemsIconAndName()

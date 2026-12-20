@@ -117,7 +117,7 @@ public sealed partial class PlayerTombstone : Node3D
                 t.Basis = Ms2Godot.Net.ReactorLayer.Placement(System.Numerics.Vector3.Zero, row.Rotation).Basis;
             parent.AddChild(t);
             if (window != null) t.Position = Vector3.Zero;
-            else t.GlobalPosition = pc.GlobalPosition;
+            else { t.GlobalPosition = pc.GlobalPosition; t.AddPickBody(); }
             t.Play(t.State.Initial, true);
             // the entity add (worldservice_1.cpp:10474 -> PC::FUN_14165c970 -> vfunc_1, breakableobject.cpp:244-266)
             t.State.Added(seenDying, (long)Time.GetTicksMsec());
@@ -128,6 +128,38 @@ public sealed partial class PlayerTombstone : Node3D
         }
         catch (Exception ex) { GD.PushWarning($"tombstone: {ex.Message}"); return null; }
     }
+
+    /// <summary>The physics layer of the pick body (only the field popup's ray asks for it).</summary>
+    public const uint PickLayer = 1u << 30;
+    const string OwnerMeta = "tomb_owner";
+
+    /// <summary>
+    /// The tomb's mesh as the field popup's pick finds it (OnRightMouseDown, uipartydialog.cpp:3676-3686): a scene entity whose
+    /// property 0x85b708e6 holds the PC's object id (pc.cpp:4084) opens that PC's menu. MS2-FUNCTIONAL: the client picks the
+    /// mesh (NiPick), here the ray meets a box of the model's bounds; the body is on no movement mask.
+    /// </summary>
+    void AddPickBody()
+    {
+        Aabb box = default;
+        bool any = false;
+        var toLocal = GlobalTransform.AffineInverse();
+        foreach (var n in FindChildren("*", "MeshInstance3D", true, false))
+        {
+            if (n is not MeshInstance3D m || m.Mesh == null) continue;
+            var a = toLocal * m.GlobalTransform * m.GetAabb();
+            box = any ? box.Merge(a) : a;
+            any = true;
+        }
+        if (!any) return;
+        var pick = new StaticBody3D { Name = "TombPick", CollisionLayer = PickLayer, CollisionMask = 0 };
+        pick.SetMeta(OwnerMeta, (long)pc.GetInstanceId());
+        pick.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = box.Size }, Position = box.GetCenter() });
+        AddChild(pick);
+    }
+
+    /// <summary>The PC body (its instance id, the id the popup's PC lookups take) whose tomb the collider is the pick body of; null for any other collider.</summary>
+    public static ulong? OwnerOf(ulong colliderId) =>
+        GodotObject.InstanceFromId(colliderId) is StaticBody3D b && b.HasMeta(OwnerMeta) ? (ulong)(long)b.GetMeta(OwnerMeta) : null;
 
     /// <summary>The kfm, its folder and its nif (null when the nif is not next to the kfm).</summary>
     static (KfmFile Kfm, string Folder, string Nif) Model(PackSet packs, string archive, string entry)

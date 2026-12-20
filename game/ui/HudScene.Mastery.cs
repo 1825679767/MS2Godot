@@ -123,8 +123,13 @@ public partial class HudScene
                 case MasteryMessage.ExpChanged e:
                 {
                     if (e.Type == 1) hudModel.Player.FishingMastery = (uint)e.Exp;   // PC::GetMastery(1), the fishing mastery
-                    if (e.Type == 2 && InstrumentOpen) instrumentDialog.UpdateMasteryBar();   // scenestategame.cpp:3954
+                    var mt = live?.MasteryTable ?? Ms2.Ui.Items.MasteryRecipeTable.Empty;
+                    if (MasteryEvents.OnExpNotice(e.Type, gain, oldGrade, up, mt.Grade(e.Type, (uint)e.Exp), mt.MaxGrade(1),
+                            g => hudModel.Tables.Common(Ms2.Ui.FishingSpots.LevelKey(g)), e.SubType, live?.GameRuleSales) is { } note)
+                        ChatLog.AddSystemLine(Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(note.Key) ?? "", note.Arg), note.Kind);   // scenestategame.cpp:3938-3982
                     var u = MasteryEvents.OnExpChanged(e.Type, up);
+                    if (u.InstrumentBar && InstrumentOpen) instrumentDialog.UpdateMasteryBar();   // scenestategame.cpp:3950-3954
+                    if (u.FisherBook && FishingBookOpen) fishingBook.SetFisher();                 // scenestategame.cpp:3945-3948
                     if (u.Dialog) mastery.OnMasteryChanged(e.Type, u.Tabs);        // FUN_140eb4c10(nType, bGradeUp)
                     if (u.GameMenu) gameMenu?.UpdateNotifyCount(0x4f1e);           // FUN_141938190 on a grade up
                     if (u.HomemadeCubeSounds) live?.RefreshHomemadeCubeSounds();   // scenestategame.cpp:3987-3988: CFunctionCubeService::FUN_141232260
@@ -133,13 +138,17 @@ public partial class HudScene
                 }
                 case MasteryMessage.RewardReceived r:
                 {
+                    EnsureRewardNotify()?.ShowMasteryItems(r.Items);                // scenestategame.cpp:4033-4040: FUN_141abf6e0 per item
                     var u = MasteryEvents.OnRewardReceived((uint)r.RewardId);
                     if (u.LevelGuide) mastery.AddLevelGuide(u.Type, u.Grade);
                     if (u.Dialog) mastery.UpdateSubTabsAndRewards();               // FUN_140eb4be0, no pending sub
                     if (u.GameMenu) gameMenu?.UpdateNotifyCount(0x4f1e);
                     break;
                 }
-                case MasteryMessage.Crafted c: mastery.SetPendingSub(c.Type); break;   // mode 2
+                case MasteryMessage.Crafted c:                                         // mode 2
+                    EnsureRewardNotify()?.ShowMasteryItems(c.Items);                   // scenestategame.cpp:4056-4063
+                    mastery.SetPendingSub(c.Type);
+                    break;
                 case MasteryMessage.Result x: mastery.ShowCraftResult(x.Code); break;  // mode 3, FUN_140b6d710
             }
         };

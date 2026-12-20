@@ -42,7 +42,11 @@ public interface IBeautyCustomize
 /// HasEnoughCurrency) and the "not enough" box (FUN_14134a2e0) belong to the shop host, so <see cref="FeePriceText"/>,
 /// <see cref="CanPay"/> and <see cref="NotEnough"/> are set by it and a path that needs one does nothing without it.
 /// The per-frame state (vfunc_15) is <see cref="Tick"/>, and the camera dialog 0x4ef2 is <see cref="CameraEditDialogController"/>.
-/// STILL-OPEN: SetGuideInfo (guide movie), the avatar drag of the item controller (Customize::IsDragging, UpdateEditItems), and debug shopId title suffix.</para>
+/// STILL-OPEN (a separate subsystem, not a small leftover): the avatar drag of the item controllers (Customize::IsDragging @0x140cd27f0,
+/// UpdateEditItems @0x140cd1bf0 -> EditItems::Update): the 3D pick and drag of a hair part, a face decal and a cap on the avatar
+/// (itemcustomizecontroller_1/_1b/_3, makeupcontroller, caprotationcontroller, about 2700 lines of the client). Until it is ported
+/// <see cref="IBeautyCustomize.IsDragging"/> is never true, so the camera dialog is always enabled. The "[debug] shopId" suffix of the
+/// title (uibeautyshopdialog.cpp:1661-1672) only shows while the client's debug mode is on, so it is not ported.</para>
 /// </summary>
 public sealed class BeautyShopDialogController : UiController
 {
@@ -70,7 +74,7 @@ public sealed class BeautyShopDialogController : UiController
     /// <summary>Shop pages (m_290, the first byte of the mode 0 packet): 1 = items, 2 = special hair (a list of slots), 3 = colours, 4 = skin.</summary>
     public const int PageItems = 1, PageSpecial = 2, PageColors = 3, PageSkin = 4;
     /// <summary>Shop kinds (the shop data's category; GetShopKind): 1 hair, 2 makeup, 3, 4 skin, 5.</summary>
-    public const int KindHair = 1;
+    public const int KindHair = 1, KindMakeup = 2;
 
     // ---- host-set parts -----------------------------------------------------------------------------------------------
     public IBeautyCustomize Customize;
@@ -465,10 +469,21 @@ public sealed class BeautyShopDialogController : UiController
 
     // ---- page ---------------------------------------------------------------------------------------------------------
 
+    /// <summary>SetGuideInfo (@0x1418cb750, uibeautyshopdialog.cpp:2081-2108): the hair shop (kind 1) names the "hair" guide and the
+    /// makeup shop (kind 2) the "makeUp" one, each with its Client::Constants movie path; the other kinds add nothing, so the
+    /// movie leaves its guide panel hidden. The client's mode test (<c>m_290 == 1 || 2</c>) is always true (the exe tests a bare 2).</summary>
+    IEnumerable<(string, object)> GuideInfo()
+    {
+        var t = Model?.Tables;
+        if (ShopKind == KindHair) return new (string, object)[] { ("guideCategory", "hair"), ("guideMoviePath", t?.HairGuideMoviePath ?? "") };
+        if (ShopKind == KindMakeup) return new (string, object)[] { ("guideCategory", "makeUp"), ("guideMoviePath", t?.MakeUpGuideMoviePath ?? "") };
+        return System.Array.Empty<(string, object)>();
+    }
+
     /// <summary>@0x1418c8ee0 (uibeautyshopdialog.cpp:1622-1675): initializes the movie (initData: type, category, isEquipCap, isPcBang,
     /// useDetailColor, FUN_140f01540 colorScrollVisible/fixRow), hides cap on hair shop (:1652), selects the worn slot (:1654), refreshes
     /// buttons (:1657), shows the current item's colours (ShowItem :1658) and populates the item list / skin palette (vfunc_84 :1659).
-    /// STILL-OPEN: SetGuideInfo (guide movie) and debug shopId title suffix.</summary>
+    /// STILL-OPEN: the debug shopId title suffix.</summary>
     void BuildPage()
     {
         if (SaleEventId == 0 || Host?.Entity == null) return;
@@ -489,6 +504,7 @@ public sealed class BeautyShopDialogController : UiController
             if (scrollVisible) initMembers.Add(("fixRow", useDetailColor ? 4 : 5));
         }
         initMembers.Add(("useDetailColor", useDetailColor));
+        initMembers.AddRange(GuideInfo());   // SetGuideInfo (:1648)
         Host.Invoke(Host.Entity, "initData", Host.Obj(initMembers.ToArray()));
         if (ShopKind == KindHair) ApplyCapPreview?.Invoke(false);   // FUN_1418caec0 (:1652-1653)
         Customize?.SelectSlot(WornSlot());   // uibeautyshopdialog.cpp:1654

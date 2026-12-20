@@ -18,13 +18,13 @@ namespace Ms2Godot.Ui;
 /// NOT A GAP: FUN_141a8b670 (:3893, the interact objects of tag 0x72f49865) -> FUN_141a8b190 (:3830-3862) returns false
 /// before any popup unless the service region DAT_143ab0248 is 3 (:3835, the China service); the KMS (0) and global (2)
 /// clients never open the guild house poster's mode 2 menu, so the click falls through as it does here.
-/// STILL-OPEN: the scene entity property lookup (:3678-3685) opens nothing here.
+/// The scene entity property lookup (:3676-3686, property 0x85b708e6 of the picked mesh's entity -> FindObjectById) is the dead
+/// PC's tombstone (pc.cpp:4084; breakableobject.cpp:254, worldservice_1.cpp:10464 are the only other readers): its pick body
+/// (<see cref="Ms2Godot.Movement.PlayerTombstone.OwnerOf"/>) opens the PC's menu after the PCs, pets and banners the earlier loops take.
 /// </summary>
 public partial class HudScene
 {
-    readonly RayQuery popupRay = RayQuery.CastRay(Ms2Godot.Movement.MoveConfig.PcLayer | Ms2Godot.Movement.MoveConfig.NpcLayer
-        | 1u << Ms2Godot.World.NpcPresence.DeadGroup);
-    readonly List<(float Distance, ulong Id)> popupHits = new();
+    readonly FieldPopupPick popupPick = new();
 
     public override void _UnhandledInput(InputEvent e)
     {
@@ -48,26 +48,12 @@ public partial class HudScene
         var space = me.GetWorld3D().DirectSpaceState;
         var from = camera.ProjectRayOrigin(at);
         var to = from + camera.ProjectRayNormal(at) * 20000f;
-        popupHits.Clear();
-        popupRay.Set(from, to, default);
-        popupRay.Ex.Clear();
-        for (int i = 0; i < 16; i++)
-        {
-            popupRay.Query.Exclude = popupRay.Ex;
-            using var hit = space.IntersectRay(popupRay.Query);
-            if (hit.Count == 0) break;
-            var rid = (Rid)hit[PhysicsKeys.Rid];
-            ulong id = (ulong)hit[PhysicsKeys.ColliderId];
-            popupRay.Ex.Add(rid);
-            var screen = camera.UnprojectPosition(InstancePosition(id));
-            popupHits.Add((screen.DistanceTo(at), id));
-        }
-        popupHits.Sort((a, b) => a.Distance.CompareTo(b.Distance));
         var menu = EnsurePopupMenu();
         PlaceFieldPopup(menu, camera);
-        foreach (var (_, id) in popupHits)
-            if (OpenFieldPcPopup(menu, me, id) || OpenFieldPetPopup(menu, id)) return true;
-        if (OpenFieldBannerPopup(menu, from, camera.ProjectRayNormal(at), at)) return true;
+        var dir = camera.ProjectRayNormal(at);
+        if (popupPick.Run(space, from, to, id => camera.UnprojectPosition(InstancePosition(id)).DistanceTo(at),
+                id => OpenFieldPcPopup(menu, me, id) || OpenFieldPetPopup(menu, id), () => OpenFieldBannerPopup(menu, from, dir, at),
+                id => OpenFieldPcPopup(menu, me, id))) return true;
         menu.ClosePopup();                                          // ClosePopupMenu (:3690)
         return false;
     }
@@ -154,5 +140,52 @@ public partial class HudScene
             uint screenH = (uint)GetViewport().GetVisibleRect().Size.Y;
             return PopupMenuController.CameraHeightOffset(Field.MinCameraDistance, f.CameraFarthest, f.CameraDistance, screenH) / u;
         };
+    }
+}
+
+/// <summary>
+/// The field popup's pick order (OnRightMouseDown, uipartydialog.cpp:3619-3690): the ray's colliders, the PCs and pets sorted by their
+/// screen distance to the cursor, then the wall-poster banners, then the tombstones' scene entity lookup (:3676-3686), whose
+/// pick body names the dead PC (<see cref="Ms2Godot.Movement.PlayerTombstone.OwnerOf"/>). Split from the scene so a check can drive it
+/// with a ray instead of a mouse event.
+/// </summary>
+sealed class FieldPopupPick
+{
+    readonly RayQuery ray = RayQuery.CastRay(Ms2Godot.Movement.MoveConfig.PcLayer | Ms2Godot.Movement.MoveConfig.NpcLayer
+        | 1u << Ms2Godot.World.NpcPresence.DeadGroup | Ms2Godot.Movement.PlayerTombstone.PickLayer);
+    readonly List<(float Distance, ulong Id)> hits = new();
+    readonly List<ulong> tombs = new();
+
+    /// <summary>Casts the ray and offers the hits in the client's order; true when one of the openers took it.</summary>
+    /// <param name="distance">The screen distance of a collider's body to the cursor.</param>
+    /// <param name="openPcOrPet">FUN_141a8ab90 on a PC or pet collider.</param>
+    /// <param name="openBanner">The wall-poster banner pick.</param>
+    /// <param name="openPc">The PC menu of a tombstone's owner.</param>
+    public bool Run(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, System.Func<ulong, float> distance,
+        System.Func<ulong, bool> openPcOrPet, System.Func<bool> openBanner, System.Func<ulong, bool> openPc)
+    {
+        hits.Clear();
+        tombs.Clear();
+        ray.Set(from, to, default);
+        ray.Ex.Clear();
+        for (int i = 0; i < 16; i++)
+        {
+            ray.Query.Exclude = ray.Ex;
+            using var hit = space.IntersectRay(ray.Query);
+            if (hit.Count == 0) break;
+            var rid = (Rid)hit[PhysicsKeys.Rid];
+            ulong id = (ulong)hit[PhysicsKeys.ColliderId];
+            ray.Ex.Add(rid);
+            if (Ms2Godot.Movement.PlayerTombstone.OwnerOf(id) is { } tombOwner) { tombs.Add(tombOwner); continue; }
+            hits.Add((distance(id), id));
+        }
+        hits.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        foreach (var (_, id) in hits)
+            if (openPcOrPet(id)) return true;
+        if (openBanner()) return true;
+        // the scene entity property lookup (:3676-3686): a tombstone's mesh is no object's own, its entity names the PC
+        foreach (var owner in tombs)
+            if (openPc(owner)) return true;
+        return false;
     }
 }

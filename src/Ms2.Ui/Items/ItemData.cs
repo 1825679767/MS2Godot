@@ -996,7 +996,7 @@ public sealed class ItemDataTable
     }
 
     /// <summary>LoadItemDataFile: the root's &lt;item&gt; rows with an available environment, the first row of an id kept.</summary>
-    Dictionary<int, ItemData> ParseFile(string entry)
+    internal Dictionary<int, ItemData> ParseFile(string entry)
     {
         var rows = new Dictionary<int, ItemData>();
         using var r = Ms2.Formats.Text.XmlRows.Open(packs.Read("Xml", entry));

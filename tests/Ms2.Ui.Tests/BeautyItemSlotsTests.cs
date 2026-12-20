@@ -6,6 +6,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>CItemData::FUN_14053d2b0 / FUN_14053d460 / FUN_14053d340 and FUN_141420f10 on synthetic item data.</summary>
+[DataFixture]
 public class BeautyItemSlotsTests
 {
     static ItemModelTable.Model Model(params int[] types) => new(false, 0, new int[0], types);
@@ -89,5 +90,50 @@ public class BeautyItemSlotsTests
         Assert.That((a.Id, a.Rarity, (int)a.Slot), Is.EqualTo((40, 3, 8)));
         Assert.That(s.NewItem(41).Rarity, Is.EqualTo(1));
         Assert.That(s.NewItem(99), Is.Null);
+    }
+
+    static Rgba Rgb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+
+    /// <summary>CItemExtraData::InitColorsFromPalette (itemextradata.cpp:299) through GetPaletteColorOrRandom (itemdatatable.cpp:830-843):
+    /// a new preview item takes the palette row of its model's defaultColorIndex, or a random row (rand() % count) when that is -1
+    /// or past the palette. The list this covers: every hair of ids 10200001-10200999 whose model has a colour palette (the beauty
+    /// shop's colourable hairs), split by a set and a -1 default index; the counts print for the report.</summary>
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void ANewHairPreviewItemTakesItsPaletteDefaultRowOrARandomOne(string variable)
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        int fixedRows = 0, randomRows = 0, none = 0;
+        var wrong = new List<string>();
+        for (int id = 10200001; id <= 10200999; id++)
+        {
+            var d = tables.Items.Get(id);
+            if (d == null) continue;
+            var head = tables.ItemModels.ForItem(d);
+            if (head == null || head.Palette == 0) continue;
+            var rows = tables.ColorPalettes.Rows(head.Palette);
+            if (rows.Count == 0) continue;
+            var slots = new BeautyItemSlots(tables.Items.Get, tables.ItemModels.Get) { Tables = tables, Rng = new Random(11) };
+            var made = slots.NewItem(id);
+            if (made == null) { none++; continue; }
+            int idx = head.DefaultColor(0);
+            int want = idx >= 0 && idx < rows.Count ? idx : new Random(11).Next(rows.Count);   // the same seeded draw
+            if (idx >= 0 && idx < rows.Count) fixedRows++; else randomRows++;
+            var row = rows[want];
+            if (made.Color.Primary != Rgb(row.Ch0) || made.Color.PaletteId != row.PaletteId)
+                wrong.Add($"{id}: default {idx} of {rows.Count}, wanted row {want}");
+        }
+        TestContext.WriteLine($"{variable}: hairs with a palette: default index set {fixedRows}, -1 or past the palette (random) {randomRows}, no slot {none}");
+        Assert.That(fixedRows + randomRows, Is.GreaterThan(0), "the hairs are read");
+        Assert.That(wrong, Is.Empty);
+    }
+
+    [Test]
+    public void AnItemWithoutTheTablesKeepsNoDye()
+    {
+        var (s, items) = Make();
+        items[43] = new ItemData { Type = 1, Subtype = 5, ItemPreset = 4 };
+        Assert.That(s.NewItem(43).Color.IsDyed, Is.False);
     }
 }

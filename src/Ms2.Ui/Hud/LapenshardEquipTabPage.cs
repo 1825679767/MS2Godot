@@ -313,6 +313,16 @@ public sealed class LapenshardEquipTabPage : LapenshardTabPage
         return true;
     }
 
+    /// <summary>SkillSlot::vfunc_18's lapenshard branch (skillslot.cpp:612-640): a worn slot's item (vfunc_25) whose EquipMask
+    /// (FUN_140a6f880) is 1, that is in the equipped table (MyPC::FUN_14152f860) and has a skill. Every other case breaks out without
+    /// a notice (the right click's notice is vfunc_14's, :197).</summary>
+    public override int QuickSlotSkillOf(string name)
+    {
+        if (Owner?.Model == null || !ParseSlot(name, out int i)) return 0;
+        if (WornItem(i) is not { } item || TargetKind(i + 1) != 1 || !Owner.LapenshardEquipped(item.ItemId)) return 0;
+        return Owner.Model.Tables.Items.Get(item.ItemId)?.SkillId ?? 0;
+    }
+
     /// <summary>vfunc_14's equip slot branch (:195-206): the worn item (vfunc_25, made from GetLapenshardItemId; none or no item row
     /// is 0), FUN_140a6f880 (its EquipMask) must be 1 (red) else s_msg_shortcutkey_invalid_lapenshard, the id must be in the
     /// equipped table (MyPC::FUN_14152f860) else 0, then FUN_14092fac0 with the item's skill id alone on the key table's page. The

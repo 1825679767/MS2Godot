@@ -295,6 +295,11 @@ public enum GameRuleSaleKind
     /// <summary>GameEventSaleUGCDesign (gameevent.cpp:2259-2282): OnStart (@0x1403c2c90) SetSaleUgcDesignRate (@0x14047b9d0, m_8f0
     /// under key 0), vfunc_6 (@0x1403c2cd0) RemoveSaleUgcDesignRate (@0x14047ba40).</summary>
     UgcDesign,
+    /// <summary>GameEventPetMastery (gameevent.cpp:4048-4069): OnStart sets m_d0 on SetPetMasteryRate (m_d88) and m_d4 on
+    /// FUN_14047f180 (m_dd8, the pet taming rate); one event holds both.</summary>
+    PetMastery,
+    /// <summary>The pet taming rate map m_dd8 (CGameRule::FUN_14047f180); only a <see cref="PetMastery"/> event fills it.</summary>
+    PetTaming,
 }
 
 /// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
@@ -306,9 +311,10 @@ public sealed record CustomTriggerStringEvent(int Id, IReadOnlyList<KeyValuePair
 public sealed record WorldmapIconEvent(int Id, string Xml);
 
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
-/// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A
+/// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A PetMastery event
+/// reads two ints (:4069): m_d0 is <paramref name="Rate"/>, m_d4 the <paramref name="TamingRate"/>. A
 /// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311).</summary>
-public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, long Begin = 0, long End = 0);
+public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0);
 
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
@@ -885,7 +891,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
 
-            // id, I, I: SaleChat (:618), PetMastery (:4048), NpcShopTalk (:5321),
+            // id, I, I: SaleChat (:618), NpcShopTalk (:5321),
             // NpcShopResetPriceSale (:5425)
             case "EnchantRate":   // gameevent.cpp:3021: id, I level (m_1c), I rate (m_20)
             {
@@ -893,7 +899,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new EnchantRateEvent(id, lvl, rate));
                 return true;
             }
-            case "SaleChat": case "PetMastery": case "NpcShopTalk": case "NpcShopResetPriceSale":
+            case "PetMastery":   // gameevent.cpp:4069: id, I m_d0 (the pet mastery rate), I m_d4 (the pet taming rate)
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.PetMastery, id, rate, TamingRate: r.ReadInt()));
+                return true;
+            }
+            case "SaleChat": case "NpcShopTalk": case "NpcShopResetPriceSale":
                 r.ReadInt(); r.ReadInt(); r.ReadInt();
                 return true;
 
@@ -996,7 +1008,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             {
                 int id = r.ReadInt(), rate = r.ReadInt();
                 long begin = r.ReadLong();
-                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, 0, begin, r.ReadLong()));
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, Begin: begin, End: r.ReadLong()));
                 return true;
             }
             case "PremiumMarketSale":   // :1415: id, I, i32 n x I, I

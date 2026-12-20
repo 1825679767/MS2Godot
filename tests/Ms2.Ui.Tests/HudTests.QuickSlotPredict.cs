@@ -148,6 +148,30 @@ public partial class HudTests
         Assert.That(b.Sent, Has.Count.EqualTo(1));
     }
 
+    sealed class WornLapenshards : ILapenshardSlotOwner
+    {
+        public int Skill;
+        public int Refreshed;
+        public bool IsDragSlot(string name) => true;
+        public void RefreshSlot(string name) => Refreshed++;
+        public void SlotDropUnresolved(string name) { }
+        public int QuickSlotSkillOf(string name) => name == "red" ? Skill : 0;
+    }
+
+    [Test, GameData]
+    public void AWornRedLapenshardDroppedOnAQuickSlotPutsItsSkillThere()
+    {
+        // SkillSlot::vfunc_18 (skillslot.cpp:612-640): the lapenshard's skill alone, as a book's
+        var b = PredictSetup((4, SkA));
+        var lap = new WornLapenshards { Skill = SkB.SkillId };
+        b.C.SlotDroppedOn(QS(6), "blue", lap);                               // not a worn red slot: nothing
+        Assert.That(b.Sent, Is.Empty);
+        b.C.SlotDroppedOn(QS(6), "red", lap);
+        Assert.That(b.Sent, Is.EqualTo(new[] { new KeyTableSetQuickSlotRequest(0, SkB.SkillId, 0, 0, 6) }), "the wire is a book drop's");
+        Assert.That(b[6], Is.EqualTo(SkB), "the slot the server fills shows at once");
+        Assert.That(lap.Refreshed, Is.EqualTo(2), "the source is pushed again either way");
+    }
+
     [Test, GameData]
     public void ADragOfAnEntryTheBarHoldsTwiceShowsTheServersSwapAndRollsBack()
     {
@@ -159,6 +183,27 @@ public partial class HudTests
         b.C.ExpirePredictions();
         Assert.That(b.C.PredictedEdits, Is.Zero);
         Assert.That((b[2], b[3], b[5]), Is.EqualTo((SkA, SkB, SkA)), "the server's page, as it never answered");
+    }
+
+    [Test, GameData]
+    public void AQuickSlotDroppedOnTheWorldIsEmptiedAndOverTheUiItStays()
+    {
+        // NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118): no drag slot under the drop, FUN_1422aeed0(2) set (over the UI)
+        // is vfunc_12, the slot pushed again; clear (over the world) is SkillSlot::vfunc_17 (skillslot.cpp:463), the remove
+        var b = PredictSetup((2, SkA), (5, SkB));
+        b.C.CursorOverUi = () => true;
+        b.C.SlotDropUnresolved(QS(2));
+        Assert.That(b.Sent, Is.Empty, "over the UI the slot only returns");
+        Assert.That(b[2], Is.EqualTo(SkA));
+
+        b.C.CursorOverUi = () => false;
+        b.C.SlotDropUnresolved(QS(2));
+        Assert.That(b.Sent, Has.Count.EqualTo(1), "over the world the key table remove goes out");
+        Assert.That(b[2], Is.EqualTo(default(QuickSlotEntry)), "the slot shows empty");
+        Assert.That(b[5], Is.EqualTo(SkB), "the other slot is untouched");
+
+        b.C.SlotDropUnresolved("not a quick slot");                           // not one of ours: pushed again, no remove
+        Assert.That(b.Sent, Has.Count.EqualTo(1));
     }
 
     [Test, GameData]

@@ -1355,7 +1355,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// Outside a skill set the page changes only by the server's KeyTable mode 0 / 7 (<see cref="OnShortkeyPageNotify"/>); there
     /// (ours) the slots do not take the client's copies but the slots the server is expected to change (<see cref="PredictMove"/>),
     /// which a refused or unanswered edit puts back. Then the source and this slot are pushed again (vfunc_10).
-    /// STILL-OPEN: a lapenshard ItemSlot source.
+    /// - a worn red lapenshard slot (<see cref="ILapenshardSlotOwner.QuickSlotSkillOf"/>, skillslot.cpp:612-640): Add of its
+    ///   skill alone, taken as a book's.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {
@@ -1402,15 +1403,34 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                     else PredictMove(t, page, i, e);                            // ours: the slots the server changes
                 }
             }
-            // STILL-OPEN: the lapenshard ItemSlot source (skillslot.cpp:612-640, FUN_140a6fef0) has no owner here.
+            else if (sourceOwner is ILapenshardSlotOwner lapen && lapen.QuickSlotSkillOf(source) is > 0 and var lapenSkill)
+            {
+                // skillslot.cpp:612-640: the worn red lapenshard's skill alone, as a book's
+                if (Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, lapenSkill, 0, 0, page, i))
+                {
+                    var e = new Ms2.Net.Packets.QuickSlotEntry(lapenSkill, 0, 0);
+                    if (w.SkillSetActive) slotFields[i] = e;
+                    else PredictMove(t, page, i, e);                            // ours: the slots the server changes
+                }
+            }
         }
         sourceOwner?.RefreshSlot(source);
         RefreshSlot(name);
     }
 
-    /// <summary>The open FUN_1422aeed0(2) pick between vfunc_12 and vfunc_17 (<see cref="IDragSlotOwner.SlotDropUnresolved"/>):
-    /// vfunc_12, the slot pushed again. STILL-OPEN: the vfunc_17 branch (<see cref="RemoveSlot"/>) is not reached.</summary>
-    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+    /// <summary>GFxManager::FUN_1422aeed0(2): the cursor is over the UI, as last sampled (the host wires the movies' hit
+    /// test). True by default: a drag off a slot returns it.</summary>
+    public Func<bool> CursorOverUi = () => true;
+
+    /// <summary>NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118) for a quick slot dropped on no drag slot: over the UI
+    /// the slot is pushed again (vfunc_12); over the world it is emptied by SkillSlot::vfunc_17 @0x14175d2b0 (skillslot.cpp:463),
+    /// the right click's remove without its icon tween (<see cref="RemoveSlot"/> is vfunc_14, the tween and then vfunc_17).</summary>
+    public void SlotDropUnresolved(string name)
+    {
+        int i = SlotIndex(name);
+        if (i < 0 || CursorOverUi()) { RefreshSlot(name); return; }
+        DropSlotOff(i);
+    }
 
     /// <summary>
     /// SkillSlot::vfunc_14 @0x14175d260 (skillslot.cpp:454) then vfunc_17 @0x14175d2b0 (:463), the right click: a fixed or key
@@ -1427,6 +1447,13 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (i < 0 || i >= SlotCount || IsFixedOrBound(i)) return;
         StartIconTween(i);                                                      // skillslot.cpp:458
+        DropSlotOff(i);
+    }
+
+    /// <summary>SkillSlot::vfunc_17 (skillslot.cpp:463-483): the remove of <see cref="RemoveSlot"/> after its icon tween.</summary>
+    void DropSlotOff(int i)
+    {
+        if (i < 0 || i >= SlotCount || IsFixedOrBound(i)) return;
         if (Model.ServerKeys is not { } t) return;
         int page = t.CurrentPage;
         var e = Shown(i);

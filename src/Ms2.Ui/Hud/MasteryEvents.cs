@@ -19,6 +19,10 @@ public static class MasteryEvents
         public int FieldObjects { get; init; }
         /// <summary>True for breeding (5) and farming (6): refreshes homemade cube loop sounds (CFunctionCubeService::FUN_141232260, scenestategame.cpp:3987-3988).</summary>
         public bool HomemadeCubeSounds { get; init; }
+        /// <summary>True for fishing (1): an open fishing book redoes SetFisher (UIFishingBookDialog @0x140f41a10, scenestategame.cpp:3945-3948).</summary>
+        public bool FisherBook { get; init; }
+        /// <summary>True for instrument (2): an open instrument dialog redoes UpdateMasteryBar (scenestategame.cpp:3950-3954).</summary>
+        public bool InstrumentBar { get; init; }
     }
 
     /// <summary>The field object kind a production mastery's change redoes: 6, the gathering objects (scenestategame.cpp:3998).</summary>
@@ -33,12 +37,39 @@ public static class MasteryEvents
     /// worldservice_1.cpp:4530).
     /// </summary>
     public static Update OnExpChanged(int type, bool gradeUp) =>
-        type is 1 or 2 or 0xb ? default
+        type is 1 or 2 or 0xb ? new Update(false, false, false, false) { FisherBook = type == 1, InstrumentBar = type == 2 }
             : new(true, gradeUp, gradeUp, false)
             {
                 FieldObjects = MasteryRecipeTable.IsProductionType(type) ? ProductionFieldObjects : 0,
                 HomemadeCubeSounds = type is 5 or 6,
             };
+
+    /// <summary>One system chat line of OnMastery mode 0: the common string key, its one argument and the line's kind.</summary>
+    public readonly record struct ExpNotice(string Key, object Arg, int Kind);
+
+    /// <summary>The subType of a pet taming exp change (type 0xb) that asks the pet mastery event rate; any other asks the pet taming
+    /// event rate (scenestategame.cpp:3965).</summary>
+    public const int PetMasterySubType = 0xc80;
+
+    /// <summary>OnMastery mode 0's system chat line (FUN_1412751b0(text, kind), scenestategame.cpp:3934-3982), or null for none.
+    /// Type 1 (fishing) on a grade up: s_fishing_grade_up with the new grade's name, s_fishing_grade_up_max on the last grade, as a
+    /// user notice (kind 10, :3940-3951). Type 2 (instrument): s_play_instrument_mastery with the gain when there is one and the
+    /// old grade was not 4, kind 0x14 (:3957-3961). Type 0xb (pet taming): always a line with the gain, kind 0x14 —
+    /// s_pettaming_mastery_event when the event for its subType runs (subType 0xc80: IsPetMasteryEventActive, any other:
+    /// CGameRule::FUN_14047f300; <see cref="GameRuleSales"/>), else s_pettaming_mastery (:3962-3982). The other types have no line.</summary>
+    public static ExpNotice? OnExpNotice(int type, uint gain, int oldGrade, bool gradeUp, int newGrade, int maxGrade, Func<int, string> fishingGradeName,
+        int subType = 0, GameRuleSales rule = null)
+    {
+        if (type == 1 && gradeUp)
+            return new(newGrade == maxGrade ? "s_fishing_grade_up_max" : "s_fishing_grade_up", fishingGradeName(newGrade), TalkKind.UserNotice);
+        if (type == 2 && gain > 0 && oldGrade != 4) return new("s_play_instrument_mastery", gain, TalkKind.SystemNotice);
+        if (type == 0xb)
+        {
+            bool running = rule != null && (subType == PetMasterySubType ? rule.PetMasteryEventActive : rule.PetTamingEventActive);
+            return new(running ? "s_pettaming_mastery_event" : "s_pettaming_mastery", gain, TalkKind.SystemNotice);
+        }
+        return null;
+    }
 
     /// <summary>Mode 1 (a grade reward): AddLevelGuide, then FUN_140eb4be0 (the tabs, no pending sub); the game menu's
     /// count is always redone.</summary>

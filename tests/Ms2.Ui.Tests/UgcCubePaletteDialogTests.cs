@@ -285,6 +285,33 @@ public class UgcCubePaletteDialogTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void ABuyBoxForAMaidTheStorageOrStockHoldsAsksTheConfirmText(string set)
+    {
+        // GetBuyCubeConfirmMessage (uiugccubepalettedialog.cpp:2545-2553): HasMaidId and (storage count or stock amount > 0)
+        var r = Open();
+        var c = r.C;
+        c.Tick();
+        var t = r.Ctx.Tables;
+        var maidRow = t.Housing.Rows.FirstOrDefault(x => t.Items.Get(x.ItemId)?.HasMaidId == true);
+        Assume.That(maidRow, Is.Not.Null, "the housing table lists a maid cube");
+        var maid = new UgcCube(r.Ctx, maidRow.ItemId);
+        string key = maid.SalePrice < maid.OriginPrice ? "s_home_buycube_sale_and_install" : "s_home_buycube_and_install";
+        Assume.That(t.Common(key + "_confirm"), Is.Not.Null.And.Not.Empty, "the data has the confirm text");
+        string pay = NumberText.Group(maid.SalePrice.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string origin = NumberText.Group(maid.OriginPrice.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string Expect(string suffix) => maid.SalePrice < maid.OriginPrice
+            ? Quest.ClientFormat.Format(t.Common(key + suffix), origin, pay) : Quest.ClientFormat.Format(t.Common(key + suffix), pay);
+        Assert.That(c.BuyCubeConfirmText(maid), Is.EqualTo(Expect("")), "nothing held: the plain text");
+        r.Ctx.Stock.Apply(new FurnishingStorage(3, 1, maid.ItemId, 0x77, 1, 0, new EquipItem { Id = maid.ItemId, Uid = 0x77, Rarity = 1, Amount = 1 }, 0));
+        Assert.That(c.BuyCubeConfirmText(maid), Is.EqualTo(Expect("_confirm")), "a held maid asks the confirm text");
+        r.Ctx.Stock.Apply(new FurnishingStorage(4, 1, maid.ItemId, 0x77, 1, 0, null, 0));
+        Assert.That(c.BuyCubeConfirmText(maid), Is.EqualTo(Expect("")), "released: the plain text again");
+        r.Ctx.Stock.Apply(new FurnishingInventory(1, maid.ItemId, 0x78, 1, false, null, 1));
+        Assert.That(c.BuyCubeConfirmText(maid), Is.EqualTo(Expect("_confirm")), "the cube stock counts too (FUN_140dfcb00)");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void TheDestroyBoxSendsTheSelectedStacksUidOnItsFirstButton(string set)
     {
         var r = Open();
