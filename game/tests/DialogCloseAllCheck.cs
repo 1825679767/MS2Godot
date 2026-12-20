@@ -573,6 +573,10 @@ public partial class DialogCloseAllDriver : Node
                     if (newExc.Count > 0 && k.Route == null) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
                     if (newExc.Count > 0) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
                     k.Controller ??= c.GetType();
+                    // the shot waits 2 more process frames: the last drawn frame can still be the one before the window's
+                    // first draw (the skill book tree showed only the HUD)
+                    if (ShotWanted(c.GetType().Name) && ++shotWait <= ShotFrames) return;
+                    shotWait = 0;
                     Bounds("open", c, m);
                     Shot(c.GetType().Name);
                     seenTypes.Add(c.GetType());
@@ -766,10 +770,15 @@ public partial class DialogCloseAllDriver : Node
 
     readonly string shotDir = System.Environment.GetEnvironmentVariable("MS2_DIALOG_SHOT_DIR");
 
+    const int ShotFrames = 2;
+    int shotWait;
+
+    bool ShotWanted(string name) => shotDir != null && DisplayServer.GetName() != "headless" && !boundsSeen.Contains("shot" + name);
+
     /// <summary>MS2_DIALOG_SHOT_DIR (with a window): the screen as drawn, once per name (the HUD, each window at its first open).</summary>
     void Shot(string name)
     {
-        if (shotDir == null || DisplayServer.GetName() == "headless" || !boundsSeen.Add("shot" + name)) return;
+        if (!ShotWanted(name) || !boundsSeen.Add("shot" + name)) return;
         GetViewport().GetTexture().GetImage()?.SavePng(System.IO.Path.Combine(shotDir, name + ".png"));
     }
 
