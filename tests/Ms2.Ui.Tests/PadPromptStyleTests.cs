@@ -195,6 +195,57 @@ public class PadPromptStyleTests
         Assert.That(combos, Is.GreaterThan(5), "the default pad table's combo rows");
     }
 
+    // A combo key (trigger + d-pad) must fit the 1:1 key box in the Kenney styles: the client's own glyphs overflow it and clip the second
+    // one (a red sliver of the Kenney d-pad showed). The options key box is 60 units wide; the text field keeps about 2 on each side and the
+    // " + " between the glyphs is about 14 wide at the key font, and every image takes its width plus 2 (ImageBox.Advance).
+    const int KeyBoxInnerWidth = 56, PlusAndSpaces = 14, KeyBoxHeight = 30;
+
+    [TestCase(PadKinds.XInput, PadPromptStyle.Xbox)]
+    [TestCase(PadKinds.XInput, PadPromptStyle.PlayStation)]
+    [TestCase(PadKinds.Dual, PadPromptStyle.Xbox)]
+    [TestCase(PadKinds.Dual, PadPromptStyle.PlayStation)]
+    [GameData]
+    public void AComboKeyFitsTheKeyBoxInTheKenneyStyles(int kind, PadPromptStyle style)
+    {
+        var k = Keys(kind, style);
+        Assert.That(k.LoadDefaultPadKeys(kind), Is.True);
+        var bound = new List<int>();
+        k.GetBoundPadKeys(bound);
+        var original = Keys(kind, PadPromptStyle.Original);
+        Assert.That(original.LoadDefaultPadKeys(kind), Is.True);
+        int combos = 0;
+        foreach (int key in bound.Where(b => b > 0xf00000))
+        {
+            combos++;
+            var imgs = System.Text.RegularExpressions.Regex.Matches(k.GetKeyName(key), "<Img Src='(export_icon_key_k[a-z]+_[a-z0-9_]+)' width='(\\d+)' height='(\\d+)' vspace='(-?\\d+)'");
+            Assert.That(imgs.Count, Is.EqualTo(2), $"both glyphs of key {key:x} carry a size");
+            int advance = 0;
+            foreach (System.Text.RegularExpressions.Match m in imgs)
+            {
+                int w = int.Parse(m.Groups[2].Value), h = int.Parse(m.Groups[3].Value);
+                Assert.That(h, Is.LessThanOrEqualTo(KeyBoxHeight), $"key {key:x} glyph height");
+                Assert.That(w, Is.EqualTo(h), "square");
+                advance += w + 2;
+            }
+            Assert.That(advance + PlusAndSpaces, Is.LessThanOrEqualTo(KeyBoxInnerWidth), $"key {key:x}: two glyphs and the plus fit the key box");
+            // the client's own prompt is untouched
+            Assert.That(original.GetKeyName(key), Does.Not.Contain("width="), $"Original keeps the client's html for key {key:x}");
+        }
+        Assert.That(combos, Is.GreaterThan(5));
+        // a single key keeps its full size
+        Assert.That(k.GetKeyName(GamePadKeys.South), Does.Not.Contain("width="));
+    }
+
+    // A combo's smaller glyph sits on the same centre line as a single glyph (its image region is KenneyDrawn tall, vspace -10 for a single one)
+    [Test]
+    public void TheComboGlyphKeepsTheCentreLineOfASingleGlyph()
+    {
+        double single = -(PadPrompts.KenneyDrawn - 10) + PadPrompts.KenneyDrawn / 2.0;   // image centre relative to the baseline
+        double ascent = (PadPrompts.KenneyDrawn + PadPrompts.ComboVSpace) * (double)PadPrompts.ComboGlyphSize / PadPrompts.KenneyDrawn;
+        double combo = -ascent + PadPrompts.ComboGlyphSize / 2.0;
+        Assert.That(combo, Is.EqualTo(single).Within(1.0));
+    }
+
     // The face buttons by name, so a wrong table cannot agree with itself: the south button is the Cross / A, the east the Circle / B
     [Test]
     [GameData]

@@ -999,7 +999,8 @@ public sealed class KeyTable : IKeyTable
     /// and common string s_gamepad_key_icon_combine (layout, first part, layout, second part) for a combine key, else
     /// s_gamepad_key_icon (layout, name). The action tooltip hides its key box for such a name (ActionTooltip.show, "Img Src").
     /// With a <see cref="PadStyle"/> other than Original the icon is the Kenney glyph of the same button
-    /// (<see cref="PadPrompts.Glyph"/>), the data icon where the Kenney set has none; the client has no such option.
+    /// (<see cref="PadPrompts.Glyph"/>), the data icon where the Kenney set has none; the client has no such option. A combine key's Kenney
+    /// glyphs are drawn smaller (<see cref="PadPrompts.FitCombo"/>) so both fit the key box.
     /// </summary>
     public string GetKeyName(int key)
     {
@@ -1014,7 +1015,8 @@ public sealed class KeyTable : IKeyTable
         {
             var (l1, n1) = PadPrompts.Glyph(style, padKind, parts[0]);
             var (l2, n2) = PadPrompts.Glyph(style, padKind, parts[1]);
-            return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon_combine") ?? "", l1, n1, l2, n2);
+            string combo = Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon_combine") ?? "", l1, n1, l2, n2);
+            return style == Ms2.Formats.Options.PadPromptStyle.Original ? combo : PadPrompts.FitCombo(combo);
         }
         var (layout, icon) = PadPrompts.Glyph(style, padKind, name);
         return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, icon);

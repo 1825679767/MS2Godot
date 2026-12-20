@@ -29,6 +29,22 @@ public static class PadPrompts
 
     public const int KenneyDrawn = KenneySize - 2 * KenneyMargin;
 
+    /// <summary>
+    /// The size of each Kenney glyph in a combo key ("LT + d-pad"): the two glyphs and the plus must fit the 1:1 key box, which the
+    /// client's own glyphs overflow (the second one is clipped). The vertical space is the one that keeps the smaller glyph on the
+    /// same centre line as a single one (a single glyph is <see cref="KenneyDrawn"/> tall with a space of -10).
+    /// </summary>
+    public const int ComboGlyphSize = 18;
+    public const int ComboVSpace = -8;
+
+    static readonly System.Text.RegularExpressions.Regex KenneyImg = new(
+        "(<Img Src='export_icon_key_k(?:xbox|ps)_[a-z0-9_]+')( vspace='-?[0-9]+')?",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The combine key's html with each Kenney glyph at the combo size, so both fit the key box.</summary>
+    public static string FitCombo(string html) =>
+        KenneyImg.Replace(html, $"$1 width='{ComboGlyphSize}' height='{ComboGlyphSize}' vspace='{ComboVSpace}'");
+
     /// <summary>Where the glyph files are (res:// directory of the game project) and the folder per layout.</summary>
     public const string KenneyDir = "res://ui/pad_prompts/";
 
