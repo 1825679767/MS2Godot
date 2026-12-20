@@ -1392,10 +1392,10 @@ public class RuntimeTests
         p.Translate = k => k == "s_key" ? "The <b>value</b>" : null;
         var tf = Field(rt, 200, false); p.Stage.addChild(tf);
         tf.text = "s_key";
+        tf.appendText(" more");
         p.Tick();
         var css = (AsStyleSheet)rt.GetClass("flash.text.StyleSheet").Construct();
         tf.styleSheet = css;
-        tf.appendText(" more");
         p.Tick();
         Assert.That(tf.Text, Is.EqualTo("The value more"), "a sheet not parsed re-sets nothing");
         css.parseCSS("b { color: #ff0000; }");
@@ -1404,9 +1404,9 @@ public class RuntimeTests
         Assert.That(tf.Text, Is.EqualTo("The value"), "re-set from the original text");
         Assert.That(tf.htmlText, Is.EqualTo("s_key"));
         Assert.That(css.LoadingFinished, Is.False, "the field set the sheet ready");
-        tf.appendText(" again");
+        var version = tf.Version;
         p.Tick();
-        Assert.That(tf.Text, Is.EqualTo("The value again"), "a ready sheet re-sets nothing");
+        Assert.That(tf.Version, Is.EqualTo(version), "a ready sheet re-sets nothing");
         // a sheet parsed before the field takes it
         var tf2 = Field(rt, 200, false); p.Stage.addChild(tf2);
         tf2.text = "s_key"; tf2.appendText(" more");
@@ -1417,6 +1417,115 @@ public class RuntimeTests
         tf2.styleSheet = css2;
         p.Tick();
         Assert.That(tf2.Text, Is.EqualTo("The value"));
+    }
+
+    [Test]
+    public void TheSameTextSetAgainKeepsTheFormatsSetTextFormatGaveIt()
+    {
+        // TextField::SetTextValue returns for the same original text unless Flags_NeedUpdateLayout is set
+        // (sfr_gfx_03f.cpp:603); setTextFormat does not set it (sfr_as3_13.cpp:2863-2865), so a range's format survives
+        // the html being set again (a parse here would give the chars the html's formats back)
+        var (rt, p) = Empty();
+        var tf = Field(rt, 200, false);
+        tf.htmlText = "<p><b>abc</b></p>";
+        var red = (AsTextFormat)rt.GetClass("flash.text.TextFormat").Construct();
+        red.color = 0xff0000;
+        tf.setTextFormat(red, 0, 1);
+        var version = tf.Version;
+        tf.htmlText = new string("<p><b>abc</b></p>".AsSpan());
+        Assert.That(Rt.ToUint32(tf.getTextFormat(0, 1).color), Is.EqualTo(0xff0000u), "the same text: the document stays");
+        Assert.That(tf.Version, Is.EqualTo(version), "and nothing changed");
+        tf.text = "<p><b>abc</b></p>";
+        Assert.That(tf.IsHtml, Is.False, "textSet turns the html flag off before the return (sfr_as3_13.cpp:2233)");
+        Assert.That(tf.Text, Is.EqualTo("abc"), "the document stays");
+        tf.htmlText = "<p><b>abc</b></p>";
+        Assert.That(tf.IsHtml, Is.True, "htmlTextSet turns it on before the return (sfr_as3_13.cpp:3663)");
+        tf.htmlText = "<p><b>abd</b></p>";
+        Assert.That(Rt.ToUint32(tf.getTextFormat(0, 1).color), Is.Not.EqualTo(0xff0000u), "another text is set");
+    }
+
+    [Test]
+    public void TheSameTextSetAfterAnEditOrANewFormatIsSetAgain()
+    {
+        // ReplaceText (sfr_gfx_03f.cpp:202), SetTextColor (:584), the default text format (sfr_as3_13.cpp:1979/1984),
+        // styleSheetSet (:2124) and TextFieldEx.appendHtml (sfr_as3_15.cpp:743) set Flags_NeedUpdateLayout: the same text
+        // set after them is set again, once
+        var (rt, p) = Empty();
+        var tf = Field(rt, 200, false);
+        tf.text = "abc";
+        tf.appendText("d");
+        tf.text = "abc";
+        Assert.That(tf.Text, Is.EqualTo("abc"), "appendText: re-set");
+        tf.replaceText(0, 1, "X");
+        tf.text = "abc";
+        Assert.That(tf.Text, Is.EqualTo("abc"), "replaceText: re-set");
+        tf.setSelection(0, 1);
+        tf.replaceSelectedText("Y");
+        tf.text = "abc";
+        Assert.That(tf.Text, Is.EqualTo("abc"), "replaceSelectedText: re-set");
+        tf.AppendHtml("<b>e</b>");
+        tf.text = "abc";
+        Assert.That(tf.Text, Is.EqualTo("abc"), "appendHtml: re-set");
+        var red = (AsTextFormat)rt.GetClass("flash.text.TextFormat").Construct();
+        red.color = 0xff0000;
+        foreach (var (name, flag) in new (string, Action)[] {
+            ("textColor", () => tf.textColor = 0x00ff00),
+            ("defaultTextFormat", () => tf.defaultTextFormat = red),
+            ("styleSheet", () => tf.styleSheet = null) })
+        {
+            tf.setTextFormat(red, 0, 1);
+            flag();
+            var version = tf.Version;
+            tf.text = "abc";
+            Assert.That(tf.Version, Is.GreaterThan(version), name + ": re-set");
+            version = tf.Version;
+            tf.text = "abc";
+            Assert.That(tf.Version, Is.EqualTo(version), name + ": the re-set cleared the flag");
+        }
+        tf.antiAliasType = "normal";
+        var before = tf.Version;
+        tf.text = "abc";
+        Assert.That(tf.Version, Is.EqualTo(before), "antiAliasTypeSet only reformats (sfr_as3_13.cpp:2163-2172): no re-set");
+    }
+
+    [Test]
+    public void AStyleSheetMakesTheFieldReadOnly()
+    {
+        // styleSheetSet makes the editor read-only (sfr_as3_13.cpp:2114-2116), and typeSet("input") does not undo that while a
+        // sheet is set (:2707); appendText, replaceText, replaceSelectedText, defaultTextFormat and appendHtml leave a field
+        // with a sheet as it is (:2180, :2788, :2762, :1993, sfr_as3_15.cpp:737)
+        var (rt, p) = Empty();
+        var tf = Field(rt, 200, false);
+        tf.type = "input";
+        tf.text = "abc";
+        tf.styleSheet = (AsObject)rt.GetClass("flash.text.StyleSheet").Construct();
+        tf.type = "input";
+        tf.setSelection(1, 2);
+        var clip = new Clip { Text = "Z" };
+        tf.TypeText("x"); tf.Backspace(); tf.Delete();
+        Assert.That(tf.Paste(clip), Is.False);
+        tf.Cut(clip);
+        Assert.That(tf.Text, Is.EqualTo("abc"), "typing, backspace, delete, paste and cut leave the text");
+        Assert.That(clip.Text, Is.EqualTo("b"), "cut on a read-only field copies (sfr_gfx_07.cpp:834)");
+        tf.appendText("d"); tf.replaceText(0, 1, "X"); tf.replaceSelectedText("Y"); tf.AppendHtml("<b>e</b>");
+        Assert.That(tf.Text, Is.EqualTo("abc"), "script edits leave a field with a sheet as it is");
+        var red = (AsTextFormat)rt.GetClass("flash.text.TextFormat").Construct();
+        red.color = 0xff0000;
+        tf.defaultTextFormat = red;
+        Assert.That(Rt.ToUint32(tf.defaultTextFormat.color), Is.Not.EqualTo(0xff0000u), "defaultTextFormat is kept");
+        tf.styleSheet = null;
+        tf.TypeText("x");
+        Assert.That(tf.Text, Is.EqualTo("abc"), "no sheet any more, still read-only until type is set");
+        tf.type = "input";
+        tf.TypeText("x");
+        Assert.That(tf.Text, Is.EqualTo("axc"), "type input with no sheet makes it writable again");
+    }
+
+    sealed class Clip : ITextClipboard
+    {
+        public string Text = "";
+        public string GetText() => Text;
+        public void SetText(string text) => Text = text;
     }
 
     [Test]

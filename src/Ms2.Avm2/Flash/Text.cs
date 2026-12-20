@@ -99,6 +99,12 @@ public class AsTextField : AsInteractiveObject
     // appendText / appendHtml / replaceText leave it. Only the reference is kept.
     string originalText = "";
     bool originalIsHtml;
+    // TextField Flags_NeedUpdateLayout (0x10000): a set of the same original text sets it again only while this is on. The
+    // constructor's SetInitialFormatsAsDefault sets it (sfr_gfx_03f.cpp:406-408), so a new field's first set never returns
+    // early; ReplaceText (:202), SetTextColor (:584), the default text format (sfr_as3_13.cpp:1979/1984), styleSheetSet (:2124),
+    // TextFieldEx.appendHtml (sfr_as3_15.cpp:743) and AdvanceFrame's re-sets (SetCompleteReformatReq, sfr_gfx_03e.cpp:277/303)
+    // set it; setTextFormat (sfr_as3_13.cpp:2863-2865) and antiAliasTypeSet (:2163-2172) do not.
+    bool needUpdateLayout = true;
     /// <summary>The text the movie last set through text / htmlText (or the field's initial text), before the translator.</summary>
     public string OriginalText => originalText;
     /// <summary>The view rectangle. A pending autoSize / wordWrap change resizes it at the first read, as Scaleform's
@@ -706,18 +712,22 @@ public class AsTextField : AsInteractiveObject
     /// TextField::SetTextValue (@0x1425bd9a0, sfr_gfx_03f.cpp:601-770), the text / htmlText setters' and the initial text's
     /// entry: a field with a styleSheet takes every text as html (:607-611); the set string is kept as the original text with
     /// its html flag (:614-618), then translated and set (<see cref="SetHtml(string, bool)"/>). A plain text that is a key
-    /// sets the table's value as html, not looked up again. The client's return for the same original text without
-    /// Flags_NeedUpdateLayout (:603) is not ported: a set of the same text here sets it again, to the same document.
+    /// sets the table's value as html, not looked up again. The same original text as the last set returns false and leaves
+    /// the document as it is (:603), the formats setTextFormat gave its chars too, unless Flags_NeedUpdateLayout
+    /// (<see cref="needUpdateLayout"/>) is set; the set clears it.
     /// </summary>
-    void SetTextValue(string v, bool html)
+    bool SetTextValue(string v, bool html)
     {
         v ??= "";
+        if (v == originalText && !needUpdateLayout) return false;
+        needUpdateLayout = false;
         if (styleSheet != null) html = true;
         originalText = v; originalIsHtml = html;
-        if (html) { SetHtml(v, true); return; }
+        if (html) { SetHtml(v, true); return true; }
         var t = Tr(v);
         if (!ReferenceEquals(t, v) && t != v) SetHtml(t, false);
         else { Text = v; Html = null; IsHtml = false; parsedFrom = null; }      // textSet (sfr_as3_13.cpp:2233): the html flag off
+        return true;
     }
 
     /// <summary><paramref name="translate"/>: TextField::SetTextValue's translation (sfr_gfx_03f.cpp:601). The client's
@@ -851,9 +861,12 @@ public class AsTextField : AsInteractiveObject
     /// StyledText::ParseHtml on the appended string only), so the cost does not grow with the text already there. The elements
     /// the text left open and the format around them carry over, as they do when the whole html is parsed again (what this does
     /// when the field's text did not come from an html text set here, or the end of it could join the appended html).
+    /// A field with a styleSheet takes none (sfr_as3_15.cpp:737); an append sets Flags_NeedUpdateLayout (:743).
     /// </summary>
     public void AppendHtml(string add)
     {
+        if (sheet != null) return;
+        needUpdateLayout = true;
         add ??= "";
         var p = htmlParser;
         if (p != null && p.Continuable && IsHtml && ReferenceEquals(htmlParsed, Html) && ReferenceEquals(formatsText, Text) && Html.Length > 0 && Html[0] != '$')
@@ -1062,9 +1075,9 @@ public class AsTextField : AsInteractiveObject
         get => Text;
         set
         {
-            SetTextValue(value, false);
-            Changed();
-            needGeom = true;
+            // textSet (sfr_as3_13.cpp:2233) clears the html flag before SetTextValue, also when that returns early
+            if (SetTextValue(value, false)) { Changed(); needGeom = true; }
+            else IsHtml = false;
         }
     }
     [As] public string htmlText
@@ -1073,15 +1086,21 @@ public class AsTextField : AsInteractiveObject
         // styleSheet the original text as set (the key, not its value); else an html field's document as GetHtml writes
         // it, else the text
         get => styleSheet != null ? originalText : IsHtml ? GetHtml() : Text;
-        set { SetTextValue(value, true); Changed(); needGeom = true; }
+        // htmlTextSet turns the html flag on before SetTextValue (sfr_as3_13.cpp:3663), also when that returns early
+        set { if (SetTextValue(value, true)) { Changed(); needGeom = true; } else IsHtml = true; }
     }
-    /// <summary>TextField::appendText: the new chars take the format of the last char, the document keeps the rest's.</summary>
+    /// <summary>TextField::appendText: the new chars take the format of the last char, the document keeps the rest's. A field
+    /// with a styleSheet takes none (sfr_as3_13.cpp:2180).</summary>
     [As] public void appendText(string s) => replaceText(Text.Length, Text.Length, s);
     /// <summary>TextField::replaceText (sfr_as3_13.cpp): the chars between b and e become s. The chars the document keeps
     /// keep their html formats and the new ones take the format of the char before them (the heading of a CommonTooltip
-    /// status text stays yellow after its "gauge:" marker is cut out).</summary>
+    /// status text stays yellow after its "gauge:" marker is cut out). A field with a styleSheet is left as it is
+    /// (sfr_as3_13.cpp:2788, appendText :2180 and replaceSelectedText :2762 the same); a replace sets Flags_NeedUpdateLayout
+    /// (TextField::ReplaceText, sfr_gfx_03f.cpp:202), so the same text set after it sets the text again.</summary>
     [As] public void replaceText(int b, int e, string s)
     {
+        if (sheet != null) return;
+        needUpdateLayout = true;
         b = Math.Clamp(b, 0, Text.Length); e = Math.Clamp(e, b, Text.Length); s ??= "";
         var f = Formats;
         var pf = Paras;
@@ -1342,7 +1361,17 @@ public class AsTextField : AsInteractiveObject
 
     public string autoSizeMode = "none";
     [As] public string autoSize { get => autoSizeMode; set { autoSizeMode = value is "left" or "right" or "center" ? value : "none"; Version++; autoSizePending = true; needGeom = true; } }
-    [As] public string type { get; set; } = "dynamic";
+    string fieldType = "dynamic";
+    // the editor's read-only flag (EditorKit +0xa0 bit 1): typeSet (sfr_as3_13.cpp:2701-2711) sets it for "dynamic" and
+    // clears it for "input" only while no styleSheet is set; styleSheetSet sets it. Text the movie sets is not refused by it
+    bool readOnly = true;
+    [As] public string type
+    {
+        get => fieldType;
+        set { fieldType = value; if (value == "input") { if (sheet == null) readOnly = false; } else readOnly = true; }
+    }
+    /// <summary>The editor takes typing, backspace, delete, cut and paste: an input field whose editor is not read-only.</summary>
+    bool Editable => fieldType == "input" && !readOnly;
     bool multilineFlag;
     [As] public bool multiline { get => multilineFlag; set { if (multilineFlag != value) { multilineFlag = value; MarkChanged(); } } }
     bool wordWrapFlag;
@@ -1369,13 +1398,21 @@ public class AsTextField : AsInteractiveObject
     [As] public double sharpness { get; set; }
     [As] public double thickness { get; set; }
     AsObject sheet;
-    // styleSheetSet (@0x1424b4a50, sfr_as3_13.cpp:2104-2124) stores the sheet; a sheet parsed before it is set re-sets the
-    // field's text on the next frame, as the client's field advances while its sheet is loading or loaded
-    // (CheckAdvanceStatus, sfr_gfx_03e.cpp:368-371). The editor's read-only flag and the CSS styles are not applied here.
+    // styleSheetSet (@0x1424b4a50, sfr_as3_13.cpp:2104-2124) stores the sheet, makes the editor read-only (EditorKit +0xa0
+    // bit 1, :2114-2116; nothing here clears that but type = "input" once no sheet is set, typeSet :2707) and sets
+    // Flags_NeedUpdateLayout (:2124), also for a null sheet. A sheet parsed before it is set re-sets the field's text on the
+    // next frame, as the client's field advances while its sheet is loading or loaded (CheckAdvanceStatus,
+    // sfr_gfx_03e.cpp:368-371). The CSS styles are not applied here.
     [As] public AsObject styleSheet
     {
         get => sheet;
-        set { sheet = value; if (value is AsStyleSheet { LoadingFinished: true } && Class.Runtime.Player is { } p) p.StyleSheetLoaded = true; }
+        set
+        {
+            sheet = value;
+            if (value != null) readOnly = true;
+            needUpdateLayout = true;
+            if (value is AsStyleSheet { LoadingFinished: true } && Class.Runtime.Player is { } p) p.StyleSheetLoaded = true;
+        }
     }
 
     /// <summary>
@@ -1386,24 +1423,33 @@ public class AsTextField : AsInteractiveObject
     /// </summary>
     internal void TextStatesChanged(bool translator)
     {
+        // each re-set follows SetCompleteReformatReq (sfr_gfx_03e.cpp:277 / :303), which sets Flags_NeedUpdateLayout, so
+        // the same original text is set again
         bool set = false;
-        if (translator) { SetTextValue(originalText, originalIsHtml); set = true; }
+        if (translator) { needUpdateLayout = true; SetTextValue(originalText, originalIsHtml); set = true; }
         if (sheet is AsStyleSheet { LoadingFinished: true } ss)
         {
             ss.LoadingFinished = false;
-            if (!set) { SetTextValue(originalText, originalIsHtml); set = true; }
+            if (!set) { needUpdateLayout = true; SetTextValue(originalText, originalIsHtml); set = true; }
         }
         if (set) { Changed(); needGeom = true; }
     }
     [As] public uint textColor
     {
         get => Format?.color is { } c && !Rt.IsNullish(c) ? Rt.ToUint32(c) : 0;
-        set { Format ??= (AsTextFormat)R.GetClass("flash.text.TextFormat").Construct(); Format.color = Rt.Uint(value); Version++; }
+        // TextField::SetTextColor sets Flags_NeedUpdateLayout (sfr_gfx_03f.cpp:584)
+        set { Format ??= (AsTextFormat)R.GetClass("flash.text.TextFormat").Construct(); Format.color = Rt.Uint(value); needUpdateLayout = true; Version++; }
     }
     [As] public AsTextFormat defaultTextFormat
     {
         get => (Format ?? (AsTextFormat)R.GetClass("flash.text.TextFormat").Construct()).Copy(R);
-        set { Format ??= (AsTextFormat)R.GetClass("flash.text.TextFormat").Construct(); Format.MergeFrom(value); Version++; }
+        // defaultTextFormatSet: a field with a styleSheet keeps its format (sfr_as3_13.cpp:1993); SetDefaultTextFormatOf /
+        // SetDefaultParaFormatOf set Flags_NeedUpdateLayout (:1979 / :1984)
+        set
+        {
+            if (sheet != null) return;
+            Format ??= (AsTextFormat)R.GetClass("flash.text.TextFormat").Construct(); Format.MergeFrom(value); needUpdateLayout = true; Version++;
+        }
     }
 
     /// <summary>
@@ -1660,7 +1706,7 @@ public class AsTextField : AsInteractiveObject
     /// @0x142618120: SFtowupper, else SFtowlower, before the restrict ranges are asked).</summary>
     public void TypeText(string s)
     {
-        if (type != "input") return;
+        if (!Editable) return;
         if (restrict != null)
         {
             var sb = new StringBuilder(s.Length);
@@ -1683,7 +1729,7 @@ public class AsTextField : AsInteractiveObject
     /// </summary>
     public void Backspace()
     {
-        if (type != "input") return;
+        if (!Editable) return;
         int b = SelBegin, e = SelEnd;
         if (b == e && b > 0) b--;
         if (b != e) { Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
@@ -1697,7 +1743,7 @@ public class AsTextField : AsInteractiveObject
     /// </summary>
     public void Delete()
     {
-        if (type != "input") return;
+        if (!Editable) return;
         var (b, e) = SelRange();
         if (b == e) { if (b >= Text.Length) return; e = b + 1; }
         Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
@@ -1968,7 +2014,7 @@ public class AsTextField : AsInteractiveObject
     public void Cut(ITextClipboard clipboard)
     {
         if (clipboard == null) return;
-        if (type != "input") { Copy(clipboard); return; }
+        if (!Editable) { Copy(clipboard); return; }
         Copy(clipboard);
         var (b, e) = SelRange();
         Text = Text[..b] + Text[e..]; Html = null; EditorChanged();
@@ -1989,7 +2035,7 @@ public class AsTextField : AsInteractiveObject
     /// </summary>
     public bool Paste(ITextClipboard clipboard)
     {
-        if (type != "input" || clipboard == null) return false;
+        if (!Editable || clipboard == null) return false;
         var src = clipboard.GetText() ?? "";
         int nul = src.IndexOf('\0');
         if (nul >= 0) src = src[..nul];
