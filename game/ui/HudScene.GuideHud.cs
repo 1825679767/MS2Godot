@@ -39,6 +39,14 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>FindGameMenuDialog(0x4e28) (unit_1413a9df0_2.cpp:521): the HUD's game menu, an always-on dialog.</summary>
     public bool? MenuExpanded(string name) => gameMenu?.IsMenuExpanded(name);
 
+    /// <summary>CGuideActionGameMenuLimit::vfunc_3 (@0x141385ff0, guideaction.cpp:1306-1315): FindGameMenuDialog(0x4e28) and
+    /// Unk_GaGetUI(0x4f63), the pad menu's controller kept after its close as the client's dialog object. Returns the kept states.</summary>
+    public string SetGuideMenuEnable(int menuId, bool enabled)
+    {
+        GameMenuLimitAction.Apply(gameMenu, gamePadMenu, menuId, enabled);
+        return $"game menu {(gameMenu == null ? "none" : gameMenu.IsMenuEnabled(menuId) ? "on" : "off")}, pad menu {(gamePadMenu == null ? "none" : gamePadMenu.IsMenuEnabled(menuId) ? "on" : "off")}";
+    }
+
     /// <summary>CItemData's record, type, icon code and HasCubeTextureMesh, as the guide's equip and inventory checks read them.</summary>
     public Ms2.Ui.Items.ItemData GuideItemData(int itemId) => hudModel?.Tables.Items.Get(itemId);
     public int ItemType(int itemId) => hudModel?.Tables.Items.Get(itemId)?.Type ?? 0;

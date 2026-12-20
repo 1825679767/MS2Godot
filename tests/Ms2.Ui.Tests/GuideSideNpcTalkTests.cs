@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Net.Wire;
 using Ms2.Ui.Guide;
 using Ms2.Ui.Hud;
@@ -43,12 +44,8 @@ public class GuideSideNpcTalkTests
     /// (<see cref="GuideWorld.Effects"/>), the cinematic (<see cref="GuideWorld.Cinematic"/>) and the dialog registry.</summary>
     static readonly HashSet<string> BaseGives = new() { "PlayEffect", "StopEffect", "SetSubScene", "StartCinematicSkip", "StopCinematicSkip" };
 
-    /// <summary>The action hooks the live world does not give yet, each with what it needs.</summary>
-    static readonly Dictionary<string, string> StillOpen = new()
-    {
-        ["SetMenuEnable"] = "GameMenuLimit (CGuideActionGameMenuLimit::vfunc_3 @0x141385ff0) disables game menu entries in the "
-            + "tutorial and quest map events; where the client enables them again is not found yet",
-    };
+    /// <summary>The action hooks the live world does not give yet, each with what it needs (none left).</summary>
+    static readonly Dictionary<string, string> StillOpen = new();
 
     sealed class HookWorld : GuideWorld
     {
@@ -162,6 +159,98 @@ public class GuideSideNpcTalkTests
         Assert.That(n, Is.GreaterThan(0));
         Assert.That(failures, Is.Empty);
         Assert.That(rt.Errors, Is.Empty);
+    }
+
+    sealed class MenuWorld(GameMenuController menu, GamePadMenuController pad) : GuideWorld
+    {
+        public int Calls;
+        public override void SetMenuEnable(int menuId, bool enabled) { Calls++; GameMenuLimitAction.Apply(menu, pad, menuId, enabled); }
+    }
+
+    /// <summary>
+    /// Every GameMenuLimit action of the game files (CGuideActionGameMenuLimit, guideaction.cpp:1282-1315): vfunc_2 reads menuID and
+    /// enabled (0 when absent), vfunc_3 runs SetMenuEnable(menuID, enabled) on the game menu (UIGameMenuDialog::SetMenuEnable
+    /// @0x141939770: setMenuEnable on the built top entry's drop-down, the state kept in m_enabled) and on the gamepad menu
+    /// (UIGamePadMenuDialog::SetMenuEnable @0x140c1ba90: kept in m_enable while its button is not built). Each entry's state lands
+    /// in both menus, the built drop-down's item follows it, and so does the item the next RefreshMenu builds.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryGameMenuLimitActionSetsTheGameMenuAndThePadMenu()
+    {
+        Data();
+        var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
+        var table = GameMenuTable.Load(packs, model.IsFeatureEnabled);
+        var c = new GameMenuController { Table = table };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, model);
+        Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 30; i++) p.Tick();
+        var pad = new GamePadMenuController { Table = table };
+        var w = new MenuWorld(c, pad);
+
+        int n = 0, shown = 0, rebuilt = 0;
+        var failures = new List<string>();
+        var states = new SortedDictionary<string, int>();
+        var ids = new SortedSet<int>();
+        foreach (var e in Actions().Where(e => string.Equals((string)e.Attribute("type"), "GameMenuLimit", StringComparison.OrdinalIgnoreCase)))
+        {
+            n++;
+            string where = $"event {e.Ancestors("event").FirstOrDefault()?.Attribute("id")?.Value}";
+            string raw = (string)e.Attribute("enabled") ?? "";
+            states[raw] = states.GetValueOrDefault(raw) + 1;
+            if (raw is not ("" or "0" or "1")) failures.Add($"{where}: enabled \"{raw}\" is not 0 or 1 (the hook passes a bool)");
+            int id = int.Parse((string)e.Attribute("menuID") ?? "0");
+            bool on = raw == "1";
+            if (ids.Add(id) && ChildItem(id) is { } first && Equals(Rt.ToNumber(h.Get(first, "enabled")), 0.0))
+                failures.Add($"{where}: drop-down item {id} is disabled before any guide action");
+            int calls = w.Calls;
+            GuideAction.Create(e).Start(new GuideManager(w));
+            if (w.Calls != calls + 1) { failures.Add($"{where}: SetMenuEnable not called"); continue; }
+            if (c.IsMenuEnabled(id) != on) failures.Add($"{where}: game menu {id} kept {c.IsMenuEnabled(id)}, wants {on}");
+            if (pad.IsMenuEnabled(id) != on) failures.Add($"{where}: pad menu {id} kept {pad.IsMenuEnabled(id)}, wants {on}");
+            if (ChildItem(id) is { } item) { shown++; if (!Equals(Rt.ToNumber(h.Get(item, "enabled")), on ? 1.0 : 0.0)) failures.Add($"{where}: drop-down item {id} enabled {h.Get(item, "enabled")}"); }
+        }
+        // the next RefreshMenu (field load, MarkDirty) builds the entries again with the kept m_enabled (FUN_14193a7b0's "enabled")
+        c.MarkDirty(); c.Update();
+        foreach (int id in ids)
+            if (ChildItem(id) is { } item) { rebuilt++; if (!Equals(Rt.ToNumber(h.Get(item, "enabled")), c.IsMenuEnabled(id) ? 1.0 : 0.0)) failures.Add($"rebuilt drop-down item {id} enabled {h.Get(item, "enabled")}"); }
+
+        object ChildItem(int id)
+        {
+            if (table.Find(id) is not { } def || table.Find(table.FindTopId(id)) is not { } top) return null;
+            var entry = h.Invoke(h.Child("m_menus"), "getChildByName", top.Name);
+            if (Rt.IsNullish(entry)) return null;
+            var dp = h.Get(h.Invoke(entry, "getChildByName", "m_button"), "dataProvider");
+            if (Rt.IsNullish(dp)) return null;
+            for (int i = 0, k = (int)Rt.ToNumber(h.Get(dp, "length")); i < k; i++)
+                if (h.Invoke(dp, "requestItemAt", i) is { } it && Rt.ToString(h.Get(it, "name")).StartsWith(def.Name, StringComparison.Ordinal)) return it;
+            return null;
+        }
+        TestContext.Progress.WriteLine($"GameMenuLimit actions ({DataSets.Name}): {n}; enabled {string.Join(", ", states.Select(kv => $"\"{kv.Key}\" {kv.Value}"))}; "
+            + $"menu ids {string.Join(",", ids.Select(i => $"0x{i:x}" + (table.Find(i) is { } d ? $"({d.Name})" : "(no entry)")))}; drop-down items checked {shown}, after the rebuild {rebuilt}");
+        Assert.That(n, Is.GreaterThan(0));
+        Assert.That(failures, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The side popup over an open Maple Guide: UISidePopupTalk's ctor sets its layer m_2c = 0x1a (uisidepopuptalk_1.cpp:63,
+    /// DEPTH_LAYER_POPUP_DIALOG), UILearningQuestDialog's (uilearningquestdialog.cpp:111-123) keeps UIDialog's 0x19 (uidialog.cpp:202,
+    /// DEPTH_LAYER_DIALOG); each movie goes into its layer's sprite (CommonDepth.addLayer), so the popup is drawn over the dialog.
+    /// The HUD sorts its dialogs by the same layer (DialogLayerOrder over Player.HostLayer, set from LoadLayer).</summary>
+    [Test]
+    public void TheSidePopupIsInTheLayerAboveTheMapleGuideDialog()
+    {
+        var side = new SidePopupTalkController();
+        var guide = new LearningQuestController();
+        static bool HostLayerSet(UiController u) => u.IsDialogEntity || u.MovieGroup == UiController.MainGroup;
+        Assert.Multiple(() =>
+        {
+            Assert.That(side.LoadLayer, Is.EqualTo(0x1a).And.EqualTo(CommonDepth.PopupDialog));
+            Assert.That(guide.LoadLayer, Is.EqualTo(0x19).And.EqualTo(CommonDepth.Dialog));
+            Assert.That(HostLayerSet(side) && HostLayerSet(guide), Is.True, "both movies are placed by their layer");
+        });
     }
 
     sealed class RumbleWorld(int enterState, bool active) : GuideWorld

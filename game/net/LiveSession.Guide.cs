@@ -263,6 +263,13 @@ public partial class LiveSession
             if (LiveCheck) GD.Print($"live: guide side talk script {string.Join(",", talk.ScriptIds)} illust {talk.Illust} {(s.GuideSideTalkRequested != null ? "shown" : "no HUD")}");
             s.GuideSideTalkRequested?.Invoke(talk);
         }
+        /// <summary>CGuideActionGameMenuLimit::vfunc_3 (@0x141385ff0, guideaction.cpp:1306-1315): the HUD's game menu and
+        /// gamepad menu, each when there is one, get SetMenuEnable.</summary>
+        public override void SetMenuEnable(int menuId, bool enabled)
+        {
+            string kept = s.GuideHud?.SetGuideMenuEnable(menuId, enabled);
+            if (LiveCheck) GD.Print($"live: guide menu limit {menuId} {(enabled ? "on" : "off")}: {kept ?? "no HUD"}");
+        }
         /// <summary>UIInventoryDialog::SetAlignMode (@0x141999d20).</summary>
         public override void SetInventoryTutorial(int mode) => s.InventoryAlignMode = mode;
         /// <summary>SetUseOpenAnim (@0x141a5d0a0).</summary>
@@ -502,6 +509,9 @@ public interface IGuideHudState
     int? InstrumentTab { get; }
     /// <summary>UIGameMenuDialog's IsMenuExpanded(name); null without the dialog.</summary>
     bool? MenuExpanded(string name);
+    /// <summary>The guide's GameMenuLimit: SetMenuEnable on the game menu (0x4e28) and the gamepad menu (0x4f63), each when there
+    /// is one; returns the kept states read back (for the live log).</summary>
+    string SetGuideMenuEnable(int menuId, bool enabled);
     /// <summary>The minimap's guide hold (UIMinimapDialog::FUN_141a3ad80) with OnTabKeyDown or OnTabKeyUp; nothing without the minimap.</summary>
     void SetMinimapMaximized(bool on);
     /// <summary>The item table's record, type, icon code and cube texture mesh of an item id (null, 0, 0 and false for an unknown id).</summary>
