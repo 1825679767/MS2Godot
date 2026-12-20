@@ -33,8 +33,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>Invoked when the player toggles <c>world_map_zoom_glide</c> so an open world map follows at once.</summary>
     public Action<bool> WorldMapZoomGlideChanged;
     /// <summary>What the loaded data set shows under the game menu's buttons (feature MainMenuText), the value
-    /// <c>menu_button_labels</c> has while the player has not chosen one. No HUD: on (KMS data, the original's).</summary>
+    /// <c>menu_button_labels</c> has while the player has not chosen one. Unset: on (KMS data, the original's); the HUD
+    /// and <see cref="FrontEndOptions"/> set it to <see cref="MenuButtonLabelsShownBy"/>.</summary>
     public Func<bool> MenuButtonLabelsDefault;
+
+    /// <summary>What a data set shows under the game menu's buttons, the default of <c>menu_button_labels</c>: feature 0xc4
+    /// MainMenuText (CFeatureManager::IsFeatureEnabled, uigamemenudialog.cpp:1636-1664; on in KMS data, off in GMS2 data).
+    /// The HUD and the login / character select options both ask it, so the two scenes store the same choice.</summary>
+    public static bool MenuButtonLabelsShownBy(Ms2.Formats.Pack.PackSet packs) =>
+        Ms2.Ui.LobbyFeatures.IsEnabled(packs, Ms2.Ui.FeatureTable.Names[Ms2.Ui.UiModel.MainMenuTextFeature - 1]);
     /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
     public Func<bool> TtsAvailable = TtsAvailableNow;
     /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>

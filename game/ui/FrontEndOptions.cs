@@ -32,8 +32,14 @@ public sealed partial class FrontEndOptions : Node
         this.assets = assets;
         host = new GameOptionHost(this, assets.Packs, new GameStrings(assets.Packs, assets.Language).Common()) { SceneId = sceneId };
         dialog = host.Dialog = new GameOptionDialog(host);
-        if (experimentalPage) dialog.AddOwnPage(new ExperimentalOptionPage(experimental ?? new ExperimentalOptions()));
+        // the login scene and character select have no HUD, so show button labels takes its default from the data set here
+        // too (feature MainMenuText), as the HUD's store does: a GMS2 data set stores an "on" choice, never drops it
+        Experimental = experimental ?? new ExperimentalOptions { MenuButtonLabelsDefault = () => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs) };
+        if (experimentalPage) dialog.AddOwnPage(new ExperimentalOptionPage(Experimental));
     }
+
+    /// <summary>The Experimental page's store: the one given, or the game's settings with this data set's defaults.</summary>
+    public IExperimentalStore Experimental { get; }
 
     public GameOptionDialog Dialog => dialog;
     public GameOptionHost Host => host;

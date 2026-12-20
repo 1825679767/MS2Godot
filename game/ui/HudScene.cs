@@ -5275,7 +5275,7 @@ public partial class HudScene : Node, IUiStageHost
     static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
 
     /// <summary>What the loaded data set shows under the game menu's buttons: feature 0xc4 MainMenuText (KMS on, GMS2 off).</summary>
-    bool MenuButtonLabelsDataDefault() => hudModel?.IsFeatureEnabled(UiModel.MainMenuTextFeature) ?? true;
+    bool MenuButtonLabelsDataDefault() => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs);
 
     /// <summary>"Show button labels" changed (saved, or a settings import): the game menu rebuilds its entries, so its top
     /// entries' captions follow at once (RefreshMenu: clearMenu, the entries, FitTags).</summary>
