@@ -989,6 +989,9 @@ public sealed class KeyTable : IKeyTable
     /// <see cref="GetKeyName"/>'s icon set. Null = <see cref="Ms2.Formats.Options.PadPromptStyle.Original"/>, the client's own icons.</summary>
     public Func<Ms2.Formats.Options.PadPromptStyle> PadStyle;
 
+    /// <summary>The make of the connected pad (<see cref="PadModels"/>), for the Auto style and the DualShock 4 Options / Share glyphs. Null = <see cref="PadModel.None"/>.</summary>
+    public Func<PadModel> PadModelOf;
+
     Func<string, string> common;    // the common strings, loaded by the first game pad key name
 
     /// <summary>
@@ -1008,17 +1011,18 @@ public sealed class KeyTable : IKeyTable
         if (PadFeature?.Invoke() != true || !IsGamepadKey(key)) return k.Name;
         string name = k.Name = (k.Name ?? "").ToLowerInvariant();
         int padKind = PadKind?.Invoke() ?? PadKinds.None;
-        var style = PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original;
+        var model = PadModelOf?.Invoke() ?? PadModel.None;
+        var style = PadPrompts.Resolve(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original, model);
         common ??= strings?.Common() ?? (_ => null);
         string[] parts = name.Split(',', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length > 1)
         {
-            var (l1, n1) = PadPrompts.Glyph(style, padKind, parts[0]);
-            var (l2, n2) = PadPrompts.Glyph(style, padKind, parts[1]);
+            var (l1, n1) = PadPrompts.Glyph(style, padKind, parts[0], model);
+            var (l2, n2) = PadPrompts.Glyph(style, padKind, parts[1], model);
             string combo = Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon_combine") ?? "", l1, n1, l2, n2);
             return style == Ms2.Formats.Options.PadPromptStyle.Original ? combo : PadPrompts.FitCombo(combo);
         }
-        var (layout, icon) = PadPrompts.Glyph(style, padKind, name);
+        var (layout, icon) = PadPrompts.Glyph(style, padKind, name, model);
         return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, icon);
     }
 

@@ -32,7 +32,7 @@ public partial class HudScene
         }
         var c = keyboardGuide = new KeyboardGuideDialogController();
         // GetInputDeviceName (uicommon.cpp:1398): the pad family, else the mouse mode
-        c.DeviceName = () => Ms2.Ui.PadKinds.InputDeviceName(Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, GameOptionHost.DetectPadKind(PadFeature())), GameOptions.MouseControl.Value);
+        c.DeviceName = () => Ms2.Ui.PadKinds.InputDeviceName(Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, GameOptionHost.DetectPadKind(PadFeature()), Ms2Godot.Movement.PadPoll.Model), GameOptions.MouseControl.Value);
         var m = keyboardGuideMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {

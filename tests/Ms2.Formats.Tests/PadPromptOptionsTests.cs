@@ -22,7 +22,7 @@ public class PadPromptOptionsTests
     }
 
     [TestCase("original", PadPromptStyle.Original, true)]
-    [TestCase("auto", PadPromptStyle.Original, true)]
+    [TestCase("auto", PadPromptStyle.Auto, true)]
     [TestCase("", PadPromptStyle.Original, true)]
     [TestCase(null, PadPromptStyle.Original, true)]
     [TestCase("xbox", PadPromptStyle.Xbox, true)]
@@ -30,8 +30,14 @@ public class PadPromptOptionsTests
     [TestCase("playstation", PadPromptStyle.PlayStation, true)]
     [TestCase("PS", PadPromptStyle.PlayStation, true)]
     [TestCase("dualshock", PadPromptStyle.PlayStation, true)]
-    [TestCase("2", PadPromptStyle.PlayStation, true)]
-    [TestCase("nintendo", PadPromptStyle.Original, false)]
+    [TestCase("3", PadPromptStyle.PlayStation, true)]
+    [TestCase("nintendo", PadPromptStyle.NintendoSwitch, true)]
+    [TestCase("switch", PadPromptStyle.NintendoSwitch, true)]
+    [TestCase("switch2", PadPromptStyle.NintendoSwitch2, true)]
+    [TestCase("steamdeck", PadPromptStyle.SteamDeck, true)]
+    [TestCase("steamcontroller", PadPromptStyle.SteamController, true)]
+    [TestCase("generic", PadPromptStyle.Generic, true)]
+    [TestCase("wii", PadPromptStyle.Original, false)]
     public void ParseReadsTheSavedValue(string raw, PadPromptStyle want, bool known)
     {
         Assert.That(PadPromptOptions.Parse(raw, out bool k), Is.EqualTo(want));
@@ -41,7 +47,7 @@ public class PadPromptOptionsTests
     [Test]
     public void EveryStyleRoundTripsThroughItsSavedName()
     {
-        Assert.That(PadPromptOptions.Labels.Length, Is.EqualTo(3), "Original + the Xbox and PlayStation Kenney styles");
+        Assert.That(PadPromptOptions.Labels.Length, Is.EqualTo(9), "Original, Auto and the seven Kenney styles");
         for (int i = 0; i < PadPromptOptions.Labels.Length; i++)
         {
             var s = PadPromptOptions.FromIndex(i);
@@ -70,7 +76,7 @@ public class PadPromptOptionsTests
         Assert.That(expPage.Has(PadPromptOptions.Key), Is.False, "belongs on the Interface tab, not Experimental");
         Assert.That(slice.HasChoice(PadPromptOptions.Key), Is.True);
         Assert.That(slice.ChoiceValue(PadPromptOptions.Key), Is.EqualTo(0));
-        store.Choices[PadPromptOptions.Key] = 2;
-        Assert.That(new OwnOptionSlice(OwnOptionTab.Interface, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(2));
+        store.Choices[PadPromptOptions.Key] = 5;
+        Assert.That(new OwnOptionSlice(OwnOptionTab.Interface, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(5));
     }
 }

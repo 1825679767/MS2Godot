@@ -1106,7 +1106,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         (OwnOptionTab.Interface, "Movement", new[]
         {
             new ChoiceOption(PadPromptOptions.Key, "m_padPromptStyle", "Game pad button prompts",
-                "Original, Xbox or PlayStation buttons. Applies at once.", PadPromptOptions.Labels),
+                "Button art for the pad prompts. Applies at once.", PadPromptOptions.Labels),
         }),
         (OwnOptionTab.Interface, "Interface", new[]
         {

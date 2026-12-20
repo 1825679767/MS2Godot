@@ -1022,7 +1022,8 @@ public static class Settings
     }
 
     /// <summary>
-    /// The button art of the game pad prompts: Auto (default, what the client does: the set follows the connected pad), Xbox or PlayStation.
+    /// The button art of the game pad prompts: Original (default, what the client does: its own set follows the connected pad), Auto (the Kenney style of the connected pad),
+    /// or a fixed Xbox, PlayStation, Nintendo Switch, Nintendo Switch 2, Steam Deck, Steam Controller or Generic style.
     /// <c>MS2_PAD_PROMPT_STYLE</c> or <c>[ui] pad_prompt_style</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
     /// </summary>
     public static Ms2.Formats.Options.PadPromptStyle PadPromptStyle
@@ -1035,7 +1036,7 @@ public static class Settings
     static Ms2.Formats.Options.PadPromptStyle ParsePadPromptStyle(string v)
     {
         var style = Ms2.Formats.Options.PadPromptOptions.Parse(v, out bool known);
-        return known ? style : Unknown("ui", "pad_prompt_style", v, "original, xbox or playstation", Ms2.Formats.Options.PadPromptStyle.Original, style);
+        return known ? style : Unknown("ui", "pad_prompt_style", v, "original, auto, xbox, playstation, switch, switch2, steamdeck, steamcontroller or generic", Ms2.Formats.Options.PadPromptStyle.Original, style);
     }
     static Ms2.Formats.Options.PadPromptStyle? padPromptStyle;
 

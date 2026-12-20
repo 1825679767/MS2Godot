@@ -53,6 +53,42 @@ public static class PadPoll
         get { Hook(); return picker.LayoutKind; }
     }
 
+    /// <summary>The make of the active pad (<see cref="PadModels"/>: its USB ids, GUID and name), <see cref="PadModel.None"/> while no pad is connected. Worked out again only when
+    /// a pad connects or disconnects or another pad becomes the active one; 0 B otherwise.</summary>
+    public static PadModel Model
+    {
+        get
+        {
+            if (ShotModel != PadModel.None) return ShotModel;
+            Hook();
+            int dev = picker.HasRealPad ? picker.ActiveDevice : -1;
+            if (dev != modelDevice || modelStale)
+            {
+                modelDevice = dev;
+                modelStale = false;
+                model = dev < 0 ? PadModel.None : ModelOf(dev);
+            }
+            return model;
+        }
+    }
+
+    /// <summary>A shot's pad make (<c>--pad-shot-model</c>, a headless run has no pad): the model <see cref="Model"/> reports, <see cref="PadModel.None"/> = the connected pad.</summary>
+    public static PadModel ShotModel;
+
+    static PadModel model;
+    static int modelDevice = -1;
+    static bool modelStale;
+
+    static PadModel ModelOf(int device)
+    {
+        int vendor = -1, product = -1;
+        var info = Input.GetJoyInfo(device);
+        using var owner = info;
+        if (info.TryGetValue("vendor_id", out var v) && int.TryParse(v.ToString(), out int vid)) vendor = vid;
+        if (info.TryGetValue("product_id", out var p) && int.TryParse(p.ToString(), out int pid)) product = pid;
+        return PadModels.Identify(Input.GetJoyName(device), Input.GetJoyGuid(device), vendor, product);
+    }
+
     /// <summary>MS2InputService::GetPadKind through <see cref="PadDevicePicker.DetectedKind"/>: <see cref="PadKinds.None"/>
     /// when disabled, feature 0xb5 is off, or no real pad is connected; otherwise the active pad's kind.</summary>
     public static int DetectedKind(bool padFeature)
@@ -164,6 +200,7 @@ public static class PadPoll
     {
         if (!on && (int)device == PadRumble.Shared.RumblingDevice) PadRumble.Shared.StopRumble();
         picker.OnConnection(device, on);
+        modelStale = true;
         if (on) Map((int)device);
     }
 

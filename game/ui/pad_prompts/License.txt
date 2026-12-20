@@ -26,3 +26,9 @@
 	• Twitter:	twitter.com/KenneyNL
 	• Instagram: 	instagram.com/kenney_nl
 	• Mastodon:	mastodon.gamedev.place/@kenney
+
+	------------------------------
+
+	Used by MS2Godot (game pad prompt styles): the Xbox Series, PlayStation Series, Nintendo Switch,
+	Nintendo Switch 2 (ZL and ZR only), Steam Deck, Steam Controller and Generic (stick) vector glyphs
+	of this pack, unchanged, only the glyphs the prompts draw.

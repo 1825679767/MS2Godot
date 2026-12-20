@@ -394,6 +394,7 @@ public static class Flag
     public const string PAGE = "--page";
     public const string PARTY_FIXTURE = "--party-fixture";
     public const string PAD_SHOT = "--pad-shot";
+    public const string PAD_SHOT_MODEL = "--pad-shot-model";
     public const string POPUP_TALK = "--popup-talk";
     public const string QUESTLOG = "--questlog";
     public const string QUESTLOG_FIXTURE = "--questlog-fixture";
@@ -476,6 +477,7 @@ public static class Flag
     public const string PAGE = null;
     public const string PARTY_FIXTURE = null;
     public const string PAD_SHOT = null;
+    public const string PAD_SHOT_MODEL = null;
     public const string POPUP_TALK = null;
     public const string QUESTLOG = null;
     public const string QUESTLOG_FIXTURE = null;

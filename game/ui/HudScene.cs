@@ -157,6 +157,7 @@ public partial class HudScene : Node, IUiStageHost
             GameOptionHost.ShotPadKind = shotPad;   // a shot has no pad: the kind its prompts read, with the pad option on
             GameOptions.GamePad.Use = true;
         }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.PAD_SHOT_MODEL && Enum.TryParse(args[i + 1], true, out Ms2.Ui.PadModel shotModel)) Ms2Godot.Movement.PadPoll.ShotModel = shotModel;
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_OPTIONS) optionShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_MSGBOX) msgboxShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_HOVER) hoverShot = args[i + 1];
@@ -4902,6 +4903,7 @@ public partial class HudScene : Node, IUiStageHost
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
             PadStyle = static () => Settings.PadPromptStyle,
+            PadModelOf = static () => Ms2Godot.Movement.PadPoll.Model,
             PadCheckLog = static line => GD.Print(line),
         };
         // GetKeyTable() and GetGamepadState(CGameOption)->m_bUse: the prompts outside a dialog name this table's keys, the
@@ -5121,7 +5123,7 @@ public partial class HudScene : Node, IUiStageHost
             StreamerMode = static () => Settings.StreamerMode,
             SlotWorld = RefreshSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
-            PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0),
+            PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
             TooltipPlayer = () => { QuickSlotWorld(); return SkillTooltipPlayer(slotJobs); },
             Send = packet =>

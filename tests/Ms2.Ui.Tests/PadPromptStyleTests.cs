@@ -15,14 +15,52 @@ public class PadPromptStyleTests
 {
     const int FirstPadKey = GamePadKeys.DpadUp, LastPadKey = 0xb2;
 
-    static KeyTable Keys(int kind, PadPromptStyle? style)
+    static KeyTable Keys(int kind, PadPromptStyle? style, PadModel model = PadModel.None)
     {
         var k = new KeyTable(new PackSet(DataSets.Dir()), "en");
         k.PadFeature = () => true;
         k.PadKind = () => kind;
         if (style is { } s) k.PadStyle = () => s;
+        k.PadModelOf = () => model;
         return k;
     }
+
+    // The styles that draw Kenney glyphs, the layout each draws its glyphs under (the Switch 2 one draws ZL and ZR from its own files) and the file name prefix
+    static readonly PadPromptStyle[] KenneyStyles =
+    {
+        PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+        PadPromptStyle.SteamDeck, PadPromptStyle.SteamController, PadPromptStyle.Generic,
+    };
+
+    static string LayoutOf(PadPromptStyle style) => style switch
+    {
+        PadPromptStyle.Xbox => "kxbox", PadPromptStyle.PlayStation => "kps", PadPromptStyle.NintendoSwitch or PadPromptStyle.NintendoSwitch2 => "ksw",
+        PadPromptStyle.SteamDeck => "ksd", PadPromptStyle.SteamController => "ksc", PadPromptStyle.Generic => "kgen", _ => throw new ArgumentException(style.ToString()),
+    };
+
+    static string PrefixOf(PadPromptStyle style) => style switch
+    {
+        PadPromptStyle.Xbox => "xbox_", PadPromptStyle.PlayStation => "playstation", PadPromptStyle.NintendoSwitch or PadPromptStyle.NintendoSwitch2 => "switch_",
+        PadPromptStyle.SteamDeck => "steamdeck_", PadPromptStyle.SteamController => "steam_", PadPromptStyle.Generic => "generic_", _ => throw new ArgumentException(style.ToString()),
+    };
+
+    static bool LayoutFits(PadPromptStyle style, string layout, string icon) =>
+        layout == LayoutOf(style) || (style == PadPromptStyle.NintendoSwitch2 && layout == "ksw2" && (icon == "switch_button_zl" || icon == "switch_button_zr"));
+
+    // What Generic draws: the stick of both sides and the presses; every other key keeps the data glyph
+    static readonly string[] GenericNames = { "fa", "fb", "lsleft", "lsright", "lsup", "lsdown", "rsleft", "rsright", "rsup", "rsdown" };
+
+    // The face buttons by position (Godot's JoyButton 0 south, 1 east, 2 west, 3 north) in each style, written out by hand so a wrong table cannot agree with itself.
+    // A Nintendo pad labels its south button B, its east A, its west Y and its north X (the engine gives SDL's buttons by position, not by label).
+    static string[] FaceStems(PadPromptStyle style) => style switch
+    {
+        PadPromptStyle.Xbox => new[] { "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y" },
+        PadPromptStyle.PlayStation => new[] { "playstation_button_cross", "playstation_button_circle", "playstation_button_square", "playstation_button_triangle" },
+        PadPromptStyle.NintendoSwitch or PadPromptStyle.NintendoSwitch2 => new[] { "switch_button_b", "switch_button_a", "switch_button_y", "switch_button_x" },
+        PadPromptStyle.SteamDeck => new[] { "steamdeck_button_a", "steamdeck_button_b", "steamdeck_button_x", "steamdeck_button_y" },
+        PadPromptStyle.SteamController => new[] { "steam_button_a", "steam_button_b", "steam_button_x", "steam_button_y" },
+        _ => null,
+    };
 
     static (string layout, string icon) IconOf(string html)
     {
@@ -31,25 +69,28 @@ public class PadPromptStyleTests
         return (m.Groups[1].Value, m.Groups[2].Value);
     }
 
-    // the SDL JoyButton index of the button a Kenney glyph shows (its file name without the set's prefix); -1 for an axis
+    // the SDL JoyButton index of the button a Kenney glyph shows (its file name without the set's prefix); -1 for an axis (a trigger or a stick direction),
+    // -3 for the Generic stick press (either stick's)
     static int ButtonOfGlyph(string stem) => stem switch
     {
-        "xbox_button_a" or "playstation_button_cross" => 0,
-        "xbox_button_b" or "playstation_button_circle" => 1,
-        "xbox_button_x" or "playstation_button_square" => 2,
-        "xbox_button_y" or "playstation_button_triangle" => 3,
-        "xbox_button_view" or "playstation5_button_create" => 4,
-        "xbox_button_menu" or "playstation5_button_options" => 6,
-        "xbox_ls" or "playstation_button_l3" => 7,
-        "xbox_rs" or "playstation_button_r3" => 8,
-        "xbox_lb" or "playstation_trigger_l1" => 9,
-        "xbox_rb" or "playstation_trigger_r1" => 10,
-        "xbox_dpad_up" or "playstation_dpad_up" => 11,
-        "xbox_dpad_down" or "playstation_dpad_down" => 12,
-        "xbox_dpad_left" or "playstation_dpad_left" => 13,
-        "xbox_dpad_right" or "playstation_dpad_right" => 14,
-        "xbox_lt" or "playstation_trigger_l2" or "xbox_rt" or "playstation_trigger_r2" => -1,
-        _ when stem.Contains("_stick_") => -1,
+        "xbox_button_a" or "playstation_button_cross" or "steamdeck_button_a" or "steam_button_a" or "switch_button_b" => 0,
+        "xbox_button_b" or "playstation_button_circle" or "steamdeck_button_b" or "steam_button_b" or "switch_button_a" => 1,
+        "xbox_button_x" or "playstation_button_square" or "steamdeck_button_x" or "steam_button_x" or "switch_button_y" => 2,
+        "xbox_button_y" or "playstation_button_triangle" or "steamdeck_button_y" or "steam_button_y" or "switch_button_x" => 3,
+        "xbox_button_view" or "playstation5_button_create" or "playstation4_button_share" or "steamdeck_button_view" or "steam_button_back_icon" or "switch_button_minus" => 4,
+        "xbox_button_menu" or "playstation5_button_options" or "playstation4_button_options" or "steamdeck_button_options" or "steam_button_start_icon" or "switch_button_plus" => 6,
+        "xbox_ls" or "playstation_button_l3" or "steamdeck_stick_l_press" or "steam_stick_l_press" or "switch_stick_l_press" => 7,
+        "xbox_rs" or "playstation_button_r3" or "steamdeck_stick_r_press" or "steam_button_rp" or "switch_stick_r_press" => 8,
+        "xbox_lb" or "playstation_trigger_l1" or "steamdeck_button_l1" or "steam_lb" or "switch_button_l" => 9,
+        "xbox_rb" or "playstation_trigger_r1" or "steamdeck_button_r1" or "steam_rb" or "switch_button_r" => 10,
+        "xbox_dpad_up" or "playstation_dpad_up" or "steamdeck_dpad_up" or "steam_dpad_up" or "switch_dpad_up" => 11,
+        "xbox_dpad_down" or "playstation_dpad_down" or "steamdeck_dpad_down" or "steam_dpad_down" or "switch_dpad_down" => 12,
+        "xbox_dpad_left" or "playstation_dpad_left" or "steamdeck_dpad_left" or "steam_dpad_left" or "switch_dpad_left" => 13,
+        "xbox_dpad_right" or "playstation_dpad_right" or "steamdeck_dpad_right" or "steam_dpad_right" or "switch_dpad_right" => 14,
+        "generic_stick_press" => -3,
+        "xbox_lt" or "playstation_trigger_l2" or "xbox_rt" or "playstation_trigger_r2" or "steamdeck_button_l2" or "steamdeck_button_r2" or "steam_lt" or "steam_rt"
+            or "switch_button_zl" or "switch_button_zr" => -1,
+        _ when stem.Contains("_stick_") || stem.StartsWith("steam_pad_") => -1,
         _ => -2,
     };
 
@@ -112,18 +153,14 @@ public class PadPromptStyleTests
         Assert.That(missing, Is.EquivalentTo(expected), "only the analog-axis keys lack art, in both sets alike");
     }
 
-    // Style -> glyph for every pad key in each style and each pad: Original is the client's prompt; Xbox and PlayStation draw the Kenney glyph of
+    // Style -> glyph for every pad key in each style and each pad: Original is the client's prompt; every other style draws the Kenney glyph of
     // the button the pad reads for the key (the face buttons change by slot: the Xbox "a" and the PlayStation "b" are the south button)
-    [TestCase(PadKinds.XInput, PadPromptStyle.Original)]
-    [TestCase(PadKinds.XInput, PadPromptStyle.Xbox)]
-    [TestCase(PadKinds.XInput, PadPromptStyle.PlayStation)]
-    [TestCase(PadKinds.Dual, PadPromptStyle.Original)]
-    [TestCase(PadKinds.Dual, PadPromptStyle.Xbox)]
-    [TestCase(PadKinds.Dual, PadPromptStyle.PlayStation)]
-    [TestCase(PadKinds.None, PadPromptStyle.Original)]
-    [TestCase(PadKinds.None, PadPromptStyle.PlayStation)]
+    [Test]
     [GameData]
-    public void EveryPadKeyDrawsTheGlyphOfItsButtonInTheChosenStyle(int kind, PadPromptStyle style)
+    public void EveryPadKeyDrawsTheGlyphOfItsButtonInTheChosenStyle(
+        [Values(PadKinds.XInput, PadKinds.Dual, PadKinds.None)] int kind,
+        [Values(PadPromptStyle.Original, PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+            PadPromptStyle.SteamDeck, PadPromptStyle.SteamController, PadPromptStyle.Generic)] PadPromptStyle style)
     {
         var k = Keys(kind, style);
         var baseline = Keys(kind, null);
@@ -135,7 +172,7 @@ public class PadPromptStyleTests
             string html = k.GetKeyName(key);
             if (html.Length == 0) continue;
             seen++;
-            var m = System.Text.RegularExpressions.Regex.Match(html, "export_icon_key_(xbox|dual|kxbox|kps)_([a-z0-9_]+)");
+            var m = System.Text.RegularExpressions.Regex.Match(html, "export_icon_key_(xbox|dual|kxbox|kps|ksw2|ksw|ksd|ksc|kgen)_([a-z0-9_]+)");
             Assert.That(m.Success, Is.True, html);
             string layout = m.Groups[1].Value, icon = m.Groups[2].Value;
             var (_, baseIcon) = IconOf(baseline.GetKeyName(key));
@@ -145,34 +182,37 @@ public class PadPromptStyleTests
                 if (layout != (kind == PadKinds.Dual ? "dual" : "xbox")) bad.Add($"key {key:x}: Original draws {layout}");
                 continue;
             }
-            string wantedLayout = style == PadPromptStyle.Xbox ? "kxbox" : "kps";
-            if (layout != wantedLayout)
+            if (layout is "xbox" or "dual")
             {
-                // a key without a Kenney glyph keeps the data glyph of the pad (only the analog axis names)
+                // a key without a Kenney glyph keeps the data glyph of the pad (the analog axis names; with Generic also every button the set has no art for)
                 fallback++;
-                if (!AxisKeysWithoutArt.Contains(baseIcon)) bad.Add($"key {key:x}: {layout}_{icon} but {baseIcon} has a Kenney glyph");
+                bool allowed = AxisKeysWithoutArt.Contains(baseIcon) || (style == PadPromptStyle.Generic && !GenericNames.Contains(baseIcon));
+                if (!allowed) bad.Add($"key {key:x}: {layout}_{icon} but {baseIcon} has a {style} glyph");
                 if (html != baseline.GetKeyName(key)) bad.Add($"key {key:x}: the fallback is not the data glyph");
                 continue;
             }
             kenney++;
-            if (!icon.StartsWith(style == PadPromptStyle.Xbox ? "xbox" : "playstation")) bad.Add($"key {key:x}: {icon} is not a glyph of the {style} set");
+            if (!LayoutFits(style, layout, icon)) bad.Add($"key {key:x}: {layout}_{icon} is not a glyph of the {style} set");
+            if (!icon.StartsWith(PrefixOf(style))) bad.Add($"key {key:x}: {icon} is not a glyph of the {style} set");
             if (key <= GamePadKeys.Select)
             {
                 int shown = ButtonOfGlyph(icon), read = GamePadKeys.ButtonOfKey(key, kind);
-                if (shown != read) bad.Add($"key {key:x}: reads JoyButton {read}, {icon} draws {shown}");
+                if (shown != read && !(shown == -3 && read is 7 or 8)) bad.Add($"key {key:x}: reads JoyButton {read}, {icon} draws {shown}");
             }
         }
         Assert.That(seen, Is.EqualTo(32));
-        if (style != PadPromptStyle.Original) { Assert.That(kenney, Is.EqualTo(24), "d-pad 4, shoulders and triggers 4, face 4, stick presses 2, start and select 2, stick directions 8"); Assert.That(fallback, Is.EqualTo(8), "the eight analog-axis names"); }
+        if (style == PadPromptStyle.Generic) { Assert.That(kenney, Is.EqualTo(10), "the two stick presses and the eight stick directions"); Assert.That(fallback, Is.EqualTo(22)); }
+        else if (style != PadPromptStyle.Original) { Assert.That(kenney, Is.EqualTo(24), "d-pad 4, shoulders and triggers 4, face 4, stick presses 2, start and select 2, stick directions 8"); Assert.That(fallback, Is.EqualTo(8), "the eight analog-axis names"); }
         Assert.That(bad, Is.Empty);
     }
 
     // The combo keys (two buttons) draw each part in the style
-    [TestCase(PadKinds.XInput, PadPromptStyle.PlayStation, "kps")]
-    [TestCase(PadKinds.Dual, PadPromptStyle.Xbox, "kxbox")]
-    [TestCase(PadKinds.XInput, PadPromptStyle.Xbox, "kxbox")]
+    [Test]
     [GameData]
-    public void EveryBoundComboDrawsBothButtonsInTheChosenStyle(int kind, PadPromptStyle style, string layout)
+    public void EveryBoundComboDrawsBothButtonsInTheChosenStyle(
+        [Values(PadKinds.XInput, PadKinds.Dual)] int kind,
+        [Values(PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+            PadPromptStyle.SteamDeck, PadPromptStyle.SteamController)] PadPromptStyle style)
     {
         var k = Keys(kind, style);
         Assert.That(k.LoadDefaultPadKeys(kind), Is.True);
@@ -183,11 +223,11 @@ public class PadPromptStyleTests
         {
             var parts = key > 0xf00000 ? new[] { ((key >> 8) & 0xff) + 0x91, (key & 0xff) + 0x91 } : new[] { key };
             if (parts.Length > 1) combos++;
-            var icons = System.Text.RegularExpressions.Regex.Matches(k.GetKeyName(key), "export_icon_key_(kxbox|kps)_([a-z0-9_]+)");
+            var icons = System.Text.RegularExpressions.Regex.Matches(k.GetKeyName(key), "export_icon_key_(kxbox|kps|ksw2|ksw|ksd|ksc)_([a-z0-9_]+)");
             Assert.That(icons.Count, Is.EqualTo(parts.Length), $"icons of key {key:x}");
             for (int i = 0; i < parts.Length; i++)
             {
-                Assert.That(icons[i].Groups[1].Value, Is.EqualTo(layout), $"key {key:x} part {i}");
+                Assert.That(LayoutFits(style, icons[i].Groups[1].Value, icons[i].Groups[2].Value), Is.True, $"key {key:x} part {i}: {icons[i].Value}");
                 int shown = ButtonOfGlyph(icons[i].Groups[2].Value), read = GamePadKeys.ButtonOfKey(parts[i], kind);
                 Assert.That(shown, Is.EqualTo(read), $"key {key:x} part {parts[i]:x}");
             }
@@ -200,12 +240,12 @@ public class PadPromptStyleTests
     // " + " between the glyphs is about 14 wide at the key font, and every image takes its width plus 2 (ImageBox.Advance).
     const int KeyBoxInnerWidth = 56, PlusAndSpaces = 14, KeyBoxHeight = 30;
 
-    [TestCase(PadKinds.XInput, PadPromptStyle.Xbox)]
-    [TestCase(PadKinds.XInput, PadPromptStyle.PlayStation)]
-    [TestCase(PadKinds.Dual, PadPromptStyle.Xbox)]
-    [TestCase(PadKinds.Dual, PadPromptStyle.PlayStation)]
+    [Test]
     [GameData]
-    public void AComboKeyFitsTheKeyBoxInTheKenneyStyles(int kind, PadPromptStyle style)
+    public void AComboKeyFitsTheKeyBoxInTheKenneyStyles(
+        [Values(PadKinds.XInput, PadKinds.Dual)] int kind,
+        [Values(PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+            PadPromptStyle.SteamDeck, PadPromptStyle.SteamController)] PadPromptStyle style)
     {
         var k = Keys(kind, style);
         Assert.That(k.LoadDefaultPadKeys(kind), Is.True);
@@ -217,7 +257,7 @@ public class PadPromptStyleTests
         foreach (int key in bound.Where(b => b > 0xf00000))
         {
             combos++;
-            var imgs = System.Text.RegularExpressions.Regex.Matches(k.GetKeyName(key), "<Img Src='(export_icon_key_k[a-z]+_[a-z0-9_]+)' width='(\\d+)' height='(\\d+)' vspace='(-?\\d+)'");
+            var imgs = System.Text.RegularExpressions.Regex.Matches(k.GetKeyName(key), "<Img Src='(export_icon_key_k[a-z0-9]+_[a-z0-9_]+)' width='(\\d+)' height='(\\d+)' vspace='(-?\\d+)'");
             Assert.That(imgs.Count, Is.EqualTo(2), $"both glyphs of key {key:x} carry a size");
             int advance = 0;
             foreach (System.Text.RegularExpressions.Match m in imgs)
@@ -246,83 +286,188 @@ public class PadPromptStyleTests
         Assert.That(combo, Is.EqualTo(single).Within(1.0));
     }
 
-    // The face buttons by name, so a wrong table cannot agree with itself: the south button is the Cross / A, the east the Circle / B
+    // The face buttons by position in every style, on both data layouts' slots: the south button is the Cross / A, the east the Circle / B, and on a Nintendo pad
+    // (whose buttons the engine reports by position, not label) the south button is the one labelled B, the east A, the west Y and the north X.
     [Test]
     [GameData]
-    public void FaceButtonsKeepTheirPlaceWhenTheStyleChangesTheArt()
+    public void EveryFaceButtonDrawsItsGlyphInEveryStyle(
+        [Values(PadKinds.XInput, PadKinds.Dual)] int kind,
+        [Values(PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+            PadPromptStyle.SteamDeck, PadPromptStyle.SteamController, PadPromptStyle.Generic)] PadPromptStyle style)
     {
-        // an Xbox pad with the PlayStation style: the south (slot a) is the Cross, the east (b) the Circle
-        var xp = Keys(PadKinds.XInput, PadPromptStyle.PlayStation);
-        Assert.That(xp.GetKeyName(GamePadKeys.South), Does.StartWith("<Img Src='export_icon_key_kps_playstation_button_cross'"));
-        Assert.That(xp.GetKeyName(GamePadKeys.East), Does.StartWith("<Img Src='export_icon_key_kps_playstation_button_circle'"));
-        Assert.That(xp.GetKeyName(GamePadKeys.West), Does.StartWith("<Img Src='export_icon_key_kps_playstation_button_square'"));
-        Assert.That(xp.GetKeyName(GamePadKeys.North), Does.StartWith("<Img Src='export_icon_key_kps_playstation_button_triangle'"));
-        // a PlayStation pad with the Xbox style: its south button reads slot 0x9d (the dual set's b = Cross) and draws A
-        var dp = Keys(PadKinds.Dual, PadPromptStyle.Xbox);
-        Assert.That(dp.GetKeyName(GamePadKeys.KeyOfButton(0, PadKinds.Dual)), Does.StartWith("<Img Src='export_icon_key_kxbox_xbox_button_a'"));
-        Assert.That(dp.GetKeyName(GamePadKeys.KeyOfButton(1, PadKinds.Dual)), Does.StartWith("<Img Src='export_icon_key_kxbox_xbox_button_b'"));
-        Assert.That(dp.GetKeyName(GamePadKeys.KeyOfButton(2, PadKinds.Dual)), Does.StartWith("<Img Src='export_icon_key_kxbox_xbox_button_x'"));
-        Assert.That(dp.GetKeyName(GamePadKeys.KeyOfButton(3, PadKinds.Dual)), Does.StartWith("<Img Src='export_icon_key_kxbox_xbox_button_y'"));
+        var k = Keys(kind, style);
+        var stems = FaceStems(style);
+        for (int button = 0; button < 4; button++)
+        {
+            string html = k.GetKeyName(GamePadKeys.KeyOfButton(button, kind));
+            if (stems == null)
+            {
+                // Generic has no face art: the data glyph of the pad stays, so the player still sees the prompt the client draws
+                Assert.That(html, Does.StartWith($"<Img Src='export_icon_key_{PadKinds.KindName(kind)}_"), $"button {button}");
+                continue;
+            }
+            Assert.That(html, Does.StartWith($"<Img Src='export_icon_key_{LayoutOf(style)}_{stems[button]}'"), $"{style} button {button}");
+        }
         // the style is a prompt and nothing else: the buttons are read as before
         Assert.That(GamePadKeys.KeyOfButton(0, PadKinds.XInput), Is.EqualTo(GamePadKeys.South));
         Assert.That(GamePadKeys.KeyOfButton(0, PadKinds.Dual), Is.EqualTo(GamePadKeys.East));
+    }
+
+    // The two data layouts' key slots land on the same physical buttons in a style: Xbox slots south = "a", PlayStation slots south = "b"
+    [Test]
+    [GameData]
+    public void TheSameButtonDrawsTheSameGlyphOnBothPadKinds()
+    {
+        foreach (var style in KenneyStyles.Where(s => s != PadPromptStyle.Generic))
+        {
+            var xp = Keys(PadKinds.XInput, style);
+            var dp = Keys(PadKinds.Dual, style);
+            for (int button = 0; button < 4; button++)
+                Assert.That(dp.GetKeyName(GamePadKeys.KeyOfButton(button, PadKinds.Dual)), Is.EqualTo(xp.GetKeyName(GamePadKeys.KeyOfButton(button, PadKinds.XInput))), $"{style} button {button}");
+        }
+    }
+
+    // DualShock 4: Start / Select are the Options / Share glyphs; the DualSense (and an unknown PlayStation pad) keeps the PS5 ones. No other style looks at it.
+    [Test]
+    [GameData]
+    public void ADualShock4DrawsOptionsAndShareAndADualSenseOptionsAndCreate()
+    {
+        foreach (int kind in new[] { PadKinds.XInput, PadKinds.Dual })
+        {
+            var ds4 = Keys(kind, PadPromptStyle.PlayStation, PadModel.DualShock4);
+            Assert.That(ds4.GetKeyName(GamePadKeys.Start), Does.StartWith("<Img Src='export_icon_key_kps_playstation4_button_options'"));
+            Assert.That(ds4.GetKeyName(GamePadKeys.Select), Does.StartWith("<Img Src='export_icon_key_kps_playstation4_button_share'"));
+            foreach (var model in new[] { PadModel.DualSense, PadModel.None, PadModel.Unknown })
+            {
+                var ds5 = Keys(kind, PadPromptStyle.PlayStation, model);
+                Assert.That(ds5.GetKeyName(GamePadKeys.Start), Does.StartWith("<Img Src='export_icon_key_kps_playstation5_button_options'"), model.ToString());
+                Assert.That(ds5.GetKeyName(GamePadKeys.Select), Does.StartWith("<Img Src='export_icon_key_kps_playstation5_button_create'"), model.ToString());
+            }
+            // Auto on a DualShock 4 is the PlayStation style with the same Start / Select
+            var auto = Keys(kind, PadPromptStyle.Auto, PadModel.DualShock4);
+            Assert.That(auto.GetKeyName(GamePadKeys.Start), Does.StartWith("<Img Src='export_icon_key_kps_playstation4_button_options'"));
+            Assert.That(auto.GetKeyName(GamePadKeys.Select), Does.StartWith("<Img Src='export_icon_key_kps_playstation4_button_share'"));
+            // the other styles draw their own whatever the pad is
+            var xbox = Keys(kind, PadPromptStyle.Xbox, PadModel.DualShock4);
+            Assert.That(xbox.GetKeyName(GamePadKeys.Start), Does.StartWith("<Img Src='export_icon_key_kxbox_xbox_button_menu'"));
+        }
+        Assert.That(PadPrompts.KenneyGlyph(PadPromptStyle.PlayStation, "start", true), Is.EqualTo("playstation4_button_options"));
+        Assert.That(PadPrompts.KenneyGlyph(PadPromptStyle.PlayStation, "back", true), Is.EqualTo("playstation4_button_share"));
+        Assert.That(PadPrompts.KenneyGlyph(PadPromptStyle.PlayStation, "start"), Is.EqualTo("playstation5_button_options"));
+        Assert.That(PadPrompts.KenneyGlyph(PadPromptStyle.PlayStation, "back"), Is.EqualTo("playstation5_button_create"));
+    }
+
+    // Auto: the connected pad's model picks the style (no pad: the client's own prompts); the table is name -> model -> style in PadModelTests
+    [Test]
+    [GameData]
+    public void AutoDrawsTheStyleOfTheConnectedPad(
+        [Values(PadKinds.XInput, PadKinds.Dual)] int kind,
+        [Values(PadModel.Xbox, PadModel.DualShock4, PadModel.DualSense, PadModel.SwitchPro, PadModel.Switch2, PadModel.SteamDeck, PadModel.SteamController, PadModel.Unknown, PadModel.None)] PadModel model)
+    {
+        var auto = Keys(kind, PadPromptStyle.Auto, model);
+        var wanted = (model switch
+        {
+            PadModel.None => (PadPromptStyle?)null,
+            PadModel.Xbox => PadPromptStyle.Xbox,
+            PadModel.DualShock4 or PadModel.DualSense => PadPromptStyle.PlayStation,
+            PadModel.SwitchPro => PadPromptStyle.NintendoSwitch,
+            PadModel.Switch2 => PadPromptStyle.NintendoSwitch2,
+            PadModel.SteamDeck => PadPromptStyle.SteamDeck,
+            PadModel.SteamController => PadPromptStyle.SteamController,
+            _ => PadPromptStyle.Generic,
+        });
+        var fixedStyle = Keys(kind, wanted ?? PadPromptStyle.Original, model);
+        for (int key = FirstPadKey; key <= LastPadKey; key++)
+            if (KeyTable.IsGamepadKey(key))
+                Assert.That(auto.GetKeyName(key), Is.EqualTo(fixedStyle.GetKeyName(key)), $"{model} key {key:x}");
+        // and it is that style's art, not the client's (unless no pad is connected)
+        string south = auto.GetKeyName(GamePadKeys.South);
+        if (model == PadModel.None) Assert.That(south, Does.StartWith($"<Img Src='export_icon_key_{PadKinds.KindName(kind)}_"));
+        else if (model == PadModel.Unknown) Assert.That(auto.GetKeyName(GamePadKeys.LeftStick), Does.Contain("export_icon_key_kgen_generic_stick_press"));
+        else Assert.That(south, Does.StartWith($"<Img Src='export_icon_key_{LayoutOf(wanted.Value)}_"));
+        // Auto without a model hook is the original (no pad known)
+        var bare = new KeyTable(new PackSet(DataSets.Dir()), "en") { PadFeature = () => true, PadKind = () => kind, PadStyle = () => PadPromptStyle.Auto };
+        Assert.That(bare.GetKeyName(GamePadKeys.South), Is.EqualTo(Keys(kind, null).GetKeyName(GamePadKeys.South)));
     }
 
     // Every name the key table uses maps to a Kenney glyph in each style (the face buttons per button), and the glyph's file exists
     [Test]
     public void EveryPadKeyNameMapsToAKenneyGlyphWithAFile()
     {
-        foreach (bool ps in new[] { false, true })
-        {
-            string folder = ps ? "playstation" : "xbox";
-            foreach (string name in PadNames)
-            {
-                string stem = PadPrompts.FaceButtonOfIcon("xbox", name) is var b and >= 0 ? PadPrompts.KenneyFace(ps, b) : PadPrompts.KenneyGlyph(ps, name);
-                Assert.That(stem, Is.Not.Null, $"{(ps ? "PlayStation" : "Xbox")} glyph of {name}");
-                Assert.That(System.IO.File.Exists(System.IO.Path.Combine(KenneyDirOnDisk(folder), stem + ".svg")), Is.True, $"{folder}/{stem}.svg");
-                Assert.That(System.IO.File.Exists(System.IO.Path.Combine(KenneyDirOnDisk(folder), stem + ".svg.import")), Is.True, $"{folder}/{stem}.svg.import (imported at build)");
-            }
-        }
+        foreach (var style in KenneyStyles)
+            foreach (bool ds4 in new[] { false, true })
+                foreach (string name in PadNames)
+                {
+                    int b = PadPrompts.FaceButtonOfIcon("xbox", name);
+                    string stem = b >= 0 ? PadPrompts.KenneyFace(style, b) : PadPrompts.KenneyGlyph(style, name, ds4);
+                    if (style == PadPromptStyle.Generic && !GenericNames.Contains(name)) { Assert.That(stem, Is.Null, $"Generic has no glyph of {name}"); continue; }
+                    Assert.That(stem, Is.Not.Null, $"{style} glyph of {name}");
+                    string folder = FolderOf(PadPrompts.KenneyLayout(style, name, b >= 0));
+                    Assert.That(System.IO.File.Exists(System.IO.Path.Combine(KenneyDirOnDisk(folder), stem + ".svg")), Is.True, $"{folder}/{stem}.svg");
+                    Assert.That(System.IO.File.Exists(System.IO.Path.Combine(KenneyDirOnDisk(folder), stem + ".svg.import")), Is.True, $"{folder}/{stem}.svg.import (imported at build)");
+                    // and the exported name the text draws resolves to that file
+                    Assert.That(PadPrompts.KenneyResource($"export_icon_key_{PadPrompts.KenneyLayout(style, name, b >= 0)}_{stem}"), Is.EqualTo($"res://ui/pad_prompts/{folder}/{stem}.svg"));
+                }
     }
+
+    static string FolderOf(string layout) => PadPrompts.KenneyLayouts.First(l => l.Layout == layout).Folder;
 
     // Only the glyphs the table uses are shipped, each imported at the size the text image path draws it, with the pack's licence beside them
     [Test]
     public void OnlyTheUsedGlyphsShipWithTheirLicence()
     {
-        foreach (bool ps in new[] { false, true })
+        var used = PadPrompts.KenneyLayouts.ToDictionary(l => l.Folder, _ => new HashSet<string>());
+        foreach (var style in KenneyStyles)
+            foreach (bool ds4 in new[] { false, true })
+                foreach (string name in PadNames)
+                {
+                    int b = PadPrompts.FaceButtonOfIcon("xbox", name);
+                    string stem = b >= 0 ? PadPrompts.KenneyFace(style, b) : PadPrompts.KenneyGlyph(style, name, ds4);
+                    if (stem != null) used[FolderOf(PadPrompts.KenneyLayout(style, name, b >= 0))].Add(stem);
+                }
+        foreach (var (layout, folder) in PadPrompts.KenneyLayouts)
         {
-            string folder = ps ? "playstation" : "xbox";
-            var used = new HashSet<string>();
-            foreach (string name in PadNames)
-                used.Add(PadPrompts.FaceButtonOfIcon("xbox", name) is var b and >= 0 ? PadPrompts.KenneyFace(ps, b) : PadPrompts.KenneyGlyph(ps, name));
             var shipped = System.IO.Directory.GetFiles(KenneyDirOnDisk(folder), "*.svg").Select(f => System.IO.Path.GetFileNameWithoutExtension(f)).ToList();
-            Assert.That(shipped, Is.EquivalentTo(used), $"{folder}: shipped glyphs vs the ones the key table uses");
+            Assert.That(shipped, Is.EquivalentTo(used[folder]), $"{folder}: shipped glyphs vs the ones the key table uses");
             foreach (string f in System.IO.Directory.GetFiles(KenneyDirOnDisk(folder), "*.svg.import"))
                 Assert.That(System.IO.File.ReadAllText(f), Does.Contain($"svg/scale={PadPrompts.KenneySize / 64.0:0.0###}"), f);
+            Assert.That(System.IO.Directory.GetFiles(KenneyDirOnDisk(folder), "*.svg.import").Length, Is.EqualTo(shipped.Count), $"{folder}: one import per glyph");
         }
+        // the Switch 2 set ships only what differs from the Switch one (ZL, ZR), the Generic one only its stick
+        Assert.That(used["switch2"], Is.EquivalentTo(new[] { "switch_button_zl", "switch_button_zr" }));
+        Assert.That(used["generic"], Is.EquivalentTo(new[] { "generic_stick_up", "generic_stick_down", "generic_stick_left", "generic_stick_right", "generic_stick_press" }));
+        Assert.That(used["playstation"], Does.Contain("playstation4_button_options").And.Contain("playstation4_button_share").And.Contain("playstation5_button_options").And.Contain("playstation5_button_create"));
+        // the glyphs the Switch 2 set draws differently really differ from the Switch ones (else it would be one Nintendo style)
+        foreach (string stem in new[] { "switch_button_zl", "switch_button_zr" })
+            Assert.That(System.IO.File.ReadAllBytes(System.IO.Path.Combine(KenneyDirOnDisk("switch2"), stem + ".svg")),
+                Is.Not.EqualTo(System.IO.File.ReadAllBytes(System.IO.Path.Combine(KenneyDirOnDisk("switch"), stem + ".svg"))), stem);
         string licence = System.IO.Path.Combine(RepoRoot(), "game", "ui", "pad_prompts", "License.txt");
         Assert.That(System.IO.File.Exists(licence), Is.True, "the pack's licence file");
         string text = System.IO.File.ReadAllText(licence);
         Assert.That(text, Does.Contain("Creative Commons Zero").And.Contain("Kenney").And.Contain("Input Prompts"));
-        // the credits line wherever the project lists third-party assets
-        Assert.That(System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "README.md")), Does.Contain("Kenney Input Prompts"));
+        // the credits line wherever the project lists third-party assets, naming every set that ships
+        string readme = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "README.md"));
+        Assert.That(readme, Does.Contain("Kenney Input Prompts"));
+        foreach (string set in new[] { "Xbox Series", "PlayStation Series", "Nintendo Switch", "Nintendo Switch 2", "Steam Deck", "Steam Controller", "Generic" })
+            Assert.That(readme, Does.Contain(set), $"README credits the {set} set");
         // the licence travels with an exported game, as the font's does
         Assert.That(System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "game", "export_presets.cfg")), Does.Contain("ui/pad_prompts/License.txt"));
     }
 
-    // A name the Kenney set lacks (the analog-axis names) keeps the data glyph of the pad, whatever the style
-    [TestCase(PadKinds.XInput, PadPromptStyle.Xbox, "xbox")]
-    [TestCase(PadKinds.XInput, PadPromptStyle.PlayStation, "xbox")]
-    [TestCase(PadKinds.Dual, PadPromptStyle.PlayStation, "dual")]
-    [TestCase(PadKinds.Dual, PadPromptStyle.Xbox, "dual")]
-    public void AGlyphTheKenneySetLacksFallsBackToTheDataGlyph(int kind, PadPromptStyle style, string layout)
+    // A name the Kenney set lacks keeps the data glyph of the pad, whatever the style: the analog-axis names everywhere, every button the Generic set has no art for
+    [Test]
+    public void AGlyphTheKenneySetLacksFallsBackToTheDataGlyph(
+        [Values(PadKinds.XInput, PadKinds.Dual)] int kind,
+        [Values(PadPromptStyle.Xbox, PadPromptStyle.PlayStation, PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2,
+            PadPromptStyle.SteamDeck, PadPromptStyle.SteamController, PadPromptStyle.Generic)] PadPromptStyle style)
     {
+        string layout = PadKinds.KindName(kind);
         foreach (string name in AxisKeysWithoutArt)
-        {
-            var (l, n) = PadPrompts.Glyph(style, kind, name);
-            Assert.That((l, n), Is.EqualTo((layout, name)), name);
-        }
+            Assert.That(PadPrompts.Glyph(style, kind, name), Is.EqualTo((layout, name)), name);
         Assert.That(PadPrompts.Glyph(style, kind, "unknown"), Is.EqualTo((layout, "unknown")));
+        if (style == PadPromptStyle.Generic)
+            foreach (string name in PadNames.Where(n => !GenericNames.Contains(n)))
+                Assert.That(PadPrompts.Glyph(style, kind, name), Is.EqualTo((layout, name)), name);
     }
 
     // The exported image name resolves to the glyph file; nothing else does
@@ -331,8 +476,16 @@ public class PadPromptStyleTests
     {
         Assert.That(PadPrompts.KenneyResource("export_icon_key_kxbox_xbox_button_a"), Is.EqualTo("res://ui/pad_prompts/xbox/xbox_button_a.svg"));
         Assert.That(PadPrompts.KenneyResource("export_icon_key_kps_playstation_button_cross"), Is.EqualTo("res://ui/pad_prompts/playstation/playstation_button_cross.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_kps_playstation4_button_share"), Is.EqualTo("res://ui/pad_prompts/playstation/playstation4_button_share.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_ksw_switch_button_b"), Is.EqualTo("res://ui/pad_prompts/switch/switch_button_b.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_ksw2_switch_button_zl"), Is.EqualTo("res://ui/pad_prompts/switch2/switch_button_zl.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_ksd_steamdeck_button_a"), Is.EqualTo("res://ui/pad_prompts/steamdeck/steamdeck_button_a.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_ksc_steam_pad_up"), Is.EqualTo("res://ui/pad_prompts/steamcontroller/steam_pad_up.svg"));
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_kgen_generic_stick_press"), Is.EqualTo("res://ui/pad_prompts/generic/generic_stick_press.svg"));
         Assert.That(PadPrompts.KenneyResource("export_icon_key_xbox_a"), Is.Null);
         Assert.That(PadPrompts.KenneyResource("export_icon_key_dual_b"), Is.Null);
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_ksw_"), Is.Null);
+        Assert.That(PadPrompts.KenneyResource("export_icon_key_kother_a"), Is.Null);
         Assert.That(PadPrompts.KenneyResource(null), Is.Null);
     }
 
@@ -361,9 +514,18 @@ public class PadPromptStyleTests
             Assert.That(PadPrompts.Effective(PadPromptStyle.Xbox, kind), Is.EqualTo(PadKinds.XInput));
             Assert.That(PadPrompts.Effective(PadPromptStyle.PlayStation, kind), Is.EqualTo(PadKinds.Dual));
             Assert.That(PadPrompts.Effective(PadPromptStyle.Original, kind), Is.EqualTo(kind));
+            // a style with no sheet of its own (Nintendo, Steam, Generic) leaves the pad's kind
+            foreach (var style in new[] { PadPromptStyle.NintendoSwitch, PadPromptStyle.NintendoSwitch2, PadPromptStyle.SteamDeck, PadPromptStyle.SteamController, PadPromptStyle.Generic })
+                Assert.That(PadPrompts.Effective(style, kind), Is.EqualTo(kind), style.ToString());
+            // Auto follows the model of the pad
+            Assert.That(PadPrompts.Effective(PadPromptStyle.Auto, kind, PadModel.Xbox), Is.EqualTo(PadKinds.XInput));
+            Assert.That(PadPrompts.Effective(PadPromptStyle.Auto, kind, PadModel.DualShock4), Is.EqualTo(PadKinds.Dual));
+            Assert.That(PadPrompts.Effective(PadPromptStyle.Auto, kind, PadModel.DualSense), Is.EqualTo(PadKinds.Dual));
+            Assert.That(PadPrompts.Effective(PadPromptStyle.Auto, kind, PadModel.SwitchPro), Is.EqualTo(kind));
+            Assert.That(PadPrompts.Effective(PadPromptStyle.Auto, kind, PadModel.None), Is.EqualTo(kind));
         }
-        foreach (var style in new[] { PadPromptStyle.Original, PadPromptStyle.Xbox, PadPromptStyle.PlayStation })
-            Assert.That(PadPrompts.Effective(style, PadKinds.None), Is.EqualTo(PadKinds.None), "a keyboard player keeps the keyboard sheet");
+        foreach (var style in Enum.GetValues<PadPromptStyle>())
+            Assert.That(PadPrompts.Effective(style, PadKinds.None, PadModel.Xbox), Is.EqualTo(PadKinds.None), "a keyboard player keeps the keyboard sheet");
         Assert.That(PadKinds.InputDeviceName(PadPrompts.Effective(PadPromptStyle.PlayStation, PadKinds.XInput), false), Is.EqualTo("dualshock"));
         Assert.That(PadKinds.InputDeviceName(PadPrompts.Effective(PadPromptStyle.Xbox, PadKinds.Dual), false), Is.EqualTo("xbox"));
         Assert.That(PadKinds.InputDeviceName(PadPrompts.Effective(PadPromptStyle.PlayStation, PadKinds.None), false), Is.EqualTo("keyboard"));
@@ -374,22 +536,29 @@ public class PadPromptStyleTests
     public void StyleLookupAllocatesNothing()
     {
         string sink = null;
-        void Lookups()
+        void HotLookups()
         {
             sink = PadPrompts.Glyph(PadPromptStyle.PlayStation, PadKinds.XInput, "a").Name;
             sink = PadPrompts.Glyph(PadPromptStyle.Xbox, PadKinds.Dual, "lb").Name;
             sink = PadPrompts.Glyph(PadPromptStyle.Xbox, PadKinds.Dual, "x1h0").Layout;
             sink = PadPrompts.Glyph(PadPromptStyle.Original, PadKinds.XInput, "a").Layout;
+            sink = PadPrompts.Glyph(PadPromptStyle.NintendoSwitch2, PadKinds.Dual, "lt").Layout;
+            sink = PadPrompts.Glyph(PadPromptStyle.SteamController, PadKinds.XInput, "rsup").Name;
+            sink = PadPrompts.Glyph(PadPromptStyle.SteamDeck, PadKinds.Dual, "b").Name;
+            sink = PadPrompts.Glyph(PadPromptStyle.Generic, PadKinds.XInput, "lsup").Name;
+            sink = PadPrompts.Glyph(PadPromptStyle.Auto, PadKinds.Dual, "start", PadModel.DualShock4).Name;
+            sink = PadPrompts.Glyph(PadPromptStyle.Auto, PadKinds.XInput, "a", PadModel.Unknown).Layout;
+            sink = PadModels.StyleOf(PadModels.Identify("Wireless Controller", "030000004c050000cc09000000006800", -1, -1)) == PadPromptStyle.PlayStation ? "ok" : "bad";
         }
-        for (int i = 0; i < 2000; i++) Lookups();   // past the first-call and tiering costs
+        for (int i = 0; i < 2000; i++) HotLookups();   // past the first-call and tiering costs
         long least = long.MaxValue;
         for (int round = 0; round < 3; round++)
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) Lookups();
+            for (int i = 0; i < 1000; i++) HotLookups();
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
         }
         Assert.That(least, Is.EqualTo(0));
-        Assert.That(sink, Is.EqualTo("xbox"));
+        Assert.That(sink, Is.EqualTo("ok"));
     }
 }
