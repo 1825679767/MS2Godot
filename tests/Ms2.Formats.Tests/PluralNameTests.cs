@@ -49,7 +49,9 @@ public class PluralNameTests
             foreach (var (id, value) in rows)
             {
                 Assert.That(value, Does.Not.EndWith(":s"), $"{plural} {id}");
-                if (!GameStrings.HasHangul(names.GetValueOrDefault(id, ""))) Assert.That(GameStrings.HasHangul(value), Is.False, $"{plural} {id}: {value}");
+                // an id the singular table has no row for (the later GMS2 build's kr-only plural of a Level60Item earring) has no English
+                // name to build the plural from: the Korean text stays, as the singular's own fallback would
+                if (!GameStrings.HasHangul(names.GetValueOrDefault(id, "")) && names.ContainsKey(id)) Assert.That(GameStrings.HasHangul(value), Is.False, $"{plural} {id}: {value}");
             }
             foreach (var id in marked)
             {
