@@ -44,13 +44,14 @@ public static class ItemSlot
         public Func<long, bool> Wears;
     }
 
-    /// <summary>SetItemQuestMark's value (CQuestManager::FUN_1416ce6a0): 0 a quest can begin with the item, 1 one in progress uses it, else 4.</summary>
+    /// <summary>SetItemQuestMark's "none" value (4).</summary>
     public const int NoQuestMark = 4;
 
+    /// <summary>SetItemQuestMark's value (CQuestManager::FUN_1416ce6a0): 0 a quest can begin with the item, 1 one in progress uses it, else 4.</summary>
     public static int QuestMarkOf(Item item, UiModel model, Sources sources) =>
         sources?.QuestMark != null
             ? sources.QuestMark(item)
-            : model.QuestItemLinks?.Invoke(item) is { Count: > 0 } links ? ItemTooltip.QuestItemState(links) : 4;
+            : model.QuestItemLinks?.Invoke(item) is { Count: > 0 } links ? ItemTooltip.QuestItemState(links) : NoQuestMark;
 
     /// <summary>
     /// FUN_1409c3860 (:1262) for <paramref name="item"/>; <paramref name="hasPlayer"/> is a local player being there
