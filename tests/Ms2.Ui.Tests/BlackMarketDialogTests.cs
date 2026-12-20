@@ -767,6 +767,33 @@ public class BlackMarketDialogTests
         Assert.That(RowMesoText(rEn, baseUnit), Does.Contain(enWord), "EN language uses 3-digit grouping");
     }
 
+    /// <summary>The trade dialog's meso number texts (SetMesoText @0x141b28d10, feature 0xc5, FUN_141275860) take the same
+    /// number language as the black market: the game's hook gives the "kr" folder's id 0, and with the English templates the
+    /// digits are grouped by 3 (37035 is "37,035", not "3,7,035").</summary>
+    [Test]
+    [GameData]
+    public void TradeMesoTextGroupsByTheNumberTableWithTheKoreanLanguageHook()
+    {
+        new Rig();
+        if (tables.NumberLanguageFor(0) != NumberText.EnglishLanguage) Assert.Ignore("this data's number table is not the English one");
+        var book = new TradeBook { Send = _ => { }, Common = id => $"#{id:x}" };
+        var c = new TradeDialogController { Book = book, Language = () => 0, OwnedMeso = () => 0 };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1280; p.StageH = 720;
+        var m = new UiModel(tables) { HasLocalPlayer = true };
+        m.Features.Add(0xc5);
+        var h = new UiHost(p, c, m);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 6; i++) p.Tick();
+        c.SetSideMeso(1, 37035);
+        c.SetSideMeso(2, 10_000_000);
+        string Text(string name) => Rt.ToString(h.Get(h.Child(name), "htmlText")) ?? "";
+        Assert.That(Text("m_myMesoNumberString"), Does.Contain("37,035"), "my side: 3-digit groups with the zeros");
+        Assert.That(Text("m_myMesoNumberString"), Does.Not.Contain("3,7,035"));
+        Assert.That(Text("m_targetMesoNumberString"), Does.Contain(NumberText.GetNumberText(10_000_000, k => tables.Common(k) ?? "", NumberText.EnglishLanguage)),
+            "the partner's side: the English word for 10,000,000");
+    }
+
     [Test]
     [GameData]
     public void AdventureProtectNonVerifiedStateBlocksMesoMarketBuyBeforeConfirmBox()
