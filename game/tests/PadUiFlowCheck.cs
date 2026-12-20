@@ -161,12 +161,23 @@ public partial class PadUiFlowDriver : Node
                 Check(FrontEndPadLayer.VirtualKeyboardShown && oskShowsAtPw > oskShowsAtId,
                     $"OSK did not update on Tab to password field (shows {oskShowsAtId} -> {oskShowsAtPw})");
                 OskType("secret");
+                Log($"Tab focused Password (OSK shows={oskShowsAtPw})");
+                wait = 3;
+                phase = 55;
+                break;
+
+            case 55: // the keyboard's characters reached the masked password field (only the length is logged)
+            {
+                var pw = As3View.FocusedInputField(out _);
+                Check(pw is { displayAsPassword: true }, "the login dialog masks the password field");
+                Check(pw?.text == "secret", $"the OSK text did not reach the password field ({pw?.text?.Length ?? -1} chars)");
+                Log($"password field masked={pw?.displayAsPassword}, {pw?.text?.Length ?? -1} chars; pressing South (A) to log in");
                 oskHidesBeforeLobby = FrontEndPadLayer.Instance?.VirtualKeyboardHideCount ?? 0;
-                Log($"Tab focused Password (OSK shows={oskShowsAtPw}); pressing South (A) to log in");
                 Button(JoyButton.A, true);
                 wait = 3;
                 phase = 6;
                 break;
+            }
 
             case 6:
                 Button(JoyButton.A, false);

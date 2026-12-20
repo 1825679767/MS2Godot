@@ -31,6 +31,7 @@ public class FrontEndPadTests
         pad.Update(true, Bits(south), 0, 0, 0, 0);
         var s = fe.Tick(pad, kind, 0.25f, 0.25f, 1f);
         Assert.That((s.Confirm, s.Cancel, s.TabNext), Is.EqualTo((true, false, false)), "South confirms");
+        Assert.That(s.South, Is.True, "South alone is told apart (it reopens Steam's keyboard on a focused field)");
 
         pad.Update(true, Bits(east), 0, 0, 0, 0);
         s = fe.Tick(pad, kind, 0.25f, 0.25f, 1f);
@@ -42,7 +43,7 @@ public class FrontEndPadTests
 
         pad.Update(true, Bits(GamePadKeys.Start), 0, 0, 0, 0);
         s = fe.Tick(pad, kind, 0.25f, 0.25f, 1f);
-        Assert.That(s.Confirm, Is.True, "Start also confirms");
+        Assert.That((s.Confirm, s.South), Is.EqualTo((true, false)), "Start also confirms, but is not South");
     }
 
     [Test]
