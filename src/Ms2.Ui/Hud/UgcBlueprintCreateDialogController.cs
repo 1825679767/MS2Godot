@@ -57,10 +57,9 @@ public sealed class UgcBlueprintImageViewer : IUgcViewer
 /// blueprint); yes sets the viewer's name and asks the server (a new blueprint: RequestCube 0x3f; an edited item: the item upload).</item>
 /// <item>The server's answer reaches <see cref="OnItemEditComplete"/>: a box with the item, and its button closes the dialog.</item>
 /// </list>
-/// STILL-OPEN: the item upload's post (FUN_141882020, the SOAP item upload, through <see cref="SendItemUpload"/>), SaveIconImage (the icon's
-/// copy, <see cref="SaveIconImage"/>), the fee text's currency icon (FUN_1418fec00), the item entry's owner name (a common resource),
-/// the made item's SetName of the common resource's +0xd8 name (uiitemblueprintcreatedialog.cpp:5314, the resource is not decoded)
-/// and the feature 0xe9 host. <see cref="OnItemEditComplete"/> is called by CUgcManager::OnBlueprintLookChanged @0x14188e930
+/// The host wires the edited item's upload (<see cref="SendItemUpload"/>: CUgcManager::StartUpload, the chained icon and the main file
+/// posted to the web host), the icon copy (<see cref="SaveIconImage"/>) and the feature 0xe9 check (UgcManager.BlueprintFeatureOn); the
+/// fee text carries the currency icon (FUN_1418fec90). <see cref="OnItemEditComplete"/> is called by CUgcManager::OnBlueprintLookChanged @0x14188e930
 /// (ugcmanager_4.cpp:3672-3694, the UGC packet's mode 0x10) through the host.
 /// </summary>
 public sealed class UgcBlueprintCreateDialogController : UiController
@@ -101,14 +100,13 @@ public sealed class UgcBlueprintCreateDialogController : UiController
     public Func<string, string> BanText = _ => null;
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     public Func<int, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowTermsBox = MessageBoxQueue.ShowTermsWithCallback;
-    /// <summary>FUN_141882020 (the SOAP item upload of an edited blueprint item); STILL-OPEN, the host's.</summary>
+    /// <summary>FUN_141882020 (uiitemblueprintcreatedialog.cpp:5436, the item upload of an edited blueprint item); the host starts the
+    /// manager's upload (CUgcManager::StartUpload).</summary>
     public Action<UgcBlueprintImageViewer> SendItemUpload = _ => { };
     /// <summary>SendRequestCube (@0x14188feb0).</summary>
     public Action<IOutPacket> Send = _ => { };
-    /// <summary>SaveIconImage(path): the icon's copy; STILL-OPEN, the host's.</summary>
+    /// <summary>SaveIconImage(path) (@0x14186cc30, ugcmanager_1.cpp:1013): the icon's copy; the host's UgcManager.SaveIconImage.</summary>
     public Action<string> SaveIconImage = _ => { };
-    /// <summary>The name shown for the made item in the result box (the common resource of the item entry).</summary>
-    public Func<string, string> EntryName = n => n;
 
     // ---- state ----------------------------------------------------------------------------------------------------------
     /// <summary>m_itemId: the item an edit opens for (0 a new blueprint).</summary>
@@ -337,7 +335,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         string name = Name();
         var box = MessageBoxQueue.Create(0x11, ByKey("s_blueprint_msg_item_edit_complete"), null, "");
         ItemLine?.Invoke(item, item.Count);   // FUN_1412750f0(item, count, 0x2ba, 0x2b9) (:5319)
-        box.SetItemEntry(item, EntryName(name), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
+        box.SetItemEntry(item, name, 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);   // GetTrimmedName (:5320-5321)
         box.Callback = (r, _) =>
         {
             if (r == 0) { if (MadeItem != null) MadeItem.Name = ""; MadeItem = null; ItemId = 0; Close(); }

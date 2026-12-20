@@ -5857,8 +5857,8 @@ public partial class HudScene : Node, IUiStageHost
     /// CUIService::ToggleDialog(0x4e69) after CUgcManager::OpenEquipUpload: the item design dialog's movie over the HUD, for the bag item of
     /// <paramref name="editItemUid"/> (SetEditItem, invenslot.cpp:793; 0 = a new design). The name check is FUN_140225630 (:1763) and the
     /// bag room check reads the live inventory (uimeratmarketcommon.cpp:425-453); the avatar preview is <see cref="BindUgcItemEditAvatar"/>.
-    /// STILL-OPEN: the item upload post (see <see cref="Ms2.Ui.Hud.UgcItemEditDialogController"/>), so that hook stays at its default; the
-    /// design rows are the UGCDesign table's.
+    /// The item upload post is the manager's (<see cref="Ms2.Ui.Hud.UgcManager.SendItemUpload"/>); the design rows are the UGCDesign
+    /// table's.
     /// </summary>
     public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(long editItemUid = 0)
     {
@@ -5951,8 +5951,8 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// CUIService::ToggleDialog(0x4f7b) after OpenForItem: the blueprint creation dialog's movie over the HUD for the bag item of
-    /// <paramref name="itemUid"/> (0 = a new blueprint). STILL-OPEN: the item upload post, the icon image save and the owner name
-    /// (see <see cref="Ms2.Ui.Hud.UgcBlueprintCreateDialogController"/>), so those hooks stay at their defaults.
+    /// <paramref name="itemUid"/> (0 = a new blueprint). The edited item's upload starts the manager's upload (FUN_141882020) and the icon
+    /// copy is the manager's SaveIconImage.
     /// </summary>
     public Ms2.Ui.Hud.UgcBlueprintCreateDialogController OpenBlueprintCreate(long itemUid = 0)
     {
