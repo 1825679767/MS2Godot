@@ -1573,6 +1573,31 @@ public class RuntimeTests
     }
 
     [Test]
+    public void ShrunkLinesThatFitTheRectExactlyAreCentredAsTheyAre()
+    {
+        // 3 lines of 18 px with 3 px leading shrunk into a 28 px rect (scale 28/60): LineBuffer::Scale truncates to 168 and
+        // 28 twips, 3 lines are 560 twips, the rect's 560, so all three fit and the text starts at the top gutter
+        // (DocView::Format, sfr_render_03b.cpp:2531-2556), not centred as two lines
+        var was = TextMeasure.HeightRatio;
+        TextMeasure.HeightRatio = null;
+        try
+        {
+            var (rt, _) = Empty();
+            var tf = (AsTextField)rt.GetClass("flash.text.TextField").Construct();
+            tf.FromSymbol(new JsonObject { ["bounds"] = new JsonObject { ["x"] = -2, ["y"] = -2, ["w"] = 108, ["h"] = 32 },
+                ["text"] = new JsonObject { ["size"] = 15, ["leading"] = 3, ["multiline"] = true, ["wordWrap"] = true } });
+            tf.VerticalAlign = "center";
+            Assert.That(tf.FirstLineTop(3, (float)(28.0 / 60)), Is.EqualTo(0).Within(1e-9));
+            Assert.That(tf.FirstLineTop(3, 28.0 / 60), Is.EqualTo(0).Within(1e-9));
+            // the drawn text's own metrics, the scale's: 3 lines of 18 + 3 are 60 tall, scaled 28/60 the rect's 28
+            Assert.That(tf.FirstLineTop(3, (float)(28.0 / 60), (60, 18, 3)), Is.EqualTo(0).Within(1e-9));
+            // a text that fits: its height scaled once and truncated to twips (61 x 0.4 = 24.4), centred in the 28 px rect
+            Assert.That(tf.FirstLineTop(3, 0.4, (61, 19, 2)), Is.EqualTo((28 - 24.4) / 2).Within(1e-9));
+        }
+        finally { TextMeasure.HeightRatio = was; }
+    }
+
+    [Test]
     public void ReadabilityTextFollowsTheSymbolAndScriptFieldsAreReadable()
     {
         var (rt, _) = Empty();

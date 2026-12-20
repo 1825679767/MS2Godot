@@ -1362,6 +1362,14 @@ public partial class TextNode : Node2D
         ls.LineSpacing = Ms2.Ui.LabelLines.Spacing(advance, Label.Scale.Y, ls.Font.GetHeight(ls.FontSize));
     }
 
+    /// <summary>AS3 textHeight and the line height and leading it is made of, unscaled (<see cref="LineMetrics"/>): what
+    /// the text auto size's scale is taken from, for the vertical alignment (AsTextField.FirstLineTop).</summary>
+    internal (double TextH, double Line, double Lead) FlashMetrics()
+    {
+        var (height, advance) = LineMetrics();
+        return (height + (NumLines - 1) * advance + SizedHeightMove(), height, advance - height);
+    }
+
     /// <summary>Sets the label's line spacing to the Scaleform line advance and returns AS3 textHeight.</summary>
     public float FlashTextHeight()
     {
