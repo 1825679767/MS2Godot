@@ -7871,18 +7871,19 @@ public partial class HudScene : Node, IUiStageHost
     /// The arrow shots' tutorial scene: the pointer over the game menu's character group button, which opens the
     /// group's dropdown (the movie's own roll-over handler), so the arrow at the moved entry inside it resolves.
     /// </summary>
-    void HoverGroupDropdown()
+    bool HoverGroupDropdown(string groupName = "charactergroup")
     {
-        if (gameMenuMovie?.Host.Entity is not Ms2.Avm2.Flash.AsContainer root) return;
-        var group = Descendant(gameMenuMovie.Host, root, "charactergroup") as Ms2.Avm2.Flash.AsContainer;
+        if (gameMenuMovie?.Host.Entity is not Ms2.Avm2.Flash.AsContainer root) return false;
+        var group = Descendant(gameMenuMovie.Host, root, groupName) as Ms2.Avm2.Flash.AsContainer;
         var button = group?.Children.FirstOrDefault(k => k.InstanceName == "m_button");
-        if (button == null) { GD.PushWarning("arrow shot: no character group button"); return; }
+        if (button == null) { GD.PushWarning($"arrow shot: no {groupName} button"); return false; }
         var b = group.GetBounds(null);
         for (double y = b.Y; y < b.Y + b.H; y += 2)
             for (double x = b.X; x < b.X + b.W; x += 2)
                 for (var t = gameMenuMovie.Player.MouseTarget(x, y); t != null; t = t.Parent)
-                    if (t == button) { gameMenuMovie.Player.MouseMove(x + 1, y + 1); return; }
-        GD.PushWarning("arrow shot: no hit on the group button");
+                    if (t == button) { gameMenuMovie.Player.MouseMove(x + 1, y + 1); return true; }
+        GD.PushWarning($"arrow shot: no hit on the {groupName} button");
+        return false;
     }
 
     /// <summary>The first display object named <paramref name="name"/> under <paramref name="o"/> (breadth first).</summary>

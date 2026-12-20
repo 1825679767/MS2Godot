@@ -477,16 +477,25 @@ public sealed class ServerTriggerEventAction : GuideAction
     public override void Start(GuideManager g) => g.World.Send(new GuideServerTriggerEvent(EventId));
 }
 
+/// <summary>GameMenuLimit (guideaction.cpp:1282-1315): enables or disables one game menu entry.</summary>
 public sealed class GameMenuLimitAction : GuideAction
 {
     public int MenuId, Enabled;
+    /// <summary>vfunc_3's body (@0x141385ff0, guideaction.cpp:1306-1315): the game menu (FindGameMenuDialog(0x4e28)) and the
+    /// gamepad menu (Unk_GaGetUI(0x4f63)), each when there is one, get SetMenuEnable(menuID, enabled) with the raw int: the game
+    /// menu reads it as a truth value, the pad menu keeps it as it is in m_enable.</summary>
+    public static void Apply(Hud.GameMenuController menu, Hud.GamePadMenuController pad, int menuId, int enable)
+    {
+        menu?.SetMenuEnable(menuId, enable != 0);
+        pad?.SetMenuEnable(menuId, enable);
+    }
     public override void Load(XElement e)
     {
         Enabled = 0;
         GuideXml.UInt(e, "menuID", ref MenuId);
         GuideXml.Int(e, "enabled", ref Enabled);
     }
-    public override void Start(GuideManager g) => g.World.SetMenuEnable(MenuId, Enabled != 0);
+    public override void Start(GuideManager g) => g.World.SetMenuEnable(MenuId, Enabled);
 }
 
 /// <summary>RequestTutorialItem: asks the server for the starter items.</summary>

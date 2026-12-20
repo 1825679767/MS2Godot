@@ -121,7 +121,7 @@ public class GuideConditionReadSweepTests
         if (DataSets.Name == "kms" && !string.IsNullOrEmpty(dev) && Directory.Exists(dev)) yield return ("KMS2_DEV", dev);
     }
 
-    static string LiveGuideSource()
+    internal static string LiveGuideSource()
     {
         for (var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); dir != null; dir = dir.Parent)
         {
@@ -132,7 +132,7 @@ public class GuideConditionReadSweepTests
     }
 
     /// <summary>The members LiveGuideWorld overrides (its class body in the source).</summary>
-    static HashSet<string> LiveGives(string source)
+    internal static HashSet<string> LiveGives(string source)
     {
         int at = source.IndexOf("sealed class LiveGuideWorld", StringComparison.Ordinal);
         Assert.That(at, Is.GreaterThanOrEqualTo(0), "LiveGuideWorld in LiveSession.Guide.cs");

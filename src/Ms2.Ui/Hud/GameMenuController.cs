@@ -395,7 +395,7 @@ public sealed class GameMenuController : UiController
     /// <summary>FindMenuItem @0x14193b180: m_menus' entry of that name, its m_button (the SystemDropdown).</summary>
     object MenuItem(string name)
     {
-        if (Host.Child("m_menus") is not AsObject menus) return null;
+        if (Host?.Entity == null || Host.Child("m_menus") is not AsObject menus) return null;
         var entry = Host.Invoke(menus, "getChildByName", name);
         return Rt.IsNullish(entry) ? null : Host.Invoke(entry, "getChildByName", "m_button") is { } b && !Rt.IsNullish(b) ? b : null;
     }
@@ -651,7 +651,11 @@ public sealed class GameMenuController : UiController
         UpdateCharacterAbilityNotify();
     }
 
-    /// <summary>SetMenuEnable @0x141939770.</summary>
+    /// <summary>The kept m_enabled state of an entry (SetMenuEnable's SetAt): enabled when none is kept.</summary>
+    public bool IsMenuEnabled(int id) => !enabled.TryGetValue(id, out int v) || v != 0;
+
+    /// <summary>SetMenuEnable @0x141939770: setMenuEnable on the top entry's drop-down when the movie has it, and the state
+    /// kept for the next build. Without the movie only the state is kept.</summary>
     public void SetMenuEnable(int id, bool on)
     {
         if (MenuItem(MenuName(Table.FindTopId(id))) is { } b) Host.Invoke(b, "setMenuEnable", MenuName(id), on);

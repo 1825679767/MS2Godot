@@ -53,6 +53,9 @@ public partial class LiveSession
     /// <summary>CUIService::OpenDialog(id) and by-name open for CGuideActionOpenDialog::vfunc_3 (guideaction.cpp:377-392).</summary>
     public Action<int> OpenDialogById { get; set; }
     public Action<string> OpenDialogByName { get; set; }
+    /// <summary>CGuideActionSideNpcTalk::vfunc_3 (guideaction.cpp:1379-1393): a guide event's side NPC talk for the HUD's
+    /// UISidePopupTalk (0x4f57); nothing shows while no HUD listens, as the client's without the UI object.</summary>
+    public event Action<GuideSideTalk> GuideSideTalkRequested;
 
     /// <summary>The guide's field data (WorldService::GetFieldData) of a field id, kept for the last id asked: the guide asks each tick.</summary>
     Ms2.Formats.World.FieldData GuideFieldData(int id)
@@ -255,6 +258,18 @@ public partial class LiveSession
         /// as the client's while no dialog object is there.</summary>
         public override GuideDialog FindDialog(string name) => s.FindDialogOf?.Invoke(name);
         public override void SmartRecommend(int code) => s.OnSmartRecommendRequested(code);
+        public override void ShowSideNpcTalk(GuideSideTalk talk)
+        {
+            if (LiveCheck) GD.Print($"live: guide side talk script {string.Join(",", talk.ScriptIds)} illust {talk.Illust} {(s.GuideSideTalkRequested != null ? "shown" : "no HUD")}");
+            s.GuideSideTalkRequested?.Invoke(talk);
+        }
+        /// <summary>CGuideActionGameMenuLimit::vfunc_3 (@0x141385ff0, guideaction.cpp:1306-1315): the HUD's game menu and
+        /// gamepad menu, each when there is one, get SetMenuEnable.</summary>
+        public override void SetMenuEnable(int menuId, int enable)
+        {
+            s.GuideHud?.SetGuideMenuEnable(menuId, enable);
+            if (LiveCheck) GD.Print($"live: guide menu limit {menuId} {enable}: {s.GuideHud?.GuideMenuState(menuId) ?? "no HUD"}");
+        }
         /// <summary>UIInventoryDialog::SetAlignMode (@0x141999d20).</summary>
         public override void SetInventoryTutorial(int mode) => s.InventoryAlignMode = mode;
         /// <summary>SetUseOpenAnim (@0x141a5d0a0).</summary>
@@ -494,6 +509,11 @@ public interface IGuideHudState
     int? InstrumentTab { get; }
     /// <summary>UIGameMenuDialog's IsMenuExpanded(name); null without the dialog.</summary>
     bool? MenuExpanded(string name);
+    /// <summary>The guide's GameMenuLimit: SetMenuEnable on the game menu (0x4e28) and the gamepad menu (0x4f63), each when there
+    /// is one, with the action's raw enabled value.</summary>
+    void SetGuideMenuEnable(int menuId, int enable);
+    /// <summary>The kept enable state of a menu entry on the game menu and the gamepad menu, for the live log.</summary>
+    string GuideMenuState(int menuId);
     /// <summary>The minimap's guide hold (UIMinimapDialog::FUN_141a3ad80) with OnTabKeyDown or OnTabKeyUp; nothing without the minimap.</summary>
     void SetMinimapMaximized(bool on);
     /// <summary>The item table's record, type, icon code and cube texture mesh of an item id (null, 0, 0 and false for an unknown id).</summary>

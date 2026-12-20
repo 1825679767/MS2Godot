@@ -39,6 +39,39 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>FindGameMenuDialog(0x4e28) (unit_1413a9df0_2.cpp:521): the HUD's game menu, an always-on dialog.</summary>
     public bool? MenuExpanded(string name) => gameMenu?.IsMenuExpanded(name);
 
+    /// <summary>CGuideActionGameMenuLimit::vfunc_3 (@0x141385ff0, guideaction.cpp:1306-1315): FindGameMenuDialog(0x4e28) and
+    /// Unk_GaGetUI(0x4f63), the pad menu's controller kept after its close as the client's dialog object.</summary>
+    public void SetGuideMenuEnable(int menuId, int enable) => GameMenuLimitAction.Apply(gameMenu, gamePadMenu, menuId, enable);
+
+    /// <summary>The live run's pointer over the game menu's top entry holding <paramref name="menuId"/>, which opens its
+    /// dropdown (the mouse-over the guide's "hover to expand menu" arrow asks for); the top entry's name, null without a hit.</summary>
+    internal string HoverGameMenuGroupScripted(int menuId)
+    {
+        if (gameMenu?.Table is not { } table || table.Find(table.FindTopId(menuId))?.Name is not { } name) return null;
+        return HoverGroupDropdown(name) ? name : null;
+    }
+
+    /// <summary>The open dropdown's list renderer of <paramref name="menuId"/> (SystemDropdown's list, put on the stage by
+    /// PopUpManager.show, one GameMenuRenderer per entry named by it): its CLIK enabled and the frame label it shows, for
+    /// the live log; null when no renderer of that name is up.</summary>
+    internal string GameMenuRendererScripted(int menuId)
+    {
+        if (gameMenuMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root || gameMenu?.Table.Find(menuId)?.Name is not { } name) return null;
+        var h = gameMenuMovie.Host;
+        var from = h.Get(root, "stage") as Ms2.Avm2.Flash.AsDisplayObject ?? root;
+        return Descendant(h, from, name) is { } r
+            ? $"renderer {name} enabled {Ms2.Avm2.Rt.ToString(h.Get(r, "enabled"))}, frame {Ms2.Avm2.Rt.ToString(h.Get(r, "currentLabel"))}"
+            : null;
+    }
+
+    /// <summary>Whether the game menu's top entry holding <paramref name="menuId"/> has its dropdown open.</summary>
+    internal bool GameMenuGroupExpandedScripted(int menuId) =>
+        gameMenu?.Table is { } table && table.Find(table.FindTopId(menuId))?.Name is { } name && gameMenu.IsMenuExpanded(name);
+
+    /// <summary>The live log's read-back of the kept game menu and pad menu states of an entry.</summary>
+    public string GuideMenuState(int menuId) =>
+        $"game menu {(gameMenu == null ? "none" : gameMenu.IsMenuEnabled(menuId) ? "on" : "off")}, pad menu {(gamePadMenu == null ? "none" : gamePadMenu.IsMenuEnabled(menuId) ? "on" : "off")}";
+
     /// <summary>CItemData's record, type, icon code and HasCubeTextureMesh, as the guide's equip and inventory checks read them.</summary>
     public Ms2.Ui.Items.ItemData GuideItemData(int itemId) => hudModel?.Tables.Items.Get(itemId);
     public int ItemType(int itemId) => hudModel?.Tables.Items.Get(itemId)?.Type ?? 0;
