@@ -214,6 +214,36 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>FUN_1406fb610 / IsNpcInField (FUN_1406fbb50): an npc whose pair has a time window is only there while the
+    /// window is open, for the quest npc of a housing portal and for its function-icon npc.</summary>
+    [Test]
+    [GameData]
+    public void MinimapHousingPortalSkipsNpcsOutsideTheirTimeWindow()
+    {
+        Model();
+        int indoor = HomeIcons().IndoorFields.First();
+        var timed = new HashSet<(int Npc, int Field)> { (11000002, indoor) };
+        bool open = false;
+        var icons = new MinimapIcons(packs, new NpcTable(packs, "en"), new GameStrings(packs, "en"),
+            new Dictionary<int, List<int>> { [indoor] = new() { 11000001, 11000002 } }, Array.Empty<int>(), null, timed, (n, f) => open);
+        NpcQuestMarks.Minimap Quest(string frame, int score) => new(new NpcQuestMarks.Mark(0, 100, 0), frame, "quest_epic", "guide " + frame, "t", score);
+        var c = new MinimapController { ImageName = "map/minimap/02000001.dds", LocalPlayer = () => (default, 90f, false), Viewport = NpcView };
+        c.FieldId = PortalField;
+        c.MapNameOf = id => icons.MapName(id);
+        c.NpcQuest = id => id == 11000002 ? Quest("quest_seasonal", 4) : NpcQuestMarks.Minimap.None;
+        var portals = new LivePortals(PortalField, null, null, null);
+        portals.Attach(new[] { PortalXblock(1, indoor, new Vec3(10, 20, 0)) });
+        portals.Apply(PortalAdd(1));
+        c.WatchPortals(portals, icons, PortalField);
+        var h = Load(c, Model());
+        var portal = c.Marks.Single(m => m.HasPortal);
+        Assert.That(portal.Entity.Icon, Is.Not.EqualTo("quest"), "the seasonal npc's window is shut");
+        Assert.That(icons.GroupNpcs(PortalField, indoor), Is.EqualTo(new[] { 11000001 }));
+        open = true;
+        Assert.That(icons.GroupNpcs(PortalField, indoor), Is.EqualTo(new[] { 11000001, 11000002 }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void MinimapHousingTooltipListsFiveHomesAndThenDots()

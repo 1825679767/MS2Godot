@@ -37,21 +37,42 @@ public sealed class MinimapIcons
     /// CFieldMetaTable::GetGroupNpcs (fieldmetatable.cpp:540-558) of a portal's destination <paramref name="group"/>, asked from
     /// <paramref name="currentField"/>: from an indoor field the group's own npcs (FUN_1406fb610), from an outdoor one the npcs
     /// of every field in FUN_1406fc2f0(group) (the group and the fields its indoor portals reach), in ascending field id.
-    /// STILL-OPEN: the npcs' active time windows (FUN_1406fbb50) are not applied.
+    /// FUN_1406fb610 drops an npc whose (npc, field) pair has a time window the server time is outside of (FUN_1406fbb50).
     /// </summary>
     public IReadOnlyList<int> GroupNpcs(int currentField, int group)
     {
-        if (IsIndoor(currentField)) return NpcsOf(group);
-        if (connectedFields == null) return NpcsOf(group);
+        if (IsIndoor(currentField) || connectedFields == null) return Present(group);
+        var fields = connectedFields(group);
+        if (fields.Count == 1 && fields[0] == group) return Present(group);
         var all = new List<int>();
-        foreach (int f in connectedFields(group)) all.AddRange(NpcsOf(f));
+        foreach (int f in fields)
+            foreach (int id in NpcsOf(f))
+                if (Here(id, f)) all.Add(id);
         return all;
     }
 
     IReadOnlyList<int> NpcsOf(int field) => fieldNpcs.TryGetValue(field, out var list) ? list : Array.Empty<int>();
 
+    /// <summary>FUN_1406fb610 for one field: its npcs, as the table holds them when none of the field's pairs is timed (no
+    /// copy), else without the npcs outside their window.</summary>
+    IReadOnlyList<int> Present(int field)
+    {
+        var list = NpcsOf(field);
+        if (timedFields == null || !timedFields.Contains(field)) return list;
+        var open = new List<int>(list.Count);
+        foreach (int id in list)
+            if (Here(id, field)) open.Add(id);
+        return open;
+    }
+
+    /// <summary>FUN_1406fbb50: a pair without a time window is always there; one with a window only while it is open.</summary>
+    bool Here(int npc, int field) => timedNpcFields == null || !timedNpcFields.Contains((npc, field)) || npcOpen?.Invoke(npc, field) == true;
+
     readonly IReadOnlyDictionary<int, List<int>> fieldNpcs;
     readonly Func<int, IList<int>> connectedFields;
+    readonly HashSet<(int Npc, int Field)> timedNpcFields;
+    readonly HashSet<int> timedFields;
+    readonly Func<int, int, bool> npcOpen;
     readonly HashSet<int> indoor = new();
     readonly ICollection<int> taxiFields;
     readonly IReadOnlyDictionary<string, string> mapNames, functionNames;
@@ -71,10 +92,17 @@ public sealed class MinimapIcons
     /// file order) and m_taxi fields: the caller passes the field meta table it already holds, so the 1.8 MB
     /// fieldmetadata.xml is not read a second time here. The indoor fields come from the shared FieldData document.
     /// <paramref name="connectedFields"/> is the table's FUN_1406fc2f0 (FieldMeta.ConnectedFields): without it a group is only itself.
+    /// <paramref name="timedNpcFields"/> are the (npc, field) pairs with a time window (FieldMeta.TimedNpcFields) and
+    /// <paramref name="npcOpen"/> asks whether a timed pair's window is open now (the quest state's NpcFieldOpen); without
+    /// the set every npc is there.
     /// </summary>
-    public MinimapIcons(PackSet packs, NpcTable npcs, GameStrings text, IReadOnlyDictionary<int, List<int>> fieldNpcs, ICollection<int> taxiFields, Func<int, IList<int>> connectedFields = null)
+    public MinimapIcons(PackSet packs, NpcTable npcs, GameStrings text, IReadOnlyDictionary<int, List<int>> fieldNpcs, ICollection<int> taxiFields, Func<int, IList<int>> connectedFields = null,
+        HashSet<(int Npc, int Field)> timedNpcFields = null, Func<int, int, bool> npcOpen = null)
     {
         this.connectedFields = connectedFields;
+        this.timedNpcFields = timedNpcFields;
+        this.npcOpen = npcOpen;
+        if (timedNpcFields != null) { timedFields = new HashSet<int>(); foreach (var pair in timedNpcFields) timedFields.Add(pair.Field); }
         this.npcs = npcs;
         this.fieldNpcs = fieldNpcs;
         this.taxiFields = taxiFields;

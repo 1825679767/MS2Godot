@@ -80,4 +80,25 @@ public class MinimapIconsTablesTests
         }
         Assert.That(withNpc, Is.GreaterThan(0), "no field has a portal npc");
     }
+
+    /// <summary>IsNpcInField runs FUN_1406fbb50 on the destination: the portal npc whose (npc, field) pair has a time window is
+    /// skipped while the window is shut, and found again once it is open.</summary>
+    [Test]
+    [GameData]
+    public void PortalNpcSkipsAnNpcOutsideItsTimeWindow()
+    {
+        using var packs = Packs();
+        var meta = FieldMeta.Load(packs);
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var plain = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys);
+        int field = meta.FieldNpcs.Keys.First(f => plain.PortalNpc(0, f) != null);
+        int npc = plain.PortalNpc(0, field).Id;
+        bool open = false;
+        var timed = new HashSet<(int Npc, int Field)> { (npc, field) };
+        var icons = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys, null, timed, (n, f) => open);
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.Not.EqualTo(npc), "shut window");
+        open = true;
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.EqualTo(npc), "open window");
+    }
 }

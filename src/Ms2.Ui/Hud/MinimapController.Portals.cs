@@ -54,12 +54,17 @@ public sealed partial class MinimapController
     /// GetBestNpcQuestState. Every quest event bumps the quest stamp, which drops the cached answers.</summary>
     public Func<int, int, bool> PortalNpcMaskPass = (_, _) => true;
 
+    /// <summary>The quest state's NpcFieldOpen (FUN_1406fbb50's server-time check) for a timed (npc, field) pair; shut until the
+    /// session carries the term windows, as in the quest log and the world map.</summary>
+    public Func<int, int, bool> NpcFieldOpen = (_, _) => false;
+
     /// <summary>
     /// FindPortalNpc's quest half (uiminimapentity.cpp:399-415, CQuestManager::GetBestNpcQuestState @0x1416d1800): the best
     /// quest state (the highest score, the first npc on a tie) among the npcs of the portal's destination field, as the
     /// quest icon the portal is then drawn with; null when none has a quest. Read again after each quest event.
     /// The candidates are GetGroupNpcs(the current field, the destination) minus the npcs the quest masks hide
-    /// (CQuestMaskTable::CheckNpc(group, npc), <see cref="PortalNpcMaskPass"/>). STILL-OPEN: the npcs' active time windows.
+    /// (CQuestMaskTable::CheckNpc(group, npc), <see cref="PortalNpcMaskPass"/>) and the npcs outside their active time window
+    /// (<see cref="MinimapIcons.GroupNpcs"/>).
     /// </summary>
     MinimapIcons.PortalQuest BestPortalQuest(MinimapIcons icons, int field)
     {
