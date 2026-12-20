@@ -79,6 +79,75 @@ public class NoticeFamilyPortTests
         Assert.That(map.Count, Is.Zero);
     }
 
+    [Test]
+    public void ThePrimeTableAndThePickSizeFollowAtlcollH()
+    {
+        // s_anPrimes (atlcoll.h:2273): the table past 65537 has 82571, 104033, 131101, 165161, 208067, 262147 ...
+        Assert.That(AtlUintMap<int>.PickSize(0), Is.EqualTo(17u));
+        Assert.That(AtlUintMap<int>.PickSize(39), Is.EqualTo(53u));                // 52
+        Assert.That(AtlUintMap<int>.PickSize(49153), Is.EqualTo(65537u));          // 65537.33 truncates to the prime itself
+        Assert.That(AtlUintMap<int>.PickSize(49154), Is.EqualTo(82571u));
+        Assert.That(AtlUintMap<int>.PickSize(78000), Is.EqualTo(104033u));         // 104000
+        Assert.That(AtlUintMap<int>.PickSize(98326), Is.EqualTo(131101u));         // 131101.33 truncates to the prime itself
+        Assert.That(AtlUintMap<int>.PickSize(120000), Is.EqualTo(165161u));
+        Assert.That(AtlUintMap<int>.PickSize(156000), Is.EqualTo(208067u));        // 208000
+        Assert.That(AtlUintMap<int>.PickSize(196000), Is.EqualTo(262147u));        // 261333
+        Assert.That(AtlUintMap<int>.PickSize(240000), Is.EqualTo(330287u));
+    }
+
+    [Test]
+    public void AMapGrowsWithItsCountShrinksBelowAQuarterAndRemoveAllStartsOver()
+    {
+        var map = new AtlUintMap<int>();
+        for (uint k = 0; k < 120; k++) map.SetAt(k, 0);      // 39 -> 53 bins, 120 > 119 -> 163 bins
+        Assert.That(map.BinCount, Is.EqualTo(163));
+        // FreeNode (atlcoll.h:2572): below floor(163 / 4) = 40 elements the table shrinks to PickSize(count)
+        for (uint k = 0; k < 80; k++) map.RemoveKey(k);      // 40 left: not below 40
+        Assert.That(map.BinCount, Is.EqualTo(163));
+        map.RemoveKey(80);                                   // 39 -> PickSize(39) = 53
+        Assert.That(map.BinCount, Is.EqualTo(53));
+        // the low threshold of a table under 83 bins is 0: a small table never shrinks
+        for (uint k = 81; k < 119; k++) map.RemoveKey(k);
+        Assert.That((map.Count, map.BinCount), Is.EqualTo((1, 53)));
+        for (uint k = 0; k < 120; k++) map.SetAt(k, 0);
+        map.RemoveAll();                                     // InitHashTable(PickSize(0)): 17 bins again
+        Assert.That((map.Count, map.BinCount), Is.EqualTo((0, 17)));
+    }
+
+    [Test]
+    public void AShrinkRehashKeepsTheBinOrderOfTheClient()
+    {
+        // the walk after a shrink: old bins in order, each chain head first, every pair pushed at the head of its new bin
+        var map = new AtlUintMap<int>();
+        for (uint k = 0; k < 120; k++) map.SetAt(k, 0);      // 163 bins, every key alone in its bin
+        for (uint k = 0; k < 81; k++) map.RemoveKey(k);      // 39 left (81..119) -> 53 bins
+        Assert.That(map.BinCount, Is.EqualTo(53));
+        // 81..119 sit alone in their old bins, walked ascending, so within a new bin the larger key was pushed last = head
+        var got = map.InOrder().Select(p => p.Key).ToList();
+        Assert.That(got.Count, Is.EqualTo(39));
+        foreach (var chain in got.GroupBy(k => k % 53)) Assert.That(chain.ToList(), Is.EqualTo(chain.OrderByDescending(k => k).ToList()));
+        Assert.That(got.Select(k => k % 53), Is.Ordered);
+    }
+
+    [Test]
+    public void OneIdMapHoldsEveryNoticeEventLikeTheClientsEventManager()
+    {
+        // GameEventManagerCli::Add (:211): an id held by any event type is rejected; Packet2 removes only held ids
+        var n = new GameNotices(null);
+        n.Apply(new GameEventMessage(1, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+        { HotTimes = new[] { new SpecialAbilityHotTimeEvent(5, false, "1", "1", "hot") } });
+        n.Apply(Board(1, new StringBoardEvent(5, 0, "board")));                 // same id, another type: rejected
+        Assert.That(Joined(n), Is.EqualTo("hot       "));
+        // a hot time without text still holds its id: a later StringBoard of that id is rejected as well
+        n.Apply(new GameEventMessage(1, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+        { HotTimes = new[] { new SpecialAbilityHotTimeEvent(6, false, "1", "1", "") } });
+        n.Apply(Board(1, new StringBoardEvent(6, 0, "late")));
+        Assert.That(n.Count, Is.EqualTo(1));
+        n.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 6 }, false));
+        n.Apply(Board(1, new StringBoardEvent(6, 0, "late")));                  // freed by the removal
+        Assert.That(n.Count, Is.EqualTo(2));
+    }
+
     sealed class Probe
     {
         public readonly List<string> Texts = new();

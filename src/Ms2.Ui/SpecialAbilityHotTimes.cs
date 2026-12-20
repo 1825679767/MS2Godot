@@ -13,7 +13,7 @@ namespace Ms2.Ui;
 public sealed class SpecialAbilityHotTimes
 {
     readonly Func<int, bool> perMille;
-    readonly Dictionary<int, (bool PcBang, Dictionary<int, int> Rates, string Text)> events = new();
+    readonly AtlUintMap<(bool PcBang, Dictionary<int, int> Rates, string Text)> events = new();   // m_38, a CAtlMap: its walks follow the bins
     readonly Dictionary<int, int> normal = new();    // m_b0
     readonly Dictionary<int, int> pcBang = new();    // m_c0
 
@@ -68,20 +68,22 @@ public sealed class SpecialAbilityHotTimes
                 // Packet0 / Packet1 -> Add (:211-220): an id already held is not added again; else OnStart (:715-724)
                 foreach (var e in m.HotTimes)
                 {
-                    if (events.ContainsKey(e.Id)) continue;
-                    events[e.Id] = Held(e);
+                    if (events.ContainsKey((uint)e.Id)) continue;
+                    events.SetAt((uint)e.Id, Held(e));
                     changed = true;
                 }
                 break;
             case 2:
                 // Packet2 -> Remove (:171-185, :223-233): vfunc_6 (:728) -> RemoveHotTimeEvent
-                foreach (int id in m.RemovedIds) changed |= events.Remove(id);
+                foreach (int id in m.RemovedIds) changed |= events.RemoveKey((uint)id);
                 break;
             case 3:
                 // Packet3 -> Update (:236-242): vfunc_7 (gameeventbase.cpp:202-207) runs the old one's vfunc_6, then OnStart
                 foreach (var e in m.HotTimes)
                 {
-                    events[e.Id] = Held(e);
+                    // the old one's RemoveHotTimeEvent, then the new one's AddHotTimeEvent: the id leaves its bin and comes back at the head
+                    events.RemoveKey((uint)e.Id);
+                    events.SetAt((uint)e.Id, Held(e));
                     changed = true;
                 }
                 break;
@@ -101,20 +103,21 @@ public sealed class SpecialAbilityHotTimes
     /// <paramref name="pcBang"/> a PC bang one does (m_d4). The flags are the held events' kinds, whatever rates they carry.</summary>
     public bool HasHotTime(bool pcBang)
     {
-        foreach (var (pc, _, _) in events.Values) if (!pc || pcBang) return true;
+        foreach (var kv in events.InOrder()) if (!kv.Value.PcBang || pcBang) return true;
         return false;
     }
 
     /// <summary>UIUpperHudDialog::GetHotTimeTooltip @0x141358b20 (uiupperhuddialog.cpp:877): the held events' texts in their order,
     /// a PC bang event's only for a PC bang player, empty ones skipped, a line break after each but the last event of the list
-    /// (also when that one is skipped). "" when there is no text (the client shows no tooltip). The client's order is its
-    /// hash map's; here it is the arrival order while no event has ended.</summary>
+    /// (also when that one is skipped). "" when there is no text (the client shows no tooltip). The order is the client's
+    /// CAtlMap order (<see cref="AtlUintMap{TValue}"/>), so the last node is the one without a break.</summary>
     public string Tooltip(bool pcBang)
     {
         var text = new System.Text.StringBuilder();
         int i = 0, last = events.Count - 1;
-        foreach (var (pc, _, t) in events.Values)
+        foreach (var kv in events.InOrder())
         {
+            var (pc, _, t) = kv.Value;
             bool tail = i++ == last;
             if (pc && !pcBang) continue;
             if (t.Length == 0) continue;
@@ -127,7 +130,7 @@ public sealed class SpecialAbilityHotTimes
     /// <summary>GameEventManagerCli::Clear (:98-107): every event's vfunc_6.</summary>
     public void Clear()
     {
-        events.Clear();
+        events.RemoveAll();
         Rebuild();
     }
 
@@ -137,8 +140,9 @@ public sealed class SpecialAbilityHotTimes
         Version = unchecked(Version + 1);
         normal.Clear();
         pcBang.Clear();
-        foreach (var (pc, rates, _) in events.Values)
+        foreach (var kv in events.InOrder())
         {
+            var (pc, rates, _) = kv.Value;
             var sum = pc ? pcBang : normal;
             foreach (var (k, v) in rates) sum[k] = (sum.TryGetValue(k, out int x) ? x : 0) + v;
         }

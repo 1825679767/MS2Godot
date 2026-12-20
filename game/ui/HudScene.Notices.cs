@@ -25,6 +25,9 @@ public partial class HudScene
         var hud = upperHudSide;
         hud.HotTimes = live.HotTimes;
         hud.Notices = live.Notices;
+        hud.Party = live.Party;
+        Action<Ms2.Net.Packets.PartyMessage> partyApplied = _ => hud.UpdateSearchDungeon();   // handler 0x53 (OnSearchDungeonPacket)
+        live.Party.Applied += partyApplied;
         Action changed = hud.ShowPendingNotice;
         Action<string> open = OpenNoticeLink;
         live.Notices.Changed += changed;
@@ -32,9 +35,11 @@ public partial class HudScene
         unwatchGameNotices = () =>
         {
             live.Notices.Changed -= changed;
+            live.Party.Applied -= partyApplied;
             hud.OpenLink -= open;
         };
         hud.ShowPendingNotice();
+        hud.UpdateSearchDungeon();
     }
 
     /// <summary>OpenEventBrowser (uiupperhuddialog.cpp:537): UIWebBrowserBase::Navigate(FUN_1401d4330(link, 0), once) of 0x4e6a, the

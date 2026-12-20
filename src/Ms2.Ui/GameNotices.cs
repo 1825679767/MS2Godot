@@ -17,7 +17,8 @@ public sealed class GameNotices
 {
     readonly Func<int, string> boardText;
     readonly AtlUintMap<string> texts = new();   // m_c18 CAtlMap<unsigned, CStringW>
-    readonly HashSet<int> boardIds = new(), linkIds = new();
+    readonly HashSet<int> held = new();          // GameEventManagerCli m_events: one id map over every notice event type
+    readonly HashSet<int> linkIds = new();       // which of the held ids is the link event
     bool dirty;
 
     /// <param name="boardText">CStringTable::FUN_141811980(0x40, id): the StringBoardText table's text ("" without one).</param>
@@ -54,20 +55,22 @@ public sealed class GameNotices
         {
             case 0:
             case 1:
+                // Add (gameeventmanagercli.cpp:211): an id held by any event type is rejected, a text-less event still holds its id
                 foreach (var e in m.EventContexts)
-                    if (e is StringBoardEvent { } b && !boardIds.Contains(b.Id)) changed |= Start(b);
-                    else if (e is StringBoardLinkEvent { } l && !linkIds.Contains(l.Id)) changed |= Start(l);
+                    if (e is StringBoardEvent { } b && held.Add(b.Id)) changed |= Start(b);
+                    else if (e is StringBoardLinkEvent { } l && held.Add(l.Id)) changed |= Start(l);
                 foreach (var h in m.HotTimes)
-                    if (!HasText(h.Id)) changed |= SetText(h.Id, h.Text);
+                    if (held.Add(h.Id)) changed |= SetText(h.Id, h.Text);
                 break;
             case 2:
-                foreach (int id in m.RemovedIds) changed |= End(id);
+                foreach (int id in m.RemovedIds)
+                    if (held.Remove(id)) changed |= End(id);   // Packet2 removes only what m_events holds
                 break;
             case 3:
                 foreach (var e in m.EventContexts)
-                    if (e is StringBoardEvent b) { changed |= End(b.Id); changed |= Start(b); }
-                    else if (e is StringBoardLinkEvent l) { changed |= End(l.Id); changed |= Start(l); }
-                foreach (var h in m.HotTimes) { changed |= End(h.Id); changed |= SetText(h.Id, h.Text); }
+                    if (e is StringBoardEvent b) { changed |= End(b.Id); held.Add(b.Id); changed |= Start(b); }
+                    else if (e is StringBoardLinkEvent l) { changed |= End(l.Id); held.Add(l.Id); changed |= Start(l); }
+                foreach (var h in m.HotTimes) { changed |= End(h.Id); held.Add(h.Id); changed |= SetText(h.Id, h.Text); }
                 break;
         }
         if (changed) Changed?.Invoke();
@@ -78,17 +81,14 @@ public sealed class GameNotices
     {
         bool had = texts.Count > 0;
         texts.RemoveAll();
-        boardIds.Clear();
+        held.Clear();
         linkIds.Clear();
         Link = "";
         if (had) { dirty = true; Changed?.Invoke(); }
     }
 
-    bool HasText(int id) => texts.ContainsKey((uint)id);
-
     bool Start(StringBoardEvent e)
     {
-        boardIds.Add(e.Id);
         // GameEventStringBoardCli::OnStart (:907): a non-zero string id takes the table's text
         string text = e.StringId != 0 ? boardText(e.StringId) : e.Text;
         return SetText(e.Id, text);
@@ -103,7 +103,6 @@ public sealed class GameNotices
 
     bool End(int id)
     {
-        boardIds.Remove(id);
         if (linkIds.Remove(id)) Link = "";   // vfunc_6: FUN_14047dae0("")
         return RemoveText(id);
     }

@@ -18,7 +18,17 @@ public sealed class UpperHudController : UiController
     public bool MouseMode, GamePadMode;
     public int PcBangGrade = -1;
     public int PcBangReceivable;
-    public bool PartySearching;
+    /// <summary>The party book whose search permissions drive m_searchDungeon (CPartyManager::IsAnySearching, partymanager.cpp:557).</summary>
+    public Ms2.Net.Packets.PartyBook Party;
+    bool PartySearching => Party?.IsAnySearching ?? false;
+
+    /// <summary>UpdateSearchDungeon (uiupperhuddialog.cpp:810), run by every Party packet (0x53, OnSearchDungeonPacket :679):
+    /// the icon shows while the party or a dungeon match search is registered.</summary>
+    public void UpdateSearchDungeon()
+    {
+        if (Host?.Entity == null) return;
+        Host.SetVisible(Host.Child("m_searchDungeon"), PartySearching);
+    }
     public int MaidReady;
 
     /// <summary>
@@ -113,7 +123,7 @@ public sealed class UpperHudController : UiController
         ShowPendingNotice();
         ResetClock();
         RefreshPcBang();
-        Host.SetVisible(Host.Child("m_searchDungeon"), PartySearching);      // UpdateSearchDungeon
+        UpdateSearchDungeon();
         RefreshNotice();
         Host.Invoke("arrangePos");
         UpdateMaidReadyCount();
@@ -256,7 +266,8 @@ public sealed class UpperHudController : UiController
             UpdateMaidReadyCount();
             UpdateHotTime(false);
         }
-        UpdateNoticeScroll((float)delta);
+        lastNoticeDelta = (float)delta;
+        UpdateNoticeScroll(lastNoticeDelta);
     }
 
     /// <summary>SetChildText(root, "mesoText" / "maratText", number) (uiupperhuddialog.cpp:325; status events 8 and 11).</summary>
@@ -318,7 +329,8 @@ public sealed class UpperHudController : UiController
     string notice = "";
     bool noticeOnce;
     float noticeSpeed = 50f, noticePos;
-    int noticeY, noticeWidth;
+    int noticeY, noticeWidth, noticeBoxWidth;
+    float lastNoticeDelta;   // the last frame's time, which RefreshNotice applies again (uiupperhuddialog.cpp:840)
     int lastNoticeX = int.MinValue;
 
     /// <summary>The start x of a notice (0x1d6) and the gap the repeated text is padded by.</summary>
@@ -378,11 +390,13 @@ public sealed class UpperHudController : UiController
         var repeat = new System.Text.StringBuilder(notice.Length * count);
         for (int i = 0; i < count; i++) repeat.Append(notice);
         Host.Set(noticeText, "htmlText", repeat.ToString());
-        Host.Set(noticeText, "width", (double)(int)(Rt.ToNumber(Host.Get(noticeText, "textWidth")) + 20.0));
+        noticeBoxWidth = (int)(Rt.ToNumber(Host.Get(noticeText, "textWidth")) + 20.0);
+        Host.Set(noticeText, "width", noticeBoxWidth);
+        Host.Set(noticeText, "y", noticeY);   // the field keeps its own y; only x scrolls
         noticePos = NoticeStartX;
         noticeOnce = false;
         lastNoticeX = int.MinValue;
-        UpdateNoticeScroll(0f);
+        UpdateNoticeScroll(lastNoticeDelta);
     }
 
     /// <summary>UpdateNoticeScroll (:770): moves the field left by the speed times the frame time; a field that scrolled out its
@@ -397,7 +411,7 @@ public sealed class UpperHudController : UiController
             if (x < -noticeWidth) { noticePos = 0f; x = 0; }
             PlaceNotice(x);
         }
-        else if (x > -(int)Math.Ceiling(Rt.ToNumber(Host.Get(noticeText, "width")))) PlaceNotice(x);
+        else if (x > -noticeBoxWidth) PlaceNotice(x);   // -(int)ceil(width): the box width is an integer
         else RefreshNotice();
     }
 
@@ -405,8 +419,7 @@ public sealed class UpperHudController : UiController
     {
         if (x == lastNoticeX) return;
         lastNoticeX = x;
-        Host.Set(noticeText, "x", (double)x);
-        Host.Set(noticeText, "y", (double)noticeY);
+        Host.Set(noticeText, "x", x);   // an int: the runtime's cached box, no allocation per moved pixel
     }
 
     /// <summary>UpdateMaidReadyCount (uiupperhuddialog.cpp:710) through SetButtonBadge.</summary>
