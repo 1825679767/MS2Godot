@@ -29,6 +29,15 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public sealed partial class AvatarView : Node
 {
+    /// <summary>
+    /// What a model view's camera draws. The client marks a model view's roots unlightable (SetUnlightable,
+    /// unit_141567000.cpp:679-687): its shimmer pass skips those (unit_14150c5e0.cpp:104-105), so no haze; and so does the
+    /// glow click's material swap (MS2MaterialSwapProcessor FUN_1414cfce0, ms2materialswapprocessor.cpp:96-117), which runs
+    /// on the main view only (PostProcessingService::CreateGlowClick @0x1416a92e0): no glow pass twin draws in a model view
+    /// (a model built while a field wants the glow pass has them, ModelBuilder.AddGlowTwin).
+    /// </summary>
+    public const uint ModelViewMask = ~Field.ShimmerLayer & GlowPass.MainMask;
+
     const float Near = 10f, Far = 100000f, TargetHeight = CharTargetHeight, EyeDistance = 190f;
     /// <summary>The character camera's target height above the feet (the target a <c>targetDrop</c> is measured from).</summary>
     public const float CharTargetHeight = 65f;
@@ -170,9 +179,7 @@ public sealed partial class AvatarView : Node
             {
                 Fov = Mathf.RadToDeg(fov), Near = Near, Far = Far, KeepAspect = Camera3D.KeepAspectEnum.Height, Current = true,
                 Compositor = Ms2Bloom.GammaOut(),   // character_lit writes gamma values
-                // the client marks a model view's roots unlightable (SetUnlightable, unit_141567000.cpp:679-687) and its shimmer
-                // pass skips those (unit_14150c5e0.cpp:104-105): no haze in a model view
-                CullMask = ~Field.ShimmerLayer & 0xFFFFF,
+                CullMask = ModelViewMask,   // unlightable model view: no haze, no glow pass twins
             };
             view.AddChild(camera);
             return true;

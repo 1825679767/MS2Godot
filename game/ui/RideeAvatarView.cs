@@ -74,7 +74,7 @@ public sealed partial class RideeAvatarView : Node
             {
                 Fov = Mathf.RadToDeg(2f * MathF.Atan(halfH)), Near = Near, Far = Far, KeepAspect = Camera3D.KeepAspectEnum.Height,
                 Current = true, Compositor = Ms2Bloom.GammaOut(),   // character_lit writes gamma values
-                CullMask = ~Field.ShimmerLayer & 0xFFFFF,   // unlightable model view: no haze (AvatarView)
+                CullMask = AvatarView.ModelViewMask,   // unlightable model view: no haze, no glow pass twins (AvatarView)
             };
             v.view.AddChild(camera);
             // the client's (x, y, z) is Godot's (x, z, -y)
