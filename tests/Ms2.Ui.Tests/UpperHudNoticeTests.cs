@@ -180,7 +180,7 @@ public partial class HudTests
 #if !DEBUG
     [Test]
     [GameData]
-    public void TheScrollingNoticeBoxesNoDoublePerMovedPixel()
+    public void TheScrollingNoticeAllocatesNothingPerFrame()
     {
         var (c, _, n, _) = NoticeHud();
         n.Apply(Board(1, new StringBoardEvent(7, 0, "Found a bug? Report it on the forum")));
@@ -188,7 +188,7 @@ public partial class HudTests
         ulong t = 10_000;
         c.Process(t);
         long bytes = Alloc.Least(() => { for (int i = 0; i < 300; i++) { t += 16; c.Process(t); } });
-        Assert.That(bytes, Is.LessThan(8192), "x moves about every frame at 50 px/s: an int (cached box), no boxed double; two boxed doubles per frame measured 11.5 KB over 300 frames, the rest is the host call itself");
+        Assert.That(bytes, Is.EqualTo(0), "x moves about every frame at 50 px/s: the runtime's cached int box, nothing allocated per moved pixel");
     }
 #endif
 }

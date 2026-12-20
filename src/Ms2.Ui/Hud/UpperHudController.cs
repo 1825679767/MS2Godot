@@ -419,7 +419,7 @@ public sealed class UpperHudController : UiController
     {
         if (x == lastNoticeX) return;
         lastNoticeX = x;
-        Host.Set(noticeText, "x", x);   // an int: the runtime's cached box, no allocation per moved pixel
+        Host.Set(noticeText, "x", Rt.Box(x));   // the runtime's cached box: a bare int would box a new object per moved pixel
     }
 
     /// <summary>UpdateMaidReadyCount (uiupperhuddialog.cpp:710) through SetButtonBadge.</summary>
