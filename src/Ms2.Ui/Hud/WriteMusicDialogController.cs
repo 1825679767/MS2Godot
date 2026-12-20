@@ -749,7 +749,7 @@ public sealed class WriteMusicDialogController : UiController
                     Host.Set(clip, "y", y);
                     Host.Invoke(clip, "setActualSize", w - 1, 3);
                     Host.Invoke(clip, "setColor", (double)TabColors[tab]);
-                    SetTooltip(clip, NoteTooltip(tab, pitch));
+                    Host.SetTooltipText(clip, NoteTooltip(tab, pitch));   // ASUIComponent::SetTooltipText
                     noteClips.Add(clip);
                 });
             }
@@ -764,13 +764,5 @@ public sealed class WriteMusicDialogController : UiController
             string label = IsPerBar ? step.ToString() : $"{sec / 60:00}:{sec % 60:00}";
             SetText(Host.Child("m_lineStep" + i, playLine), label);
         }
-    }
-
-    /// <summary>ASUIComponent::SetTooltipText @0x1422c7b40: the component's tooltipData text.</summary>
-    void SetTooltip(object c, string text)
-    {
-        var data = Host.Get(c, "_tooltipData");
-        if (!Rt.IsNullish(data)) Host.Set(data, "text", text);
-        else Host.Set(c, "tooltipData", Host.Obj(("id", text)));
     }
 }
