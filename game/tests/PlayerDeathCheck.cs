@@ -36,6 +36,9 @@ public partial class PlayerDeathCheck : Node3D
     BlobShadow shadow;
     PlayerTombstone tomb;
     string tombHit;
+    bool popupDone;
+    int popupWait;
+    ulong physicsAt;
     PackSet packs;
     ModelBuilder builder;
     MethodInfo step;
@@ -96,6 +99,16 @@ public partial class PlayerDeathCheck : Node3D
     // the phases run a frame apart so a window draws the pose before its shot
     public override void _Process(double delta)
     {
+        // the tomb's pick body reaches the physics space on a physics tick, which a headless run's frames can outrun: the
+        // revival waits for the popup pick check (TombPopup, run from _PhysicsProcess)
+        if (frames >= 29 && !popupDone)
+        {
+            if (++popupWait < 20000) return;
+            bool built = tomb != null && IsInstanceValid(tomb);
+            fails.Add(built ? $"tomb popup: no physics tick after the tomb was built (physics frames {Engine.GetPhysicsFrames()} from {physicsAt})"
+                : "tomb popup: the dead player's tomb was never built (no tomb node to pick), so its popup pick did not run");
+            popupDone = true;
+        }
         frames++;
         try
         {
@@ -153,6 +166,7 @@ public partial class PlayerDeathCheck : Node3D
         tomb = PlayerTombstone.Build(this, packs, builder, pc, InDeath, false, true);
         if (tomb == null) { fails.Add("tomb not built"); return; }
         string initial = tomb.Current;
+        physicsAt = Engine.GetPhysicsFrames();
         // the field popup's scene-entity lookup (uipartydialog.cpp:3676-3686, pc.cpp:4084): the tomb's pick body names its PC
         var pickBody = tomb.GetNodeOrNull<StaticBody3D>("TombPick");
         var pickShape = pickBody?.GetChildOrNull<CollisionShape3D>(0)?.Shape as BoxShape3D;
@@ -200,6 +214,38 @@ public partial class PlayerDeathCheck : Node3D
                 $"the tomb after the hit: state {tomb.State.State}, shows '{next}' (damage entry '{tombHit}')");
         }
         GD.Print($"player death: tomb after the hit '{tomb.Current}', state {tomb.State.State}");
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (popupDone || tomb == null || !IsInstanceValid(tomb) || Engine.GetPhysicsFrames() < physicsAt + 3) return;
+        popupDone = true;
+        TombPopup();
+    }
+
+    /// <summary>
+    /// The field popup's pick on a ray through the tomb (uipartydialog.cpp:3676-3686): the ray meets the pick body and
+    /// <see cref="PlayerTombstone.OwnerOf"/> names the dead PC; the popup's own pick order (<c>FieldPopupPick</c>), with
+    /// the PC / pet and banner openers refusing, ends on the tomb owner's PC menu. Without the tomb loop nothing opens.
+    /// </summary>
+    void TombPopup()
+    {
+        var pickBody = tomb.GetNodeOrNull<StaticBody3D>("TombPick");
+        if (pickBody?.GetChildOrNull<CollisionShape3D>(0) is not { } shape) { fails.Add("tomb popup: no pick body"); return; }
+        var centre = shape.GlobalPosition;
+        float half = ((BoxShape3D)shape.Shape).Size.Y * 0.5f;   // start above the box: a ray from inside a body hits nothing
+        var from = centre + Vector3.Up * (half + 20f);
+        var to = centre + Vector3.Down * (half + 20f);
+        var space = GetWorld3D().DirectSpaceState;
+        var q = PhysicsRayQueryParameters3D.Create(from, to, PlayerTombstone.PickLayer);
+        using var hit = space.IntersectRay(q);
+        ulong? owner = hit.Count == 0 ? null : PlayerTombstone.OwnerOf((ulong)hit[PhysicsKeys.ColliderId]);
+        Expect(owner == pc.GetInstanceId(), $"a ray down through the tomb's box names {(owner is { } o ? o.ToString() : "nobody")}, not the dead PC {pc.GetInstanceId()}");
+        var opened = new List<ulong>();
+        bool took = new Ms2Godot.Ui.FieldPopupPick().Run(space, from, to, _ => 0f, _ => false, () => false, id => { opened.Add(id); return true; });
+        Expect(took && opened.Count == 1 && opened[0] == pc.GetInstanceId(),
+            $"the popup pick through the tomb opened {opened.Count} PC menus ({string.Join(",", opened)}), took {took}; wanted the dead PC {pc.GetInstanceId()}");
+        if (took && opened.Count == 1 && opened[0] == pc.GetInstanceId()) GD.Print($"player death: tomb popup pick opened the PC menu of {opened[0]}");
     }
 
     void TombGone() => Expect(tomb == null || !IsInstanceValid(tomb) || tomb.IsQueuedForDeletion(), "the tomb stayed after the revival");
