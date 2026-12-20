@@ -252,8 +252,9 @@ public partial class Player
     /// passed since the current one; an unsent current record goes out first, except that a walk record left for another
     /// state goes out in one packet with the new record. The state's own test (vfunc_22, StateVfunc22) also makes one: a
     /// walk makes a record every frame (KMS; GMS2: see WalkRecordByAge). m_b15d5 (<see cref="syncPushed"/>, set by MyPC::vfunc_110, mypc.cpp:1054) forces a
-    /// record and is cleared when one is made (:2308-2314).
-    /// STILL-OPEN: the other vfunc_110 call, PCBase::vfunc_68's move by a pushing platform (pcbase.cpp:1820-1823), is not ported.
+    /// record and is cleared when one is made (:2308-2314). Its setters: the push control after the state's update
+    /// (PCBase::vfunc_53, pcbase.cpp:3737-3741) and PCBase::vfunc_68's move with a force zone or a moving platform's carry
+    /// (pcbase.cpp:1772-1775, 1797-1823), both in Player (IntegrateStep: a pushed frame that moves).
     /// </summary>
     /// <summary>MyPC::FUN_141524a80(true) / Ridee::FUN_141706650(true) (mypc.cpp:1221-1226, ridee.cpp:906-960):
     /// forces an immediate state sync record before firing the first attack of a skill without a sequence. Zero allocations.</summary>
