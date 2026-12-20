@@ -112,7 +112,8 @@ public class ModelTextureResolveSweepTests
         Assert.That(ClientFinds(packs, "Resource/Model/Npc", "11/11004870/x.nif", "Crack009.dds"), Is.False, "control: npc sees no map table");
         var newMapGaps = missing.Where(kv => kv.Value.StartsWith("Resource/Model/Map/", StringComparison.OrdinalIgnoreCase) && !KnownMapGaps.Contains(kv.Key)).ToList();
         Assert.That(newMapGaps, Is.Empty, "map texture names no archive holds:\n" + string.Join("\n", newMapGaps.Select(kv => $"{kv.Key}\t{kv.Value}")));
-        var known = KnownCounts[env];
+        // the later GMS2 build (its LithBalance_01 feature is on) ships more models with unreleased test textures: 23 and 46
+        var known = env == "MS2_GMS2_DATA" && Ms2.Ui.LobbyFeatures.IsEnabledByName(packs, "LithBalance_01") ? (Npc: 23, Item: 46) : KnownCounts[env];
         Assert.That(unreadable, Is.Zero, "nifs the reader could not open hide their texture names");
         Assert.That(missPerArchive["Resource/Model/Npc"], Is.EqualTo(known.Npc), "npc texture names no archive holds:\n" + report);
         Assert.That(missPerArchive["Resource/Model/Item"], Is.EqualTo(known.Item), "item texture names no archive holds:\n" + report);
