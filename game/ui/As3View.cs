@@ -2176,7 +2176,9 @@ public partial class MaskShape : Node2D
 /// clamped and filtered) at the fill's image matrix, and a bitmap fill samples its bitmap the same way (the renderer's
 /// FillData for a complex fill, ShapeMeshProvider::GetFillData, sfr_render_03d.cpp:1420). A complex fill with neither
 /// a gradient nor a bitmap draws nothing (the client would read a null image there).</para>
-/// <para>STILL-OPEN: stroke caps and joins are Godot's (butt ends, no miter); strokes do not take part in a mask. A
+/// <para>Approximation (strokes): caps and joins are Godot's (butt ends, no miter); strokes do not take part in a mask. The client's
+/// movies make four strokes in ActionScript, all 1 to 3 px wide (the storm's closed minimap ring and three lines of the matinee and
+/// trigger-editor tools), so the end and corner shapes differ by under 2 px. A
 /// gradient stroke takes the gradient's colour at each point, blended along the segment, not per pixel. The node
 /// samples every texture with one mode, the first bitmap fill's (a gradient's clamp and filter otherwise), and a bitmap
 /// in an atlas region does not repeat inside its region. No client movie draws a bitmap fill or a gradient stroke.</para>
