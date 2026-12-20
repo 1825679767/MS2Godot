@@ -855,15 +855,19 @@ public sealed class LiveInteractObjects : ICastingEventListener
             if (list[i].TelescopeActive) OnTelescopeSkip(list[i]);
     }
 
-    /// <summary>SSG_INTERACT_ADD (mode 9, scenestategame.cpp:6310-6406): only mesh (1) and billboard (8) spawn dynamically.</summary>
+    /// <summary>SSG_INTERACT_ADD (mode 9, scenestategame.cpp:6310-6406): mesh (1) and billboard (8) rows spawn dynamically,
+    /// and, as a deliberate deviation from the stock client, gathering (6) rows too (<see cref="IsGatheringAdd"/>).
+    /// The client never looks up an existing entity here: every add factories a new entity at the sent transform
+    /// (FactoryEntity, :6332/:6351), so a field entity of the same name or position is never reused.</summary>
     void ApplyAdd(InteractObjectMessage m)
     {
         var row = table?.Get(m.RowId);
         if (row == null) return;
-        if (row.Type != InteractObjectMessage.KindMesh && row.Type != InteractObjectMessage.KindBillBoard) return;
+        bool gathering = IsGatheringAdd(row, m);
+        if (!gathering && row.Type != InteractObjectMessage.KindMesh && row.Type != InteractObjectMessage.KindBillBoard) return;
         // only these two entity models are made (:6332, :6351); any other leaves no object
         if (m.Model != "MS2InteractMesh" && m.Model != "MS2InteractActor") return;
-        if (m.Kind != InteractObjectMessage.KindMesh && m.Kind != InteractObjectMessage.KindBillBoard) return;
+        if (!gathering && m.Kind != InteractObjectMessage.KindMesh && m.Kind != InteractObjectMessage.KindBillBoard) return;
         if (string.IsNullOrEmpty(m.Name)) return;
         // the name stays as sent (SetName(strName), :6394): the starts and ends name it back to the server that way;
         // byName finds it under either case
@@ -893,7 +897,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
         {
             Name = key,
             RowId = m.RowId,
-            Kind = m.Kind,
+            // a gathering add is a gathering object whatever nKind it was sent with, as a field gathering object is
+            // (Attach: the row's type), so its later state, message and remove packets match it as kind 6
+            Kind = gathering ? InteractObjectMessage.KindGathering : m.Kind,
             State = m.State,
             Position = new Vec3(m.Position.X, m.Position.Y, m.Position.Z),
             Rotation = new Vec3(m.Rotation.X, m.Rotation.Y, m.Rotation.Z),
@@ -913,6 +919,18 @@ public sealed class LiveInteractObjects : ICastingEventListener
         Version++;
         host.OnObjectStateChanged(obj);
     }
+
+    /// <summary>
+    /// Deliberate deviation from the stock client, for parity with a server that spawns its gathering nodes: the client's
+    /// add takes only rows of type 1 or 8 (scenestategame.cpp:6330) and builds a CInteractGatheringObject only from a field
+    /// entity's interactID at load (worldservice_1.cpp:6895). A server whose field data names no gathering entities (their
+    /// interactIDs are 0, which the load skips: CInteractObjectData::Get gives no row) instead adds each node, row type 6,
+    /// sent with nKind 6 or 1. Such an add becomes a gathering object exactly like a field one (mastery mark, minimap icon,
+    /// the gathering message's hide and respawn, the daily-limit effect hide, the server's remove).
+    /// </summary>
+    static bool IsGatheringAdd(InteractObjectRow row, InteractObjectMessage m) =>
+        row.Type == InteractObjectMessage.KindGathering
+        && (m.Kind == InteractObjectMessage.KindGathering || m.Kind == InteractObjectMessage.KindMesh);
 
     /// <summary>SSG_INTERACT_REMOVE (mode 10, scenestategame.cpp:6408-6432 -> WorldService::FUN_141bc5d60).</summary>
     void ApplyRemove(InteractObjectMessage m)
