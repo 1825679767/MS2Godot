@@ -2861,7 +2861,11 @@ public partial class LiveSession : Node
             return;
         }
         if (!m.HasPlayerId) { ReadNotApplied("PremiumClub", m.Mode); return; }
-        if (m.PlayerId == selfObject) { Me.PremiumTime = m.EndTime; RedressOwn(); }   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
+        if (m.PlayerId == selfObject)
+        {
+            Me.PremiumTime = m.EndTime; RedressOwn();   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
+            QuickSlotGrayDirty?.Invoke();               // :8436-8437 MyPC::vfunc_108 -> FUN_1419f37f0(1): the quick slots' gray state (VIP items)
+        }
         else if (remote == null || !remote.SetPremiumTime(m.PlayerId, m.EndTime)) return;   // WorldService::FindPCById found no player: the client returns
         InventoryButtonsDirty?.Invoke();   // :8439-8441 the inventory dialog (0x4e2d)'s UpdateButtonState (bOpenBank reads IsVip)
     }
@@ -3409,6 +3413,10 @@ public partial class LiveSession : Node
     /// <summary>A raised level of any PC (OnLevelUp, scenestategame.cpp:9534): the inventory dialog, when it exists, runs
     /// UpdateButtonState.</summary>
     public Action InventoryButtonsDirty;
+
+    /// <summary>FUN_1419f37f0(1) (uimainplayerinfo.cpp:1527) for the own PC's premium club time (OnPremiumClub mode 0,
+    /// scenestategame.cpp:8436-8437): the quick slots' gray state is queued, so a VIP item on a slot follows the new IsVip.</summary>
+    public Action QuickSlotGrayDirty;
 
     /// <summary>The picked-up item's reward toast (UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> PickupRewardSink;

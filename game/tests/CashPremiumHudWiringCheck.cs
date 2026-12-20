@@ -17,6 +17,8 @@ namespace Ms2Godot.Tests;
 ///    ItemUseError == 7 -> OpenDialog(0x4f1b) -> UIVIPDialog opens (invenslot.cpp:1461).
 /// 3. With UIPcBangDialog closed, the PC bang 10s Godot.Timer fires and increments PcBang.ReceivableCount and
 ///    UpperHud.PcBangReceivable (uipcbangdialog.cpp:238-242).
+/// 4. PremiumClub mode 0 for the own PC queues the quick slots' gray state (OnPremiumClub @0x141739f90,
+///    scenestategame.cpp:8436-8437: MyPC::vfunc_108 -> FUN_1419f37f0(1)); another player's id does not.
 /// Quits with 0 when all checks pass, else 1.
 /// </summary>
 public partial class CashPremiumHudWiringCheck : Node
@@ -209,6 +211,21 @@ public partial class CashPremiumHudWiringDriver : Node
                     var upper = (UpperHudController)typeof(HudScene).GetField("upperHudSide", Private)!.GetValue(hud);
                     Check(upper != null && upper.PcBangReceivable == 1,
                         $"UpperHud.PcBangReceivable expected 1 after closed timer tick, got {upper?.PcBangReceivable}");
+                    stage = 4;
+                    return;
+                }
+                case 4:
+                {
+                    var info = (MainPlayerInfoController)typeof(HudScene).GetField("playerInfo", Private)!.GetValue(hud);
+                    if (info == null) { fails.Add("HudScene.playerInfo missing"); Finish(); return; }
+                    var onPremium = typeof(LiveSession).GetMethod("OnPremiumClub", Private)!;
+                    long end = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 86_400;
+                    info.FlushSlotRefresh();
+                    onPremium.Invoke(session, new object[] { new PremiumClub(PremiumClubKind.Time, 0, true, 2, end, Array.Empty<int>()) });
+                    Check(!info.HasPendingSlotRefresh, "another player's premium time must not queue the own quick slots");
+                    info.FlushSlotRefresh();
+                    onPremium.Invoke(session, new object[] { new PremiumClub(PremiumClubKind.Time, 0, true, 1, end, Array.Empty<int>()) });
+                    Check(info.HasPendingSlotRefresh, "the own premium time must queue the quick slots' gray state (FUN_1419f37f0(1))");
                     Finish();
                     return;
                 }

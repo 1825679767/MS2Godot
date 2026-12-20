@@ -212,6 +212,7 @@ public partial class HudScene : Node, IUiStageHost
             sinks.Own(v => livePortals.CashCouponSink = v, () => livePortals.CashCouponSink, (Action<int>)(id => EnsureRewardNotify()?.ShowCashCoupon(id)));
             sinks.Own(v => livePortals.GameMenuDirty = v, () => livePortals.GameMenuDirty, (Action)(() => gameMenu?.MarkDirty()));
             sinks.Own(v => livePortals.InventoryButtonsDirty = v, () => livePortals.InventoryButtonsDirty, (Action)(InventoryLevelButtons));
+            sinks.Own(v => livePortals.QuickSlotGrayDirty = v, () => livePortals.QuickSlotGrayDirty, (Action)(() => playerInfo?.QueueSlotRefresh(Ms2.Ui.Hud.MainPlayerInfoController.RefreshGray)));
             sinks.Own(v => livePortals.PetItemSlotRefresh = v, () => livePortals.PetItemSlotRefresh, (Action<long>)(uid => inventory?.RefreshItemSlot(uid)));   // petmanager.cpp:807, :833: the 0x4e2d dialog when open
             sinks.Own(v => livePortals.PetInfoInit = v, () => livePortals.PetInfoInit, (Action<bool, bool, int>)((up, attack, auto) => gameMenu?.InitPetInfo(up, attack, auto)));   // :810, :836: the 0x4e28 dialog when open
             WatchReconnect(livePortals);
