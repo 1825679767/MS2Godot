@@ -457,6 +457,7 @@ public partial class LiveSession
             if (await live.MouseKeyStep(step, frames, until, Shot, Check)) continue;     // a mouse button bound as a key (LiveSession.MouseKeyLive.cs)
             if (await live.BeautyShopStep(step, frames, until, Shot, Check)) continue;     // the beauty shop after a talk (LiveSession.BeautyLive.cs)
             if (await live.TalkDialogStep(step, hud, frames, until, Shot, Check)) continue;     // a talk's dialog closed by the talk's end (LiveSession.TalkDialog.cs)
+            if (await live.LeftoverStep(step, hud, frames, until, Shot, Check)) continue;     // the small UI leftover steps (LiveSession.LeftoverRuns.cs)
             if (await live.HomeInfoStep(step, hud, frames, until, Shot, Check)) continue;     // the home info steps (LiveSession.HomeInfoRuns.cs)
             if (await live.LinkStep(step, hud, frames, until, Shot, Check)) continue;     // the text link clicks (LiveSession.LinkRuns.cs)
             if (await live.WebBrowserStep(step, hud, frames, until, Shot, Check)) continue;     // the web browser windows (LiveSession.WebBrowserRuns.cs)
