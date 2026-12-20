@@ -186,6 +186,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else if (e is StatusEvent.Level or StatusEvent.Job) PushAllSlots();
     }
 
+    /// <summary>InvenSlot's UIQuestEventListener slots 1, 2 and 5 (vfunc_o178_1/2/5 @0x141405e20-e80, invenslot.cpp:735-751) call
+    /// FUN_14140c100 (:1785): IsItemUsedByQuest answers 0 or 1, never 2, so the slot is always refreshed (vfunc_10); the quest
+    /// mark of the item follows the quest state.</summary>
+    public void OnQuestChanged() => PushAllSlots();
+
     void PushAllSlots()
     {
         if (Host?.Entity == null) return;

@@ -3695,6 +3695,14 @@ public partial class HudScene : Node, IUiStageHost
 
     Action unwatchEventWidgets;
 
+    /// <summary>The open item slot windows' quest listeners (InvenSlot, PetSlot and StoreSlot vfunc_o178_1/2/5): their slots refresh.</summary>
+    void RefreshQuestSlots()
+    {
+        if (InventoryOpen) inventory.OnQuestChanged();
+        if (PetSystemOpen) petSystem.OnQuestChanged();
+        if (StoreOpen) store.OnQuestChanged();
+    }
+
     /// <summary>
     /// A quest update of the level guide quest the open panels show: the level-up package widget and the level-up guide
     /// window both read it (vfunc_o178_8 @0x140c59740 and @0x140f84f30), so the claim's reply (the quest rewarded) moves both.
@@ -3713,6 +3721,7 @@ public partial class HudScene : Node, IUiStageHost
                 gameMenu?.UpdateNotifyCount(0x4f18);
                 gameMenu?.OnType5QuestChanged();
                 gameMenu?.OnType7QuestChanged();
+                RefreshQuestSlots();
                 return;
             }
             // by index from the end: an update with no quest left closes the widget, whose unload takes it out of the list
@@ -3721,6 +3730,7 @@ public partial class HudScene : Node, IUiStageHost
             levelUpGuide?.OnQuestUpdated(id);
             levelUpPackage?.OnQuestUpdated(id);
             int qtype = questTable?.Quest(id)?.Type ?? -1;
+            if (qtype is not (3 or 4 or 5 or 7 or 10)) RefreshQuestSlots();   // the slots' vfunc_o178_1/2 are the dispatcher's default case
             if (qtype == 3)
             {
                 var rec3 = QuestLogSource()?.State.Get(id);

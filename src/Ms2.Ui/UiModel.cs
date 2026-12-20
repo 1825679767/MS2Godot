@@ -351,6 +351,8 @@ public sealed class UiModel
     /// item starts or advances (Kind 0) or is equipped for (Kind 1), with the link State (0 can start, 1 in progress,
     /// 2 complete). Null = no links.</summary>
     public Func<Items.Item, IReadOnlyList<Items.QuestItemLink>> QuestItemLinks;
+    /// <summary>CQuestManager::IsItemUsedByQuest (questmanager_2.cpp:1217): a quest links the item (GetQuestItemLinks is not empty).</summary>
+    public bool IsItemUsedByQuest(Items.Item item) => item != null && QuestItemLinks?.Invoke(item) is { Count: > 0 };
     /// <summary>The quest table an item tooltip's quest line names its quests from (GetQuestName, GetQuestData).</summary>
     public Ms2.Quest.QuestTable Quests;
     /// <summary>DAT_143ab291c, the own housing grade (<see cref="HousingState.Grade"/>) an install item's guide lines read;

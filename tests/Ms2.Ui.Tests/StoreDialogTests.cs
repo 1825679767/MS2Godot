@@ -3,6 +3,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -130,6 +131,34 @@ public class StoreDialogTests
         c.Close();
         pushed.Clear();
         model.Notify(StatusEvent.Level);
+        Assert.That(pushed, Is.Empty, "a closed window is not redrawn");
+    }
+
+    /// <summary>StoreSlot's UIQuestEventListener slots 1, 2 and 5 (storeslot.cpp:556-571) refresh a slot only when
+    /// IsItemUsedByQuest says a quest uses its item (FUN_14180ade0, :575).</summary>
+    [Test]
+    [GameData]
+    public void AQuestChangeRedrawsOnlyTheSlotsOfQuestItems()
+    {
+        Packs();
+        var book = NewBook();
+        var c = new StoreDialogController { Book = book };
+        var model = NewModel();
+        Load(c, model);
+        int usedId = 20300327, otherId = 20300328;
+        Assert.That(model.Tables.Items.Get(usedId) != null && model.Tables.Items.Get(otherId) != null, Is.True, "two known items");
+        book.Apply(new StorageMessage.Add(0, Item(usedId, 1, 0, 6)));
+        book.Apply(new StorageMessage.Add(1, Item(otherId, 2, 1, 7)));
+        var pushed = new List<string>();
+        c.SlotPushed += pushed.Add;
+        c.OnQuestChanged();
+        Assert.That(pushed, Is.Empty, "no quest uses an item: nothing is redrawn");
+        model.QuestItemLinks = it => it.ItemId == usedId ? new[] { new QuestItemLink(1, 0, 0) } : null;
+        c.OnQuestChanged();
+        Assert.That(pushed, Is.EqualTo(new[] { StoreDialogController.SlotName(0) }), "only the quest item's slot");
+        c.Close();
+        pushed.Clear();
+        c.OnQuestChanged();
         Assert.That(pushed, Is.Empty, "a closed window is not redrawn");
     }
 

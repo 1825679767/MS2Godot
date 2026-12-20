@@ -136,6 +136,20 @@ public partial class PetSystemDialogController : IPetSlotOwner
 
     Item AsItem(EquipItem e) => e != null && Model != null ? InventoryController.ToItem(e, Model.Tables.Items) : null;
 
+    /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (vfunc_o178_1/2/5 @0x140dbbf80-bfe0, petslot.cpp:372-393) call
+    /// RefreshIfUsedByQuest (:395): a slot whose item a quest uses is refreshed (vfunc_10), the pet bag's and the card and
+    /// consume bags' alike.</summary>
+    public void OnQuestChanged()
+    {
+        if (Host?.Entity == null || Model == null) return;
+        if (petSlots != null)
+            for (int i = 0; i < petSlots.Length; i++)
+                if (Model.IsItemUsedByQuest(AsItem(PetSlotItem(i)))) Host.Push(PetBagSlot(i));
+        foreach (var b in bags.Values)
+            for (int i = 0; i < b.Slots; i++)
+                if (b.TryEntry(i, out var e) && Model.IsItemUsedByQuest(FindItem(e.Uid))) Host.Push(b.SlotName(i));
+    }
+
     IEnumerable<string> PetBagBindings()
     {
         if (petSlots == null) yield break;
