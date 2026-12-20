@@ -71,6 +71,15 @@ public sealed class GameStrings
     /// </summary>
     public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id")
     {
+        var d = MergedRows(name, valueAttr, idAttr);
+        FixPlurals(name, valueAttr, d);
+        return ExpandObjectWords(name, valueAttr, d);
+    }
+
+    /// <summary>The rows of <see cref="Table"/> as the languages and parts merge, before the plural names are built and the object
+    /// words replaced (the raw winning text of every id).</summary>
+    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id")
+    {
         var set = sets.GetValue(packs, _ => new SetTables());
         lock (set.Reads) set.Reads[name] = set.Reads.GetValueOrDefault(name) + 1;   // its own lock: a shared table's read holds the gate of that table only
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -102,8 +111,7 @@ public sealed class GameStrings
                 if (d.TryGetValue(id, out string left) && IsBareKey(left)) d.Remove(id);
         // a marker no language has a real text for is no text: the id is "" for every surface, never the raw key
         foreach (var id in d.Where(kv => IsUntranslated(kv.Value)).Select(kv => kv.Key).ToList()) d.Remove(id);
-        FixPlurals(name, valueAttr, d);
-        return ExpandObjectWords(name, valueAttr, d);
+        return d;
     }
 
     /// <summary>

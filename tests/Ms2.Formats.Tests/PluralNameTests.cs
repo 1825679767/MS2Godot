@@ -21,28 +21,12 @@ public class PluralNameTests
     [TestCase("Star 7", "Star 7"), TestCase("Gold Star (Thrown Weapon)", "Gold Stars (Thrown Weapon)")]
     public void SimpleEnglishRules(string singular, string plural) => Assert.That(GameStrings.EnglishPlural(singular), Is.EqualTo(plural));
 
-    /// <summary>The ids the load builds the plural for: the row that wins for the id (the first language that has a row with text)
-    /// is the marker or Hangul. An id whose English row is plain text keeps that row, whatever the kr row says (npc 11000935: the
-    /// English row is the data's own "Greedleses", the kr row "&lt;Hangul&gt;:s").</summary>
-    static HashSet<string> MarkedIds(PackSet packs, GameStrings text, string table)
-    {
-        var winner = new Dictionary<string, string>();
-        foreach (var lang in text.Languages)
-        {
-            var files = new List<string> { $"string/{lang}/{table}.xml" };
-            files.AddRange(text.Parts(lang, table));
-            foreach (var f in files.Where(f => packs.Exists("Xml", f)))
-                foreach (var e in GameStrings.Parse(packs.Read("Xml", f)).Root?.Descendants() ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                {
-                    string raw = (string)e.Attribute("name"), id = (string)e.Attribute("id");
-                    if (!string.IsNullOrEmpty(raw) && id != null && !(winner.TryGetValue(id, out var had) && !GameStrings.IsUntranslated(had))) winner[id] = raw;
-                }
-        }
-        var ids = new HashSet<string>();
-        foreach (var (id, raw) in winner)
-            if (raw.EndsWith(":s", StringComparison.Ordinal) || GameStrings.HasHangul(raw)) ids.Add(id);
-        return ids;
-    }
+    /// <summary>The ids the load builds the plural for: the row that wins for the id (the last available row of the first language
+    /// that has one, as the table merges them) is the marker or Hangul. An id whose English row is plain text keeps that row, whatever
+    /// the kr row says (npc 11000935: the English row is the data's own "Greedleses", the kr row "&lt;Hangul&gt;:s"). The merge is the
+    /// load's own (<see cref="GameStrings.MergedRows"/>), so the feature and locale gate and the Korean-gives-way rule match it.</summary>
+    static HashSet<string> MarkedIds(GameStrings text, string table)
+        => text.MergedRows(table, "name").Where(kv => kv.Value.EndsWith(":s", StringComparison.Ordinal) || GameStrings.HasHangul(kv.Value)).Select(kv => kv.Key).ToHashSet();
 
     /// <summary>Every plural row of both tables: no marker is left, and no Hangul where the singular name has none.</summary>
     [Test, GameData]
@@ -55,7 +39,13 @@ public class PluralNameTests
         {
             var rows = text.Table(plural, "name");
             var names = text.Shared(singular);
-            var marked = MarkedIds(packs, text, plural);
+            var merged = text.MergedRows(plural, "name");
+            var marked = MarkedIds(text, plural);
+            // the set is the one the load rebuilds: every row the table holds differently from the merged text is marked, and the marked rows are in the table
+            var rebuilt = rows.Where(kv => merged.TryGetValue(kv.Key, out var raw) && raw != kv.Value && !raw.Contains('$')).Select(kv => kv.Key).ToHashSet();
+            Assert.That(rebuilt.IsSubsetOf(marked), Is.True, $"{plural}: rows rebuilt that are not marked");
+            Assert.That(marked.All(id => rows.ContainsKey(id)), Is.True, $"{plural}: marked ids the table does not hold");
+            Assert.That(marked.Count(id => rows[id] == merged[id]), Is.LessThanOrEqualTo(marked.Count / 20 + 5), $"{plural}: marked rows the load left as they were");
             foreach (var (id, value) in rows)
             {
                 Assert.That(value, Does.Not.EndWith(":s"), $"{plural} {id}");
@@ -122,7 +112,7 @@ public class PluralNameTests
         foreach (var (plural, singular, word) in new[] { ("itemnameplural", "itemname", "$itemPlural"), ("npcnameplural", "npcname", "$npcNamePlural") })
         {
             var names = text.Shared(singular);
-            foreach (var id in MarkedIds(packs, text, plural))
+            foreach (var id in MarkedIds(text, plural))
             {
                 string name = names.GetValueOrDefault(id, "");
                 if (name.Length == 0 || GameStrings.HasHangul(name) || checkedRows > 400) continue;
