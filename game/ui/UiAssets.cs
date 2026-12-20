@@ -446,7 +446,10 @@ public sealed class UiAssets
         var key = (movie ?? "", root ?? "", name);
         if (!exportedImages.TryGetValue(key, out var found))
         {
-            found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            // a Kenney pad glyph (PadPrompts): a project file imported once at build, drawn without its transparent margin
+            if (Ms2.Ui.PadPrompts.KenneyResource(name) is { } glyphFile)
+                found = (glyphFile, new Rect2(Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyDrawn, Ms2.Ui.PadPrompts.KenneyDrawn));
+            else found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             if (found == null && !string.IsNullOrEmpty(root) && !string.Equals(root, movie, StringComparison.OrdinalIgnoreCase))
                 found = Exported(root, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             exportedImages[key] = found;
@@ -607,6 +610,7 @@ public sealed class UiAssets
     public Texture2D Atlas(string file)
     {
         if (string.IsNullOrEmpty(file)) return null;
+        if (file.StartsWith("res://", StringComparison.Ordinal)) return ResourceLoader.Exists(file) ? ResourceLoader.Load<Texture2D>(file) : null;   // an imported project texture (Kenney pad glyphs)
         var shared = SharedAtlases;
         lock (shared)
         {

@@ -21,16 +21,17 @@ public class PadPromptOptionsTests
         }
     }
 
-    [TestCase("auto", PadPromptStyle.Auto, true)]
-    [TestCase("", PadPromptStyle.Auto, true)]
-    [TestCase(null, PadPromptStyle.Auto, true)]
+    [TestCase("original", PadPromptStyle.Original, true)]
+    [TestCase("auto", PadPromptStyle.Original, true)]
+    [TestCase("", PadPromptStyle.Original, true)]
+    [TestCase(null, PadPromptStyle.Original, true)]
     [TestCase("xbox", PadPromptStyle.Xbox, true)]
     [TestCase(" Xbox ", PadPromptStyle.Xbox, true)]
     [TestCase("playstation", PadPromptStyle.PlayStation, true)]
     [TestCase("PS", PadPromptStyle.PlayStation, true)]
     [TestCase("dualshock", PadPromptStyle.PlayStation, true)]
     [TestCase("2", PadPromptStyle.PlayStation, true)]
-    [TestCase("nintendo", PadPromptStyle.Auto, false)]
+    [TestCase("nintendo", PadPromptStyle.Original, false)]
     public void ParseReadsTheSavedValue(string raw, PadPromptStyle want, bool known)
     {
         Assert.That(PadPromptOptions.Parse(raw, out bool k), Is.EqualTo(want));
@@ -40,7 +41,7 @@ public class PadPromptOptionsTests
     [Test]
     public void EveryStyleRoundTripsThroughItsSavedName()
     {
-        Assert.That(PadPromptOptions.Labels.Length, Is.EqualTo(3), "Auto + the Xbox and PlayStation sets of the data");
+        Assert.That(PadPromptOptions.Labels.Length, Is.EqualTo(3), "Original + the Xbox and PlayStation Kenney styles");
         for (int i = 0; i < PadPromptOptions.Labels.Length; i++)
         {
             var s = PadPromptOptions.FromIndex(i);
@@ -48,15 +49,15 @@ public class PadPromptOptionsTests
             Assert.That(PadPromptOptions.Parse(PadPromptOptions.Name(s), out bool ok), Is.EqualTo(s));
             Assert.That(ok, Is.True);
         }
-        Assert.That(PadPromptOptions.FromIndex(99), Is.EqualTo(PadPromptStyle.Auto));
+        Assert.That(PadPromptOptions.FromIndex(99), Is.EqualTo(PadPromptStyle.Original));
     }
 
     [Test]
-    public void InterfaceTabHasThePromptStyleDefaultAuto()
+    public void InterfaceTabHasThePromptStyleDefaultOriginal()
     {
         var choice = ExperimentalOptionPage.Choices.FirstOrDefault(c => c.Key == PadPromptOptions.Key);
         Assert.That(choice.Key, Is.EqualTo(PadPromptOptions.Key));
-        Assert.That(choice.DefaultValue, Is.EqualTo((int)PadPromptStyle.Auto), "default = what the client does");
+        Assert.That(choice.DefaultValue, Is.EqualTo((int)PadPromptStyle.Original), "default = what the client does");
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
         Assert.That(ExperimentalOptionPage.TabOf(PadPromptOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
         var section = ExperimentalOptionPage.ChoiceSections.First(s => s.Options.Any(c => c.Key == PadPromptOptions.Key));

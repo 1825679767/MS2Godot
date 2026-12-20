@@ -1029,13 +1029,13 @@ public static class Settings
     {
         get => padPromptStyle ??= Text("MS2_PAD_PROMPT_STYLE", "ui", "pad_prompt_style") is { Length: > 0 } v
             ? ParsePadPromptStyle(v)
-            : Ms2.Formats.Options.PadPromptStyle.Auto;
+            : Ms2.Formats.Options.PadPromptStyle.Original;
         set => padPromptStyle = value;
     }
     static Ms2.Formats.Options.PadPromptStyle ParsePadPromptStyle(string v)
     {
         var style = Ms2.Formats.Options.PadPromptOptions.Parse(v, out bool known);
-        return known ? style : Unknown("ui", "pad_prompt_style", v, "auto, xbox or playstation", Ms2.Formats.Options.PadPromptStyle.Auto, style);
+        return known ? style : Unknown("ui", "pad_prompt_style", v, "original, xbox or playstation", Ms2.Formats.Options.PadPromptStyle.Original, style);
     }
     static Ms2.Formats.Options.PadPromptStyle? padPromptStyle;
 

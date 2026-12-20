@@ -986,7 +986,7 @@ public sealed class KeyTable : IKeyTable
     public Func<int> PadKind;
 
     /// <summary>The player's pad prompt style (<see cref="Ms2.Formats.Options.PadPromptOptions"/>; our own option, the client has none) for
-    /// <see cref="GetKeyName"/>'s icon set. Null = <see cref="Ms2.Formats.Options.PadPromptStyle.Auto"/>, the client's choice.</summary>
+    /// <see cref="GetKeyName"/>'s icon set. Null = <see cref="Ms2.Formats.Options.PadPromptStyle.Original"/>, the client's own icons.</summary>
     public Func<Ms2.Formats.Options.PadPromptStyle> PadStyle;
 
     Func<string, string> common;    // the common strings, loaded by the first game pad key name
@@ -998,8 +998,8 @@ public sealed class KeyTable : IKeyTable
     /// split at "," (FUN_14025a680, empty parts skipped), the layout MS2InputService::GetPadKindName (<see cref="PadKinds.KindName"/>)
     /// and common string s_gamepad_key_icon_combine (layout, first part, layout, second part) for a combine key, else
     /// s_gamepad_key_icon (layout, name). The action tooltip hides its key box for such a name (ActionTooltip.show, "Img Src").
-    /// With a <see cref="PadStyle"/> other than Auto the layout is the chosen set's and a face button name is the chosen set's icon
-    /// of the same button (<see cref="PadPrompts.IconName"/>); the client has no such option.
+    /// With a <see cref="PadStyle"/> other than Original the icon is the Kenney glyph of the same button
+    /// (<see cref="PadPrompts.Glyph"/>), the data icon where the Kenney set has none; the client has no such option.
     /// </summary>
     public string GetKeyName(int key)
     {
@@ -1007,13 +1007,17 @@ public sealed class KeyTable : IKeyTable
         if (PadFeature?.Invoke() != true || !IsGamepadKey(key)) return k.Name;
         string name = k.Name = (k.Name ?? "").ToLowerInvariant();
         int padKind = PadKind?.Invoke() ?? PadKinds.None;
-        string padLayout = PadKinds.KindName(padKind);
-        string layout = PadPrompts.Layout(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Auto, padKind);
+        var style = PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original;
         common ??= strings?.Common() ?? (_ => null);
         string[] parts = name.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 1
-            ? Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon_combine") ?? "", layout, PadPrompts.IconName(padLayout, layout, parts[0]), layout, PadPrompts.IconName(padLayout, layout, parts[1]))
-            : Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, PadPrompts.IconName(padLayout, layout, name));
+        if (parts.Length > 1)
+        {
+            var (l1, n1) = PadPrompts.Glyph(style, padKind, parts[0]);
+            var (l2, n2) = PadPrompts.Glyph(style, padKind, parts[1]);
+            return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon_combine") ?? "", l1, n1, l2, n2);
+        }
+        var (layout, icon) = PadPrompts.Glyph(style, padKind, name);
+        return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, icon);
     }
 
     /// <summary>CKeyTable::GetKeyDisplayName @0x14142d580 (client/ms2/keytable.cpp:1372-1391): short display label for
