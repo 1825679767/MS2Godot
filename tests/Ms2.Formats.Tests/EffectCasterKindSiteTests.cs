@@ -27,8 +27,6 @@ public class EffectCasterKindSiteTests
         // the own PC: MyPC::vfunc_58 1
         new("scripts/movement/PlayerFace.cs", "int h = Net.LiveSession.Instance?.SpawnKeptEffect(file, Visual,", "CasterMyPc",
             "1: an emotion's effect on the own pc, kept until the next face play clears it (FUN_1411a49c0 with the pc as the actor, object kind 1)"),
-        new("ui/HudScene.Cast.cs", "if (SkillCast.InsertsMotionEffectAtCast(r)) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual,", "CasterMyPc",
-            "1: the own motion effect of a level without a sequence, inserted on the PC (PlayCastStartEffect, stateskill.cpp:1834)"),
         new("net/LiveSession.cs", "deathEffect.Start(SpawnKeptEffect(path, player.Visual,", "CasterMyPc",
             "1: StateDead's revive-in-place effect started at the own PC (SetActor) and kept as m_nEffect (statedead.cpp:155-160)"),
         new("net/LiveSession.cs", "int h = player.Visual != null ? SpawnKeptEffect(fx, player.Visual,", "CasterMyPc",
@@ -45,7 +43,7 @@ public class EffectCasterKindSiteTests
             "1: the own motion effect kept on the state's owner, the PC or its ridee with the rider's kind (AnimActivated SetActor, stateskill.cpp:750-761; Ridee::vfunc_58, ridee.cpp:539-545)"),
         new("ui/HudScene.Cast.cs", "if (played) ownTagIds.Motion = live.SpawnKeptEffect(motion.MotionEffect, player.CasterVisual,", "CasterMyPc",
             "1: the motion effect of a cast the server started, kept on the state's owner, the PC or its ridee with the rider's kind (stateskill.cpp:750-761, ridee.cpp:539-545)"),
-        new("ui/HudScene.Cast.cs", "live.ReleaseKeptEffect(live.SpawnKeptEffect(motion.MotionEffect, player.Visual,", "CasterMyPc",
+        new("ui/HudScene.Cast.cs", "int fx = live.SpawnKeptEffect(motion.MotionEffect, player.Visual,", "CasterMyPc",
             "1: the same without a sequence, inserted on the PC (stateskill.cpp:1834)"),
         new("ui/HudScene.Cast.cs", "FieldAudio.Instance?.PlayEventVoice(Ms2.Audio.EventSoundTable.TextKeyType(key), player.Gender,", "CasterMyPc",
             "1: the own PC's EventSound key voice, PlayEventVoice's GetObjectKind (effectservice.cpp:1381)"),

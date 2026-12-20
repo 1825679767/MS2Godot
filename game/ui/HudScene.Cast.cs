@@ -1091,6 +1091,7 @@ public partial class HudScene
 
     FrameOnce ownEndStepFrame;                     // the end step runs once a frame (StateSkill::vfunc_8)
     bool ownEnded;                                 // StateSkill m_b48: EndOfSequence came, the state holds on
+    long lastEchoEffectCast = -1;                  // the cast id whose SkillUse echo inserted its no-sequence cast-start effect last
     bool ownNoSequence;                            // the state's motion has no sequence: nothing played (FUN_1417f0940)
     ulong ownEndMs;                                // m_fStartTime from EndOfSequence (stateskill.cpp:1068)
     double ownSequenceLength;                      // the own sequence's kf duration
@@ -1434,18 +1435,15 @@ public partial class HudScene
         if (!onWater) live?.Cooltimes.OnRechargeSkillUsed(r.Skill, now);
         castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs);
         // the motion effect on the player (SetActor): AnimActivated keeps it in the record once the state's sequence starts
-        // (stateskill.cpp:750-761); a level without a sequence has PlayCastStartEffect insert it, kept by nothing (:1829-1838)
-        // (the kept one's actor is the state's owner: the mount while riding, PCBase::vfunc_59 passing the state to the ridee;
-        // the inserted one's is the PC, pOwner, stateskill.cpp:1834); a state entered without a sequence never gets
-        // AnimActivated, so it keeps none (FUN_1417f0940's PlayAnimation of the empty name, :2206-2252)
-        if (castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion)?.MotionEffect is { Length: > 0 } fx && live != null && me.Visual != null)
-        {
-            // a state skill (the item ride / pet, glide, swim dash, climb) gets no SkillUse back, so PlayCastStartEffect never
-            // runs for it (SkillCast.InsertsMotionEffectAtCast): the ride item's effect plays at the ride-on alone
-            if (SkillCast.InsertsMotionEffectAtCast(r)) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
-            else if (r.Level.HasSequenceName && (object)ownCast == r && !ownNoSequence && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
-                ownTagIds.Motion = live.SpawnKeptEffect(fx, me.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
-        }
+        // (stateskill.cpp:750-761); a state entered without a sequence never gets AnimActivated, so it keeps none (FUN_1417f0940's
+        // PlayAnimation of the empty name, :2206-2252). A level without a sequence has its effect inserted by PlayCastStartEffect
+        // (:1829-1838) from the server's SkillUse for the cast (StartServerOwnCast), not here: a cast that sends no SkillUse (the
+        // ride / pet item, a state skill) never gets it
+        // (the kept one's actor is the state's owner: the mount while riding, PCBase::vfunc_59 passing the state to the ridee)
+        if (r.Level.HasSequenceName && live != null && me.Visual != null && (object)ownCast == r && !ownNoSequence
+            && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0
+            && castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion)?.MotionEffect is { Length: > 0 } fx)
+            ownTagIds.Motion = live.SpawnKeptEffect(fx, me.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} level {r.Level.Level} motion {r.Motion}{(waterHeld ? " held on water" : stateRefused ? " refused in state " + OwnCurStateId() : sent ? " sent" : " (offline, not sent)")}");
         return true;
     }
@@ -2539,10 +2537,9 @@ public partial class HudScene
     /// with it (vfunc_59(0x10)): the record's motion sequence at the state's speed (GetMotionSpeedScale, :2248), from the
     /// record's direction and rotation, and its attacks (<see cref="StartOwnAttacks"/>), as the own cast's state. A level
     /// without a sequence has its motion effect inserted on the PC.
-    /// Deviation (prediction, as the own cast's state and its attacks are): that insert runs for a sync only. The own cast inserts it
-    /// at the press (<see cref="UseOwnRecord"/>), where the client inserts it at the server's SkillUse, one round trip later; the
-    /// SkillUse echo of a cast we made ourselves changes nothing (the record is kept already), so the effect is never made twice.
-    /// The only difference is a cast the server refuses, which shows its motion effect here.
+    /// The insert runs for the own SkillUse (<see cref="OwnSkillUse"/>) and the sync alike, as the client's handlers call it:
+    /// the own cast itself inserts nothing, so a cast that sends no SkillUse (the ride / pet item, a state skill) plays no
+    /// cast-start effect, and a plain skill's effect plays when the server answers.
     /// </summary>
     void StartServerOwnCast(CastRecord r, bool running, bool sync)
     {
@@ -2568,8 +2565,16 @@ public partial class HudScene
         if (!string.IsNullOrEmpty(motion.MotionEffect) && Net.LiveSession.Instance is { } live && player.Visual != null)
         {
             if (played) ownTagIds.Motion = live.SpawnKeptEffect(motion.MotionEffect, player.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
-            else if (offer == null && sync)
-                live.ReleaseKeptEffect(live.SpawnKeptEffect(motion.MotionEffect, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
+            else if (offer == null && (sync || r.CastId != lastEchoEffectCast))
+            {
+                // the upstream GMS2 server answers one cast with two SkillUse packets (the cast's own Broadcast and the handler's):
+                // one cast inserts its effect once
+                if (!sync) lastEchoEffectCast = r.CastId;
+                int fx = live.SpawnKeptEffect(motion.MotionEffect, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+                if (Ms2Godot.Net.LiveSession.LiveCheck)
+                    GD.Print($"cast: skill {r.Skill.Id} cast-start effect {motion.MotionEffect}{(fx == 0 ? " did not spawn" : "")} on the server's {(sync ? "sync" : "SkillUse")}");
+                live.ReleaseKeptEffect(fx);
+            }
         }
         if (Ms2Godot.Net.LiveSession.LiveCheck && offer == true)
             GD.Print($"cast: skill {r.Skill.Id} motion {r.Motion} {(sync ? "started" : "used")} by the server{(played ? ", its attacks run" : "")}");

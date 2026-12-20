@@ -1,5 +1,6 @@
 using System.Numerics;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
 
@@ -72,50 +73,50 @@ public class SkillActionKindSweepTests
     }
 
     /// <summary>
-    /// The own cast's motion effect at the cast (PlayCastStartEffect, stateskill.cpp:1820-1838, run only by the server's SkillUse
-    /// handler): a level without a sequence that carries an effect plays it for a plain skill, never for a skill naming a player
-    /// state. Every row and level of both data sets: the ride item skill 80000001's Eff_Item_Ride_Use (the ride sound) is the
-    /// issue's case; a second play at the cast start made the mount sound twice.
+    /// The cause of the doubled ride sound (#236): the client plays a level's motion effect without a sequence in
+    /// PlayCastStartEffect (stateskill.cpp:1820-1838), called only from the server's SkillUse handler (pcbase.cpp:2888,
+    /// scenestategame.cpp:3341 / :3392), so a cast sends a SkillUse for it to come back. Every level of the data set that has
+    /// no sequence and carries an effect: a state skill (the ride item's Eff_Item_Ride_Use, kind 0x26) sends the state packet
+    /// or none (<see cref="SkillCast.Use"/>), never the mode 0 skill use, so no SkillUse answers it and the effect plays once,
+    /// from the ride-on; a plain skill sends the skill use, whose echo inserts its effect (HudScene.StartServerOwnCast).
     /// </summary>
-    [Test, GameData("kms")]
-    public void NoStateSkillPlaysItsMotionEffectAtTheCast()
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void OnlyACastThatSendsASkillUseGetsItsNoSequenceMotionEffect(string variable)
     {
-        foreach (var (dir, name) in new[] { (RcGap.KmsData(), "KMS"), (DataSets.DirOf("MS2_GMS2_DATA"), "GMS2") })
+        var packs = TestData.Packs(DataSets.Dir());
+        var skills = GameTables.Shared(packs, "en").Skills.Skills;
+        var motions = Ms2.Formats.World.SkillTable.For(packs);
+        int levels = 0, state = 0, plain = 0;
+        var byKind = new SortedDictionary<int, int>();
+        var bad = new List<string>();
+        foreach (var s in skills.Values.OrderBy(v => v.Id))
+        foreach (var lv in s.Levels)
         {
-            var packs = TestData.Packs(dir);
-            var skills = GameTables.Shared(packs, "en").Skills.Skills;
-            var motions = Ms2.Formats.World.SkillTable.For(packs);
-            int levels = 0, noSeqEffectState = 0, noSeqEffectPlain = 0, wronglyInserted = 0, wronglyKept = 0;
-            var byKind = new SortedDictionary<int, int>();
-            var listing = new List<string>();
-            foreach (var s in skills.Values.OrderBy(v => v.Id))
-            foreach (var lv in s.Levels)
+            levels++;
+            var r = SkillCast.FromServer(s, (short)lv.Level, 1, 0, Vector3.Zero, Vector3.UnitY, 0, 1, 0);
+            if (r == null || s.IsEmotion || lv.HasSequenceName
+                || motions.Motion((int)s.Id, lv.Level, 0)?.MotionEffect is not { Length: > 0 } fx) continue;
+            var sent = SkillCast.Use(r, 100, 100, false);
+            if (s.ActionKind != 0)
             {
-                levels++;
-                var r = SkillCast.FromServer(s, (short)lv.Level, 1, 0, Vector3.Zero, Vector3.UnitY, 0, 1, 0);
-                if (r == null || r.Skill.IsEmotion) continue;
-                if (lv.HasSequenceName || motions.Motion((int)s.Id, lv.Level, 0)?.MotionEffect is not { Length: > 0 }) continue;
-                bool inserts = SkillCast.InsertsMotionEffectAtCast(r);
-                if (s.ActionKind != 0)
-                {
-                    noSeqEffectState++;
-                    byKind[s.ActionKind] = byKind.GetValueOrDefault(s.ActionKind) + 1;
-                    listing.Add($"{s.Id} level {lv.Level}: kind {s.ActionKind:x}, {motions.Motion((int)s.Id, lv.Level, 0).MotionEffect}");
-                    if (inserts) wronglyInserted++;
-                }
-                else
-                {
-                    noSeqEffectPlain++;
-                    if (!inserts) wronglyKept++;
-                }
+                state++;
+                byKind[s.ActionKind] = byKind.GetValueOrDefault(s.ActionKind) + 1;
+                if (sent is SkillCastRequest) bad.Add($"{s.Id} level {lv.Level}: state skill {s.ActionKind:x} sends a SkillUse ({fx})");
             }
-            TestContext.WriteLine($"{name}: levels {levels}, no-sequence levels with an effect: state skills {noSeqEffectState} "
-                + $"({string.Join(", ", byKind.Select(k => $"{k.Key:x} {k.Value}"))}), plain skills {noSeqEffectPlain}");
-            foreach (var l in listing) TestContext.WriteLine("  " + l);
-            Assert.That(noSeqEffectState, Is.GreaterThan(0), name + ": the data holds a state skill with a cast effect (the ride item)");
-            Assert.That(wronglyInserted, Is.Zero, name + ": a state skill's effect is never inserted at the cast");
-            Assert.That(wronglyKept, Is.Zero, name + ": a plain skill's effect still is");
+            else
+            {
+                plain++;
+                if (sent is not SkillCastRequest) bad.Add($"{s.Id} level {lv.Level}: plain skill sends no SkillUse, its effect would never play");
+            }
         }
+        TestContext.WriteLine($"{variable}: levels {levels}, no-sequence levels with an effect: state skills {state} "
+            + $"({string.Join(", ", byKind.Select(k => $"{k.Key:x} {k.Value}"))}), plain skills {plain}");
+        Assert.That(state, Is.GreaterThan(0), "the data holds a state skill with a cast effect (the ride item)");
+        Assert.That(plain, Is.GreaterThan(1000));
+        Assert.That(byKind.Keys, Is.EqualTo(new[] { SkillCast.SummonState }), "the ride / pet item is the one state kind with such an effect");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
     }
 
     /// <summary>The five rows of the review: the swim dash is the only (type 0, subType 6) row that dashes.</summary>

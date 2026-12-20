@@ -920,17 +920,6 @@ public static class SkillCast
     public static bool WaterHolds(CastRecord r, bool onWater) =>
         onWater && !r.Skill.IsEmotion && r.Skill.ActionKind == 0 && r.Level.HasSequenceName;
 
-    /// <summary>
-    /// Whether the own cast of a level without a sequence inserts its motion effect on the player at the cast.
-    /// StateSkill::PlayCastStartEffect (@0x1417ea750, stateskill.cpp:1820-1838) inserts it, and its only caller is the handler of
-    /// the server's SkillUse packet (PCBase::FUN_141673b40, pcbase.cpp:2888, from scenestategame.cpp:3341 / :3392). A skill that
-    /// names a player state (<see cref="SkillData.ActionKind"/> != 0: the item ride / pet 0x26, the glide, swim dash, climb)
-    /// is sent as the state packet (SendOp StateSkill, <see cref="UseState"/>) or not at all (the ride / pet item,
-    /// stateskill.cpp:2009-2021), so the server never answers it with a SkillUse and the effect is not played at the cast: a ride
-    /// item's Eff_Item_Ride_Use plays once, at the ride-on. An emotion has its own route (<see cref="EmotionCast"/>).
-    /// </summary>
-    public static bool InsertsMotionEffectAtCast(CastRecord r) => !r.Skill.IsEmotion && r.Skill.ActionKind == 0 && !r.Level.HasSequenceName;
-
     /// <summary>StateSwimDash's id (stateswimdash.cpp:80, vfunc_1 :243), the swim dash skill's action kind (mainType 11).</summary>
     public const int SwimDashState = 0x1c;
     /// <summary>StateSwim's id (stateswim.cpp, vfunc_1).</summary>
