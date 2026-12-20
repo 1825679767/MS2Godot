@@ -248,6 +248,14 @@ public sealed class UiModel
     /// </summary>
     public bool IsFeatureEnabled(int id) => FeatureEnabledByName == null ? Features.Contains(id)
         : id == 1 || (id > 1 && id <= FeatureTable.Names.Length && FeatureEnabledByName(FeatureTable.Names[id - 1]));
+    /// <summary>Feature 0xc4, "MainMenuText" (featuremanager.cpp:522): the game menu's top entries carry their caption
+    /// (uigamemenudialog.cpp:1636-1664). Level 1 in KMS data, 99 in GMS2 data (icons only there).</summary>
+    public const int MainMenuTextFeature = 0xc4;
+    /// <summary>Our "Show button labels" option: null = what the data set does (<see cref="MainMenuTextFeature"/>),
+    /// else captions forced on or off. Null delegate = the data set's.</summary>
+    public Func<bool?> MenuButtonLabels;
+    /// <summary>Whether the game menu's top entries show their caption: the option when set, else feature 0xc4.</summary>
+    public bool MenuLabelsShown() => MenuButtonLabels?.Invoke() ?? IsFeatureEnabled(MainMenuTextFeature);
     /// <summary>
     /// CFeatureManager by name (table/feature.xml level within the server type's level): what the movies' Common class is
     /// told (<see cref="FeatureTable.EnabledString"/>). Null: the host has no feature table and the movies see none on.

@@ -485,6 +485,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
         Settings.WorldMapZoomGlideChanged -= ApplyWorldMapZoomGlide;
+        Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
         MovieLayerHost.Layers.Changed -= OnWorldMapLayerChanged;
         Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
         unwatchCommunityPopup?.Invoke();
@@ -1195,6 +1196,7 @@ public partial class HudScene : Node, IUiStageHost
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
+            MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
         }));
     }
 
@@ -4743,6 +4745,7 @@ public partial class HudScene : Node, IUiStageHost
         var model = new UiModel(GameTables.Shared(assets.Packs, assets.Language), localPlayerOf)
         {
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),
+            MenuButtonLabels = MenuButtonLabelsOption,   // our "Show button labels" (null: feature 0xc4 decides)
             OpenExternalWeb = WebBrowser.OpenExternal,   // UIObject::vfunc_45 "externalWeb"
             BlockManager = () => Ms2Godot.Net.LiveSession.Instance?.Blocks,   // GetBlockManager()
             OpenWebPage = WebBrowser.Navigate,           // UIObject::vfunc_45 "webPage"
@@ -5269,6 +5272,15 @@ public partial class HudScene : Node, IUiStageHost
         });
     }
 
+    static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
+
+    /// <summary>What the loaded data set shows under the game menu's buttons: feature 0xc4 MainMenuText (KMS on, GMS2 off).</summary>
+    bool MenuButtonLabelsDataDefault() => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs);
+
+    /// <summary>"Show button labels" changed (saved, or a settings import): the game menu rebuilds its entries, so its top
+    /// entries' captions follow at once (RefreshMenu: clearMenu, the entries, FitTags).</summary>
+    void ApplyMenuButtonLabels() => gameMenu?.RefreshMenu();
+
     /// <summary>
     /// UIGameMenuDialog: its movie (uigamemenudialog) with its C++ side (GameMenuController), put in its layer (0xe) of the slot's parent. The movie
     /// loads the face portrait as "img://&lt;movie&gt;:faceView/92/106" (loadRenderTarget), which vfunc_25 fills with
@@ -5287,6 +5299,15 @@ public partial class HudScene : Node, IUiStageHost
             SkyFortressEnabled = SkyFortressMenuEnabled,
             PostboxQuests = PostboxQuests, QuestType = PostboxQuestType,
         };
+        // Live, the menu opens at the own MyPC (GameSceneHudOpen), after CharacterAbility() ran at the HUD build: it takes the
+        // ability state here, so its first RefreshMenu raises the characterability up mark (FUN_141938850,
+        // uigamemenudialog.cpp:1278-1300) as the client's does. Offline the menu is built first and SetCharacterAbility gives it.
+        if (characterAbility is { } ability)
+        {
+            c.AbilityTable = ability.Table;
+            c.Abilities = ability.Data;
+            c.IsQuestRewarded = ability.IsQuestRewarded;
+        }
         c.SetNotifyRedCircle7Flag(agreementReminder);
         c.ToggleDialog += GameMenuToggle;
         c.HomeReturnShown = () => Ms2Godot.Net.LiveSession.Instance?.HomeReturnShown(id => HomeOptionHost.FieldIsHome(assets.Packs, id)) ?? true;
@@ -5294,6 +5315,8 @@ public partial class HudScene : Node, IUiStageHost
         c.TogglePetAuto = () => Ms2Godot.Net.LiveSession.Instance?.TogglePetAuto() ?? 0;   // OnPetAttack: SendRequestPet
         c.MenuAction += GameMenuAction;
         c.Button += GameMenuButton;   // OnContract (uigamemenudialog.cpp:2170-2183)
+        Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
+        Settings.MenuButtonLabelsChanged += ApplyMenuButtonLabels;
         if (portrait == null && (portrait = PortraitView.Create(assets.Packs, Settings.NifXml)) != null) AddChild(portrait);
         // AddChild, not slot.AddSibling: add_sibling moves the node after it is parented, undoing the layer insert (DialogLayerOrder.Added).
         slot.GetParent().AddChild(gameMenuMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow())));

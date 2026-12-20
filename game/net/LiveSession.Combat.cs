@@ -1146,6 +1146,17 @@ public partial class LiveSession
                 hud.MouseScripted(pt, false); await frames(60);
                 continue;
             }
+            if (step.StartsWith("uihover:"))      // uihover:<movie id part>:<name path>[:<frames>]: the pointer moved onto the shown movie's named control and left there, no press (a rollover opens a dropdown), then the frames (90)
+            {
+                var a = step.Split(':');
+                var (at, shown) = hud.MoviePointScripted(a[1], a[2]);
+                GD.Print($"live: combat {step}: {(at is { } q ? $"at {q}" : "not shown")} (shown: {shown})");
+                Check($"{step}: the control is shown", at != null);
+                if (at is not { } pt) continue;
+                hud.MouseScripted(pt + new Vector2(-1f, 0f), null); await frames(2);
+                hud.MouseScripted(pt, null); await frames(a.Length > 3 ? int.Parse(a[3]) : 90);
+                continue;
+            }
             if (step.StartsWith("postbox:"))      // postbox:<quest id, 0 the first listed>[:<pages>[:keep]]: the game menu's quest button (shown?), the quest postbox it opens (the quest listed?), the quest's row picked (onSelectPost), then Next through the talk without an npc as talk: does; keep leaves the talk open (for escreal:)
             {
                 var a = step.Split(':');

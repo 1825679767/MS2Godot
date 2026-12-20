@@ -166,8 +166,10 @@ public class GameOptionDialogTests
         public readonly List<string> Saves = new();
         public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
+        public readonly Dictionary<string, bool> Defaults = new();   // a host default that depends on what is loaded
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : DefaultOf(key); }
+        public bool DefaultOf(string key) => Defaults.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key);
         public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
@@ -269,7 +271,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -766,6 +768,31 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "classic_system_banners=False" }));
+    }
+
+    [TestCase(true, TestName = "MenuButtonLabelsRowDefaultsToDataSet(KMS data: on)")]
+    [TestCase(false, TestName = "MenuButtonLabelsRowDefaultsToDataSet(GMS2 data: off)")]
+    public void MenuButtonLabelsRowDefaultsToDataSet(bool dataShowsLabels)
+    {
+        // "Show button labels" sits with the other display rows on the Interface tab; until the player picks a value the
+        // row shows what the loaded data set does (feature MainMenuText), and Reset goes back to that, not to a fixed value
+        var store = new Store();
+        store.Defaults["menu_button_labels"] = dataShowsLabels;
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "menu_button_labels" && o.Label == "Show button labels")), Is.True);
+        Assert.That(page.Has("menu_button_labels"), Is.False);
+        Assert.That(iface.Has("menu_button_labels"), Is.True);
+        Assert.That(h.T.Selected["m_menuButtonLabels"], Is.EqualTo(dataShowsLabels));
+        h.T.Selected["m_menuButtonLabels"] = !dataShowsLabels;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { $"menu_button_labels={!dataShowsLabels}" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { $"menu_button_labels={dataShowsLabels}" }), "Reset restores the data set's value");
     }
 
     [Test]
@@ -2843,6 +2870,7 @@ public class GameOptionDialogTests
             ["hud_max_aspect"] = OwnOptionTab.Interface,
             ["remember_utility_panels"] = OwnOptionTab.Interface,
             ["classic_system_banners"] = OwnOptionTab.Interface,
+            ["menu_button_labels"] = OwnOptionTab.Interface,
             ["minimap_tab_toggle"] = OwnOptionTab.Interface,
             ["minimap_wheel_zoom"] = OwnOptionTab.Interface,
             ["window_edge_snap"] = OwnOptionTab.Interface,
