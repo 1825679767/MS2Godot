@@ -365,10 +365,9 @@ public sealed class ShopAvatarPreview
         var rows = tables.ColorPalettes.Rows(ColoringPalette);
         if (rows.Count == 0) return default;
         var row = rows[0];
-        return new EquipColor(Rgb(row.Ch0), Rgb(row.Ch1), Rgb(row.Ch2), row.ColorSN, row.PaletteId);
+        return new EquipColor(UserSkinColor.UnpackRgb((int)row.Ch0), UserSkinColor.UnpackRgb((int)row.Ch1), UserSkinColor.UnpackRgb((int)row.Ch2),
+            row.ColorSN, row.PaletteId);
     }
-
-    static Rgba Rgb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
 
     /// <summary>
     /// What the avatar wears: <paramref name="own"/> without the items of the slots the preview items cover and the slots Unequip All left

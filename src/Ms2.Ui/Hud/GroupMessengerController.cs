@@ -653,8 +653,9 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
 
     /// <summary>
     /// OnMessage (@0x141949130, :555), the edit and leave boxes. groupEdit with button 0: the box's m_textInput through
-    /// the platform's name check (Unk_BlockList 0x4e93 "MessengerName") and FUN_14194ce40 (<see cref="NameTaken"/>,
-    /// which returns 0 without closing the box when it fails), then SetName; the box's m_slider0 position as the alpha;
+    /// the platform's name check (Unk_BlockList 0x4e93 "MessengerName") and FUN_14194ce40 (<see cref="NameTaken"/>; when it
+    /// fails the arm returns 0 before SetName and without the queue's next box, the name-taken box 0 it showed taking the
+    /// layer), then SetName; the box's m_slider0 position as the alpha;
     /// the header and the window list. The file saved (vfunc_4) and 1 either way. groupExit with button 0 leaves the
     /// chat (SendGroupChatMode4 flag 0). STILL-OPEN: the platform check (IClientPlatform vfunc_37) is not ported and
     /// lets the name through.
