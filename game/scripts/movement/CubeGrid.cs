@@ -22,6 +22,7 @@ public sealed class CubeGrid : global::Ms2.Ui.ICubeCells
     public static CubeGrid From(FieldMap map)
     {
         var g = new CubeGrid();
+        var drawn = new HashSet<(int, int, int)>();
         foreach (var e in map.Entities)
             if (e.HasMixin("MS2CubeProp"))
             {
@@ -29,9 +30,20 @@ public sealed class CubeGrid : global::Ms2.Ui.ICubeCells
                 // FUN_1410c1330: a cell that already holds a cube refuses the next one (the first cube placed is kept); the
                 // cube's traits come from the entity's properties (FUN_1410cf160, FUN_1408a1640)
                 g.Cells.AddMapCube(Key(p), new System.Numerics.Vector3(p.X, p.Y, p.Z), global::Ms2.Ui.CubeCellMap.MapTraits(e.Get));
+                (global::Ms2.Ui.FieldCollision.NifLlid(e) == null ? g.undrawn : drawn).Add(Key(p));
             }
+        // a cell where any of its entities has a model is drawn: its box there is seen
+        g.undrawn.ExceptWith(drawn);
         return g;
     }
+
+    /// <summary>The map cells whose cubes have nothing drawn: an MS2CubeProp with no NifAsset has only its GeneratePhysX box,
+    /// tagged <see cref="ShapeTag.Unseen"/> (FieldBuilder), and no model.</summary>
+    readonly HashSet<(int, int, int)> undrawn = new();
+
+    /// <summary>Whether a drawn cube holds a point (Godot space): a cube of <see cref="CubeAt"/> that is not one of
+    /// <see cref="undrawn"/> (a placed cube always has its model).</summary>
+    public bool DrawnAt(Vector3 godotPoint) => CubeAt(godotPoint) is { } k && !undrawn.Contains(k);
 
     /// <summary>A trigger cube event's IsVisible on the map cube in the entity's cell (TriggerObjectCube::vfunc_2,
     /// triggeractioncli.cpp:818-822).</summary>

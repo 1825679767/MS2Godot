@@ -47,9 +47,12 @@ sealed class RayQuery
     /// that needs the object takes it from the id.
     /// With <paramref name="seenOnly"/> a hit on a <see cref="ShapeTag.Unseen"/> shape is passed too: the ray goes on from
     /// <see cref="PastUnseen"/> beyond the hit, inside the shape (a box, convex), which a ray does not hit from inside; the
-    /// shape's body may hold seen shapes as well, so it is not excluded.
+    /// shape's body may hold seen shapes as well, so it is not excluded. A drawn cube of <paramref name="drawn"/> that holds
+    /// the point it would go on from stands flush with (or within <see cref="PastUnseen"/> of) the unseen face, a whitebox
+    /// wrapping a cube column: the ray going on from inside the cube would not meet it, so the hit counts as the cube's.
     /// </summary>
-    public Hit? Nearest(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid self, uint groups, bool seenOnly = false)
+    public Hit? Nearest(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid self, uint groups, bool seenOnly = false,
+        Movement.CubeGrid drawn = null)
     {
         var q = Set(from, to, self);
         for (int i = 0; i < 16; i++)
@@ -62,7 +65,9 @@ sealed class RayQuery
                 continue;
             }
             if (!seenOnly || !ColliderTags.Unseen(hit.ColliderId, hit.Shape)) return hit;
-            q.From = hit.Position + (to - from).Normalized() * PastUnseen;
+            var past = hit.Position + (to - from).Normalized() * PastUnseen;
+            if (drawn != null && drawn.DrawnAt(past)) return hit;
+            q.From = past;
         }
         return null;
     }
@@ -204,7 +209,12 @@ static class ColliderGroups
     /// <summary>A collider whose group changes at runtime (FieldBuilder.TriggerCollider.SetGroup, the Trigger packet's show/hide) updates its entry.</summary>
     public static void Set(ulong colliderId, int group) => byId[colliderId] = group;
 
-    public static void Clear() => byId.Clear();
+    /// <summary>Empties the groups and the field bodies <see cref="ColliderTags.Unseen"/> keeps.</summary>
+    public static void Clear()
+    {
+        byId.Clear();
+        ColliderTags.ClearBodies();
+    }
 }
 
 /// <summary>

@@ -115,8 +115,10 @@ public sealed partial class RemoteLayer
     /// <summary>The non-player owner's magics' scene effects now (where its arrows fly; for the checks).</summary>
     public void NpcMagicScenes(int ownerId, List<MagicSceneEffect> into) => npcMagics.SceneEffects(ownerId, into);
 
+#if MS2_TESTHOOKS
     /// <summary>Harness: every npc magic still alive, scene effect or not.</summary>
     public void AllNpcMagicScenes(List<MagicSceneEffect> into) => npcMagics.LiveMagics(into);
+#endif
 
     /// <summary>An npc gone with FieldRemoveNpc: its cast records go with it; its magics, if any fly, stay to their end
     /// (<see cref="TickNpcMagics"/> drops the owner then).</summary>

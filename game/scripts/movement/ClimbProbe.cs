@@ -49,7 +49,7 @@ readonly struct ClimbProbe
     {
         var d = dir.Normalized();
         if (d == Vector3.Zero || space == null) return null;
-        return q.Nearest(space, from, from + d * len, self, groups, seenOnly) is { } hit ? (hit.Position, hit.Normal) : null;
+        return q.Nearest(space, from, from + d * len, self, groups, seenOnly, cubes) is { } hit ? (hit.Position, hit.Normal) : null;
     }
 
     /// <summary>
@@ -77,7 +77,8 @@ readonly struct ClimbProbe
     /// (state.cpp:1216; CastRay, physxhelper.cpp:187-232): its climb goes on up an invisible box standing on a cube column
     /// as long as the box goes (an arena fence of Pyratalos, riyukuro/MS2Godot#230), ours stops with the hands past the
     /// column's top. The top-of-wall rays (<see cref="TopClear"/>) still meet such a box, so the climb does not go over
-    /// into it either.
+    /// into it either. A drawn cube flush behind such a box is a wall (<see cref="RayQuery.Nearest"/>'s drawn cubes), and an
+    /// invisible cube (an MS2CubeProp with no NifAsset, its own box unseen) is none.
     /// </summary>
     public bool WallInFront(Vector3 feet, Vector3 forward) =>
         Ray(feet + new Vector3(0, MoveConfig.ClimbHigh, 0), forward, MoveConfig.ClimbRay, ClimbGroups, seenOnly: true) != null;

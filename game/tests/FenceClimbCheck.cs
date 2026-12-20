@@ -24,6 +24,12 @@ namespace Ms2Godot.Tests;
 /// The climb is the probe's: the feet go up 5 at a time while <see cref="ClimbProbe.WallInFront"/> holds (PlayerClimb.ClimbUp).
 /// It must stop with the hands (feet + 90) at most one step past the column's top, and the top rays must still see the fence.
 /// With the fence hidden (the Trigger packet's hide) the climb stops at the same height and the top is clear.
+/// <para>A drawn cube column that an unseen box wraps flush is a wall all the way up: on 80000006 a PhysXWhitebox's face lies on
+/// the +X face of the column at 2550, -1050 (cube z 750), so the ray that passes the box would start again inside the cube and
+/// not meet it. The climb from its lowest cube must reach the column's top (hands within one step of it).</para>
+/// <para>MS2_CHECK_PROBE=&lt;rows&gt; with MS2_CHECK_FIELD=&lt;field id&gt;: per row (kind, cube x,y,z, face dx,dy, hands z) the hands'
+/// ray 28 out from the face, plain and as <see cref="ClimbProbe.WallInFront"/>; prints per kind the faces whose plain ray meets
+/// a cube and those of them WallInFront loses.</para>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 ///   godot-mono --headless --path . res://tests/fence_climb.tscn
 /// </summary>
@@ -35,12 +41,18 @@ public partial class FenceClimbCheck : Node
     static readonly Vec3 Start = new(-851, -1633.5, 3901);
     static readonly Vec3 Facing = new(1, 0, 0);
 
+    const int FlushFieldId = 80000006;
+    static readonly Vec3 FlushCube = new(2550, -1050, 750);
+    static readonly Vec3 FlushFace = new(1, 0, 0);
+
     FieldTriggers triggers;
     CubeGrid cubes;
     Transform3D world;
+    Node3D fieldWorld;
     readonly List<int> fence = new();
     readonly List<string> fails = new();
-    int frame;
+    int frame, flushFrame = -1;
+    string probeRows;
 
     public override void _Ready()
     {
@@ -52,31 +64,48 @@ public partial class FenceClimbCheck : Node
             GetTree().Quit(code);
             return;
         }
+        if (System.Environment.GetEnvironmentVariable("MS2_CHECK_PROBE") is { Length: > 0 } rows)
+        {
+            probeRows = rows;
+            try { Load(int.Parse(System.Environment.GetEnvironmentVariable("MS2_CHECK_FIELD") ?? "0")); }
+            catch (Exception e) { GD.Print(e.ToString()); GetTree().Quit(1); }
+            return;
+        }
         try { Build(); }
         catch (Exception e) { fails.Add(e.ToString()); }
     }
 
-    void Build()
+    /// <summary>Builds a field's colliders (the world before goes) and its cube map.</summary>
+    (FieldMap Map, FieldBuilder Fb) Load(int fieldId)
     {
+        if (fieldWorld != null) { RemoveChild(fieldWorld); fieldWorld.QueueFree(); }
+        ColliderGroups.Clear();
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
-        var fd = FieldData.FindById(packs, FieldId) ?? throw new InvalidOperationException($"no field {FieldId}");
+        var fd = FieldData.FindById(packs, fieldId) ?? throw new InvalidOperationException($"no field {fieldId}");
         var map = FieldMap.Load(packs, new FlatLibrary(packs), fd.XBlock);
         var fb = new FieldBuilder(packs, AssetIndex.For(packs), builder);
         foreach (var _ in fb.BuildSteps(map)) { }
         AddChild(fb.World);
+        fieldWorld = fb.World;
+        cubes = CubeGrid.From(map);
+        world = fb.World.GlobalTransform;
+        return (map, fb);
+    }
+
+    void Build()
+    {
+        var (map, fb) = Load(FieldId);
         var ctor = typeof(FieldTriggers).GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
         var args = new object[ctor.GetParameters().Length];
         args[0] = map.Entities;
         args[1] = fb.TriggerMeshDraws;
         if (args.Length > 2) args[2] = typeof(FieldBuilder).GetField("TriggerColliders")?.GetValue(fb);
         triggers = (FieldTriggers)ctor.Invoke(args);
-        cubes = CubeGrid.From(map);
-        world = fb.World.GlobalTransform;
         foreach (var e in map.Entities)
             if (TriggerObjects.KindOf(e.HasMixin) == TriggerObjectKind.Mesh && (int)e.Number("TriggerObjectID") is var id and >= FirstId and <= LastId)
                 fence.Add(id);
-        if (fence.Count != LastId - FirstId + 1) fails.Add($"{fence.Count} fence meshes of {LastId - FirstId + 1} on {fd.XBlock}");
+        if (fence.Count != LastId - FirstId + 1) fails.Add($"{fence.Count} fence meshes of {LastId - FirstId + 1} on field {FieldId}");
     }
 
     // the field root turns MS2 axes into Godot's (FieldBuilder.ToGodotPoint)
@@ -105,11 +134,90 @@ public partial class FenceClimbCheck : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        if (probeRows != null)
+        {
+            if (++frame < 3) return;
+            int code = 1;
+            try { code = Probe(probeRows); }
+            catch (Exception e) { GD.Print(e.ToString()); }
+            probeRows = null;
+            GetTree().Quit(code);
+            return;
+        }
+        if (flushFrame >= 0)
+        {
+            if (++flushFrame < 3) return;
+            try { CheckFlush(); }
+            catch (Exception e) { fails.Add(e.ToString()); }
+            flushFrame = -1;
+            Done();
+            return;
+        }
         if (triggers == null) { Done(); return; }
         if (++frame < 3) return;                     // the bodies are in the space
         try { Check(); }
         catch (Exception e) { fails.Add(e.ToString()); }
-        Done();
+        triggers = null;
+        try { Load(FlushFieldId); flushFrame = 0; }
+        catch (Exception e) { fails.Add(e.ToString()); Done(); }
+    }
+
+    /// <summary>The feet 28 out from a cube's face with the hands (feet + 90) at <paramref name="handsZ"/>, facing the face.</summary>
+    (Vector3 Feet, Vector3 Forward) AtFace(Vec3 cube, Vec3 face, double handsZ)
+    {
+        float off = MoveConfig.CubeSize / 2 + MoveConfig.ClimbSnapGap;
+        var feet = new Vec3(cube.X + face.X * off, cube.Y + face.Y * off, handsZ - MoveConfig.ClimbHigh);
+        return (world * Raw(feet), (world.Basis * Raw(new Vec3(-face.X, -face.Y, 0))).Normalized());
+    }
+
+    void CheckFlush()
+    {
+        var probe = new ClimbProbe(RayQuery.CastRay(), GetViewport().World3D.DirectSpaceState, default, cubes);
+        var (feet, forward) = AtFace(FlushCube, FlushFace, FlushCube.Z + 10);
+        if (cubes.CubeAt(world * Raw(new Vec3(FlushCube.X, FlushCube.Y, FlushCube.Z + 75))) is not { } wall)
+        {
+            fails.Add($"flush: no cube at {FlushCube} on field {FlushFieldId}");
+            return;
+        }
+        while (cubes.Neighbour(wall, 0, 0, 1) is { } up) wall = up;
+        float top = cubes.Position(wall).Z + MoveConfig.CubeSize;
+        var f = feet;
+        int steps = 0;
+        while (steps < 1000 && probe.WallInFront(f, forward)) { f.Y += Step; steps++; }
+        float hands = CubeGrid.Ms2(f).Z + MoveConfig.ClimbHigh;
+        GD.Print($"fence climb check: flush whitebox on field {FlushFieldId}: column top {top:F0}, the climb from hands {FlushCube.Z + 10:F0} stopped with the hands at {hands:F0} after {steps} steps");
+        if (hands < top) fails.Add($"flush whitebox: the climb stopped {top - hands:F0} under the column's top ({top:F0}), at hands {hands:F0}");
+        if (hands > top + Step) fails.Add($"flush whitebox: the climb went {hands - top:F0} past the column's top ({top:F0})");
+    }
+
+    /// <summary>MS2_CHECK_PROBE: the rows' faces, per kind: faces, plain ray meets a cube, WallInFront, lost.</summary>
+    int Probe(string rows)
+    {
+        var probe = new ClimbProbe(RayQuery.CastRay(), GetViewport().World3D.DirectSpaceState, default, cubes);
+        var counts = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+        string field = System.Environment.GetEnvironmentVariable("MS2_CHECK_FIELD");
+        foreach (var line in File.ReadLines(rows))
+        {
+            var c = line.Split('\t');
+            if (c.Length < 4) continue;
+            var cp = c[1].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var fp = c[2].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var cube = new Vec3(cp[0], cp[1], cp[2]);
+            var face = new Vec3(fp[0], fp[1], 0);
+            var (feet, forward) = AtFace(cube, face, double.Parse(c[3], System.Globalization.CultureInfo.InvariantCulture));
+            if (!counts.TryGetValue(c[0], out var n)) counts[c[0]] = n = new int[4];
+            n[0]++;
+            bool met = probe.Ray(feet + new Vector3(0, MoveConfig.ClimbHigh, 0), forward, MoveConfig.ClimbRay, ClimbProbe.ClimbGroups) is var (p, nn)
+                && cubes.CubeAt(p - nn) != null;
+            if (!met) continue;
+            n[1]++;
+            if (probe.WallInFront(feet, forward)) { n[2]++; continue; }
+            n[3]++;
+            GD.Print($"fence climb probe {field} {c[0]} lost: cube {c[1]} face {c[2]} hands {c[3]}");
+        }
+        foreach (var (kind, n) in counts)
+            GD.Print($"fence climb probe {field} {kind}: faces {n[0]}, plain ray meets a cube {n[1]}, wall-in-front {n[2]}, lost {n[3]}");
+        return 0;
     }
 
     void Check()

@@ -231,9 +231,25 @@ public static class ColliderTags
             CoupleBlocked: owner.HasMeta(FieldBuilder.CoupleBlockedMeta) && (bool)owner.GetMeta(FieldBuilder.CoupleBlockedMeta));
     }
 
-    /// <summary>Whether a hit's shape is <see cref="ShapeTag.Unseen"/>: only a field body's shapes can be.</summary>
+    /// <summary>Whether a hit's shape is <see cref="ShapeTag.Unseen"/>: only a field body's shapes can be. The body comes
+    /// from <see cref="bodies"/>, so a ray does not look the instance up again.</summary>
     public static bool Unseen(ulong colliderId, int shape) =>
-        shape >= 0 && GodotObject.InstanceFromId(colliderId) is FieldBody fb && shape < fb.ShapeCount && fb.Tag(shape).Unseen;
+        shape >= 0 && Body(colliderId) is { } fb && shape < fb.ShapeCount && fb.Tag(shape).Unseen;
+
+    /// <summary>The field body of a hit's collider id (null for any other collider), by id the way
+    /// <see cref="ColliderGroups.Of"/> keeps the groups; <see cref="ColliderGroups.Clear"/> empties both.</summary>
+    static readonly System.Collections.Generic.Dictionary<ulong, FieldBody> bodies = new();
+
+    static FieldBody Body(ulong colliderId)
+    {
+        if (bodies.TryGetValue(colliderId, out var fb)) return fb;
+        fb = GodotObject.InstanceFromId(colliderId) as FieldBody;
+        bodies[colliderId] = fb;
+        return fb;
+    }
+
+    /// <summary>Drops the field bodies <see cref="Unseen"/> keeps (<see cref="ColliderGroups.Clear"/>).</summary>
+    internal static void ClearBodies() => bodies.Clear();
 
     /// <summary>The collider's PropCollisionGroup: a field body's <see cref="FieldBody.Group"/>, a node's GroupMeta, else 0.</summary>
     public static int Group(GodotObject collider) =>
