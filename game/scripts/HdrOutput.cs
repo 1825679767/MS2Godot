@@ -40,6 +40,8 @@ public static class HdrOutput
     static volatile bool hdr2dActive;
     static Window watchedRoot;
     static string lastLog;
+    // The root viewport's 8-bit transparent pass, on by default; SetState switches it only on change.
+    static bool saturateEachBlend = true;
 
     /// <summary>Whether HDR display output is currently active with headroom above paper white.</summary>
     public static bool Active => active;
@@ -166,6 +168,15 @@ public static class HdrOutput
         hdr2dActive = hdr2d;
         if (DisplayServer.GetName() != "headless")
             RenderingServer.GlobalShaderParameterSet(Hdr2DParam, hdr2d ? 1f : 0f);
+        // The client blends effects into an 8-bit target, so every blend saturates to [0,1]; the
+        // transparent pass matches that in SDR. HDR output keeps scene values above 1 on purpose.
+        bool saturate = !isHdr;
+        var root = Root;
+        if (saturate != saturateEachBlend && root != null)
+        {
+            saturateEachBlend = saturate;
+            RendererSettings.SetSaturateEachBlend(root.GetViewportRid(), saturate);
+        }
         if (log != null && log != lastLog)
         {
             lastLog = log;

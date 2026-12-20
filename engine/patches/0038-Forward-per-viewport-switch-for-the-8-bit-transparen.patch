@@ -1,0 +1,348 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 08:41:48 -0600
+Subject: [PATCH] Forward+: per-viewport switch for the 8-bit transparent pass
+
+- RenderingServer.viewport_set_saturate_each_blend(viewport, enable), on by
+  default. The project setting rendering/transparency/saturate_each_blend is
+  now read once on startup (restart required) and keys both the pass and its
+  pipeline precompile, so a viewport that turns the pass off and on again at
+  runtime (HDR output) never compiles pipelines on first use. The switch
+  needs no buffer reallocation.
+- The 8-bit targets live in their own scope and are freed while a viewport
+  has the pass off.
+- The two copy pipelines around the pass (into the 8-bit target, back into
+  the color texture) are compiled when the render buffers are configured.
+- Comments: the screen texture is copied before the pass (unclamped), the OIT
+  pass composites after it without MSAA, editor gizmos in the alpha list go
+  through it.
+---
+ doc/classes/ProjectSettings.xml               |  2 +-
+ doc/classes/RenderingServer.xml               |  8 ++++
+ .../renderer_rd/effects/copy_effects.cpp      |  4 ++
+ .../renderer_rd/effects/copy_effects.h        |  2 +
+ .../render_forward_clustered.cpp              | 45 ++++++++++++++-----
+ .../render_forward_clustered.h                |  2 +
+ .../storage_rd/render_scene_buffers_rd.h      |  3 ++
+ servers/rendering/renderer_viewport.cpp       | 12 +++++
+ servers/rendering/renderer_viewport.h         |  3 ++
+ servers/rendering/rendering_server.cpp        |  3 +-
+ servers/rendering/rendering_server.h          |  1 +
+ servers/rendering/rendering_server_default.h  |  1 +
+ .../rendering/storage/render_scene_buffers.h  |  2 +
+ 13 files changed, 76 insertions(+), 12 deletions(-)
+
+diff --git a/doc/classes/ProjectSettings.xml b/doc/classes/ProjectSettings.xml
+index 1390f72..a0cf363 100644
+--- a/doc/classes/ProjectSettings.xml
++++ b/doc/classes/ProjectSettings.xml
+@@ -3711,7 +3711,7 @@
+ 			The default compression factor for lossless WebP. Decompression speed is mostly unaffected by the compression factor. Supported values are 0 to 100.
+ 		</member>
+ 		<member name="rendering/transparency/saturate_each_blend" type="bool" setter="" getter="" default="false">
+-			If [code]true[/code], the Forward+ renderer blends the transparent pass in an 8-bit unsigned normalized target, so each blend's result clamps to [code]0.0[/code]-[code]1.0[/code] as in an 8-bit back buffer: additive layers above white then stay white instead of carrying their excess through later layers. The scene is copied into that target before the pass and back after it. Not used for reflection probes, multiview or path-traced frames. Values above [code]1.0[/code] in the scene before the pass are clamped too, so leave it off for scenes that keep HDR values.
++			If [code]true[/code], the Forward+ renderer blends the transparent pass in an 8-bit unsigned normalized target, so each blend's result clamps to [code]0.0[/code]-[code]1.0[/code] as in an 8-bit back buffer: additive layers above white then stay white instead of carrying their excess through later layers. The scene is copied into that target before the pass and back after it. Not used for reflection probes, multiview or path-traced frames. Values above [code]1.0[/code] in the scene before the pass are clamped too, so leave it off for scenes that keep HDR values, or turn it off for single viewports with [method RenderingServer.viewport_set_saturate_each_blend]. The setting is read on startup; its pipelines are compiled with the other material pipelines.
+ 		</member>
+ 		<member name="rendering/viewport/hdr_2d" type="bool" setter="" getter="" default="false">
+ 			If [code]true[/code], enables [member Viewport.use_hdr_2d] on the root Viewport. 2D rendering will use a high dynamic range (HDR) [code]RGBA16[/code] format framebuffer. Additionally, 2D rendering will be performed on linear values and will be converted using the appropriate transfer function immediately before blitting to the screen.
+diff --git a/doc/classes/RenderingServer.xml b/doc/classes/RenderingServer.xml
+index 244b7b8..24efde0 100644
+--- a/doc/classes/RenderingServer.xml
++++ b/doc/classes/RenderingServer.xml
+@@ -4509,6 +4509,14 @@
+ 				If [code]true[/code], render the contents of the viewport directly to screen. This allows a low-level optimization where you can skip drawing a viewport to the root viewport. While this optimization can result in a significant increase in speed (especially on older devices), it comes at a cost of usability. When this is enabled, you cannot read from the viewport or from the screen_texture. You also lose the benefit of certain window settings, such as the various stretch modes. Another consequence to be aware of is that in 2D the rendering happens in window coordinates, so if you have a viewport that is double the size of the window, and you set this, then only the portion that fits within the window will be drawn, no automatic scaling is possible, even if your game scene is significantly larger than the window size.
+ 			</description>
+ 		</method>
++		<method name="viewport_set_saturate_each_blend">
++			<return type="void" />
++			<param index="0" name="viewport" type="RID" />
++			<param index="1" name="enable" type="bool" />
++			<description>
++				If [code]false[/code], the viewport does not blend its transparent pass in an 8-bit target even when [member ProjectSettings.rendering/transparency/saturate_each_blend] is [code]true[/code], and frees that target. Defaults to [code]true[/code]. Has no effect when the project setting is [code]false[/code] or with renderers other than Forward+. Can be changed at any time without reallocating the viewport's buffers.
++			</description>
++		</method>
+ 		<method name="viewport_set_scaling_3d_mode">
+ 			<return type="void" />
+ 			<param index="0" name="viewport" type="RID" />
+diff --git a/servers/rendering/renderer_rd/effects/copy_effects.cpp b/servers/rendering/renderer_rd/effects/copy_effects.cpp
+index c889043..ab3f261 100644
+--- a/servers/rendering/renderer_rd/effects/copy_effects.cpp
++++ b/servers/rendering/renderer_rd/effects/copy_effects.cpp
+@@ -648,6 +648,10 @@ void CopyEffects::copy_to_atlas_fb(RID p_source_rd_texture, RID p_dest_framebuff
+ 	RD::get_singleton()->draw_list_draw(draw_list, true);
+ }
+ 
++void CopyEffects::copy_to_fb_precompile(RD::FramebufferFormatID p_framebuffer_format) {
++	copy_to_fb.pipelines[COPY_TO_FB_COPY].get_render_pipeline(RD::INVALID_ID, p_framebuffer_format);
++}
++
+ void CopyEffects::copy_to_fb_rect(RID p_source_rd_texture, RID p_dest_framebuffer, const Rect2i &p_rect, bool p_flip_y, bool p_force_luminance, bool p_alpha_to_zero, bool p_srgb, RID p_secondary, bool p_multiview, bool p_alpha_to_one, bool p_linear, bool p_normal, const Rect2 &p_src_rect, float p_linear_luminance_multiplier, bool p_bilinear_filtering, CopyToFbFlagMode p_flag_mode) {
+ 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+ 	ERR_FAIL_NULL(uniform_set_cache);
+diff --git a/servers/rendering/renderer_rd/effects/copy_effects.h b/servers/rendering/renderer_rd/effects/copy_effects.h
+index ab4135a..8cc5255 100644
+--- a/servers/rendering/renderer_rd/effects/copy_effects.h
++++ b/servers/rendering/renderer_rd/effects/copy_effects.h
+@@ -381,6 +381,8 @@ public:
+ 	void copy_depth_to_rect(RID p_source_rd_texture, RID p_dest_framebuffer, const Rect2i &p_rect, bool p_flip_y = false);
+ 	void copy_depth_to_rect_and_linearize(RID p_source_rd_texture, RID p_dest_texture, const Rect2i &p_rect, bool p_flip_y, float p_z_near, float p_z_far);
+ 	void copy_r32f_to_depth_fb(RID p_source_r32f, RID p_dest_depth_framebuffer, const Rect2i &p_rect);
++	// Compiles the plain copy_to_fb_rect pipeline for a framebuffer format before its first use.
++	void copy_to_fb_precompile(RD::FramebufferFormatID p_framebuffer_format);
+ 	void copy_to_fb_rect(RID p_source_rd_texture, RID p_dest_framebuffer, const Rect2i &p_rect, bool p_flip_y = false, bool p_force_luminance = false, bool p_alpha_to_zero = false, bool p_srgb = false, RID p_secondary = RID(), bool p_multiview = false, bool alpha_to_one = false, bool p_linear = false, bool p_normal = false, const Rect2 &p_src_rect = Rect2(), float p_linear_luminance_multiplier = 1.0, bool p_bilinear_filtering = true, CopyToFbFlagMode p_flag_mode = COPY_TO_FB_FLAG_MODE_NONE);
+ 	void copy_timing_heatmap_to_fb(RID p_source_texture, RID p_dest_framebuffer, const Rect2i &p_rect, float p_max_ticks, float p_opacity, bool p_linear);
+ 	void copy_to_atlas_fb(RID p_source_rd_texture, RID p_dest_framebuffer, const Rect2 &p_uv_rect, RD::DrawListID p_draw_list, bool p_flip_y = false, bool p_panorama = false);
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 6625f2e..662535b 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -241,6 +241,21 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::configure(RenderS
+ 	RID sampler = RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+ 	// Note: Color and depth buffer is only used for our debug mode, we don't support stereo rendering for this.
+ 	cluster_builder->setup(p_render_buffers->get_internal_size(), p_render_buffers->get_max_cluster_elements(), p_render_buffers->get_depth_texture(0), sampler, p_render_buffers->get_internal_texture(0));
++
++	if (RenderForwardClustered::get_singleton()->saturate_each_blend && p_render_buffers->get_view_count() == 1 && p_render_buffers->get_base_data_format() != RD::DATA_FORMAT_R8G8B8A8_UNORM) {
++		// The two copies around the 8-bit transparent pass (scene color into the 8-bit target, the result back), compiled here
++		// rather than on their first use. The 8-bit target's format matches get_alpha_saturate_texture's.
++		const bool msaa = p_render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
++		RD::AttachmentFormat af;
++		af.format = RD::DATA_FORMAT_R8G8B8A8_UNORM;
++		af.samples = msaa ? p_render_buffers->get_texture_samples() : RD::TEXTURE_SAMPLES_1;
++		af.usage_flags = RenderSceneBuffersRD::get_color_usage_bits(false, msaa, p_render_buffers->get_can_be_storage());
++		Vector<RD::AttachmentFormat> attachments;
++		attachments.push_back(af);
++		RendererRD::CopyEffects *copy = RendererRD::CopyEffects::get_singleton();
++		copy->copy_to_fb_precompile(RD::get_singleton()->framebuffer_format_create(attachments));
++		copy->copy_to_fb_precompile(RD::get_singleton()->framebuffer_get_format(FramebufferCacheRD::get_singleton()->get_cache_multiview(1, p_render_buffers->get_internal_texture(0))));
++	}
+ }
+ 
+ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_color_only_fb() {
+@@ -291,13 +306,13 @@ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_color_pass_fb(
+ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_alpha_saturate_texture(bool p_msaa) {
+ 	ERR_FAIL_NULL_V(render_buffers, RID());
+ 	const bool msaa = render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
+-	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE)) {
+-		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(msaa, false, render_buffers->get_can_be_storage()));
++	if (!render_buffers->has_texture(RB_SCOPE_ALPHA_SATURATE, RB_TEX_ALPHA_SATURATE)) {
++		render_buffers->create_texture(RB_SCOPE_ALPHA_SATURATE, RB_TEX_ALPHA_SATURATE, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(msaa, false, render_buffers->get_can_be_storage()));
+ 		if (msaa) {
+-			render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_ALPHA_SATURATE_MSAA, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(false, true, render_buffers->get_can_be_storage()), render_buffers->get_texture_samples());
++			render_buffers->create_texture(RB_SCOPE_ALPHA_SATURATE, RB_TEX_ALPHA_SATURATE_MSAA, RD::DATA_FORMAT_R8G8B8A8_UNORM, RenderSceneBuffersRD::get_color_usage_bits(false, true, render_buffers->get_can_be_storage()), render_buffers->get_texture_samples());
+ 		}
+ 	}
+-	return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, (p_msaa && msaa) ? RB_TEX_ALPHA_SATURATE_MSAA : RB_TEX_ALPHA_SATURATE);
++	return render_buffers->get_texture(RB_SCOPE_ALPHA_SATURATE, (p_msaa && msaa) ? RB_TEX_ALPHA_SATURATE_MSAA : RB_TEX_ALPHA_SATURATE);
+ }
+ 
+ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_alpha_saturate_fb(bool p_with_depth) {
+@@ -2764,13 +2779,22 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data);
+ 	}
+ 
+-	// The transparent list blends in an 8-bit target when the project asks for it (rendering/transparency/saturate_each_blend):
+-	// not for reflection probes, stereo, path tracing (its scene holds linear values above 1) or an HDR buffer the project keeps
+-	// above 1 on purpose (the setting is then off). With MSAA the OIT pass would composite into the MSAA color this skips.
+-	const bool alpha_saturate = rb_data.is_valid() && !is_reflection_probe && rb->get_view_count() == 1 && render_list[RENDER_LIST_ALPHA].elements.size() > 0 &&
+-			GLOBAL_GET_CACHED(bool, "rendering/transparency/saturate_each_blend") && rb->get_base_data_format() != RD::DATA_FORMAT_R8G8B8A8_UNORM &&
++	// The transparent list blends in an 8-bit target when the project asks for it (rendering/transparency/saturate_each_blend)
++	// and the viewport has not turned it off (RenderingServer.viewport_set_saturate_each_blend, e.g. for HDR output, which
++	// keeps values above 1 on purpose): not for reflection probes, stereo, path tracing (its scene holds linear values above
++	// 1) or an 8-bit buffer. Everything in the alpha list goes through it, editor gizmos included.
++	// The screen texture (hint_screen_texture) is copied before this pass, so it holds the opaque scene unclamped.
++	// With MSAA the OIT pass would composite into the MSAA color this skips, so the pass is off then; without MSAA the OIT
++	// pass composites after it, unclamped.
++	const bool alpha_saturate_wanted = saturate_each_blend && rb_data.is_valid() && rb->get_saturate_each_blend();
++	const bool alpha_saturate = alpha_saturate_wanted && !is_reflection_probe && rb->get_view_count() == 1 && render_list[RENDER_LIST_ALPHA].elements.size() > 0 &&
++			rb->get_base_data_format() != RD::DATA_FORMAT_R8G8B8A8_UNORM &&
+ 			!(p_render_data->environment.is_valid() && environment_get_pathtracing_enabled(p_render_data->environment)) &&
+ 			!(use_msaa && scene_state.oit_pass_available && render_list[RENDER_LIST_OIT].elements.size() > 0);
++	if (!alpha_saturate_wanted && rb.is_valid() && rb->has_texture(RB_SCOPE_ALPHA_SATURATE, RB_TEX_ALPHA_SATURATE)) {
++		// Turned off for this viewport: free the 8-bit targets (they come back on the next use).
++		rb->clear_context(RB_SCOPE_ALPHA_SATURATE);
++	}
+ 
+ 	RENDER_TIMESTAMP("Render 3D Transparent Pass");
+ 
+@@ -5035,7 +5059,7 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+ 				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false, view_count);
+ 				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+ 
+-				if (alpha && !multiview && GLOBAL_GET_CACHED(bool, "rendering/transparency/saturate_each_blend")) {
++				if (alpha && !multiview && saturate_each_blend) {
+ 					// The transparent list in the 8-bit target.
+ 					pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(RD::DATA_FORMAT_R8G8B8A8_UNORM, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false, view_count);
+ 					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+@@ -5497,6 +5521,7 @@ void RenderForwardClustered::_update_shader_quality_settings() {
+ RenderForwardClustered::RenderForwardClustered() {
+ 	singleton = this;
+ 	preserve_front_facing_when_mirrored = GLOBAL_GET("rendering/shading/overrides/preserve_front_facing_when_mirrored");
++	saturate_each_blend = GLOBAL_GET("rendering/transparency/saturate_each_blend");
+ 
+ 	/* SCENE SHADER */
+ 
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+index af6abf3..a29514f 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+@@ -60,6 +60,7 @@
+ #define RB_TEX_VOXEL_GI_MSAA SNAME("voxel_gi_msaa")
+ #define RB_TEX_OIT_ACCUM SNAME("oit_accum")
+ #define RB_TEX_OIT_REVEAL SNAME("oit_reveal")
++#define RB_SCOPE_ALPHA_SATURATE SNAME("forward_clustered_alpha_saturate")
+ #define RB_TEX_ALPHA_SATURATE SNAME("alpha_saturate")
+ #define RB_TEX_ALPHA_SATURATE_MSAA SNAME("alpha_saturate_msaa")
+ namespace RendererSceneRenderImplementation {
+@@ -499,6 +500,7 @@ protected:
+ 	static RenderForwardClustered *singleton;
+ 
+ 	bool preserve_front_facing_when_mirrored = false; // rendering/shading/overrides/preserve_front_facing_when_mirrored, read on startup.
++	bool saturate_each_blend = false; // rendering/transparency/saturate_each_blend, read on startup (the precompile is keyed on it).
+ 	bool motion_age_out_external = false; // True while the path tracer renders: it ages motion vectors in its own pre-pass.
+ 
+ 	uint32_t _setup_environment(const RenderDataRD *p_render_data, bool p_no_fog, const Size2i &p_screen_size, const Size2 &p_viewport_size, const Color &p_default_bg_color, bool p_opaque_render_buffers = false, bool p_apply_alpha_multiplier = false, bool p_pancake_shadows = false);
+diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+index f6fc22e..12ae37f 100644
+--- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
++++ b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+@@ -98,6 +98,7 @@ private:
+ 	RSE::ViewportScreenSpaceAA screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
+ 	bool use_taa = false;
+ 	bool use_debanding = false;
++	bool saturate_each_blend = true;
+ 	RD::TextureSamples texture_samples = RD::TEXTURE_SAMPLES_1;
+ 
+ 	// Named Textures
+@@ -209,6 +210,7 @@ public:
+ 	virtual void set_texture_mipmap_bias(float p_texture_mipmap_bias) override;
+ 	virtual void set_anisotropic_filtering_level(RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) override;
+ 	virtual void set_use_debanding(bool p_use_debanding) override;
++	virtual void set_saturate_each_blend(bool p_enable) override { saturate_each_blend = p_enable; }
+ 
+ #ifdef METAL_ENABLED
+ 	void ensure_mfx(RendererRD::MFXSpatialEffect *p_effect);
+@@ -252,6 +254,7 @@ public:
+ 	_FORCE_INLINE_ RSE::ViewportScreenSpaceAA get_screen_space_aa() const { return screen_space_aa; }
+ 	_FORCE_INLINE_ bool get_use_taa() const { return use_taa; }
+ 	_FORCE_INLINE_ bool get_use_debanding() const { return use_debanding; }
++	_FORCE_INLINE_ bool get_saturate_each_blend() const { return saturate_each_blend; }
+ 
+ 	uint64_t get_auto_exposure_version() const { return auto_exposure_version; }
+ 	void set_auto_exposure_version(const uint64_t p_auto_exposure_version) { auto_exposure_version = p_auto_exposure_version; }
+diff --git a/servers/rendering/renderer_viewport.cpp b/servers/rendering/renderer_viewport.cpp
+index c53d26a..681a135 100644
+--- a/servers/rendering/renderer_viewport.cpp
++++ b/servers/rendering/renderer_viewport.cpp
+@@ -407,6 +407,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+ 	if ((scenario_draw_canvas_bg || can_draw_3d) && !p_viewport->render_buffers.is_valid()) {
+ 		//wants to draw 3D but there is no render buffer, create
+ 		p_viewport->render_buffers = RSG::scene->render_buffers_create();
++		p_viewport->render_buffers->set_saturate_each_blend(p_viewport->saturate_each_blend);
+ 
+ 		_configure_3d_render_buffers(p_viewport);
+ 	}
+@@ -1527,6 +1528,17 @@ void RendererViewport::viewport_set_use_debanding(RID p_viewport, bool p_use_deb
+ 	_configure_3d_render_buffers(viewport);
+ }
+ 
++void RendererViewport::viewport_set_saturate_each_blend(RID p_viewport, bool p_enable) {
++	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
++	ERR_FAIL_NULL(viewport);
++
++	// Read per frame by the renderer; the buffers keep their configuration.
++	viewport->saturate_each_blend = p_enable;
++	if (viewport->render_buffers.is_valid()) {
++		viewport->render_buffers->set_saturate_each_blend(p_enable);
++	}
++}
++
+ void RendererViewport::viewport_set_force_motion_vectors(RID p_viewport, bool p_force_motion_vectors) {
+ 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+ 	ERR_FAIL_NULL(viewport);
+diff --git a/servers/rendering/renderer_viewport.h b/servers/rendering/renderer_viewport.h
+index f8330c9..acde1f1 100644
+--- a/servers/rendering/renderer_viewport.h
++++ b/servers/rendering/renderer_viewport.h
+@@ -73,6 +73,7 @@ public:
+ 		bool use_taa = false;
+ 		bool use_pathtracing = true;
+ 		bool use_debanding = false;
++		bool saturate_each_blend = true;
+ 		bool force_motion_vectors = false;
+ 
+ 		String debug_name;
+@@ -172,6 +173,7 @@ public:
+ 			debug_draw = RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
+ 			screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
+ 			use_debanding = false;
++			saturate_each_blend = true;
+ 			use_occlusion_culling = false;
+ 			occlusion_buffer_dirty = true;
+ 
+@@ -285,6 +287,7 @@ public:
+ 	void viewport_set_use_pathtracing(RID p_viewport, bool p_use_pathtracing);
+ 	bool viewport_get_use_pathtracing(RID p_viewport) const;
+ 	void viewport_set_use_debanding(RID p_viewport, bool p_use_debanding);
++	void viewport_set_saturate_each_blend(RID p_viewport, bool p_enable);
+ 	void viewport_set_force_motion_vectors(RID p_viewport, bool p_force_motion_vectors);
+ 	void viewport_set_use_occlusion_culling(RID p_viewport, bool p_use_occlusion_culling);
+ 	void viewport_set_occlusion_rays_per_thread(int p_rays_per_thread);
+diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
+index 934f8b9..02bdd96 100644
+--- a/servers/rendering/rendering_server.cpp
++++ b/servers/rendering/rendering_server.cpp
+@@ -2934,6 +2934,7 @@ void RenderingServer::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("viewport_set_use_taa", "viewport", "enable"), &RenderingServer::viewport_set_use_taa);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_use_pathtracing", "viewport", "enable"), &RenderingServer::viewport_set_use_pathtracing);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_use_debanding", "viewport", "enable"), &RenderingServer::viewport_set_use_debanding);
++	ClassDB::bind_method(D_METHOD("viewport_set_saturate_each_blend", "viewport", "enable"), &RenderingServer::viewport_set_saturate_each_blend);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_use_occlusion_culling", "viewport", "enable"), &RenderingServer::viewport_set_use_occlusion_culling);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_occlusion_rays_per_thread", "rays_per_thread"), &RenderingServer::viewport_set_occlusion_rays_per_thread);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_occlusion_culling_build_quality", "quality"), &RenderingServer::viewport_set_occlusion_culling_build_quality);
+@@ -3809,7 +3810,7 @@ void RenderingServer::init() {
+ 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley", false);
+ 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley.mobile", true);
+ 	GLOBAL_DEF_RST("rendering/shading/overrides/preserve_front_facing_when_mirrored", false);
+-	GLOBAL_DEF("rendering/transparency/saturate_each_blend", false);
++	GLOBAL_DEF_RST("rendering/transparency/saturate_each_blend", false);
+ 
+ 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/enable", true);
+ 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/disable_for_vendors", "PowerVR,Mali,Adreno,Apple");
+diff --git a/servers/rendering/rendering_server.h b/servers/rendering/rendering_server.h
+index aa4e3f6..17f84ad 100644
+--- a/servers/rendering/rendering_server.h
++++ b/servers/rendering/rendering_server.h
+@@ -612,6 +612,7 @@ public:
+ 	virtual void viewport_set_use_pathtracing(RID p_viewport, bool p_use_pathtracing) = 0;
+ 
+ 	virtual void viewport_set_use_debanding(RID p_viewport, bool p_use_debanding) = 0;
++	virtual void viewport_set_saturate_each_blend(RID p_viewport, bool p_enable) = 0;
+ 
+ 	virtual void viewport_set_force_motion_vectors(RID p_viewport, bool p_force_motion_vectors) = 0;
+ 	// Prefixes this viewport's GPU marker labels (see --gpu-markers).
+diff --git a/servers/rendering/rendering_server_default.h b/servers/rendering/rendering_server_default.h
+index 115a862..17bbc64 100644
+--- a/servers/rendering/rendering_server_default.h
++++ b/servers/rendering/rendering_server_default.h
+@@ -805,6 +805,7 @@ public:
+ 	FUNC2(viewport_set_use_taa, RID, bool)
+ 	FUNC2(viewport_set_use_pathtracing, RID, bool)
+ 	FUNC2(viewport_set_use_debanding, RID, bool)
++	FUNC2(viewport_set_saturate_each_blend, RID, bool)
+ 	FUNC2(viewport_set_force_motion_vectors, RID, bool)
+ 	FUNC2(viewport_set_debug_name, RID, const String &)
+ 	FUNC2(viewport_set_use_occlusion_culling, RID, bool)
+diff --git a/servers/rendering/storage/render_scene_buffers.h b/servers/rendering/storage/render_scene_buffers.h
+index c67a022..59cd5e0 100644
+--- a/servers/rendering/storage/render_scene_buffers.h
++++ b/servers/rendering/storage/render_scene_buffers.h
+@@ -114,4 +114,6 @@ public:
+ 	virtual void set_texture_mipmap_bias(float p_texture_mipmap_bias) = 0;
+ 	virtual void set_anisotropic_filtering_level(RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) = 0;
+ 	virtual void set_use_debanding(bool p_use_debanding) = 0;
++	// rendering/transparency/saturate_each_blend for this viewport (only Forward+ reads it).
++	virtual void set_saturate_each_blend(bool p_enable) {}
+ };
+-- 
+2.56.1
+

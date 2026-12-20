@@ -509,9 +509,10 @@ void fragment() {
     // postprocessingservice.cpp:1519-1556) hard-codes D3DFMT_A8R8G8B8 for it (CreateOffscreenTarget @0x1416a3bb0; FUN_1416ac3b0,
     // :2056, binds it in LinkEffects); a float format only holds the post steps' copy of it (CopyTargetToTexture @0x1416abb30).
     // So the colour, after the depth fog, and the opacity the blend takes are saturated: a colour above 1 at a low opacity
-    // lifts what is behind it evenly instead of tinting it with its hue. This saturates per draw, not per blend: the 8-bit
-    // target also saturates each blend's result, so an additive stack above 1 under a later mix layer reads brighter here
-    // (STILL-OPEN: an 8-bit or clamped scene target; alpha_render fx_stack_saturated records the gap).
+    // lifts what is behind it evenly instead of tinting it with its hue. The 8-bit target also saturates each blend's
+    // result: the transparent pass blends in an 8-bit target (project setting rendering/transparency/saturate_each_blend,
+    // engine patch 0037), so an additive stack above 1 under a later mix layer keeps the client's colour (alpha_render
+    // fx_stack_saturated).
     FOG = vec4(0.0);
     ALBEDO = clamp(mix(ms2_fog_apply(col, CAMERA_VISIBLE_LAYERS) * k, ms2_fog_color * k, fog_share), 0.0, 1.0);
     ALPHA = clamp(a, 0.0, 1.0);

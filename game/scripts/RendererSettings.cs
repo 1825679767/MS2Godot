@@ -69,6 +69,20 @@ public static class RendererSettings
         if (Engine.MaxFps != target) Engine.MaxFps = target;
     }
 
+    static readonly StringName SaturateEachBlendMethod = "viewport_set_saturate_each_blend";
+    static int saturateEachBlendBound = -1;   // -1 not looked up yet, 0 the engine lacks it, 1 present
+
+    /// <summary>Turns the 8-bit transparent pass (project setting rendering/transparency/saturate_each_blend: each blend clamps to
+    /// [0, 1] as in the client's A8R8G8B8 target) on or off for one viewport; it is on by default. The engine's
+    /// RenderingServer.viewport_set_saturate_each_blend is called by name, so an engine without it skips this. The setting
+    /// itself stays as the project file has it, which keeps its pipelines precompiled.</summary>
+    public static void SetSaturateEachBlend(Rid viewport, bool enable)
+    {
+        var rs = RenderingServer.Singleton;
+        if (saturateEachBlendBound < 0) saturateEachBlendBound = rs.HasMethod(SaturateEachBlendMethod) ? 1 : 0;
+        if (saturateEachBlendBound == 1) rs.Call(SaturateEachBlendMethod, viewport, enable);
+    }
+
     /// <summary>The size the 3D world is drawn at in <paramref name="parent"/>: the window's size, scaled down while FSR is on.
     /// The glow, outline and shimmer passes use it, so their textures line up with the scene Ms2Bloom reads; their sampling
     /// steps stay in window pixels (see Ms2Bloom).</summary>
