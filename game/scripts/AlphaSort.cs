@@ -129,18 +129,20 @@ public partial class AlphaSort : Node
 /// skin bone order (NiSkinningMeshModifier::UpdateModelBounds, NiSkinningMeshModifier.cpp:1036-1056; NiBound::Merge),
 /// then placed by the mesh's transform (ModelMesh.BoneBoundsToRoot);</item>
 /// <item>skinned without it: the mesh's model bound at the mesh node (ModelMesh.BoundToRoot) under the skeleton;</item>
-/// <item>rigid: the model bound at the mesh's own world transform (NiBound::Update).</item>
+/// <item>rigid: the model bound at the mesh's own world transform (NiBound::Update); on the baked route, where AnimBake.Apply
+/// takes a rigid mesh off its bone attachment and the bake moves its vertices, at the bone's pose times the mesh's transform
+/// under the attachment (<see cref="Rebox(MeshInstance3D, Skeleton3D, int, Transform3D)"/>), as the attachment put it.</item>
 /// </list>
 /// Godot sorts by |camera - AABB centre| - sorting_offset, so the offset is that distance minus the key (AlphaSort); the
-/// box is the instance's custom one when set (a baked mesh's bake bound, AnimBake.Apply, RemoteBakes), else its mesh's
-/// (<see cref="GodotBox"/>), read again when a bake sets it (<see cref="Rebox"/>).
+/// box is the instance's custom one when set (a baked mesh's bake bound, AnimBake.Apply, RemoteBakes), else for a skinned mesh
+/// the box the skeleton's pose gives (<see cref="SkinBox"/>, MeshStorage::mesh_get_aabb), else its mesh's (<see cref="GodotBox"/>),
+/// read again when a bake sets or clears the custom one (<see cref="Rebox(MeshInstance3D)"/>).
 /// An opaque mesh is an alpha object only while SetNodeAlpha (alphaanimation.cpp:478-545) has turned its blending on: one
 /// NodeFade swaps into the blended form (ModelBuilder.Attached marks it) is kept aside at <see cref="Register"/> and sorted
 /// from the fade's start to its restore (<see cref="Join"/>, <see cref="Leave"/>), so the faded parts of a model get their
 /// own keys rather than Godot's tie (a baked model's parts share one box and offset 0: drawn in any order, with depth
 /// written, they hid one another by turns).
-/// STILL-OPEN: Godot's sort point for a skinned mesh is its skeleton-updated box; the rest box under the mesh's transform
-/// is used here. A worn item's mesh node transform is its own file's, under the body's skeleton.
+/// A worn item's mesh node transform is its own file's, under the body's skeleton.
 /// </summary>
 public static class CharacterAlphaSort
 {
@@ -154,8 +156,12 @@ public static class CharacterAlphaSort
         public int[] Bones;               // RECOMPUTE_BOUNDS: the skeleton bone of each skin bone, in skin bone order
         public Vector3[] BoneCenters;
         public float[] BoneRadii;
-        public Poses Poses;               // skinned: the skeleton's poses read this frame, shared by its meshes
+        public int Bone = -1;             // a baked rigid mesh taken off its bone attachment: the bone the bake moves it with
+        public Transform3D Local;         // and its transform under that attachment
+        public ModelMesh Model;           // skinned: the vertices of Godot's per-bind boxes (SkinBox)
+        public Poses Poses;               // skinned or on a bone: the skeleton's poses read this frame, shared by its meshes
         public Aabb Box;                  // the box Godot sorts by (GodotBox): read when listed and when a bake sets it (Rebox)
+        public SkinBox Skin;              // skinned with no custom box: Godot's box follows the pose (Box when null)
         public float Offset = float.NaN;  // the SortingOffset last written
         public bool Swapped;              // an opaque mesh NodeFade swaps: listed only while its fade is on
         public bool Listed;               // in the list Update walks
@@ -200,6 +206,20 @@ public static class CharacterAlphaSort
         }
     }
 
+    /// <summary>
+    /// The box Godot gives a skinned instance with no custom box (MeshStorage::mesh_get_aabb, mesh_storage.cpp:709-826): each
+    /// skin bind's vertex box (the surface's bone_aabbs, rendering_server.cpp:928-982: the vertices weighted to the bind, with
+    /// a weight not 0) moved by the skeleton's matrix for that bind, the bone's global pose times the bind pose
+    /// (Skeleton3D::_update_skins, skeleton_3d.cpp:405), and merged in bind order; the mesh's own box when no bind moves a
+    /// vertex. MS2 character meshes have one surface and no mesh_to_skeleton_xform.
+    /// </summary>
+    sealed class SkinBox
+    {
+        public int[] Bones;               // per bind with a box: its skeleton bone
+        public Transform3D[] Binds;       // its bind pose
+        public Aabb[] Boxes;              // its vertex box
+    }
+
     // the Update count (never 0, so a fresh Poses has read nothing yet), and the camera of the last viewport looked up in it
     static int frame;
     static Viewport cameraViewport;
@@ -212,6 +232,14 @@ public static class CharacterAlphaSort
 
     /// <summary>Registered mesh <paramref name="i"/> (in the list's order) and its skeleton with the bones its bound reads (checks).</summary>
     internal static (MeshInstance3D node, Skeleton3D skel, int[] bones) At(int i) => (items[i].Node, items[i].Skel, items[i].Bones);
+
+    /// <summary>The skeleton bones registered mesh <paramref name="i"/>'s Godot box reads (a skinned mesh's <see cref="SkinBox"/>;
+    /// null when its box does not follow the pose) and the bone a baked rigid mesh follows (-1 when none) (checks).</summary>
+    internal static (int[] boxBones, int bone) BoxOf(int i) => (items[i].Skin?.Bones, items[i].Bone);
+
+    /// <summary>The box (in mesh space) the last <see cref="Update"/> took for registered mesh <paramref name="i"/>'s Godot sort
+    /// point, at the poses that update read (checks).</summary>
+    internal static Aabb SortBox(int i) => items[i] is { Skin: { } sb, Poses: { } p } it ? PosedBox(sb, p, it.Box) : items[i].Box;
 
     /// <summary>The offset of registered mesh <paramref name="i"/> with every input read anew: the camera of its viewport, each
     /// bone's pose, the skeleton's and the mesh's transforms and the mesh's box (checks: what <see cref="Update"/> must write).
@@ -228,10 +256,18 @@ public static class CharacterAlphaSort
         if (it.Bones != null) (c, r) = SkinnedBound(it.Skel, it.ToSkel, it.Bones, it.BoneCenters, it.BoneRadii);
         else
         {
-            var x = it.Skel != null ? it.Skel.GlobalTransform * it.ToSkel : it.Node.GlobalTransform;
+            Transform3D x;
+            if (it.Bone >= 0) { BakedPlayer.Pose(it.Skel); x = it.Skel.GlobalTransform * it.Skel.GetBoneGlobalPose(it.Bone) * it.Local; }
+            else x = it.Skel != null ? it.Skel.GlobalTransform * it.ToSkel : it.Node.GlobalTransform;
             (c, r) = (x * it.Center, x.Basis.Scale.X * it.Radius);
         }
-        var godotCenter = (it.Node.GlobalTransform * GodotBox(it.Node)).GetCenter();
+        var box = GodotBox(it.Node);
+        if (it.Node.CustomAabb.Size == Vector3.Zero && it.Model != null && SkinBoxOf(it.Node, it.Model, it.Skel, VertexBoxes(it.Model)) is { } sb)
+        {
+            BakedPlayer.Pose(it.Skel);
+            box = PosedBox(sb, b => it.Skel.GetBoneGlobalPose(b), box);
+        }
+        var godotCenter = (it.Node.GlobalTransform * box).GetCenter();
         return cam.DistanceTo(godotCenter) - ((c - cam).Dot(fwd) - r);
     }
 
@@ -263,6 +299,7 @@ public static class CharacterAlphaSort
         if (m.Skinned && skel != null)
         {
             it.Skel = skel;
+            it.Model = m;
             it.ToSkel = ModelBuilder.ToGodot(m.BoundToRoot);
             if (m.BoneBounds is { Count: > 0 } bb)
             {
@@ -292,19 +329,134 @@ public static class CharacterAlphaSort
     /// meshes already listed.</summary>
     static void List(Item it)
     {
-        if (it.Skel != null && it.Poses == null)
-        {
-            int boneCount = it.Skel.GetBoneCount();
-            for (int i = items.Count - 1; i >= 0 && it.Poses == null; i--)
-                if (items[i].Skel == it.Skel && items[i].Poses.Pose.Length == boneCount) it.Poses = items[i].Poses;
-            it.Poses ??= new Poses(it.Skel);
-        }
-        it.Box = GodotBox(it.Node);
-        it.Offset = float.NaN;
+        SharePoses(it);
+        ReadBox(it);
         it.Listed = true;
         items.Add(it);
         if (!hooked) { RenderingServer.FramePreDraw += Update; hooked = true; }
     }
+
+    /// <summary>A listed skinned or bone-moved mesh's poses: its skeleton's, shared with the listed meshes of that skeleton.
+    /// Made again for a skeleton that is not the one cached (a bake moved a rigid mesh onto its skeleton).</summary>
+    static void SharePoses(Item it)
+    {
+        if (it.Skel == null) { it.Poses = null; return; }
+        if (it.Poses != null && it.Poses.Skel == it.Skel) return;
+        it.Poses = null;
+        int boneCount = it.Skel.GetBoneCount();
+        for (int i = items.Count - 1; i >= 0 && it.Poses == null; i--)
+            if (items[i].Skel == it.Skel && items[i].Poses?.Skel == it.Skel && items[i].Poses.Pose.Length == boneCount) it.Poses = items[i].Poses;
+        it.Poses ??= new Poses(it.Skel);
+    }
+
+    /// <summary>The box Godot sorts a listed mesh by, read now: its custom one, a skinned mesh's posed box, or its mesh's.</summary>
+    static void ReadBox(Item it)
+    {
+        it.Box = GodotBox(it.Node);
+        it.Skin = it.Node.CustomAabb.Size == Vector3.Zero && it.Model != null ? SkinBoxOf(it.Node, it.Model, it.Skel, BoxesOf(it.Model)) : null;
+        it.Offset = float.NaN;
+    }
+
+    // each skinned model mesh's per-bind vertex boxes, made at its first listing (the arrays BuildMesh gives Godot)
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelMesh, Aabb[]> vertexBoxes = new();
+    static Aabb[] BoxesOf(ModelMesh m) => vertexBoxes.GetValue(m, VertexBoxes);
+
+    /// <summary>
+    /// Each skin bind's box of the vertices weighted to it (a weight not 0), as Godot makes the surface's bone_aabbs from
+    /// the arrays BuildMesh gives it (rendering_server.cpp:928-982: the first vertex at the 1e-5 box, the rest expand it; an
+    /// unused bind's size -1); null when the mesh gives Godot no bone arrays.
+    /// </summary>
+    static Aabb[] VertexBoxes(ModelMesh m)
+    {
+        var joints = ModelBuilder.JointMap(m)?.Compact ?? m.Joints;
+        var w = m.Weights;
+        var p = m.Positions;
+        if (joints == null || w == null || p == null) return null;
+        int nv = p.Length / 3;
+        if (nv == 0 || joints.Length != nv * 4 || w.Length != joints.Length) return null;
+        int max = -1;
+        for (int k = 0; k < joints.Length; k++) if (joints[k] > max) max = joints[k];
+        if (max < 0) return null;
+        var boxes = new Aabb[max + 1];
+        var unused = new Vector3(-1, -1, -1);
+        for (int b = 0; b <= max; b++) boxes[b].Size = unused;
+        bool any = false;
+        for (int v = 0; v < nv; v++)
+        {
+            var pos = new Vector3(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]);
+            for (int j = 0; j < 4; j++)
+            {
+                if (w[v * 4 + j] == 0) continue;
+                int b = joints[v * 4 + j];
+                if (boxes[b].Size.X < 0) { boxes[b] = new Aabb(pos, new Vector3(1e-5f, 1e-5f, 1e-5f)); any = true; }
+                else boxes[b] = boxes[b].Expand(pos);
+            }
+        }
+        return any ? boxes : null;
+    }
+
+    /// <summary>A skinned mesh's <see cref="SkinBox"/> on <paramref name="skel"/> with its skin's binds read now; null when Godot
+    /// keeps the mesh's own box (no skin or bone boxes, a mesh custom box, not one surface, a skin on another skeleton, more
+    /// bone boxes than binds).</summary>
+    static SkinBox SkinBoxOf(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, Aabb[] boxes)
+    {
+        if (boxes == null || skel == null || mi.Skin is not { } skin || mi.Mesh is not ArrayMesh mesh) return null;
+        if (mesh.CustomAabb != default || mesh.GetSurfaceCount() != 1) return null;
+        if (mi.GetNodeOrNull<Skeleton3D>(mi.Skeleton) != skel) return null;
+        // more bone boxes than binds: Godot reports an error and skips the surface (mesh_storage.cpp:733, ERR_CONTINUE);
+        // BuildMesh's bone indices are the skin's binds (ModelBuilder.JointMap), so it does not come up
+        int binds = skin.GetBindCount();
+        if (boxes.Length > binds) return null;
+        int used = 0;
+        for (int k = 0; k < boxes.Length; k++) if (boxes[k].Size != new Vector3(-1, -1, -1)) used++;
+        var sb = new SkinBox { Bones = new int[used], Binds = new Transform3D[used], Boxes = new Aabb[used] };
+        int boneCount = skel.GetBoneCount();
+        for (int k = 0, u = 0; k < boxes.Length; k++)
+        {
+            if (boxes[k].Size == new Vector3(-1, -1, -1)) continue;
+            // Skeleton3D::_update_skins (skeleton_3d.cpp:366-395): a named bind finds its bone by name (bone 0 when none has
+            // it), else its bone index; out of range is bone 0 too
+            StringName name = skin.GetBindName(k);
+            int bone = !string.IsNullOrEmpty(name) ? skel.FindBone(name) : skin.GetBindBone(k);
+            sb.Bones[u] = (uint)bone < (uint)boneCount ? bone : 0;
+            sb.Binds[u] = skin.GetBindPose(k);
+            sb.Boxes[u] = boxes[k];
+            u++;
+        }
+        return sb;
+    }
+
+    /// <summary><paramref name="sb"/>'s box at the bone poses <paramref name="pose"/> gives; <paramref name="own"/> when it is empty.</summary>
+    static Aabb PosedBox(SkinBox sb, System.Func<int, Transform3D> pose, Aabb own)
+    {
+        Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
+        for (int k = 0; k < sb.Bones.Length; k++) Grow(pose(sb.Bones[k]) * sb.Binds[k], sb.Boxes[k], ref min, ref max);
+        return Merged(min, max, own);
+    }
+
+    /// <summary><see cref="PosedBox"/> with the poses read once per frame (no delegate in the frame's path).</summary>
+    static Aabb PosedBox(SkinBox sb, Poses poses, Aabb own)
+    {
+        Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
+        for (int k = 0; k < sb.Bones.Length; k++) Grow(poses.BonePose(sb.Bones[k]) * sb.Binds[k], sb.Boxes[k], ref min, ref max);
+        return Merged(min, max, own);
+    }
+
+    // m * box merged into [min, max]: the box Transform3D * Aabb gives (per axis the origin plus each basis term's smaller
+    // and larger end), as its centre moved by m and its half size by m's basis taken absolute, without the indexers
+    static void Grow(in Transform3D m, in Aabb box, ref Vector3 min, ref Vector3 max)
+    {
+        Vector3 h = box.Size * 0.5f, c = m * (box.Position + h);
+        Vector3 bx = m.Basis.X, by = m.Basis.Y, bz = m.Basis.Z;
+        float ex = Mathf.Abs(bx.X) * h.X + Mathf.Abs(by.X) * h.Y + Mathf.Abs(bz.X) * h.Z;
+        float ey = Mathf.Abs(bx.Y) * h.X + Mathf.Abs(by.Y) * h.Y + Mathf.Abs(bz.Y) * h.Z;
+        float ez = Mathf.Abs(bx.Z) * h.X + Mathf.Abs(by.Z) * h.Y + Mathf.Abs(bz.Z) * h.Z;
+        min = new Vector3(Mathf.Min(min.X, c.X - ex), Mathf.Min(min.Y, c.Y - ey), Mathf.Min(min.Z, c.Z - ez));
+        max = new Vector3(Mathf.Max(max.X, c.X + ex), Mathf.Max(max.Y, c.Y + ey), Mathf.Max(max.Z, c.Z + ez));
+    }
+
+    // the merged box; own when no bind moved a vertex (an empty merge, as MeshStorage::mesh_get_aabb falls back)
+    static Aabb Merged(Vector3 min, Vector3 max, Aabb own) => min.X > max.X || max - min == Vector3.Zero ? own : new Aabb(min, max - min);
 
     /// <summary>A swapped opaque mesh's fade has started (NodeFade.Apply put its blended override on): it is sorted until
     /// <see cref="Leave"/>.</summary>
@@ -322,6 +474,7 @@ public static class CharacterAlphaSort
         if (i >= 0) { items[i] = items[^1]; items.RemoveAt(items.Count - 1); }
         it.Listed = false;
         it.Offset = float.NaN;
+        it.Poses = null;   // shared with the listed meshes of its skeleton: a rejoin takes theirs then, or reads its own
         mi.SortingOffset = 0f;
     }
 
@@ -329,14 +482,29 @@ public static class CharacterAlphaSort
     /// sorts it by is read again.</summary>
     public static void Rebox(MeshInstance3D mi)
     {
-        if (byNode.TryGetValue(mi, out var it) && it.Listed) { it.Box = GodotBox(mi); it.Offset = float.NaN; }
+        if (byNode.TryGetValue(mi, out var it) && it.Listed) ReadBox(it);
+    }
+
+    /// <summary>
+    /// <see cref="Rebox(MeshInstance3D)"/> for a rigid mesh AnimBake.Apply has taken off its bone attachment: the bake now moves
+    /// its vertices by <paramref name="bone"/> of <paramref name="skel"/> times <paramref name="local"/> (its transform under
+    /// the attachment, the bake's entry for it), so its bound follows that bone rather than the plain node left in place.
+    /// </summary>
+    public static void Rebox(MeshInstance3D mi, Skeleton3D skel, int bone, Transform3D local)
+    {
+        if (!byNode.TryGetValue(mi, out var it) || it.Bones != null || it.Model != null || skel == null || bone < 0) return;
+        it.Skel = skel;
+        it.Bone = bone;
+        it.Local = local;
+        if (it.Listed) { SharePoses(it); ReadBox(it); }
     }
 
     /// <summary>The world bound (Godot space) of a registered mesh now.</summary>
     static (Vector3 c, float r) WorldBound(Item it)
     {
         if (it.Bones != null) return SkinnedBound(it.Poses, it.ToSkel, it.Bones, it.BoneCenters, it.BoneRadii);
-        var x = it.Skel != null ? it.Poses.SkelGlobal() * it.ToSkel : it.Node.GlobalTransform;
+        var x = it.Bone >= 0 ? it.Poses.SkelGlobal() * it.Poses.BonePose(it.Bone) * it.Local
+            : it.Skel != null ? it.Poses.SkelGlobal() * it.ToSkel : it.Node.GlobalTransform;
         return (x * it.Center, x.Basis.Scale.X * it.Radius);
     }
 
@@ -391,6 +559,8 @@ public static class CharacterAlphaSort
             {
                 items[i] = items[^1];
                 items.RemoveAt(items.Count - 1);
+                it.Listed = false;
+                it.Poses = null;
                 continue;
             }
             if (!it.Node.IsInsideTree()) continue;
@@ -406,7 +576,8 @@ public static class CharacterAlphaSort
             var cam = cameraXf.Origin;
             var fwd = -cameraXf.Basis.Z.Normalized();
             var (c, r) = WorldBound(it);
-            var godotCenter = (it.Node.GlobalTransform * it.Box).GetCenter();
+            var box = it.Skin != null ? PosedBox(it.Skin, it.Poses, it.Box) : it.Box;
+            var godotCenter = (it.Node.GlobalTransform * box).GetCenter();
             float offset = cam.DistanceTo(godotCenter) - ((c - cam).Dot(fwd) - r);
             if (offset != it.Offset) { it.Node.SortingOffset = offset; it.Offset = offset; OffsetWrites++; }
         }

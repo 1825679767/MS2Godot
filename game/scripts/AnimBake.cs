@@ -860,7 +860,9 @@ public sealed class AnimBake
     /// Puts a visual <see cref="ModelBuilder.Build"/> made of this model on the baked route: each mesh this bake covers and its
     /// glow and shadow twins draw the baked mesh with the baked materials, with no skin, under the skeleton node with no
     /// offset, and the bake's bound. A rigid mesh's bone attachment becomes a plain node of the same name (a sequence's
-    /// alpha track keeps its path), so it no longer follows the skeleton. <paramref name="stopPlayer"/>: the AnimationPlayer
+    /// alpha track keeps its path), so it no longer follows the skeleton; the bake moves its vertices by its bone, and its
+    /// alpha sort bound follows that bone (<see cref="CharacterAlphaSort.Rebox(MeshInstance3D, Skeleton3D, int, Transform3D)"/>).
+    /// <paramref name="stopPlayer"/>: the AnimationPlayer
     /// is left inactive (else it stays the clock of the instance, <see cref="BakedPlayer.Mirror"/>). Returns the player of the
     /// instance.
     /// </summary>
@@ -888,7 +890,11 @@ public sealed class AnimBake
             if (g.GetParent() is BoneAttachment3D att && att.GetParent() == skel) Unhook(skel, att);
             g.Transform = Transform3D.Identity;
             g.CustomAabb = Bounds;
-            CharacterAlphaSort.Rebox(g);
+            // a rigid mesh is drawn at its bone times its transform under the bone (its entry, Palette); the skeleton's
+            // bones are the model's in order (ModelBuilder.AddBones)
+            var m = Data.Meshes[i];
+            if (!m.Skinned && m.ParentBone >= 0) CharacterAlphaSort.Rebox(g, skel, m.ParentBone, ModelBuilder.ToGodot(m.Local));
+            else CharacterAlphaSort.Rebox(g);
             rids.Add(g.GetInstance());
             drawn.Add(g);
         }

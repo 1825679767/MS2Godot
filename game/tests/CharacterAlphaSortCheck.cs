@@ -18,6 +18,8 @@ namespace Ms2Godot.Tests;
 /// <item>one update reads the one viewport's camera once, each skeleton's transform at most once and each bone's pose at most
 /// once, however many of the skeleton's meshes read it;</item>
 /// <item>with the camera held and the poses paused, an update writes no offset;</item>
+/// <item>each skinned mesh's sort box is the box the rendering server makes for the instance at the pose (its surface's bone
+/// boxes moved by the skin's bone matrices), not the mesh's rest box;</item>
 /// <item>a fade (NodeFade) on one look: its opaque meshes swapped into the blended form are listed with the offsets their inputs
 /// give, and the restore takes them out with offset 0 (GitHub issue #226).</item>
 /// </list>
@@ -34,6 +36,46 @@ public partial class CharacterAlphaSortCheck : Node3D
         if (Drawn) RenderingServer.FramePreDraw -= CountPreDraw;
         GD.Print($"char alpha sort: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails.Take(40)))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Each skinned mesh's sort box (the box the last update took Godot's sort point from) against the one the rendering server
+    /// itself makes for the instance (MeshStorage::mesh_get_aabb): the surface's bone_aabbs moved by the skin's bone matrices
+    /// as the server holds them, merged, the mesh's box when none is used. Also how far the mesh's rest box centre lies from
+    /// it (the sort point the rest box gave before).
+    /// </summary>
+    void GodotSkinBoxes(List<string> fails)
+    {
+        int compared = 0; float worst = 0, restWorst = 0; string worstAt = null, restAt = null;
+        for (int i = 0; i < CharacterAlphaSort.Count; i++)
+        {
+            var (node, _, _) = CharacterAlphaSort.At(i);
+            if (!IsAncestorOf(node) || node.Skin == null || node.CustomAabb.Size != Vector3.Zero) continue;
+            var skeletonRid = node.GetSkinReference()?.GetSkeleton() ?? default;
+            if (!skeletonRid.IsValid) { fails.Add($"godot box: {node.Name} has no skin reference"); continue; }
+            var surface = RenderingServer.MeshGetSurface(node.Mesh.GetRid(), 0);
+            if (!surface.TryGetValue("bone_aabbs", out var v)) { fails.Add($"godot box: {node.Name}'s surface has no bone boxes"); continue; }
+            var boneBoxes = v.AsGodotArray();
+            Aabb godot = default; bool any = false;
+            for (int j = 0; j < boneBoxes.Count; j++)
+            {
+                var b = boneBoxes[j].AsAabb();
+                if (b.Size == new Vector3(-1, -1, -1)) continue;
+                var x = RenderingServer.SkeletonBoneGetTransform(skeletonRid, j) * b;
+                godot = any ? godot.Merge(x) : x;
+                any = true;
+            }
+            if (!any || godot.Size == Vector3.Zero) godot = node.Mesh.GetAabb();
+            var ours = CharacterAlphaSort.SortBox(i);
+            float d = ours.GetCenter().DistanceTo(godot.GetCenter());
+            float rest = node.Mesh.GetAabb().GetCenter().DistanceTo(godot.GetCenter());
+            compared++;
+            if (d > worst) { worst = d; worstAt = node.Name; }
+            if (rest > restWorst) { restWorst = rest; restAt = node.Name; }
+            if (d > 0.01f) fails.Add($"godot box: {node.Name} sorts at {ours.GetCenter()}, the server's box centre is {godot.GetCenter()}");
+        }
+        GD.Print($"char alpha sort: posed godot box: {compared} skinned meshes, worst centre difference {worst} ({worstAt}); the rest box centre lay up to {restWorst} off ({restAt})");
+        if (compared == 0) fails.Add("godot box: no skinned mesh compared");
     }
 
     async System.Threading.Tasks.Task Run(List<string> fails)
@@ -64,7 +106,7 @@ public partial class CharacterAlphaSortCheck : Node3D
         int n = CharacterAlphaSort.Count - before;
         var skels = new HashSet<Skeleton3D>();
         var bonesOf = new Dictionary<Skeleton3D, HashSet<int>>();
-        int boneReadsPerItem = 0;
+        int boneReadsPerItem = 0, skinBoxes = 0;
         for (int i = 0; i < CharacterAlphaSort.Count; i++)
         {
             var (node, skel, bones) = CharacterAlphaSort.At(i);
@@ -72,9 +114,12 @@ public partial class CharacterAlphaSortCheck : Node3D
             skels.Add(skel);
             if (!bonesOf.TryGetValue(skel, out var set)) bonesOf[skel] = set = new HashSet<int>();
             if (bones != null) { set.UnionWith(bones); boneReadsPerItem += bones.Length; }
+            // a skinned mesh's Godot box reads its binds' bones too (the same per-frame pose reads)
+            if (CharacterAlphaSort.BoxOf(i).boxBones is { } boxBones) { set.UnionWith(boxBones); boneReadsPerItem += boxBones.Length; skinBoxes++; }
         }
         int distinctBones = bonesOf.Values.Sum(s => s.Count);
-        GD.Print($"char alpha sort: {n} meshes on {skels.Count} skeletons, {boneReadsPerItem} bone reads by mesh, {distinctBones} distinct bones");
+        GD.Print($"char alpha sort: {n} meshes on {skels.Count} skeletons ({skinBoxes} with a posed Godot box), {boneReadsPerItem} bone reads by mesh, {distinctBones} distinct bones");
+        if (skinBoxes == 0) fails.Add("no skinned mesh takes the box the skeleton's pose gives Godot");
         if (n < 2 || skels.Count != 2) { fails.Add($"{n} meshes registered on {skels.Count} skeletons: the looks give nothing to check"); return; }
         if (distinctBones >= boneReadsPerItem) fails.Add("no bone is read by two meshes of one skeleton: the shared read is not checked");
 
@@ -113,6 +158,7 @@ public partial class CharacterAlphaSortCheck : Node3D
         int held = CharacterAlphaSort.OffsetWrites - ow;
         GD.Print($"char alpha sort: held 5 frames, {held} offsets written");
         if (held != 0) fails.Add($"{held} offsets written over 5 frames with nothing moving");
+        GodotSkinBoxes(fails);
 
         // unstarted BakedPlayer (cur == null before Play/Mirror, as when entering a field with baked mount NPCs):
         // BonePose falls back to the skeleton's pose instead of throwing in BakedPlayer.Frames
