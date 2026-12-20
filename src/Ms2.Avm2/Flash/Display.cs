@@ -65,6 +65,19 @@ public class AsDisplayObject : AsEventDispatcher
     }
     /// <summary>The display object this one is the script mask of (DisplayObject::IsUsedAsMask).</summary>
     public AsDisplayObject MaskOwner { get => rare?.MaskOwner; set { if (value != null || rare != null) Rare.MaskOwner = value; } }
+    /// <summary>
+    /// DisplayObject.scrollRect, kept as set. In the client (Scaleform) a window shifts and clips what the object draws:
+    /// SetScrollRect 0x1425f5a70 (sfr_gfx_06.cpp:1723) stores it, and SetMatrix 0x1425f5010 (sfr_gfx_06.cpp:1583-1597)
+    /// draws the object with the matrix translated by (-x, -y) and clipped to (0, 0, w, h) of its own space. GetMatrix
+    /// 0x1425f2210 and the world matrix leave the scroll out, so x, y, localToGlobal and the bounds read as without a
+    /// window. The mouse walk (TransformPointToLocalAndCheckBounds 0x1425f74f0, sfr_gfx_06.cpp:1831) tests the point
+    /// against the window's size before the scroll, then hands the children the point with the scroll added. The getter
+    /// (0x142452a80, sfr_as3_07.cpp:1682) rounds each value to a whole pixel (IRound); a script mask and a window exclude
+    /// each other (SetMask 0x1425f4a10, sfr_gfx_06.cpp:1449).
+    /// Not drawn here: no movie of either data set sets it (0 of 1357 KMS movies, 0 of 1335 GMS2 movies), so the view
+    /// neither shifts nor clips by it. Only the hit test's size check (Player) reads it; the scroll shift, the getter
+    /// rounding and the mask exclusion are not ported.
+    /// </summary>
     public RectD? ScrollRect { get => rare?.ScrollRect; set { if (value != null || rare != null) Rare.ScrollRect = value; } }
     public object Filters { get => rare?.ScriptFilters; set { if (Filters != value) { Rare.ScriptFilters = value; MarkChanged(); } } }
     /// <summary>The filters of the timeline placement that made the object (PlaceObject3's filter list), for the renderer.</summary>
