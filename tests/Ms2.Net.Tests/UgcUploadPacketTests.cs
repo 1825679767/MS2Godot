@@ -168,7 +168,19 @@ public class UgcUploadPacketTests
         w.WriteUnicodeString("Home");
         var r = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
         var m = ResponseCubeBlueprintUpload.Read(r);
-        Assert.That((m.Ok, m.ItemUid, m.BlueprintUid, m.FieldId, m.Name), Is.EqualTo((true, 0x111L, 0x222L, 63000001, "Home")));
+        var b = m.Blueprint;
+        Assert.That((m.Ok, m.ItemUid, m.BlueprintUid), Is.EqualTo((true, 0x111L, 0x222L)));
+        Assert.That((b.Length, b.Width, b.Height, b.CreationTime, b.Type, b.AccountId, b.CharacterId, b.CharacterName),
+            Is.EqualTo((63000001, 5, 6, 0L, 1, 0x64L, 0xc8L, "Home")));
+    }
+
+    /// <summary>A refused 0x3f is the ok byte alone: no blueprint.</summary>
+    [Test]
+    public void ResponseCube3fRefusedHasNoBlueprint()
+    {
+        var r = new ByteReader(new byte[] { 0 });
+        var m = ResponseCubeBlueprintUpload.Read(r);
+        Assert.That((m.Ok, m.ItemUid, m.Blueprint, m.BlueprintUid), Is.EqualTo((false, 0L, (UgcBlueprint)null, 0L)));
     }
 
     [Test]

@@ -134,6 +134,25 @@ public class UgcBlueprintCreateDialogTests
         Assert.That(r.C.Upload.ItemUid, Is.EqualTo(77L));
     }
 
+    /// <summary>FUN_140c37d50 (uiitemblueprintcreatedialog.cpp:5432-5437): an edited item's proxy takes the item's blueprint uid
+    /// (CItem::FUN_140528540, the UGC block's blueprint m_n18), its uid and its item id before the item upload.</summary>
+    [GameData]
+    [Test] public void AnEditedItemsUploadCarriesItsBlueprintUid() {
+        var r = new Rig(itemUid: 77);
+        var edited = Item.Create(new ItemData(), 1);
+        edited.Uid = 77;
+        edited.Record = new Ms2.Net.Packets.EquipItem { HasUgc = true, Blueprint = new Ms2.Net.Packets.UgcBlueprint { Uid = 900 } };
+        var sent = new List<UgcBlueprintImageViewer>();
+        r.C.FindItem = uid => uid == 77 ? edited : null;
+        r.C.SendItemUpload = sent.Add;
+        r.Type("Plan"); r.Pick(true); r.UploadUp = 0; r.Pick(false);
+        r.C.OnCreateClick();
+        r.Terms[0].Callback(0, r.Terms[0]);
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That((sent[0].BlueprintUid, sent[0].ItemUid, sent[0].Name), Is.EqualTo((900L, 77L, "Plan")));
+        Assert.That(Item.Create(new ItemData(), 1).BlueprintUid, Is.EqualTo(0L), "no UGC block");
+    }
+
     [GameData]
     [Test] public void TheAddButtonsOpenTheUploadDialogOnTheBlueprintUpload() {
         var r = new Rig();
@@ -226,10 +245,16 @@ public class UgcBlueprintCreateDialogTests
         r.Type("Plan"); r.Pick(true); r.UploadUp = 0; r.Pick(false);
         r.C.OnCreateClick();
         r.Terms[0].Callback(0, r.Terms[0]);
+        Assert.That(r.C.OnItemEditComplete(made), Is.False, "no chained icon upload yet (GetImage, :5311)");
+        r.C.Upload.ChainedImage = new UgcUploadCtrl { Kind = UgcBlueprintCreateDialogController.IconType };
         Assert.That(r.C.OnItemEditComplete(made), Is.True);
         Assert.That(r.Boxes, Has.Count.EqualTo(1));
         Assert.That(r.C.MadeItem, Is.SameAs(made));
+        // :5314-5315: the made item draws the captured icon (CItem::GetIconPath's m_strName, item.cpp:2321); FUN_140c37f90 clears it
+        Assert.That(r.Boxes[0].ItemEntry.Item.GetIconPath(r.C.Model.Tables), Is.EqualTo(r.M.CaptureFilePath));
         r.Boxes[0].Callback(0, r.Boxes[0]);
+        Assert.That(made.IconName, Is.Empty);
+        Assert.That(made.GetIconPath(r.C.Model.Tables), Is.EqualTo(made.Data.IconPath), "the data's icon again");
         Assert.That(r.C.MadeItem, Is.Null);
         Assert.That(r.Closed_(), Is.True);
         Assert.That(r.M.Current, Is.Null);

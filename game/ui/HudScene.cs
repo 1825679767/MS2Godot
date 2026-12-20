@@ -1803,7 +1803,7 @@ public partial class HudScene : Node, IUiStageHost
                 else if (m is Ms2.Net.Packets.UgcUploadError e) Ugc().OnUploadError(e.Kind, e.Error);
             };
             Action<Ms2.Net.Packets.ResponseCubeBlueprintUpload> onBlueprintCreated = bp =>
-                Ugc().OnBlueprintCreated(bp.Ok, bp.ItemUid, bp.BlueprintUid);
+                Ugc().OnBlueprintCreated(bp.Ok, bp.ItemUid, bp.Blueprint);
             Action<Ms2.Net.Packets.UgcMessage> onUgcBanner = m => Ugc().ApplyBannerPacket(m);
             Action<int, int> onOpenBanner = (bannerId, fieldId) => OpenUgcBanner(bannerId, fieldId);
             Action<long, long> onVersionTime = (serverTime, bonus) => upperHudSide?.SetVersionText(serverTime, bonus);
@@ -5697,7 +5697,8 @@ public partial class HudScene : Node, IUiStageHost
             ReadFileAsync = Ms2Godot.Net.ProfileImageService.ReadUgcFileAsync,
             PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync,
             CancelPosts = Ms2Godot.Net.ProfileImageService.CancelUploads,
-            FindItemId = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid)?.Id ?? 0,
+            FindItem = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid),
+            ItemIconChanged = uid => Ms2Godot.Net.LiveSession.Instance?.Items.NotifyChanged(uid),
             SendProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcProfileImageRequest(key)),
             SendWeddingProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcWeddingProfileImageRequest(key)),
             WeddingEnabled = () => Ms2Godot.Net.LiveSession.Instance?.Wedding.IsEnabled() ?? true,
@@ -5768,7 +5769,7 @@ public partial class HudScene : Node, IUiStageHost
                     iv.Rarity, iv.Price, iv.Flags == 1));
                 break;
             case Ms2.Ui.Hud.UgcBlueprintImageViewer bv:
-                live.SendUgc(new Ms2.Net.Packets.UgcBlueprintUploadRequest(c.ItemUid, head, bv.N18, bv.ItemUid, bv.ItemId, bv.Name));
+                live.SendUgc(new Ms2.Net.Packets.UgcBlueprintUploadRequest(c.ItemUid, head, bv.BlueprintUid, bv.ItemUid, bv.ItemId, bv.Name));
                 break;
             case Ms2.Ui.Hud.GuildMarkUploadViewer gm:
                 live.SendUgc(new Ms2.Net.Packets.UgcUploadRequest(c.ItemUid, head, gm.GuildId));
@@ -5881,8 +5882,8 @@ public partial class HudScene : Node, IUiStageHost
     /// CUIService::ToggleDialog(0x4e69) after CUgcManager::OpenEquipUpload: the item design dialog's movie over the HUD, for the bag item of
     /// <paramref name="editItemUid"/> (SetEditItem, invenslot.cpp:793; 0 = a new design). The name check is FUN_140225630 (:1763) and the
     /// bag room check reads the live inventory (uimeratmarketcommon.cpp:425-453); the avatar preview is <see cref="BindUgcItemEditAvatar"/>.
-    /// STILL-OPEN: the item upload post (see <see cref="Ms2.Ui.Hud.UgcItemEditDialogController"/>), so that hook stays at its default; the
-    /// design rows are the UGCDesign table's.
+    /// The item upload post is the manager's (<see cref="Ms2.Ui.Hud.UgcManager.SendItemUpload"/>); the design rows are the UGCDesign
+    /// table's.
     /// </summary>
     public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(long editItemUid = 0)
     {
@@ -5975,8 +5976,8 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// CUIService::ToggleDialog(0x4f7b) after OpenForItem: the blueprint creation dialog's movie over the HUD for the bag item of
-    /// <paramref name="itemUid"/> (0 = a new blueprint). STILL-OPEN: the item upload post, the icon image save and the owner name
-    /// (see <see cref="Ms2.Ui.Hud.UgcBlueprintCreateDialogController"/>), so those hooks stay at their defaults.
+    /// <paramref name="itemUid"/> (0 = a new blueprint). The edited item's upload starts the manager's upload (FUN_141882020) and the icon
+    /// copy is the manager's SaveIconImage.
     /// </summary>
     public Ms2.Ui.Hud.UgcBlueprintCreateDialogController OpenBlueprintCreate(long itemUid = 0)
     {

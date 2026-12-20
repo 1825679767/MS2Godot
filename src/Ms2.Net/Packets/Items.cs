@@ -18,8 +18,9 @@ public sealed class EquipItem {
     /// item is worn on (FUN_14052a170, item.cpp:1629-1641): 2 for the second outfit tab (OnItemPutOn kind 2,
     /// scenestategame.cpp:3103; FieldAddUser's outfit list, :11263), 5 for the held item (pc.cpp:3443). -1: the item data's layer.</summary>
     public int Variant = -1;
-    /// <summary>A copy of the record (CItem::Clone): the fields and the appearance floats are copied; the nested blocks (options, enchant, limit break, transfer, socket, ugc, stat and special data) are shared with the original, so they must not be edited through a copy.</summary>
-    public EquipItem Clone() { var c = (EquipItem) MemberwiseClone(); c.Appearance = (float[]) (Appearance ?? Array.Empty<float>()).Clone(); return c; }
+    /// <summary>A copy of the record (CItem::Clone): the fields and the appearance floats are copied; the nested blocks (options, enchant, limit break, transfer, socket, ugc, stat and special data) are shared with the original, so they must not be edited through a copy. CItem::Clone (item.cpp:2709) leaves m_strName out: the copy's
+    /// <see cref="IconName"/> is "".</summary>
+    public EquipItem Clone() { var c = (EquipItem) MemberwiseClone(); c.Appearance = (float[]) (Appearance ?? Array.Empty<float>()).Clone(); c.IconName = ""; return c; }
     /// <summary>Hair: back length, back pos 1, 2 (x,y,z each), front length, front pos 1, 2. Decal: 4 floats. Cap: 4 vec3 + 1 float. Else empty.</summary>
     public float[] Appearance = Array.Empty<float>();
     /// <summary>Badge records only: the worn gem's slot (CItem m_5c, GetSlot): the record's first u8, as
@@ -52,6 +53,12 @@ public sealed class EquipItem {
     public bool HasUgc;
     /// <summary>The UGC block's look (CItem::GetUgcLook); null without one.</summary>
     public UgcLook Ugc;
+    /// <summary>The UGC block's blueprint (CItemUgc::m_blueprint, CItem::GetBlueprintData item.cpp:2045); null without the block.</summary>
+    public UgcBlueprint Blueprint;
+    /// <summary>CItem m_strName (CItem::SetName @0x140529fd0, item.cpp:969; "" from the constructor :709): client-only, never read
+    /// or written on the wire (ReadFromStream leaves it). The icon path CItem::GetIconPath (:2321) answers first; the UGC design
+    /// dialogs' result boxes set it on the bag item, so every view of the item draws the capture while the box is up.</summary>
+    public string IconName = "";
     /// <summary>CItemStatus (itemsocketsystemutil.cpp:1868): the option sets, the enchant and the limit break.</summary>
     public ItemOptions Options = new();
     public ItemEnchant Enchant = new();
@@ -228,6 +235,21 @@ public sealed class UgcLook {
     public int Value34; public long AccountId, CharacterId;
     /// <summary>The look's state byte, the last one CUgcItemLook::Read (0x140893250) reads (m_n60); CUgcItemLook::FUN_140893520 tests it for 2.</summary>
     public byte State;
+}
+
+/// <summary>CBlueprintItemData (blueprintitemdata.h, Read ugcdef.cpp:1385), the blueprint a UGC block carries after its look:
+/// i64 m_n18, three i32, i64, i32, two i64 and a string. <see cref="Uid"/> (m_n18) is what the client reads back
+/// (CItemUgc::FUN_1406320c0, itemsocketsystemutil.cpp:1688) and the blueprint upload sends; the rest is kept as read, named by the
+/// servers' ItemBlueprint (blueprint uid, length, width, height, creation time, type, account, character, character name).</summary>
+public sealed class UgcBlueprint {
+    public long Uid; public int Length, Width, Height; public long CreationTime; public int Type; public long AccountId, CharacterId;
+    public string CharacterName = "";
+
+    /// <summary>CBlueprintItemData::Read (@0x140892750, ugcdef.cpp:1385), for the item's UGC block and ResponseCube 0x3f alike.</summary>
+    public static UgcBlueprint Read(ByteReader r) => new() {
+        Uid = r.ReadLong(), Length = r.ReadInt(), Width = r.ReadInt(), Height = r.ReadInt(), CreationTime = r.ReadLong(),
+        Type = r.ReadInt(), AccountId = r.ReadLong(), CharacterId = r.ReadLong(), CharacterName = r.ReadUnicodeString(),
+    };
 }
 
 /// <summary>
@@ -596,8 +618,8 @@ public static class ItemReader {
         it.HasUgc = (extra & ItemExtra.Ugc) != 0;
         if (it.HasUgc) {
             it.Ugc = ReadUgcLook(r);
-            // ItemBlueprint: i64, 3 x i32, i64, i32 type, i64, i64, string
-            r.ReadLong(); r.ReadInt(); r.ReadInt(); r.ReadInt(); r.ReadLong(); r.ReadInt(); r.ReadLong(); r.ReadLong(); r.ReadUnicodeString();
+            // CItemUgc::ReadFromStream (itemsocketsystemutil.cpp:1650): the look, then CBlueprintItemData::Read (ugcdef.cpp:1385)
+            it.Blueprint = UgcBlueprint.Read(r);
         }
         if (gms2 && (badge || (extra & ItemExtra.Gem) != 0)) {
             // upstream Item.WriteTo writes ItemBadge for any badge-tab item, in an inventory list as in a worn badge

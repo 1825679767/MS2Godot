@@ -609,11 +609,24 @@ public sealed class UgcManager
     public Action CancelPosts;
     /// <summary>CN region flag for ConvertTexture (FUN_1418a4470, ugcviewerequip.cpp:1595).</summary>
     public Func<bool> IsRegionCn = () => false;
-    /// <summary>FindItemId(itemUid): item template id for ResponseCube 0x3f blueprint creation (FUN_14188ff10, ugcmanager_4.cpp:3956).</summary>
-    public Func<long, int> FindItemId = _ => 0;
+    /// <summary>FindItemByUid (g_143ab2a90): the bag item ResponseCube 0x3f made (FUN_14188ff10, ugcmanager_4.cpp:3931), or null.</summary>
+    public Func<long, Ms2.Net.Packets.EquipItem> FindItem = _ => null;
     /// <summary>CommonResource UGC_ICON_CAPTURE_FILE_FULL_PATH (commonresource.cpp:108), defaulting to <see cref="UploadIconPath"/>.</summary>
     public string CaptureFilePath =>
         Tables?.CommonResource("UGC_ICON_CAPTURE_FILE_FULL_PATH") is { Length: > 0 } p ? p : UploadIconPath;
+    /// <summary>Ours: the bag's redraw of one item uid (the item book's Changed), so its slot and tooltip pick up a new icon
+    /// name; unset, nothing.</summary>
+    public Action<long> ItemIconChanged;
+
+    /// <summary>CItem::SetName (@0x140529fd0, item.cpp:969) from the design dialogs' result boxes (uiugcitemeditdialog.cpp:2002,
+    /// :2117; uiitemblueprintcreatedialog.cpp:5315, :5447): the made item's icon name, which lives on the bag record so every view
+    /// of the item draws it, then the bag's redraw of the item.</summary>
+    public void SetItemIconName(Ms2.Ui.Items.Item item, string name)
+    {
+        if (item == null) return;
+        item.IconName = name;
+        ItemIconChanged?.Invoke(item.Uid);
+    }
     /// <summary>SaveBufferToFileW(path, D3DXIFF_PNG, target, rect, 0): the back buffer's left, top, right, bottom written as a
     /// PNG at the client path; false when it is not written.</summary>
     public Func<string, int, int, int, int, bool> SaveBuffer = (_, _, _, _, _) => false;
@@ -1387,24 +1400,24 @@ public sealed class UgcManager
     }
 
     /// <summary>
-    /// CUgcManager::FUN_14188ff10 (@0x14188ff10, ugcmanager_4.cpp:3931; ResponseCube mode 0x3f): when accepted, fills the
-    /// current blueprint viewer proxy with the newly created blueprint item and starts the UGC upload; on failure closes
-    /// dialog 0x4f7b and shows "error add blueprint".
+    /// CUgcManager::FUN_14188ff10 (@0x14188ff10, ugcmanager_4.cpp:3931; ResponseCube mode 0x3f), accepted: the bag item
+    /// (FindItemByUid), the current upload, its blueprint viewer and the item's UGC block, in the client's order (its exceptions
+    /// 2 to 5); then the blueprint goes on the bag item (SetBlueprint, :3952), so a later edit of that item sends its uid, and
+    /// the viewer takes the blueprint uid, the item's uid and id before the upload starts (FUN_141882020). Not accepted or any
+    /// of them missing: dialog 0x4f7b closes and "error add blueprint" shows.
     /// </summary>
-    public bool OnBlueprintCreated(bool ok, long itemUid, long blueprintUid)
+    public bool OnBlueprintCreated(bool ok, long itemUid, Ms2.Net.Packets.UgcBlueprint blueprint)
     {
-        if (ok && Current is { Viewer: UgcBlueprintImageViewer viewer } ctrl)
+        if (ok && blueprint != null && FindItem(itemUid) is { HasUgc: true } item
+            && Current is { Viewer: UgcBlueprintImageViewer viewer } ctrl)
         {
-            int itemId = FindItemId(itemUid);
-            if (itemId != 0)
-            {
-                viewer.N18 = blueprintUid;
-                viewer.ItemUid = itemUid;
-                viewer.ItemId = itemId;
-                ctrl.ItemUid = itemUid;
-                StartUpload();
-                return true;
-            }
+            item.Blueprint = blueprint;
+            viewer.BlueprintUid = blueprint.Uid;
+            viewer.ItemUid = itemUid;
+            viewer.ItemId = item.Id;
+            ctrl.ItemUid = itemUid;
+            StartUpload();
+            return true;
         }
         CloseDialog?.Invoke(BlueprintDialogId);
         Notice?.Invoke("error add blueprint");

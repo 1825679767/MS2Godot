@@ -523,11 +523,12 @@ public class UgcUploadTests
         var (m, files) = Manager();
         var events = new List<string>();
         var answers = new Queue<Action<string>>();
-        m.FindItemId = uid => uid == 9001 ? 35200000 : 0;
+        var bag = new Ms2.Net.Packets.EquipItem { Id = 35200000, Uid = 9001, HasUgc = true, Blueprint = new Ms2.Net.Packets.UgcBlueprint() };
+        m.FindItem = uid => uid == 9001 ? bag : null;
         m.SendUpload = c =>
         {
             var bv = (UgcBlueprintImageViewer)c.Viewer;
-            events.Add($"mode1:kind={c.Kind},bp={bv.N18},item={bv.ItemUid},id={bv.ItemId},name={bv.Name}");
+            events.Add($"mode1:kind={c.Kind},bp={bv.BlueprintUid},item={bv.ItemUid},id={bv.ItemId},name={bv.Name}");
         };
         m.SendConfirm = c => events.Add($"mode3:uid={c.Uid},path={c.Path}");
         m.Post = (body, done) =>
@@ -550,7 +551,7 @@ public class UgcUploadTests
         ctrl.File = m.GetFile(0);   // banner.png (newest)
         m.SetCurrentUpload(ctrl);
 
-        Assert.That(m.OnBlueprintCreated(true, 9001, 777), Is.True);
+        Assert.That(m.OnBlueprintCreated(true, 9001, new Ms2.Net.Packets.UgcBlueprint { Uid = 777 }), Is.True);
         Assert.That(events, Is.EqualTo(new[] { "mode1:kind=9,bp=777,item=9001,id=35200000,name=Cozy" }));
 
         Assert.That(m.OnUploadAccepted(9, 555, "bp555"), Is.EqualTo(0));
@@ -562,6 +563,43 @@ public class UgcUploadTests
 
         answers.Dequeue()("blueprint/ms2/01/555/555.png");
         Assert.That(events[3], Is.EqualTo("mode3:uid=555,path=blueprint/ms2/01/555/555.png"));
+    }
+
+    /// <summary>FUN_14188ff10 (ugcmanager_4.cpp:3952): the accepted blueprint goes on the bag item (SetBlueprint), so that item's
+    /// blueprint uid is the new one whatever the item add carried, and a later edit of it sends that uid.</summary>
+    [Test]
+    public void TheAcceptedBlueprintGoesOnTheBagItem()
+    {
+        var (m, _) = Manager();
+        var bag = new Ms2.Net.Packets.EquipItem { Id = 35200000, Uid = 9001, HasUgc = true, Blueprint = new Ms2.Net.Packets.UgcBlueprint { Uid = 5 } };
+        m.FindItem = uid => uid == 9001 ? bag : null;
+        m.SendUpload = _ => { };
+        var viewer = new UgcBlueprintImageViewer(m);
+        m.SetCurrentUpload(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind, Dialog = UgcManager.BlueprintDialogId, Viewer = viewer, User = m.User() });
+        var bp = new Ms2.Net.Packets.UgcBlueprint { Uid = 777, Length = 10, Width = 10, Height = 5, CharacterName = "Ann" };
+        Assert.That(m.OnBlueprintCreated(true, 9001, bp), Is.True);
+        Assert.That(bag.Blueprint, Is.SameAs(bp));
+        Assert.That(bag.Blueprint.Uid, Is.EqualTo(777L), "Item.BlueprintUid reads it");
+        Assert.That((viewer.BlueprintUid, viewer.ItemUid, viewer.ItemId), Is.EqualTo((777L, 9001L, 35200000)));
+    }
+
+    /// <summary>FUN_14188ff10's exceptions 2 and 5: an item not in the bag, or one without a UGC block, closes dialog 0x4f7b with
+    /// "error add blueprint" and sets nothing.</summary>
+    [Test]
+    public void ABlueprintForAnItemWithoutAUgcBlockIsAnError()
+    {
+        var (m, _) = Manager();
+        var plain = new Ms2.Net.Packets.EquipItem { Id = 35200000, Uid = 9001 };
+        m.FindItem = uid => uid == 9001 ? plain : null;
+        var closed = new List<int>(); var notices = new List<string>();
+        m.CloseDialog = closed.Add; m.Notice = notices.Add;
+        m.SendUpload = _ => Assert.Fail("no upload");
+        m.SetCurrentUpload(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind, Dialog = UgcManager.BlueprintDialogId, Viewer = new UgcBlueprintImageViewer(m), User = m.User() });
+        Assert.That(m.OnBlueprintCreated(true, 9001, new Ms2.Net.Packets.UgcBlueprint { Uid = 777 }), Is.False);
+        Assert.That(m.OnBlueprintCreated(true, 9002, new Ms2.Net.Packets.UgcBlueprint { Uid = 777 }), Is.False);
+        Assert.That(plain.Blueprint, Is.Null);
+        Assert.That(closed, Is.EqualTo(new[] { UgcManager.BlueprintDialogId, UgcManager.BlueprintDialogId }));
+        Assert.That(notices, Is.EqualTo(new[] { "error add blueprint", "error add blueprint" }));
     }
 
     [Test]

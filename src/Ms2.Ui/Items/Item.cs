@@ -37,11 +37,29 @@ public sealed class Item
     /// <summary>A worn item (the slot's itemEquip mark, LapenshardSlot::vfunc_8 lapenshardslot.cpp:348): set on items the
     /// owner builds from the worn lapenshards, not on bag items.</summary>
     public bool IsEquipped;
+    /// <summary>m_strName (CItem::SetName @0x140529fd0, item.cpp:969; "" from the constructor :709): the path
+    /// <see cref="GetIconPath(GameTables)"/> returns first. An item with a record keeps it on the record
+    /// (<see cref="Ms2.Net.Packets.EquipItem.IconName"/>, the client's one CItem per bag item), so every view of that item sees it; a
+    /// made item or a <see cref="Clone"/> keeps its own. Its only writers are the UGC design dialogs: their result box sets the
+    /// upload's icon capture file (UGC_ICON_CAPTURE_FILE_FULL_PATH) on the made item and its button sets "" again
+    /// (uiugcitemeditdialog.cpp:2002, :2117; uiitemblueprintcreatedialog.cpp:5315, :5447).</summary>
+    public string IconName
+    {
+        get => ownIconName ?? Record?.IconName ?? "";
+        set { if (ownIconName == null && Record != null) Record.IconName = value ?? ""; else ownIconName = value ?? ""; }
+    }
+    string ownIconName;
 
     Item(ItemData data) { Data = data; }
 
-    /// <summary>The item's copy (the client's CItem copy): every field, the record shared.</summary>
-    public Item Clone() => (Item)MemberwiseClone();
+    /// <summary>The item's copy (CItem::Clone, item.cpp:2709): every field, the record shared, but not m_strName: the copy's
+    /// <see cref="IconName"/> starts "" and stays its own.</summary>
+    public Item Clone()
+    {
+        var c = (Item)MemberwiseClone();
+        c.ownIconName = "";
+        return c;
+    }
 
     public bool HasFlags(int mask) => (Flags & mask) == mask;
 
@@ -71,7 +89,7 @@ public sealed class Item
     public string IconPath => Data.IconPath;
 
     /// <summary>
-    /// CItem::GetIconPath (@0x140528590, item.cpp:2319): when the item carries a gem whose vfunc_9 is non-zero
+    /// CItem::GetIconPath (@0x140528590, item.cpp:2319): a set <see cref="IconName"/> first (:2321). Then, when the item carries a gem whose vfunc_9 is non-zero
     /// (CItemGem::FUN_1405a7c60, itemgem.cpp:1053) — among all 12 CGemBase subclasses in itemgem.h, only CGemPetSkin
     /// (type 11, @0x1405a9b20, itemgem.h:323) overrides it — returns CGemPetSkin::vfunc_10 (@0x1405a6c10,
     /// itemgem.cpp:895-905): CPetDataTable::Find(m_nPetId) -> GetItemId(1) -> CItemData::GetIconPath(), or "" when
@@ -80,9 +98,9 @@ public sealed class Item
     /// (item.cpp:2323-2328): the item data's icon when CUgcItemLook::FUN_1408934f0 (ugcdef.cpp:1570: uid 1 or state 1), else
     /// the look's local icon path, CUgcItemLook::GetLocalPath (@0x140892ec0, <see cref="UgcProductIcons.LocalPath"/>): the
     /// "./Custom/Download/Icon/" file of the design's itemicon PNG (or the blueprint icon).
-    /// STILL-OPEN: m_strName and GetMusicIconPath (score instrument icon) are not ported here.
+    /// STILL-OPEN: GetMusicIconPath (score instrument icon) is not ported here.
     /// </summary>
-    public string GetIconPath(GameTables tables) => GetIconPath(Record, Data, tables);
+    public string GetIconPath(GameTables tables) => IconName is { Length: > 0 } name ? name : RecordIconPath(Record, Data, tables);
 
     /// <summary>
     /// Ours: whether the downloaded icon of a UGC look is on disk; the game's answer also queues the download when it is not
@@ -93,7 +111,11 @@ public sealed class Item
     public static Func<Ms2.Net.Packets.UgcLook, bool> UgcIconOnDisk;
 
     /// <inheritdoc cref="GetIconPath(GameTables)"/>
-    public static string GetIconPath(Ms2.Net.Packets.EquipItem record, ItemData data, GameTables tables)
+    public static string GetIconPath(Ms2.Net.Packets.EquipItem record, ItemData data, GameTables tables) =>
+        record is { IconName.Length: > 0 } ? record.IconName : RecordIconPath(record, data, tables);
+
+    /// <summary>GetIconPath after m_strName (item.cpp:2322-2330): the pet skin gem's or the UGC look's icon, else the data's.</summary>
+    static string RecordIconPath(Ms2.Net.Packets.EquipItem record, ItemData data, GameTables tables)
     {
         if (record is { HasUgc: true, Ugc: { Flag30: not 0 } look })
         {
@@ -109,6 +131,10 @@ public sealed class Item
         }
         return data?.IconPath ?? "";
     }
+
+    /// <summary>CItem::FUN_140528540 (item.cpp:2052): the UGC block's blueprint uid (CItemUgc::FUN_1406320c0, the blueprint's m_n18,
+    /// itemsocketsystemutil.cpp:1688); 0 without the block.</summary>
+    public long BlueprintUid => Record is { HasUgc: true, Blueprint: { } b } ? b.Uid : 0;
 
     /// <summary>GetUgcTag (:2065): with a UGC look whose m_n30 is set (CItemUgc::FUN_1406320e0), FUN_14088de00 of the data: 1 for an
     /// equipment item (type 1), 2 for an install item (type 6) or a UGC type (0x16), 3 for a ride item (type 9); else 0.</summary>

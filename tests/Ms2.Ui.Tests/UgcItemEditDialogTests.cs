@@ -114,12 +114,14 @@ public class UgcItemEditDialogTests
             C.OnCallback("onChangeIndexImage", new object[] { 0 });
         }
 
-        /// <summary>The upload's picked file (ShowRenameBox needs one, uiugcitemeditdialog OnItemEditComplete).</summary>
-        public void PickFile()
+        /// <summary>The upload's picked file and, with <paramref name="prepared"/>, the chained icon upload PrepareUpload attaches when
+        /// the capture file is on disk (ShowRenameBox needs it, GetImage uiugcitemeditdialog.cpp:1998).</summary>
+        public void PickFile(bool prepared = true)
         {
             var up = M.Current;
             Assert.That(up, Is.Not.Null, "an upload after the image pick");
             Assert.That(up.Kind, Is.AnyOf(1, 2, 7));
+            if (prepared) up.ChainedImage ??= new UgcUploadCtrl { Kind = UgcManager.ItemIconKind };
             if (up.File != null) return;
             var f = new UgcUploadFile();
             f.Set("Ugc\\a.png", "a.png", 20, 20);
@@ -569,6 +571,58 @@ public class UgcItemEditDialogTests
         Assert.That(r.C.IsClosed, Is.False);
     }
 
+    /// <summary>ShowRenameBox (uiugcitemeditdialog.cpp:1998-2002): no box before the chained icon upload is attached; then the made
+    /// item's slot draws the captured icon (SetName of UGC_ICON_CAPTURE_FILE_FULL_PATH, CItem::GetIconPath item.cpp:2321) until the
+    /// box's button clears it (:2117).</summary>
+    [GameData]
+    [Test] public void TheRenameBoxItemShowsTheCapturedIconUntilItsButton() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile(prepared: false);
+        var made = r.MadeItem();
+        string designIcon = made.GetIconPath(r.C.Model.Tables);
+        r.C.ShowRenameBox(made);
+        Assert.That(r.Boxes, Is.Empty, "no chained icon upload yet");
+        r.PickFile();
+        r.C.ShowRenameBox(made);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That(r.M.CaptureFilePath, Is.Not.Empty.And.Not.EqualTo(designIcon));
+        Assert.That(r.Boxes[0].ItemEntry.Item.GetIconPath(r.C.Model.Tables), Is.EqualTo(r.M.CaptureFilePath));
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(made.IconName, Is.Empty);
+        Assert.That(made.GetIconPath(r.C.Model.Tables), Is.EqualTo(designIcon));
+    }
+
+    /// <summary>SetName goes on the bag's CItem (FindItemByUid, uiugcitemeditdialog.cpp:1999-2002): while the box is up every view of
+    /// that bag item (another slot copy, the quick slot path of the record) draws the capture and the bag redraws the item; the
+    /// button clears it for all of them (:2117). CItem::Clone (item.cpp:2709) leaves m_strName out.</summary>
+    [GameData]
+    [Test] public void TheCapturedIconIsOnTheBagItemForEveryViewUntilTheButton() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile();
+        var changed = new List<long>();
+        r.M.ItemIconChanged = changed.Add;
+        var tables = r.C.Model.Tables;
+        var record = new Ms2.Net.Packets.EquipItem { Id = r.DesignId(), Uid = 0x99, Rarity = 1, Amount = 1 };
+        var shown = InventoryController.ToItem(record, tables.Items);
+        var slot = InventoryController.ToItem(record, tables.Items);
+        string designIcon = slot.GetIconPath(tables);
+        r.C.ShowRenameBox(shown);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That(record.IconName, Is.EqualTo(r.M.CaptureFilePath), "on the bag record");
+        Assert.That(slot.GetIconPath(tables), Is.EqualTo(r.M.CaptureFilePath), "another view of the bag item");
+        Assert.That(Ms2.Ui.Items.Item.GetIconPath(record, tables.Items.Get(record.Id), tables), Is.EqualTo(r.M.CaptureFilePath), "the record's path");
+        Assert.That(changed, Is.EqualTo(new[] { 0x99L }), "the bag redraws the item");
+        Assert.That(slot.Clone().IconName, Is.Empty, "CItem::Clone leaves m_strName out");
+        Assert.That(slot.Clone().GetIconPath(tables), Is.EqualTo(designIcon));
+        Assert.That(record.Clone().IconName, Is.Empty);
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(record.IconName, Is.Empty);
+        Assert.That(slot.GetIconPath(tables), Is.EqualTo(designIcon));
+        Assert.That(changed, Is.EqualTo(new[] { 0x99L, 0x99L }));
+    }
+
     [GameData]
     [Test] public void AnEditClosesAfterTheRenameBox() {
         var r = new Rig();
@@ -578,6 +632,30 @@ public class UgcItemEditDialogTests
         r.C.ShowRenameBox(r.MadeItem());
         r.Boxes[0].InvokeCallback(0, null);
         Assert.That(r.Closed(), Is.True);
+    }
+
+    /// <summary>OnRenameBox (uiugcitemeditdialog.cpp:2112-2127) after a failed start (BeginUpload's 0x2e7 notice): the dialog
+    /// closes, which zeroes the edit item (vfunc_67), so Restart then runs on the movie still playing its close tween (the item
+    /// cleared, the movie's restart); once the movie is gone (m_30 = 0) the same button restarts nothing.</summary>
+    [GameData]
+    [Test] public void AFailedStartClosesThenRestartsTheClosingMovie() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile();
+        var calls = new List<string>();
+        r.C.ItemWorn = id => calls.Add("worn " + id);
+        r.C.ShowRenameBox(r.MadeItem());
+        var box = r.Boxes[0];
+        r.M.Mode = () => 1;
+        box.InvokeCallback(0, null);
+        Assert.That(r.Common, Does.Contain(0x2e7), "BeginUpload's notice");
+        Assert.That(calls, Is.EqualTo(new[] { "worn 0" }), "Restart ran after the close");
+        Assert.That(r.Closed(), Is.True);
+        r.C.Host.Unload();   // the closed dialog's swf unloads (OnEndClose, uidialog.cpp:893): m_30 = 0
+        calls.Clear();
+        box.InvokeCallback(0, null);
+        Assert.That(calls, Is.Empty, "no restart without the movie");
+        Assert.That(r.Errs, Is.Empty);
     }
 
     [GameData]

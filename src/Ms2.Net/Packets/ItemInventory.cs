@@ -178,6 +178,12 @@ public sealed class ItemBook {
         Changed?.Invoke(uid);
         return it;
     }
+    /// <summary>Ours: <see cref="Changed"/> for a bag item whose client-only state changed (the icon name of
+    /// <see cref="EquipItem.IconName"/>), so the bag redraws it; nothing when the uid is not in the bag.</summary>
+    public void NotifyChanged(long uid)
+    {
+        if (items.ContainsKey(uid)) Changed?.Invoke(uid);
+    }
     /// <summary>The summed amount of the items with <paramref name="id"/> and <paramref name="rarity"/> across every tab (the
     /// reactor item condition, CReactor::CanUse). 0 B.</summary>
     public int CountOf(int id, int rarity) {
