@@ -33,6 +33,9 @@ public class EffectObjectKfmTests
         }
         TestContext.Out.WriteLine($"{xmls} effect xmls; with an effectObjectKfmName: " + string.Join(" | ", found.Select(kv => $"{kv.Key} -> {kv.Value}")));
         Assert.That(found, Is.Not.Empty, "the data names a kfm effect object");
-        Assert.That(found.Keys, Is.EqualTo(new[] { "effect/ch/skill/soulbinder/eff_soulbinder_visiontorrent_keep_02.xml" }), "the one effect (a keep effect of a buff) that makes a kfm effect object");
+        // the later GMS2 build (Steam depot) has a second keep effect, the leadskill one, that names the same kfm object
+        Assert.That(found.Keys, Does.Contain("effect/ch/skill/soulbinder/eff_soulbinder_visiontorrent_keep_02.xml"), "the effect (a keep effect of a buff) that makes a kfm effect object");
+        Assert.That(found.Keys, Is.SubsetOf(new[] { "effect/ch/skill/soulbinder/eff_soulbinder_visiontorrent_keep_02.xml", "effect/ch/leadskill/eff_soulbinder_keep_01.xml" }));
+        Assert.That(found.Values.Distinct(), Is.EqualTo(new[] { "11001560_M_Vision" }), "the one kfm object they name");
     }
 }
