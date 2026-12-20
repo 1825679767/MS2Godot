@@ -26,10 +26,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         base.OnLoadComplete();
         if (Host.Entity == null) return;
+        ResetOwnTabs();   // a new movie: the dialog asks for our entries again
         Dialog.OnLoadComplete();
         // the dialog opens on our own page
-        if (ownIndex > 0 && ownTab == null && Dialog.Tab == ownIndex)
-            BuildOwnTab();   // its OnTabInit runs the fill OpenTab left pending
+        if (OwnEntryAt(Dialog.Tab) is { Built: null } opening)
+            BuildOwnTab(opening);   // its OnTabInit runs the fill OpenTab left pending
         else if (builtExtraTabs.Contains(Dialog.Tab) && !tightenedTabs.Contains(Dialog.Tab))
             TightenTabHeightAfterConfig(Dialog.Tab);
     }
@@ -43,7 +44,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         camStrengthSlider = null;
         camStrengthValue = null;
-        ownTab = null;
+        for (int i = 0; i < ownEntries.Count; i++) ownEntries[i].Built = null;
         ownChildrenByTab.Clear();
         builtExtraTabs.Clear();
         tightenedTabs.Clear();
@@ -85,8 +86,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (args.Length > 0 && string.Equals(name, "OnOpenTab", StringComparison.OrdinalIgnoreCase))
         {
             int tabIdx = Rt.ToInt32(args[0]);
-            if (ownIndex > 0 && ownTab == null && tabIdx == ownIndex)
-                BuildOwnTab();
+            if (OwnEntryAt(tabIdx) is { Built: null } opening)
+                BuildOwnTab(opening);
             else if (builtExtraTabs.Contains(tabIdx) && !tightenedTabs.Contains(tabIdx))
                 TightenTabHeightAfterConfig(tabIdx);
         }
@@ -96,7 +97,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             initMovieTab = tabIdx;
             try
             {
-                if (tabIdx != ownIndex) EnsureTabExtras(tabIdx);
+                if (OwnEntryAt(tabIdx) == null) EnsureTabExtras(tabIdx);
                 HookTabDropdowns(tabIdx);
                 return Dialog.Call(name, args);
             }
@@ -110,9 +111,15 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     // ---- our own page & per-tab port-added rows (not the client's) -------------------------------------------------
 
-    IOwnOptionTab own;
-    int ownGroup = -1, ownIndex;
-    AsObject ownTab;
+    /// <summary>One of our page list entries: its page, its button (group) and movie index, and its tab once built.</summary>
+    sealed class OwnEntry
+    {
+        public IOwnOptionTab Tab;
+        public int Group, Index;
+        public AsObject Built;
+    }
+
+    readonly List<OwnEntry> ownEntries = new();
     int initMovieTab;
     readonly Dictionary<int, Dictionary<string, object>> ownChildrenByTab = new();
     readonly HashSet<int> builtExtraTabs = new();
@@ -139,10 +146,27 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// and tab instances are left as they are; the entry's group goes in at the button's position, so the groups after it
     /// (the account group, which has no button) keep following their buttons. Returns the movie index of the tab (the
     /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
+    /// <summary>The bar (export_buttonbar, a CLIK ButtonBar with a fixed buttonWidth) draws only the buttons that fit its
+    /// width (ButtonBar.drawLayout): with our entries added, a data set with wider buttons (98 px on a 630 px bar) would
+    /// lose the last one. Narrows buttonWidth
+    /// just enough for <paramref name="count"/> buttons; a bar they already fit is left as it is.</summary>
+    void FitButtons(object option, int count)
+    {
+        double bw = Rt.ToNumber(Host.Get(option, "buttonWidth"));
+        double sp = Rt.ToNumber(Host.Get(option, "spacing"));
+        double width = Rt.ToNumber(Host.Get(option, "width"));
+        if (count <= 0 || !(bw > 0) || !(width > 0)) return;
+        if (double.IsNaN(sp)) sp = 0;
+        // the bar's drawLayout keeps a button while _width > x + width + spacing (strictly), x = i * (width + spacing)
+        if (count * (bw + sp) < width) return;
+        Host.Set(option, "buttonWidth", Math.Ceiling(width / count - sp) - 1);
+    }
+
     public int AddOwnTab(IOwnOptionTab tab)
     {
-        own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildrenByTab.Clear(); builtExtraTabs.Clear();
-        tightenedTabs.Clear(); hookedDropdowns.Clear(); cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
+        // the same page again is a new load that did not pass through OnLoadComplete
+        for (int i = 0; i < ownEntries.Count; i++)
+            if (ReferenceEquals(ownEntries[i].Tab, tab)) { ResetOwnTabs(); break; }
         if (Host?.Entity == null) return 0;
         var e = Host.Entity;
         var option = Host.Get(e, "m_option");
@@ -166,27 +190,46 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Invoke(categories, "splice", button, 0, new List<object> { entry });
         Host.Invoke(lastSelect, "splice", button, 0, 0);
         Host.Invoke(provider, "push", entry);
+        FitButtons(option, button + 1);
         Host.Invoke(provider, "invalidate");   // push alone does not tell the bar (no CHANGE): it would draw no button for it
         Host.Invoke(option, "validateNow");
         var b = Host.Invoke(option, "getButtonAt", button);
         if (!Rt.IsNullish(b)) Host.Invoke(b, "setNew", false);
-        own = tab; ownGroup = button; ownIndex = index;
+        ownEntries.Add(new OwnEntry { Tab = tab, Group = button, Index = index });
         return index;
     }
 
-    /// <summary>The movie index of our own tab, 0 when there is none.</summary>
-    public int OwnIndex => ownIndex;
-    /// <summary>Our own page's button index in the page list, -1 when there is none.</summary>
-    public int OwnButton => ownGroup;
+    /// <summary>Forgets our entries and every tab built from them (a new movie places them again).</summary>
+    void ResetOwnTabs()
+    {
+        ownEntries.Clear(); ownChildrenByTab.Clear(); builtExtraTabs.Clear(); tightenedTabs.Clear(); hookedDropdowns.Clear();
+        cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
+    }
 
-    /// <summary>Enables our own page's button (the movie's enableTabButton(index, enabled)); setLobbyTab in simple mode
-    /// greys every button but 1, 2 and 4, and ours holds graphics settings like Graphics does.</summary>
+    OwnEntry OwnEntryAt(int index)
+    {
+        if (index <= 0) return null;
+        for (int i = 0; i < ownEntries.Count; i++) if (ownEntries[i].Index == index) return ownEntries[i];
+        return null;
+    }
+
+    /// <summary>The movie index of our Experimental tab, 0 when there is none.</summary>
+    public int OwnIndex => Dialog?.OwnIndex ?? 0;
+    /// <summary>Our Experimental page's button index in the page list, -1 when there is none.</summary>
+    public int OwnButton => OwnEntryAt(OwnIndex)?.Group ?? -1;
+
+    /// <summary>Enables our own pages' buttons (the movie's enableTabButton(index, enabled)); setLobbyTab in simple mode
+    /// greys every button but 1, 2 and 4, and ours hold graphics and reading settings like Graphics does.</summary>
     public void EnableOwnTab()
     {
-        if (ownGroup > 0 && Host?.Entity != null) Host.Invoke(Host.Entity, "enableTabButton", ownGroup, true);
+        if (Host?.Entity == null) return;
+        for (int i = 0; i < ownEntries.Count; i++)
+            if (ownEntries[i].Group > 0) Host.Invoke(Host.Entity, "enableTabButton", ownEntries[i].Group, true);
     }
-    /// <summary>The tab of our own page once built.</summary>
-    public AsObject OwnTab => ownTab;
+    /// <summary>The tab of our Experimental page once built.</summary>
+    public AsObject OwnTab => OwnEntryAt(OwnIndex)?.Built;
+    /// <summary>The tab of our own page at movie index <paramref name="index"/> once built, null otherwise.</summary>
+    public AsObject OwnTabAt(int index) => OwnEntryAt(index)?.Built;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
     // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. Dropdowns
@@ -257,7 +300,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         int start = 1;
         for (int g = 0; g < tabs.Items.Count; g++)
         {
-            int n = g == ownGroup ? 1 : (tabs.Items[g] as AsArray)?.Items.Count ?? 0;   // our entry's tab is built on its first open
+            int n = (tabs.Items[g] as AsArray)?.Items.Count ?? 0;   // an own entry holds its one slot (null until built)
             if (tabIndex >= start + n) { start += n; continue; }
             if (tabIndex < start) return false;
             Host.Set(Host.Get(e, "m_option"), "selectedIndex", g);
@@ -769,19 +812,25 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!ownChildrenByTab.TryGetValue(tabIndex, out var children))
             ownChildrenByTab[tabIndex] = children = new Dictionary<string, object>();
         double endY = PopulateOwnRows(tab, children, rows, tpl, startY, excludeButtonsFromApply: true);
-        // Park each dropdown's m_dropdownAni clip past the appended rows rather than at y=0 so GameOptionInterface's
-        // post-OnTabInit alignmentFeatureControl() never treats an inactive animation clip as a hidden top control.
-        // AnimationDropDownMenu.showDropdown() repositions m_dropdownAni on open.
-        for (int i = 0; i < rows.Length; i++)
+        ParkDropdownLists(rows, children, endY);
+        double curW = Rt.ToNumber(Host.Get(tab, "width"));
+        if (double.IsNaN(curW) || curW < tpl.GraphicWidth) curW = tpl.GraphicWidth;
+        Host.Invoke(tab, "setSize", curW, endY);
+    }
+
+    /// <summary>Parks each dropdown's m_dropdownAni clip past the rows rather than at y=0, so GameOptionInterface's
+    /// post-OnTabInit alignmentFeatureControl() never treats an inactive animation clip as a hidden top control and a
+    /// page of ours places its lists as a client tab does. AnimationDropDownMenu.showDropdown() repositions m_dropdownAni
+    /// on open.</summary>
+    void ParkDropdownLists(IReadOnlyList<OwnRow> rows, Dictionary<string, object> children, double endY)
+    {
+        for (int i = 0; i < rows.Count; i++)
         {
             if (rows[i].Kind == OwnRowKind.Choice
                 && children.TryGetValue(rows[i].Name, out var ddObj)
                 && Host.Get(ddObj, "m_dropdownAni") is AsDisplayObject ddAni)
                 Host.Set(ddAni, "y", endY);
         }
-        double curW = Rt.ToNumber(Host.Get(tab, "width"));
-        if (double.IsNaN(curW) || curW < tpl.GraphicWidth) curW = tpl.GraphicWidth;
-        Host.Invoke(tab, "setSize", curW, endY);
     }
 
     /// <summary>Tabs whose <c>configUI()</c> calls <c>alignmentFeatureControl()</c> after <c>OnTabInit</c> (Interface)
@@ -807,27 +856,29 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line, check box, dropdown, slider, text input and button, placed as that tab places them, then
     /// shows it (updateTab), which runs the tab's OnTabInit.</summary>
-    void BuildOwnTab()
+    void BuildOwnTab(OwnEntry own)
     {
         var e = Host.Entity;
-        if (own == null || Host.Get(e, "m_tabInstance") is not AsArray tabs || ownGroup >= tabs.Items.Count
-            || tabs.Items[ownGroup] is not AsArray group || group.Items.Count == 0)
+        if (Host.Get(e, "m_tabInstance") is not AsArray tabs || own.Group >= tabs.Items.Count
+            || tabs.Items[own.Group] is not AsArray group || group.Items.Count == 0)
             return;
         if (!TryGetTemplates(out var tpl)) return;
         var tab = NewMovieControl("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
         if (tab == null) return;
         var children = new Dictionary<string, object>();
-        ownChildrenByTab[ownIndex] = children;
+        ownChildrenByTab[own.Index] = children;
         ownSliderDirty = false;
-        double y = PopulateOwnRows(tab, children, own.Rows, tpl, FirstHeaderY, excludeButtonsFromApply: true);
+        var rows = own.Tab.Rows;
+        double y = PopulateOwnRows(tab, children, rows, tpl, FirstHeaderY, excludeButtonsFromApply: true);
+        ParkDropdownLists(rows, children, y);
         // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
         // (height > 524) activates m_scrollBar when rows extend below the viewport.
         Host.Invoke(tab, "setSize", tpl.GraphicWidth, y);
         group.Items[0] = tab;
-        ownTab = tab;
+        own.Built = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
         // as updateTab would put it
-        if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == ownGroup
+        if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == own.Group
             && Host.Get(e, "m_container") is { } container && Rt.ToInt32(Host.Get(container, "numChildren")) == 0)
             Host.Invoke(container, "addChild", tab);
     }

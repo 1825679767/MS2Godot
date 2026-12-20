@@ -157,7 +157,17 @@ public class GameOptionDialogTests
         public void ApplyStatus(GameOption.Status s) => Log.Add("status");
         public void SendRideMode(bool d) => Log.Add("ride " + d);
         public int OwnTabIndex;
-        public int AddOwnTab(IOwnOptionTab t) { Log.Add("owntab " + t.Label); return OwnTabIndex; }
+        readonly List<string> ownLabels = new();
+        /// <summary>The first own page gets <see cref="OwnTabIndex"/>, each later one the next index (as the movie places
+        /// them one after another); the same page asked again keeps its index.</summary>
+        public int AddOwnTab(IOwnOptionTab t)
+        {
+            Log.Add("owntab " + t.Label);
+            if (OwnTabIndex == 0) return 0;
+            int i = ownLabels.IndexOf(t.Label);
+            if (i < 0) { i = ownLabels.Count; ownLabels.Add(t.Label); }
+            return OwnTabIndex + i;
+        }
     }
 
     sealed class Store : IExperimentalStore
@@ -208,6 +218,19 @@ public class GameOptionDialogTests
         d.AddOwnPage(page);
         d.OnLoadComplete();
         return (d, h, page, store);
+    }
+
+    /// <summary>The game's order: our Accessibility page, then Experimental, on one store.</summary>
+    static (GameOptionDialog, FakeHost, AccessibilityOptionPage, ExperimentalOptionPage, Store) OpenWithBoth(int movieIndex, Store store = null)
+    {
+        var h = new FakeHost { OwnTabIndex = movieIndex };
+        var d = new GameOptionDialog(h);
+        var acc = new AccessibilityOptionPage(store ??= new Store());
+        var exp = new ExperimentalOptionPage(store);
+        d.AddOwnPage(acc);
+        d.AddOwnPage(exp);
+        d.OnLoadComplete();
+        return (d, h, acc, exp, store);
     }
 
     /// <summary>Our own page sits at the movie index the host gives it; the client's pages keep theirs (the account tab
@@ -559,11 +582,11 @@ public class GameOptionDialogTests
             },
             ChoiceValues = { ["tts_voice"] = "auto", ["tts_rate"] = "1.0" },
         };
-        var (d, h, _, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        var (d, h, _, _, _) = OpenWithBoth(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Accessibility);
         var t = h.T;
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
         Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
         Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
         Assert.That(t.Enabled["m_ttsVoice"], Is.True);
@@ -578,7 +601,7 @@ public class GameOptionDialogTests
         Assert.That(store.Saves, Is.Empty);
 
         // OK saves changed dropdown choices
-        d.Call("OnOpenTab", 2);
+        d.Call("OnOpenTab", 13);
         t.Index["m_ttsVoice"] = 2;
         t.Index["m_ttsRate"] = 2;
         d.Call("OnSave");
@@ -601,9 +624,9 @@ public class GameOptionDialogTests
                 ["tts_voice"] = "No system text-to-speech voices found.",
             },
         };
-        var (d2, h2, _, _) = OpenWithOwn(13, locked);
-        d2.Call("OnOpenTab", 2);
-        d2.Call("OnTabInit", 2);
+        var (d2, h2, _, _, _) = OpenWithBoth(13, locked);
+        d2.Call("OnOpenTab", 13);
+        d2.Call("OnTabInit", 13);
         Assert.That(h2.T.Enabled["m_tts"], Is.False);
         Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
         Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
@@ -717,17 +740,17 @@ public class GameOptionDialogTests
     }
 
     [Test]
-    public void InterfaceTabPadRadialOptionDefaultOnSavesAndResets()
+    public void CameraTabPadRadialOptionDefaultOnSavesAndResets()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
-        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.Interface));
-        Assert.That(page.Has("pad_radial"), Is.False, "an Interface tab option, not the Experimental page's");
-        Assert.That(iface.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Controller" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.Camera));
+        Assert.That(page.Has("pad_radial"), Is.False, "a Camera tab option, not the Experimental page's");
+        Assert.That(cam.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
         Assert.That(h.T.Selected["m_padRadial"], Is.True);
         Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("calls"),
             "the note carries the search words");
@@ -969,7 +992,6 @@ public class GameOptionDialogTests
         Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
     }
 
-    [Test]
     public void SoundTabHeadphoneSpatialAudioDefaultsOffAndSaves()
     {
         var store = new Store();
@@ -993,27 +1015,54 @@ public class GameOptionDialogTests
         Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
     }
 
+    /// <summary>Two pages of ours (Accessibility, then Experimental) take the next movie indices; every client page
+    /// keeps its index and the movie list maps past both.</summary>
     [Test]
-    public void InterfaceTabIncludesMovementOptionsDefaultOff()
+    public void TwoOwnPagesTakeConsecutiveIndicesAndClientPagesKeepTheirs()
+    {
+        var (d, h, acc, exp, _) = OpenWithBoth(13);
+        Assert.That(h.Log.Where(l => l.StartsWith("owntab ", StringComparison.Ordinal)), Is.EqualTo(new[] { "owntab Accessibility", "owntab Experimental" }));
+        Assert.That(d.OwnIndexOf(AccessibilityOptionPage.Key), Is.EqualTo(13));
+        Assert.That(d.OwnIndexOf(ExperimentalOptionPage.Key), Is.EqualTo(14));
+        Assert.That(d.OwnIndex, Is.EqualTo(14), "OwnIndex stays the Experimental page");
+        Assert.That(d.IsOwnIndex(13) && d.IsOwnIndex(14) && !d.IsOwnIndex(12), Is.True);
+        Assert.That(d.GetPageByIndex(13), Is.SameAs(acc));
+        Assert.That(d.GetPageByIndex(14), Is.SameAs(exp));
+        Assert.That(d.GetPageByIndex(2), Is.InstanceOf<InterfaceOptionPage>());
+        Assert.That(d.GetPageByIndex(12), Is.Not.Null.And.Not.SameAs(acc).And.Not.SameAs(exp));
+
+        var (d1, _, _, _) = OpenWithOwn(13);
+        for (int i = 0; i < 13; i++)
+            Assert.That(d.GetPageByIndex(i)?.Id, Is.EqualTo(d1.GetPageByIndex(i)?.Id), $"client page at movie index {i}");
+
+        var d2 = new GameOptionDialog(new FakeHost());
+        d2.AddOwnPage(new AccessibilityOptionPage(new Store()));
+        Assert.That(() => d2.AddOwnPage(new AccessibilityOptionPage(new Store())), Throws.Exception, "one page per key");
+    }
+
+    [Test]
+    public void CameraTabIncludesMovementAndControllerOptionsDefaultOff()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
         var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
         var keys = new[]
         {
-            (MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins"),
-            (MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease"),
-            (MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone"),
+            (MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Movement"),
+            (MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Movement"),
+            (MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Controller"),
         };
-        foreach (var (key, ctrl) in keys)
+        foreach (var (key, ctrl, header) in keys)
         {
-            Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == key)), Is.True, key);
-            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Interface), key);
+            Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == header && s.Options.Any(o => o.Key == key)), Is.True, key);
+            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Camera), key);
             Assert.That(page.Has(key), Is.False, $"{key} must not live on Experimental");
-            Assert.That(iface.Has(key), Is.True, $"{key} must live on Interface");
-            Assert.That(iface.Value(key), Is.False, $"{key} defaults off");
+            Assert.That(iface.Has(key), Is.False, $"{key} left Interface");
+            Assert.That(cam.Has(key), Is.True, $"{key} must live on Camera");
+            Assert.That(cam.Value(key), Is.False, $"{key} defaults off");
             Assert.That(h.T.Selected[ctrl], Is.False, ctrl);
             h.T.Selected[ctrl] = true;
         }
@@ -3031,6 +3080,7 @@ public class GameOptionDialogTests
         var h = new FakeHost { OwnTabIndex = 13 };
         h.Features.Add(0xb5);   // the pad buttons entry shows only with the pad feature
         var d = new GameOptionDialog(h);
+        d.AddOwnPage(new AccessibilityOptionPage(store));
         d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
 
@@ -3081,6 +3131,12 @@ public class GameOptionDialogTests
             ["ceiling_bump"] = OwnOptionTab.Camera,
             ["stair_smooth"] = OwnOptionTab.Camera,
             ["void_fall_fade"] = OwnOptionTab.Camera,
+            [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Camera,
+            [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Camera,
+            ["responsive_rope"] = OwnOptionTab.Camera,
+            [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Camera,
+            [PadPromptOptions.Key] = OwnOptionTab.Camera,
+            ["pad_radial"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
@@ -3094,14 +3150,9 @@ public class GameOptionDialogTests
             ["window_animation"] = OwnOptionTab.Interface,
             ["ui_scroll_speed"] = OwnOptionTab.Interface,
             ["world_map_zoom_glide"] = OwnOptionTab.Interface,
-            [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
-            [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
-            [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
-            [PadPromptOptions.Key] = OwnOptionTab.Interface,
             ["original_reward_toasts"] = OwnOptionTab.Interface,
             ["talk_single_click"] = OwnOptionTab.Interface,
             ["talk_fast"] = OwnOptionTab.Interface,
-            ["responsive_rope"] = OwnOptionTab.Interface,
             ["msgbox_close_fade"] = OwnOptionTab.Interface,
             ["msgbox_key_hints"] = OwnOptionTab.Interface,
             ["system_cursor"] = OwnOptionTab.Interface,
@@ -3111,16 +3162,6 @@ public class GameOptionDialogTests
             ["screenshot_details"] = OwnOptionTab.Interface,
             ["screenshot_map_name"] = OwnOptionTab.Interface,
             ["screenshot_shift_no_ui"] = OwnOptionTab.Interface,
-            ["pad_radial"] = OwnOptionTab.Interface,
-            ["tts"] = OwnOptionTab.Interface,
-            ["tts_notices"] = OwnOptionTab.Interface,
-            ["tts_chat"] = OwnOptionTab.Interface,
-            ["readable_font"] = OwnOptionTab.Interface,
-            ["reduce_flashing"] = OwnOptionTab.Interface,
-            ["screen_reader"] = OwnOptionTab.Interface,
-            ["tts_voice"] = OwnOptionTab.Interface,
-            ["tts_rate"] = OwnOptionTab.Interface,
-            ["text_size"] = OwnOptionTab.Interface,
             ["update_check"] = OwnOptionTab.Interface,
             ["export_settings"] = OwnOptionTab.Interface,
             ["import_settings"] = OwnOptionTab.Interface,
@@ -3145,7 +3186,17 @@ public class GameOptionDialogTests
             ["other_effect_opacity"] = OwnOptionTab.Battle,
             ["party_support_zones"] = OwnOptionTab.Battle,
             ["damage_text_scale"] = OwnOptionTab.Battle,
-            ["colour_blind"] = OwnOptionTab.Battle,
+            // Accessibility
+            ["readable_font"] = OwnOptionTab.Accessibility,
+            ["text_size"] = OwnOptionTab.Accessibility,
+            ["tts"] = OwnOptionTab.Accessibility,
+            ["tts_notices"] = OwnOptionTab.Accessibility,
+            ["tts_chat"] = OwnOptionTab.Accessibility,
+            ["screen_reader"] = OwnOptionTab.Accessibility,
+            ["tts_voice"] = OwnOptionTab.Accessibility,
+            ["tts_rate"] = OwnOptionTab.Accessibility,
+            ["reduce_flashing"] = OwnOptionTab.Accessibility,
+            ["colour_blind"] = OwnOptionTab.Accessibility,
             // Community
             ["chat_timestamps"] = OwnOptionTab.Community,
             ["chat_timestamp_seconds"] = OwnOptionTab.Community,
@@ -3196,8 +3247,11 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
         Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Output", "Background audio", "Volume mix", "Headphones" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client", "Housing" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Screenshots", "Client", "Housing" }),
+            "no Movement or Accessibility section left on Interface, and its client rows under one Client header");
+        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-speech", "Vision" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
+        Assert.That(d.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == ExperimentalOptionPage.ControlOf("damage_text_scale")), Is.True, "Battle keeps the damage text size");
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
         Assert.That(ExperimentalOptionPage.LabelOf("frame_rate_loss"), Is.EqualTo("Show packet loss on the frame rate meter"));
@@ -3212,6 +3266,7 @@ public class GameOptionDialogTests
         var store = new FullTabStore();
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
+        d.AddOwnPage(new AccessibilityOptionPage(store));
         d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
 
@@ -3223,7 +3278,8 @@ public class GameOptionDialogTests
             (OwnOptionTab.Community, 5, "streamer_mode", () => h.T.Selected["m_streamerMode"] = true, () => store.Get("streamer_mode")),
             (OwnOptionTab.Graphics, 6, "day_night", () => h.T.Selected["m_dayNight"] = true, () => store.Get("day_night")),
             (OwnOptionTab.Sound, 7, "bg_volume", () => h.T.Values["m_bgVolume"] = 35f, () => store.GetInt("bg_volume") == 35),
-            (OwnOptionTab.Experimental, 13, "path_tracing", () => h.T.Selected["m_pathTracing"] = true, () => store.Get("path_tracing")),
+            (OwnOptionTab.Accessibility, 13, "readable_font", () => h.T.Selected["m_readableFont"] = true, () => store.Get("readable_font")),
+            (OwnOptionTab.Experimental, 14, "path_tracing", () => h.T.Selected["m_pathTracing"] = true, () => store.Get("path_tracing")),
         };
 
         // 1. Per-tab Cancel drops changes without saving
@@ -3262,6 +3318,7 @@ public class GameOptionDialogTests
         Assert.That(store.Get("streamer_mode"), Is.True, "Graphics reset did not touch Community");
         Assert.That(store.Get("path_tracing"), Is.True, "Graphics reset did not touch Experimental");
         Assert.That(store.GetInt("bg_volume"), Is.EqualTo(35), "Graphics reset did not touch Sound");
+        Assert.That(store.Get("readable_font"), Is.True, "Graphics reset did not touch Accessibility");
 
         // 4. Reset All (ResetPages(0)) resets every tab back to defaults
         store.Saves.Clear();

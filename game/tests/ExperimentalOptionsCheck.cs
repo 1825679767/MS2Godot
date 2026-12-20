@@ -316,7 +316,8 @@ public partial class ExperimentalOptionsDriver : Node
         (OwnOptionTab.Community, 0, 4, 5, "community"),
         (OwnOptionTab.Graphics, 1, 0, 6, "graphics"),
         (OwnOptionTab.Sound, 2, 0, 7, "sound"),
-        (OwnOptionTab.Experimental, 5, 0, 13, "experimental"),
+        (OwnOptionTab.Accessibility, 5, 0, 13, "accessibility"),
+        (OwnOptionTab.Experimental, 6, 0, 14, "experimental"),
     };
 
     static (int Opt, int Cat, int MovieIdx) NavOf(OwnOptionTab tab)
@@ -702,7 +703,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (page == null || d.OwnIndex == 0) { Done("the dialog has no Experimental page"); return; }
         int entries = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(h.Get(h.Entity, "m_option"), "dataProvider"), "length"));
         GD.Print($"experimental options: page list entries {entries}, our tab index {d.OwnIndex}");
-        if (entries != 6) Fail($"the page list has {entries} entries, not 6");
+        if (entries != 7) Fail($"the page list has {entries} entries, not 7");
         if (c.OwnTab != null) Fail("our tab was built before it was opened");
 
         // Verify every target tab renders its mapped rows, labels, notes, locks and scrolls when taller than 524px
@@ -710,7 +711,13 @@ public partial class ExperimentalOptionsDriver : Node
         foreach (var nav in AllTabNav)
         {
             await Select(o, nav.Opt, nav.Cat);
-            int expectedIdx = nav.Tab == OwnOptionTab.Experimental ? d.OwnIndex : nav.MovieIdx;
+            int ownKey = nav.Tab switch
+            {
+                OwnOptionTab.Accessibility => AccessibilityOptionPage.Key,
+                OwnOptionTab.Experimental => ExperimentalOptionPage.Key,
+                _ => 0,
+            };
+            int expectedIdx = ownKey != 0 ? d.OwnIndexOf(ownKey) : nav.MovieIdx;
             if (d.Tab != expectedIdx) Fail($"tab {nav.Tab}: expected index {expectedIdx}, got {d.Tab}");
             Shot($"tab_{nav.ShotTag}_top.png");
             var slice = d.ExtrasOf(nav.Tab);
@@ -876,8 +883,8 @@ public partial class ExperimentalOptionsDriver : Node
         h = c.Host;
         if (!o.Dialog.Simple) Fail("simple: the login scene's dialog is not in simple mode");
         bool ButtonOn(int i) => Ms2.Avm2.Rt.ToBoolean(h.Get(h.Invoke(h.Get(h.Entity, "m_option"), "getButtonAt", i), "enabled"));
-        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 6).Select(i => ButtonOn(i) ? "on" : "off"))}");
-        if (!ButtonOn(5)) Fail("simple: our tab button is greyed");
+        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 7).Select(i => ButtonOn(i) ? "on" : "off"))}");
+        if (!ButtonOn(5) || !ButtonOn(6)) Fail("simple: one of our tab buttons is greyed");
         if (ButtonOn(0) || ButtonOn(3)) Fail("simple: a client button the lobby greys is usable");
         // Graphics tab (opened by default in simple mode) saves rt_shadows cleanly
         c.SetSelected(Control("rt_shadows"), true);
@@ -886,8 +893,8 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelected(Control("rt_shadows"), false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple off", allOff);
-        await Select(o, 5);
-        Shot("13_experimental_simple.png");
+        await Select(o, 6);
+        Shot("14_experimental_simple.png");
         if (o.Dialog.Tab != o.Dialog.OwnIndex || !o.Dialog.Pages.OfType<ExperimentalOptionPage>().First().Active) Fail($"simple: our tab did not open (tab {o.Dialog.Tab})");
         if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
             || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))

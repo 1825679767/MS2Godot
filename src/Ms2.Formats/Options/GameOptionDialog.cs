@@ -197,11 +197,13 @@ public interface IGameOptionDialogHost
     void ResetMessageBox(string padArg, Func<int, string, bool> callback) { }
     /// <summary>DAT_143ab2914, compared with 0x32 for bNewBuild.</summary>
     int BuildNumber { get; }
-    /// <summary>Our own page list entry (not the client's): the movie adds it after its own entries and returns the movie index
-    /// of its tab, or 0 when it has no place for it (then the dialog shows the client's pages only).</summary>
+    /// <summary>Our own page list entry (not the client's): the movie adds it after its own entries (and after our entries
+    /// added before it in this load) and returns the movie index of its tab, or 0 when it has no place for it (then the
+    /// dialog does not show that page).</summary>
     int AddOwnTab(IOwnOptionTab tab) => 0;
-    /// <summary>Enables our own page's tab button. The movie's setLobbyTab (simple mode) keeps only buttons 1, 2 and 4
-    /// usable, a rule written for the client's own buttons; our page holds graphics settings, so it stays usable there.</summary>
+    /// <summary>Enables our own pages' tab buttons. The movie's setLobbyTab (simple mode) keeps only buttons 1, 2 and 4
+    /// usable, a rule written for the client's own buttons; our pages hold graphics and reading settings, so they stay
+    /// usable there.</summary>
     void EnableOwnTab() { }
     /// <summary>True when the Experimental Combat readability damage_text_scale override (user://settings.cfg) is active,
     /// so the retail Interface slider (50..150%) is disabled to maintain a single active source of truth.</summary>
@@ -592,43 +594,57 @@ public sealed class GameOptionDialog
 
     /// <summary>@0x141944460: the n-th page in map order, counted from 1. The map has 17 bins and keys 1..16, so its order
     /// is the key order.</summary>
-    /// <remarks>Our own page (<see cref="AddOwnPage"/>) sits at the movie index the host gave it; the client's pages keep
-    /// their order around it.</remarks>
+    /// <remarks>Our own pages (<see cref="AddOwnPage"/>) sit at the movie indices the host gave them; the client's pages
+    /// keep their order around them.</remarks>
     public OptionPage GetPageByIndex(int index)
     {
         var snap = frameSnapshot ??= pages.Values.ToArray();
-        int count = snap.Length;
-        if (own != null)
+        // our keys are the highest, so the client's pages come first in map order
+        int count = snap.Length - ownCount, below = 0;
+        for (int i = 0; i < ownCount; i++)
         {
-            if (ownIndex > 0 && index == ownIndex) return own;
-            if (ownIndex > 0 && index > ownIndex) index--;
-            count--;   // its key is the highest, so the client's pages come first in map order
+            int at = ownIndices[i];
+            if (at <= 0) continue;
+            if (at == index) return ownPages[i];
+            if (at < index) below++;
         }
+        index -= below;
         return index >= 1 && index <= count ? snap[index - 1] : null;
     }
 
-    OptionPage own;
-    int ownIndex;
+    // our own pages in the order they were added (the order of their page list entries), and each one's movie index
+    OptionPage[] ownPages = new OptionPage[2];
+    int[] ownIndices = new int[2];
+    int ownCount;
 
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
-    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry. When
-    /// <paramref name="page"/> is an <see cref="ExperimentalOptionPage"/>, its store also supplies the port-added sections
+    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry, after any
+    /// own page added before it. The first <see cref="OwnOptionPage"/> with a store also supplies the port-added sections
     /// attached to the matching original client tabs.</summary>
     public void AddOwnPage(OptionPage page)
     {
-        if (pages.Count > 0 && page.Id <= pages.Keys.Max()) throw new ArgumentException("own page key must follow the client's");
+        int clientMax = 0;
+        foreach (var p in pages.Values)
+            if (!IsOwnPage(p) && p.Id > clientMax) clientMax = p.Id;
+        if (pages.Count > 0 && page.Id <= clientMax) throw new ArgumentException("own page key must follow the client's");
+        if (pages.ContainsKey(page.Id)) throw new ArgumentException("own page key already added");
         page.Attach(this);
         pages[page.Id] = page;
         frameSnapshot = null;
-        own = page;
-        if (page is ExperimentalOptionPage exp && exp.Store != null)
+        if (ownCount == ownPages.Length)
+        {
+            Array.Resize(ref ownPages, ownCount * 2);
+            Array.Resize(ref ownIndices, ownCount * 2);
+        }
+        ownPages[ownCount] = page;
+        ownIndices[ownCount++] = 0;
+        if (page is OwnOptionPage own && own.Store != null)
         {
             for (int i = 0; i < ExperimentalOptionPage.AllTabs.Length; i++)
             {
                 var tab = ExperimentalOptionPage.AllTabs[i];
-                if (tab == OwnOptionTab.Experimental) continue;
-                if (pages.TryGetValue((int)tab, out var target))
-                    target.Extras = new OwnOptionSlice(tab, exp.Store, ActionAvailable);
+                if (pages.TryGetValue((int)tab, out var target) && !IsOwnPage(target) && target.Extras == null)
+                    target.Extras = new OwnOptionSlice(tab, own.Store, ActionAvailable);
             }
         }
     }
@@ -637,11 +653,32 @@ public sealed class GameOptionDialog
     /// not drawn. The settings backup buttons need nothing of the host.</summary>
     bool ActionAvailable(string key) => key != ExperimentalOptionPage.PadKeysAction || Host.IsFeatureEnabled(0xb5);
 
+    bool IsOwnPage(OptionPage p)
+    {
+        for (int i = 0; i < ownCount; i++) if (ReferenceEquals(ownPages[i], p)) return true;
+        return false;
+    }
+
+    /// <summary>The movie index of our own page <paramref name="key"/>, 0 while the movie has not placed it (or there is
+    /// no such page).</summary>
+    public int OwnIndexOf(int key)
+    {
+        for (int i = 0; i < ownCount; i++) if (ownPages[i].Id == key) return ownIndices[i];
+        return 0;
+    }
+
+    /// <summary>True when movie index <paramref name="index"/> is one of our own pages.</summary>
+    public bool IsOwnIndex(int index)
+    {
+        for (int i = 0; i < ownCount; i++) if (index > 0 && ownIndices[i] == index) return true;
+        return false;
+    }
+
     /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
     public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;
 
-    /// <summary>The movie index of our own page, 0 while the movie has not placed it.</summary>
-    public int OwnIndex => ownIndex;
+    /// <summary>The movie index of our Experimental page, 0 while the movie has not placed it.</summary>
+    public int OwnIndex => OwnIndexOf(ExperimentalOptionPage.Key);
 
     /// <summary>The window was resized: an open Interface tab takes the new UI scale range.</summary>
     public void RefreshScaleRange() => (GetPageByIndex(2) as InterfaceOptionPage)?.RefreshScaleRange();
@@ -659,7 +696,8 @@ public sealed class GameOptionDialog
         int gamePad = Host.IsFeatureEnabled(0xb5) ? 1 : 0;
         RemovePage(0x10, newBuild);   // FUN_141944590
         Host.Invoke("initData", Host.Locale, newBuild, gamePad);
-        ownIndex = own is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
+        for (int i = 0; i < ownCount; i++)
+            ownIndices[i] = ownPages[i] is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
         ApplySimpleMode();
         OpenTab(Tab);
     }
@@ -678,8 +716,14 @@ public sealed class GameOptionDialog
             p.Open(0);
         }
         Host.Invoke("setTabComponent", Tab, Simple, false);
-        if (Simple && ownIndex > 0) Host.EnableOwnTab();   // ours, not the client's: setLobbyTab greys it as a side effect
+        if (Simple && HasPlacedOwnPage()) Host.EnableOwnTab();   // ours, not the client's: setLobbyTab greys it as a side effect
         UpdateAgreementRedCircle();
+    }
+
+    bool HasPlacedOwnPage()
+    {
+        for (int i = 0; i < ownCount; i++) if (ownIndices[i] > 0) return true;
+        return false;
     }
 
     /// <summary>UIGameOptionDialog::FUN_141943940 (@0x141943940): the agreement tab button's red circle, when the page is there.</summary>

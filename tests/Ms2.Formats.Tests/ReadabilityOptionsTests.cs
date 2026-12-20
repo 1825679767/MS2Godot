@@ -188,16 +188,19 @@ public class ReadabilityOptionsTests
             Assert.That(ok, Is.True);
         }
 
-        // Battle tab has colour_blind in Combat readability and saves/resets it
+        // the Accessibility page has colour_blind under Vision (it left Battle) and saves/resets it
         var store = new ChoiceStore { Choices = { ["colour_blind"] = 1 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
+        dialog.AddOwnPage(new AccessibilityOptionPage(store));
         dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
-        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
+        var battle = dialog.ExtrasOf(OwnOptionTab.Accessibility);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_colourBlind"), Is.True);
-        dialog.Call("OnOpenTab", 4);
-        dialog.Call("OnTabInit", 4);
+        Assert.That(dialog.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == "m_colourBlind"), Is.False);
+        Assert.That(ExperimentalOptionPage.ChoiceSections.Single(c => c.Options.Any(o => o.Key == "colour_blind")).Header, Is.EqualTo("Vision"));
+        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnTabInit", 13);
         Assert.That(host.T.Index["m_colourBlind"], Is.EqualTo(1));
         host.T.Index["m_colourBlind"] = 4;
         dialog.Call("OnSave");

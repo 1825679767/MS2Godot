@@ -95,7 +95,7 @@ public partial class SettingsBackupDriver : Node
             Fail("lobby: Interface slice should not also expose export_settings");
         var lobbyEntity = lobbyOpts.Host.Movie.Host.Entity;
         var lobbyOptBar = lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_option");
-        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 5);   // Experimental
+        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 6);   // Experimental
         lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
         await Frames(15);
         var lobbyExpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1);
@@ -134,7 +134,7 @@ public partial class SettingsBackupDriver : Node
         Shot("d_options_backup.png");
         // Verify Experimental does not duplicate the backup buttons in-game.
         var optBar = frontOpts.Host.Movie.Host.Get(optEntity, "m_option");
-        frontOpts.Host.Movie.Host.Set(optBar, "selectedIndex", 5);   // Experimental
+        frontOpts.Host.Movie.Host.Set(optBar, "selectedIndex", 6);   // Experimental
         frontOpts.Host.Movie.Host.Invoke(optEntity, "onOption", (object)null);
         await Frames(10);
         if (!Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1))

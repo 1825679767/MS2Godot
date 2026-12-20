@@ -534,12 +534,12 @@ public class GameOptionTests
         var importBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1);
         Assert.That(importBtn, Is.Not.Null, "m_importSettings button present on Interface");
         Assert.That(ifaceTabY + Rt.ToNumber(h.Get(importBtn, "y")), Is.InRange(0, 505), "scrolling brings m_importSettings into view");
-        var textSizeDd = h.Invoke(h.Entity, "getTabChild", "m_textSize", -1);
-        var flashBox = h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1);
-        Assert.That(Rt.ToNumber(h.Get(textSizeDd, "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(flashBox, "x")) + 120.0),
+        var motionDd = h.Invoke(h.Entity, "getTabChild", "m_windowAnimation", -1);
+        var snapBox = h.Invoke(h.Entity, "getTabChild", "m_windowEdgeSnap", -1);
+        Assert.That(Rt.ToNumber(h.Get(motionDd, "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(snapBox, "x")) + 120.0),
             "choice dropdown sits to the right of its left label");
 
-        // Battle (Game -> cat 3): scrolls to Combat readability (m_damageTextScale, m_colourBlind) and saves
+        // Battle (Game -> cat 3): scrolls to Combat readability (m_damageTextScale) and saves
         Select(0, 3);
         var battleTab = h.Invoke(h.Entity, "getTabComponent", 4);
         Assert.That(Rt.ToNumber(h.Get(battleTab, "height")), Is.GreaterThan(524), "Battle tab exceeds 524px");
@@ -548,12 +548,11 @@ public class GameOptionTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double battleTabY = Rt.ToNumber(h.Get(battleTab, "y"));
         var scaleDd = h.Invoke(h.Entity, "getTabChild", "m_damageTextScale", -1);
-        var cbDd = h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1);
         Assert.That(battleTabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 505), "scrolling brings m_damageTextScale into view");
-        Assert.That(battleTabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 505), "scrolling brings m_colourBlind into view");
-        host.Movie.SetSelectedIndex("m_colourBlind", 2);
+        Assert.That(h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1), Is.Null, "colour_blind moved to Accessibility");
+        host.Movie.SetSelectedIndex("m_damageTextScale", 2);
         host.Movie.OnCallback("OnSave", Array.Empty<object>());
-        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Battle).ChoiceValue("colour_blind"), Is.EqualTo(2));
+        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Battle).ChoiceValue("damage_text_scale"), Is.EqualTo(2));
         var bossFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bossHpFormat"), -1);
         Assert.That(Rt.ToNumber(h.Get(bossFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(bossFmtNote, "width")) - 4), "m_bossHpFormat note fits");
         Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0));
@@ -689,7 +688,7 @@ public class GameOptionTests
         Assert.That(Rt.ToNumber(h.Get(closeBox, "y")), Is.EqualTo(baseCloseY), "m_closeDialogAll stays at native y=14 (delta 0)");
         Assert.That(Rt.ToNumber(h.Get(resetBtn, "y")), Is.EqualTo(baseResetY), "m_resetUILayout stays at native y (delta 0)");
 
-        foreach (var ddName in new[] { "m_hudMaxAspect", "m_ttsVoice", "m_ttsRate", "m_textSize" })
+        foreach (var ddName in new[] { "m_hudMaxAspect", "m_windowAnimation", "m_uiScrollSpeed" })
         {
             var dd = h.Invoke(h.Entity, "getTabChild", ddName, -1);
             Assert.That(dd, Is.Not.Null, $"{ddName} exists on Interface");
@@ -701,12 +700,109 @@ public class GameOptionTests
         }
 
         // Opening a dropdown still repositions and shows its popup list cleanly.
-        var textSizeDd = h.Invoke(h.Entity, "getTabChild", "m_textSize", -1);
-        h.Invoke(textSizeDd, "open");
+        var motionDd = h.Invoke(h.Entity, "getTabChild", "m_windowAnimation", -1);
+        h.Invoke(motionDd, "open");
         for (int i = 0; i < 3; i++) h.Player.Tick();
-        var openAni = h.Get(textSizeDd, "m_dropdownAni");
+        var openAni = h.Get(motionDd, "m_dropdownAni");
         var dummy = h.Get(openAni, "m_dummy");
         Assert.That(Rt.ToInt32(h.Get(dummy, "numChildren")), Is.EqualTo(1), "dropdown opens its popup list after parking");
+    }
+
+    /// <summary>Our Accessibility page comes before Experimental: two more entries, the client's tabs keep their indices,
+    /// each of ours builds on open with its own rows, and the dropdowns of the Accessibility page open.</summary>
+    [Test]
+    [GameData]
+    public void AccessibilityAndExperimentalAreTwoMoreEntries()
+    {
+        var store = new Store();
+        AccessibilityOptionPage acc = null;
+        ExperimentalOptionPage exp = null;
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Dialog.AddOwnPage(acc = new AccessibilityOptionPage(store));
+            x.Dialog.AddOwnPage(exp = new ExperimentalOptionPage(store));
+        });
+        var c = host.Movie;
+        var option = h.Get(h.Entity, "m_option");
+        Assert.That(Rt.ToInt32(h.Get(h.Get(option, "dataProvider"), "length")), Is.EqualTo(7), "two more entries");
+        Assert.That(Rt.ToString(h.Get(h.Invoke(option, "getButtonAt", 5), "label")), Is.EqualTo("Accessibility"));
+        Assert.That(Rt.ToString(h.Get(h.Invoke(option, "getButtonAt", 6), "label")), Is.EqualTo("Experimental"));
+        var last = h.Invoke(option, "getButtonAt", 6);
+        Assert.That(Rt.ToNumber(h.Get(last, "x")) + Rt.ToNumber(h.Get(last, "width")), Is.LessThanOrEqualTo(Rt.ToNumber(h.Get(option, "width"))),
+            "every button fits the bar (the wider GMS2 buttons are narrowed)");
+        var tabs = (AsArray)h.Get(h.Entity, "m_tabInstance");
+        Assert.That(tabs.Items.Select(g => ((AsArray)g).Items.Count), Is.EqualTo(new[] { 5, 1, 1, 4, 1, 1, 1, 1 }));
+        Assert.That(host.Dialog.OwnIndexOf(AccessibilityOptionPage.Key), Is.EqualTo(13));
+        Assert.That(host.Dialog.OwnIndex, Is.EqualTo(14));
+        Assert.That(host.Dialog.GetPageByIndex(12), Is.SameAs(host.Dialog.Page(14)), "language keeps its index");
+        Assert.That(host.Dialog.GetPageByIndex(15), Is.SameAs(host.Dialog.Page(16)), "the account tab follows ours");
+        Assert.That(host.Dialog.GetPageByIndex(13), Is.SameAs(acc));
+        Assert.That(host.Dialog.GetPageByIndex(14), Is.SameAs(exp));
+
+        void Select(int o)
+        {
+            h.Set(option, "selectedIndex", o);
+            h.Invoke(h.Entity, "onOption", (object)null);
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+        }
+        object Child(string name) => h.Invoke(h.Entity, "getTabChild", name, -1);
+
+        Select(5);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(13));
+        Assert.That(acc.Active, Is.True);
+        Assert.That(c.OwnTabAt(13), Is.Not.Null, "built on open");
+        foreach (var name in new[] { "m_readableFont", "m_tts", "m_ttsNotices", "m_ttsChat", "m_reduceFlashing" })
+            Assert.That(Child(name), Is.Not.Null, name);
+        foreach (var ddName in new[] { "m_textSize", "m_ttsVoice", "m_ttsRate", "m_colourBlind" })
+        {
+            var dd = Child(ddName);
+            Assert.That(dd, Is.Not.Null, ddName);
+            Assert.That(Rt.ToNumber(h.Get(h.Get(dd, "m_dropdownAni"), "y")), Is.GreaterThan(Rt.ToNumber(h.Get(dd, "y"))), $"{ddName} list parked below the rows");
+        }
+        Assert.That(Rt.ToNumber(h.Get(Child("m_textSize"), "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(Child("m_readableFont"), "x")) + 120.0),
+            "choice dropdown sits to the right of its left label");
+        Assert.That(Child("m_pathTracing"), Is.Null, "Experimental rows stay on Experimental");
+        var textSizeDd = Child("m_textSize");
+        h.Invoke(textSizeDd, "open");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Get(h.Get(h.Get(textSizeDd, "m_dropdownAni"), "m_dummy"), "numChildren")), Is.EqualTo(1), "the text size list opens");
+
+        Select(6);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(14));
+        Assert.That(exp.Active, Is.True);
+        Assert.That(Child("m_pathTracing"), Is.Not.Null);
+        Assert.That(Child("m_textSize"), Is.Null, "Accessibility rows stay on Accessibility");
+
+        Select(5);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(13));
+        Assert.That(Child("m_textSize"), Is.Not.Null, "reopening keeps the built page");
+        Assert.That(h.RT.Errors, Is.Empty, "opening our pages must produce no AS3 runtime errors");
+    }
+
+    /// <summary>At login and character select both of our pages stay usable beside the client's lobby buttons.</summary>
+    [TestCase(0x6200009)]
+    [TestCase(0x620000d)]
+    [GameData]
+    public void BothOwnPagesUsableInSimpleMode(int scene)
+    {
+        var store = new Store();
+        AccessibilityOptionPage acc = null;
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Dialog.AddOwnPage(acc = new AccessibilityOptionPage(store));
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        }, scene: scene);
+        Assert.That(host.Dialog.Simple, Is.True);
+        var option = h.Get(h.Entity, "m_option");
+        bool Enabled(int i) => Rt.ToBoolean(h.Get(h.Invoke(option, "getButtonAt", i), "enabled"));
+        Assert.That(Enabled(5) && Enabled(6), Is.True, "ours stay usable");
+        Assert.That(Enabled(0) || Enabled(3), Is.False, "the client's own rule still greys the rest");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(13));
+        Assert.That(acc.Active, Is.True);
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>Without our page the movie and the indices are the client's.</summary>

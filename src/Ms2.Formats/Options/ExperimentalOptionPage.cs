@@ -24,6 +24,7 @@ public enum OwnOptionTab
     Graphics = 6,
     Sound = 7,
     Experimental = ExperimentalOptionPage.Key,
+    Accessibility = AccessibilityOptionPage.Key,
 }
 
 /// <summary>A page the client does not have, added to the options dialog as one more entry of its page list with one
@@ -729,7 +730,7 @@ public sealed class OwnOptionSlice
 /// settings (<see cref="IExperimentalStore"/>); nothing here touches the client's option file. Each tab reads the store
 /// lazily when that tab is first filled, not when the dialog opens.
 /// </summary>
-public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
+public sealed class ExperimentalOptionPage : OwnOptionPage
 {
     public const int Key = 17;
 
@@ -743,6 +744,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         OwnOptionTab.Graphics,
         OwnOptionTab.Sound,
         OwnOptionTab.Experimental,
+        OwnOptionTab.Accessibility,
     };
 
     /// <summary>A check-box choice: its settings key, check box control name, label, note, and Reset default.</summary>
@@ -960,6 +962,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "A jump under a ceiling falls at once. Applies at once.", false),
             B("stair_smooth", "m_stairSmooth", "Smooth stair steps",
                 "Model and camera glide over steps. Applies at once.", true),
+            B(MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Opposite keys: last pressed wins",
+                "Left+right or up+down: newest key moves. Applies at once."),
+            B(MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Crisp diagonal release",
+                "Skips 50 ms diagonal hold on release. Applies at once."),
+            B("responsive_rope", "m_responsiveRope", "Responsive rope",
+                "Turn at once; held Up takes a rope. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Controller", new[]
         {
@@ -971,9 +979,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Slide("pad_dead_zone", "m_padDeadZone", "Stick dead zone",
                 "Stick push that still reads as centred. Applies at once.",
                 PadOptions.DeadZoneDefaultPercent, PadOptions.DeadZoneMinPercent, PadOptions.DeadZoneMaxPercent, PadOptions.DeadZoneStepPercent, "%"),
+            B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
+                "Original square stick dead zone. Applies at once."),
             Slide("pad_rumble_strength", "m_padRumbleStrength", "Rumble strength",
                 "Pad vibration strength; 0 % is off. Applies at once.",
                 PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
+            B("pad_radial", "m_padRadial", "Pad radial menu",
+                "Hold L stick: slots, emotes, calls. Applies at once.", true),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----
@@ -1027,19 +1039,6 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("talk_fast", "m_talkFast", "Fast NPC talk",
                 "Faster talk; hold key through pages. Applies at once."),
         }),
-        (OwnOptionTab.Interface, "Movement", new[]
-        {
-            B(MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Opposite keys: last pressed wins",
-                "Left+right or up+down: newest key moves. Applies at once."),
-            B(MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Crisp diagonal release",
-                "Skips 50 ms diagonal hold on release. Applies at once."),
-            B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
-                "Original square stick dead zone. Applies at once."),
-            B("pad_radial", "m_padRadial", "Pad radial menu",
-                "Hold L stick: slots, emotes, calls. Applies at once.", true),
-            B("responsive_rope", "m_responsiveRope", "Responsive rope",
-                "Turn at once; held Up takes a rope. Applies at once."),
-        }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
             B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
@@ -1050,21 +1049,6 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Adds the map name to the file name. Applies at once."),
             B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
                 "Scene only; noisier with path tracing. Applies at once.", def: true),
-        }),
-        (OwnOptionTab.Interface, "Accessibility", new[]
-        {
-            B("tts", "m_tts", "Text-to-speech",
-                "Reads NPC talk pages aloud. Applies at once."),
-            B("tts_notices", "m_ttsNotices", "Read system notices",
-                "Reads system notices aloud. Applies at once."),
-            B("tts_chat", "m_ttsChat", "Read whispers and party chat",
-                "Reads whispers and party chat aloud. Applies at once."),
-            B("screen_reader", "m_screenReader", "Screen reader",
-                "Reads menus aloud as Tab moves the focus. Applies at once."),
-            B("readable_font", "m_readableFont", "Readable UI font",
-                "Uses Fira Sans for UI text. Applies at once."),
-            B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
-                "Caps bright full-screen flashes. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Client", new[]
         {
@@ -1094,6 +1078,29 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Shows cooldowns from other pages. Applies at once."),
         }),
         (OwnOptionTab.Battle, "Combat readability", NoItems),
+
+        // ---- Accessibility (AccessibilityOptionPage, our own page) ----
+        (OwnOptionTab.Accessibility, "Text", new[]
+        {
+            B("readable_font", "m_readableFont", "Readable UI font",
+                "Uses Fira Sans for UI text. Applies at once."),
+        }),
+        (OwnOptionTab.Accessibility, "Text-to-speech", new[]
+        {
+            B("tts", "m_tts", "Text-to-speech",
+                "Reads NPC talk pages aloud. Applies at once."),
+            B("tts_notices", "m_ttsNotices", "Read system notices",
+                "Reads system notices aloud. Applies at once."),
+            B("tts_chat", "m_ttsChat", "Read whispers and party chat",
+                "Reads whispers and party chat aloud. Applies at once."),
+            B("screen_reader", "m_screenReader", "Screen reader",
+                "Reads menus aloud as Tab moves the focus. Applies at once."),
+        }),
+        (OwnOptionTab.Accessibility, "Vision", new[]
+        {
+            B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
+                "Caps bright full-screen flashes. Applies at once."),
+        }),
 
         // ---- Community (CommunityOptionPage) ----
         (OwnOptionTab.Community, "Chat", new[]
@@ -1180,21 +1187,27 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("party_support_zones", "m_partySupportZones", "Party heal & buff zones",
                 "Keeps heals & party buffs bright. Applies at once.", EffectOpacityOptions.SupportZoneLabels),
         }),
-        (OwnOptionTab.Interface, "Accessibility", new[]
+        (OwnOptionTab.Accessibility, "Text", new[]
+        {
+            new ChoiceOption("text_size", "m_textSize", "UI text size",
+                "Scales reading text (not fixed HUD). Applies at once.", null, "100"),
+        }),
+        (OwnOptionTab.Accessibility, "Text-to-speech", new[]
         {
             new ChoiceOption("tts_voice", "m_ttsVoice", "Speech voice",
                 "Voice for text-to-speech. Applies at once.", null, "auto"),
             new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
                 "Speaking speed for text-to-speech. Applies at once.", null, "1.0"),
-            new ChoiceOption("text_size", "m_textSize", "UI text size",
-                "Scales reading text (not fixed HUD). Applies at once.", null, "100"),
+        }),
+        (OwnOptionTab.Accessibility, "Vision", new[]
+        {
+            new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
+                "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
         }),
         (OwnOptionTab.Battle, "Combat readability", new[]
         {
             new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",
                 "Overrides Interface slider (up to 200%). Applies at once.", ReadabilityOptions.DamageTextScaleLabels),
-            new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
-                "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
         }),
         (OwnOptionTab.Graphics, "Performance", new[]
         {
@@ -1211,7 +1224,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
                 "Monitor for full screen and window. Applies at once.", null, MonitorChoice.Primary),
         }),
-        (OwnOptionTab.Interface, "Movement", new[]
+        (OwnOptionTab.Camera, "Controller", new[]
         {
             new ChoiceOption(PadPromptOptions.Key, "m_padPromptStyle", "Game pad button prompts",
                 "Button art for the pad prompts. Applies at once.", PadPromptOptions.Labels),
@@ -1270,6 +1283,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         OwnOptionTab.Graphics => 4,
         OwnOptionTab.Sound => 5,
         OwnOptionTab.Experimental => 6,
+        OwnOptionTab.Accessibility => 7,
         _ => throw new ArgumentOutOfRangeException(nameof(tab), tab, null),
     };
 
@@ -1710,46 +1724,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Every multi-value choice across all tabs, shown or not.</summary>
     public static IReadOnlyList<ChoiceOption> Choices => AllChoices;
 
-    internal readonly IExperimentalStore Store;
+    public ExperimentalOptionPage(IExperimentalStore store) : base(Key, OwnOptionTab.Experimental, store) { }
 
-    public ExperimentalOptionPage(IExperimentalStore store) : base(Key, Key)
-    {
-        Store = store;
-        Extras = new OwnOptionSlice(OwnOptionTab.Experimental, store);
-    }
-
-    public string Label => "Experimental";
-    public string Tooltip => "Experimental rendering options";
-    public IReadOnlyList<OwnRow> Rows => Extras.Rows;
-
-    /// <summary>Whether this tab has a row for <paramref name="key"/>.</summary>
-    public bool Has(string key) => Extras.Has(key);
-    /// <summary>Whether this tab has a dropdown row for choice <paramref name="key"/>.</summary>
-    public bool HasChoice(string key) => Extras.HasChoice(key);
-    /// <summary>The page's value of boolean <paramref name="key"/> (what OK would keep).</summary>
-    public bool Value(string key) => Extras.Value(key);
-    /// <summary>The page's numeric value of slider <paramref name="key"/> (what OK would keep).</summary>
-    public float SliderValue(string key) => Extras.SliderValue(key);
-    /// <summary>The page's value of integer <paramref name="key"/> (what OK would keep).</summary>
-    public int IntValue(string key) => Extras.IntValue(key);
-    /// <summary>The page's selected value of multi-value choice <paramref name="key"/> (what OK would keep).</summary>
-    public int ChoiceValue(string key) => Extras.ChoiceValue(key);
-    /// <summary>The page's string value of dynamic choice <paramref name="key"/> (what OK would keep).</summary>
-    public string ChoiceStringValue(string key) => Extras.ChoiceStringValue(key);
-    /// <summary>The reason <paramref name="key"/>'s row is greyed, null when it is not.</summary>
-    public string LockOf(string key) => Extras.LockOf(key);
-
-    public override void FillControls() => Extras.FillControls(Tab);
-    public override void ReadControls() => Extras.ReadControls(Tab);
-    public override int HasChanges() => Extras.HasChanges();
-    public override void ResetToDefaults()
-    {
-        base.ResetToDefaults();
-        if (Active) FillControls();
-    }
-    public override void Save()
-    {
-        base.Save();
-        Extras.Save();
-    }
+    public override string Label => "Experimental";
+    public override string Tooltip => "Experimental rendering options";
 }
