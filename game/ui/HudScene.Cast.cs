@@ -2537,8 +2537,10 @@ public partial class HudScene
     /// with it (vfunc_59(0x10)): the record's motion sequence at the state's speed (GetMotionSpeedScale, :2248), from the
     /// record's direction and rotation, and its attacks (<see cref="StartOwnAttacks"/>), as the own cast's state. A level
     /// without a sequence has its motion effect inserted on the PC.
-    /// STILL-OPEN: that insert runs for a sync only; the own cast inserts it at the cast (<see cref="UseOwnRecord"/>), where the
-    /// client inserts it at the server's SkillUse.
+    /// Deviation (prediction, as the own cast's state and its attacks are): that insert runs for a sync only. The own cast inserts it
+    /// at the press (<see cref="UseOwnRecord"/>), where the client inserts it at the server's SkillUse, one round trip later; the
+    /// SkillUse echo of a cast we made ourselves changes nothing (the record is kept already), so the effect is never made twice.
+    /// The only difference is a cast the server refuses, which shows its motion effect here.
     /// </summary>
     void StartServerOwnCast(CastRecord r, bool running, bool sync)
     {
