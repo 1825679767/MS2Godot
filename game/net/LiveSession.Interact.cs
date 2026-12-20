@@ -1598,6 +1598,7 @@ public partial class LiveSession
         TimeRuns.Apply(m);
         CashAttends.Apply(m);
         BurningLevelups.Apply(m);
+        FieldEffectEvents.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

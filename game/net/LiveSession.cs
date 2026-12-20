@@ -277,6 +277,7 @@ public partial class LiveSession : Node
         FieldProperties.HideMyPCApplied += OnHideMyPC;   // FieldPropertyHideMyPCCli::vfunc_4 / vfunc_5
         FieldProperties.LockMyPCApplied += OnLockMyPC;   // FieldPropertyLockMyPCCli::vfunc_4 / vfunc_5
         FieldProperties.WeatherApplied += OnWeatherPropertyChanged;   // FieldPropertyWeatherCli::vfunc_4 / vfunc_5
+        WatchFieldEffectEvents();   // GameEventFieldEffect OnStart / vfunc_6: the current field's area effect
         FieldProperties.LocalCamerasChanged += OnLocalCamerasChanged;   // FieldPropertyEnableLocalCameraCli::vfunc_4 / vfunc_5
         BattleRecords.CharacterIdOf = id => remote?.Tracker.CharacterIdOf(id) ?? (id == selfObject ? CharacterId : 0);
         BattleRecords.NpcClassOf = id => remote?.NpcClassOf(id) ?? 0;
@@ -2709,6 +2710,7 @@ public partial class LiveSession : Node
         TimeRuns.Clear();
         CashAttends.Clear();
         BurningLevelups.Clear();
+        FieldEffectEvents.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -3111,6 +3113,7 @@ public partial class LiveSession : Node
         field.InCubeMode = () => CubeCraft.InCubeMode;   // WorldService::GetPlayerHeight's PC::IsInCubeMode
         FieldProperties.Lights = field;   // the field's ambient and sun light entities: stored light records apply now
         if (field.TriggerCamera != null) field.TriggerCamera.LocalCamerasOn = FieldProperties.LocalCamerasOn;   // CameraMgr m_24c is not the field's: the list's kind 10 may have come first
+        field.ApplyAreaEffect(FieldEffectEvents.AreaEffect(FieldId ?? 0, field.MapEffectId));   // CEffectService::vfunc_1: a held field effect event dresses the field
         if (FieldProperties.Weather != 0) field.ApplyWeatherProperty(FieldProperties.Weather);   // FieldPropertyWeatherCli: stored weather applies now
         if (field.Triggers != null) field.Triggers.EndNpcTalk = EndTalkMode0;   // TriggerObjectCamera::vfunc_3 mode 4 (triggeractioncli.cpp:946-947)
         FieldProperties.Scene = field;    // its MS2PhysXScene: a stored gravity record applies now

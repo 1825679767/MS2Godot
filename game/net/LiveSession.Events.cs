@@ -67,6 +67,28 @@ public partial class LiveSession
     public readonly HeldEventContexts<TimeRunEvent> TimeRuns = new(e => e.Id);
     /// <summary>The running burning level-up events (GameEventBurningLevelup) and the event the burning widget holds, kept across fields.</summary>
     public readonly Ms2.Ui.BurningLevelupEvents BurningLevelups = new();
+    /// <summary>The running field effect events (GameEventFieldEffect) and CGameEventValueFieldEffect's slot, kept across fields;
+    /// their start and end swap the current field's area effect (<see cref="WatchFieldEffectEvents"/>).</summary>
+    public readonly Ms2.Ui.FieldEffectEvents FieldEffectEvents = new();
+
+    /// <summary>
+    /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its
+    /// effect). vfunc_6 (@0x1403d3920, :6274): SetAreaEffectName(""), here the field's own map effect (see <see cref="Ms2.Ui.FieldEffectEvents"/>).
+    /// Called once from the constructor.
+    /// </summary>
+    void WatchFieldEffectEvents()
+    {
+        FieldEffectEvents.Started += e =>
+        {
+            if (triggerField == null || !GodotObject.IsInstanceValid(triggerField)) return;
+            if (Ms2.Ui.FieldEffectEvents.StartedAreaEffect(e, FieldId ?? 0) is { } effect) triggerField.ApplyAreaEffect(effect);
+        };
+        FieldEffectEvents.Ended += () =>
+        {
+            if (triggerField == null || !GodotObject.IsInstanceValid(triggerField)) return;
+            triggerField.ApplyAreaEffect(Ms2.Ui.FieldEffectEvents.EndedAreaEffect(triggerField.MapEffectId));
+        };
+    }
     /// <summary>EventReward 0x0f / 0x11 for the running burning events (GameEventBurningLevelupCli::FUN_140ce7250 @0x140ce7250).</summary>
     public event Action<BurningLevelupReply> BurningLevelupReplied;
     /// <summary>The reward button's EventReward 0x0f (UIBurningEventWidgetDialog vfunc_86 @0x140c5a930).</summary>

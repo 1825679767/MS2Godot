@@ -106,6 +106,18 @@ public sealed record BurningLevelupEvent(int Id, int EventId, long EndTime, int 
     IReadOnlyList<int> Targets, IReadOnlyList<GuildStorageItem> RewardItems, GuildStorageItem? JumpingItem, int TargetLevel, int TutorialEndFieldId,
     string JumpingItemDescPopupKey, string JumpingItemNotifyKey, string JumpingCompleteKey);
 
+/// <summary>One GameEventFieldEffect (commonfiles/gameevent.cpp:6240-6300, FieldEffectContext::Read @0x140405610, gameeventcontext.cpp:2149):
+/// the base id, the fields the event dresses (u8 count of i32 field ids) and the effect XML that replaces their map effect.</summary>
+public sealed record FieldEffectEvent(int Id, IReadOnlyList<int> FieldIds, string Effect)
+{
+    /// <summary>FieldEffectContext::HasField (@0x1404054d0): the field id is one of the event's.</summary>
+    public bool HasField(int fieldId)
+    {
+        foreach (int f in FieldIds) if (f == fieldId) return true;
+        return false;
+    }
+}
+
 /// <summary>One GameEventCashAttend (gameeventcontext.cpp:497): the event id, its begin and end (unix times), the AttendGiftData table whose
 /// groups are its days, the icon item (its name is the event's name, the button's slot shows it) and the description the tooltip shows.</summary>
 public sealed record CashAttendEvent(int Id, long Begin, long End, int TableId, int IconItem, string Desc);
@@ -1281,12 +1293,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 coupleDances?.Add(new CoupleDanceEvent(id, eventId, begin, end, daily, goodEnd, maxRound, dances, steps, fieldId));
                 return true;
             }
-            case "FieldEffect":         // :6292, FieldEffectContext::Read: id, u8 n x I, W
+            case "FieldEffect":         // :6292, FieldEffectContext::Read @0x140405610 (gameeventcontext.cpp:2149): id, u8 n x I, W
             {
-                r.ReadInt();
+                int id = r.ReadInt();
                 int n = r.ReadByte();
-                for (int i = 0; i < n; i++) r.ReadInt();
-                W(r);
+                var fields = new List<int>(n);
+                for (int i = 0; i < n; i++) fields.Add(r.ReadInt());
+                string effect = r.ReadUnicodeString();
+                contexts?.Add(new FieldEffectEvent(id, fields, effect));
                 return true;
             }
             case "ExchangeScrollSale":  // :6349: id, I (the rate), i32 n x I (the row ids)
