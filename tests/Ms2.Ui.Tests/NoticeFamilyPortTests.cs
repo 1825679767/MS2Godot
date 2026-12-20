@@ -117,11 +117,11 @@ public class NoticeFamilyPortTests
         Assert.That(Commands.Execute("/SetEventBoardTextSpeed 3", h), Is.EqualTo(1));
     }
 
-    [TestCase(949, "http://x.kr/a?q=한", "http://x.kr/a?q=한")]      // Korean page holds Hangul
-    [TestCase(1252, "http://x.com/a?q=한", "http://x.com/a?q=?")]        // Western page: unrepresentable becomes ?
-    [TestCase(1252, "http://x.com/café", "http://x.com/café")]      // but keeps its own accented letters
-    [TestCase(932, "http://x.jp/あ한", "http://x.jp/あ?")]
-    [TestCase(936, "http://x.cn/中é", "http://x.cn/中é")]
+    [TestCase(949, "http://x.kr/a?q=\uD55C", "http://x.kr/a?q=\uD55C")]      // Korean page holds Hangul
+    [TestCase(1252, "http://x.com/a?q=\uD55C", "http://x.com/a?q=?")]        // Western page: unrepresentable becomes ?
+    [TestCase(1252, "http://x.com/caf\u00E9", "http://x.com/caf\u00E9")]      // but keeps its own accented letters
+    [TestCase(932, "http://x.jp/\u3042\uD55C", "http://x.jp/\u3042?")]
+    [TestCase(936, "http://x.cn/\u4E2D\u00E9", "http://x.cn/\u4E2D\u00E9")]
     public void TheLinkNarrowsToTheCodePage(int page, string link, string expected) =>
         Assert.That(CodePageText.Narrow(link, page), Is.EqualTo(expected));
 
