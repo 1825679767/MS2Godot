@@ -82,6 +82,12 @@ public partial class HudScene
             BlockedBuddy = name => CommunityBook().IsBlockedName(name),        // CBuddyManager::FUN_140ae5240
             ApplyPayback = p => Ms2Godot.Net.LiveSession.Instance?.Payback.ApplyBillBottomLine(p),
         };
+        if (Ms2Godot.Net.LiveSession.Instance is { } live)
+        {
+            // FUN_1418ffba0 (uicommon.cpp:1196-1200) as the shop reads it: the plot's indoor size and the package's
+            c.UgcHome = () => ShopController.UgcHomeState.From(live.Home, live.UgcMaps());
+            c.PackageIndoorSize = data => ShopController.ResolvePackageIndoorSize(data, ugcPackages ??= new Ms2.Formats.World.UgcMapPackages(assets.Packs));
+        }
         c.SetParam(param);
         c.Unloaded += () =>
         {
@@ -94,5 +100,12 @@ public partial class HudScene
         marketBillMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"merat bill: load={marketBillMovie.Loaded}");
         uiRoot.AddChild(marketBillMovie);
+    }
+
+    /// <summary>UIMarketBillDialog::vfunc_13's Tab: the movie's onTabKey moves the text focus (uimarketbilldialog.cpp:331).</summary>
+    bool MarketBillKeys(InputEventKey k)
+    {
+        if (!MarketBillOpen || !ViewShown(marketBillMovie) || k.Keycode != Key.Tab) return false;
+        return marketBill.TabKey();
     }
 }

@@ -205,6 +205,36 @@ public sealed class CubeBillDialogController : UiController
         return rows;
     }
 
+    /// <summary>FUN_140930750 (@0x140930750, accountsessionstate.cpp:694) over FUN_140930910 (@0x140930910, :723): the (colour mask, amount) entries each take
+    /// from the wallet's kinds 3 to 0 (kinds 0 and 1 skipped as FUN_140930200 says; a kind only when GetColorMask(kind) &amp; mask, @0x1403bb210: 1, 2, 4, 8),
+    /// the rest of an entry that takes cash (mask bit 1 or 2) lands on kind 1 (FUN_1409301f0); the totals per kind, -1 = untouched, are the rows (kind, total).</summary>
+    public static List<(int Kind, long Amount)> MaskedRows(long[] wallet, IEnumerable<(int Mask, long Amount)> entries)
+    {
+        var rows = new List<(int, long)>();
+        var totals = new long[] { -1, -1, -1, -1 };
+        void Add(int kind, long amount) { if (kind is >= 0 and < 4) totals[kind] = totals[kind] >= 0 ? totals[kind] + amount : amount; }   // AddWalletAmount @0x140931590
+        foreach (var (mask, amount) in entries)
+        {
+            long remain = amount;
+            if (remain > 0)
+            {
+                for (int i = 3; i >= 0; i--)
+                {
+                    if (i is 0 or 1) continue;
+                    if ((1 << i & mask) == 0) continue;                  // GetColorMask(i, false) = 1 << i
+                    long have = wallet != null && i < wallet.Length ? wallet[i] : 0;
+                    if (have >= remain) { Add(i, remain); remain = 0; break; }
+                    if (have > 0) { remain -= have; Add(i, have); }
+                }
+            }
+            if ((mask & 1) != 0 || (mask & 2) != 0)
+                if (remain > 0) Add(1, remain);                          // pVec is never empty here: only the remainder
+        }
+        for (int k = 0; k < 4; k++)
+            if (totals[k] != -1) rows.Add((k, totals[k]));
+        return rows;
+    }
+
     /// <summary>FUN_1418fe5d0 (uicommon.cpp:762): the pool kind's name (common string 0x98a + kind).</summary>
     string PoolName(int kind) => kind is >= 0 and <= 3 ? (CommonById != null ? CommonById(0x98a + kind) : Model.Tables.Common(0x98a + kind)) ?? "" : "";
 

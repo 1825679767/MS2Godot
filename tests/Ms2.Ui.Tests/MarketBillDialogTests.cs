@@ -38,7 +38,7 @@ public class MarketBillDialogTests
         public Runtime Rt;
         public void Settle() { for (int i = 0; i < 60; i++) P.Tick(); }
 
-        public Rig(int rows = 2, Action<MarketBillParam> configure = null)
+        public Rig(int rows = 2, Action<MarketBillParam> configure = null, Action<MarketBillDialogController> setup = null)
         {
             Packs();
             var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -52,6 +52,7 @@ public class MarketBillDialogTests
             C.Notice = Notices.Add;
             C.PlayerName = () => "Me";
             C.ShowBox = Boxes.Add;
+            setup?.Invoke(C);
             C.SetParam(Param);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -203,6 +204,135 @@ public class MarketBillDialogTests
         Assert.That((off.Gifts.Count, off.Boxes.Count), Is.EqualTo((1, 0)));
     }
 
+    static int ItemOfType(int type) =>
+        ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), GameTables.Shared(TestData.Packs(DataSets.Dir()), "en")).First(d => d.Type == type).Id;
+    static int UgcPackageItem() =>
+        ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), GameTables.Shared(TestData.Packs(DataSets.Dir()), "en")).First(d => d.FunctionName == "UGCMapPackage").Id;
+
+    // FUN_140eaad30: a blueprint row with feature 0xec asks before the buy; the bill stays open and only the yes buys (once).
+    [GameData]
+    [Test]
+    public void ABlueprintRowAsksBeforeTheBuyAndOnlyTheYesBuys()
+    {
+        int blueprint = ItemOfType(0x16);
+        var r = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        r.C.FeatureOn = id => id == 0xec;
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((r.Bought, r.Boxes.Count, r.C.IsClosed), Is.EqualTo((0, 1, false)));
+        Assert.That((r.Boxes[0].Type, r.Boxes[0].Msg), Is.EqualTo((1, "s_meratmarket_buy_notice_blueprint")));
+        r.Boxes[0].InvokeCallback(1, null);
+        Assert.That((r.Bought, r.C.IsClosed), Is.EqualTo((0, false)), "the no leaves the bill as it was");
+        r.Boxes[0].InvokeCallback(0, null);
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(r.Bought, Is.EqualTo(1));
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True);
+
+        var off = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        off.C.FeatureOn = _ => false;
+        off.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((off.Bought, off.Boxes.Count), Is.EqualTo((1, 0)), "without feature 0xec the buy goes at once");
+    }
+
+    // FUN_140eaad30 :1038-1063: no home + a UGCMapPackage row -> box 0x6eb; the bill closes, the yes buys.
+    [GameData]
+    [Test]
+    public void AUgcPackageWithoutAHomeAsksTheNoHomeBoxAndTheYesBuys()
+    {
+        int package = UgcPackageItem();
+        var r = new Rig(configure: p => p.Rows[1].ItemId = package);
+        r.C.TextId = id => "c" + id.ToString("x");
+        r.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)));
+        var box = r.Boxes[0];
+        Assert.That((box.Type, box.Msg, box.Check0, box.Width, box.Height), Is.EqualTo((0x1f, "c6eb", "c9d1", 0x1c0, 400)));
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True, "bClose stays true: the bill closes behind the box");
+        box.InvokeCallback(1, null);
+        Assert.That(r.Bought, Is.EqualTo(0));
+        box.InvokeCallback(0, null);
+        box.InvokeCallback(0, null);
+        Assert.That(r.Bought, Is.EqualTo(1));
+
+        var plain = new Rig();                          // no UGC row: the buy goes at once
+        plain.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+        plain.C.OnCallback("onClickBuy", Array.Empty<object>());
+        Assert.That((plain.Bought, plain.Boxes.Count), Is.EqualTo((1, 0)));
+    }
+
+    // FUN_140ea9df0 over FUN_1418ffba0: with a home, a package that does not fit the plot (or a home without a plot) asks 0x6ec.
+    [GameData]
+    [Test]
+    public void AUgcPackageThatDoesNotFitTheHomeAsksTheLockedBox()
+    {
+        int package = UgcPackageItem();
+        void Row(MarketBillParam p) => p.Rows[0].ItemId = package;
+        Rig Make(ShopController.UgcHomeState home, string packageSize)
+        {
+            var r = new Rig(configure: Row);
+            r.C.TextId = id => "c" + id.ToString("x");
+            r.C.UgcHome = () => home;
+            r.C.PackageIndoorSize = _ => packageSize;
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            return r;
+        }
+        var mismatch = Make(new ShopController.UgcHomeState(true, 7, "small", false), "large");
+        Assert.That((mismatch.Bought, mismatch.Boxes.Count, mismatch.Boxes[0].Msg), Is.EqualTo((0, 1, "c6ec")));
+        var noPlot = Make(new ShopController.UgcHomeState(true, 0, null, false), "large");
+        Assert.That((noPlot.Bought, noPlot.Boxes.Count, noPlot.Boxes[0].Msg), Is.EqualTo((0, 1, "c6ec")));
+        var fits = Make(new ShopController.UgcHomeState(true, 7, "large", false), "large");
+        Assert.That((fits.Bought, fits.Boxes.Count), Is.EqualTo((1, 0)), "a package that fits buys at once");
+        var unknown = Make(new ShopController.UgcHomeState(false, 0, null, false), "large");
+        Assert.That((unknown.Bought, unknown.Boxes.Count), Is.EqualTo((1, 0)), "no map info: FUN_1418ffba0 is 0");
+        mismatch.Boxes[0].InvokeCallback(0, null);
+        Assert.That(mismatch.Bought, Is.EqualTo(1));
+    }
+
+    // The whole list: every blueprint and every UGC package item of the data set asks its box; the counts go to the log.
+    [GameData]
+    [Test]
+    public void EveryBlueprintAndUgcPackageItemOfTheDataSetAsksItsBox()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var all = ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), tables);
+        var blueprints = all.Where(d => d.Type == 0x16).ToList();
+        var packages = all.Where(d => d.FunctionName == "UGCMapPackage").ToList();
+        TestContext.Out.WriteLine($"{DataSets.Dir()}: {all.Count} items, {blueprints.Count} blueprints (type 0x16), {packages.Count} UGCMapPackage");
+        Assert.That(blueprints.Count + packages.Count, Is.GreaterThan(0));
+        foreach (var d in blueprints)
+        {
+            var r = new Rig(1, p => p.Rows[0].ItemId = d.Id);
+            r.C.FeatureOn = _ => true;
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)), "blueprint " + d.Id);
+        }
+        foreach (var d in packages)
+        {
+            var r = new Rig(1, p => p.Rows[0].ItemId = d.Id);
+            r.C.UgcHome = () => new ShopController.UgcHomeState(true, 0, null, true);
+            r.C.OnCallback("onClickBuy", Array.Empty<object>());
+            Assert.That((r.Bought, r.Boxes.Count), Is.EqualTo((0, 1)), "package " + d.Id);
+        }
+    }
+
+    // vfunc_13 (@0x140ea7270): Tab invokes the movie's onTabKey and takes the key while the bill is open.
+    [GameData]
+    [Test]
+    public void TabInvokesTheMoviesOnTabKeyWhileTheBillIsOpen()
+    {
+        var r = new Rig();
+        var invoked = new List<string>();
+        r.Host.Invoked += (_, method, _) => invoked.Add(method);
+        Assert.That(r.C.TabKey(), Is.True);
+        Assert.That(invoked, Is.EqualTo(new[] { "onTabKey" }));
+        r.C.OnCallback("onClickBuy", Array.Empty<object>());
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True);
+        invoked.Clear();
+        Assert.That((r.C.TabKey(), invoked), Is.EqualTo((false, new List<string>())), "a closed bill does not take the key");
+    }
+
     [GameData]
     [Test]
     public void ChangingAnOptionMovesTheSums()
@@ -345,5 +475,66 @@ public class MarketBillDialogTests
             Assert.That(Rt.ToNumber(host.Get(feeText, "x")), Is.EqualTo(Rt.ToNumber(host.Get(fee, "x"))).Within(0.5));
             Assert.That(rt.Errors, Is.Empty);
         }
+    }
+
+    // The fee texts, with the common strings shown as their ids: names 0x998, amounts 0x999, a pool row's name 0x98a + kind, amount 0x987.
+    static string FeeId(int id) => id switch
+    {
+        0x998 => "N[{0}]", 0x999 => "A[{0}|{1}]", 0x987 => "{0}m", >= 0x98a and <= 0x98d => "pool" + (id - 0x98a), _ => "{0}",
+    };
+    static string RawHtml(Rig r, string child) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace((string)r.Host.Get(r.Host.Child(child), "htmlText"), "</P>", "\n"), "<[^>]+>", "");
+    static string Html(Rig r, string child) => RawHtml(r, child).TrimEnd('\n');
+
+    // FUN_140eabc00 (uimarketbilldialog.cpp:143): the pay type 3 line is the wallet's pool rows (kinds 3, 2, the rest on 1), one per line,
+    // and the total keeps the plain price.
+    [GameData]
+    [Test]
+    public void ThePayTypeThreeFeeLineListsThePoolRowsOfTheWallet()
+    {
+        var r = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        Assert.That(r.C.Blueprint, Is.False);
+        Assert.That(Html(r, "m_totalFeeText"), Does.Contain("N[pool3\npool2\npool1]"));
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("A[100m\n120m\n80m|300]"));
+    }
+
+    // m_bBlueprint (:686: CItemData::IsScoreItem, item type 0xc) + FillFeeTexts :500: a pay type 3 row whose item is such a score splits (7, value) over the wallet through
+    // FUN_140930750 - the cash-like kinds only (2, then the rest on 1), never kind 3 - and the rows come in kind order.
+    [GameData]
+    [Test]
+    public void ABlueprintBillSplitsThePayTypeThreeFeeOverTheMaskedWallet()
+    {
+        int blueprint = ItemOfType(0xc);
+        var r = new Rig(configure: p => p.Rows[1].ItemId = blueprint, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 1000 }; });
+        Assert.That(r.C.Blueprint, Is.True);
+        Assert.That(Html(r, "m_totalFeeText"), Does.Contain("N[pool1\npool2]"));
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("A[180m\n120m|300]"));
+        var plain = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 1000 }; });
+        Assert.That(Html(plain, "m_totalFeeText"), Does.Contain("N[pool3]"), "no blueprint row: the plain pool");
+    }
+
+    // FillFeeTexts :569: nLines counts every pay type once, so a pool of several rows adds no name-line padding of its own.
+    [GameData]
+    [Test]
+    public void ThePayTypesOfTheSumsComeInTheClientsMapOrder()
+    {
+        // the rows pay type 3 first, then 1: the client's CAtlMap walks bin key % 17 ascending, so the pay type 1 line comes first
+        var r = new Rig(configure: p => { p.Rows[0].PayType = 3; p.Rows[1].PayType = 1; }, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        Assert.That(Html(r, "m_totalFeeText"), Is.EqualTo("N[1pool3]"), "the pay type 1 name, then the pool rows (no separator before a pool)");
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("200\n100"), "the totals in the same order");
+        Assert.That(MarketBillDialogController.AtlOrder(new Dictionary<int, long> { [3] = 1, [1] = 2, [20] = 3, [17] = 4, [0] = 5 }).Select(kv => kv.Key),
+            Is.EqualTo(new[] { 0, 17, 1, 20, 3 }), "bin 0 holds 17 then 0 inserted (newest first), bin 1 holds 1, bin 3 holds 3 then 20 inserted (newest first)");
+    }
+
+    // FillFeeTexts :540-570 pads the name text with nLines - 1 newlines, a pay type counted once however many pool rows it prints.
+    [GameData]
+    [Test]
+    public void APoolLineCountsOnceForThePaddingNewlines()
+    {
+        var r = new Rig(configure: p => { p.Rows[0].PayType = 1; p.Rows[1].PayType = 3; }, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        string names = RawHtml(r, "m_totalFeeText");
+        // two pay types (lines = 2): the pool rows' own separator, then exactly one padding newline after the name block
+        Assert.That(names.TrimEnd('\n'), Is.EqualTo("N[1pool3\npool2]"));
+        Assert.That(names.Length - names.TrimEnd('\n').Length, Is.EqualTo(1), "lines - 1 padding newlines, the two pool rows count once");
     }
 }
