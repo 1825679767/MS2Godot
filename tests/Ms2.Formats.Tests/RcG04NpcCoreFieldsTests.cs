@@ -38,7 +38,7 @@ public class RcG04NpcCoreFieldsTests
             "<shadow scale=\"380\"> <speed rotation=\"720\" walk=\"250\" run=\"500\">");
         // gms/npc/11/00/11000169.xml, the Tria guard the town's spawn points place: <speed rotation="500" walk="120" run="0">
         Assert.That(t.Find(11000169)?.RotationSpeed, Is.EqualTo(500f));
-        Assert.That(t.Rows.Count(n => n.RotationSpeed > 0), Is.GreaterThan(9000), "the npcs that turn (9,764)");
+        Assert.That(t.Rows.Count(n => n.RotationSpeed > 0), Is.GreaterThan(5000), "the npcs that turn (9,764 in the 2021 data, 7,391 in the later build, whose features gate more npcs off)");
     }
 
     // the talk look: GMS2's <lookattarget> and the KMS row's environment attributes give the same values
