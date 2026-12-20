@@ -162,6 +162,27 @@ public partial class HudTests
     }
 
     [Test, GameData]
+    public void AQuickSlotDroppedOnTheWorldIsEmptiedAndOverTheUiItStays()
+    {
+        // NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118): no drag slot under the drop, FUN_1422aeed0(2) set (over the UI)
+        // is vfunc_12, the slot pushed again; clear (over the world) is SkillSlot::vfunc_17 (skillslot.cpp:463), the remove
+        var b = PredictSetup((2, SkA), (5, SkB));
+        b.C.CursorOverUi = () => true;
+        b.C.SlotDropUnresolved(QS(2));
+        Assert.That(b.Sent, Is.Empty, "over the UI the slot only returns");
+        Assert.That(b[2], Is.EqualTo(SkA));
+
+        b.C.CursorOverUi = () => false;
+        b.C.SlotDropUnresolved(QS(2));
+        Assert.That(b.Sent, Has.Count.EqualTo(1), "over the world the key table remove goes out");
+        Assert.That(b[2], Is.EqualTo(default(QuickSlotEntry)), "the slot shows empty");
+        Assert.That(b[5], Is.EqualTo(SkB), "the other slot is untouched");
+
+        b.C.SlotDropUnresolved("not a quick slot");                           // not one of ours: pushed again, no remove
+        Assert.That(b.Sent, Has.Count.EqualTo(1));
+    }
+
+    [Test, GameData]
     public void ARemoveOfAnEntryTheBarHoldsTwiceShowsTheServersSlotAndRollsBack()
     {
         var b = PredictSetup((2, SkA), (5, SkA));

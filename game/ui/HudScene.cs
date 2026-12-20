@@ -5143,6 +5143,7 @@ public partial class HudScene : Node, IUiStageHost
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
             StreamerMode = static () => Settings.StreamerMode,
+            CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // FUN_1422aeed0(2): a quick slot dropped on the world is emptied
             SlotWorld = RefreshSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => optionHost?.GetPadKind() ?? 0,
