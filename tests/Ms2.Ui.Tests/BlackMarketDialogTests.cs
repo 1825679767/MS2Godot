@@ -676,6 +676,45 @@ public class BlackMarketDialogTests
 
     [Test]
     [GameData]
+    public void TotalPriceNumberStringGroupsByTheNumberTableLanguage()
+    {
+        // The total under the buy box (s_number_string_meso of FUN_141275790): the game reads the region's own string folder
+        // (GameOptions.StringLanguage on a fresh pick). With the English templates ("{1},{0}") the digits are grouped by 3,
+        // as the GMS2 client (EN, GetDigitGroupSize localepath.cpp:406) shows them: 1234567 is "1,234,567", not "123,4,567".
+        new Rig();
+        string folder = Ms2.Formats.Options.GameOptionLocale.StringDirectory(LobbyFeatures.RegionOf(packs));
+        var t = GameTables.Shared(packs, folder);
+        Func<string, string> key = k => t.Common(k) ?? "";
+        if (key("s_number_string_0011") != "{1},{0}") Assert.Ignore("this data's " + folder + " number table is not the English one");
+        Assert.That(t.NumberLanguage, Is.EqualTo(NumberText.EnglishLanguage), folder + " folder with the English number table");
+        Assert.That(NumberText.NumberString("1234567", key, t.NumberLanguage), Is.EqualTo("1,234,567"));
+        Assert.That(NumberText.NumberString("5000", key, t.NumberLanguage), Is.EqualTo("5K"));
+    }
+
+    [Test]
+    public void KoreanNumberTableKeepsItsLanguage()
+    {
+        // The original KMS table words the 4-digit groups (s_number_string_0011 "{1}\uB9CC {0}"): not the English table, so
+        // the language (KR, 4-digit groups) stays.
+        Func<string, string> en = k => k switch
+        {
+            "s_number_string_0011" => "{1},{0}",
+            "s_number_string_0010" => "{1}K",
+            _ => "{0}",
+        };
+        Func<string, string> kr = k => k switch
+        {
+            "s_number_string_0011" => "{1}\uB9CC {0}",
+            "s_number_string_0010" => "{1}\uB9CC",
+            _ => "{0}",
+        };
+        Assert.That(GameTables.IsEnglishNumberTable(kr, en), Is.False);
+        Assert.That(GameTables.IsEnglishNumberTable(en, en), Is.True);
+        Assert.That(GameTables.IsEnglishNumberTable(en, _ => null), Is.False, "no English table to compare");
+    }
+
+    [Test]
+    [GameData]
     public void MesoMarketNumberWordUsesActiveLanguageGrouping()
     {
         // localepath.cpp:406 GetDigitGroupSize (4 digits for KR/JP/CN, 3 for EN/NA) + uihelpers.cpp:447 GetNumberText.
@@ -685,7 +724,7 @@ public class BlackMarketDialogTests
         long baseUnit = tables.MesoMarketBasePrice;
         Assert.That(baseUnit, Is.GreaterThanOrEqualTo(1_000_000L));
 
-        string expectedDefault = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", tables.LanguageId);
+        string expectedDefault = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", tables.NumberLanguage);
         string krWord = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", 0);
         string enWord = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", 2);
         Assert.That(krWord, Is.Not.EqualTo(enWord), "KR 4-digit and EN 3-digit groupings differ for >= 1,000,000");
@@ -702,8 +741,8 @@ public class BlackMarketDialogTests
             return Rt.ToString(rig.H.Get(row, "sellMesoText")) ?? "";
         }
 
-        // Default (tables.LanguageId): KR data uses 4-digit grouping, GMS2/EN uses 3-digit grouping
-        Assert.That(RowMesoText(r, baseUnit), Does.Contain(expectedDefault), "listing row sellMesoText uses tables.LanguageId grouping");
+        // Default (tables.NumberLanguage): the original KR table groups by 4; an English table (GMS2, or KMS data with the English text) by 3
+        Assert.That(RowMesoText(r, baseUnit), Does.Contain(expectedDefault), "listing row sellMesoText uses tables.NumberLanguage grouping");
 
         // Explicit Language override to KR (0) vs EN (2)
         var rKr = new Rig(meso: true);

@@ -22,6 +22,8 @@ public static class NumberText
 {
     /// <summary>Language id of the restored English client (see the class comment); 0 (KR) gives identical text.</summary>
     public const int DefaultLanguage = 2;
+    /// <summary>The client's EN language id (GetLanguageId "EN" @0x140651920, localepath.cpp:445).</summary>
+    public const int EnglishLanguage = 2;
 
     /// <summary>GetThousandsSeparator (unit_14083bab0_localizedtexthelpers.cpp:434): 5,6 ".", 4 " ", else ",".</summary>
     public static string ThousandsSeparator(int lang) => lang switch { 5 or 6 => ".", 4 => " ", _ => "," };
