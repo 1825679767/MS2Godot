@@ -1673,6 +1673,18 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         };
     }
 
+    /// <summary>OnItemInventory's show of an answer (scenestategame.cpp:2973-3027): error 0x22 (<see cref="Ms2.Net.Packets.ItemAnswerKind.Service"/>)
+    /// opens the meret purchase dialog, CUIService::FUN_141add1f0 (uiservice.cpp:1101, ShowLackMeratAsk: the
+    /// s_err_lack_merat_ask box); a box answer a message box; any other its system notice. Returns the text shown ("" for the service).</summary>
+    public static string ShowAnswer(Ms2.Net.Packets.ItemInventoryAnswer a, GameTables t, Action<string> box, Action<string> notice, Action lackMerat)
+    {
+        string text = AnswerText(a, t);
+        if (a.Kind == Ms2.Net.Packets.ItemAnswerKind.Service) lackMerat?.Invoke();
+        else if (AnswerIsBox(a)) box?.Invoke(text);
+        else notice?.Invoke(text);
+        return text;
+    }
+
     /// <summary>Whether the answer shows a message box (else a system notice, or the service dialog).</summary>
     public static bool AnswerIsBox(Ms2.Net.Packets.ItemInventoryAnswer a) => a.Kind is Ms2.Net.Packets.ItemAnswerKind.Box
         or Ms2.Net.Packets.ItemAnswerKind.BoxKey or Ms2.Net.Packets.ItemAnswerKind.BoxItem or Ms2.Net.Packets.ItemAnswerKind.BoxCode;
