@@ -149,10 +149,8 @@ public static class ChaosLayers
     {
         if (!entries.TryGetValue(mesh, out var list))
         {
-            // the name and path are tracked wrappers made per call: disposed here, not left to the GC
-            using var name = mesh.Name;
-            using var path = new NodePath(name + "_glow");
-            var own = mesh.GetParent()?.GetNodeOrNull<MeshInstance3D>(path);
+            // the build's twin, a sibling (a worn item's: a child); its name and path wrappers are disposed there
+            var own = ModelBuilder.GlowTwinOf(mesh);
             entries[mesh] = list = new List<Layer>(2) { new Layer { Id = -1, Mesh = mesh, IsBase = true, Glow = own, OwnGlow = own != null } };
         }
         var layer = new Layer { Id = id, Mesh = mesh, Values = values };

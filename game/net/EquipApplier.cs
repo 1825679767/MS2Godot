@@ -616,7 +616,7 @@ public sealed partial class EquipApplier
                 read = true;
             }
             var (copy, drawn) = MorphMesh(m, m.HairMorph, HairMorphMath.PartOf(m.FileName) == 1 ? w1 : w0);
-            mi.Mesh = drawn;
+            ModelBuilder.SetDrawnMesh(mi, drawn);   // its glow and shadow twins draw the morph too
             (hair.Morphed ??= new())[mi] = copy;
         }
         if (read) (hair.HairWeight0, hair.HairWeight1) = (w0, w1);
@@ -676,7 +676,7 @@ public sealed partial class EquipApplier
             if (!w.Equals(cap.CapMorphWeight))
             {
                 foreach (var (mi, m) in cap.Picks)
-                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) mi.Mesh = MorphMesh(m, m.CapMorph, w).Drawn;
+                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) ModelBuilder.SetDrawnMesh(mi, MorphMesh(m, m.CapMorph, w).Drawn);
                 cap.CapMorphWeight = w;
             }
             look.Cap = new CapPlacement { Roots = roots.Count };
@@ -1409,6 +1409,17 @@ public sealed partial class EquipApplier
         return null;
     }
 
+    /// <summary>The meshes a built item model draws in the colour pass: not the build's glow pass twins (the glow layer) nor
+    /// its shadow caster twins (shadows only), which follow their mesh (<see cref="Hide"/>) and take no dye or skin colour.</summary>
+    static List<MeshInstance3D> DrawnMeshes(Node root)
+    {
+        var list = new List<MeshInstance3D>();
+        foreach (var n in root.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D mi && mi.Layers != GlowPass.Bit && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+                list.Add(mi);
+        return list;
+    }
+
     static string NameOf(MeshInstance3D n) => n.HasMeta(MeshMeta) ? (string)n.GetMeta(MeshMeta) : n.Name.ToString();
     static readonly StringName MeshMeta = "mesh";
 
@@ -1431,7 +1442,13 @@ public sealed partial class EquipApplier
         }
         foreach (var part in look.Parts.Values)
             foreach (var n in part.Meshes)
-                if (GodotObject.IsInstanceValid(n)) n.Visible = !cut.Contains((string)n.GetMeta("mesh"));
+                if (GodotObject.IsInstanceValid(n))
+                {
+                    n.Visible = !cut.Contains((string)n.GetMeta(MeshMeta));
+                    // a built model's glow twin is the mesh's sibling (ModelBuilder.Build) and shows as it does (the client's
+                    // glow click draws the visible set only); a worn mesh's is its child (Attach) and hides with it
+                    if (ModelBuilder.GlowTwinOf(n) is { } twin && twin.GetParent() != n) twin.Visible = n.Visible;
+                }
         Look.FaceTexture.MeshSetsChanged();   // Apply and Reapply end their mesh changes here
     }
 
@@ -2163,6 +2180,7 @@ public sealed partial class EquipApplier
             // SetShadowCaster @0x141567330 (unit_141567000.cpp; for a merged mesh the call is CEquipment::MergeMeshes, equipment.cpp:2436) skips a "NoShadow"-tagged subtree (ModelMesh.NoShadow)
             if (m.NoShadow) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             mi.SetMeta("mesh", m.FileName ?? m.Name);
+            Skin skin = null;
             if (m.Skinned)
             {
                 // FUN_141421f30 (itemugcmesh.cpp:271-290) swaps the skin's root parent and bones for the body's nodes of the
@@ -2170,7 +2188,7 @@ public sealed partial class EquipApplier
                 // (as ModelBuilder.SkinOf), not through the item file's node pose; by the file's name: an item holding a
                 // second copy of the skeleton (11400479_f_strikerredtop has three Bip01 trees) binds every copy to the
                 // body's bone of that name; binds only for the bones the mesh is weighted to (ModelBuilder.SkinOf)
-                var skin = new Skin();
+                skin = new Skin();
                 int binds = ModelBuilder.SkinBindCount(md, m);
                 for (int k = 0; k < binds; k++)
                 {
@@ -2229,6 +2247,15 @@ public sealed partial class EquipApplier
                     ? (parentWorld * ModelBuilder.ToGodot(m.Local)).AffineInverse() * ModelBuilder.ToGodot(md.Bones[pointBone].World) : null;
                 weaponHooks?.Add(new WeaponHook(att, mi, bone, targetLocal, baseLocal, point));
             }
+            // the glow pass: the client's glow click draws every object of the main view whose material passes
+            // MS2MaterialSwapProcessor's test (PostProcessingService::CreateGlowClick @0x1416a92e0, postprocessingservice.cpp:2810-2840;
+            // FUN_1414cffc0, ms2materialswapprocessor.cpp:158-170: no 0x400 flag, a glow map while the field's render flag is set,
+            // a SRCALPHA/INVSRCALPHA blend or none), with no exception for a character's: a worn item's mesh with a glow map glows
+            // as a field object's (FieldProps, ModelBuilder.Build). The item hangs on the wearer's scene graph, so it is culled,
+            // hidden and freed with the mesh and draws in the visible set only (a child twin, AddGlowTwin), and fades with the
+            // wearer (its NiMaterialProperty alpha, NodeFade.LinkGlow in Attached). A model view's roots are unlightable
+            // (SetUnlightable), which the processor skips (FUN_1414cfce0 :96-117): no glow there (AvatarView.ModelViewMask).
+            mb.AddGlowTwin(mi, m, skin, child: true);
             ModelBuilder.Attached(mi, m, skel, b => ModelBuilder.FindBone(skel, md.Bones[b].FileName ?? md.Bones[b].Name), mb);
             made.Add(mi);
             part.Picks.Add((mi, m));
@@ -2414,7 +2441,7 @@ public sealed partial class EquipApplier
             }
             catch (Exception ex) { GD.PushWarning($"item {item.Id} controllers: {ex.Message}"); }
         }
-        var made = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
+        var made = DrawnMeshes(root);
         foreach (var mi in made)
         {
             int k = mi.HasMeta(ModelBuilder.MeshIndexMeta) ? (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) : -1;
@@ -3249,7 +3276,7 @@ public sealed partial class EquipApplier
         var follows = kfmFollows.GetOrCreateValue(skel.GetParent());
         follows.RemoveAll(f => !GodotObject.IsInstanceValid(f.Player));
         follows.Add(follow);
-        var made = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
+        var made = DrawnMeshes(root);
         foreach (var mi in made) mi.SetMeta("mesh", mi.Name.ToString());
         // ModelBuilder.Build marks each mesh node with its ModelMesh's index (names repeat, and Godot rewrites some)
         foreach (var mi in made)
