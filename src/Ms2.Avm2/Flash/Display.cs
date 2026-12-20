@@ -509,23 +509,28 @@ public class AsContainer : AsInteractiveObject
     {
         var r = base.LocalBounds();
         if (this is AsMovieClip || this is AsSprite) r = OwnGraphicsBounds();
+        // the renderer's mask rules (As3View.SyncChildren): a timeline mask is a child with a clip depth that was not added by script
+        // (Depth int.MinValue), and its range ends at the first child deeper than the clip depth
         RectD mask = RectD.None;
-        int maskEnd = -1;
+        int maskEnd = 0;
+        bool inMask = false;
         for (int i = 0; i < Children.Count; i++)
         {
             var k = Children[i];
             if (k == null) continue;
-            if (k.ClipDepth is > 0 and var clip)
+            if (inMask && k.Depth > maskEnd) inMask = false;
+            if (k.ClipDepth is > 0 and var clip && k.Depth != int.MinValue)
             {
                 mask = k.Matrix.Apply(k is AsContainer kc ? kc.VisibleBounds() : k.LocalBounds());
                 maskEnd = clip;
+                inMask = true;
                 continue;
             }
             if (!k.IsVisible || k.MaskOwner != null) continue;
             var kb = k is AsContainer cc ? cc.VisibleBounds() : k.LocalBounds();
             if (kb.IsEmpty) continue;
             kb = k.Matrix.Apply(kb);
-            if (k.Depth <= maskEnd)
+            if (inMask)
             {
                 double x0 = Math.Max(kb.X, mask.X), y0 = Math.Max(kb.Y, mask.Y), x1 = Math.Min(kb.X + kb.W, mask.X + mask.W), y1 = Math.Min(kb.Y + kb.H, mask.Y + mask.H);
                 if (mask.IsEmpty || x1 <= x0 || y1 <= y0) continue;
