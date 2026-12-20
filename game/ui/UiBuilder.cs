@@ -902,14 +902,41 @@ public partial class TextNode : Node2D
         int end = visible && Label.VisibleCharacters >= 0 ? Math.Min(line.End, Label.VisibleCharacters) : line.End;
         // an IMG char is a space code point but not a space (ParagraphFormatter: isSpace false, NumOfTrailingSpaces = 0,
         // sfr_render_03b.cpp:2128 / :2155): the trailing spaces end at it
-        while (end > line.Start && ImageAt(end - 1) == null && CodePointAt(end - 1) is ' ' or '\t' or '\n' or '\r') end--;
+        end = TrimTrailingSpaces(line.Start, end);
         if (end <= line.Start) return null;
         // the same shown chars of a line (a kept line keeps its text and formats) at the same alignment, width and scale
         float width = ViewWidth;
         if (line.ClientXLength == end - line.Start && line.ClientXAlign == align && line.ClientXWidth == width && line.ClientXScale == Label.Scale.X)
             return line.ClientX;
+        double sum = LineSum(line.Start, end);
+        float twip = 1 / (20 * Label.Scale.X);          // a twip of the field in label pixels
+        float room = width - (float)sum;
+        float x = Math.Max(0, MathF.Round((align == HorizontalAlignment.Center ? room / 2 : room) / twip) * twip);
+        (line.ClientXLength, line.ClientXAlign, line.ClientXWidth, line.ClientXScale, line.ClientX) = (end - line.Start, align, width, Label.Scale.X, x);
+        return x;
+    }
+
+    /// <summary>A line's width less its trailing spaces in label pixels (LineWidthWithoutTrailingSpaces, what
+    /// <see cref="ClientLineX"/> places), 0 for an empty line.</summary>
+    internal double ClientLineWidth(LayoutLine line)
+    {
+        int end = TrimTrailingSpaces(line.Start, line.End);
+        return end <= line.Start ? 0 : LineSum(line.Start, end);
+    }
+
+    /// <summary>The end of chars <paramref name="start"/> to <paramref name="end"/> less their trailing spaces.</summary>
+    int TrimTrailingSpaces(int start, int end)
+    {
+        while (end > start && ImageAt(end - 1) == null && CodePointAt(end - 1) is ' ' or '\t' or '\n' or '\r') end--;
+        return end;
+    }
+
+    /// <summary>The width of the label's chars <paramref name="start"/> to <paramref name="end"/> in label pixels, each run
+    /// shaped at its own size (LineWidthWithoutTrailingSpaces).</summary>
+    double LineSum(int start, int end)
+    {
         double sum = 0;
-        foreach (var (a, b) in Runs(line.Start, end))
+        foreach (var (a, b) in Runs(start, end))
         {
             // an IMG char: its advance, or its width when it is the line's last (LineWidthWithoutTrailingSpaces = NewLineWidth + AdjLineWidth)
             if (ImageAt(a) is ImageBox img) { sum += (b == end ? img.W : img.Advance) / Label.Scale.X; continue; }
@@ -922,11 +949,7 @@ public partial class TextNode : Node2D
             tl.Dispose();
             sum += run * (LabelSize(size) / ShapeSize(size));
         }
-        float twip = 1 / (20 * Label.Scale.X);          // a twip of the field in label pixels
-        float room = width - (float)sum;
-        float x = Math.Max(0, MathF.Round((align == HorizontalAlignment.Center ? room / 2 : room) / twip) * twip);
-        (line.ClientXLength, line.ClientXAlign, line.ClientXWidth, line.ClientXScale, line.ClientX) = (end - line.Start, align, width, Label.Scale.X, x);
-        return x;
+        return sum;
     }
 
     bool perLineDx, exactLines;

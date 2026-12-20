@@ -16,15 +16,17 @@ namespace Ms2Godot.Tests;
 /// their box (TextFieldEx.setTextAutoSize(field, TEXTAUTOSZ_SHRINK)). Args after --: --sites FILE (tab separated:
 /// movie, the shrunk field's instance name, its vertical align from the movie's own setVerticalAlign or "none", "html"
 /// when the movie sets that name's htmlText else "text"), --out FILE; windowed only: --shots DIR (a shot of each box),
-/// --only movie:symbol:initial|long|paras,... and --scale S (the cases taken). A field is html when its symbol is or the
+/// --only movie:symbol:initial|long|paras,... and --scale S (the cases taken), --check (with --only: quits with 1 unless each
+/// listed case is taken and "ok" at each scale; the pitch cases are uimainplayerinfo.gfx:397:initial|long,
+/// uiitemenchantdialog.gfx:228:initial (225 on GMS2 data) and uitimeruneventdialog.gfx:48:long). A field is html when its symbol is or the
 /// movie sets its htmlText. Each text symbol placed under one of those names in its movie is built as a script field
 /// with the shrink and the align, under a layer scaled 1 (1280x720) and 1.5 (1920x1080), once with its own initial text
 /// (translated) and once with a text about twice what its box holds, and once with three short paragraphs (plain fields
 /// too: "lines" counts them). Per field and case it writes the lines laid out and drawn, the last drawn line's bottom
-/// (its client line box) against the box's bottom, and how far a centred line's centre is off the box's. The summary
-/// counts the html fields with a line hidden, a last line below the box, or a centred line more than 2 units off, apart
-/// from the texts held at the 6 px line ("clamped") and the fields whose line count differs from their label's
-/// ("lines"). Quits with 0.
+/// (its client line box) against the box's bottom, and how far a centred line's centre is off the client's (the box's
+/// centre less half the scaled right margin, or the text rect's left edge for a line wider than the rect). The summary counts the html fields with a line hidden, a last line below
+/// the box, or a centred line more than 2 units off, apart from the texts held at the 6 px line ("clamped") and the
+/// fields whose line count differs from their label's ("lines"). Quits with 0 (see --check).
 /// </summary>
 public partial class HtmlShrinkCensus : Node
 {
@@ -64,6 +66,9 @@ public partial class HtmlShrinkCensus : Node
     {
         string sites = null, outFile = null, shots = null;
         HashSet<string> only = null;
+        bool check = OS.GetCmdlineUserArgs().Contains("--check");
+        var failed = new List<string>();
+        var taken = new HashSet<string>();
         float[] scales = { 1f, 1.5f };
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
@@ -88,7 +93,7 @@ public partial class HtmlShrinkCensus : Node
         // the runtime's line metrics are the game fonts' (As3View installs them, as a dialog's view does in the game)
         new As3View(player, assets).Free();
 
-        var rows = new List<string> { "movie\tname\tsymbol\thtml\tmultiline\twrap\talign\tvalign\ttext\tscale\tlines\tshown\tlastBottom\tboxBottom\tdx\tverdict\tnodeScale\tscaleInfo\tbox" };
+        var rows = new List<string> { "movie\tname\tsymbol\thtml\tmultiline\twrap\talign\tvalign\ttext\tscale\tlines\tshown\tlastBottom\tboxBottom\tdx\tverdict\tnodeScale\tscaleInfo\tbox\tmargins" };
         int fields = 0, htmlFields = 0, noLayout = 0;
         var bad = new Dictionary<string, int>();
         var badFields = new Dictionary<string, HashSet<string>>();
@@ -135,9 +140,10 @@ public partial class HtmlShrinkCensus : Node
                         var ft = new FieldText(tf, scope);
                         if (shots != null)
                         {
-                            // windowed: the box drawn 40 px in from the window's corner on a plain backing of its size
+                            // windowed: the box drawn 40 px in from the window's corner on a plain light backing of its size (the
+                            // dialogs' dark text colours, #404040 here, vanish on a dark one)
                             layer.Position = new Vector2(40 - (float)tf.Box.X * scale, 40 - (float)tf.Box.Y * scale);
-                            layer.AddChild(new ColorRect { Color = new Color(0.25f, 0.25f, 0.28f), Position = new Vector2((float)tf.Box.X, (float)tf.Box.Y), Size = new Vector2((float)tf.Box.W, (float)tf.Box.H) });
+                            layer.AddChild(new ColorRect { Color = new Color(0.93f, 0.91f, 0.86f), Position = new Vector2((float)tf.Box.X, (float)tf.Box.Y), Size = new Vector2((float)tf.Box.W, (float)tf.Box.H) });
                         }
                         layer.AddChild(ft);
                         await Frames(2);
@@ -148,7 +154,9 @@ public partial class HtmlShrinkCensus : Node
                         var all = node.Layout();
                         var shown = node.ShownLines();
                         var toField = ft.GetGlobalTransform().AffineInverse() * label.GetGlobalTransform();
-                        double bottom = tf.Box.Y + tf.Box.H, centre = tf.Box.X + tf.Box.W / 2, lastBottom = double.NaN, dx = 0;
+                        // a centred line after the text auto size: its width holds the right margin and it is centred in the
+                        // whole text rect (NeedRecenterLines, sfr_render_03b.cpp:1656-1660, :2556-2571), the left margin not counted
+                        double bottom = tf.Box.Y + tf.Box.H, lastBottom = double.NaN, dx = 0;
                         foreach (var l in shown)
                         {
                             var (top, bot) = node.ClientLineBox(l);
@@ -156,13 +164,20 @@ public partial class HtmlShrinkCensus : Node
                             var z = toField * new Vector2(l.LabelX + l.Dx + l.Width.Width, bot);
                             lastBottom = z.Y;
                             if (label.HorizontalAlignment == HorizontalAlignment.Center && !string.IsNullOrWhiteSpace(l.Text))
-                                dx = Math.Max(dx, Math.Abs((a.X + z.X) / 2 - centre));
+                            {
+                                // the line's width less its trailing spaces (LineWidthWithoutTrailingSpaces) is what the client centres;
+                                // a line wider than the rect starts at its left edge (Max(0, ...), :2566-2571)
+                                double rect = tf.Box.W - 4, w = toField.BasisXform(new Vector2((float)node.ClientLineWidth(l), 0)).X + tf.MarginRight * node.Scale.Y;
+                                dx = Math.Max(dx, Math.Abs(a.X - (tf.Box.X + 2 + Math.Max(0, (rect - w) / 2))));
+                            }
                         }
                         if (shots != null)
                         {
                             await Frames(2);
                             var img = GetViewport().GetTexture().GetImage();
-                            var rect = new Rect2I(0, 0, (int)(tf.Box.W * scale) + 80, (int)(tf.Box.H * scale) + 80).Intersection(new Rect2I(Vector2I.Zero, img.GetSize()));
+                            // the window's pixels per canvas unit (the canvas items stretch of a window above 1280x720)
+                            float k = img.GetWidth() / GetViewport().GetVisibleRect().Size.X;
+                            var rect = new Rect2I(0, 0, (int)(((float)tf.Box.W * scale + 120) * k), (int)(((float)tf.Box.H * scale + 120) * k)).Intersection(new Rect2I(Vector2I.Zero, img.GetSize()));
                             Directory.CreateDirectory(shots);
                             img.GetRegion(rect).SavePng(Path.Combine(shots, $"{movie[..^4]}-{id}-{which}-{scale}.png"));
                         }
@@ -180,7 +195,9 @@ public partial class HtmlShrinkCensus : Node
                         }
                         if (dx > 2) verdicts.Add("offcentre");
                         string v = verdicts.Count == 0 ? "ok" : string.Join(",", verdicts);
-                        rows.Add(row + $"\t{all.Count}\t{shown.Count}\t{lastBottom:0.0}\t{bottom:0.0}\t{dx:0.0}\t{v}\t{node.Scale.Y:0.###}\t{ft.DebugScaleInfo()}\t{tf.Box.Y:0.#}+{tf.Box.H:0.#}");
+                        taken.Add($"{movie}:{id}:{which}");
+                        if (verdicts.Count != 0) failed.Add($"{movie}:{id}:{which}/{scale} {v}");
+                        rows.Add(row + $"\t{all.Count}\t{shown.Count}\t{lastBottom:0.0}\t{bottom:0.0}\t{dx:0.0}\t{v}\t{node.Scale.Y:0.###}\t{ft.DebugScaleInfo()}\t{tf.Box.Y:0.#}+{tf.Box.H:0.#}\t{tf.MarginLeft:0.#}/{tf.MarginRight:0.#}");
                         if (html || which == "paras")
                             foreach (var k in verdicts) Count($"{which}/{(html ? "" : "plain/")}{scale}/{k}", $"{movie}:{name}");
                         layer.RemoveChild(ft);
@@ -194,6 +211,14 @@ public partial class HtmlShrinkCensus : Node
         foreach (var k in bad.Keys.OrderBy(k => k))
             GD.Print($"html shrink census: {k} cases {bad[k]} fields {badFields[k].Count}");
         GD.Print("html shrink census: done");
+        if (check && only != null)
+        {
+            failed.AddRange(only.Where(c => !taken.Contains(c)).Select(c => c + " not taken"));
+            foreach (var f in failed) GD.Print("html shrink census: FAIL " + f);
+            GD.Print($"html shrink census: check {(failed.Count == 0 ? "OK" : "FAIL")} {only.Count} cases");
+            GetTree().Quit(failed.Count == 0 ? 0 : 1);
+            return;
+        }
         GetTree().Quit(0);
     }
 }
