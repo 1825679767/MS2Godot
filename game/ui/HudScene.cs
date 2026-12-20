@@ -563,6 +563,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchCashAttend?.Invoke();
         unwatchVip?.Invoke();
         unwatchPcBang?.Invoke();
+        unwatchGameNotices?.Invoke();
         unwatchCashShop?.Invoke();
         unwatchSmartRecommend?.Invoke();
         unwatchLongTermAttend?.Invoke();
@@ -1367,6 +1368,7 @@ public partial class HudScene : Node, IUiStageHost
         upperHud = new MovieDialog(assets, upperHudSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(upperHud);
         WatchPcBang();
+        WatchNotices();
         WatchSmartRecommend();
         WatchLivePlayer(model);     // live, the mesos of ServerEnter and the Meso packets (status event 8)
     }

@@ -2673,6 +2673,7 @@ public partial class LiveSession : Node
         InteractShutdowns.Clear();
         Construction.Clear();
         HotTimes.Clear();
+        Notices.Clear();
         SaleEvents.Clear();
         BeautySales.Clear();
         EnchantEvents.Clear();

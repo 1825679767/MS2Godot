@@ -2865,7 +2865,13 @@ public partial class HudTests
         TestContext.WriteLine("merat: " + mt["text"] + " => " + string.Join(" | ", shown));
         Assert.That((string)mt["text"], Does.Contain("120").And.Contain("7").And.Not.Contain("{"));
         Assert.That(c.GetUserData("getTooltip", new object[] { "m_effectHotTime" }), Is.Null, "no hot time event, no tooltip");
-        c.HotTimeTexts.Add("Hot time A"); c.HotTimeTexts.Add("Hot time B");
+        var rule = new SpecialAbilityHotTimes(_ => false);
+        c.HotTimes = rule;
+        rule.Apply(new Ms2.Net.Packets.GameEventMessage(1, Array.Empty<Ms2.Net.Packets.ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+        {
+            HotTimes = new[] { new Ms2.Net.Packets.SpecialAbilityHotTimeEvent(1, false, "35", "1", "Hot time A"),
+                               new Ms2.Net.Packets.SpecialAbilityHotTimeEvent(2, false, "35", "1", "Hot time B") },
+        });
         Assert.That(c.GetUserData("getTooltip", new object[] { "m_effectHotTime" })["text"], Is.EqualTo("Hot time A\nHot time B"));
     }
 

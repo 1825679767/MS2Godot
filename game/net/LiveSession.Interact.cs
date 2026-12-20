@@ -232,6 +232,14 @@ public partial class LiveSession
     public Ms2.Ui.GameEventUserValues UserValues => userValues ??= new Ms2.Ui.GameEventUserValues(() => ServerTime);
     Ms2.Ui.GameEventUserValues userValues;
     public readonly SpecialAbilityHotTimes HotTimes = new(PerMilleAbility);
+    /// <summary>CGameRule's scrolling notice texts and link (the StringBoard, StringBoardLink and hot time game events), the upper HUD's ticker.</summary>
+    public Ms2.Ui.GameNotices Notices => notices ??= new Ms2.Ui.GameNotices(BoardText);
+    Ms2.Ui.GameNotices notices;
+    static string BoardText(int id)
+    {
+        try { return GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).StringTableText(0x40, id); }
+        catch (Exception e) { GD.PushWarning($"live: stringboardtext: {e.Message}"); return ""; }
+    }
     static Func<int, bool> perMilleAbility;
     /// <summary>FUN_14081dcd0 (specialability.cpp:467) over the shared data: the special ability is a rate.</summary>
     internal static bool PerMilleAbility(int type)
@@ -1562,6 +1570,7 @@ public partial class LiveSession
         InteractShutdowns.Apply(m);
         Construction.Apply(m);
         HotTimes.Apply(m);
+        Notices.Apply(m);
         SaleEvents.Apply(m);
         BeautySales.Apply(m);
         EnchantEvents.Apply(m);

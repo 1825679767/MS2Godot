@@ -13,7 +13,7 @@ namespace Ms2.Ui;
 public sealed class SpecialAbilityHotTimes
 {
     readonly Func<int, bool> perMille;
-    readonly Dictionary<int, (bool PcBang, Dictionary<int, int> Rates)> events = new();
+    readonly Dictionary<int, (bool PcBang, Dictionary<int, int> Rates, string Text)> events = new();
     readonly Dictionary<int, int> normal = new();    // m_b0
     readonly Dictionary<int, int> pcBang = new();    // m_c0
 
@@ -69,7 +69,7 @@ public sealed class SpecialAbilityHotTimes
                 foreach (var e in m.HotTimes)
                 {
                     if (events.ContainsKey(e.Id)) continue;
-                    events[e.Id] = (e.PcBang, Parse(e));
+                    events[e.Id] = Held(e);
                     changed = true;
                 }
                 break;
@@ -81,12 +81,47 @@ public sealed class SpecialAbilityHotTimes
                 // Packet3 -> Update (:236-242): vfunc_7 (gameeventbase.cpp:202-207) runs the old one's vfunc_6, then OnStart
                 foreach (var e in m.HotTimes)
                 {
-                    events[e.Id] = (e.PcBang, Parse(e));
+                    events[e.Id] = Held(e);
                     changed = true;
                 }
                 break;
         }
         if (changed) Rebuild();
+    }
+
+    /// <summary>The context OnStart makes (gameevent.cpp:715-724): the rates and the tooltip text (m_e0: m_80 with the literal
+    /// "\n" turned into a line break, set by vfunc_2 only when the ids and the values count the same, :687-688).</summary>
+    (bool, Dictionary<int, int>, string) Held(SpecialAbilityHotTimeEvent e)
+    {
+        bool counted = Tokens(e.Ids).Count == Tokens(e.Values).Count;
+        return (e.PcBang, Parse(e), counted ? (e.Text ?? "").Replace("\\n", "\n") : "");
+    }
+
+    /// <summary>CGameRule::HasHotTime @0x140477640 (gamerule.cpp:822): a hot time event runs (m_d0), or with
+    /// <paramref name="pcBang"/> a PC bang one does (m_d4). The flags are the held events' kinds, whatever rates they carry.</summary>
+    public bool HasHotTime(bool pcBang)
+    {
+        foreach (var (pc, _, _) in events.Values) if (!pc || pcBang) return true;
+        return false;
+    }
+
+    /// <summary>UIUpperHudDialog::GetHotTimeTooltip @0x141358b20 (uiupperhuddialog.cpp:877): the held events' texts in their order,
+    /// a PC bang event's only for a PC bang player, empty ones skipped, a line break after each but the last event of the list
+    /// (also when that one is skipped). "" when there is no text (the client shows no tooltip). The client's order is its
+    /// hash map's; here it is the arrival order while no event has ended.</summary>
+    public string Tooltip(bool pcBang)
+    {
+        var text = new System.Text.StringBuilder();
+        int i = 0, last = events.Count - 1;
+        foreach (var (pc, _, t) in events.Values)
+        {
+            bool tail = i++ == last;
+            if (pc && !pcBang) continue;
+            if (t.Length == 0) continue;
+            text.Append(t);
+            if (!tail) text.Append('\n');
+        }
+        return text.ToString();
     }
 
     /// <summary>GameEventManagerCli::Clear (:98-107): every event's vfunc_6.</summary>
@@ -102,7 +137,7 @@ public sealed class SpecialAbilityHotTimes
         Version = unchecked(Version + 1);
         normal.Clear();
         pcBang.Clear();
-        foreach (var (pc, rates) in events.Values)
+        foreach (var (pc, rates, _) in events.Values)
         {
             var sum = pc ? pcBang : normal;
             foreach (var (k, v) in rates) sum[k] = (sum.TryGetValue(k, out int x) ? x : 0) + v;
