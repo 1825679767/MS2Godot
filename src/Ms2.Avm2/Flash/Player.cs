@@ -1040,11 +1040,12 @@ namespace Ms2.Avm2.Flash
             // STILL-OPEN: the client queues enterFrame at AL_EnterFrame while the frame advances and runs it after the
             // advance; here it is sent before. Marked clips off the stage run after the stage's (see
             // SortByPlayList for the STILL-OPEN off-stage order).
-            if (!translateKnown) { translateKnown = true; translateSeen = Translate; }
-            else if (!ReferenceEquals(Translate, translateSeen) || StyleSheetLoaded)
+            // the first frame only records the translator; a sheet parsed before it still re-sets its fields on it
+            bool translator = translateKnown && !ReferenceEquals(Translate, translateSeen);
+            translateKnown = true; translateSeen = Translate;
+            if (translator || StyleSheetLoaded)
             {
-                bool translator = !ReferenceEquals(Translate, translateSeen);
-                translateSeen = Translate; StyleSheetLoaded = false;
+                StyleSheetLoaded = false;
                 RT.Guard("text states", null, (p: this, translator), static x => TextStates(x.p.Stage, x.translator));
             }
             SendBroadcast("enterFrame");

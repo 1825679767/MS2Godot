@@ -1420,6 +1420,23 @@ public class RuntimeTests
     }
 
     [Test]
+    public void ASheetParsedBeforeTheFirstFrameReSetsTheTextOnTheFirstFrame()
+    {
+        // the first frame records the translator and still lets a loaded sheet re-set its fields (TextField::AdvanceFrame,
+        // sfr_gfx_03e.cpp:304, runs on the field's first advance)
+        var (rt, p) = Empty();
+        p.Translate = k => k == "s_key" ? "The <b>value</b>" : null;
+        var tf = Field(rt, 200, false); p.Stage.addChild(tf);
+        tf.text = "s_key"; tf.appendText(" more");
+        var css = (AsStyleSheet)rt.GetClass("flash.text.StyleSheet").Construct();
+        css.parseCSS("b { color: #ff0000; }");
+        tf.styleSheet = css;
+        p.Tick();
+        Assert.That(tf.Text, Is.EqualTo("The value"), "re-set on the first frame, not the second");
+        Assert.That(css.LoadingFinished, Is.False);
+    }
+
+    [Test]
     public void TheSameTextSetAgainKeepsTheFormatsSetTextFormatGaveIt()
     {
         // TextField::SetTextValue returns for the same original text unless Flags_NeedUpdateLayout is set
