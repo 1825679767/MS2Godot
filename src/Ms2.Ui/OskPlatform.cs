@@ -114,16 +114,17 @@ public static class OskPlatform
         {
             var psi = new ProcessStartInfo("xdg-open")
             {
+                // not redirected: an unread pipe could fill and hold a chatty handler (and every link queued behind it)
+                // until the kill; its output goes to the game's own stdout/stderr
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
             };
             psi.ArgumentList.Add(url);
             using var proc = Process.Start(psi);
             if (proc != null && !proc.WaitForExit(3000))
             {
-                try { proc.Kill(); } catch { }
+                // xdg-open is a shell script: a handler it started that still hangs (a steam or gio forwarder) goes with it
+                try { proc.Kill(entireProcessTree: true); } catch { }
             }
         }
         catch { }
