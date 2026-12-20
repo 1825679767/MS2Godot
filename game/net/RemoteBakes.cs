@@ -1044,7 +1044,9 @@ public sealed partial class RemoteBakes : Node
         s.Face?.Release();
         // a fade running on the baked materials ends here and is made again on the restored ones
         // the factor from a mesh that holds it: a mesh the fade inherits on, or one hidden at its start (its cast only
-        // taken), holds none; a fade on such meshes only is put on again at 0 (an inherited one draws nothing below 1 alike)
+        // taken), holds none, so when no baked mesh does it is read from the player's other meshes (a worn rigid item fading
+        // with them), and the restore puts it back the same frame; a fade no mesh holds a factor of is put on again at 0
+        // (an inherited one draws nothing below 1 alike)
         bool fading = false;
         float? alpha = null;
         foreach (var sv in s.Saved)
@@ -1053,7 +1055,7 @@ public sealed partial class RemoteBakes : Node
             fading = true;
             if ((alpha = NodeFade.AlphaOf(sv.Mi)) != null) break;
         }
-        if (fading) { alpha ??= 0f; NodeFade.Set(s.Visual, 1f, true); }
+        if (fading) { alpha ??= NodeFade.AlphaUnder(s.Visual) ?? 0f; NodeFade.Set(s.Visual, 1f, true); }
         foreach (var sv in s.Saved)
         {
             var mi = sv.Mi;

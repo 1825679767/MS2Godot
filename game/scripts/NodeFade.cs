@@ -188,6 +188,17 @@ public static class NodeFade
     public static float? AlphaOf(MeshInstance3D mi) =>
         mi.HasMeta(Inherit) || !mi.HasMeta(Fading) && !mi.HasMeta(Override) ? null : mi.GetInstanceShaderParameter(ShaderParam.NodeAlpha).AsSingle();
 
+    /// <summary>The fade's alpha (<see cref="AlphaOf"/>) on the first marked mesh of <paramref name="root"/>'s tree that holds
+    /// one, null when none does (no fade, or one on inherited or hidden meshes only).</summary>
+    public static float? AlphaUnder(Node root)
+    {
+        if (root is MeshInstance3D mi && mi.HasMeta(Meta) && AlphaOf(mi) is { } a) return a;
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
+            if (AlphaUnder(root.GetChild(i)) is { } c) return c;
+        return null;
+    }
+
     /// <summary>SetNodeAlpha(root, <paramref name="alpha"/>, <paramref name="force"/>).</summary>
     public static void Set(Node root, float alpha, bool force)
     {
