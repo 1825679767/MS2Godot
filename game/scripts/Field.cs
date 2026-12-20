@@ -1945,6 +1945,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>The field's own <c>mapEffectId</c> (FieldData), the area effect a field effect event replaces.</summary>
     public string MapEffectId => defaultMapEffectId;
+    /// <summary>The area effect weather 0 shows now (m_strAreaEffectCur).</summary>
+    public string AreaEffectId => areaEffectId;
 
     /// <summary>
     /// CEffectService::SetAreaEffectName (@0x1411a7e00, effectservice.cpp:1922), from a field effect event's start or end and from the
