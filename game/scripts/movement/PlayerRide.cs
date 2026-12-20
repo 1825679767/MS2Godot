@@ -26,20 +26,47 @@ public sealed class Mount
     /// <summary>Ridee m_nIdleFx: the row's loopEffect kept at the mount while it is in (ridee.cpp:527-534, :402-406).</summary>
     public readonly Ms2.Ui.RideeLoopEffect LoopFx = new();
 
-    /// <summary>The ridee's hide reasons (its PCBase m_unk_c08): only reason 1, the field's HideMyPC, reaches a ridee, from the
-    /// property's apply (fieldpropertycli.cpp:146-155) or from the rider getting on while it has it (PCBase::vfunc_120,
-    /// pcbase.cpp:3334-3335).</summary>
-    public bool Hidden { get; private set; }
+    /// <summary>The ridee's hide reasons (its PCBase m_unk_c08, a bitset): reason 1, the field's HideMyPC, from the property's
+    /// apply (fieldpropertycli.cpp:146-155) or from the rider getting on while it has it (PCBase::vfunc_120,
+    /// pcbase.cpp:3334-3335); reason 3, its own buff list's alpha 0 (FUN_140972770, additionalcli_2.cpp:1019-1041).</summary>
+    int hideReasons;
 
-    /// <summary>PCBase::AddHideReason(1) / RemoveHideReason(1) on the ridee: nothing when it already is so, else
-    /// ApplyHideReasons (pcbase.cpp:1188-1203): its body hidden and its simple shadow off, or both back.</summary>
-    public void SetHidden(bool on)
+    /// <summary>The hide reason the ridee's own buff list sets (AddHideReason(3)).</summary>
+    public const int BuffHideReason = 3;
+
+    /// <summary>Any hide reason is set: the ridee's body and its shadow are hidden.</summary>
+    public bool Hidden => hideReasons != 0;
+
+    /// <summary>PCBase::AddHideReason(1) / RemoveHideReason(1) on the ridee (<see cref="SetHideReason"/>).</summary>
+    public void SetHidden(bool on) => SetHideReason(1, on);
+
+    /// <summary>PCBase::AddHideReason / RemoveHideReason on the ridee (pcbase.cpp:1154-1186): nothing when the bit already is
+    /// so, else ApplyHideReasons (:1188-1203) when the hidden state changes: its body hidden and its simple shadow off while
+    /// any reason is set, or both back.</summary>
+    public void SetHideReason(int reason, bool on)
     {
-        if (Hidden == on) return;
-        Hidden = on;
-        if (Visual == null) return;
-        Visual.Visible = !on;
-        FieldShadows.SetShadowVisible(Visual, !on);
+        int bit = 1 << reason, next = on ? hideReasons | bit : hideReasons & ~bit;
+        if (next == hideReasons) return;
+        bool was = hideReasons != 0;
+        hideReasons = next;
+        if (Visual == null || was == (next != 0)) return;
+        Visual.Visible = next == 0;
+        FieldShadows.SetShadowVisible(Visual, next == 0);
+    }
+
+    /// <summary>The ridee's SetScaleAC: the row's scale it is built at (ridee.cpp:434).</summary>
+    public float BaseScale = 1f;
+    /// <summary>GetScale / GetScaleAC: the ratio its own buff list's scale multiplier eases (PCBase::vfunc_52).</summary>
+    public float BuffRatio { get; private set; } = 1f;
+
+    /// <summary>PCBase::vfunc_52 (pcbase.cpp:1061-1081) on the ridee: its scale ratio eases toward its own buff list's
+    /// multiplier (<see cref="BuffScale"/>) and the body is SetScale(ratio * ScaleAC).</summary>
+    public void SetBuffScale(float multiplier, float dt)
+    {
+        if (BuffRatio == multiplier) return;
+        BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(BuffRatio, multiplier, dt);
+        if (Visual != null && GodotObject.IsInstanceValid(Visual))
+            Visual.Scale = Vector3.One * (BaseScale * BuffRatio);
     }
     Node3D model;
     public string Current = "";
@@ -144,6 +171,7 @@ public sealed class Mount
         if (!mb.TextureArchives.Contains(nifArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(nifArchive).ToArray();
         m.md = mb.LoadModel(nifArchive, nifEntry);
         m.Visual = mb.Build(m.md, "Mount");
+        m.BaseScale = d.Scale;
         m.Visual.Scale = Vector3.One * d.Scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
@@ -172,6 +200,7 @@ public sealed class Mount
         if (!mb.TextureArchives.Contains(m.archive)) mb.TextureArchives = mb.TextureArchives.Prepend(m.archive).ToArray();
         m.md = mb.LoadModel(m.archive, nifEntry);
         m.Visual = mb.Build(m.md, "Mount");
+        m.BaseScale = scale;
         m.Visual.Scale = Vector3.One * scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");   // perf-ok: once per model load
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");

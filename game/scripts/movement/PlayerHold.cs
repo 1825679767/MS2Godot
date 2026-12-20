@@ -112,7 +112,8 @@ public partial class Player
         FieldShadows.SetShadowEnabled(this, true);          // vfunc_31(true)
         yawDeg = FixRotZ(targetYawDeg = holdEntryYaw);   // vfunc_21 (stateholddata.cpp:193)
         if (float.IsNaN(fallStartY)) fallStartY = GlobalPosition.Y;
-        if (holdCameraOnRidee) { holdCameraOnRidee = false; HoldCameraOwn?.Invoke(); HoldLeft?.Invoke(); }
+        // the request is not sent by the load's entry (LoadEnter): the old body is dropped without this vfunc_5
+        if (holdCameraOnRidee) { holdCameraOnRidee = false; HoldCameraOwn?.Invoke(); if (!loadEntry) HoldLeft?.Invoke(); }
     }
 
     /// <summary>

@@ -931,7 +931,9 @@ public partial class LiveSession : Node
     /// </summary>
     public event Action<BuffPacket> BuffReceived;
 #if MS2_TESTHOOKS
-    /// <summary>Harness: each 0x47 buff packet whose owner is another object (an npc's debuff from an own skill).</summary>
+    /// <summary>Harness: each 0x47 buff packet whose owner is another object (an npc's debuff from an own skill). The own
+    /// mount's and the own guide's buffs are not raised here: they are the own side's helpers, each with its own list
+    /// (<see cref="OwnRideeBuffs"/>, <see cref="OwnGuideBuffs"/>).</summary>
     public event Action<BuffPacket> OtherBuffReceived;
 #endif
     /// <summary>g_upperTargetId: the ServerEnter object id (CSceneStateGame::OnServerEnter, scenestategame.cpp:2071), 0 before
@@ -3233,6 +3235,7 @@ public partial class LiveSession : Node
             // (AdditionalCliList::ClearAll) while still in the maps, before the field objects and target bar clear
             layer.UnloadFieldBuffs(() =>
             {
+                DropOwnHelperBuffs();   // the own mount and guide are field actors too: their lists' ClearAll, on this field's effects
                 layer.OwnRemovals.FieldLeft();
                 remote = null;
                 PcHud.Clear();
@@ -3254,6 +3257,41 @@ public partial class LiveSession : Node
     /// it (<see cref="DropOwnPcInvincible"/>), the old field's player stops sending and the own object is unknown until the
     /// new field's FieldAddUser. A running ride item summon (StateSummon) goes with the old MyPC: its bar is cancelled and
     /// nothing is sent.</summary>
+    /// <summary>
+    /// Every own state's record ends with the body whose state manager held it, without a send. A new MyPC (the re-add's
+    /// OnAddUser, scenestategame.cpp:11115-11120; a field change's LoadMap teardown FUN_141bbc580, worldservice_1.cpp:9963,
+    /// SetMyPC(0)) starts with none of the old body's states, and the old body goes without the current state's vfunc_5
+    /// (WorldService::OnObjectCreated, worldservice_1.cpp:3126-3145). So no completion request goes out (recall, ride or pet
+    /// item, react, the interaction casts, home convenient, tree watering, cash and taxi calls) and no leave notice shows (the
+    /// cash call's "not used"). The homemade and nurturing records end quietly too (their exits send nothing).
+    /// Deliberate deviation: the own cast bar is hidden here. Client: HUD vf2 (UISwfEntityManager::vfunc_2,
+    /// uiswfentitymanager.cpp:428-444, called at worldservice_1.cpp:3140-3141) calls the empty UISwfEntity slot 11
+    /// (uiswfentity.cpp:365-367; UICastingBar does not override it, uicastingbar.h:48-55) on the bar; the gauge only ends through
+    /// its own timer (UICastingBar::vfunc_15), which runs out the full duration and calls back a listener that went with the old
+    /// body (the state casts' listeners, stateinteractdata.cpp:467/670/759; the same raw listener in UICameraEditDialog,
+    /// uicameraeditdialog.cpp:956-960). We hide it at once and keep no listener.
+    /// The same-field portal move does not come here: OnUserMoveByPortal (scenestategame.cpp:5775-5795) moves the same MyPC
+    /// (FUN_141528e50), so its states go on.
+    /// </summary>
+    void EndOwnStateRecords()
+    {
+        summonCast?.Cancel();
+        recallCast?.Cancel();
+        autoInteraction?.Cancel();
+        InteractObjects?.CancelCast();
+        InteractNpcs?.CancelCast();
+        reactState?.End();
+        EndTaxiCall();
+        cashCall?.EndWithBody();
+        cashCall = null;
+        homeCall?.LeaveState();
+        homeCall = null;
+        treeWatering?.LeaveState();
+        treeWatering = null;
+        ResetHomemadeOnLeave();
+        ResetNurturingOnLeave();
+    }
+
     void DropOwnPc()
     {
         DropOwnPcInvincible();
@@ -3262,12 +3300,8 @@ public partial class LiveSession : Node
         pendingOwnRide = null;
         OwnNoBoarding = false;  // ~PC: a new PC starts with m_b1224 false (pc.cpp:646)
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
-        summonCast?.Cancel();
-        recallCast?.Cancel();
-        autoInteraction?.Cancel();
-        DropCashCall();
-        DropHomeCall();
-        DropTreeWatering();
+        EndOwnStateRecords();
+        DropTreeWatering();     // the watering facts are the field's
         if (player != null && IsInstanceValid(player))
         {
             player.SwimEffectsFree();
@@ -3287,8 +3321,6 @@ public partial class LiveSession : Node
         hideAndSeekRecords.Clear();
         mentoring?.ClearRoles();   // WorldService::FUN_141bbc580 destroys every PC with its role (worldservice_1.cpp:10072) and the MyPC (:10104)
         WaterGunInfos.Clear();   // the record is the PC's (PC::GetWaterGunInfo)
-        ResetHomemadeOnLeave();
-        ResetNurturingOnLeave();
         ResetBannerAction();
         Home.Clear();   // ~MyPC: m_sp1618 = 0 (mypc.cpp:897)
         HomeReturnMap = 0;   // a new MyPC starts with m_n1640 0 (mypc.cpp:880)
@@ -3553,11 +3585,16 @@ public partial class LiveSession : Node
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
         if (again)
         {
-            // the new MyPC has no StateInteraction, StateInteractionNpc or StateAutoInteraction (WorldService::OnObjectCreated
-            // drops the old body with its states, worldservice_1.cpp:3126-3145): the own cast records end with them
-            autoInteraction?.Cancel();
-            InteractObjects?.CancelCast();
-            InteractNpcs?.CancelCast();
+            // the new MyPC has none of the old body's states (WorldService::OnObjectCreated drops it with its state manager,
+            // worldservice_1.cpp:3126-3145): every own state record ends with it, without a send
+            EndOwnStateRecords();
+            // the new MyPC's action keys are its own (MyPC::m_kActionKeys, mypc.h:288; Unk_ActionKeyManager's constructor,
+            // actionkeyobject.cpp:505-536): a new ReleasePCAction and QuestUserFindAction, both with m_n18 0
+            ReleasePc.Clear();
+            ClearQuestUserFind();
+            // the old body's tomb goes with its CBreakableObject (PC::m_spFC8, ~CBreakableObject DestroyEntity,
+            // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
+            if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
             player.EnterAddedAgain();
             return;
@@ -3874,7 +3911,8 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.Buff))
             {
                 var b = BuffPacket.Read(p.Reader());
-                if (b.OwnerObjectId == selfObject)
+                var owner = BuffOwner(b);   // OnBuff's actor by the owner id (HelperBuffRouter.Route)
+                if (owner == Ms2.Ui.Skills.HelperBuffRouter.Owner.Own)
                 {
                     if (LiveCheck) GD.Print($"live: own buff {b.Describe()}");
                     LastOwnBuff = b;
@@ -3882,7 +3920,7 @@ public partial class LiveSession : Node
                     if (OwnBuffList != null) OwnBuffList.QueuedRemovals = remote?.OwnRemovals;   // the field's queue, null without one
                     OwnBuff(b);
                 }
-                else if (OwnHelperBuff(b)) { }   // the own mount's or guide's own list (LiveSession.HelperBuffs)
+                else if (owner != Ms2.Ui.Skills.HelperBuffRouter.Owner.Other) OwnHelperBuff(owner, b);   // the own mount's or guide's own list (LiveSession.HelperBuffs)
 #if MS2_TESTHOOKS
                 else OtherBuffReceived?.Invoke(b);
 #endif

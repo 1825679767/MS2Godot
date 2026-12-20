@@ -392,6 +392,69 @@ public partial class OwnRideFieldEnterCheck : Node3D
             }
         }
 
-        GD.Print($"own_ride_field_enter: verified normal={normalId}, battle={battleId}, object={objectId}");
+        // 8. A new MyPC ends every own state record without a send: the re-add of the own pc (scenestategame.cpp:11115-11120,
+        // the old body dropped with its state manager, worldservice_1.cpp:3126-3145) and the field change (SetMyPC(0)).
+        // Each record is started, the new body comes, then the records are checked gone and the recall cast, past its
+        // duration, finishes nothing (its finish would send the party recall).
+        string recordsSeen = "";
+        foreach (bool againPath in new[] { true, false })
+        {
+            drop.Invoke(live, null);
+            var body = SpawnBody();
+            var add = MakeAdd(207, null, hp: 100);
+            selfObjectField.SetValue(live, add.ObjectId);
+            live.Me.Apply(add);
+            prep.Invoke(live, new object[] { add });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+
+            live.RecallCast.Start(RecallChecks.NoScroll, 1, "");
+            live.SummonState.Start(1, false, null);
+            live.React.Begin(ReactState.KindCreate, new Ms2.Formats.World.ReactorTable.Reactor { Id = 1 }, "");
+            live.StartTaxiCall(2000001, 1);
+            t.GetMethod("BeginCashCall", Any).Invoke(live, new object[] { 1, 1L, 2000001 });
+            t.GetMethod("BeginHomeCall", Any).Invoke(live, new object[] { 1 });
+            var treeHostType = t.GetNestedType("TreeWateringHost", Any);
+            var tree = new TreeWateringState((ITreeWateringHost)Activator.CreateInstance(treeHostType, Any, null, new object[] { live }, null));
+            t.GetField("treeWatering", Any).SetValue(live, tree);
+            tree.Begin(TreeWateringAction.KindWater, 1000, "");
+            object cash = t.GetField("cashCall", Any).GetValue(live), home = t.GetField("homeCall", Any).GetValue(live);
+            Check(live.RecallCast.IsCasting && live.SummonState.IsCasting && live.React.Active && live.TaxiCalling && cash != null && home != null,
+                $"records setup: recall {live.RecallCast.IsCasting}, summon {live.SummonState.IsCasting}, react {live.React.Active}, taxi {live.TaxiCalling}, cash {cash != null}, home {home != null}");
+
+            string path = againPath ? "re-add" : "field change";
+            if (againPath)
+            {
+                live.Me.Apply(add);
+                prep.Invoke(live, new object[] { add });
+                bindPendingField.SetValue(live, true);
+                tryBind.Invoke(live, null);
+            }
+            else drop.Invoke(live, null);
+
+            var left = new List<string>();
+            if (live.RecallCast.IsCasting) left.Add("recall");
+            if (live.SummonState.IsCasting) left.Add("summon");
+            if (live.React.Active) left.Add("react");
+            if (live.TaxiCalling) left.Add("taxi");
+            if (t.GetField("cashCall", Any).GetValue(live) != null) left.Add("cash call");
+            if (t.GetField("homeCall", Any).GetValue(live) != null) left.Add("home call");
+            if (t.GetField("treeWatering", Any).GetValue(live) != null) left.Add("tree watering");
+            Check(left.Count == 0, $"{path}: own state records outlived the old body: {string.Join(", ", left)}");
+            Check(tree.Finished && !tree.Sent, $"{path}: tree watering finished {tree.Finished}, sent {tree.Sent}");
+
+            // past the 1 ms cast: an outliving recall would finish here and send its request
+            if (againPath) selfObjectField.SetValue(live, add.ObjectId);
+            ulong until = Time.GetTicksMsec() + 5;
+            while (Time.GetTicksMsec() < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(!live.RecallCast.Tick(false) && !live.SummonState.Tick(false), $"{path}: a cast finished after the new body came");
+            recordsSeen += (recordsSeen.Length > 0 ? ", " : "") + $"{path} ended {7 - left.Count}/7";
+
+            drop.Invoke(live, null);
+            RemoveChild(body);
+            body.Free();
+        }
+
+        GD.Print($"own_ride_field_enter: verified normal={normalId}, battle={battleId}, object={objectId}; state records: {recordsSeen}");
     }
 }

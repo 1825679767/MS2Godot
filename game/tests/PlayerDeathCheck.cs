@@ -390,6 +390,105 @@ public partial class PlayerDeathCheck : Node3D
             $"added again alive after a death: entered {entered}, body shown {shown}, landed {landed}, then {pc.State}");
         pc.ResetMotion();
         AddedAgainInSkill();
+        AddedAgainMidJump();
+        AddedAgainInFall();
+        AddedAgainDead();
+    }
+
+    /// <summary>The own FieldAddUser again mid-jump: the old body is dropped without StateJump::vfunc_5, so no
+    /// SendStateChange(1, 6) goes out (statejump.cpp:157); the new body falls, lands and idles.</summary>
+    void AddedAgainMidJump()
+    {
+        var changes = new List<(byte, byte)>();
+        void Change(byte mode, byte arg, Vector3 _) => changes.Add((mode, arg));
+        pc.StateChangeOut += Change;
+        try
+        {
+            pc.GlobalPosition = new Vector3(0, 0, 0);
+            Steps(10);
+            pc.JumpHeld = true;
+            Steps(2);
+            pc.JumpHeld = false;
+            Steps(4);
+            var before = pc.State;
+            bool started = changes.Contains((0, 6));
+            changes.Clear();
+            pc.EnterAddedAgain();
+            var entered = pc.State;
+            bool sentAtAdd = changes.Contains((1, 6));
+            bool landed = false;
+            int n = 0;
+            while (pc.State != Player.MoveState.Idle && n < 300) { Steps(1); landed |= pc.State == Player.MoveState.Land; n++; }
+            GD.Print($"player death: added again mid-jump: {before} (jump sent {started}) -> {entered}, (1,6) sent {sentAtAdd}, landed {landed}, {pc.State}");
+            Expect(before == Player.MoveState.Jump && started, $"added again mid-jump: not jumping first ({before}, jump sent {started})");
+            Expect(!sentAtAdd, "added again mid-jump: the old body's jump exit sent SendStateChange(1, 6)");
+            Expect(entered == Player.MoveState.Fall && landed && pc.State == Player.MoveState.Idle,
+                $"added again mid-jump: entered {entered}, landed {landed}, then {pc.State}");
+            // an ordinary jump still sends its exit
+            changes.Clear();
+            pc.JumpHeld = true;
+            Steps(2);
+            pc.JumpHeld = false;
+            n = 0;
+            while (pc.State != Player.MoveState.Idle && n < 300) { Steps(1); n++; }
+            Expect(changes.Contains((1, 6)), $"a jump after the add: no SendStateChange(1, 6) ({string.Join(",", changes)})");
+        }
+        finally { pc.StateChangeOut -= Change; }
+        pc.ResetMotion();
+    }
+
+    static readonly FieldInfo FallStart = typeof(Player).GetField("fallStartY", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>The own FieldAddUser again mid-fall: the new MyPC's manager starts at state 0 (statemanager.cpp:195), so its
+    /// load's ChangeState(5) enters the fall again: the fall start is where the body is, JUMP_FALL starts over.</summary>
+    void AddedAgainInFall()
+    {
+        pc.ResetMotion();
+        pc.DeadFlag = false;
+        pc.GlobalPosition = new Vector3(0, 3000, 0);
+        pc.EnterLoadFall();
+        Steps(12);
+        var before = pc.State;
+        float startBefore = (float)FallStart.GetValue(pc);
+        double posBefore = pc.Anim?.CurrentAnimationPosition ?? 0;
+        float y = pc.GlobalPosition.Y;
+        pc.EnterAddedAgain();
+        float startAfter = (float)FallStart.GetValue(pc);
+        double posAfter = pc.Anim?.CurrentAnimationPosition ?? 0;
+        string fall = pc.Anims?.Name(Act.JumpFall);
+        GD.Print($"player death: added again in a fall: {before}, start {startBefore:0.##} -> {startAfter:0.##} at {y:0.##}, anim {pc.CurrentAnim} at {posBefore:0.###} -> {posAfter:0.###}");
+        Expect(before == Player.MoveState.Fall && pc.State == Player.MoveState.Fall && Mathf.Abs(startAfter - y) < 0.01f && startBefore > y + 1f,
+            $"added again in a fall: {before} -> {pc.State}, fall start {startBefore:0.##} -> {startAfter:0.##} at {y:0.##}");
+        Expect(fall == null || (pc.CurrentAnim == fall && posAfter < 0.01 && posBefore > 0.05),
+            $"added again in a fall: anim {pc.CurrentAnim} ({fall}) at {posBefore:0.###} -> {posAfter:0.###}");
+        int n = 0;
+        while (pc.State != Player.MoveState.Idle && n < 600) { Steps(1); n++; }
+        Expect(pc.State == Player.MoveState.Idle, $"added again in a fall, then: {pc.State}");
+        pc.ResetMotion();
+    }
+
+    /// <summary>The own FieldAddUser again while dead: the new body was never in StateDead; its load's fall goes past the dead
+    /// gate (pc.cpp:1189-1193), so it is shown with its shadow, falls and holds the fall on the ground until the Revival.</summary>
+    void AddedAgainDead()
+    {
+        pc.ResetMotion();
+        pc.GlobalPosition = new Vector3(0, 0, 0);
+        pc.DeadFlag = true;
+        pc.EnterDead(false, 1);
+        bool hidden = pc.State == Player.MoveState.Dead && !pc.Visual.Visible;
+        pc.EnterAddedAgain();
+        var entered = pc.State;
+        bool shown = pc.Visual.Visible, lit = shadow == null || shadow.Enabled;
+        Steps(60);
+        GD.Print($"player death: added again dead: dead and hidden {hidden} -> {entered}, shown {shown}, shadow {lit}, after 1 s {pc.State}");
+        Expect(hidden && entered == Player.MoveState.Fall && shown && lit && pc.State == Player.MoveState.Fall,
+            $"added again dead: dead and hidden {hidden}, entered {entered}, shown {shown}, shadow {lit}, then {pc.State}");
+        pc.DeadFlag = false;
+        pc.EnterRevival();
+        int n = 0;
+        while (pc.State != Player.MoveState.Idle && n < 600) { Steps(1); n++; }
+        Expect(pc.State == Player.MoveState.Idle, $"added again dead, after the revival: {pc.State}");
+        pc.ResetMotion();
     }
 
     /// <summary>The own FieldAddUser again while a skill runs: the new MyPC holds no StateSkill (the old body is dropped

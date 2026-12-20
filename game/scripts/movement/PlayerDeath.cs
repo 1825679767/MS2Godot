@@ -23,7 +23,7 @@ public partial class Player
     /// </summary>
     public bool DeadFlag;
 
-    bool loadEntry;   // the load's own ChangeState, which PC::vfunc_124 does not gate
+    bool loadEntry;   // the load's own ChangeState, which PC::vfunc_124 does not gate and whose exits send nothing (LoadEnter)
 
     /// <summary>
     /// The new body's load (pcbase.cpp:922, FUN_1416795e0 at :3557-3567) enters the state queued since the constructor, 5
@@ -33,8 +33,9 @@ public partial class Player
     /// vfunc_59(4), statefall.cpp:218), whose sequence end goes on to the idle. Dead: PC::vfunc_124's refusal is only in
     /// PC::vfunc_59 (pc.cpp:1189-1193), so the load's fall goes past the flag; the body plays JUMP_FALL with the fall's
     /// gravity, and its touchdown's vfunc_59(4) is refused, so it stays in the fall on the ground until the Revival.
-    /// Called by the live session for the new own body. A body already in the fall (or, dead, in StateDead or StateRevival
-    /// from the same death) keeps it: ChangeState returns for the current state (statemanager.cpp:297).
+    /// Called by the live session for the field's own body, which is built once per field entry (no state yet); a repeat
+    /// add on the same field is <see cref="EnterAddedAgain"/>. A body already in the fall (or, dead, in StateDead or
+    /// StateRevival) here keeps it, as ChangeState returns for the current state (statemanager.cpp:297).
     /// </summary>
     public void EnterLoadFall()
     {
@@ -45,6 +46,15 @@ public partial class Player
             deadSequence = null;
             deadReviveInPlace = false;
         }
+        LoadEnter();
+    }
+
+    /// <summary>The load's ChangeState(5) on this body, past PC::vfunc_124's dead gate. The exits it runs are the old body's
+    /// local cleanups only: the client drops the old body without its state's vfunc_5 (<see cref="EnterAddedAgain"/>), so
+    /// what those exits send (StateJump's SendStateChange(1, 6), StateHold's ride mode 4, StateUseFurniture's mode 5) is not
+    /// sent.</summary>
+    void LoadEnter()
+    {
         loadEntry = true;
         try { Enter(MoveState.Fall); }
         finally { loadEntry = false; }
@@ -57,13 +67,24 @@ public partial class Player
     /// (worldservice_1.cpp:3126-3145) and drops the old one with its state manager, whose current state is never left
     /// through vfunc_5; the new body's manager holds only the queued fall (FUN_1416795e0, pcbase.cpp:3557-3567). So a
     /// skill (StateSkill) or an interaction (StateInteraction's animation) running on this body does not go on: both end
-    /// here, before the fall, the way the body would hold neither (the session drops the interaction's cast record).
+    /// here, before the fall, the way the body would hold neither (the session drops the interaction's cast record). The new
+    /// manager starts at state 0 (statemanager.cpp:195), so its ChangeState(5) always enters the fall: from a fall it starts
+    /// again (the fall start unset, JUMP_FALL from its first frame), and from StateDead or StateRevival too, dead or not
+    /// (the load's ChangeState is past PC::vfunc_124's gate, pc.cpp:1189-1193): the new body was never in StateDead, so it is
+    /// shown with its shadow and falls (dead, it then holds the fall until the Revival, as a body added dead does). The old
+    /// body's tomb goes with it (the session's part, CBreakableObject's destructor, breakableobject.cpp:147-177).
     /// </summary>
     public void EnterAddedAgain()
     {
         CancelSkillSequence();
         StopInteractAnim();
-        EnterLoadFall();
+        deadSequence = null;
+        deadReviveInPlace = false;
+        bool falling = State == MoveState.Fall;
+        LoadEnter();
+        // Enter into the current state sets the fall start again (the old fall's exit clears it) but plays nothing: the new
+        // body's StateFall::vfunc_4 (statefall.cpp:93-130) starts JUMP_FALL from its first frame
+        if (falling && State == MoveState.Fall) PlayAct(Act.JumpFall, restart: true, setNameFirst: true);
     }
 
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>

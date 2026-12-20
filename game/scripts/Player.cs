@@ -990,7 +990,8 @@ public partial class Player : CharacterBody3D
         // StateFall::vfunc_5 unless it is the land (statefall.cpp:133-143)
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
-        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }   // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6))
+        // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6)); the load's entry sends nothing (LoadEnter)
+        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
         if (old == MoveState.Dash && s != MoveState.Dash) DashExit();

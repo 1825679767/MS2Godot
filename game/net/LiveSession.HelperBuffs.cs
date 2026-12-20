@@ -7,19 +7,22 @@ namespace Ms2Godot.Net;
 // The own mount's and the own construction guide's AdditionalCliLists. Both are PCBase actors of their own: the Ridee the ride
 // on makes (PCBase::vfunc_120, pcbase.cpp:3290-3345) and the guide OnGuideObject makes (scenestategame.cpp:12256-12317), each
 // registered by its object id (WorldService::OnObjectCreated), so OnBuff finds them by the packet's owner id
-// (FUN_141bd1200, scenestategame.cpp:7591-7603) and the buff goes to their own list. Each list's AdditionalCliList::Update
-// latches its stun (FUN_1409713b0, additionalcli_2.cpp:786-835), and the owner's own Unk_PCMove gate reads it
-// (FUN_141683ef0, unit_141682f80.cpp:509-511): the mount's keys stop while the mount is stunned, the guide's while the guide is.
+// (FUN_141bd1200, scenestategame.cpp:7591-7603) and the buff goes to their own list (HelperBuffRouter). Each list runs the
+// whole AdditionalCliList::Update as its own actor (HelperBuffRouter.Update): its keep effects on that actor's node, its stun
+// latch, which the owner's own Unk_PCMove gate reads (FUN_141683ef0, unit_141682f80.cpp:509-511: the mount's keys stop while
+// the mount is stunned, the guide's while the guide is), and its alpha, hide reason 3 and scale on that actor's body.
 public partial class LiveSession
 {
-    AdditionalBuffList ownRideeBuffs, ownGuideBuffs;
-    int ownRideeBuffsId, ownGuideBuffsId;
+    HelperBuffRouter helperBuffs;
+
+    /// <summary>The own mount's and guide's lists; made with the first helper buff.</summary>
+    HelperBuffRouter HelperBuffs => helperBuffs ??= new HelperBuffRouter { NewList = NewHelperList };
 
     /// <summary>The own mount's list, null without a mount or before its first buff.</summary>
-    public AdditionalBuffList OwnRideeBuffs => ownRideeBuffs;
+    public AdditionalBuffList OwnRideeBuffs => helperBuffs?.Ridee;
 
     /// <summary>The own construction guide's list, null without a guide or before its first buff.</summary>
-    public AdditionalBuffList OwnGuideBuffs => ownGuideBuffs;
+    public AdditionalBuffList OwnGuideBuffs => helperBuffs?.Guide;
 
     /// <summary>The level rows the helper lists read; the shared AdditionalEffect table unless a check sets it.</summary>
     internal System.Func<uint, ushort, AdditionalLevelData> HelperBuffLevelOf;
@@ -32,60 +35,141 @@ public partial class LiveSession
     int OwnGuideId => CubeCraft.Guide is { } g && CubeCraft.Owner is { IsLocal: true } ? g.Id : 0;
 
     /// <summary>The own mount's list stun (FUN_1409709b0 of the ridee's list), for <see cref="Ms2.Ui.InputBlock.RideeStunned"/>.</summary>
-    public bool OwnRideeStunned => ownRideeBuffs != null && ownRideeBuffsId == OwnRideeId && ownRideeBuffs.IsStunned;
+    public bool OwnRideeStunned => helperBuffs != null && helperBuffs.RideeStunned(OwnRideeId);
 
     /// <summary>The own guide's list stun, for <see cref="Ms2.Ui.InputBlock.GuideStunned"/>.</summary>
-    public bool OwnGuideStunned => ownGuideBuffs != null && ownGuideBuffsId == OwnGuideId && ownGuideBuffs.IsStunned;
+    public bool OwnGuideStunned => helperBuffs != null && helperBuffs.GuideStunned(OwnGuideId);
+
+    /// <summary>OnBuff's owner (<see cref="HelperBuffRouter.Route"/>) for a packet: the own pc, its mount, its guide or another actor.</summary>
+    HelperBuffRouter.Owner BuffOwner(BuffPacket b) => HelperBuffRouter.Route(b.OwnerObjectId, selfObject, OwnRideeId, OwnGuideId);
 
     /// <summary>OnBuff (scenestategame.cpp:7591-7603) whose owner is the own mount or the own guide: its list takes the packet
-    /// (Add, Remove or DecodeModifyPacket). False when the owner is neither.</summary>
-    bool OwnHelperBuff(BuffPacket b)
+    /// (Add, Remove or DecodeModifyPacket).</summary>
+    void OwnHelperBuff(HelperBuffRouter.Owner kind, BuffPacket b)
     {
-        int owner = b.OwnerObjectId;
-        if (owner == 0) return false;
-        if (owner == OwnRideeId) HelperList(ref ownRideeBuffs, ref ownRideeBuffsId, owner).Apply(b);
-        else if (owner == OwnGuideId) HelperList(ref ownGuideBuffs, ref ownGuideBuffsId, owner).Apply(b);
-        else return false;
-        if (LiveCheck) GD.Print($"live: own {(owner == OwnRideeId ? "mount" : "guide")} buff {b.Describe()}");
-        return true;
+        HelperBuffs.Apply(kind, b);
+        if (LiveCheck) GD.Print($"live: own {(kind == HelperBuffRouter.Owner.Ridee ? "mount" : "guide")} buff {b.Describe()}");
     }
 
-    /// <summary>The list of the helper with this object id: a new list when the held one was another helper's (that actor is
-    /// gone, its list with it: PCBase::vfunc_15's ClearAll, pcbase.cpp:873).</summary>
-    AdditionalBuffList HelperList(ref AdditionalBuffList list, ref int listId, int id)
+    /// <summary>A helper's new list: the shared level rows, the server tick, the session's effect service (the keep effects
+    /// hang on the helper's node, <see cref="OwnHelperNode"/>) and the helper's body.</summary>
+    AdditionalBuffList NewHelperList(HelperBuffRouter.Owner kind, int id)
     {
-        DropHelperList(ref list, ref listId, id);
-        if (list != null) return list;
         var levelOf = HelperBuffLevelOf ??= Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir),
             GameOptions.StringLanguage).Additional.GetLevel;
-        return list = new AdditionalBuffList(levelOf) { ServerTick = () => GameSession is { } gs ? unchecked((uint)gs.ServerTick) : 0 };
+        return new AdditionalBuffList(levelOf)
+        {
+            ServerTick = () => GameSession is { } gs ? unchecked((uint)gs.ServerTick) : 0,
+            Effects = BuffEffects,
+            Body = kind == HelperBuffRouter.Owner.Ridee ? new RideeBuffBody(this) : new GuideBuffBody(this),
+        };
     }
 
-    /// <summary>Drops a held list whose helper is no longer the one with this id (0 = none).</summary>
-    static void DropHelperList(ref AdditionalBuffList list, ref int listId, int id)
+    /// <summary>The own mount went or another came (each place that sets <see cref="RemoteLayer.OwnRideeObjectId"/>): the
+    /// Ridee's list goes with it (PCBase::vfunc_15's ClearAll, pcbase.cpp:873).</summary>
+    void DropOwnRideeBuffs() => helperBuffs?.DropRidee();
+
+    /// <summary>The own guide went (OnGuideObject's removal): its list goes with it.</summary>
+    internal void DropOwnGuideBuffs() => helperBuffs?.DropGuide();
+
+    /// <summary>Both helpers went with the field (a new field's RemoteLayer, the own pc made again).</summary>
+    void DropOwnHelperBuffs() => helperBuffs?.DropAll();
+
+    /// <summary>The node a buff effect of the own mount or guide hangs on (SetActor of its object id): the mount's visual or
+    /// the guide's model root, null for any other id or while that model is not in.</summary>
+    internal Node3D OwnHelperNode(int objectId)
     {
-        if (listId == id) return;
-        list?.ClearAll();
-        list = null;
-        listId = id;
+        if (objectId == 0) return null;
+        if (objectId == OwnRideeId) return player is { } p && IsInstanceValid(p) && p.Mount?.Visual is { } v && IsInstanceValid(v) ? v : null;
+        if (objectId == OwnGuideId && constructionGuides != null && CubeCraft.Guide is { } g) return constructionGuides.RootOf(g);
+        return null;
     }
 
     /// <summary>
-    /// The helpers' AdditionalCliList::Update stun steps (additionalcli_2.cpp:450-452), each frame with the own pc's: a changed
-    /// list sums again (clearing its stun), then FUN_1409713b0 keeps the stun of the first enabled stunning effect. Its terms
-    /// for the helpers: neither is the portrait pc; the current hp (FUN_141670a00(4)) is the mount's rider's (the ride on
-    /// copies the rider's stats and SetCurrentStat passes each change on, pcbase.cpp:3317-3320, :2383-2384) and the guide's
-    /// own copy of its owner's at set up (cubecraft_1.cpp:368-373, never passed on after), so a guide's list latches while its
-    /// owner lies dead (the gate's own dead term shuts it then, unit_141682f80.cpp:504); their states keep State::vfunc_17's 1
-    /// (state.cpp:698, no StateGrabTarget in either, ridee.cpp:365-374); neither is a PC (Ridee and CGuideObject derive from
-    /// PCBase, ridee.h:39, cubecraft_1.h:68), so the FUN_141660120 term is not asked. The vfunc_59(0x12) that follows enters
-    /// nothing: neither registers StateStun.
+    /// The helpers' AdditionalCliList::Update each frame with the own pc's (<see cref="HelperBuffRouter.Update"/>): a held list
+    /// of a helper that is gone goes first (the backstop of the drops at ride on, ride off, swap, guide removal and field
+    /// change); nothing runs while neither helper has a list.
     /// </summary>
     void HelperBuffUpdate()
     {
-        DropHelperList(ref ownRideeBuffs, ref ownRideeBuffsId, OwnRideeId);
-        DropHelperList(ref ownGuideBuffs, ref ownGuideBuffsId, OwnGuideId);
-        ownRideeBuffs?.UpdateStun(!Me.Dead, false);
-        ownGuideBuffs?.UpdateStun(true, false);
+        if (helperBuffs == null) return;
+        helperBuffs.Sync(OwnRideeId, OwnGuideId);
+        helperBuffs.Update(!Me.Dead, (float)GetProcessDeltaTime());
+    }
+
+    /// <summary>
+    /// The own mount's body as its list's alpha pass sets it (the Ridee's PCBase parts): AddHideReason(3) / RemoveHideReason(3)
+    /// (pcbase.cpp:1154-1170, its ApplyHideReasons hides the ridee and its shadow), vfunc_31's shadow, vfunc_42's alpha and
+    /// vfunc_52's scale (pcbase.cpp:1060-1081). Not a PC nor the MyPC, so FUN_140972770 never skips it for a dead owner, and
+    /// IsBattleRiding is 0: the ridee rides nothing, its m_spB10 is null (pcbase.cpp:3182-3187).
+    /// </summary>
+    sealed class RideeBuffBody : IBuffBody
+    {
+        readonly LiveSession s;
+        public RideeBuffBody(LiveSession s) => this.s = s;
+        Mount Mount => s.player is { } p && IsInstanceValid(p) ? p.Mount : null;
+        public bool IsPc => false;
+        public bool IsLocalPlayer => false;
+        public bool IsDead => s.Me.Dead;   // the ridee's current hp is its rider's (pcbase.cpp:3317-3320, :2383-2384)
+        public bool HiddenFromLocal => false;
+        public void SetShadow(bool on) { if (Mount?.Visual is { } v) FieldShadows.SetShadowEnabled(v, on); }
+        public void SetListHidden(bool hidden) { }   // the name tag's buff hide: the ridee has no name tag of its own
+        public void SetHideReason3(bool on) => Mount?.SetHideReason(Mount.BuffHideReason, on);
+        public void SetAlpha(float alpha) { if (Mount?.Visual is { } v) NodeFade.Set(v, alpha, true); }
+        public void SetScale(float multiplier, float dt) => Mount?.SetBuffScale(multiplier, dt);
+    }
+
+    /// <summary>
+    /// The own construction guide's body as its list's alpha pass sets it, as <see cref="RideeBuffBody"/> (CGuideObject is a
+    /// PCBase, cubecraft_1.h:68; IsBattleRiding 0, it rides nothing). Its model can be made again (the field's actors went);
+    /// the new root takes the hide, alpha and scale the list last gave.
+    /// </summary>
+    sealed class GuideBuffBody : IBuffBody
+    {
+        readonly LiveSession s;
+        Node3D applied;
+        bool hidden, shadowOff;
+        float alpha = 1f, ratio = 1f;
+        public GuideBuffBody(LiveSession s) => this.s = s;
+
+        /// <summary>The guide's model root, with the last hide, alpha and scale given again when it is a new one.</summary>
+        Node3D Root()
+        {
+            var root = s.OwnHelperNode(s.OwnGuideId);
+            if (root == null || ReferenceEquals(root, applied)) return root;
+            applied = root;
+            if (hidden) root.Visible = false;
+            if (shadowOff) FieldShadows.SetShadowEnabled(root, false);
+            if (alpha < 1f) NodeFade.Set(root, alpha, true);
+            if (ratio != 1f) root.Scale = Vector3.One * ratio;
+            return root;
+        }
+        public bool IsPc => false;
+        public bool IsLocalPlayer => false;
+        public bool IsDead => false;   // its own copy of the owner's stats at set up (cubecraft_1.cpp:368-373)
+        public bool HiddenFromLocal => false;
+        public void SetShadow(bool on)
+        {
+            shadowOff = !on;
+            if (Root() is { } r) FieldShadows.SetShadowEnabled(r, on);
+        }
+        public void SetListHidden(bool on) { }   // no name tag
+        public void SetHideReason3(bool on)
+        {
+            hidden = on;
+            if (Root() is { } r) r.Visible = !on;   // the guide has no other hide reason here
+        }
+        public void SetAlpha(float a)
+        {
+            alpha = a;
+            if (Root() is { } r) NodeFade.Set(r, a, true);
+        }
+        public void SetScale(float multiplier, float dt)
+        {
+            var r = Root();
+            if (ratio == multiplier) return;
+            ratio = BuffScale.Ease(ratio, multiplier, dt);
+            if (r != null) r.Scale = Vector3.One * ratio;
+        }
     }
 }
