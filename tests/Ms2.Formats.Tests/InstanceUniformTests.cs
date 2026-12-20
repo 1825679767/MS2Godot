@@ -42,9 +42,9 @@ public class InstanceUniformTests
         ["field_glow.gdshader"] = new[]
         {
             ("seq_alpha", "-1.0", "the glow twin of a mesh with an NiAlphaController (the same track as the mesh)"),
+            ("node_alpha", "1.0", "NodeFade.ApplyGlow (SetNodeAlpha on a glow twin): only the fade copy, built in the instance form by GlowFadeForm, while its mesh fades"),
             ("seq_flip_base", "-1.0", "the glow twin of a mesh with a kf-driven base flip (the same track as the mesh, !BAKED_SKIN)"),
             ("seq_flip_glow", "-1.0", "the glow twin of a mesh with a kf-driven glow flip (the same track as the mesh, !BAKED_SKIN)"),
-            ("node_alpha", "1.0", "NodeFade.ApplyGlow (SetNodeAlpha on a glow twin): only the fade copy, built in the instance form by GlowFadeForm, while its mesh fades"),
         },
         ["field_lit.gdshader"] = new[]
         {
