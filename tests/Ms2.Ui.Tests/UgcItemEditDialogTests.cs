@@ -634,6 +634,30 @@ public class UgcItemEditDialogTests
         Assert.That(r.Closed(), Is.True);
     }
 
+    /// <summary>OnRenameBox (uiugcitemeditdialog.cpp:2112-2127) after a failed start (BeginUpload's 0x2e7 notice): the dialog
+    /// closes, which zeroes the edit item (vfunc_67), so Restart then runs on the movie still playing its close tween (the item
+    /// cleared, the movie's restart); once the movie is gone (m_30 = 0) the same button restarts nothing.</summary>
+    [GameData]
+    [Test] public void AFailedStartClosesThenRestartsTheClosingMovie() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile();
+        var calls = new List<string>();
+        r.C.ItemWorn = id => calls.Add("worn " + id);
+        r.C.ShowRenameBox(r.MadeItem());
+        var box = r.Boxes[0];
+        r.M.Mode = () => 1;
+        box.InvokeCallback(0, null);
+        Assert.That(r.Common, Does.Contain(0x2e7), "BeginUpload's notice");
+        Assert.That(calls, Is.EqualTo(new[] { "worn 0" }), "Restart ran after the close");
+        Assert.That(r.Closed(), Is.True);
+        r.C.Host.Unload();   // the closed dialog's swf unloads (OnEndClose, uidialog.cpp:893): m_30 = 0
+        calls.Clear();
+        box.InvokeCallback(0, null);
+        Assert.That(calls, Is.Empty, "no restart without the movie");
+        Assert.That(r.Errs, Is.Empty);
+    }
+
     [GameData]
     [Test] public void TheCategoryClearsTheDesign() {
         var r = new Rig();

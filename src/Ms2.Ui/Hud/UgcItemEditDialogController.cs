@@ -922,14 +922,21 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (button != 0) return true;
         Manager.SetItemIconName(MadeItem, "");
         MadeItem = null;
-        if (!Manager.BeginUpload() || EditItemUid != 0) Close();
+        // OnRenameBox (@0x141b46070, uiugcitemeditdialog.cpp:2112-2127): a failed start closes; then an edit closes, else Restart.
+        // The close (vfunc_67) zeroes m_spEditItem, so after a failed start Restart runs too, on the movie still closing.
+        if (!Manager.BeginUpload()) Close();
+        if (EditItemUid != 0) Close();
         else Restart();
         return true;
     }
 
-    /// <summary>Restart (@0x141b40270): the item cleared (SetItem(0), as <see cref="ClearDesign"/>) and the movie's restart.</summary>
+    /// <summary>Restart (@0x141b40270, uiugcitemeditdialog.cpp:1101): nothing without the movie (m_30, zeroed when the closed
+    /// dialog's swf unloads, UISwfEntity::Unload uiswfentity.cpp:241-248); else the item cleared (SetItem(0), as
+    /// <see cref="ClearDesign"/>) and the movie's restart. A dialog still playing its close tween keeps its movie, so it restarts
+    /// as the client's does.</summary>
     void Restart()
     {
+        if (Host?.Entity == null) return;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
         Host.Invoke(Host.Entity, "restart");
