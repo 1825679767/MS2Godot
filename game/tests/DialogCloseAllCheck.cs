@@ -785,8 +785,8 @@ public partial class DialogCloseAllDriver : Node
     /// <summary>
     /// The stage bounds of what is shown under <paramref name="o"/>: visible leaves only (a hidden branch adds nothing),
     /// clipped as drawn: by a timeline mask layer (the siblings up to its clip depth), a script mask and a scroll rect
-    /// (0,0 to its size in the object's own space). A leaf with NaN or far-off bounds (a stale tween or an unset
-    /// position, e.g. -1498244224) adds nothing.
+    /// (its children shifted by its x,y, then clipped to 0,0 to its size in the object's own space). A leaf with NaN or
+    /// far-off bounds (a stale tween or an unset position, e.g. -1498244224) adds nothing.
     /// </summary>
     static Ms2.Avm2.Flash.RectD Shown(Ms2.Avm2.Flash.AsDisplayObject o, Ms2.Avm2.Flash.Mat parent)
     {
@@ -801,16 +801,18 @@ public partial class DialogCloseAllDriver : Node
         else
         {
             r = Ms2.Avm2.Flash.RectD.None;
+            // a scroll rect shows its children shifted by (-x,-y), then clipped to its size (below)
+            var cm = o.ScrollRect is { } so ? new Ms2.Avm2.Flash.Mat(1, 0, 0, 1, -so.X, -so.Y).Then(m) : m;
             var kids = c.Children;
             for (int i = 0; i < kids.Count; i++)
             {
                 var ch = kids[i];
-                if (ch.ClipDepth is not { } clip || clip <= 0) { r = r.Union(Shown(ch, m)); continue; }
+                if (ch.ClipDepth is not { } clip || clip <= 0) { r = r.Union(Shown(ch, cm)); continue; }
                 // a mask layer: the siblings above it up to its clip depth show only inside it
-                var mask = Sane(m.Apply(ch.Matrix.Apply(ch.LocalBounds())));
+                var mask = Sane(cm.Apply(ch.Matrix.Apply(ch.LocalBounds())));
                 var under = Ms2.Avm2.Flash.RectD.None;
                 int k = i + 1;
-                for (; k < kids.Count && kids[k].Depth <= clip; k++) under = under.Union(Shown(kids[k], m));
+                for (; k < kids.Count && kids[k].Depth <= clip; k++) under = under.Union(Shown(kids[k], cm));
                 r = r.Union(Clip(under, mask));
                 i = k - 1;
             }
