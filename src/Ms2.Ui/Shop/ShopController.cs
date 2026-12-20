@@ -1436,7 +1436,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 Price = r.Price, StarPoint = r.StarPointText.Length > 0, PayType = r.PayType,
                 Gift = gift ? 1 : 0, Receiver = gift ? name : "", Message = gift ? message : "",
             };
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType }, pa.SourceKind);
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }

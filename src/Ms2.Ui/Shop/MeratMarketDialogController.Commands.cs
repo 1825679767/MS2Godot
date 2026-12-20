@@ -1468,7 +1468,7 @@ public sealed partial class MeratMarketDialogController
         foreach (var r in rows)
         {
             var buy = MeratProductRules.BuildBuyPacket(r, pa.SourceKind, pa.ShopId, gift, name, message);
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, BasketIndex = r.BasketIndex }, pa.SourceKind);
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, BasketIndex = r.BasketIndex, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }

@@ -178,7 +178,7 @@ public sealed class PaybackDialogController : UiController
             return;
         }
         var buy = MeratProductRules.BuildBuyPacket(row, pa.SourceKind, pa.ShopId, false, "", "");
-        Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = row.Name, PayType = row.PayType }, pa.SourceKind);
+        Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = row.Name, PayType = row.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(row) }, pa.SourceKind);
         Purchases.Start(pa.SourceKind);
     }
 

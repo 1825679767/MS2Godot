@@ -198,6 +198,16 @@ public static class MeratProductRules
     public static bool IsUgcGiftable(bool isOwnUgc, Func<int, bool> feature) =>
         !isOwnUgc && feature != null && feature(0x45) && feature(0x46);
 
+    /// <summary>GetLevelLimitText (uimeratmarketcommon.cpp:930-947): the product's level limits (read unsigned) as the key's
+    /// level_only / level_range text when both are set, level_min with only the lowest, else level_max.</summary>
+    public static string LevelLimitText(short minLevel, short maxLevel, string key, Func<string, object[], string> commonKey)
+    {
+        int min = (ushort)minLevel, max = (ushort)maxLevel;
+        if (min > 0 && max > 0)
+            return min == max ? commonKey(key + "level_only", new object[] { min }) : commonKey(key + "level_range", new object[] { min, max });
+        return min > 0 ? commonKey(key + "level_min", new object[] { min }) : commonKey(key + "level_max", new object[] { max });
+    }
+
     /// <summary>
     /// CMeratMarketMan::CanBuyPremiumProduct (@0x140d5b280, meratmarketman.cpp:1745-1762) with its exact client check order
     /// and notices: IsJobAllowed (uimeratmarketcommon.cpp:899), IsLevelAllowed (:830), PC bang grade (FUN_140ebfe30, :867),
@@ -240,10 +250,7 @@ public static class MeratProductRules
             int max = maxRaw == 0 ? levelCap : maxRaw;
             if (playerLevel < min || max < playerLevel)
             {
-                string key = "s_meratmarket_error_buy_limit_";
-                notice?.Invoke((ushort)minLevel > 0 && maxRaw > 0
-                    ? (min == maxRaw ? commonKey(key + "level_only", new object[] { min }) : commonKey(key + "level_range", new object[] { min, maxRaw }))
-                    : (ushort)minLevel > 0 ? commonKey(key + "level_min", new object[] { min }) : commonKey(key + "level_max", new object[] { maxRaw }));
+                notice?.Invoke(LevelLimitText(minLevel, maxLevel, "s_meratmarket_error_buy_limit_", commonKey));
                 return false;
             }
         }

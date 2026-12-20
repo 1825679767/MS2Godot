@@ -48,6 +48,11 @@ public partial class HudScene
         q.CloseBill = () => { if (MarketBillOpen) marketBill.Close(); };
         q.MarkBasketLineBought = live.MeratHeld.MarkBasketLineBought;
         q.ClearBoughtBasketLines = live.MeratHeld.ClearBoughtBasketLines;
+        q.ProtectionTime = () => tables.PropertyProtectionTime;
+        q.UgcLimits = () => live.MeratHeld.SettleSettings;
+        q.AchieveGoal = (id, grade) => live.Achieves.DataOf(id)?.Grade(grade)?.Condition?.Goal ?? 0;
+        // no flow (a field run started without the login flow) counts as the field scene
+        q.SceneId = () => Flow.GameFlow.CurrentSceneId is int id and not 0 ? id : Ms2.Ui.Hud.QuitFlow.GameSceneId;
         q.ShowResult = (caption, message, _) =>
         {
             var d = MessageBoxQueue.Create(0, message, null, "");
