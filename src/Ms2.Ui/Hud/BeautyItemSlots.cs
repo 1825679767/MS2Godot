@@ -31,6 +31,10 @@ public sealed class BeautyItemSlots
     /// gives a new item its extra data's starting values; host-set. Unset, a new item keeps zero appearance floats.</summary>
     public Func<ItemData, ItemCustomizeModel> Customize;
 
+    /// <summary>The colours CItemExtraData::InitColorsFromPalette gives a new item (itemextradata.cpp:165-172): the item model's palette default,
+    /// null for an item without one; host-set (the palette tables are the render side's). Unset, a new item keeps its zero colour.</summary>
+    public Func<int, EquipColor?> DefaultColor;
+
     /// <summary>The client's rand() for the starting values a new item picks.</summary>
     public Random Rng = Random.Shared;
 
@@ -98,8 +102,9 @@ public sealed class BeautyItemSlots
     /// logs and returns false) and for one whose slot is unknown (slot 0 is the skin slot, which a put-on would take off the real skin). The uid is set by the caller (GenerateUniqueId). FUN_140523c40's CreateExtraData (itemdata.cpp:1430-1450) runs
     /// the extra data's vfunc_4, which gives a hair its part scales and pony positions, a face decal its place and scale and a cap
     /// its preset, rotation and size (<see cref="ItemCustomizeModel.NewAppearance"/>); without them a hair that takes its size from
-    /// the item would preview at size 0. STILL-OPEN: CreateExtraData's default colours and the item's status, socket and transfer
-    /// blocks are not built; the record keeps its zero colour.
+    /// the item would preview at size 0, and InitColorsFromPalette gives it the model's palette default colours (<see cref="DefaultColor"/>;
+    /// a record with a uid draws its own colours as they are, so a zero one would draw black). The item's status, socket and transfer
+    /// blocks are not built: nothing the preview draws or edits reads them.
     /// </summary>
     public EquipItem NewItem(int itemId)
     {
@@ -113,6 +118,7 @@ public sealed class BeautyItemSlots
             Rarity = d.Rank == 0 ? 1 : d.Rank,
             Slot = slot,
             Appearance = Customize?.Invoke(d)?.NewAppearance(slot, Rng) ?? CreateItem.DefaultAppearance(slot),
+            Color = DefaultColor?.Invoke(itemId) ?? default,
         };
     }
 }

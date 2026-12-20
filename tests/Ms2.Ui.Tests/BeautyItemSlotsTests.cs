@@ -90,4 +90,16 @@ public class BeautyItemSlotsTests
         Assert.That(s.NewItem(41).Rarity, Is.EqualTo(1));
         Assert.That(s.NewItem(99), Is.Null);
     }
+
+    [Test]
+    public void ANewPreviewItemTakesThePaletteDefaultColoursTheHostGives()
+    {
+        var (s, items) = Make();
+        items[42] = new ItemData { Type = 1, Subtype = 5, ItemPreset = 4 };
+        items[43] = new ItemData { Type = 1, Subtype = 5, ItemPreset = 4 };
+        var dye = new EquipColor(new Rgba(1, 2, 3, 255), new Rgba(4, 5, 6, 255), new Rgba(7, 8, 9, 255), 2, 17);
+        s.DefaultColor = id => id == 42 ? dye : null;
+        Assert.That(s.NewItem(42).Color, Is.EqualTo(dye));
+        Assert.That(s.NewItem(43).Color.IsDyed, Is.False, "an item without a palette default keeps no dye");
+    }
 }
