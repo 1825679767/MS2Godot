@@ -18,8 +18,9 @@ public sealed class EquipItem {
     /// item is worn on (FUN_14052a170, item.cpp:1629-1641): 2 for the second outfit tab (OnItemPutOn kind 2,
     /// scenestategame.cpp:3103; FieldAddUser's outfit list, :11263), 5 for the held item (pc.cpp:3443). -1: the item data's layer.</summary>
     public int Variant = -1;
-    /// <summary>A copy of the record (CItem::Clone): the fields and the appearance floats are copied; the nested blocks (options, enchant, limit break, transfer, socket, ugc, stat and special data) are shared with the original, so they must not be edited through a copy.</summary>
-    public EquipItem Clone() { var c = (EquipItem) MemberwiseClone(); c.Appearance = (float[]) (Appearance ?? Array.Empty<float>()).Clone(); return c; }
+    /// <summary>A copy of the record (CItem::Clone): the fields and the appearance floats are copied; the nested blocks (options, enchant, limit break, transfer, socket, ugc, stat and special data) are shared with the original, so they must not be edited through a copy. CItem::Clone (item.cpp:2709) leaves m_strName out: the copy's
+    /// <see cref="IconName"/> is "".</summary>
+    public EquipItem Clone() { var c = (EquipItem) MemberwiseClone(); c.Appearance = (float[]) (Appearance ?? Array.Empty<float>()).Clone(); c.IconName = ""; return c; }
     /// <summary>Hair: back length, back pos 1, 2 (x,y,z each), front length, front pos 1, 2. Decal: 4 floats. Cap: 4 vec3 + 1 float. Else empty.</summary>
     public float[] Appearance = Array.Empty<float>();
     /// <summary>Badge records only: the worn gem's slot (CItem m_5c, GetSlot): the record's first u8, as
@@ -54,6 +55,10 @@ public sealed class EquipItem {
     public UgcLook Ugc;
     /// <summary>The UGC block's blueprint (CItemUgc::m_blueprint, CItem::GetBlueprintData item.cpp:2045); null without the block.</summary>
     public UgcBlueprint Blueprint;
+    /// <summary>CItem m_strName (CItem::SetName @0x140529fd0, item.cpp:969; "" from the constructor :709): client-only, never read
+    /// or written on the wire (ReadFromStream leaves it). The icon path CItem::GetIconPath (:2321) answers first; the UGC design
+    /// dialogs' result boxes set it on the bag item, so every view of the item draws the capture while the box is up.</summary>
+    public string IconName = "";
     /// <summary>CItemStatus (itemsocketsystemutil.cpp:1868): the option sets, the enchant and the limit break.</summary>
     public ItemOptions Options = new();
     public ItemEnchant Enchant = new();

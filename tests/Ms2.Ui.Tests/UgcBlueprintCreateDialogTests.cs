@@ -253,7 +253,7 @@ public class UgcBlueprintCreateDialogTests
         // :5314-5315: the made item draws the captured icon (CItem::GetIconPath's m_strName, item.cpp:2321); FUN_140c37f90 clears it
         Assert.That(r.Boxes[0].ItemEntry.Item.GetIconPath(r.C.Model.Tables), Is.EqualTo(r.M.CaptureFilePath));
         r.Boxes[0].Callback(0, r.Boxes[0]);
-        Assert.That(made.Name, Is.Empty);
+        Assert.That(made.IconName, Is.Empty);
         Assert.That(made.GetIconPath(r.C.Model.Tables), Is.EqualTo(made.Data.IconPath), "the data's icon again");
         Assert.That(r.C.MadeItem, Is.Null);
         Assert.That(r.Closed_(), Is.True);

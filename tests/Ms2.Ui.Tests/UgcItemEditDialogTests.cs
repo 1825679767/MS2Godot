@@ -589,8 +589,38 @@ public class UgcItemEditDialogTests
         Assert.That(r.M.CaptureFilePath, Is.Not.Empty.And.Not.EqualTo(designIcon));
         Assert.That(r.Boxes[0].ItemEntry.Item.GetIconPath(r.C.Model.Tables), Is.EqualTo(r.M.CaptureFilePath));
         r.Boxes[0].InvokeCallback(0, null);
-        Assert.That(made.Name, Is.Empty);
+        Assert.That(made.IconName, Is.Empty);
         Assert.That(made.GetIconPath(r.C.Model.Tables), Is.EqualTo(designIcon));
+    }
+
+    /// <summary>SetName goes on the bag's CItem (FindItemByUid, uiugcitemeditdialog.cpp:1999-2002): while the box is up every view of
+    /// that bag item (another slot copy, the quick slot path of the record) draws the capture and the bag redraws the item; the
+    /// button clears it for all of them (:2117). CItem::Clone (item.cpp:2709) leaves m_strName out.</summary>
+    [GameData]
+    [Test] public void TheCapturedIconIsOnTheBagItemForEveryViewUntilTheButton() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile();
+        var changed = new List<long>();
+        r.M.ItemIconChanged = changed.Add;
+        var tables = r.C.Model.Tables;
+        var record = new Ms2.Net.Packets.EquipItem { Id = r.DesignId(), Uid = 0x99, Rarity = 1, Amount = 1 };
+        var shown = InventoryController.ToItem(record, tables.Items);
+        var slot = InventoryController.ToItem(record, tables.Items);
+        string designIcon = slot.GetIconPath(tables);
+        r.C.ShowRenameBox(shown);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That(record.IconName, Is.EqualTo(r.M.CaptureFilePath), "on the bag record");
+        Assert.That(slot.GetIconPath(tables), Is.EqualTo(r.M.CaptureFilePath), "another view of the bag item");
+        Assert.That(Ms2.Ui.Items.Item.GetIconPath(record, tables.Items.Get(record.Id), tables), Is.EqualTo(r.M.CaptureFilePath), "the record's path");
+        Assert.That(changed, Is.EqualTo(new[] { 0x99L }), "the bag redraws the item");
+        Assert.That(slot.Clone().IconName, Is.Empty, "CItem::Clone leaves m_strName out");
+        Assert.That(slot.Clone().GetIconPath(tables), Is.EqualTo(designIcon));
+        Assert.That(record.Clone().IconName, Is.Empty);
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(record.IconName, Is.Empty);
+        Assert.That(slot.GetIconPath(tables), Is.EqualTo(designIcon));
+        Assert.That(changed, Is.EqualTo(new[] { 0x99L, 0x99L }));
     }
 
     [GameData]

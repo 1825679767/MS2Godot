@@ -910,7 +910,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var up = Manager.Current;
         if (up == null || up.Kind is not (1 or 2 or 7) || up.ChainedImage == null) return;
         MadeItem = item;
-        item.Name = Manager.CaptureFilePath;
+        Manager.SetItemIconName(item, Manager.CaptureFilePath);
         string text = up.Kind == 2 ? ByKey("s_msg_ugc_item_edit_complete_cube") : Model.Tables.Common(0x2ee) ?? "";
         var box = MessageBoxQueue.CreateWithCallback(text, 0x11, OnRenameBox);
         box.SetItemEntry(item, ItemName(), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
@@ -920,7 +920,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     bool OnRenameBox(int button, MessageBoxData box)
     {
         if (button != 0) return true;
-        if (MadeItem != null) MadeItem.Name = "";
+        Manager.SetItemIconName(MadeItem, "");
         MadeItem = null;
         if (!Manager.BeginUpload() || EditItemUid != 0) Close();
         else Restart();

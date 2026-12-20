@@ -614,6 +614,19 @@ public sealed class UgcManager
     /// <summary>CommonResource UGC_ICON_CAPTURE_FILE_FULL_PATH (commonresource.cpp:108), defaulting to <see cref="UploadIconPath"/>.</summary>
     public string CaptureFilePath =>
         Tables?.CommonResource("UGC_ICON_CAPTURE_FILE_FULL_PATH") is { Length: > 0 } p ? p : UploadIconPath;
+    /// <summary>Ours: the bag's redraw of one item uid (the item book's Changed), so its slot and tooltip pick up a new icon
+    /// name; unset, nothing.</summary>
+    public Action<long> ItemIconChanged;
+
+    /// <summary>CItem::SetName (@0x140529fd0, item.cpp:969) from the design dialogs' result boxes (uiugcitemeditdialog.cpp:2002,
+    /// :2117; uiitemblueprintcreatedialog.cpp:5315, :5447): the made item's icon name, which lives on the bag record so every view
+    /// of the item draws it, then the bag's redraw of the item.</summary>
+    public void SetItemIconName(Ms2.Ui.Items.Item item, string name)
+    {
+        if (item == null) return;
+        item.IconName = name;
+        ItemIconChanged?.Invoke(item.Uid);
+    }
     /// <summary>SaveBufferToFileW(path, D3DXIFF_PNG, target, rect, 0): the back buffer's left, top, right, bottom written as a
     /// PNG at the client path; false when it is not written.</summary>
     public Func<string, int, int, int, int, bool> SaveBuffer = (_, _, _, _, _) => false;

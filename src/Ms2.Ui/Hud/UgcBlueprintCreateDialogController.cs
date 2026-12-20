@@ -317,6 +317,9 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         return true;
     }
 
+    /// <summary>The host's item-gained chat line (MessengerBrowser.AddTakeItemLine); unset, none.</summary>
+    public Action<Ms2.Ui.Items.Item, uint> ItemLine;
+
     /// <summary>
     /// OnItemEditComplete (@0x140c36b40, uiitemblueprintcreatedialog.cpp:5305): the server's made item; with this dialog's own upload
     /// current and its chained icon upload set (GetImage, <see cref="UgcUploadCtrl.ChainedImage"/>), the made item takes the icon
@@ -324,21 +327,18 @@ public sealed class UgcBlueprintCreateDialogController : UiController
     /// (type 0x11) shows it with the name; its first button clears the item's name and the made item and closes the dialog
     /// (FUN_140c37f90, :5446).
     /// </summary>
-    /// <summary>The host's item-gained chat line (MessengerBrowser.AddTakeItemLine); unset, none.</summary>
-    public Action<Ms2.Ui.Items.Item, uint> ItemLine;
-
     public bool OnItemEditComplete(Ms2.Ui.Items.Item item)
     {
         if (item == null || Upload == null || Manager.Current != Upload || Upload.ChainedImage == null) return false;
         MadeItem = item;
-        item.Name = Manager.CaptureFilePath;
+        Manager.SetItemIconName(item, Manager.CaptureFilePath);
         string name = Name();
         var box = MessageBoxQueue.Create(0x11, ByKey("s_blueprint_msg_item_edit_complete"), null, "");
         ItemLine?.Invoke(item, item.Count);   // FUN_1412750f0(item, count, 0x2ba, 0x2b9) (:5319)
         box.SetItemEntry(item, name, 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);   // GetTrimmedName (:5320-5321)
         box.Callback = (r, _) =>
         {
-            if (r == 0) { if (MadeItem != null) MadeItem.Name = ""; MadeItem = null; ItemId = 0; Close(); }
+            if (r == 0) { Manager.SetItemIconName(MadeItem, ""); MadeItem = null; ItemId = 0; Close(); }
             return true;
         };
         ShowData(box);

@@ -5674,6 +5674,7 @@ public partial class HudScene : Node, IUiStageHost
             PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync,
             CancelPosts = Ms2Godot.Net.ProfileImageService.CancelUploads,
             FindItemId = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid)?.Id ?? 0,
+            ItemIconChanged = uid => Ms2Godot.Net.LiveSession.Instance?.Items.NotifyChanged(uid),
             SendProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcProfileImageRequest(key)),
             SendWeddingProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcWeddingProfileImageRequest(key)),
             WeddingEnabled = () => Ms2Godot.Net.LiveSession.Instance?.Wedding.IsEnabled() ?? true,

@@ -74,8 +74,8 @@ public partial class LiveSession
         shot("ugcdesign_result.png");
         if (result != null) hud.BagBoxAnswerScripted(result, 0, "");
         await frames(30);
-        GD.Print($"live: {step}: after the button, made item name \"{made?.Name}\", dialog {(c.IsClosed ? "closed" : "open")}");
-        check($"{step}: the button clears the icon name", made != null && made.Name.Length == 0);
+        GD.Print($"live: {step}: after the button, made item icon name \"{made?.IconName}\", dialog {(c.IsClosed ? "closed" : "open")}");
+        check($"{step}: the button clears the icon name", made != null && made.IconName.Length == 0);
         await frames(120);
         shot("ugcdesign_after.png");
         return true;
