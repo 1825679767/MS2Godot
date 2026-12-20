@@ -458,7 +458,9 @@ public sealed partial class FieldCubes : Node
 
     // drawn when the area shows it and it is not away; in collision when the area keeps it and the away does not take it:
     // group 5 (out) or the cube's own group (in), no query takes group 5, so out is no layer; a generated cube's function cube
-    // state wrote 9 or 5 after them (FUN_141227cd0, StateGroup)
+    // state wrote 9 or 5 after them (FUN_141227cd0, StateGroup). Deliberate difference: the client's state write of 9 on a cube
+    // the area rule took out puts it back in collision until the next area pass; here the area's off wins (only a plot resize
+    // racing a state change reaches it, and the cube is undrawn and out of the plot then)
     void ApplyPlaced(Placed p)
     {
         if (p.Node != null) p.Node.Visible = p.Shown && !p.Away;
