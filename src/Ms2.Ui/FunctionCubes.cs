@@ -22,16 +22,24 @@ namespace Ms2.Ui;
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
 /// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
 /// FieldCubes.Animated.cs); the state sound plays through <see cref="Sounds"/> at the cube's point.
-/// STILL-OPEN: the collision groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the
-/// home-made, nurturing and notice cube
-/// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
-/// (StateUseFurnitureData). The camera modes of UpdateCameraEffect (@0x141227950) have no content: only the objects
-/// 30000003-30000008 set a camera and no item installs one (<see cref="Ms2.Formats.World.ObjectData.FunctionCube.Camera"/>).
+/// A still state played by the server's record (FUN_141226c20's !bFlag tail) puts a generated cube's box in group 9 or 5
+/// (FUN_141227cd0, <see cref="Cube.CollisionGroup"/>; FieldCubes applies it). The same tail's forbid sets (FUN_141227dd0
+/// @0x141227dd0, :1005, through FUN_141231ce0 @0x141231ce0) have no visible effect: their reader FUN_141231eb0 (@0x141231eb0,
+/// :2889) has no caller in the KMS exe, and no object of the KMS or GMS2 data sets a forbid flag, so they are not kept. The
+/// home-made cubes are <see cref="HomemadeState"/>, <see cref="HomemadeCubeActionState"/> and the fields here, the
+/// nurturing ones <see cref="Nurturing"/>, the notice cube's popup (ShowNotice / HideNotice @0x141227780, :877)
+/// <see cref="Hud.UgcCubeNoticePopupController"/>, the furniture state 0x29 <see cref="UseFurnitureState"/>. The camera modes of UpdateCameraEffect (@0x141227950) have no content:
+/// only the objects 30000003-30000008 set a camera and no item installs one
+/// (<see cref="Ms2.Formats.World.ObjectData.FunctionCube.Camera"/>).
 /// </summary>
 public sealed class FunctionCubes
 {
     public sealed class Cube
     {
+        /// <summary>The group FUN_141227cd0 last put the cube's generated box in (<see cref="CollisionGroupOf"/>): 9 or 5; 0 when
+        /// no state wrote one yet (the made cube's first state is played with bFlag set, so the box keeps its own group). The
+        /// host applies it to a cube whose entity is generated (property 0x38141815, the install's generatePhysX).</summary>
+        public int CollisionGroup { get; internal set; }
         /// <summary>m_strId: "objCode_cellKey" (SetId @0x141226b80, set by FUN_1410d0000 :3352).</summary>
         public string Id { get; internal set; }
         /// <summary>The object's function cube row (ObjectData m_cube), null for a pending cube.</summary>
@@ -425,6 +433,21 @@ public sealed class FunctionCubes
         c.Sound = c.Data.Effects[state];
         PlaySound(c);
         UpdateHomemadeLoopSound(c);
+        // FUN_141226c20's !bFlag tail: FUN_141227cd0 (@0x141227cd0, :988-1001) on a still state
+        if (!init && state < 3) c.CollisionGroup = CollisionGroupOf(c.Data, state);
+    }
+
+    /// <summary>FUN_141227cd0 (@0x141227cd0, functioncubeobject.cpp:988-1001): the PhysX group a still state puts a generated
+    /// cube's box in: 9 (collides) when the row's physics of the state (+0x80, ZeroPhysics / FirstPhysics / SecondPhysics) is
+    /// set, else 5 (no query takes it). 0 for a move or no row.</summary>
+    public static int CollisionGroupOf(ObjectData.FunctionCube row, int state) =>
+        row == null || state is < 0 or >= 3 ? 0 : row.Physics[state] != 0 ? 9 : 5;
+
+    /// <summary>The cube at the placed cell key (the client keys its cubes by id; one cube per cell), null for none.</summary>
+    public Cube AtCell(int cellKey)
+    {
+        foreach (var c in cubes.Values) if (c.CellKey == cellKey) return c;
+        return null;
     }
 
     /// <summary>vfunc_11 (@0x141226950, functioncubeobject.cpp:656-670): the kept sound stops, then the state's sound, when

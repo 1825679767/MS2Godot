@@ -599,6 +599,92 @@ public class FunctionCubesTests
         Assert.That(dialogs, Is.GreaterThan(0), "the bank and trigger tool items");
         Assert.That(furniture, Is.GreaterThan(0));
     }
+    // a switch whose box is solid off and in its second state and open on (ZeroPhysics 1, FirstPhysics 0, SecondPhysics 1)
+    static readonly ObjectData Gate = Obj("UseKfm=\"1\" ControlType=\"Switch\" StateChangeAction=\"ActionKey\" DefaultState=\"0\" " +
+        "ZeroSeq=\"Closed_A\" FirstSeq=\"Opened_A\" FirstIngSeq=\"Open_A\" ZeroPhysics=\"1\" FirstPhysics=\"0\" SecondPhysics=\"1\"");
+
+    /// <summary>FUN_141227cd0 (@0x141227cd0, functioncubeobject.cpp:988-1001) from FUN_141226c20's !bFlag tail: a still state
+    /// puts the generated box in group 9 when the state's physics is set, else 5; a move with a sequence writes nothing until
+    /// its end settles it; the made cube's first state (vfunc_12(state, true)) writes nothing.</summary>
+    [Test]
+    public void AStillStatePutsTheGeneratedBoxInItsPhysicsGroup()
+    {
+        var t = new FunctionCubes();
+        var c = Place(t, Gate);
+        Assert.That(c.CollisionGroup, Is.Zero, "the made cube keeps its box's own group");
+        Set(t, Update(t, c.Id, 1, 0));
+        Assert.That(c.CollisionGroup, Is.EqualTo(5), "FirstPhysics 0: no query takes it");
+        Set(t, Update(t, c.Id, 0, 0));
+        Assert.That(c.CollisionGroup, Is.EqualTo(9));
+        t.Apply(new FunctionCubeState(c.Id, 1, true));
+        Assert.That((c.State, c.CollisionGroup), Is.EqualTo((4, 9)), "the move into on plays Open_A and writes nothing");
+        Assert.That(t.CompleteMoveSequence(c.Id), Is.True);
+        Assert.That((c.State, c.CollisionGroup), Is.EqualTo((1, 5)), "its end settles in state 1");
+        t.Apply(new FunctionCubeState(c.Id, 2, true));
+        Assert.That((c.State, c.CollisionGroup), Is.EqualTo((2, 9)), "a move without a sequence goes straight to its still state");
+        Assert.That(FunctionCubes.CollisionGroupOf(Gate.Cube, 3), Is.Zero);
+        Assert.That(FunctionCubes.CollisionGroupOf(null, 0), Is.Zero);
+        Assert.That(t.AtCell(Key), Is.SameAs(c));
+        Assert.That(t.AtCell(Key + 1), Is.Null);
+    }
+
+    /// <summary>
+    /// The whole list: every install item with a function cube placed through the cube map, then each still state: the group
+    /// is 9 or 5 by the object's ZeroPhysics / FirstPhysics / SecondPhysics. Prints how many install generatePhysX and how many
+    /// of those change their box per state.
+    /// </summary>
+    [Test, GameData]
+    public void EveryInstallItemsStatesPutItsBoxInThePhysicsGroup()
+    {
+        using var packs = new PackSet(RcGap.Data(DataSets.Var));
+        var items = new ItemDataTable(packs);
+        var objects = new Dictionary<int, ObjectData>();
+        ObjectData ObjectOf(int code) => objects.TryGetValue(code, out var o) ? o : objects[code] = ObjectData.Load(packs, (uint)code);
+        var ids = new SortedSet<int>();
+        var idAttr = new Regex("<item id=\"(\\d+)\"", RegexOptions.Compiled);
+        foreach (var n in packs.List("Xml"))
+        {
+            if (n.StartsWith("itemdata/", StringComparison.Ordinal))
+                foreach (Match m in idAttr.Matches(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", n))))
+                    ids.Add(int.Parse(m.Groups[1].Value));
+            else if (n.StartsWith("item/", StringComparison.Ordinal) && Regex.Match(n, @"/(\d+)\.xml$") is { Success: true } f)
+                ids.Add(int.Parse(f.Groups[1].Value));
+        }
+        var bad = new List<string>();
+        int cubes = 0, generated = 0, changing = 0, off = 0, key = 0;
+        var sample = new List<int>();
+        foreach (int id in ids)
+        {
+            var d = items.Get(id);
+            if (d == null || d.InstallObjCode == 0) continue;
+            var o = ObjectOf(d.InstallObjCode);
+            if (o == null || !o.Cube.Enabled) continue;
+            var map = new CubeCellMap { InstallObjectOf = i => i == id ? (d.Subtype, o) : null };
+            key = (key + 1) & 0xffff;
+            if (!map.Place(key, new CubeItemInfo { ItemId = id }, _ => true) || map.Functions.AtCell(key) is not { } c) { bad.Add($"{id}: not placed"); continue; }
+            cubes++;
+            if (c.CollisionGroup != 0) bad.Add($"{id}: made cube wrote group {c.CollisionGroup}");
+            var ph = o.Cube.Physics;
+            bool differs = ph[0] != ph[1] || ph[1] != ph[2];
+            if (d.InstallGeneratePhysX != 0)
+            {
+                generated++;
+                if (differs) { changing++; if (sample.Count < 8) sample.Add(id); }
+            }
+            for (int s = 0; s < 3; s++)
+            {
+                map.Functions.Apply(new FunctionCubeState(c.Id, s, false));
+                int want = ph[s] != 0 ? 9 : 5;
+                if (want == 5) off++;
+                if (c.State != s || c.CollisionGroup != want) bad.Add($"{id}: state {s} group {c.CollisionGroup}, physics {ph[s]}");
+            }
+        }
+        TestContext.Progress.WriteLine($"{DataSets.Var}: {cubes} install items with a function cube, {generated} generate their box, " +
+            $"{changing} of those change it per state ({off} still states out of collision over all), e.g. {string.Join(" ", sample)}");
+        Assert.That(bad, Is.Empty);
+        Assert.That(cubes, Is.GreaterThan(300));
+    }
+
     // FunctionCubePacket.NurturingError (KMS mode 0x0D, GMS2 12): i64 owner, unicode id, i32 error
     static FunctionCubeReply NestError(FunctionCubes t, long owner, string id, int error, ProtocolProfile profile = null)
     {

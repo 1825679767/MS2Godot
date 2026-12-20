@@ -112,6 +112,12 @@ public sealed partial class FieldCubes : Node
         // the area rule's draw and collision (FUN_1410c3670, DrawsPlacedAt), the away (FUN_1410caf20: undrawn, and out of
         // collision unless ground), and the layer the body is on now
         public bool Shown = true, Colliding = true, Away, AwayOff, LayerOn = true;
+        // a generated box (property 0x38141815) and the group its function cube's state last wrote (FUN_141227cd0: 9 or 5, 0
+        // none): the area and away writes after it put the box back in its own group or in 5, so they clear it
+        public bool Generated;
+        public int StateGroup;
+        // the group the body's layer is on now (LayerOn)
+        public int LayerGroup;
         // the NIF drawn (FieldCubes.Furniture.cs) and the last bone looked up on it, kept: the pose asks every frame
         public ModelData Model;
         public string BoneName;
@@ -190,6 +196,7 @@ public sealed partial class FieldCubes : Node
         attached = true;
         cells.Changed += OnChanged;
         cells.AreaApplied += OnArea;
+        if (cells.Functions != null) cells.Functions.StateChanged += OnCubeState;
         Net.ProfileImageService.Looks.Ready += OnLookReady;
         // what the map holds already (a LoadCubes or a LoadUgcMap before the field was ready)
         foreach (int key in fb.MapCubes.Keys)
@@ -207,6 +214,7 @@ public sealed partial class FieldCubes : Node
         attached = false;
         cells.Changed -= OnChanged;
         cells.AreaApplied -= OnArea;
+        if (cells.Functions != null) cells.Functions.StateChanged -= OnCubeState;
         Net.ProfileImageService.Looks.Ready -= OnLookReady;
         ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
         turns.Clear();
@@ -234,6 +242,7 @@ public sealed partial class FieldCubes : Node
                 if (placed.TryGetValue(c.Key, out var was))
                 {
                     bool shown = was.Shown, colliding = was.Colliding;
+                    int stateGroup = was.StateGroup;
                     float from = turns.TryAt(c.Key, out float mid) ? mid : was.Rotation;
                     // a KFM function cube's actor is the cube's entity (cubemapinformationservice_3.cpp:2636-2642): the turn keeps
                     // it, with its sequence and state, at its base turned to the new rotation; the cube's bodies are made again
@@ -254,6 +263,7 @@ public sealed partial class FieldCubes : Node
                     {
                         now.Shown = shown;
                         now.Colliding = colliding;
+                        if (now.Generated) now.StateGroup = stateGroup;
                         ApplyPlaced(now);
                         if (from != c.Rotation)
                         {
@@ -356,7 +366,9 @@ public sealed partial class FieldCubes : Node
         bool isKfmFunc = e.Raw.ModelName == "MS2FunctionCubeKFM" || (e.Flat != null && e.Flat.Mixins.Contains("Actor"));
         bool generate = d.InstallGeneratePhysX != 0;
         if (me == null && !isKfmFunc && !generate) { NoModel++; return; }
-        var p = new Placed { Entity = e, Group = GroupOf(d, e) };
+        var p = new Placed { Entity = e, Group = GroupOf(d, e), Generated = generate };
+        p.LayerGroup = p.Group;
+        if (generate) p.StateGroup = cells.Functions?.AtCell(key)?.CollisionGroup ?? 0;
         var xf = ModelBuilder.ToGodot(e.Transform);
         if (isKfmFunc && keptActor != null)
         {
@@ -445,15 +457,29 @@ public sealed partial class FieldCubes : Node
     }
 
     // drawn when the area shows it and it is not away; in collision when the area keeps it and the away does not take it:
-    // group 5 (out) or the cube's own group (in), no query takes group 5, so out is no layer
+    // group 5 (out) or the cube's own group (in), no query takes group 5, so out is no layer; a generated cube's function cube
+    // state wrote 9 or 5 after them (FUN_141227cd0, StateGroup). Deliberate difference: the client's state write of 9 on a cube
+    // the area rule took out puts it back in collision until the next area pass; here the area's off wins (only a plot resize
+    // racing a state change reaches it, and the cube is undrawn and out of the plot then)
     void ApplyPlaced(Placed p)
     {
         if (p.Node != null) p.Node.Visible = p.Shown && !p.Away;
-        bool on = p.Colliding && !p.AwayOff;
-        if (p.LayerOn == on) return;
+        bool on = p.Colliding && !p.AwayOff && p.StateGroup != 5;
+        int group = p.StateGroup == 9 ? 9 : p.Group;
+        if (p.LayerOn == on && p.LayerGroup == group) return;
         p.LayerOn = on;
-        if (p.Body != null) p.Body.CollisionLayer = on ? GroupLayer(p.Group) : 0u;
-        if (p.Overlap.IsValid) fb.TwoSided.SetBodyLayer(p.Overlap, on ? 1u << p.Group : 0u);
+        p.LayerGroup = group;
+        if (p.Body != null) p.Body.CollisionLayer = on ? GroupLayer(group) : 0u;
+        if (p.Overlap.IsValid) fb.TwoSided.SetBodyLayer(p.Overlap, on ? 1u << group : 0u);
+    }
+
+    // FUN_141226c20's FUN_141227cd0 (functioncubeobject.cpp:988-1001): a function cube's still state puts its generated box in
+    // group 9 or 5 (FunctionCubes.CollisionGroupOf); a cube without a generated entity is left as it is
+    void OnCubeState(Ms2.Ui.FunctionCubes.Cube c)
+    {
+        if (c == null || c.CollisionGroup == 0 || !placed.TryGetValue(c.CellKey, out var p) || !p.Generated) return;
+        p.StateGroup = c.CollisionGroup;
+        ApplyPlaced(p);
     }
 
     // FieldBuilder's group bodies: group 0 on the StaticBody3D default layer 1, group n on bit n
@@ -670,6 +696,8 @@ public sealed partial class FieldCubes : Node
         {
             p.Away = isAway;
             p.AwayOff = isAway && !cells.AwayCollides(key);
+            // a cube that is not ground takes group 5 away and its PropCollisionGroup back (:3153-3156, :3666-3670)
+            if (!cells.AwayCollides(key)) p.StateGroup = 0;
             ApplyPlaced(p);
             return;
         }
@@ -733,6 +761,8 @@ public sealed partial class FieldCubes : Node
             bool on = cells.ShowsMapCell(key);
             if (placed.TryGetValue(key, out var p))
             {
+                // the rule writes the group only on a change (0x7e5f4195: 5 going out, PropCollisionGroup coming in, :4757-4778)
+                if (p.Colliding != on) p.StateGroup = 0;
                 p.Shown = on;
                 p.Colliding = on;
                 ApplyPlaced(p);

@@ -5538,8 +5538,11 @@ public partial class LiveSession
             }
             if (step.StartsWith("cubeuse"))      // cubeuse[:range]: a run to the nearest function cube, then the use of the nearest usable one (vfunc_8's request)
             {
-                float range = step.Length > 8 ? float.Parse(step[8..]) : 300;
-                if (live.NearestFunctionCube() is { } near)
+                // cubeuse:<range>:<item>: only the cubes of that item
+                var ua = step.Length > 8 ? step[8..].Split(':') : System.Array.Empty<string>();
+                float range = ua.Length > 0 ? float.Parse(ua[0]) : 300;
+                int onlyItem = ua.Length > 1 ? int.Parse(ua[1]) : 0;
+                if ((onlyItem == 0 ? live.NearestFunctionCube() : live.NearestFunctionCubeOfItem(onlyItem, float.MaxValue)) is { } near)
                 {
                     var at = new Vector3(near.Position.X, near.Position.Z, -near.Position.Y);
                     float dist = hud.DriveTowardScripted(at, false);
@@ -5547,9 +5550,15 @@ public partial class LiveSession
                     hud.DriveEnd(); hud.FaceScripted(at); await frames(60);
                     GD.Print($"live: combat {step}: at {dist:F0} from {near.Id}");
                 }
-                var c = live.UseNearestFunctionCube(range);
+                var c = onlyItem == 0 ? live.UseNearestFunctionCube(range) : live.UseNearestFunctionCubeOfItem(range, onlyItem);
                 GD.Print($"live: combat {step}: {(c != null ? $"use sent for {c.Id} (item {c.ItemId}, state {c.State})" : "no usable cube in range")}");
                 await frames(180);
+                // the state the server's answer left and the box group it wrote (a generated cube's still state: 9 or 5)
+                if (c != null)
+                {
+                    var body = (live.player?.GetParent() as Field)?.PlacedCubes?.BodyAt(c.CellKey);
+                    GD.Print($"live: combat {step}: {c.Id} state {c.State}, group {c.CollisionGroup}, box layer {body?.CollisionLayer.ToString() ?? "none"}");
+                }
                 Shot("cubeuse.png");
                 continue;
             }
@@ -9524,5 +9533,34 @@ public partial class LiveSession
 
     /// <summary>The field's navmesh debug node, the guidewatch step's route source.</summary>
     static readonly NodePath NavDebugPath = "NavDebug";
+
+    /// <summary>The cubeuse step's pick of one item's cubes (a scripted run's pick, not the client's): the nearest usable cube of
+    /// <paramref name="item"/> within <paramref name="range"/> of the own pc, or null.</summary>
+    Ms2.Ui.FunctionCubes.Cube NearestFunctionCubeOfItem(int item, float range)
+    {
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null || OwnPlayer == null) return null;
+        var g = OwnPlayer.GlobalPosition;
+        var at = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        Ms2.Ui.FunctionCubes.Cube found = null;
+        float best = range;
+        foreach (var c in cubes.All)
+        {
+            if (c.ItemId != item || !c.Usable) continue;
+            float d = System.Numerics.Vector3.Distance(at, c.Position);
+            if (d <= best) { found = c; best = d; }
+        }
+        return found;
+    }
+
+    /// <summary>The cubeuse step's use of the nearest usable cube of <paramref name="item"/> within <paramref name="range"/>: the
+    /// request <see cref="UseNearestFunctionCube"/> sends. Returns the cube, or null.</summary>
+    Ms2.Ui.FunctionCubes.Cube UseNearestFunctionCubeOfItem(float range, int item)
+    {
+        if (game == null) return null;
+        var c = NearestFunctionCubeOfItem(item, range);
+        if (c != null) Send(new FunctionCubeUseRequest(c.Id));
+        return c;
+    }
 }
 #endif

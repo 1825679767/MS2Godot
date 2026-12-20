@@ -76,6 +76,14 @@ public class FishingFloatModelTests
     }
 
     [Test]
+    public void AnOwnerTheOptimizerHidesTakesItsFloatAlong()
+    {
+        Assert.That(FishingFloatModel.Shown(true, true, FishingState.SubIdle, ownerHidden: true), Is.False, "vfunc_24 hides the float");
+        Assert.That(FishingFloatModel.Shown(false, true, FishingState.SubIdle, ownerHidden: true), Is.False);
+        Assert.That(FishingFloatModel.Shown(true, true, FishingState.SubIdle, ownerHidden: false), Is.True, "shown again with the owner");
+    }
+
+    [Test]
     public void AFieldUsersGradeComesFromTheFishingEntryOfTheirMasteryBlock()
     {
         var table = new Ms2.Ui.Items.MasteryRecipeTable(null, System.Xml.Linq.XDocument.Parse(

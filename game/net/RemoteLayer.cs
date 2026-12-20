@@ -2375,7 +2375,7 @@ public sealed partial class RemoteLayer : Node3D
     }
 
     /// <summary>Looks up a remote PC by character id for CFishingGuideObject line/visibility sync (zero allocation).</summary>
-    public bool TryFishingPc(long characterId, out Node3D root, out Node3D visual, out int fishingSub)
+    public bool TryFishingPc(long characterId, out Node3D root, out Node3D visual, out int fishingSub, out bool optimalHidden)
     {
         foreach (var r in users.Values)
         {
@@ -2383,11 +2383,13 @@ public sealed partial class RemoteLayer : Node3D
             root = r.Root;
             visual = r.Visual;
             fishingSub = r.Pc.States.Cur == Ms2.Net.Replay.RemotePcStates.StateFishing ? r.Pc.States.Sub : 0;
+            optimalHidden = r.Pc.OptimalModelHidden;
             return true;
         }
         root = null;
         visual = null;
         fishingSub = 0;
+        optimalHidden = false;
         return false;
     }
 

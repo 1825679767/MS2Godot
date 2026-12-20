@@ -31,6 +31,8 @@ public partial class FieldCubesCheck : Node3D
     const string MapName = "62000000_UGC";
     // presets with generatePhysX (a 150 cube box) and a NIF asset without, in both data sets
     const int Preset = 50100101, Preset2 = 50100151, NifItem = 50200701;
+    // a door function cube with a generated box (generatePhysX): ZeroPhysics 1, FirstPhysics 0, SecondPhysics 1
+    const int Door = 50400081;
     // a nurturing nest (a function cube with a NIF preset) and an InstallNPC function cube (a fan with a preset), in both data sets
     const int Nest = 50400341, Maid = 50300007;
     // a placed item whose model has a shimmer mesh (the six sf monitors 50200346-50200351, in both data sets)
@@ -189,6 +191,20 @@ public partial class FieldCubesCheck : Node3D
         }));
         steps.Add(("function cubes remove", () => { cells.RemoveCube(nest, true); cells.RemoveCube(maid, true); }, () =>
             Expect(cubes?.NodeAt(nest) == null, "removed nest has no node")));
+        // a generated door's still state puts its box in group 9 or 5 (FUN_141227cd0, functioncubeobject.cpp:988-1001): closed
+        // (ZeroPhysics 1) collides, open (FirstPhysics 0) no query takes it; the made door keeps its own group
+        int door = Key(-11, -8, 1);
+        string doorId = $"4_{door}";
+        steps.Add(("generated door", () => cells.Place(door, Item(Door), Exists, 0), () =>
+        {
+            var body = cubes?.BodyAt(door);
+            Expect(body is { ShapeCount: > 0 } && body.CollisionLayer != 0, $"door box layer {body?.CollisionLayer}");
+        }));
+        steps.Add(("door opened", () => cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(doorId, 1, false)), () =>
+            Expect(cubes?.BodyAt(door)?.CollisionLayer == 0u, $"open door box layer {cubes?.BodyAt(door)?.CollisionLayer}")));
+        steps.Add(("door closed", () => cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(doorId, 0, false)), () =>
+            Expect(cubes?.BodyAt(door)?.CollisionLayer == 1u << 9, $"closed door box layer {cubes?.BodyAt(door)?.CollisionLayer}")));
+        steps.Add(("door remove", () => cells.RemoveCube(door, true), () => Expect(cubes?.BodyAt(door) == null, "removed door has no box")));
         // a placed cube's shimmer mesh draws as a field entity's: on the shimmer layer only, with its ShimmerWatch; its glow
         // map's mask joins the glow pass on the same copy (GitHub issue #191: the glow click walks the visible array,
         // SetUseMS2List(0), postprocessingservice.cpp:2834; the monitors' shimmer meshes have a glow map)
@@ -351,6 +367,37 @@ public partial class FieldCubesCheck : Node3D
             ExpectTop(-20, -20, 0, cubes?.BodyAt(late), "placed cube back in collision");
             Expect(cubes?.NodeAt(late) is { Visible: true }, "placed cube drawn again");
         }));
+        // the area and away writes after a state's: an open door (group 5) the area rule takes out and brings back
+        // (FUN_1410c3670, :4757-4778: 5 out, PropCollisionGroup in) and one sent away and back (FUN_1410caf20 :3153-3156,
+        // FUN_1410c9db0 :3666-3670) collides again: the write puts it back in its own group, not in the open state's 5
+        int edgeDoor = Key(-22, -21, 0);
+        string edgeDoorId = $"4_{edgeDoor}";
+        steps.Add(("edge door opened", () =>
+        {
+            cells.Replace(edgeDoor, Item(Door), Exists, 0);
+            cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(edgeDoorId, 1, false));
+        }, () => Expect(cubes?.BodyAt(edgeDoor)?.CollisionLayer == 0u, $"open edge door box layer {cubes?.BodyAt(edgeDoor)?.CollisionLayer}")));
+        steps.Add(("edge door out of area", () => cells.SetHome(1, 10, 5, true), () =>
+            Expect(cubes?.PlacedColliding(edgeDoor) == false, $"edge door out of the area collides {cubes?.PlacedColliding(edgeDoor)}")));
+        steps.Add(("edge door back in area", () => cells.SetHome(1, 25, 5, true), () =>
+            Expect(cubes?.BodyAt(edgeDoor)?.CollisionLayer == 1u << 9, $"open door after the area round trip box layer {cubes?.BodyAt(edgeDoor)?.CollisionLayer}")));
+        bool edgeAwayCollides = true;
+        uint? reopenedLayer = null;
+        steps.Add(("edge door away", () =>
+        {
+            cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(edgeDoorId, 1, false));
+            reopenedLayer = cubes?.BodyAt(edgeDoor)?.CollisionLayer;
+            edgeAwayCollides = cells.AwayCollides(edgeDoor);
+            cells.SendAway(edgeDoor, 900, 800);
+        }, () =>
+        {
+            Expect(reopenedLayer == 0u, $"reopened edge door box layer {reopenedLayer}");
+            Expect(!edgeAwayCollides, "the door is not ground (its away takes it out of collision)");
+            Expect(cubes?.PlacedColliding(edgeDoor) == false, $"away edge door collides {cubes?.PlacedColliding(edgeDoor)}");
+        }));
+        steps.Add(("edge door back", () => cells.TickAway(900), () =>
+            Expect(cubes?.BodyAt(edgeDoor)?.CollisionLayer == 1u << 9, $"open door after the away round trip box layer {cubes?.BodyAt(edgeDoor)?.CollisionLayer}")));
+        steps.Add(("edge door remove", () => cells.RemoveCube(edgeDoor, false), () => Expect(cubes?.BodyAt(edgeDoor) == null, "removed edge door has no box")));
         // FUN_1410c2a90 (a plot release, ResponseCube 5 flag 0) takes each placed cube of the group through FUN_1410c1910,
         // which plays remove_Cube at the cube's entity (:5226-5230); a cube of another plot stays and plays none
         const int ReleasedPlot = 7, OtherPlot = 8;

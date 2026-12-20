@@ -993,8 +993,11 @@ public sealed class CubeCellMap : ICubeCells
     /// True when a cube was at the key.
     /// The design changed flag it sets first is <see cref="MarksDesignChanged(ResponseCubeRemove, bool)"/>.
     /// The housing set pass a removed cube runs first (FUN_1410bec60) runs on its Removed change (<see cref="CubeSetEffects.Removed"/>).
-    /// STILL-OPEN: the inventory counts a removed cube changes first (FUN_1410d4cb0); the rebuilt entity waits in f78 for its
-    /// entity in the client, ours is back at once.
+    /// The housing category counts a removed cube changes first (FUN_1410d4cb0 @0x1410d4cb0, :2786-2821: f3c8 by the item's
+    /// housing categoryIndex, then t3e0 flushes the item events 100 ms later, :4878-4881) are counted again from the placed
+    /// cubes on the Removed change (HudScene's HousingCategoryCounts, read by <see cref="Hud.HousingPointDialogController"/>).
+    /// The rebuilt map cube's entity is queued in f78 and made when it has loaded in the client; ours is back at once (the
+    /// same cube, only without the load wait).
     /// </summary>
     public bool RemoveCube(int key, bool keep = true)
     {
