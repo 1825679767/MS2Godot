@@ -585,8 +585,9 @@ public sealed partial class ActorSeqEffects : Node
                 if (s.OwnMat != null)
                 {
                     // back to what the copy was made from (a dye's or decal's override), not to the mesh's own material
+                    // (a source its writer disposed meanwhile goes back to the mesh's own material)
                     if (s.Mesh != null && IsInstanceValid(s.Mesh) && ReferenceEquals(s.Mesh.GetSurfaceOverrideMaterial(0), s.OwnMat))
-                        s.Mesh.SetSurfaceOverrideMaterial(0, s.MeshSrc);
+                        s.Mesh.SetSurfaceOverrideMaterial(0, IsInstanceValid(s.MeshSrc) ? s.MeshSrc : null);
                     s.OwnMat.Dispose();
                     s.OwnMat = null;
                 }
@@ -595,7 +596,7 @@ public sealed partial class ActorSeqEffects : Node
                     // back to the glow material the copy was made from (the build's): a twin without its override draws the
                     // mesh's own material in the glow pass; under a fade it is kept for the restore (NodeFade.SetGlowBase)
                     if (s.GlowMesh != null && IsInstanceValid(s.GlowMesh) && ReferenceEquals(NodeFade.GlowBase(s.GlowMesh), s.OwnGlowMat))
-                        NodeFade.SetGlowBase(s.GlowMesh, s.GlowSrc);
+                        NodeFade.SetGlowBase(s.GlowMesh, IsInstanceValid(s.GlowSrc) ? s.GlowSrc : null);
                     s.FadeGlow = null;
                     s.OwnGlowMat.Dispose();
                     s.OwnGlowMat = null;
