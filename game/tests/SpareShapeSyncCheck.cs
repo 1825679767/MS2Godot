@@ -39,6 +39,8 @@ public partial class SpareShapeSyncCheck : Node
         string pass = rs ? "rendering server items" : "nodes";
         void Is(bool ok, string what) { if (!ok) fails.Add($"{pass}: {what}"); }
         long diffs0 = As3View.CheckDiffs;
+        bool record = As3View.RsRecord;
+        As3View.RsRecord = true;                                  // the server path keeps what it sent, read by the url bitmap case
         JsonObject Shape(string fill) => new()
         {
             ["kind"] = "shape",
@@ -113,21 +115,44 @@ public partial class SpareShapeSyncCheck : Node
         // a url bitmap shown at a size other than its image's: its content is scaled to the bitmap's size, and with the sync
         // check on, the full syncs compare that scale with the one last sent for it
         var img = ImageTexture.CreateFromImage(Image.CreateEmpty(4, 4, false, Image.Format.Rgba8));
-        view.ImageLookup = url => url == "test:fit" ? img : null;
-        var bd = (AsBitmapData)rt.GetClass("flash.display.BitmapData").Construct(Rt.Box(8), Rt.Box(12));
-        bd.Source = "test:fit";
-        var bm = (AsBitmap)rt.GetClass("flash.display.Bitmap").Construct(bd);
+        var img2 = ImageTexture.CreateFromImage(Image.CreateEmpty(8, 12, false, Image.Format.Rgba8));
+        view.ImageLookup = url => url == "test:fit" ? img : url == "test:full" ? img2 : null;
+        AsBitmapData Data(string url)
+        {
+            var d = (AsBitmapData)rt.GetClass("flash.display.BitmapData").Construct(Rt.Box(8), Rt.Box(12));
+            d.Source = url;
+            return d;
+        }
+        var bm = (AsBitmap)rt.GetClass("flash.display.Bitmap").Construct(Data("test:fit"));
         player.Stage.addChild(bm);
         for (int i = 0; i < 3; i++) Frame();
         Is(ContentOf(bm) != null, "a url bitmap is not drawn");
-        if (!rs) Is(ContentOf(bm) is Sprite2D { Scale: var sc } && sc == new Vector2(2, 3), "a url bitmap is not scaled to its size");
+        // drawn once (node: one sprite; server path: one drawing in the holder's item, for its key), at the image's fit
+        void DrawnAs(Texture2D tex, Vector2 scale, string what)
+        {
+            if (!rs) Is(ContentOf(bm) is Sprite2D { Scale: var sc } sp && sc == scale && sp.Texture == tex, $"{what}: not one sprite of its image at {scale}");
+            else Is(view.HolderDrawnOf(bm) is { Draws: 1 } d && Equals(d.Key, view.ContentKeyOf(bm)) && d.Xf == FitXf(scale),
+                $"{what}: the holder item does not hold one drawing of its content at {scale} ({view.HolderDrawnOf(bm)})");
+        }
+        DrawnAs(img, new Vector2(2, 3), "a url bitmap");
+        // its data swapped for another image: the old drawing goes, the new one is drawn once; then for an image that does
+        // not resolve, nothing stays drawn
+        bm.bitmapData = Data("test:full");
+        for (int i = 0; i < 3; i++) Frame();
+        DrawnAs(img2, Vector2.One, "a url bitmap given new data");
+        bm.bitmapData = Data("test:none");
+        for (int i = 0; i < 3; i++) Frame();
+        if (!rs) Is(ContentOf(bm) == null, "a url bitmap whose image is missing still has a node");
+        else Is(view.HolderDrawnOf(bm) is { Draws: 0, Key: null }, $"a url bitmap whose image is missing still draws ({view.HolderDrawnOf(bm)})");
         player.Stage.removeChild(bm);
         Frame();
 
         if (checks) Is(As3View.CheckDiffs == diffs0, $"the full syncs found {As3View.CheckDiffs - diffs0} differences");
         Is(rt.Errors.Count == 0, "script errors");
+        As3View.RsRecord = record;
         view.QueueFree();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    static Transform2D FitXf(Vector2 f) => new(new Vector2(f.X, 0), new Vector2(0, f.Y), Vector2.Zero);
 }

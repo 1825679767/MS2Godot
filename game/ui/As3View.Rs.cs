@@ -59,6 +59,10 @@ public partial class As3View
         public RenderingServer.CanvasItemTextureFilter Filter = RenderingServer.CanvasItemTextureFilter.Default;
         public RenderingServer.CanvasItemTextureRepeat Repeat = RenderingServer.CanvasItemTextureRepeat.Default;
         public Transform2D DrawXf = Transform2D.Identity;   // the transform its drawn content starts at (cleared to identity)
+        // the content its draw list was built for and how many times content was drawn into it since it was last cleared
+        // (a content change clears it first, so it is 0, or 1 with the entry's content key)
+        public object DrawKey;
+        public int Draws;
     }
 
     /// <summary>A canvas item of the server path, with the parent and children the sync last gave it.</summary>
@@ -170,13 +174,35 @@ public partial class As3View
     static void SendClear(RItem n)
     {
         RenderingServer.CanvasItemClear(n.Id);
-        if (n.Sent is { } s) s.DrawXf = Transform2D.Identity;
+        if (n.Sent is { } s) { s.DrawXf = Transform2D.Identity; s.DrawKey = null; s.Draws = 0; }
     }
 
     static void SendDrawXf(RItem n, Transform2D xf)
     {
         RenderingServer.CanvasItemAddSetTransform(n.Id, xf);
         if (n.Sent is { } s) s.DrawXf = xf;
+    }
+
+    /// <summary>A symbol shape's commands into an item, for the content <paramref name="key"/>: <see cref="ShapeDraw.Emit"/>'s
+    /// result.</summary>
+    static int SendShape(RItem n, ShapeDraw shape, bool clear, object key)
+    {
+        int r = shape.Emit(n.Id, clear);
+        shape.EmitFills(n.Id);
+        SendDrawn(n, key);
+        return r;
+    }
+
+    /// <summary>A texture region drawn into an item at <paramref name="size"/>, for the content <paramref name="key"/>.</summary>
+    static void SendTexture(RItem n, Texture2D tex, Vector2 size, Rect2 region, object key)
+    {
+        tex.DrawRectRegion(n.Id, new Rect2(Vector2.Zero, size), region, null, false, false);
+        SendDrawn(n, key);
+    }
+
+    static void SendDrawn(RItem n, object key)
+    {
+        if (n.Sent is { } s) { s.Draws++; s.DrawKey = key; }
     }
 
     List<RItem> RentR() => rsLists.Count > 0 ? rsLists.Pop() : new();
@@ -488,10 +514,8 @@ public partial class As3View
         bool clear = ShapeDraw.ClearShows(e.ContentMaterial);
         if (e.RClear == -2 || e.RClear >= 0 && e.RClear != (clear ? 1 : 0))
         {
-            var ci = e.RContent.Id;
             if (e.RClear != -2) SendClear(e.RContent);
-            e.RClear = e.RShape.Emit(ci, clear);
-            e.RShape.EmitFills(ci);
+            e.RClear = SendShape(e.RContent, e.RShape, clear, e.ContentKey);
         }
     }
 
@@ -522,8 +546,9 @@ public partial class As3View
     }
 
     /// <summary>
-    /// The content by the cases of <see cref="MakeContent"/>: a symbol shape and a bitmap as an item of their own, anything
-    /// else (graphics, text) as its node under a proxy whose item sits in a slot item at the content's place.
+    /// The content by the cases of <see cref="MakeContent"/>: a symbol shape and a bitmap are drawn into the holder's own
+    /// item; anything else (graphics, text) is its node under a proxy, whose item is the holder's item for a leaf and a slot
+    /// item of its own, at the bottom of the children, for a container or a button.
     /// </summary>
     void RsMakeContent(Entry e, AsDisplayObject o, NineCtx sn)
     {
@@ -544,7 +569,7 @@ public partial class As3View
                 e.RTex = t;
                 RsFilterOf(e);
                 SendDrawXf(e.R, FitXf(Fit(t, bm.bitmapData)));
-                t.DrawRectRegion(e.R.Id, new Rect2(Vector2.Zero, s), new Rect2(Vector2.Zero, s), null, false, false);
+                SendTexture(e.R, t, s, new Rect2(Vector2.Zero, s), e.ContentKey);
                 return;
             }
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
@@ -553,7 +578,7 @@ public partial class As3View
                 e.RContent = e.R;
                 e.RTex = r.Tex;
                 RsFilterOf(e);
-                r.Tex.DrawRectRegion(e.R.Id, new Rect2(Vector2.Zero, r.Region.Size), r.Region, null, false, false);
+                SendTexture(e.R, r.Tex, r.Region.Size, r.Region, e.ContentKey);
                 return;
             }
         }
@@ -764,7 +789,7 @@ public partial class As3View
 
     /// <summary>
     /// The check sync, last: what was sent to the server for each holder (<see cref="RSent"/>) is the entry's transform,
-    /// visibility, colour and z, a content item's material, transform and texture filter are the entry's, a proxied content
+    /// visibility, colour and z, its draw list holds only the drawing of its current content (or none), a content item's material, transform and texture filter are the entry's, a proxied content
     /// node's visibility and transform are its holder chain's, and every child under the view's item has the
     /// parent and draw index the sync recorded, the indices rising in its parent's list.
     /// </summary>
@@ -778,6 +803,9 @@ public partial class As3View
             Checked(s.Visible != e.Show.Shown, "sent visibility", e);
             Checked(s.Modulate != e.Modulate, "sent modulate", e);
             Checked(s.Z != e.Z, "sent z", e);
+            // the holder's draw list holds its own content's drawing once (a shape not issued yet: nothing), else nothing
+            object drawn = e.RContent == e.R && e.Content == null && !(e.RShape != null && e.RClear == -2) ? e.ContentKey : null;
+            Checked(drawn == null ? s.Draws != 0 : s.Draws != 1 || !Equals(s.DrawKey, drawn), "sent content drawing", e);
             if (e.RContent?.Sent is { } cs && e.Content == null)
             {
                 Checked(cs.Material != (e.ContentMaterial?.GetRid() ?? default), "sent material", e);
@@ -821,6 +849,15 @@ public partial class As3View
 
     /// <summary>Whether a <see cref="ContentHandleOf"/> handle still exists (an item not freed, a node not freed).</summary>
     internal static bool HandleLive(object h) => h is RItem it ? it.Id.IsValid : h is GodotObject g && IsInstanceValid(g);
+
+    /// <summary>What the server path last drew into an object's holder item (checks, recorded only: <see cref="RsRecord"/> or
+    /// the sync check): the content key it was drawn for, the draws since the item was last cleared and the transform the
+    /// drawing starts at. Null on the node path, when nothing is recorded or when the view keeps no entry.</summary>
+    internal (object Key, int Draws, Transform2D Xf)? HolderDrawnOf(AsDisplayObject o) =>
+        Rs && EntryOf(o)?.R.Sent is { } s ? (s.DrawKey, s.Draws, s.DrawXf) : null;
+
+    /// <summary>The content key an object's content was made for (checks), both paths; null when the view keeps no entry.</summary>
+    internal object ContentKeyOf(AsDisplayObject o) => EntryOf(o)?.ContentKey;
 
     /// <summary>Whether an object's content draws as a symbol shape (checks).</summary>
     internal bool ContentIsShape(AsDisplayObject o) => EntryOf(o) is { } e && (Rs ? e.RShape != null && e.RContent != null : e.Content is ShapeNode);
