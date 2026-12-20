@@ -864,7 +864,8 @@ public sealed class UgcCubePaletteDialogController : UiController
 
     /// <summary>GetBuyCubeConfirmMessage (:2534-2559): s_home_buycube_sale_and_install (origin, pay) when on sale, else
     /// s_home_buycube_and_install (pay); pay = FUN_1418fec00(price kind, price, true), origin grouped (FUN_1409404f0).
-    /// STILL-OPEN: the "_confirm" keys of a maid the warehouse or the furnishing storage already holds (:2545-2553).</summary>
+    /// A maid cube whose id the furnishing storage (FUN_1408fc1b0) or the cube stock (FUN_140dfcb00) already holds asks the
+    /// same two texts with the "_confirm" suffix (:2545-2553).</summary>
     public string BuyCubeConfirmText(UgcCube cube)
     {
         if (cube?.Data == null) return "";
@@ -872,9 +873,11 @@ public sealed class UgcCubePaletteDialogController : UiController
         string pay = PayText?.Invoke(cube.PriceCount, price) ?? NumberText.Group(price.ToString(CultureInfo.InvariantCulture));
         string originText = NumberText.Group(origin.ToString(CultureInfo.InvariantCulture));
         var tables = Ctx?.Tables;
+        string suffix = cube.Data.HasMaidId && Ctx?.Stock is { } stock
+            && (stock.StoredCount(cube.ItemId) > 0 || stock.StockAmount(cube.ItemId) > 0) ? "_confirm" : "";
         return price < origin
-            ? Quest.ClientFormat.Format(tables?.Common("s_home_buycube_sale_and_install") ?? "", originText, pay)
-            : Quest.ClientFormat.Format(tables?.Common("s_home_buycube_and_install") ?? "", pay);
+            ? Quest.ClientFormat.Format(tables?.Common("s_home_buycube_sale_and_install" + suffix) ?? "", originText, pay)
+            : Quest.ClientFormat.Format(tables?.Common("s_home_buycube_and_install" + suffix) ?? "", pay);
     }
 
     /// <summary>CItem::FUN_140527b10: the item's name.</summary>
