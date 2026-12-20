@@ -63,6 +63,10 @@ public sealed class UserCommands
         public Action CopyDebugInfo;
         /// <summary>FindWebBrowser(0x4e6a)->Navigate(url, true), SearchMaview's; null without the browser.</summary>
         public Action<string> Navigate;
+        /// <summary>UIUpperHudDialog (0x4ebe) SetNotice(text), SetEventBoardText's (@0x141366c60, usercommandcli.cpp:1139); null without the dialog.</summary>
+        public Action<string> SetNotice;
+        /// <summary>UIUpperHudDialog (0x4ebe) SetNoticeSpeed(speed), SetEventBoardTextSpeed's (@0x141366c00, :1138); null without the dialog.</summary>
+        public Action<float> SetNoticeSpeed;
         /// <summary>CGuildManager FUN_1413b71c0 (<see cref="GuildBook.Invite"/>), InviteGuild's; null without the guild manager.</summary>
         public Action<string> GuildInvite;
         /// <summary>ConfirmLeaveGuild's ShowMessageBox(BlockFormat(0x3e0), 1, the guild dialog 0x4e4f, "leaveGuild"): a type 1 box whose
@@ -201,6 +205,15 @@ public sealed class UserCommands
     Func<string, Hooks, int> RegisterChatFunction(string name) => name switch
     {
         "SearchMaview" => SearchMaview,
+        // SetNoticeSpeed (@0x141366c00): SetNoticeSpeed(FUN_1408d2280(0, 0)), argument 0 as a float (_wtof), 0 without one
+        "SetEventBoardTextSpeed" => static (args, h) =>
+        {
+            var w = Words(args);
+            h.SetNoticeSpeed?.Invoke(w.Length > 0 ? (float)Ms2.Formats.Text.ArgumentFormat.Atof(w[0]) : 0f);
+            return 1;
+        },
+        // SetEventBoardText (@0x141366c60): SetNotice(args.GetText()), the whole argument text
+        "SetEventBoardText" => static (args, h) => { h.SetNotice?.Invoke(args ?? ""); return 1; },
         "GuildInvite" => static (args, h) => { h.GuildInvite?.Invoke(Arg0(args)); return 1; },     // InviteGuild @0x14136c7f0
         "GuildLeave" => static (_, h) => { h.ConfirmLeaveGuild?.Invoke(); return 1; },             // ConfirmLeaveGuild @0x14136c880
         "PartyInvite" => InviteToPartyByName,

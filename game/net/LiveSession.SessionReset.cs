@@ -243,7 +243,7 @@ public partial class LiveSession
         r.Register(nameof(UserConditions), () => UserConditions.Clear());
         r.Register(nameof(ItemBoxes), () => ItemBoxes.Clear());
         r.Register(nameof(HotTimes), () => HotTimes.Clear());
-        r.Register(nameof(Notices), () => Notices.Clear());
+        r.Register(nameof(notices), () => notices?.Clear());
         r.Register(nameof(DungeonExtraRewards), () => DungeonExtraRewards.Clear());
         r.Register(nameof(DungeonRoomEvents), () => DungeonRoomEvents.Clear());
         r.Register(nameof(TreeWaterings), () => TreeWaterings.Clear());

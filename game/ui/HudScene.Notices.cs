@@ -1,4 +1,6 @@
 using Godot;
+using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Ui;
 
 namespace Ms2Godot.Ui;
@@ -35,10 +37,12 @@ public partial class HudScene
         hud.ShowPendingNotice();
     }
 
-    /// <summary>OpenEventBrowser (uiupperhuddialog.cpp:537): UIWebBrowserBase::Navigate(link, once) of 0x4e6a; with no page
-    /// backend the system browser, as the other in-client links.</summary>
+    /// <summary>OpenEventBrowser (uiupperhuddialog.cpp:537): UIWebBrowserBase::Navigate(FUN_1401d4330(link, 0), once) of 0x4e6a, the
+    /// link narrowed to the data's code page (<see cref="CodePageText"/>); with no page backend the system browser, as the other
+    /// in-client links.</summary>
     void OpenNoticeLink(string url)
     {
+        url = CodePageText.Narrow(url, CodePageText.ForRegion(TablePath.Region(e => assets.Packs.Exists("Xml", e))));
         if (WebBrowser.Service.Pages != null) NavigateInClient(url);
         else WebBrowser.NavigateOutside(url);
     }

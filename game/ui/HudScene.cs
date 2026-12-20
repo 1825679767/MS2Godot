@@ -1962,6 +1962,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         var h = ChatLog.CommandHooks;
         h.Navigate = WebBrowser.Navigate;                                     // FindWebBrowser(0x4e6a)->Navigate(url, true)
+        h.SetNotice = text => upperHudSide?.SetNotice(text);                  // UIUpperHudDialog 0x4ebe SetNotice
+        h.SetNoticeSpeed = speed => upperHudSide?.SetNoticeSpeed(speed);      // UIUpperHudDialog 0x4ebe SetNoticeSpeed
         h.GuildInvite = name => GuildState().Invite(name);                   // CGuildManager FUN_1413b71c0
         h.ConfirmLeaveGuild = () => EnsureGuildDialog().ConfirmLeave();   // ShowMessageBox(BlockFormat(0x3e0), 1, the guild dialog, "leaveGuild")
         h.HasPlayer = () => hudModel.HasLocalPlayer;

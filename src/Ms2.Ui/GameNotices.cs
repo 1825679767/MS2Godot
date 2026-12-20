@@ -10,12 +10,13 @@ namespace Ms2.Ui;
 /// GameEventStringBoardLink (gameeventstringboard.cpp:109-138, the link). Each text goes in under its event's id on OnStart (FUN_14047d820:
 /// the literal "\n" becomes a space) and out on vfunc_6 (FUN_14047d900); both set the flag. UIUpperHudDialog pulls the joined
 /// text once the flag is set (<see cref="TryTakePending"/>, FUN_14047d970) when the game events changed (OnGameEventChanged,
-/// uiupperhuddialog.cpp:598). The client's map iterates in hash order; here the texts keep the order they came in.
+/// uiupperhuddialog.cpp:598). The client's map iterates in hash order (<see cref="AtlUintMap{TValue}"/>: bins of a 17-bin CAtlMap<unsigned, CStringW>, a new
+/// id at the head of its bin), so the joined text is in that order, not the order the events came in.
 /// </summary>
 public sealed class GameNotices
 {
     readonly Func<int, string> boardText;
-    readonly List<(int Id, string Text)> texts = new();
+    readonly AtlUintMap<string> texts = new();   // m_c18 CAtlMap<unsigned, CStringW>
     readonly HashSet<int> boardIds = new(), linkIds = new();
     bool dirty;
 
@@ -39,7 +40,7 @@ public sealed class GameNotices
         if (!dirty) return false;
         dirty = false;
         var sb = new System.Text.StringBuilder();
-        foreach (var (_, t) in texts) sb.Append(t).Append("       ");
+        foreach (var kv in texts.InOrder()) sb.Append(kv.Value).Append("       ");
         notice = sb.ToString();
         return true;
     }
@@ -76,14 +77,14 @@ public sealed class GameNotices
     public void Clear()
     {
         bool had = texts.Count > 0;
-        texts.Clear();
+        texts.RemoveAll();
         boardIds.Clear();
         linkIds.Clear();
         Link = "";
         if (had) { dirty = true; Changed?.Invoke(); }
     }
 
-    bool HasText(int id) => texts.FindIndex(t => t.Id == id) >= 0;
+    bool HasText(int id) => texts.ContainsKey((uint)id);
 
     bool Start(StringBoardEvent e)
     {
@@ -112,8 +113,7 @@ public sealed class GameNotices
     {
         string t = (text ?? "").Replace("\\n", " ");
         if (t.Length == 0) return false;
-        int i = texts.FindIndex(x => x.Id == id);
-        if (i >= 0) texts[i] = (id, t); else texts.Add((id, t));
+        texts.SetAt((uint)id, t);
         dirty = true;
         return true;
     }
@@ -121,9 +121,7 @@ public sealed class GameNotices
     /// <summary>CGameRule::FUN_14047d900 (:2392).</summary>
     bool RemoveText(int id)
     {
-        int i = texts.FindIndex(x => x.Id == id);
-        if (i < 0) return false;
-        texts.RemoveAt(i);
+        if (!texts.RemoveKey((uint)id)) return false;
         dirty = true;
         return true;
     }
