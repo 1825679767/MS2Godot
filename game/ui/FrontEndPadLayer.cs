@@ -205,14 +205,16 @@ public partial class FrontEndPadLayer : Node
     public override void _Process(double delta)
     {
         var scene = GetTree().CurrentScene;
-        if (scene is HudScene)
+        if (scene is HudScene hud)
         {
             pendingFirstButtons = 0;
             if (activeInFrontEnd) LeaveFrontEnd();
             var shared = PadInput.Shared;
             bool padInUse = PadPoll.Enabled && shared.Present;
-            // the HUD's pad ignores its keys while a field has focus (UiFocus.IsTyping), so South there is free to reopen
-            if (padInUse && !shared.CursorMode && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
+            // the HUD's pad ignores its keys while a field has focus (UiFocus.IsTyping), so South there is free to reopen;
+            // the bar, a drawn message box and photo mode take the key before that check, so they keep it
+            if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
+                && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
             SyncVirtualKeyboard(padInUse);
             return;
