@@ -110,7 +110,7 @@ public class LanguageChoiceTests
     public void EveryLanguageHasANativeName() =>
         Assert.That(Enumerable.Range(0, 8).Select(LanguageChoice.NativeName).Distinct().Count(), Is.EqualTo(8));
 
-    /// <summary>The data sets' own rows: KMS offers Korean only, GMS2 English, German and Portuguese.</summary>
+    /// <summary>The data sets' own rows: KMS offers Korean only, GMS2 English, German and Portuguese (the later Steam build adds Korean, Japanese and Chinese).</summary>
     [Test]
     [GameData]
     public void OfferedOnRealData()
@@ -125,6 +125,7 @@ public class LanguageChoiceTests
         Assert.That(offered, Has.All.Matches<int>(HasStr), $"{DataSets.Name}: every offered language has strings");
         Assert.That(offered, Contains.Item(LanguageChoice.Preselect(region, offered, 0x409)), DataSets.Name);
         if (region == 0) Assert.That(offered, Is.EqualTo(new[] { Kr }), "KMS");
+        else if (row.Languages.Length == 6) Assert.That(offered, Is.EqualTo(new[] { En, Kr, 1, 3, De, Pt }), "the later GMS2 build: English, Korean, Japanese, Chinese, German, Portuguese");
         else Assert.That(offered, Is.EqualTo(new[] { En, De, Pt }), "GMS2");
         Assert.That(LanguageChoice.Preselect(region, offered, 0x407), Is.EqualTo(region == 0 ? Kr : De), DataSets.Name);
     }
