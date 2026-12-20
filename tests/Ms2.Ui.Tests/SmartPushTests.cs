@@ -126,9 +126,12 @@ public class SmartPushTests
     [Test]
     public void OtherPushClassesDoNotRunTheAutoFishingResult()
     {
-        var (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
+        var (m, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
         n.OnPositional(1, 0);
         n.OnPositional(5, 0);
+        m.OnAutoFishingResult(1);      // called directly: the class guard itself keeps another class's push out
+        m.OnAutoFishingResult(5);
+        m.OnAutoFishingResult(99);     // no such push
         Assert.That(log, Is.Empty);
         Assert.That(saved, Is.Empty);
     }
