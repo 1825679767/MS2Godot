@@ -592,7 +592,8 @@ public sealed class UgcCubePaletteDialogController : UiController
             };
             long price = c.SalePrice, origin = c.OriginPrice;
             if (price < origin)
-                row["sale"] = ClientFormat.Format(CommonText(SaleText), (int)((1.0 - (double)price / origin) * 100.0 + 0.5));
+                // float math as the client (uiugccubepalettedialog.cpp:1499-1502): 1 - cur/max in float, x100, +0.5
+                row["sale"] = ClientFormat.Format(CommonText(SaleText), (int)((1.0f - (float)price / (float)origin) * 100.0f + 0.5f));
             if (c.Buyable) row["paymentIcon"] = c.PaymentIcon;
             if (c.Data.HasCubeTextureMesh && !c.Info.HasUploadedLook) row["enableDBClick"] = true;
             Host.Invoke(dp, "push", row);

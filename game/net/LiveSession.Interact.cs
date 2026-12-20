@@ -1600,6 +1600,7 @@ public partial class LiveSession
         BurningLevelups.Apply(m);
         FieldEffectEvents.Apply(m);
         GameMenuPopups.Apply(m);
+        SaleHousings.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

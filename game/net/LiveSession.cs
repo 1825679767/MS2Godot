@@ -2712,6 +2712,7 @@ public partial class LiveSession : Node
         BurningLevelups.Clear();
         FieldEffectEvents.Clear();
         GameMenuPopups.Clear();
+        SaleHousings.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();

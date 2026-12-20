@@ -715,4 +715,65 @@ public class UgcCubePaletteDialogTests
             Assert.That(newPlayerPick, Is.EqualTo(50200418), "the sleep capsule");
         }
     }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AHousingSaleEventPricesEveryCubeOfItsFilterAndTypeInTheListAndTheBuyBox(string set)
+    {
+        // UGCCube::FUN_140def620 (ugccubepalette.cpp:204-210) through CGameRule::FUN_14047bc50 (gamerule.cpp:1985-2003), shown by
+        // RefreshCubeList's "sale" tag (uiugccubepalettedialog.cpp:1495-1503) and the preview's prices (:1763-1770). The session's
+        // SaleHousings was never wired into the palette, so every cube kept its full price on the old code.
+        var r = Open();
+        var c = r.C;
+        var h = r.Host;
+        var sales = new SaleHousings();
+        r.Ctx.SalePrice = row => sales.SalePrice(row.Filter, row.MoneyType, row.Price);
+        c.Tick();
+        var rows = c.Holder.Cubes.Where(x => x.Data != null && x.Housing != null).ToList();
+        var buyable = rows.Where(x => x.Buyable && x.OriginPrice > 0).ToList();
+        Assume.That(buyable, Is.Not.Empty, "buyable cubes with a price");
+        // the event dresses the filter and price type of the first buyable cube (the Maple2 server's rows use 100/200/93/94 and types 1/3)
+        var first = buyable[0];
+        int filter = first.Housing.Filter, type = first.Housing.MoneyType;
+        sales.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+            { EventContexts = new List<object> { new SaleHousingEvent(160113, new[] { new SaleCube(filter, type, 3000) }) } });
+        c.RefreshCubeList(false);
+        var dp = h.Get(h.Child("m_cubeList"), "dataProvider");
+        int dressed = 0, kept = 0;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var cube = rows[i];
+            bool hit = cube.Housing.Filter == filter && cube.Housing.MoneyType == type;
+            long want = hit ? (long)((float)cube.OriginPrice * 0.7f + 0.5f) : cube.OriginPrice;
+            Assert.That(cube.SalePrice, Is.EqualTo(want), $"cube {cube.ItemId}");
+            var item = h.Get(dp, i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.That(Num(h, item, "itemID"), Is.EqualTo((double)(uint)cube.ItemId), $"row {i}");
+            var sale = h.Get(item, "sale");
+            if (cube.SalePrice < cube.OriginPrice)
+            {
+                // :1499-1502 in float: a 30% event shows 20% on a cube of 5 (sold at 4)
+                int off = (int)((1.0f - (float)cube.SalePrice / (float)cube.OriginPrice) * 100.0f + 0.5f);
+                dressed++;
+                Assert.That(Rt.ToString(sale), Does.StartWith(off.ToString(System.Globalization.CultureInfo.InvariantCulture)), $"cube {cube.ItemId}: {off} off");
+            }
+            else { kept++; Assert.That(Rt.IsNullish(sale) || Rt.ToString(sale) == "", Is.True, $"cube {cube.ItemId}: no sale tag"); }
+        }
+        TestContext.Progress.WriteLine($"{set}: {rows.Count} cubes listed, {buyable.Count} buyable with a price, {dressed} on sale (filter {filter}, type {type}), {kept} kept");
+        Assert.That(dressed, Is.GreaterThan(0));
+
+        // the buy box of a dressed cube names both prices (GetBuyCubeConfirmMessage, :2534-2559)
+        var target = rows.First(x => x.SalePrice < x.OriginPrice);
+        Assert.That(c.BuyCubeConfirmText(target), Does.Contain(NumberText.Group(target.OriginPrice.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+
+        // the event's end restores every price and drops the tags
+        sales.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 160113 }, false));
+        c.RefreshCubeList(false);
+        Assert.That(rows.All(x => x.SalePrice == x.OriginPrice), Is.True);
+        dp = h.Get(h.Child("m_cubeList"), "dataProvider");
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var sale = h.Get(h.Get(dp, i.ToString(System.Globalization.CultureInfo.InvariantCulture)), "sale");
+            Assert.That(Rt.IsNullish(sale) || Rt.ToString(sale) == "", Is.True, $"row {i} after the end");
+        }
+    }
 }

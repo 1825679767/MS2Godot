@@ -73,6 +73,8 @@ public partial class LiveSession
     /// <summary>The running game menu popup events (GameEventGameMenuPopup) and the game menu's text map they write (m_menuText),
     /// kept across fields; the HUD's game menu reads it (UpdateEventPopups).</summary>
     public readonly Ms2.Ui.GameMenuPopups GameMenuPopups = new();
+    /// <summary>The running housing sale events (GameEventSaleHousing, CGameRule m_ad0); the cube palette asks it for sale prices.</summary>
+    public readonly Ms2.Ui.SaleHousings SaleHousings = new();
 
     /// <summary>
     /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its

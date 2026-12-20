@@ -110,6 +110,15 @@ public sealed record BurningLevelupEvent(int Id, int EventId, long EndTime, int 
 /// entry gets the popup (an i16 widened to int) and the popup text.</summary>
 public sealed record GameMenuPopupEvent(int Id, int MenuId, string Text);
 
+/// <summary>One SaleCube of a GameEventSaleHousing (gameevent.h:1756, read by vfunc_4 @0x1403c39d0, gameevent.cpp:2459-2471): the
+/// housing filter it discounts (m_18, the multimap key), the price type it matches (m_1c, an ItemHousing priceCount) and the
+/// rate in 1/10000 (m_20). Both i16 fields are read sign-extended.</summary>
+public readonly record struct SaleCube(int Filter, int PriceType, int Rate);
+
+/// <summary>One GameEventSaleHousing (commonfiles/gameevent.cpp:2395-2475): the base id and its sale cubes in wire order (the
+/// CRBMultiMap keeps equal keys in insertion order).</summary>
+public sealed record SaleHousingEvent(int Id, IReadOnlyList<SaleCube> Cubes);
+
 /// <summary>One GameEventFieldEffect (commonfiles/gameevent.cpp:6240-6300, FieldEffectContext::Read @0x140405610, gameeventcontext.cpp:2149):
 /// the base id, the fields the event dresses (u8 count of i32 field ids) and the effect XML that replaces their map effect.</summary>
 public sealed record FieldEffectEvent(int Id, IReadOnlyList<int> FieldIds, string Effect)
@@ -983,11 +992,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 dungeonRoom?.Add(new DungeonEnterTimeLimitEvent(id, ranges));
                 return true;
             }
-            case "SaleHousing":         // :2461: id, i32 n x (i16, i16, I)
+            case "SaleHousing":         // vfunc_4 @0x1403c39d0 (:2459): id, i32 n x (i16 filter, i16 price type, i32 rate)
             {
-                r.ReadInt();
-                uint n = (uint)r.ReadInt();
-                for (uint i = 0; i < n; i++) { r.ReadShort(); r.ReadShort(); r.ReadInt(); }
+                int id = r.ReadInt();
+                int n = r.ReadInt();
+                var cubes = new List<SaleCube>(Math.Clamp(n, 0, 256));
+                for (int i = 0; i < n; i++)
+                {
+                    int filter = r.ReadShort(), type = r.ReadShort();
+                    cubes.Add(new SaleCube(filter, type, r.ReadInt()));
+                }
+                contexts?.Add(new SaleHousingEvent(id, cubes));
                 return true;
             }
             case "EpicRestart":         // :2523: id, L, 3 x ReadStringA (unicode); OnStart is SetEpicRestart(id, end, m_d0, m_e0, m_d8)
