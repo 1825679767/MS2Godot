@@ -267,5 +267,12 @@ public class GuideDialogTipCensusTests
         Assert.That(rows, Does.Contain(10300), "the dungeon window's tip is a dialog-opened event");
         Assert.That(opened, Does.Contain(10300), "the dungeon window's tip opens on the window");
         Assert.That(failures, Is.Empty);
+        // the skips are bounded, so a row that clears early or a lost event cannot hide in them: no event is cleared by a
+        // prerequisite of its save id, and the one KMS row waiting on a missing event is 11120 (its guideClear 11100 is not in
+        // the KMS table; GMS2 has both)
+        Assert.That(clearedByPrerequisite, Is.Empty, "events cleared by a prerequisite");
+        Assert.That(unknownPrerequisite, Is.EquivalentTo(DataSets.HoldsKmsData ? new[] { "11120<-11100" } : Array.Empty<string>()),
+            "events waiting on an event the table does not have");
+        Assert.That(opened.Count, Is.EqualTo(rows.Count - unknownPrerequisite.Count), "every other dialog-opened event opens");
     }
 }
