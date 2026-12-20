@@ -54,9 +54,11 @@ public class ShopTests
         public void Write(string file, string text) => Files[file] = text;
     }
 
-    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null)
+    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
+        ShopProduct[] products = null, NpcShopEventValues events = null)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
+        if (events != null) c.ShopEvents = events;
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
@@ -66,7 +68,7 @@ public class ShopTests
         c.ReadShopInfo(header);
         beforeLoad?.Invoke(h);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        c.ReadProducts(Products());
+        c.ReadProducts(products ?? Products());
         for (int i = 0; i < 5; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
         return (h, c);
@@ -444,6 +446,203 @@ public class ShopTests
         Assert.That(Rt.ToString(h.Get(weapon, "bgFrame")), Is.EqualTo("normal"));
     }
 
+    // the root's own attributes (GetFirstChildElement of the document); a child element's are not read
+    const string SpringXml = "<ms2 giveItemID=\"30000001\" normalPercent=\"1000\" specialPercent=\"2500\"/>";
+
+    static GameEventMessage ShopEventMessage(byte kind, params object[] contexts) =>
+        new(kind, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false) { EventContexts = contexts };
+
+    static GameEventMessage ShopEventEnd(params int[] ids) => new(2, Array.Empty<ShutdownInteractObjectEvent>(), ids, false);
+
+    /// <summary>CNpcShopGivePointContextBase::Create (@0x140402150, gameeventcontext.cpp:1551) builds type 1 only, from its xml's
+    /// root; CNSpring::GetGivePoint (@0x1404020b0, :1536) gives points for currencies 4 and 9 only, a priced product only, the
+    /// special percent for label 3, rounded up.</summary>
+    [Test]
+    public void TheGivePointContextFollowsTheClientMaths()
+    {
+        var c = NpcShopGivePoint.Create(1, SpringXml);
+        Assert.That(c, Is.EqualTo(new NpcShopGivePoint(1, 30000001, 1000, 2500)));
+        Assert.That(NpcShopGivePoint.Create(2, SpringXml), Is.Null, "only the CN spring type is built");
+        Assert.That(NpcShopGivePoint.Create(1, "<ms2"), Is.Null, "an xml that does not load");
+        Assert.That(NpcShopGivePoint.Create(1, ""), Is.Null);
+        Assert.That(NpcShopGivePoint.Create(1, "<ms2><x giveItemID=\"1\"/></ms2>"), Is.EqualTo(new NpcShopGivePoint(1, 0, 0, 0)),
+            "missing root attributes stay 0");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 4, 3), Is.EqualTo(458), "ceil(1830 * 2500 / 10000)");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 9, 0), Is.EqualTo(183));
+        Assert.That(NpcShopGivePoint.Points(c, 1831, 4, 0), Is.EqualTo(184), "rounded up");
+        Assert.That(NpcShopGivePoint.Points(c, 0, 4, 3), Is.Zero, "a free product earns nothing");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 0, 3), Is.Zero, "a meso product earns nothing");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 1, 3), Is.Zero);
+        Assert.That(NpcShopGivePoint.Points(null, 1830, 4, 3), Is.Zero, "no event, no points");
+        Assert.That(NpcShopGivePoint.Points(c with { Type = 2 }, 1830, 4, 3), Is.Zero);
+    }
+
+    /// <summary>The event values keep one slot per shop: OnStart sets it (a later event replaces it), the end removes the shop's
+    /// slot (gameevent.cpp:5340-5435); an event whose context is not built sets nothing.</summary>
+    [Test]
+    public void NpcShopEventValuesFollowTheEventsOfEachShop()
+    {
+        var v = new NpcShopEventValues();
+        v.Apply(ShopEventMessage(0, new NpcShopGivePointEvent(31, 106, 1, SpringXml), new NpcShopGivePointEvent(33, 107, 2, SpringXml),
+            new NpcShopResetPriceSaleEvent(32, 106, 2500)));
+        Assert.That(v.GivePoint(106)?.GiveItemId, Is.EqualTo(30000001));
+        Assert.That(v.GivePoint(107), Is.Null, "type 2 builds no context");
+        Assert.That(v.ResetPriceSale(106), Is.EqualTo(2500u));
+        Assert.That(v.ResetPriceSale(107), Is.Zero);
+        v.Apply(ShopEventEnd(31, 32));
+        Assert.That(v.GivePoint(106), Is.Null);
+        Assert.That(v.ResetPriceSale(106), Is.Zero);
+        v.Apply(ShopEventMessage(1, new NpcShopResetPriceSaleEvent(34, 106, 1000)));
+        v.Clear();
+        Assert.That(v.ResetPriceSale(106), Is.Zero, "a session reset ends every event");
+    }
+
+    /// <summary>CGameEventValueNpcShopTalk (gameeventvalue.cpp:1204-1265): OnStart sets the shop's text id (gameevent.cpp:5304),
+    /// a later one replaces it, the end removes it, and a session reset clears them all.</summary>
+    [Test]
+    public void NpcShopTalkValuesFollowTheEventsOfEachShop()
+    {
+        var v = new NpcShopEventValues();
+        v.Apply(ShopEventMessage(0, new NpcShopTalkEvent(41, 106, 72), new NpcShopTalkEvent(42, 107, 73)));
+        Assert.That(v.Talk(106), Is.EqualTo(72u));
+        Assert.That(v.Talk(107), Is.EqualTo(73u));
+        Assert.That(v.Talk(108), Is.Zero);
+        v.Apply(ShopEventMessage(1, new NpcShopTalkEvent(43, 106, 76)));
+        Assert.That(v.Talk(106), Is.EqualTo(76u), "a later event replaces the text");
+        v.Apply(ShopEventEnd(43));
+        Assert.That(v.Talk(106), Is.Zero);
+        Assert.That(v.Talk(107), Is.EqualTo(73u), "another shop keeps its text");
+        v.Clear();
+        Assert.That(v.Talk(107), Is.Zero, "a session reset ends every event");
+    }
+
+    /// <summary>A type 1 shop binds its npc picture's text field (uishopdialog.cpp:874-881) and shows GetTalk (:3240): the
+    /// welcome without an event, the event's StringBoardText while one runs; GameEventChanged (:3340) sets it again on an
+    /// NpcShopTalk added or removed. Other shop types bind no talk and ignore the event.</summary>
+    [Test]
+    [GameData]
+    public void ATypeOneShopShowsItsTalkAndFollowsTheTalkEvent()
+    {
+        Packs();
+        var model = NewModel();
+        string welcome = model.Tables.Common("s_shop_npc_talk_welcome");
+        // the board table's rows are locale and feature gated (each data set shows a few): the first one this data shows
+        int boardId = Enumerable.Range(1, 400).FirstOrDefault(i => model.Tables.StringBoardText(i).Length > 0);
+        string board = model.Tables.StringBoardText(boardId);
+        Assert.That(welcome, Is.Not.Null.And.Not.Empty, "the welcome is in the string table");
+        Assert.That(boardId, Is.Not.Zero, "the board string table has a row this data shows");
+        var events = new NpcShopEventValues();
+        var (_, c) = Load(model, shopType: 1, events: events);
+        Assert.That(c.Talk, Is.InstanceOf<AsTextField>(), "the npc picture's text field is bound");
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(welcome)));
+
+        events.Apply(ShopEventMessage(0, new NpcShopTalkEvent(41, 106, boardId)));
+        c.GameEventChanged(41, "npcshoptalk", 0);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(board)), "the event's text");
+
+        events.Apply(ShopEventEnd(41));
+        c.GameEventChanged(41, "NpcShopTalk", 2);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(board)), "an update sets nothing");
+        c.GameEventChanged(41, "NpcShopTalk", 1);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(welcome)), "the event ended: the welcome again");
+
+        var (_, other) = Load(NewModel(), events: events);
+        Assert.That(other.Talk, Is.Null, "a type 0 shop binds no talk");
+        other.GameEventChanged(41, "NpcShopTalk", 0);
+        Assert.That(other.Talk, Is.Null);
+    }
+
+    static string StripTags(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<[^>]*>", "").Trim();
+
+    static object Row(UiHost h, ShopController c, int serial)
+    {
+        var dp = h.Get(h.Get(c.ShopView, "m_list"), "dataProvider");
+        int n = (int)Rt.ToNumber(h.Get(dp, "length"));
+        for (int i = 0; i < n; i++) { var r = h.Get(dp, i.ToString()); if (Rt.ToNumber(h.Get(r, "serialID")) == serial) return r; }
+        return null;
+    }
+
+    /// <summary>UIShopDialog::SetProductPoints (@0x141b02260, uishopdialog.cpp:3069) and SetProductBackground (@0x141b02450, :3088):
+    /// while the shop's give-point event runs, a product paid in currency 4 or 9 shows givePointText (s_shop_text_give_point with
+    /// the points and the point item's icon) and a label 3 product the cn_spring frame; a meso product shows no text, and once
+    /// the event ends every row is back to its plain frame.</summary>
+    [Test]
+    [GameData]
+    public void TheGivePointEventAddsThePointTextAndTheSpringFrame()
+    {
+        Packs();
+        var model = NewModel();
+        string format = model.Tables.Common("s_shop_text_give_point");
+        Assert.That(format, Is.Not.Null.And.Not.Empty, "the give point text is in the string table");
+        var events = new NpcShopEventValues();
+        events.Apply(ShopEventMessage(1, new NpcShopGivePointEvent(31, 106, 1, SpringXml)));
+        var products = Products();
+        products[0] = products[0] with { Currency = 4, Label = 3 };
+        products[1] = products[1] with { Currency = 9 };
+        var (h, c) = Load(model, products: products, events: events);
+        var special = Row(h, c, 1);
+        var normal = Row(h, c, 16);
+        var meso = Row(h, c, 91);
+        Assert.That(special, Is.Not.Null);
+        Assert.That(Rt.ToString(h.Get(special, "givePointText")),
+            Is.EqualTo(Ms2.Quest.ClientFormat.Format(format, 458L, "export_common_icon_item_30000001")));
+        Assert.That(Rt.ToString(h.Get(special, "givePointText")), Does.Contain("458"));
+        Assert.That(Rt.ToString(h.Get(special, "bgFrame")), Is.EqualTo("cn_spring"));
+        Assert.That(Rt.ToString(h.Get(normal, "givePointText")), Is.EqualTo(Ms2.Quest.ClientFormat.Format(format, 236L, "export_common_icon_item_30000001")));
+        Assert.That(Rt.ToString(h.Get(normal, "bgFrame")), Is.EqualTo("normal"));
+        Assert.That(h.Get(meso, "givePointText"), Is.Null.Or.EqualTo(Undefined.Value), "a meso product earns no points");
+
+        events.Apply(ShopEventEnd(31));
+        c.RefreshItems("");
+        special = Row(h, c, 1);
+        Assert.That(h.Get(special, "givePointText"), Is.Null.Or.EqualTo(Undefined.Value));
+        Assert.That(Rt.ToString(h.Get(special, "bgFrame")), Is.EqualTo("normal"));
+    }
+
+    /// <summary>UIShopDialog::UpdateMoney (@0x141b03800, uishopdialog.cpp:3309) takes the shop's reset-price sale off the reset
+    /// price; GameEventChanged (@0x141b039a0, :3340) marks it dirty on an NpcShopResetPriceSale added or removed (not updated),
+    /// and vfunc_72 (:726) refreshes it after the reset check, which returns first while the server time is 0.</summary>
+    [Test]
+    [GameData]
+    public void TheResetPriceSaleRefreshesTheResetPriceOnTheNextFrame()
+    {
+        Packs();
+        var events = new NpcShopEventValues();
+        var (_, c) = Load(NewModel(), events: events);
+        var sent = new List<IOutPacket>();
+        c.Send = sent.Add;
+        long now = 0;
+        c.ServerTime = () => now;
+        c.ReadShopInfo(Header() with { ResetTime = 5_000 });
+
+        events.Apply(ShopEventMessage(1, new NpcShopResetPriceSaleEvent(32, 106, 2500)));
+        c.GameEventChanged(32, "NpcShopResetPriceSale", 2);
+        now = 1_000;
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "an update marks nothing");
+
+        sent.Clear();
+        now = 0;
+        c.GameEventChanged(32, "npcshopresetpricesale", 0);
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "no server time: the frame returns before the refresh");
+
+        sent.Clear();
+        now = 1_000;
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(750) }), "1000 with 25% off");
+
+        sent.Clear();
+        events.Apply(ShopEventEnd(32));
+        c.GameEventChanged(32, "NpcShopResetPriceSale", 1);
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "the sale ended");
+    }
+
     [Test]
     [GameData]
     public void StarShopItemsListBeforeTheShopsOwnAndAreFoundBySerial()
@@ -498,7 +697,7 @@ public class ShopTests
         var model = NewModel();
         model.Player.JobGroup = 20;
         var (h, c) = Load(model);
-        var ok = new PremiumProduct { Id = 7101, Type = 2, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
+        var ok = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
         var full = new PremiumProduct { Id = 7102, Type = 1, ItemId = 11300001, Currency = 1, Price = 100, SalePrice = 100, BuyLimit = 1, BuyLimitMax = 1, BuyCount = 1 };
         c.ReadMeratStart(2);
         c.ReadMeratItems(new[] { new ShopMeratItem { Product = ok, DisplayOrder = 1 }, new ShopMeratItem { Product = full, DisplayOrder = 2 } });
@@ -542,9 +741,54 @@ public class ShopTests
         Assert.That(boxes.Count, Is.EqualTo(1));
     }
 
+    /// <summary>OnBuyFailed (@0x140d5f190, meratmarketman.cpp:2675): the queue takes the answer first (OnPendingPurchaseResult),
+    /// then the failure goes on with the echoed buy and the error (RefreshAfterBuyFailure); a bought answer does not.</summary>
+    [Test]
+    [GameData]
+    public void AFailedMeratBuyGoesOnAfterTheQueueTookIt()
+    {
+        var (c, _, _, bill, sent, _, boxes) = MeratBill();
+        var failed = new List<(MeretMarketBuy Buy, int Error, bool Running)>();
+        c.BuyFailed = (b, e) => failed.Add((b, e, c.Purchases.Running));
+        bill.Buy(bill, new Dictionary<int, long>());
+        c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteSucceeded(sent[0], 1, 0, 0, 0))));
+        Assert.That(failed, Is.Empty, "a bought answer is not a failure");
+
+        Assert.That(c.BuyMeratItem(7201), Is.True);
+        bill.Buy(bill, new Dictionary<int, long>());
+        c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteFailed(sent[1], 0x9d))));
+        Assert.That(failed.Count, Is.EqualTo(1));
+        Assert.That((failed[0].Buy.PremiumId, failed[0].Buy.ShopId, failed[0].Error, failed[0].Running), Is.EqualTo((7201, c.Info.ShopId, 0x9d, false)),
+            "the shop's one row has finished the queue first");
+        Assert.That(boxes.Count, Is.EqualTo(2));
+    }
+
+    /// <summary>OnBuySucceeded (meratmarketman.cpp:2643-2647): the answer's sold count goes to the home count of a type 6
+    /// product and to the sold count of any other, so the next buy of a product the answer sold out is refused by
+    /// CanBuyPremiumProduct's sold-out check (:1756) with a notice and no bill or packet.</summary>
+    [Test]
+    [GameData]
+    public void ABoughtAnswersSoldCountMakesTheNextBuySoldOut()
+    {
+        foreach (int type in new[] { 3, 6 })
+        {
+            var prem = new PremiumProduct { Id = 7301, Type = type, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, LimitCount = 2 };
+            var (c, _, _, bill, sent, notices, _) = MeratBill(prem);
+            bill.Buy(bill, new Dictionary<int, long>());
+            Assert.That(sent.Count, Is.EqualTo(1));
+            c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteSucceeded(sent[0], 1, 2, 0, 0))));
+            Assert.That((prem.BuyCount, prem.SoldCount, prem.HomeSoldCount), Is.EqualTo(type == 6 ? (1, 0, 2) : (1, 2, 0)), $"type {type}");
+            MarketBillParam again = null;
+            c.OpenMarketBill += b => again = b;
+            notices.Clear();
+            Assert.That(c.BuyMeratItem(7301), Is.False, $"type {type}: sold out after the answer");
+            Assert.That((notices.Count, again, sent.Count), Is.EqualTo((1, (MarketBillParam)null, 1)));
+        }
+    }
+
     /// <summary>Shop with one star product (Id 7201, price 500, sale 400) and the bill opened for it; the queue's sends are collected.</summary>
     (ShopController c, UiHost h, UiModel model, MarketBillParam bill, List<MeretMarketBuy> sent, List<string> notices, List<(string, string)> boxes)
-        MeratBill(PremiumProduct prem = null, Action<ShopController> setup = null)
+        MeratBill(PremiumProduct prem = null, Action<ShopController> setup = null, bool opens = true)
     {
         Packs();
         var model = NewModel();
@@ -565,7 +809,8 @@ public class ShopTests
         model.Player.Merats = 100000;
         MarketBillParam bill = null;
         c.OpenMarketBill += b => bill = b;
-        Assert.That(c.BuyMeratItem(prem.Id), Is.True);
+        Assert.That(c.BuyMeratItem(prem.Id), Is.EqualTo(opens));
+        if (!opens) Assert.That(bill, Is.Null, "a refused click opens no bill");
         return (c, h, model, bill, sent, notices, boxes);
     }
 
@@ -619,9 +864,8 @@ public class ShopTests
             new PremiumProduct { Id = 7303, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 3 },
         })
         {
-            (c, _, model, bill, sent, notices, boxes) = MeratBill(limited, s => s.HasAchieve = (_, _) => false);
-            model.Player.Level = 10;
-            bill.Buy(bill, new Dictionary<int, long>());
+            // the click checks it first (BuyMeratItem's CanBuyPremiumProduct, uishopdialog.cpp:2495): no bill, nothing sent
+            (c, _, model, bill, sent, notices, boxes) = MeratBill(limited, s => s.HasAchieve = (_, _) => false, opens: false);
             Assert.That(sent, Is.Empty, $"product {limited.Id}");
             Assert.That(c.Purchases.Running, Is.False);
         }
@@ -1844,6 +2088,33 @@ public class ShopTests
 
     [Test]
     [GameData]
+    public void AStarItemRowShowsItsItemsTooltipWithTheAchieveLineUntilReached()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = Load(model);
+        var prem = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 2, Currency = 0, Price = 500, SalePrice = 500, AchieveId = 1001, AchieveGrade = 2 };
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = prem, DisplayOrder = 1 } });
+        bool reached = false;
+        c.HasAchieve = (_, _) => reached;
+        c.RequireAchieveTooltipText = (_, _) => "Test Trophy";
+
+        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip, no compare, the achieve line
+        var tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "flags 4: no compare side");
+        Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
+        Assert.That(c.FindMeratItem(7101).Preview, Is.Not.Null.And.Property("ItemId").EqualTo(11400003), "the row's preview item, built once");
+
+        reached = true;
+        tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(tip?.TryGetValue("itemGuideDescription", out var g) == true && g?.ToString()?.Contains("Test Trophy") == true, Is.False, "reached: no line");
+        Assert.That(c.GetTooltip(new object[] { "", h.Obj(("serialID", 7199), ("productType", 1)) }), Is.Null, "an unknown star item: none");
+    }
+
+    [Test]
+    [GameData]
     public void CompareTooltipCarriesShopGuideTextOnItemSide()
     {
         Packs();
@@ -2308,23 +2579,21 @@ public class ShopTests
     [GameData]
     public void CanBuyMeratChecksJobMaskPcBangGradeAndSaleDatesLikeClient()
     {
+        // BuyMeratItem runs CanBuyPremiumProduct before the bill (uishopdialog.cpp:2495): a refused product opens no bill
         // Matching job bit (Knight = 10 -> bit 2), PC bang grade 2, and inside sale window all pass
         var okPrem = new PremiumProduct
         {
             Id = 7401, Type = 2, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400,
             JobMask = 2, PcBangLevel = 2, StartDate = 1000, EndDate = 2000, EventStart = 500, EventEnd = 999,
         };
-        var (c, _, model, bill, sent, notices, _) = MeratBill(okPrem, s => { s.ServerTime = () => 1500; s.PcBangGrade = () => 2; });
-        model.Player.JobGroup = 10;
+        var (c, _, model, bill, sent, notices, _) = MeratBill(okPrem, s => { s.ServerTime = () => 1500; s.PcBangGrade = () => 2; s.Model.Player.JobGroup = 10; });
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(sent.Count, Is.EqualTo(1), "matching job, PC bang grade and sale date send one buy packet");
         Assert.That(notices, Is.Empty);
 
         // Wrong job bit: refused with s_meratmarket_error_buy_limit_job_detail and nothing sent
         (c, _, model, bill, sent, notices, _) = MeratBill(
-            new PremiumProduct { Id = 7402, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 2 });
-        model.Player.JobGroup = 20;
-        bill.Buy(bill, new Dictionary<int, long>());
+            new PremiumProduct { Id = 7402, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 2 }, opens: false);
         Assert.That(sent, Is.Empty);
         Assert.That(notices.Count, Is.EqualTo(1));
 
@@ -2333,8 +2602,7 @@ public class ShopTests
         {
             (c, _, model, bill, sent, notices, _) = MeratBill(
                 new PremiumProduct { Id = 7403, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, PcBangLevel = 2 },
-                s => s.PcBangGrade = () => grade);
-            bill.Buy(bill, new Dictionary<int, long>());
+                s => s.PcBangGrade = () => grade, opens: false);
             Assert.That(sent, Is.Empty, $"pcBang grade {grade} sends nothing");
             Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(key) }));
         }
@@ -2344,15 +2612,13 @@ public class ShopTests
         {
             (c, _, model, bill, sent, notices, _) = MeratBill(
                 new PremiumProduct { Id = 7404, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, StartDate = 1000, EndDate = 2000 },
-                s => s.ServerTime = () => now);
-            bill.Buy(bill, new Dictionary<int, long>());
+                s => s.ServerTime = () => now, opens: false);
             Assert.That(sent, Is.Empty, $"server time {now} outside [1000..2000] sends nothing");
             Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0xa17) }));
         }
         (c, _, model, bill, sent, notices, _) = MeratBill(
             new PremiumProduct { Id = 7405, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, StartDate = 2000, EndDate = 3000, EventStart = 1000, EventEnd = 1999 },
-            s => s.ServerTime = () => 1500);
-        bill.Buy(bill, new Dictionary<int, long>());
+            s => s.ServerTime = () => 1500, opens: false);
         Assert.That(sent, Is.Empty, "event period before sale start sends nothing");
         Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0xa17) }));
     }

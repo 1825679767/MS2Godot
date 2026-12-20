@@ -167,6 +167,8 @@ public partial class LiveSession
     /// sums); kept across fields, cleared with a new game scene.</summary>
     /// <summary>The running premium market sale events (CShopEventManager), for the shop's prices.</summary>
     public readonly Ms2.Ui.Shop.ShopSaleEvents SaleEvents = new();
+    /// <summary>CGameEventValueNpcShopGivePoint and CGameEventValueNpcShopResetPriceSale: the npc shop events by shop id.</summary>
+    public readonly Ms2.Ui.Shop.NpcShopEventValues NpcShopEvents = new();
     /// <summary>The running beauty shop sale events (GameEventSaleBeautyShop into CGameRule m_158), for the beauty shop's fee.</summary>
     public readonly Ms2.Ui.BeautyShopSales BeautySales = new();
     /// <summary>Active SaleEnchant and EnchantRate events (CGameRule::GetSaleEnchantRate / FUN_14047e370).</summary>
@@ -1563,6 +1565,7 @@ public partial class LiveSession
         Construction.Apply(m);
         HotTimes.Apply(m);
         SaleEvents.Apply(m);
+        NpcShopEvents.Apply(m);
         BeautySales.Apply(m);
         EnchantEvents.Apply(m);
         GuildEvents.Apply(m);

@@ -105,8 +105,8 @@ public partial class HudScene
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = bag => inventory?.Tabs.FirstOrDefault(x => x.Tab == bag).Name is { } n ? t.Common("s_inventory_tab_" + n) ?? "" : "",
-            TaggedAchieveTitle = (id, grade, fmt) => achieveTexts?.TaggedTitle(id, grade, fmt) ?? "",
-            RequireAchieveTooltipText = (id, grade) => achieveTexts?.RequireText(id, grade) ?? "",
+            TaggedAchieveTitle = (id, grade, fmt) => live != null ? AchieveTextsFor(live.Achieves).TaggedTitle(id, grade, fmt) : "",
+            RequireAchieveTooltipText = (id, grade) => live != null ? AchieveTextsFor(live.Achieves).RequireText(id, grade) : "",
             PcBangGrade = () => live?.Me.User?.PcBangGrade ?? 0,
             SendChatCommand = cmd => live?.SendChat(new Ms2.Net.Packets.UserChatRequest(0, cmd, "", 0)),
             OpenRandomCouponPick = (mode, a, coupon, text, prod) => OpenRandomCoupon(mode, a, coupon, text, prod),
@@ -474,6 +474,7 @@ public partial class HudScene
         };
         bpIcons.Ready += onBpIconReady;
         if (live != null && liveShop != null) c.Purchases = liveShop.Purchases;
+        if (live != null) c.Held = live.MeratHeld;            // the manager's blueprint pages (m_150), filled before OnBrowse
         Action<Ms2.Net.Packets.MeretMarketBrowse> onBrowse = c.OnBrowse;
         if (live != null) live.MeretMarketBrowseReceived += onBrowse;
         if (blueprintMarket != null && blueprintMarketMovie != null) blueprintMarket.CloseAtOnce();

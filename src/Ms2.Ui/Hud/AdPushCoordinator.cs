@@ -69,20 +69,37 @@ public sealed class AdPushCoordinator
         return added;
     }
 
-    /// <summary>CMeratMarketMan::OnBuySucceeded (@0x140d5ee70, meratmarketman.cpp:2617-2665): updates buy/sold counts and
-    /// notifies UIAdPushDialog::UpdateBundles (:2652-2655) when the product has a limit.</summary>
+    /// <summary>UIMeratMarketDialog::OnProductSelected for a bought limited product (meratmarketman.cpp:2648-2650):
+    /// the open market dialog shows its new counts.</summary>
+    public Action<MeratProduct> LimitedBought;
+
+    /// <summary>CMeratMarketMan::OnBuySucceeded (@0x140d5ee70, meratmarketman.cpp:2617-2665): the pending row's product,
+    /// else FUN_140d57150 (:1095, <see cref="MeratHeldProducts.FindAnswered"/>, basket included); a ugc product takes
+    /// m_n3c/m_n40 (:2637-2639); a premium one its buy/sold counts, and when it has a limit the market dialog
+    /// (:2648), UIAdPushDialog::UpdateBundles (:2652) and the game menu mark (:2655) refresh.</summary>
     public bool OnBuySucceeded(MeretMarketPacket packet)
     {
         if (packet?.Buy == null || !packet.Succeeded) return false;
         var b = packet.Buy;
         var product = FindPendingProduct?.Invoke(b.Index)
-            ?? Held?.FindProduct(new MeratKey(b.PremiumId, b.UgcId), b.BookmarkId);
-        if (product is not { Kind: 0, Premium: { } prem }) return false;
+            ?? Held?.FindAnswered(new MeratKey(b.PremiumId, b.UgcId), b.BookmarkId);
+        if (product == null) return false;
+        if (product.Kind != 0)
+        {
+            if (product.Ugc is not { } ugc) return false;
+            ugc.Value3c = packet.Ugc3c;
+            ugc.Value40 = packet.Ugc40;
+            return true;
+        }
+        if (product.Premium is not { } prem) return false;
         prem.BuyCount = packet.BuyCount;
         if (prem.Type == 6) prem.HomeSoldCount = packet.SoldCount;
         else prem.SoldCount = packet.SoldCount;
         if (MeratProductRules.HasLimit(prem))
+        {
+            LimitedBought?.Invoke(product);
             ActiveDialog?.Invoke()?.UpdateBundles(product);
+        }
         return true;
     }
 

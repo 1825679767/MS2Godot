@@ -740,7 +740,7 @@ public sealed partial class ItemTooltip
         bool personal = d.ShopSell && !locked;
         bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
         string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? o.Name : t.BindingName) : "";
-        bool countLeft = !t.HasBinding && (t.Rule & 0x10) != 0 && t.Count != 0;   // HasTradeCountLeft (FUN_140634cc0 is 1)
+        bool countLeft = ItemTradeRules.HasTradeCountLeft(t);
         int count = countLeft ? t.Count : 0;
         // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
         bool remainOnly = locked && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;

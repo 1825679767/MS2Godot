@@ -55,9 +55,48 @@ public sealed partial class GameTables
     public string Locale => LobbyFeatures.LocaleOf(packs);
 
     readonly int languageId = NumberText.DefaultLanguage;
-    /// <summary>Client language id (GetLanguage @0x1406516b0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
+    /// <summary>Client language id (GetLanguage @0x1406516a0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
     /// 6 PT, 7 ES) of the loaded string table; determines GetDigitGroupSize (localepath.cpp:406).</summary>
     public int LanguageId => languageId;
+
+    int englishNumberTable = -1;
+    /// <summary>The language whose digit grouping (<see cref="NumberText.DigitGroupSize"/>) fits the loaded
+    /// s_number_string_* templates for the client language <see cref="LanguageId"/>: see <see cref="NumberLanguageFor"/>.</summary>
+    public int NumberLanguage => NumberLanguageFor(languageId);
+
+    /// <summary>The language whose digit grouping fits the loaded s_number_string_* templates for client language
+    /// <paramref name="lang"/> (GetLanguage @0x1406516a0, localepath.cpp:388): <paramref name="lang"/>, or EN (2) when
+    /// <paramref name="lang"/> groups by 4 but the loaded table holds the English templates. The client takes the group size
+    /// from GetLanguage (localepath.cpp:406) and the templates from the language's own table (KR "{1}\uB9CC {0}" for 4-digit
+    /// groups, EN "{1},{0}" for 3-digit groups); the GMS2 client runs EN with the English table. A KMS data set whose "kr"
+    /// folder carries the English text would join 4-digit groups with the English commas (37035 as "3,7,035"), so the
+    /// English table takes the English grouping, whichever language id the caller passes. The table is read once.</summary>
+    public int NumberLanguageFor(int lang)
+    {
+        if (NumberText.DigitGroupSize(lang) == NumberText.DigitGroupSize(NumberText.EnglishLanguage)) return lang;
+        int e = englishNumberTable;
+        if (e < 0) englishNumberTable = e = ReadEnglishNumberTable() ? 1 : 0;
+        return e == 1 ? NumberText.EnglishLanguage : lang;
+    }
+
+    /// <summary>The number language of a dialog: its client language hook (GetLanguage), else the tables' language, through
+    /// <see cref="NumberLanguageFor"/> of the loaded tables; the hook alone (or the default) without tables.</summary>
+    public static int NumberLanguageOf(GameTables tables, Func<int> language) =>
+        tables != null ? tables.NumberLanguageFor(language?.Invoke() ?? tables.LanguageId) : language?.Invoke() ?? NumberText.DefaultLanguage;
+
+    static readonly string[] NumberStringKeys = Enumerable.Range(1, 15)
+        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToArray();
+
+    bool ReadEnglishNumberTable()
+    {
+        if (packs == null || !packs.Exists("Xml", "string/en/stringcommon.xml")) return false;
+        var en = new GameStrings(packs, "en").Table("stringcommon", "value");
+        return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k));
+    }
+
+    /// <summary>True when every s_number_string_0001..1111 template of <paramref name="table"/> is the English table's.</summary>
+    public static bool IsEnglishNumberTable(Func<string, string> table, Func<string, string> english) =>
+        NumberStringKeys.All(k => english(k) is { Length: > 0 } e && table(k) == e);
 
     static int ResolveLanguageId(PackSet packs, GameStrings s)
     {
@@ -1543,6 +1582,10 @@ public sealed partial class GameTables
     /// <summary>CStringTable::FUN_141811980(0x53, id): string table 83 "stringShopTitle", a shop's title by shop id; "" when unknown.</summary>
     public string ShopTitle(int id) => Lazy(ref shopTitles, "stringshoptitle", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
     Dictionary<string, string> categoryNames, shopTitles;
+    /// <summary>CStringTable::FUN_141811980(0x40, id): string table 64 "StringBoardText" (an npc shop's event talk, GetTalk); "" when
+    /// unknown.</summary>
+    public string StringBoardText(int id) => Lazy(ref boardTexts, "stringboardtext", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
+    Dictionary<string, string> boardTexts;
     /// <summary>CStringTable::FUN_141811980(0x4d, id): string table 77 "jobGroupName", a job group's name (1 Beginner, 10
     /// Knight ... 110, 999); "" when unknown.</summary>
     public string JobGroupName(int id) => Lazy(ref jobGroupNames, "jobgroupname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
@@ -2015,6 +2058,12 @@ public sealed partial class GameTables
         : new BlackMarketTable(GameStrings.Parse(packs.Read("Xml", "table/blackmarkettable.xml")),
             f => LobbyFeatures.IsEnabledByName(packs, f), CategoryName, ItemOptions.FindStatByName, ItemOptions.FindSpecialByName,
             StatName, SpecialAbilityName);
+    BlackMarketSearchable blackMarketSearchable;
+    /// <summary>CItemDataTable::GetBlackMarketSearchable (Table/blackMarketSearchableItemID.xml, named by string table 1), read on first use.</summary>
+    public BlackMarketSearchable BlackMarketSearchable => blackMarketSearchable ??=
+        (packs == null ? null : TablePath.Resolve(packs, "blackMarketSearchableItemID.xml")) is { } entry
+            ? new BlackMarketSearchable(GameStrings.Parse(packs.Read("Xml", entry)), ItemName)
+            : BlackMarketSearchable.Empty;
 
     /// <summary>
     /// CStringTable::FUN_141811980(table, id) for the tables of table/string.xml the trophy dialog reads: 3 mapName, 38 GuildEventDesc, 1 itemName, 4 skillName,

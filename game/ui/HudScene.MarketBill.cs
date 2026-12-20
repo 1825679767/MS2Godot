@@ -48,6 +48,11 @@ public partial class HudScene
         q.CloseBill = () => { if (MarketBillOpen) marketBill.Close(); };
         q.MarkBasketLineBought = live.MeratHeld.MarkBasketLineBought;
         q.ClearBoughtBasketLines = live.MeratHeld.ClearBoughtBasketLines;
+        q.ProtectionTime = () => tables.PropertyProtectionTime;
+        q.UgcLimits = () => live.MeratHeld.SettleSettings;
+        q.AchieveGoal = (id, grade) => live.Achieves.DataOf(id)?.Grade(grade)?.Condition?.Goal ?? 0;
+        // no flow (a field run started without the login flow) counts as the field scene
+        q.SceneId = () => Flow.GameFlow.CurrentSceneId is int id and not 0 ? id : Ms2.Ui.Hud.QuitFlow.GameSceneId;
         q.ShowResult = (caption, message, _) =>
         {
             var d = MessageBoxQueue.Create(0, message, null, "");
@@ -74,6 +79,7 @@ public partial class HudScene
             PriceText = (kind, amount) => ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), kind, amount),
             CurrencyName = kind => ShopController.FormatCurrencyName(tables, kind),
             PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
+            BlockedBuddy = name => CommunityBook().IsBlockedName(name),        // CBuddyManager::FUN_140ae5240
             ApplyPayback = p => Ms2Godot.Net.LiveSession.Instance?.Payback.ApplyBillBottomLine(p),
         };
         c.SetParam(param);

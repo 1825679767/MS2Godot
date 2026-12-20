@@ -73,7 +73,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public Action<Item> LinkItem;
     /// <summary>The inventory window (0x4e2d) when it is open (its vfunc_55 is 0), else null.</summary>
     public Func<UiController> OpenInventory = () => null;
-    /// <summary>GetLanguage (@0x1406516b0, localepath.cpp:388): active client language id for GetDigitGroupSize (localepath.cpp:406).</summary>
+    /// <summary>GetLanguage (@0x1406516a0, localepath.cpp:388): active client language id for GetDigitGroupSize (localepath.cpp:406).</summary>
     public Func<int> Language;
 
     /// <summary>PlaySystemSound(event, ""): "trade_lock", "trade_unlock".</summary>
@@ -303,7 +303,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         var t = isMine ? myMesoText : targetMesoText;
         if (t == null) return;
-        int lang = Language?.Invoke() ?? Model?.Tables.LanguageId ?? NumberText.DefaultLanguage;
+        int lang = GameTables.NumberLanguageOf(Model?.Tables, Language);
         Host.Set(t, "htmlText", Model.IsFeatureEnabled(0xc5) ? NumberText.MesoNumberText(meso, CommonKey, lang) : "");
     }
 

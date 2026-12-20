@@ -224,6 +224,70 @@ public sealed class MeratHeldProducts
         return FindAdProduct(key);
     }
 
+    /// <summary>FindBasketProduct (@0x140d57f70, meratmarketman.cpp:1233): the product of the first basket line of the key.</summary>
+    public MeratProduct FindBasketProduct(MeratKey key)
+    {
+        foreach (var line in basket) if (line?.Product != null && line.Product.Key.Equals(key)) return line.Product;
+        return null;
+    }
+
+    /// <summary>m_150 / m_170: the blueprint market's held pages (OnBlueprintPage fills them, the blueprint dialog shows them).</summary>
+    public List<MeratProduct> BlueprintProducts => blueprintProducts;
+    readonly List<MeratProduct> blueprintProducts = new();
+
+    /// <summary>FindBlueprintProduct (@0x140d576a0, meratmarketman.cpp:1132): m_170's product of the key (SetAt: the last one
+    /// held under it), null when none.</summary>
+    public MeratProduct FindBlueprintProduct(MeratKey key)
+    {
+        for (int i = blueprintProducts.Count - 1; i >= 0; i--)
+            if (blueprintProducts[i] is { } p && p.Key.Equals(key)) return p;
+        return null;
+    }
+
+    /// <summary>FUN_140d57150 (meratmarketman.cpp:1095) as a buy answer looks its product up: with a bookmark id only that
+    /// bookmark's products; else the search results (m_120), the blueprint page (m_170), the page lists (m_1f8), the basket,
+    /// then the ads.</summary>
+    public MeratProduct FindAnswered(MeratKey key, long bookmarkId)
+    {
+        if (bookmarkId != 0)
+        {
+            if (bookMarkEntries.TryGetValue(bookmarkId, out var bm))
+                foreach (var p in bm.Products) if (p != null && p.Key.Equals(key)) return p;
+            return null;
+        }
+        foreach (var p in searchProducts) if (p != null && p.Key.Equals(key)) return p;
+        if (FindBlueprintProduct(key) is { } bp) return bp;
+        foreach (var p in premium) if (p != null && p.Key.Equals(key)) return p;
+        foreach (var p in second) if (p != null && p.Key.Equals(key)) return p;
+        return FindBasketProduct(key) ?? FindAdProduct(key);
+    }
+
+    /// <summary>A failed buy's product to show again (RefreshAfterBuyFailure's market half): the open market dialog
+    /// reselects it (OnProductSelected), the blueprint market refreshes its row when <c>ugc</c> (OnProductChanged).</summary>
+    public event Action<MeratProduct, bool> BuyFailedRefresh;
+
+    /// <summary>
+    /// RefreshAfterBuyFailure (@0x140d5f330, meratmarketman.cpp:2693), after OnBuyFailed's OnPendingPurchaseResult: a shop's buy
+    /// (m_n48 set) only restarts the shop's merat item on error 0x9d while the queue's buy type is the shop's (4); a shop buy is
+    /// one row, so its answer has already finished the queue and cleared that type, and the branch never runs (the exe's
+    /// StartMeratItem(int) would also only call itself). Else the product of the key (<see cref="FindAnswered"/>): a ugc product
+    /// gets state 3 on error 0x6a and is shown again in both dialogs, any other ugc error does nothing; a premium product is
+    /// reselected in the market dialog.
+    /// </summary>
+    public void RefreshAfterBuyFailure(MeretMarketBuy buy, int error)
+    {
+        if (buy == null || buy.ShopId != 0) return;
+        var p = FindAnswered(new MeratKey(buy.PremiumId, buy.UgcId), buy.BookmarkId);
+        if (p == null) return;
+        if (p.Kind != 0)
+        {
+            if (error != 0x6a || p.Ugc == null) return;
+            p.Ugc.State = 3;
+            BuyFailedRefresh?.Invoke(p, true);
+        }
+        else if (p.Premium != null) BuyFailedRefresh?.Invoke(p, false);
+    }
+
     /// <summary>FindProductByDesignUid (meratmarketman.cpp:769): the first product whose look uid
     /// (m_ugc.m_look.m_n18) is the design's ugc uid.</summary>
     public MeratProduct FindByDesignUid(long ugcUid)
@@ -555,6 +619,11 @@ public sealed class MeratHeldProducts
                 SearchResultArrived?.Invoke(page, first, last, m.Total, more);
                 break;
             }
+            case 0x1c:                                       // OnBlueprintPage (meratmarketman.cpp:2534-2558)
+                // a page past the end (page > 1, no rows) keeps the held ones; any other answer replaces them, open dialog or not
+                if (!(m.Page > 1 && m.Count == 0)) blueprintProducts.Clear();
+                foreach (var p in m.Products) if (p != null) blueprintProducts.Add(p);
+                break;
             case 0x67:                                       // OnAdProducts (meratmarketman.cpp:2129-2178)
                 ClearAdProducts();
                 foreach (var p in m.Products) AddAdProduct(p);

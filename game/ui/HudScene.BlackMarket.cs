@@ -15,7 +15,7 @@ public partial class HudScene
 {
     BlackMarketDialogController blackMarket;
     MovieDialog blackMarketMovie;
-    bool blackMarketWatched;
+    bool blackMarketWatched, blackMarketTyped;
 
     bool BlackMarketOpen => blackMarket != null && !blackMarket.IsClosed;
 
@@ -82,14 +82,25 @@ public partial class HudScene
 
     Action unwatchBlackMarket;
 
-    /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks).</summary>
-    void BlackMarketTick() { if (BlackMarketOpen) blackMarket.Process(); }
+    /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
+    void BlackMarketTick()
+    {
+        if (!BlackMarketOpen) { blackMarketTyped = false; return; }
+        blackMarket.Process();
+        if (!blackMarketTyped) return;
+        blackMarketTyped = false;
+        blackMarket.UpdateNameCandidates();
+    }
 
     /// <summary>UIBlackMarketDialog's keys: Enter and Tab go to the movie (vfunc_13).</summary>
     bool BlackMarketKeys(InputEventKey k)
     {
-        // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): only while it is the top dialog of its layer
-        if (!BlackMarketOpen || !ViewShown(blackMarketMovie) || !DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
+        if (!BlackMarketOpen || !ViewShown(blackMarketMovie)) return false;
+        // vfunc_74 (uiblackmarketdialog.cpp:203): a typed character or a Backspace (FUN_1418fccc0's edits) marks the candidates.
+        // Not a key answer (the key goes on); the update only reads the search box while it has focus.
+        if (k.Pressed && (k.Unicode >= 0x20 || k.Keycode == Key.Backspace)) blackMarketTyped = true;
+        // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): answers only while it is the top dialog of its layer
+        if (!DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
         return false;
@@ -117,6 +128,7 @@ public partial class HudScene
             {
                 MesoBook = live.MesoMarket,
                 Table = t.BlackMarket,
+                Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -138,6 +150,8 @@ public partial class HudScene
                 SendNpcTalkEnd = live.EndTalkMode0,       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
                 Wearer = () => live.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
                 ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
+                PreviewHudOn = () => itemPreviewHudOn,    // ItemPreviewMgr::IsHudOn of OnClickBuy and OnRightClick
+                OpenPreview = item => OpenItemPreview(item, 0),
             };
             c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
             blackMarket = c;
@@ -173,6 +187,24 @@ public partial class HudScene
         blackMarketMovie.Host.Set(at, "text", text);
         return true;
     }
+
+    /// <summary>Scripted runs: the text of the movie object at <paramref name="path"/> (as <see cref="ClickBlackMarket"/>).</summary>
+    public string BlackMarketTextScripted(params string[] path) =>
+        BlackMarketObject(path) is { } at ? Ms2.Avm2.Rt.ToString(blackMarketMovie.Host.Get(at, "text")) ?? "" : "";
+
+    /// <summary>Scripted runs: the register page's updateTotalPrice as its price and count boxes call it on a change; returns
+    /// the total and its number text after.</summary>
+    public string BlackMarketTotalPriceScripted(double price, int count)
+    {
+        if (BlackMarketObject(new[] { "m_registerPage" }) is not { } page) return "no page";
+        blackMarketMovie.Host.Invoke(page, "updateTotalPrice", price, count);
+        var ctl = blackMarketMovie.Host.Child("m_registerControl", page);
+        string Text(string n) => ctl != null && blackMarketMovie.Host.Child(n, ctl) is { } t ? Ms2.Avm2.Rt.ToString(blackMarketMovie.Host.Get(t, "htmlText")) ?? "" : "";
+        return $"\"{Text("m_totalprice")}\" / \"{Text("m_totalpriceNumberString")}\"";
+    }
+
+    /// <summary>Scripted runs: an item's table name (the text a player types to find it).</summary>
+    public string ItemNameScripted(int id) => hudModel.Tables.ItemName(id) ?? "";
 
     object BlackMarketObject(string[] path)
     {

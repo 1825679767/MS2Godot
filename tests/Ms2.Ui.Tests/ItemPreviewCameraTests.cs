@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class ItemPreviewCameraTests
 {
-    static List<ItemData> AllItems(PackSet packs, GameTables tables)
+    internal static List<ItemData> AllItems(PackSet packs, GameTables tables)
     {
         var ids = new List<int>();
         var file = new System.Text.RegularExpressions.Regex(@"^itemdata/\d+\.xml$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -113,6 +113,37 @@ public class ItemPreviewCameraTests
             checkedKinds++;
         }
         Assume.That(checkedKinds, Is.GreaterThan(0), "no previewable item of these kinds");
+    }
+
+    // FUN_140ec1950 (uimeratmarketcommon.cpp:1260): a package is 0x79 before every other class, a type-0x16 item 0x7d after them
+    [Test]
+    public void TheShopIconClassTakesPackagesFirstAndType16Last()
+    {
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(new ItemData { Id = 11000004, Type = 0x19, FunctionName = "SelectItemBox" }), Is.EqualTo(0x79));
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(new ItemData { Id = 11000005, Type = 0x19, FunctionName = "UGCMapPackage" }), Is.EqualTo(0),
+            "a UGC map package is no package");
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(new ItemData { Id = 11000006, Type = 0x16 }), Is.EqualTo(0x7d));
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(null), Is.EqualTo(0));
+    }
+
+    // FUN_140ec1950 over every item of the data: each item gets the first class of the client's chain that holds for it
+    [Test, GameData]
+    public void EveryItemGetsTheFirstShopIconClassOfTheChain()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var counts = new SortedDictionary<int, int>();
+        foreach (var d in AllItems(packs, tables))
+        {
+            int want = ItemPackagePreview.IsPackageItem(d) ? 0x79
+                : d.IsEmotionItem || d.IsSkillItem || ItemPreviewCamera.IsInstrumentItem(d) ? 0x7b
+                : d.IsInstallItem ? 0x7f : d.IsRideItem ? 0x7b : d.IsScoreItem ? 0x7c : d.Type == 0x16 ? 0x7d : 0;
+            Assert.That(Ms2.Ui.Shop.ShopController.IconClass(d), Is.EqualTo(want), $"item {d.Id} type {d.Type}");
+            counts[want] = counts.GetValueOrDefault(want) + 1;
+        }
+        TestContext.Out.WriteLine(DataSets.Var + ": icon classes: " + string.Join(", ", counts.Select(kv => $"0x{kv.Key:x}={kv.Value}")));
+        Assert.That(counts.GetValueOrDefault(0x79), Is.GreaterThan(0), "packages");
+        Assert.That(counts.GetValueOrDefault(0x7d), Is.GreaterThan(0), "type 0x16 items");
     }
 
     // the GMS2 files write an instrument item as the OpenInstrument function, not type 0x17: every site that tests the type takes both

@@ -3088,15 +3088,15 @@ public partial class HudScene : Node, IUiStageHost
 
     Action unwatchNewItems;
 
-    /// <summary>An ItemInventory answer shown as OnItemInventory shows it: a message box, or the system notice (FUN_141275260(id, 1, 1)),
-    /// then its system sound.</summary>
+    /// <summary>An ItemInventory answer shown as OnItemInventory shows it: a message box, the system notice (FUN_141275260(id, 1, 1)),
+    /// or for error 0x22 the meret purchase dialog (CUIService::FUN_141add1f0), then its system sound.</summary>
     void ShowItemAnswer(Ms2.Net.Packets.ItemInventoryAnswer a)
     {
-        string text = Ms2.Ui.Hud.InventoryController.AnswerText(a, hudModel.Tables);
-        if (a.Kind == Ms2.Net.Packets.ItemAnswerKind.Service) NotApplied.Print("inventory: the meret purchase dialog (CUIService::FUN_141add1f0) is not ported");
-        else if (Ms2.Ui.Hud.InventoryController.AnswerIsBox(a)) MessageBoxQueue.ShowMessageBox(text, 0, null, "");
-        else SystemNoticeText(text);
-        if (a.Sound != null && FieldAudio.Instance?.PlayUi(a.Sound) != true) NotApplied.Print($"inventory: system sound {a.Sound} is not played");
+        string text = Ms2.Ui.Hud.InventoryController.ShowAnswer(a, hudModel.Tables,
+            t => MessageBoxQueue.ShowMessageBox(t, 0, null, ""), SystemNoticeText, LackMeratAsk);
+        // every answer sound has a systemsound.xml row and event on KMS and GMS2 (ShopSoundSweepTests); not played = the event
+        // limit or no free UI player, where the client's PlaySystemSound plays nothing too
+        if (a.Sound != null && FieldAudio.Instance?.PlayUi(a.Sound) != true && Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"inventory: system sound {a.Sound} is not played");
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"inventory: answer {a.Kind} 0x{a.StringId:x}{(a.Key != null ? " " + a.Key : "")} \"{text}\"");
     }
 
@@ -3105,7 +3105,9 @@ public partial class HudScene : Node, IUiStageHost
     void PlayItemSound(Ms2.Ui.Items.ItemData data)
     {
         if (hudModel.Tables.Items.MaterialSoundEvent(data) is not { } ev) return;
-        if (FieldAudio.Instance?.PlayEvent(ev) != true) NotApplied.Print($"inventory: item sound {ev} is not played");
+        // every uiMaterialSound row and the no-material sound is an event on KMS and GMS2 (ShopSoundSweepTests): not played =
+        // the event limit, where the client plays nothing too
+        if (FieldAudio.Instance?.PlayEvent(ev) != true && Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"inventory: item sound {ev} is not played");
     }
 
     /// <summary>HandleDestroyItemButton's sound (uimessagebox.cpp:1365-1374): GetDefaultUiMaterialSound at the local player's
@@ -6748,7 +6750,7 @@ public partial class HudScene : Node, IUiStageHost
         c.FlushSync = () => { if (player != null && IsInstanceValid(player)) player.FlushStateSync(); };   // MyPC::FUN_14152e0c0
         c.WarningSound += key => FieldAudio.Instance?.PlayUi(key);     // PlaySystemSound(s_warningGender)
         c.MeratBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player);
-        c.MeretPurchase = () => NotApplied.Print("inventory: the meret purchase dialog (CUIService::FUN_141add1f0) is not ported");
+        c.MeretPurchase = LackMeratAsk;   // RequestExpandSlots' meret purchase dialog: CUIService::FUN_141add1f0 (uiservice.cpp:1101, ShowLackMeratAsk)
         return c;
     }
 

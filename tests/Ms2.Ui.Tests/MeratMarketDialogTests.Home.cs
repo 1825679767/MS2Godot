@@ -244,6 +244,52 @@ public partial class MeratMarketDialogTests
         Assert.That(ListRows(host, c.Page(7)), Is.EqualTo(2));
     }
 
+    /// <summary>OnSelectLimited (@0x141305e70, :4658): a limited row click ({data, renderer}) previews the set's items
+    /// (PreviewBundle @0x1412f1180, :1793): the equips the player wears, one preview slot for the set; a set sold out or off sale
+    /// is not previewed, and the row refresh goes to no renderer of the movie (none declares updateItemData).</summary>
+    [Test, GameData]
+    public void ALimitedRowPreviewsTheSetItemsWhileOnSale()
+    {
+        var (t, model) = Tables();
+        model.Player.Gender = 0;
+        var invoked = new List<string>();
+        var c = new MeratMarketDialogController { OpenTab = 7, Send = _ => { }, Buyer = new MeratBuyer { ServerTime = () => Now } };
+        var (host, errs, tick) = Load(c, model);
+        int male = Equip(t, 0), female = Equip(t, 1);
+        c.Held.RequestAds(2);
+        c.Held.AdProductsArrived += flags => { if ((flags & 2) != 0) c.RefreshLimitedTab(c.Held.AdProducts.Count == 0); };
+        var set = Ad(500, p => { p.Type = 3; p.LimitProducts.Add(new MeratPremiumProduct { ItemId = female }); p.LimitProducts.Add(new MeratPremiumProduct { ItemId = male }); });
+        var soldOut = Ad(501, p => { p.Type = 3; p.LimitCount = 5; p.SoldCount = 5; p.LimitProducts.Add(new MeratPremiumProduct { ItemId = male }); });
+        var offSale = Ad(502, p => { p.Type = 3; p.StartDate = Now + 100; p.EndDate = Now + 200; p.LimitProducts.Add(new MeratPremiumProduct { ItemId = male }); });
+        foreach (var ad in new[] { set, soldOut, offSale }) ad.Key = new MeratKey(ad.Premium.Id, 0);   // the premium key the row's "P_id" names
+        c.Held.Apply(Answer(0x67, set, soldOut, offSale));
+        for (int i = 0; i < 5; i++) tick();
+        Assert.That(c.Tab, Is.EqualTo(7));
+        host.Invoked += (_, method, _) => invoked.Add(method);
+
+        object Click(int premiumId, bool rowSoldOut = false)
+        {
+            var row = host.Obj(("productOID", "P_" + premiumId), ("asProductType", 1), ("soldOut", rowSoldOut), ("soldOutBuyLimit", false), ("expired", false));
+            return host.Obj(("data", row), ("renderer", host.Invoke(host.Get(c.Page(7), "m_itemList"), "getRendererAt", 0)));
+        }
+
+        Assert.That(c.OnCallback("onSelectItem", new[] { Click(501, rowSoldOut: true) }), Is.True);
+        Assert.That(c.OnCallback("onSelectItem", new[] { Click(502) }), Is.True);
+        Assert.That(c.SelectedProduct, Is.Null, "a set sold out or not on sale yet is not previewed");
+        Assert.That(c.PreviewEquip, Is.Empty);
+        Assert.That(c.AvatarPreview.Items, Is.Empty);
+
+        Assert.That(c.OnCallback("onSelectItem", new[] { Click(500) }), Is.True);
+        Assert.That(c.SelectedProduct, Is.SameAs(set));
+        Assert.That(c.AvatarPreview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { male }), "only the equip the player wears is dressed");
+        Assert.That(c.PreviewEquip.Count, Is.EqualTo(1), "the set takes one preview slot");
+        var (item, product, seller) = c.PreviewEquip.Values.Single();
+        Assert.That((item.ItemId, product, seller), Is.EqualTo((male, c.SelectedProduct, 0L)));
+        Assert.That(invoked, Has.None.EqualTo("updateItemData"), "the stale rows refresh no renderer: the movie's renderer has no updateItemData");
+        Assert.That(errs, Is.Empty);
+        Console.WriteLine($"{DataSets.Name}: limited rows {ListRows(host, c.Page(7))}");
+    }
+
     // ---- my shop -------------------------------------------------------------------------------------------------------
 
     /// <summary>OnRegisterItem (@0x14130e2e0, :6262) adds the row on my shop's tab, OnRemoveItem (@0x14130e560, :6287) removes it by

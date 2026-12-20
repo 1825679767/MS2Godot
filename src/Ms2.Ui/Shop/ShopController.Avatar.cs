@@ -111,7 +111,7 @@ public sealed partial class ShopController
     /// its slot is the item's, a dual-wield item's the one GetHandSlot gives; a slot of 0 is FUN_140ec1950's class; then
     /// UIEquipIconContainer::EquipItem (@0x140e2a090): a new icon (equipItem, :149) or the slot's icon changed (changeEquipItem, :170);
     /// the icon's tooltip is OnEquipmentTooltip.
-    /// STILL-OPEN: FUN_140ec1950's class for FUN_14053d900 items (no named kind here) and OnEquipmentChanged, the clip's change handler.
+    /// STILL-OPEN: OnEquipmentChanged, the clip's change handler.
     /// </summary>
     void AddPreviewIcon(Item item)
     {
@@ -140,10 +140,20 @@ public sealed partial class ShopController
         if (Host.RT.GetClass("scaleform.ms2.manager.TooltipManager") is { } tm) Host.Invoke(tm, "registerMouseEvent", icon);
     }
 
-    /// <summary>FUN_140ec1950 (uimeratmarketcommon.cpp:1260): the class of an item that has no equip slot: 0x7b for an emotion, skill or
-    /// ride item, 0x7f an install item, 0x7c a score item; 0 otherwise (package 0x79 and FUN_14053d900's 0x7d are not ported).</summary>
-    internal static int IconClass(ItemData d) =>
-        d.IsEmotionItem || d.IsSkillItem || Hud.ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem ? 0x7b : d.IsInstallItem ? 0x7f : d.IsScoreItem ? 0x7c : 0;
+    /// <summary>FUN_140ec1950 (@0x140ec1950, uimeratmarketcommon.cpp:1260): the class of an item that has no equip slot, in the
+    /// client's order: 0x79 a package (IsPackageItem @0x141b49b50); 0x7b an emotion, skill or instrument item; 0x7f an install item;
+    /// 0x7b a ride item; 0x7c a score item; 0x7d an item of type 0x16 (FUN_14053d900, itemdata.cpp:1056); 0 otherwise.</summary>
+    internal static int IconClass(ItemData d)
+    {
+        if (d == null) return 0;
+        if (Hud.ItemPackagePreview.IsPackageItem(d)) return 0x79;
+        if (d.IsEmotionItem || d.IsSkillItem || Hud.ItemPreviewCamera.IsInstrumentItem(d)) return 0x7b;
+        if (d.IsInstallItem) return 0x7f;
+        if (d.IsRideItem) return 0x7b;
+        if (d.IsScoreItem) return 0x7c;
+        if (d.IsType16) return 0x7d;
+        return 0;
+    }
 
     /// <summary>OnEquipmentTooltip: the icon's item tooltip (the player compare is not part of the preview's).</summary>
     AsTooltip PreviewIconTooltip(Item item)

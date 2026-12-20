@@ -40,7 +40,7 @@ public sealed class KillCount
         count > 100 ? 0.15 : count > 50 ? 0.1 : count > 40 ? 0.07 : count > 30 ? 0.04 : count > 20 ? 0.01 : 0;
 
     /// <summary>
-    /// calcKillCountMsg: the string common key of the balloon the count shows, "" for none: s_killcount_msg1 at 30, msg2 at
+    /// calcKillCountMsg (CLua::CalcKillCountMsg @0x140675c30, luautil.cpp:738): the string common key of the balloon the count shows, "" for none: s_killcount_msg1 at 30, msg2 at
     /// 40, msg3 at 50, and at 100 msg4 or msg5 by math.random(4, 5) (<paramref name="random45"/>).
     /// </summary>
     public static string Message(int count, Func<int> random45) => count switch

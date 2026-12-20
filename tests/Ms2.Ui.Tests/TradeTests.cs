@@ -208,8 +208,11 @@ public class TradeTests
     {
         string Key(string k) => k + "|{0}|{1}|{2}";
         Assert.That(NumberText.NumberString("123", Key, 2), Is.EqualTo(NumberText.Group("123", 2)), "one group: grouped");
-        // language 2 (3 digits a group): 1,000,005 -> groups 5, 0, 1, 0
-        Assert.That(NumberText.NumberString("1000005", Key, 2), Is.EqualTo("s_number_string_0101|5|0|1"));
+        // language 2 (3 digits a group): 1,000,005 -> groups 5, 0, 1, 0; below the top group padded to 3 digits and the
+        // zero group between two others kept (the client gives "s_number_string_0101|5|0|1": English "1,5")
+        Assert.That(NumberText.NumberString("1000005", Key, 2), Is.EqualTo("s_number_string_0111|005|000|1"));
+        Assert.That(NumberText.NumberString("37035", Key, 2), Is.EqualTo("s_number_string_0011|035|37|0"));
+        Assert.That(NumberText.NumberString("1005000", Key, 2), Is.EqualTo("s_number_string_0110|0|005|1"), "trailing zero groups stay out (the K/M rows)");
         // language 0 (4 digits a group): 120000 -> 0, 12
         Assert.That(NumberText.NumberString("120000", Key, 0), Is.EqualTo("s_number_string_0010|0|12|0"));
         // 10,000,000: KR (lang 0) -> group 1 = 1,000 (mask 0010); EN (lang 2) -> group 2 = 10 (mask 0100)
@@ -248,6 +251,31 @@ public class TradeTests
         Assert.That(ItemTradeRules.CanTrade(Trade(4, e => e.Enchant.HistoryEnabled = false), none, 0, out r), Is.False);
         Assert.That(r, Is.EqualTo(1));
         Assert.That(ItemTradeRules.CanTrade(null, none, 0, out _), Is.False);
+    }
+
+    [Test]
+    public void TheBlackMarketTradeCountNeedsTheCountRuleACountLeftAndNoBind()
+    {
+        // FUN_140633a90 (itemsocketsystemutil.cpp:2361) with CItemTransfer::HasTradeCountLeft (:2956) and
+        // CItem::GetTransferCount: the count rule 0x10 with a count, not bound, no bound gem; the count is the transfer's
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e => e.Transfer.Count = 3)), Is.EqualTo(3));
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x18, e => e.Transfer.Count = 1)), Is.EqualTo(1), "type 3: bind and count");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10)), Is.Null, "no count left");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(4, e => e.Transfer.Count = 3)), Is.Null, "the free trade rule has no count");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e => { e.Transfer.Count = 3; e.Transfer.HasBinding = true; })), Is.Null, "bound");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e =>
+        {
+            e.Transfer.Count = 3; e.Socket.MaxSlot = 2;
+            e.Socket.Gems.Add(null); e.Socket.Gems.Add(new SocketGem { GemId = 2, HasBind = true, BindCharacterId = 1 });
+        })), Is.Null, "a bound gem");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e =>
+        {
+            e.Transfer.Count = 3; e.Socket.MaxSlot = 2;
+            e.Socket.Gems.Add(new SocketGem { GemId = 0, HasBind = true, BindCharacterId = 1 });   // an empty slot is skipped
+            e.Socket.Gems.Add(new SocketGem { GemId = 2, HasBind = true });                         // no character: not bound
+        })), Is.EqualTo(3));
+        Assert.That(ItemTradeRules.LimitedTradeCount(Item.Create(new ItemData { Id = 1 }, 1)), Is.Null, "no record: the default transfer");
+        Assert.That(ItemTradeRules.LimitedTradeCount(null), Is.Null);
     }
 
     [Test]

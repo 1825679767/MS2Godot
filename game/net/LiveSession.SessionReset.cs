@@ -222,6 +222,7 @@ public partial class LiveSession
         r.Register(nameof(InteractShutdowns), () => InteractShutdowns.Clear());
         r.Register(nameof(Construction), () => Construction.Clear());
         r.Register(nameof(SaleEvents), () => SaleEvents.Clear());
+        r.Register(nameof(NpcShopEvents), () => NpcShopEvents.Clear());
         r.Register(nameof(BeautySales), () => BeautySales.Clear());
         r.Register(nameof(EnchantEvents), () => EnchantEvents.Clear());
         r.Register(nameof(GuildEvents), () => GuildEvents.GameEventManagerClear());

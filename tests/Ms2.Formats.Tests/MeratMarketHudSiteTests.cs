@@ -31,7 +31,8 @@ public class MeratMarketHudSiteTests
     [TestCase("ui/HudScene.MeratMarkets.cs", @"meratMarket\s+is\s+\{\s*IsClosed:\s*false\s*\}\s+mm\s*&&\s*ViewShown\(meratMarketMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*mm\)\s*&&\s*mm\.Key\(")]
     [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchOpen\s*&&\s*ViewShown\(partySearchMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearch\)")]
     [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchRegisterOpen\s*&&\s*ViewShown\(partySearchRegisterMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearchRegister\)")]
-    [TestCase("ui/HudScene.BlackMarket.cs", @"!BlackMarketOpen\s*\|\|\s*!ViewShown\(blackMarketMovie\)\s*\|\|\s*!DialogGates\.IsTop\(MovieDialog\.Live,\s*blackMarket\)")]
+    // the black market marks typed text for its name candidates before the top check (not a key answer); Enter and Tab follow it
+    [TestCase("ui/HudScene.BlackMarket.cs", @"!BlackMarketOpen\s*\|\|\s*!ViewShown\(blackMarketMovie\)\)\s*return\s+false;[^{}]*?if\s*\(!DialogGates\.IsTop\(MovieDialog\.Live,\s*blackMarket\)\)\s*return\s+false;\s*if\s*\(k\.Keycode\s*==\s*Key\.Enter\)")]
     public void TheKeyHandlersAnswerOnlyAsTheTopDialog(string file, string gate)
     {
         Assert.That(Regex.IsMatch(Text(file), gate), file + ": " + gate);

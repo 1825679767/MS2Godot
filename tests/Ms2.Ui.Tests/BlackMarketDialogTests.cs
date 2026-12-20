@@ -57,7 +57,7 @@ public class BlackMarketDialogTests
 
         public readonly MesoMarketBook Meso;
 
-        public Rig(bool meso = false)
+        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null)
         {
             if (packs == null)
             {
@@ -72,7 +72,7 @@ public class BlackMarketDialogTests
             if (Data == null) Assert.Ignore("no stackable item found");
             Book.Send = Sent.Add;
             Book.Common = id => $"#{id:x}";
-            Book.CommonKey = k => "$" + k;
+            Book.CommonKey = commonKey ?? (k => "$" + k);
             Book.ItemName = id => $"item{id}";
             Book.ItemData = items;
             Book.Mesos = () => Mesos;
@@ -93,6 +93,7 @@ public class BlackMarketDialogTests
                 AgreeTerms = _ => { }, ServerTime = () => 50, OwnAccountId = () => 77,
                 Table = tables.BlackMarket,   // the categories the client has loaded before initData (blackmarkettable.xml)
             };
+            if (features != null) { C.FeatureEnabled = features; C.Language = () => 2; }
             Book.Dialog = () => C;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -196,27 +197,43 @@ public class BlackMarketDialogTests
 
     [GameData]
     [Test]
-    public void ARightClickWithThePreviewHudOffClearsTheRegisterSlot()
+    public void ARightClickWithThePreviewHudOffClearsTheRegisterSlotAndOnOpensThePreview()
     {
-        // vfunc_45 OnRightClick (uiblackmarketdialog.cpp:326): the preview HUD off → clearRegisterPageSlot (the register
-        // page's clearSlot, which ends with OnClearSlot); on → OpenPreview (STILL-OPEN here), no clear; no current page →
-        // nothing
+        // vfunc_45 OnRightClick (uiblackmarketdialog.cpp:326-349): the preview HUD off → clearRegisterPageSlot (the
+        // register page's clearSlot, which ends with OnClearSlot); on → OpenPreview(item, 0) of the bag item of that uid
+        // ("ItemGUID") or of the current page's product of that number ("MarketSN"), no clear; an id that finds nothing
+        // opens nothing; no current page → nothing
         var r = new Rig();
         bool hud = false;
+        var previews = new List<Item>();
         r.C.PreviewHudOn = () => hud;
-        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        r.C.OpenPreview = previews.Add;
+        var bagItem = Item.Create(items, r.Data.Id, 1);
+        r.Book.FindItem = uid => uid == 500 ? bagItem : null;
+        r.Search(r.Product(4));
+        var product = r.Book.FindSearchProduct(4);
+        Assert.That(product?.Item, Is.Not.Null, "the search page's product 4");
         int Clears() => r.H.Calls.Count(c => c == "OnClearSlot");
         int before = Clears();
         Assert.That(r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" }), Is.Null, "no answer");
         Assert.That(Clears(), Is.EqualTo(before + 1));
+        Assert.That(previews, Is.Empty, "the preview HUD off: no preview");
         hud = true;
         r.C.GetUserData("OnRightClick", new object[] { "ItemGUID", "500" });
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
+        r.C.GetUserData("OnRightClick", new object[] { "ItemGUID", "501" });
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "9" });
+        r.C.GetUserData("OnRightClick", new object[] { "Other", "4" });
+        Assert.That(previews, Is.EqualTo(new[] { bagItem, product.Item }), "the bag item, then the product; unknown ids open nothing");
         Assert.That(Clears(), Is.EqualTo(before + 1), "the preview HUD on: no clear");
+        r.C.OnCallback("onChangeTab", new object[] { 2 });             // a meso page has no product lookup
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
+        Assert.That(previews, Has.Count.EqualTo(2), "a meso page: no product preview");
         hud = false;
         r.C.Close();
         r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
         Assert.That(Clears(), Is.EqualTo(before + 1), "no current page");
-        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Sent.OfType<BlackMarketBuyRequest>(), Is.Empty);
     }
 
     [GameData]
@@ -302,6 +319,70 @@ public class BlackMarketDialogTests
         r.Book.ActionBlocked = _ => true;
         r.C.OnCallback("OnClickBuy", new object[] { "1", "sale" });
         Assert.That(r.Boxes, Has.Count.EqualTo(2), "a blocked action shows no box");
+    }
+
+    [GameData]
+    [Test]
+    public void ATradeLimitedProductsBuyConfirmNamesItsTradeCount()
+    {
+        // FUN_140f10d90 (uiblackmarketpage.cpp:1077-1085): an item with a trade count left and no bind (FUN_140633a90) asks
+        // with s_msg_blackmarket_ask_buy_limit_tradecount (the price, the count, the count after this trade, the default
+        // text); any other item with 0x947 (the price, the default text)
+        var r = new Rig(commonKey: k => k == "s_msg_blackmarket_ask_buy_limit_tradecount" ? "tc {1} {2} {3}" : "$" + k);
+        BlackMarketProduct With(long id, int rule, int count, bool bound = false)
+        {
+            var p = r.Product(id);
+            p.Item.Transfer.Rule = rule; p.Item.Transfer.Count = count; p.Item.Transfer.HasBinding = bound;
+            return p;
+        }
+        r.Search(With(1, 0x10, 3), With(2, 0x10, 3, bound: true), With(3, 0x10, 0), With(4, 4, 3), With(5, 0x18, 1));
+        for (int i = 0; i < 5; i++)
+        {
+            r.C.OnCallback("OnClickBuy", new object[] { (i + 1).ToString(), "sale" });
+            r.Answer(i, 1);                                                    // no
+        }
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[]
+        {
+            "tc 3 2 $s_msg_blackmarket_ask_buy_text_default", "#947", "#947", "#947", "tc 1 0 $s_msg_blackmarket_ask_buy_text_default",
+        }));
+        Assert.That(r.Sent, Is.Empty, "a no sends nothing");
+        Assert.That(r.C.Locked, Is.False);
+    }
+
+    /// <summary>The whole item list: every item whose transfer type gives the count rule (ComputeRule 0x10: types 3 and 5,
+    /// as the item table reads it for the data set) can reach the trade-count buy text, and that text and the plain one
+    /// exist with their arguments on each data set.</summary>
+    [GameData]
+    [Test]
+    public void EveryTradeCountItemHasTheTradeCountBuyText()
+    {
+        var d = DataSets.Dir();
+        var p = TestData.Packs(d);
+        var t = GameTables.Shared(p, "en");
+        var table = new ItemDataTable(p);
+        var ids = new List<int>(Ms2.Formats.World.PerItemFiles.Index(p).Keys);   // the per-item files (GMS2)
+        foreach (var name in p.List("Xml"))                                     // else the itemdata files' item rows (KMS)
+        {
+            string n = name.Replace('\\', '/');
+            if (!n.StartsWith("itemdata/", StringComparison.OrdinalIgnoreCase) || !n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) continue;
+            var doc = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(p.Read("Xml", n)));
+            foreach (var e in doc.Root?.Elements("item") ?? [])
+                if (int.TryParse((string)e.Attribute("id"), out int id)) ids.Add(id);
+        }
+        int all = 0, counted = 0;
+        foreach (int id in ids)
+        {
+            if (table.Get(id) is not { } item) continue;
+            all++;
+            if ((ItemTradeRules.ComputeRule(item.TransferType) & 0x10) != 0) counted++;   // types 3 and 5
+        }
+        string text = t.Common("s_msg_blackmarket_ask_buy_limit_tradecount") ?? "", plain = t.Common(0x947);
+        TestContext.Progress.WriteLine($"{d}: items {all}, with the trade count rule {counted}; " +
+            $"trade-count text '{text}', 0x947 '{plain}'");
+        Assert.That(counted, Is.GreaterThan(0), "trade-count items exist");
+        Assert.That(text, Does.Contain("{0}").And.Contain("{1}").And.Contain("{2}"), "the price and both counts");
+        Assert.That(plain, Does.Contain("{0}"));
+        Assert.That(t.Common("s_msg_blackmarket_ask_buy_text_default"), Is.Not.Empty);
     }
 
     [GameData]
@@ -595,6 +676,48 @@ public class BlackMarketDialogTests
 
     [Test]
     [GameData]
+    public void TotalPriceNumberStringGroupsByTheNumberTableLanguage()
+    {
+        // The total under the buy box (s_number_string_meso of FUN_141275790): the game reads the region's own string folder
+        // (GameOptions.StringLanguage on a fresh pick). With the English templates ("{1},{0}") the digits are grouped by 3,
+        // as the GMS2 client (EN, GetDigitGroupSize localepath.cpp:406) groups them, and the groups below the top one keep their
+        // zeros: 37035 is "37,035" (the client's "%I64d" groups give "37,35").
+        new Rig();
+        string folder = Ms2.Formats.Options.GameOptionLocale.StringDirectory(LobbyFeatures.RegionOf(packs));
+        var t = GameTables.Shared(packs, folder);
+        Func<string, string> key = k => t.Common(k) ?? "";
+        if (key("s_number_string_0011") != "{1},{0}") Assert.Ignore("this data's " + folder + " number table is not the English one");
+        Assert.That(t.NumberLanguage, Is.EqualTo(NumberText.EnglishLanguage), folder + " folder with the English number table");
+        Assert.That(NumberText.NumberString("1234567", key, t.NumberLanguage), Is.EqualTo("1,234,567"));
+        Assert.That(NumberText.NumberString("37035", key, t.NumberLanguage), Is.EqualTo("37,035"));
+        Assert.That(NumberText.NumberString("1000005", key, t.NumberLanguage), Is.EqualTo("1,000,005"));
+        Assert.That(NumberText.NumberString("5000", key, t.NumberLanguage), Is.EqualTo("5K"));
+    }
+
+    [Test]
+    public void KoreanNumberTableKeepsItsLanguage()
+    {
+        // The original KMS table words the 4-digit groups (s_number_string_0011 "{1}\uB9CC {0}"): not the English table, so
+        // the language (KR, 4-digit groups) stays.
+        Func<string, string> en = k => k switch
+        {
+            "s_number_string_0011" => "{1},{0}",
+            "s_number_string_0010" => "{1}K",
+            _ => "{0}",
+        };
+        Func<string, string> kr = k => k switch
+        {
+            "s_number_string_0011" => "{1}\uB9CC {0}",
+            "s_number_string_0010" => "{1}\uB9CC",
+            _ => "{0}",
+        };
+        Assert.That(GameTables.IsEnglishNumberTable(kr, en), Is.False);
+        Assert.That(GameTables.IsEnglishNumberTable(en, en), Is.True);
+        Assert.That(GameTables.IsEnglishNumberTable(en, _ => null), Is.False, "no English table to compare");
+    }
+
+    [Test]
+    [GameData]
     public void MesoMarketNumberWordUsesActiveLanguageGrouping()
     {
         // localepath.cpp:406 GetDigitGroupSize (4 digits for KR/JP/CN, 3 for EN/NA) + uihelpers.cpp:447 GetNumberText.
@@ -604,7 +727,7 @@ public class BlackMarketDialogTests
         long baseUnit = tables.MesoMarketBasePrice;
         Assert.That(baseUnit, Is.GreaterThanOrEqualTo(1_000_000L));
 
-        string expectedDefault = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", tables.LanguageId);
+        string expectedDefault = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", tables.NumberLanguage);
         string krWord = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", 0);
         string enWord = NumberText.GetNumberText(baseUnit, k => tables.Common(k) ?? "", 2);
         Assert.That(krWord, Is.Not.EqualTo(enWord), "KR 4-digit and EN 3-digit groupings differ for >= 1,000,000");
@@ -621,17 +744,54 @@ public class BlackMarketDialogTests
             return Rt.ToString(rig.H.Get(row, "sellMesoText")) ?? "";
         }
 
-        // Default (tables.LanguageId): KR data uses 4-digit grouping, GMS2/EN uses 3-digit grouping
-        Assert.That(RowMesoText(r, baseUnit), Does.Contain(expectedDefault), "listing row sellMesoText uses tables.LanguageId grouping");
+        // Default (tables.NumberLanguage): the original KR table groups by 4; an English table (GMS2, or KMS data with the English text) by 3
+        Assert.That(RowMesoText(r, baseUnit), Does.Contain(expectedDefault), "listing row sellMesoText uses tables.NumberLanguage grouping");
 
-        // Explicit Language override to KR (0) vs EN (2)
+        // Explicit Language hook KR (0), as the game passes for the "kr" folder, vs EN (2): the KR id groups by 4 only with
+        // the KR templates; with the English table it takes the English grouping (else 37035 reads "3,7,035")
         var rKr = new Rig(meso: true);
         rKr.C.Language = () => 0;
-        Assert.That(RowMesoText(rKr, baseUnit), Does.Contain(krWord), "KR language uses 4-digit grouping");
+        bool englishTable = tables.NumberLanguageFor(0) == NumberText.EnglishLanguage;
+        Assert.That(RowMesoText(rKr, baseUnit), Does.Contain(englishTable ? enWord : krWord),
+            englishTable ? "KR language id with the English table uses 3-digit grouping" : "KR language uses 4-digit grouping");
+        if (englishTable)
+        {
+            var rKr2 = new Rig(meso: true);
+            rKr2.C.Language = () => 0;
+            Assert.That(RowMesoText(rKr2, 37035), Does.Contain("37,035"), "the English table keeps the zeros of the 3-digit groups");
+            Assert.That(GameTables.NumberLanguageOf(tables, () => 0), Is.EqualTo(NumberText.EnglishLanguage), "the trade dialog's hook path");
+        }
 
         var rEn = new Rig(meso: true);
         rEn.C.Language = () => 2;
         Assert.That(RowMesoText(rEn, baseUnit), Does.Contain(enWord), "EN language uses 3-digit grouping");
+    }
+
+    /// <summary>The trade dialog's meso number texts (SetMesoText @0x141b28d10, feature 0xc5, FUN_141275860) take the same
+    /// number language as the black market: the game's hook gives the "kr" folder's id 0, and with the English templates the
+    /// digits are grouped by 3 (37035 is "37,035", not "3,7,035").</summary>
+    [Test]
+    [GameData]
+    public void TradeMesoTextGroupsByTheNumberTableWithTheKoreanLanguageHook()
+    {
+        new Rig();
+        if (tables.NumberLanguageFor(0) != NumberText.EnglishLanguage) Assert.Ignore("this data's number table is not the English one");
+        var book = new TradeBook { Send = _ => { }, Common = id => $"#{id:x}" };
+        var c = new TradeDialogController { Book = book, Language = () => 0, OwnedMeso = () => 0 };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1280; p.StageH = 720;
+        var m = new UiModel(tables) { HasLocalPlayer = true };
+        m.Features.Add(0xc5);
+        var h = new UiHost(p, c, m);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 6; i++) p.Tick();
+        c.SetSideMeso(1, 37035);
+        c.SetSideMeso(2, 10_000_000);
+        string Text(string name) => Rt.ToString(h.Get(h.Child(name), "htmlText")) ?? "";
+        Assert.That(Text("m_myMesoNumberString"), Does.Contain("37,035"), "my side: 3-digit groups with the zeros");
+        Assert.That(Text("m_myMesoNumberString"), Does.Not.Contain("3,7,035"));
+        Assert.That(Text("m_targetMesoNumberString"), Does.Contain(NumberText.GetNumberText(10_000_000, k => tables.Common(k) ?? "", NumberText.EnglishLanguage)),
+            "the partner's side: the English word for 10,000,000");
     }
 
     [Test]
@@ -897,5 +1057,156 @@ public class BlackMarketDialogTests
             Assert.That(r.H.RT.Errors, Is.Empty, "no AS3 errors during hover-in/hover-out");
         }
         finally { UiHost.Tooltips = null; }
+    }
+
+    // ---- the item search's name candidates and the register page's total price number ----
+
+    static readonly System.Xml.Linq.XDocument SearchableXml = System.Xml.Linq.XDocument.Parse(
+        "<ms2><v id=\"1\"/><v id=\"2\"/><v id=\"3\"/><v id=\"4\"/><v id=\"5\"/><v id=\"6\"/><v/></ms2>");
+
+    static string SearchableName(int id) => id switch
+    {
+        1 => "Sword", 2 => "apple", 3 => "", 4 => "SWORD", 5 => "Banana", 6 => "\uac80\uc740 Cap", _ => "",
+    };
+
+    /// <summary>LoadBlackMarketSearchable (itemdatatable.cpp:499): a nameless id is skipped; the CRBMap's case blind key keeps
+    /// the first spelling and takes the later id, in _wcsicmp order. UpdateNameCandidates' match (uiblackmarketpage.cpp:557):
+    /// the trimmed text's search form found in the name's, case sensitive; a Hangul syllable matches by its jamo.</summary>
+    [Test]
+    public void TheSearchableNamesAreTheClientsCaseBlindMap()
+    {
+        var t = new BlackMarketSearchable(SearchableXml, SearchableName);
+        Assert.That(t.Entries.Select(e => (e.Name, e.Id)), Is.EqualTo(new[] { ("apple", 2), ("Banana", 5), ("Sword", 4), ("\uac80\uc740 Cap", 6) }));
+        List<string> Match(string typed)
+        {
+            var into = new List<BlackMarketSearchable.Entry>();
+            t.Match(typed, into);
+            return into.Select(e => e.Name).ToList();
+        }
+        Assert.That(Match("an"), Is.EqualTo(new[] { "Banana" }));
+        Assert.That(Match("Sw  "), Is.EqualTo(new[] { "Sword" }), "the trailing blanks are trimmed");
+        Assert.That(Match("sword"), Is.Empty, "CStringW::Find is case sensitive");
+        Assert.That(Match("a"), Is.EqualTo(new[] { "apple", "Banana", "\uac80\uc740 Cap" }));
+        Assert.That(Match("\u3131\u3153"), Is.EqualTo(new[] { "\uac80\uc740 Cap" }), "a syllable's leading jamo match");
+        Assert.That(Match("   "), Is.Empty);
+        Assert.That(new BlackMarketSearchable(System.Xml.Linq.XDocument.Parse("<root><v id=\"1\"/></root>"), SearchableName).Entries, Is.Empty,
+            "no <ms2> root, no names");
+    }
+
+    /// <summary>Table/blackMarketSearchableItemID.xml loads with item names where the data has it, and the search tabs that ask
+    /// for the name candidates (autoCompleteName), on every data set.</summary>
+    [GameData]
+    [Test]
+    public void TheSearchableTableAndTheAutoCompleteTabsLoad()
+    {
+        _ = new Rig();
+        var names = tables.BlackMarketSearchable.Entries;
+        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
+        string entry = TablePath.Resolve(packs, "blackMarketSearchableItemID.xml");
+        TestContext.WriteLine($"{DataSets.Name}: {entry ?? "no table file"}, {names.Count} searchable names, {tabs} autoCompleteName tabs");
+        if (entry == null) Assert.That(names, Is.Empty, "no file, no names (the GMS2 data ships none)");
+        else Assert.That(names, Is.Not.Empty);
+        Assert.That(names.All(e => e.Name.Length > 0 && e.Id > 0), Is.True);
+        Assert.That(tabs, Is.GreaterThan(0));
+    }
+
+    static IEnumerable<BlackMarketTable.Tab> AllTabs(IEnumerable<BlackMarketTable.Tab> tabs)
+    {
+        foreach (var t in tabs)
+        {
+            yield return t;
+            foreach (var c in AllTabs(t.Children)) yield return c;
+        }
+    }
+
+    /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
+    /// m_inputName.setCandidates gets {label, id} of the matching names, an empty list for an empty text; nothing changes
+    /// without the input's focus. Nothing is sent.</summary>
+    [GameData]
+    [Test]
+    public void TheNameCandidatesFollowTheTypedText()
+    {
+        var r = new Rig();
+        r.C.Searchable = new BlackMarketSearchable(SearchableXml, SearchableName);
+        var input = r.H.Child("m_inputName", r.H.Child("m_searchPage"));
+        Assert.That(input, Is.Not.Null);
+        object Candidates() => r.H.Get(input, "m_candidate");
+        List<(string, uint)> Rows()
+        {
+            var dp = Candidates();
+            int n = Rt.ToInt32(r.H.Get(dp, "length"));
+            var rows = new List<(string, uint)>();
+            for (int i = 0; i < n; i++)
+            {
+                var row = r.H.Invoke(dp, "requestItemAt", i);
+                rows.Add((Rt.ToString(r.H.Get(row, "label")), (uint)Rt.ToNumber(r.H.Get(row, "id"))));
+            }
+            return rows;
+        }
+        r.Search();
+        var tab = AllTabs(tables.BlackMarket.Tabs).FirstOrDefault(x => x.AutoCompleteName);
+        if (tab == null) Assert.Ignore("no autoCompleteName tab");
+        var ret = r.H.Obj();
+        r.C.OnCallback("onChangeLowCategory", new object[] { tab.Id, ret });
+        Assert.That(Rt.ToBoolean(r.H.Get(ret, "autoCompleteName")), Is.True);
+        r.H.Set(input, "focused", true);
+        r.H.Set(input, "text", "an");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.EqualTo(new[] { ("Banana", 5u) }));
+        r.H.Set(input, "text", "a ");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.EqualTo(new[] { ("apple", 2u), ("Banana", 5u), ("\uac80\uc740 Cap", 6u) }));
+        r.H.Set(input, "text", "");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.Empty, "an empty text clears the candidates");
+        var kept = Candidates();
+        r.H.Set(input, "focused", false);
+        r.H.Set(input, "text", "an");
+        r.C.UpdateNameCandidates();
+        Assert.That(Candidates(), Is.SameAs(kept), "without the focus nothing changes");
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+    }
+
+    static string NumberKey(string k) => k switch
+    {
+        "s_number_string_meso" => "{0} M",
+        "s_blackmarket_totalprice_numberstring" => "[{0}]",
+        "s_number_string_0111" => "{2}m {1}k {0}",
+        _ => "$" + k,
+    };
+
+    /// <summary>OnInit (uiblackmarketpage.cpp:1219-1244) and UpdateTotalPriceNumber (@0x140f13610): with feature 0xc5 the
+    /// number text starts at the meso word of 0 and follows the page's changeTotalPrice with the total's number words;
+    /// without it the number text is hidden, the max price takes its y and the total changes leave it alone.</summary>
+    [GameData]
+    [Test]
+    public void TheTotalPriceNumberFollowsTheRegisterTotal()
+    {
+        var r = new Rig(features: id => id == 0xc5, commonKey: NumberKey);
+        var page = r.H.Child("m_registerPage");
+        var ctl = r.H.Child("m_registerControl", page);
+        var number = r.H.Child("m_totalpriceNumberString", ctl);
+        Assert.That(number, Is.Not.Null);
+        string Text() => Rt.ToString(r.H.Get(number, "text"));
+        Assert.That((Rt.ToBoolean(r.H.Get(number, "visible")), Text()), Is.EqualTo((true, "0 M")));
+        r.H.Invoke(page, "updateTotalPrice", 12345.0, 100);
+        Assert.That(Text(), Is.EqualTo("[1m 234k 500 M]"));
+        r.H.Invoke(page, "updateTotalPrice", 100.0, 3);
+        Assert.That(Text(), Is.EqualTo("[300 M]"));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+
+        var off = new Rig(features: _ => false, commonKey: NumberKey);
+        var offPage = off.H.Child("m_registerPage");
+        var offCtl = off.H.Child("m_registerControl", offPage);
+        var offNumber = off.H.Child("m_totalpriceNumberString", offCtl);
+        Assert.That(Rt.ToBoolean(off.H.Get(offNumber, "visible")), Is.False);
+        Assert.That(Rt.ToBoolean(off.H.Get(off.H.Child("m_totalprice", offCtl), "visible")), Is.True, "the total itself stays");
+        Assert.That(Rt.ToNumber(off.H.Get(off.H.Child("m_maxPrice", offCtl), "y")), Is.EqualTo(Rt.ToNumber(off.H.Get(offNumber, "y"))));
+        string before = Rt.ToString(off.H.Get(offNumber, "text"));
+        off.H.Invoke(offPage, "updateTotalPrice", 12345.0, 100);
+        Assert.That(Rt.ToString(off.H.Get(offNumber, "text")), Is.EqualTo(before));
+        Assert.That(off.H.RT.Errors, Is.Empty);
     }
 }

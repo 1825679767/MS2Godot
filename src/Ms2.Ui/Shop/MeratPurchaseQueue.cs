@@ -8,8 +8,9 @@ namespace Ms2.Ui.Shop;
 /// StartPendingPurchases (@0x140d58650), OnPendingPurchaseResult (@0x140d58810) and FinishPendingPurchases (@0x140d589f0).
 /// The bill dialog queues one <see cref="MeretMarketBuy"/> per row and starts them; each is sent after the answer of the one
 /// before (the answer's echoed index is the queue index); after the last one the bill dialog closes and one message box lists
-/// the bought and the failed products. STILL-OPEN: the shop refresh after a shop buy (GetShopDialogIfShopBuy), the
-/// level-limit text of error 0xb4, the errors 0xb6 and 0xbd, and the scene test of the box (the field scene, 0x620000c).
+/// the bought and the failed products, in the field scene only (0x620000c). After the last answer the client calls
+/// GetShopDialogIfShopBuy (@0x140d59930, meratmarketman.cpp:1497), which only looks the shop dialog up for buy type 4 and
+/// drops it (the function is byte-matched): nothing to port.
 /// </summary>
 public sealed class MeratPurchaseQueue
 {
@@ -23,7 +24,16 @@ public sealed class MeratPurchaseQueue
         public int PayType;         // vfunc_3
         public int State;           // m_nState
         public int BasketIndex = -1; // CMeratMarketBuy::GetBasketIndex (@0x140d60ef0, meratmarketman.cpp:1903)
+        /// <summary>m_spItem's m_premium level limits (min, max) when the bought product is a premium one (IsPremium, kind 0);
+        /// null for a UGC product. Without it a premium <see cref="Product"/> gives them.</summary>
+        public (short Min, short Max)? LevelLimit;
     }
+
+    /// <summary>The level limits of a bill row's premium product (the market's or the shop's), null for a UGC row.</summary>
+    public static (short Min, short Max)? LevelLimitOf(MarketBillRow row) =>
+        row?.MarketProduct is { Kind: 0, Premium: { } mp } ? (mp.MinLevel, mp.MaxLevel)
+        : row?.Premium is { } p ? ((short)p.MinLevel, (short)p.MaxLevel)
+        : null;
 
     /// <summary>The packet is sent (CMeratMarketBuy::vfunc_4); false when nothing could be sent (no game connection).</summary>
     public Func<MeretMarketBuy, bool> Send = _ => true;
@@ -34,6 +44,15 @@ public sealed class MeratPurchaseQueue
     public Func<string, string> TextKey = _ => "";
     /// <summary>FUN_1418fec00(payType, amount, false): the amount as text.</summary>
     public Func<int, long, string> PriceText = (_, _) => "";
+    /// <summary>Common::Constants PropertyProtectionTime (+0x6aa8), the number of error 0xb6's text.</summary>
+    public Func<int> ProtectionTime = () => 0;
+    /// <summary>OnSettleSettings' m_n1b8, m_n1bc and m_n1c0 (meratmarketman.cpp:2476-2481): the UGC buy limits' trophy grades
+    /// and buy count.</summary>
+    public Func<IReadOnlyList<int>> UgcLimits = () => Array.Empty<int>();
+    /// <summary>CAchieveData::Find(id)->GetGrade(grade)->m_pCondition->m_nGoal, 0 without the trophy, the grade or its condition.</summary>
+    public Func<int, int, long> AchieveGoal = (_, _) => 0;
+    /// <summary>GFxSceneService::GetSceneId: the finish box shows only in the field scene.</summary>
+    public Func<int> SceneId = () => Ms2.Ui.Hud.QuitFlow.GameSceneId;
     /// <summary>The message box (caption, message, the buy sound) of the finish.</summary>
     public Action<string, string, bool> ShowResult = (_, _, _) => { };
     /// <summary>CloseDialog(0x4f17).</summary>
@@ -143,7 +162,7 @@ public sealed class MeratPurchaseQueue
             {
                 if (b.State == 0x88) SawError88 = true;
                 if (fail.Length > 0) fail.Append('\n');
-                fail.Append(ClientFormat.Format(failFormat, b.Name, price, ErrorText(b.State)));
+                fail.Append(ClientFormat.Format(failFormat, b.Name, price, ErrorText(b.State, b)));
                 failed++;
             }
             else
@@ -152,6 +171,8 @@ public sealed class MeratPurchaseQueue
                 ok.Append(ClientFormat.Format(okFormat, b.Name, price));
             }
         }
+        // FinishPendingPurchases (meratmarketman.cpp:1420): the box only in the field scene; the queue is cleared either way
+        if (SceneId() != Ms2.Ui.Hud.QuitFlow.GameSceneId) { Clear(); return; }
         string title = Text(0x9f4), caption = Text(premium ? 0x9fb : 0x9f5);
         if (failed == 0) ShowResult(caption, ClientFormat.Format(title, Text(premium ? 0x9fe : 0x9f8), ok.ToString()), true);
         else if (failed == pending.Count) ShowResult(caption, ClientFormat.Format(title, Text(premium ? 0xa00 : 0x9fa), fail.ToString()), false);
@@ -168,8 +189,23 @@ public sealed class MeratPurchaseQueue
         ClearBoughtBasketLines?.Invoke();
     }
 
-    /// <summary>GetPurchaseErrorText (@0x140d5a330): the text of an error; 0 for the ones not ported (empty).</summary>
-    public string ErrorText(int error) => error switch
+    /// <summary>The UGC trophy (21099027 seller, 21099028 buyer) whose grade goal the errors 0xbd / 0xbe show.</summary>
+    public const int UgcCharLevelAchieve = 0x141f613, UgcAdLevelAchieve = 0x141f614;
+
+    /// <summary>GetBuyLimitCharLevelGoal (@0x140d564b0) / GetBuyLimitAdLevelGoal (@0x140d565c0, meratmarketman.cpp:918-945):
+    /// the goal of the trophy's grade the settle settings name; 0 when no grade is set or the grade has no condition.</summary>
+    public long UgcLimitGoal(bool ad)
+    {
+        var l = UgcLimits();
+        int slot = ad ? 1 : 0, grade = l != null && l.Count > slot ? l[slot] : 0;
+        return grade == 0 ? 0 : (int)AchieveGoal(ad ? UgcAdLevelAchieve : UgcCharLevelAchieve, grade);   // (int)m_nGoal
+    }
+
+    string Key(string key, params object[] args) => ClientFormat.Format(TextKey(key), args);
+
+    /// <summary>GetPurchaseErrorText (@0x140d5a330, meratmarketman.cpp:1630-1715): the text of an error; <paramref name="buy"/>
+    /// gives 0xb4 the premium product's own level limits (GetLevelLimitText).</summary>
+    public string ErrorText(int error, Pending buy = null) => error switch
     {
         0x88 => Text(0x9e8), 0x89 => Text(0x9e9), 0x90 => Text(0x9ea), 0x92 => Text(0x9eb), 0x94 => Text(0x9ec),
         0x95 => Text(0x9ee), 0x97 => TextKey("s_meratmarket_error_result_buy_change_star_point"), 0x80 => Text(0x9ef),
@@ -181,12 +217,22 @@ public sealed class MeratPurchaseQueue
         0xb1 => TextKey("s_meratmarket_error_result_buy_achieve_complete"),
         0xb2 => Text(0x9f0), 0xb3 => Text(0xa6e), 0xa6 => Text(0xa47), 0xa8 or 0xa9 => Text(0xa48),
         0xa4 or 0xa5 => TextKey("s_meratmarket_error_result_gift_cannot"),
-        0xb4 => TextKey("s_meratmarket_error_buy_limit_level"),
+        0xb4 => (buy?.LevelLimit ?? (buy?.Product is { Kind: 0, Premium: { } mp } ? (mp.MinLevel, mp.MaxLevel) : null)) is { } lim
+            ? MeratProductRules.LevelLimitText(lim.Min, lim.Max, "s_meratmarket_error_buy_limit_", (k, a) => Key(k, a))
+            : TextKey("s_meratmarket_error_buy_limit_level"),
+        0xb6 => ClientFormat.Format(Text(0x688), ProtectionTime(), ClientFormat.Format(Text(0x5a7))),
         0xb5 => TextKey("s_meratmarket_error_buy_limit_job"),
         0xb7 => TextKey("s_meratmarket_error_buy_not_pcbang"),
         0xb8 => TextKey("s_meratmarket_error_buy_low_pcbang_level"),
         0xbc => TextKey("s_meratmarket_error_buy_shutdown"),
         0x87 => TextKey("s_meratmarket_error_buy_invalid_price_type"),
-        _ => "",
+        0xbd => Key("s_meratmarket_error_ugc_buy_limit_achieve_account_char_level", UgcLimitGoal(false)),
+        0xbe => Key("s_meratmarket_error_ugc_buy_limit_achieve_account_ad_level", UgcLimitGoal(true)),
+        0xbf => Key("s_meratmarket_error_ugc_buy_limit_product_buy_count", UgcLimits() is { Count: > 2 } l ? l[2] : 0),
+        0xc3 => TextKey("s_meratmarket_error_country_limit"),
+        0xa2 => TextKey("s_meratmarket_error_random_payback_not_exist"),
+        0xa3 => TextKey("s_meratmarket_error_random_coupon_not_exist"),
+        0xad => TextKey("s_ban_check_err_all_word"),
+        _ => ClientFormat.Format(Text(0x9f2), error),   // FormatStringId(0x9f2, the code)
     };
 }

@@ -83,6 +83,7 @@ public partial class HudScene
             FieldLimitsAdPush = () => live.FieldHasLimitContent(0x80),
             EnsureDialog = EnsureAdPush,
             ActiveDialog = () => adPush,
+            LimitedBought = p => MeratMarketDialog?.OnProductSelected(p),
             FindPendingProduct = idx => liveShop?.Purchases is { Items: var items } && idx >= 0 && idx < items.Count ? items[idx].Product : null,
         };
         adPushFlow = flow;
@@ -166,7 +167,7 @@ public partial class HudScene
             MesoBalance = () => hudModel.Player.Mesos,
             PcBangGrade = () => live.Me.User?.PcBangGrade ?? 0,
             HasAchieve = (id, rank) => live.Achieves.Find(id) is { } a && a.StartGrade > rank,
-            TaggedAchieveTitle = (id, grade, fmt) => achieveTexts?.TaggedTitle(id, grade, fmt) ?? "",
+            TaggedAchieveTitle = (id, grade, fmt) => AchieveTextsFor(live.Achieves).TaggedTitle(id, grade, fmt),
             IsStarPointEventActive = () => hudModel.Player.StarPointEvent,
             EmptySlotCount = bag => live.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live.Inventory?.TabOfItem(id) ?? -1,

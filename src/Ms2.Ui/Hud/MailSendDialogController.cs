@@ -11,7 +11,8 @@ namespace Ms2.Ui.Hud;
 /// over 2000 characters (0x244) and a title or content the ban checker refuses (its message), else it sends
 /// <see cref="MailSendRequest"/>. The reply data (SetReplyMail, SetReplyData) fills the three fields.
 /// <para>The send draft of CUserMail (five keeps, the meso, the fee) has no part in it: OnLoadComplete's ResetSendDraft(0) and
-/// UpdateSendFee (usermail.cpp:280, :379) only clear the draft and compute a fee nobody reads. The exe has no caller of
+/// UpdateSendFee (usermail.cpp:280, :379) only clear the draft and compute a fee nobody reads (CLua::CalcSendMailFee @0x140676020,
+/// luautil.cpp:775, stored in the draft). The exe has no caller of
 /// SetSendKeepItem, SetSendKeepAttachment, SetSendMoney, GetSendFee or CreateSendMail, and the send (FUN_1401fc2a0) writes
 /// only the receiver, title and content.</para>
 /// <para>The block check (CBlockManager::FindBlockedAction(0xb)) is the mail list's onSendMail, see MailListController.

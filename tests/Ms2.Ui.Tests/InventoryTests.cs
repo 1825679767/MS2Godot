@@ -2090,6 +2090,23 @@ public partial class InventoryTests
 
     [Test]
     [GameData]
+    public void ItemErrorX22OpensTheMeretPurchaseDialogAndNothingElse()
+    {
+        var t = NewModel().Tables;
+        var boxes = new List<string>(); var notices = new List<string>(); int purchase = 0;
+        string Show(int code) => InventoryController.ShowAnswer(Ms2.Net.Packets.ItemInventoryAnswer.Error(code, 0, 0), t, boxes.Add, notices.Add, () => purchase++);
+
+        // OnItemInventory mode 0xd, error 0x22: CUIService::FUN_141add1f0 (scenestategame.cpp:2989-2991), no text of its own
+        Assert.That(Show(0x22), Is.Empty);
+        Assert.That((purchase, boxes.Count, notices.Count), Is.EqualTo((1, 0, 0)));
+        // the box and notice answers beside it do not open it
+        Assert.That(Show(0xc), Is.EqualTo(t.Common(0xeb)));
+        Assert.That(Show(0xd), Is.EqualTo(t.Common(0x43)));
+        Assert.That((purchase, boxes, notices), Is.EqualTo((1, new[] { t.Common(0xeb) }, new[] { t.Common(0x43) })));
+    }
+
+    [Test]
+    [GameData]
     public void TheExpandButtonAsksWithThePriceAndSendsOnlyWithTheMerets()
     {
         Packs();
