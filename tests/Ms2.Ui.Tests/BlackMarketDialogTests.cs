@@ -747,10 +747,20 @@ public class BlackMarketDialogTests
         // Default (tables.NumberLanguage): the original KR table groups by 4; an English table (GMS2, or KMS data with the English text) by 3
         Assert.That(RowMesoText(r, baseUnit), Does.Contain(expectedDefault), "listing row sellMesoText uses tables.NumberLanguage grouping");
 
-        // Explicit Language override to KR (0) vs EN (2)
+        // Explicit Language hook KR (0), as the game passes for the "kr" folder, vs EN (2): the KR id groups by 4 only with
+        // the KR templates; with the English table it takes the English grouping (else 37035 reads "3,7,035")
         var rKr = new Rig(meso: true);
         rKr.C.Language = () => 0;
-        Assert.That(RowMesoText(rKr, baseUnit), Does.Contain(krWord), "KR language uses 4-digit grouping");
+        bool englishTable = tables.NumberLanguageFor(0) == NumberText.EnglishLanguage;
+        Assert.That(RowMesoText(rKr, baseUnit), Does.Contain(englishTable ? enWord : krWord),
+            englishTable ? "KR language id with the English table uses 3-digit grouping" : "KR language uses 4-digit grouping");
+        if (englishTable)
+        {
+            var rKr2 = new Rig(meso: true);
+            rKr2.C.Language = () => 0;
+            Assert.That(RowMesoText(rKr2, 37035), Does.Contain("37,035"), "the English table keeps the zeros of the 3-digit groups");
+            Assert.That(GameTables.NumberLanguageOf(tables, () => 0), Is.EqualTo(NumberText.EnglishLanguage), "the trade dialog's hook path");
+        }
 
         var rEn = new Rig(meso: true);
         rEn.C.Language = () => 2;

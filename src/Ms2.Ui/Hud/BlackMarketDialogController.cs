@@ -615,7 +615,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
     /// <summary>GetNumberText (@0x1412757d0, unit_141274d10_uihelpers.cpp:447): the meso amount with its unit word in the active language's digit grouping.</summary>
     string NumberWord(long n) => NumberText.GetNumberText(n, CommonKey, Lang);
-    int Lang => Language?.Invoke() ?? Model?.Tables.NumberLanguage ?? NumberText.DefaultLanguage;
+    int Lang => GameTables.NumberLanguageOf(Model?.Tables, Language);
     /// <summary>FUN_141275860: s_number_string_meso of GetNumberText(n).</summary>
     string MesoNumber(long n) => NumberText.MesoNumberText(n, CommonKey, Lang);
     /// <summary>FUN_141275900: s_number_string_meso of FUN_141275790 (FUN_140b8f7a0, the number words) of a digit text.</summary>

@@ -303,7 +303,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         var t = isMine ? myMesoText : targetMesoText;
         if (t == null) return;
-        int lang = Language?.Invoke() ?? Model?.Tables.NumberLanguage ?? NumberText.DefaultLanguage;
+        int lang = GameTables.NumberLanguageOf(Model?.Tables, Language);
         Host.Set(t, "htmlText", Model.IsFeatureEnabled(0xc5) ? NumberText.MesoNumberText(meso, CommonKey, lang) : "");
     }
 

@@ -59,35 +59,39 @@ public sealed partial class GameTables
     /// 6 PT, 7 ES) of the loaded string table; determines GetDigitGroupSize (localepath.cpp:406).</summary>
     public int LanguageId => languageId;
 
-    int numberLanguage = -1;
+    int englishNumberTable = -1;
     /// <summary>The language whose digit grouping (<see cref="NumberText.DigitGroupSize"/>) fits the loaded
-    /// s_number_string_* templates: <see cref="LanguageId"/>, or EN (2) when that language groups by 4 but its folder holds
-    /// the English templates. The client takes the group size from GetLanguage (localepath.cpp:388, :406) and the templates
-    /// from the language's own table (KR "{1}\uB9CC {0}" for 4-digit groups, EN "{1},{0}" for 3-digit groups); the GMS2
-    /// client runs EN with the English table. A KMS data set whose "kr" folder carries the English text would join 4-digit
-    /// groups with the English commas (37035 as "3,7,035"), so the English table takes the English grouping. Read on the
-    /// first number text.</summary>
-    public int NumberLanguage
+    /// s_number_string_* templates for the client language <see cref="LanguageId"/>: see <see cref="NumberLanguageFor"/>.</summary>
+    public int NumberLanguage => NumberLanguageFor(languageId);
+
+    /// <summary>The language whose digit grouping fits the loaded s_number_string_* templates for client language
+    /// <paramref name="lang"/> (GetLanguage @0x1406516b0, localepath.cpp:388): <paramref name="lang"/>, or EN (2) when
+    /// <paramref name="lang"/> groups by 4 but the loaded table holds the English templates. The client takes the group size
+    /// from GetLanguage (localepath.cpp:406) and the templates from the language's own table (KR "{1}\uB9CC {0}" for 4-digit
+    /// groups, EN "{1},{0}" for 3-digit groups); the GMS2 client runs EN with the English table. A KMS data set whose "kr"
+    /// folder carries the English text would join 4-digit groups with the English commas (37035 as "3,7,035"), so the
+    /// English table takes the English grouping, whichever language id the caller passes. The table is read once.</summary>
+    public int NumberLanguageFor(int lang)
     {
-        get
-        {
-            int l = numberLanguage;
-            if (l < 0) numberLanguage = l = ResolveNumberLanguage();
-            return l;
-        }
+        if (NumberText.DigitGroupSize(lang) == NumberText.DigitGroupSize(NumberText.EnglishLanguage)) return lang;
+        int e = englishNumberTable;
+        if (e < 0) englishNumberTable = e = ReadEnglishNumberTable() ? 1 : 0;
+        return e == 1 ? NumberText.EnglishLanguage : lang;
     }
+
+    /// <summary>The number language of a dialog: its client language hook (GetLanguage), else the tables' language, through
+    /// <see cref="NumberLanguageFor"/> of the loaded tables; the hook alone (or the default) without tables.</summary>
+    public static int NumberLanguageOf(GameTables tables, Func<int> language) =>
+        tables != null ? tables.NumberLanguageFor(language?.Invoke() ?? tables.LanguageId) : language?.Invoke() ?? NumberText.DefaultLanguage;
 
     static readonly string[] NumberStringKeys = Enumerable.Range(1, 15)
         .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToArray();
 
-    int ResolveNumberLanguage()
+    bool ReadEnglishNumberTable()
     {
-        int lang = languageId;
-        if (NumberText.DigitGroupSize(lang) == NumberText.DigitGroupSize(NumberText.EnglishLanguage) || packs == null
-            || !packs.Exists("Xml", "string/en/stringcommon.xml"))
-            return lang;
+        if (packs == null || !packs.Exists("Xml", "string/en/stringcommon.xml")) return false;
         var en = new GameStrings(packs, "en").Table("stringcommon", "value");
-        return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k)) ? NumberText.EnglishLanguage : lang;
+        return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k));
     }
 
     /// <summary>True when every s_number_string_0001..1111 template of <paramref name="table"/> is the English table's.</summary>
