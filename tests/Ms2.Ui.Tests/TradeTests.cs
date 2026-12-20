@@ -251,6 +251,31 @@ public class TradeTests
     }
 
     [Test]
+    public void TheBlackMarketTradeCountNeedsTheCountRuleACountLeftAndNoBind()
+    {
+        // FUN_140633a90 (itemsocketsystemutil.cpp:2361) with CItemTransfer::HasTradeCountLeft (:2956) and
+        // CItem::GetTransferCount: the count rule 0x10 with a count, not bound, no bound gem; the count is the transfer's
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e => e.Transfer.Count = 3)), Is.EqualTo(3));
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x18, e => e.Transfer.Count = 1)), Is.EqualTo(1), "type 3: bind and count");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10)), Is.Null, "no count left");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(4, e => e.Transfer.Count = 3)), Is.Null, "the free trade rule has no count");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e => { e.Transfer.Count = 3; e.Transfer.HasBinding = true; })), Is.Null, "bound");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e =>
+        {
+            e.Transfer.Count = 3; e.Socket.MaxSlot = 2;
+            e.Socket.Gems.Add(null); e.Socket.Gems.Add(new SocketGem { GemId = 2, HasBind = true, BindCharacterId = 1 });
+        })), Is.Null, "a bound gem");
+        Assert.That(ItemTradeRules.LimitedTradeCount(Trade(0x10, e =>
+        {
+            e.Transfer.Count = 3; e.Socket.MaxSlot = 2;
+            e.Socket.Gems.Add(new SocketGem { GemId = 0, HasBind = true, BindCharacterId = 1 });   // an empty slot is skipped
+            e.Socket.Gems.Add(new SocketGem { GemId = 2, HasBind = true });                         // no character: not bound
+        })), Is.EqualTo(3));
+        Assert.That(ItemTradeRules.LimitedTradeCount(Item.Create(new ItemData { Id = 1 }, 1)), Is.Null, "no record: the default transfer");
+        Assert.That(ItemTradeRules.LimitedTradeCount(null), Is.Null);
+    }
+
+    [Test]
     public void AGemMustBeFreeAndOfATradeableType()
     {
         var tradeable = new ItemData { Id = 2, TransferType = 0 };

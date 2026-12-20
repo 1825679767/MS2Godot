@@ -15,8 +15,7 @@ namespace Ms2.Ui.Hud;
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
 /// Mode 6 has nothing to port: CBlackMarketMan keeps its flag and two times, which nothing reads, and its send
 /// (SendBlackMarketMode6) has no caller (blackmarketman.cpp:117-126, :163).
-/// STILL-OPEN: the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
-/// trade-count source (<see cref="TradeCount"/>); the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
+/// STILL-OPEN: the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
 {
@@ -93,9 +92,6 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Func<int, string> RankName = _ => "";
     /// <summary>Client::Constants BlackMarketSellEndDay.</summary>
     public Func<int> SellEndDay = () => 7;
-    /// <summary>The trade count of a trade-limited item, or null when the item is not trade limited. STILL-OPEN: the client's
-    /// test and count are not ported; null always takes the plain buy text 0x947.</summary>
-    public Func<Item, int?> TradeCount = _ => null;
     /// <summary>A unix time as the client shows it (the period text of the own rows): CMsTime, the server's zone, not the
     /// PC's (uiblackmarketpage.cpp:1720-1722 CMsTime tEnd(m_nExpire); mesomarketproductcli.cpp:93 -> util.cpp:1099-1108).</summary>
     public Func<long, DateTime> LocalTime = Ms2.Net.MsTime.LocalTm;
@@ -1610,7 +1606,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             }
             long price = e.Product.PriceFor(n);
             string def = d.CommonKey("s_msg_blackmarket_ask_buy_text_default");
-            string msg = d.TradeCount(e.Item) is int tc
+            string msg = ItemTradeRules.LimitedTradeCount(e.Item) is int tc   // FUN_140633a90, GetTransferCount
                 ? ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_buy_limit_tradecount"), Grp(price), tc, tc - 1, def)
                 : ClientFormat.Format(d.Common(0x947), Grp(price), def);
             var box = new MessageBoxData(0x11) { Msg = msg };

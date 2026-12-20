@@ -27,6 +27,23 @@ public static class ItemTradeRules
         return result == 0 ? t.Rule & 4 : result;
     }
 
+    /// <summary>CItemTransfer::HasTradeCountLeft (itemsocketsystemutil.cpp:2956): not bound (FUN_140634cc0 is always 1), the
+    /// trade count rule (0x10) and a count left.</summary>
+    public static bool HasTradeCountLeft(ItemTransfer t) => !t.HasBinding && (t.Rule & 0x10) != 0 && t.Count != 0;
+
+    /// <summary>
+    /// The black market buy confirm's test (uiblackmarketpage.cpp:1078): FUN_140633a90 (itemsocketsystemutil.cpp:2361), the
+    /// transfer has a trade count left and no gem is bound (CItemSocket::HasBoundGem, itemsocket.cpp:847), then
+    /// CItem::GetTransferCount (item.cpp:1503) as the count; else null. Every client item has a transfer; an item without a
+    /// parsed record has the default one (rule 0), so null.
+    /// </summary>
+    public static int? LimitedTradeCount(Item item)
+    {
+        if (item?.Record is not { } r || !HasTradeCountLeft(r.Transfer)) return null;
+        if (r.Socket?.Gems.Any(g => g != null && g.GemId != 0 && GemBound(g)) ?? false) return null;
+        return r.Transfer.Count;
+    }
+
     /// <summary>CItemTransfer::ComputeRule (itemsocketsystemutil.cpp:3097): the rule bits of a transfer type (0 4, 5 0x10,
     /// 2 and 4 8, 3 0x18, any other 0).</summary>
     public static int ComputeRule(int transferType) => transferType switch

@@ -323,6 +323,70 @@ public class BlackMarketDialogTests
 
     [GameData]
     [Test]
+    public void ATradeLimitedProductsBuyConfirmNamesItsTradeCount()
+    {
+        // FUN_140f10d90 (uiblackmarketpage.cpp:1077-1085): an item with a trade count left and no bind (FUN_140633a90) asks
+        // with s_msg_blackmarket_ask_buy_limit_tradecount (the price, the count, the count after this trade, the default
+        // text); any other item with 0x947 (the price, the default text)
+        var r = new Rig(commonKey: k => k == "s_msg_blackmarket_ask_buy_limit_tradecount" ? "tc {1} {2} {3}" : "$" + k);
+        BlackMarketProduct With(long id, int rule, int count, bool bound = false)
+        {
+            var p = r.Product(id);
+            p.Item.Transfer.Rule = rule; p.Item.Transfer.Count = count; p.Item.Transfer.HasBinding = bound;
+            return p;
+        }
+        r.Search(With(1, 0x10, 3), With(2, 0x10, 3, bound: true), With(3, 0x10, 0), With(4, 4, 3), With(5, 0x18, 1));
+        for (int i = 0; i < 5; i++)
+        {
+            r.C.OnCallback("OnClickBuy", new object[] { (i + 1).ToString(), "sale" });
+            r.Answer(i, 1);                                                    // no
+        }
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[]
+        {
+            "tc 3 2 $s_msg_blackmarket_ask_buy_text_default", "#947", "#947", "#947", "tc 1 0 $s_msg_blackmarket_ask_buy_text_default",
+        }));
+        Assert.That(r.Sent, Is.Empty, "a no sends nothing");
+        Assert.That(r.C.Locked, Is.False);
+    }
+
+    /// <summary>The whole item list: every item whose transfer type gives the count rule (ComputeRule 0x10: types 3 and 5,
+    /// as the item table reads it for the data set) can reach the trade-count buy text, and that text and the plain one
+    /// exist with their arguments on each data set.</summary>
+    [GameData]
+    [Test]
+    public void EveryTradeCountItemHasTheTradeCountBuyText()
+    {
+        var d = DataSets.Dir();
+        var p = TestData.Packs(d);
+        var t = GameTables.Shared(p, "en");
+        var table = new ItemDataTable(p);
+        var ids = new List<int>(Ms2.Formats.World.PerItemFiles.Index(p).Keys);   // the per-item files (GMS2)
+        foreach (var name in p.List("Xml"))                                     // else the itemdata files' item rows (KMS)
+        {
+            string n = name.Replace('\\', '/');
+            if (!n.StartsWith("itemdata/", StringComparison.OrdinalIgnoreCase) || !n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) continue;
+            var doc = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(p.Read("Xml", n)));
+            foreach (var e in doc.Root?.Elements("item") ?? [])
+                if (int.TryParse((string)e.Attribute("id"), out int id)) ids.Add(id);
+        }
+        int all = 0, counted = 0;
+        foreach (int id in ids)
+        {
+            if (table.Get(id) is not { } item) continue;
+            all++;
+            if ((ItemTradeRules.ComputeRule(item.TransferType) & 0x10) != 0) counted++;   // types 3 and 5
+        }
+        string text = t.Common("s_msg_blackmarket_ask_buy_limit_tradecount") ?? "", plain = t.Common(0x947);
+        TestContext.Progress.WriteLine($"{d}: items {all}, with the trade count rule {counted}; " +
+            $"trade-count text '{text}', 0x947 '{plain}'");
+        Assert.That(counted, Is.GreaterThan(0), "trade-count items exist");
+        Assert.That(text, Does.Contain("{0}").And.Contain("{1}").And.Contain("{2}"), "the price and both counts");
+        Assert.That(plain, Does.Contain("{0}"));
+        Assert.That(t.Common("s_msg_blackmarket_ask_buy_text_default"), Is.Not.Empty);
+    }
+
+    [GameData]
+    [Test]
     public void ACountBoxBuysTheCountOfItsTag()
     {
         var r = new Rig();
