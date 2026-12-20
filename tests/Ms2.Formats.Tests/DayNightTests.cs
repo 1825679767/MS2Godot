@@ -149,7 +149,7 @@ public class DayNightTests
     }
 
     [Test] [GameData("kms")] public void KmsFields() => Census("MS2_DATA", 150);
-    [Test] [GameData("gms2")] public void Gms2Fields() => Census("MS2_GMS2_DATA", 150);
+    [Test] [GameData("gms2")] public void Gms2Fields() => Census("MS2_GMS2_DATA", 140);   // the 2021 set takes 151 or more fields, the later Steam build 149: the floor is a sanity bound, not a pin
 
     /// <summary>Every field of the table through the rule: the home towns are in, no dungeon, home, pvp or shadow world field
     /// is, and every misfit is a field the rest of the rule takes (so the table holds no stale row).</summary>
