@@ -186,6 +186,10 @@ public sealed class LiveInteractObject
     public int RowId;
     /// <summary>vfunc_5(): 1 Mesh, 2 Telescope, 3 UI, 4 Web, 5 DisplayImage, 6 Gathering, 7 GuildPoster, 8 BillBoard, 9 WatchTower.</summary>
     public byte Kind;
+    /// <summary>The nKind a server's add sent (0 for a field object). A gathering add sent with nKind 1 is kept as kind 6
+    /// (<see cref="Kind"/>) and still takes that server's later packets of its own kind (<see cref="LiveInteractObjects"/>
+    /// KindMatches), part of the same deliberate deviation as the add.</summary>
+    public byte WireKind;
     /// <summary>CInteractGatheringObject::vfunc_1 (@0x141402430, interactobject.cpp:1443) registers every gathering object it makes
     /// with UIMasteryObjectMark (AddNodeMark): the field load's ones as much as the added ones.</summary>
     public bool HasMasteryMark => Kind == InteractObjectMessage.KindGathering;
@@ -673,7 +677,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
     void ApplyState(string name, byte state, byte kind, int? respawnTick)
     {
         var obj = ByName(name);
-        if (obj == null || obj.Kind != kind) return;
+        if (obj == null || !KindMatches(obj, kind)) return;
         SetState(obj, state);
         if (respawnTick.HasValue && obj.Kind == InteractObjectMessage.KindGathering)
             obj.RespawnTickMs = respawnTick.Value;
@@ -689,7 +693,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
     void ApplyMessage(InteractObjectMessage m)
     {
         var obj = ByName(m.Name);
-        if (obj == null || obj.Kind != m.Kind) return;
+        if (obj == null || !KindMatches(obj, m.Kind)) return;
         switch (obj.Kind)
         {
             case InteractObjectMessage.KindGathering:
@@ -872,12 +876,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
         // the name stays as sent (SetName(strName), :6394): the starts and ends name it back to the server that way;
         // byName finds it under either case
         string key = m.Name;
-        if (byName.TryGetValue(key, out var existing))
-        {
-            list.Remove(existing);
-            Version++;
-            byName.Remove(key);
-        }
+        // a name already live is dropped with the remove's teardown before the new entity takes it (the client's
+        // factory makes a second entity; ours are keyed by name, so the first one goes as a remove does)
+        if (byName.TryGetValue(key, out var existing)) Drop(existing);
         // the entity's assets (:6332-6367): an MS2InteractMesh gets NifAsset and reactableAssetName only when both urns are
         // sent, each as "urn:gamebryo-scenegraph:" + the name; an MS2InteractActor gets its KfmAsset and the two sequence
         // names only when an animation file is sent. Otherwise the factory's empty values stay.
@@ -900,6 +901,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
             // a gathering add is a gathering object whatever nKind it was sent with, as a field gathering object is
             // (Attach: the row's type), so its later state, message and remove packets match it as kind 6
             Kind = gathering ? InteractObjectMessage.KindGathering : m.Kind,
+            WireKind = m.Kind,
             State = m.State,
             Position = new Vec3(m.Position.X, m.Position.Y, m.Position.Z),
             Rotation = new Vec3(m.Rotation.X, m.Rotation.Y, m.Rotation.Z),
@@ -926,11 +928,18 @@ public sealed class LiveInteractObjects : ICastingEventListener
     /// entity's interactID at load (worldservice_1.cpp:6895). A server whose field data names no gathering entities (their
     /// interactIDs are 0, which the load skips: CInteractObjectData::Get gives no row) instead adds each node, row type 6,
     /// sent with nKind 6 or 1. Such an add becomes a gathering object exactly like a field one (mastery mark, minimap icon,
-    /// the gathering message's hide and respawn, the daily-limit effect hide, the server's remove).
+    /// the gathering message's hide and respawn, the daily-limit effect hide, the server's remove). Its later state, states,
+    /// message and result packets match it by kind 6 or by the nKind the add sent (<see cref="KindMatches"/>).
     /// </summary>
     static bool IsGatheringAdd(InteractObjectRow row, InteractObjectMessage m) =>
         row.Type == InteractObjectMessage.KindGathering
         && (m.Kind == InteractObjectMessage.KindGathering || m.Kind == InteractObjectMessage.KindMesh);
+
+    /// <summary>The client's `vfunc_5() != nKind` test of the state, message and result packets (scenestategame.cpp:6230/6246,
+    /// worldservice_1.cpp:4640-4664): the object's kind, or, for a server's gathering add, the nKind that add sent
+    /// (<see cref="LiveInteractObject.WireKind"/>, the deviation of <see cref="IsGatheringAdd"/>).</summary>
+    static bool KindMatches(LiveInteractObject obj, byte kind) =>
+        obj.Kind == kind || (kind != 0 && obj.WireKind == kind);
 
     /// <summary>SSG_INTERACT_REMOVE (mode 10, scenestategame.cpp:6408-6432 -> WorldService::FUN_141bc5d60).</summary>
     void ApplyRemove(InteractObjectMessage m)
@@ -938,6 +947,13 @@ public sealed class LiveInteractObjects : ICastingEventListener
         var obj = ByName(m.Name);
         if (obj == null) return;
         if (!string.IsNullOrEmpty(m.Effect)) host.OnObjectRemoveEffect(obj, m.Effect);
+        Drop(obj);
+    }
+
+    /// <summary>WorldService::FUN_141bc5d60's teardown of one object (the remove, and a live name a new add takes): the
+    /// pick and cast on it end, an active telescope skips its view, and the object leaves the lists and the host.</summary>
+    void Drop(LiveInteractObject obj)
+    {
         if (polled == obj) polled = null;
         if (castingTarget == obj) CancelCast();
         if (obj.TelescopeActive) OnTelescopeSkip(obj);   // ~CInteractTelescopeObject (interactobject.cpp:956-960)
@@ -955,7 +971,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
             case 0:
             {
                 var obj = ByName(m.Name);
-                if (obj == null || obj.Kind != m.Kind) return;
+                if (obj == null || !KindMatches(obj, m.Kind)) return;
                 // CInteractObject::vfunc_12 (@0x1413fe5d0, interactobject.cpp:647-665): success effect
                 if (obj.Row != null && !string.IsNullOrEmpty(obj.Row.EffectSuccess))
                     host.OnObjectSuccessEffect(obj, obj.Row.EffectSuccess);

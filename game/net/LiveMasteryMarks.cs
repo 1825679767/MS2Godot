@@ -20,8 +20,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
     readonly MasteryObjectMarkController controller;
     readonly MovieDialog movie;
     readonly UiModel markModel;
-    readonly Dictionary<LiveInteractObject, MasteryObjectMarkController.Node> nodes = new();
-    readonly Dictionary<string, LiveInteractObject> byName = new();
+    readonly MasteryNodeMarks nodes = new();
     readonly Dictionary<string, MasteryObjectMarkController.Cube> cubes = new();
     readonly Func<MasteryObjectMarkController.Node, MasteryObjectMarkController.Screen?> project;
     readonly Func<MasteryObjectMarkController.Cube, MasteryObjectMarkController.Screen?> projectCube;
@@ -118,7 +117,9 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
     }
 
     MasteryObjectMarkController.Node FindNode(string name) =>
-        byName.TryGetValue(name, out var o) && nodes.TryGetValue(o, out var n) && Objects?.ByName(name) == o ? Refresh(o, n) : null;
+        nodes.TryGetObject(name, out var o) && nodes.TryGetNode(o, out var n) && Objects?.ByName(name) == o ? Refresh(o, n) : null;
+
+    static readonly Func<LiveInteractObject, MasteryObjectMarkController.Node, MasteryObjectMarkController.Node> RefreshNode = Refresh;
 
     static MasteryObjectMarkController.Node Refresh(LiveInteractObject o, MasteryObjectMarkController.Node n)
     {
@@ -131,7 +132,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
     /// <summary>FUN_141402b40: not cooling down (vfunc_15), and a recipe the table has with no quest, or one in progress (FUN_140b6d330).</summary>
     bool Usable(MasteryObjectMarkController.Node n)
     {
-        if (!byName.TryGetValue(n.Name, out var o) || o.RespawnTickMs != 0) return false;
+        if (!nodes.TryGetObject(n.Name, out var o) || o.RespawnTickMs != 0) return false;
         if (n.RecipeId == 0) return true;
         if (controller.Table.Find(n.RecipeId) is not { } r) return false;
         if (r.RequireQuests.Count == 0) return true;
@@ -185,16 +186,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
         {
             syncedObjects = objects;
             syncedVersion = objects.Version;
-            var all = objects.All;
-            for (int i = 0; i < all.Count; i++)
-            {
-                var o = all[i];
-                if (!o.HasMasteryMark || nodes.ContainsKey(o)) continue;
-                var n = Refresh(o, new MasteryObjectMarkController.Node { Name = o.Name });
-                nodes[o] = n;
-                byName[o.Name] = o;
-                controller.AddNodeMark(n);
-            }
+            nodes.Sync(objects.All, controller, RefreshNode);
         }
         var fcs = LiveCubes;
         if (fcs != null && (fcs != syncedCubes || fcs.Version != syncedCubesVersion))
@@ -234,11 +226,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
     /// <summary>A mark the controller removed (its object/cube left the field) takes its entry here with it.</summary>
     void Prune()
     {
-        List<LiveInteractObject> drop = null;
-        foreach (var (o, n) in nodes)
-            if (!controller.Nodes.ContainsKey(n.Name)) (drop ??= new()).Add(o);
-        if (drop != null)
-            foreach (var o in drop) { nodes.Remove(o); byName.Remove(o.Name); }
+        nodes.Prune(controller);
         List<string> dropCubes = null;
         foreach (var id in cubes.Keys)
             if (!controller.Cubes.ContainsKey(id)) (dropCubes ??= new()).Add(id);
