@@ -34,7 +34,9 @@ public class RcG11MapEnvironmentTests
         Assert.That(LobbyFeatures.LocaleOf(packs), Is.EqualTo("NA"), "the data is the NA client's (table/na/)");
         var f = FieldData.FindById(packs, 1);
         Assert.That(f, Is.Not.Null, "gms/map/00000001.xml");
-        Assert.That(f.XBlock, Is.EqualTo("Login_NA"), "the (CBT,NA) environment");
-        Assert.That(FieldData.XBlockOf(packs, 1), Is.EqualTo("Login_NA"));
+        // the later GMS2 build adds a (LithHoliday,NA) environment after the (CBT,NA) one, enabled there, which wins
+        string want = LobbyFeatures.IsEnabledByName(packs, "LithHoliday") ? "Login_Holiday" : "Login_NA";
+        Assert.That(f.XBlock, Is.EqualTo(want), "the last available (feature,NA) environment");
+        Assert.That(FieldData.XBlockOf(packs, 1), Is.EqualTo(want));
     }
 }
