@@ -23,7 +23,12 @@ public partial class FrontEndPadLayer : Node
     static bool queued;
     static Window queuedRoot;
     static readonly bool Headless = DisplayServer.GetName() == "headless";
-    static readonly bool HasVirtualKeyboard = DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard);
+    /// <summary>The on-screen keyboard used on this platform: the display server's own on android/web, Steam's floating
+    /// keyboard on Linux when Steam asks for it (SteamDeck / SDL_ENABLE_STEAM_SCREEN_KEYBOARD, see
+    /// <see cref="OskPlatform"/>), else none (Windows, desktop Linux outside Steam).</summary>
+    internal static readonly OskPath Osk = OskPlatform.Choose(
+        DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard), OS.GetName() == "Linux", Headless,
+        System.Environment.GetEnvironmentVariable);
 
     readonly FrontEndPad frontEnd = new();
     readonly PadVirtualKeyboard osk;
@@ -35,9 +40,12 @@ public partial class FrontEndPadLayer : Node
     Control oskControl;
     Func<PadVirtualKeyboard.Target> readOskTarget;
 
+    const int SteamHideGraceFrames = 3;
+
     public FrontEndPadLayer()
     {
-        osk = new PadVirtualKeyboard(ShowVirtualKeyboard, HideVirtualKeyboard);
+        // Steam's keyboard rides out the one empty-focus frame of a Tab between fields instead of closing and reopening
+        osk = new PadVirtualKeyboard(ShowVirtualKeyboard, HideVirtualKeyboard, Osk == OskPath.Steam ? SteamHideGraceFrames : 0);
         readOskTarget = ReadOskTarget;
     }
 
@@ -292,10 +300,18 @@ public partial class FrontEndPadLayer : Node
     void ShowVirtualKeyboard(PadVirtualKeyboard.Target target)
     {
         VirtualKeyboardShowCount++;
-        if (!HasVirtualKeyboard) return;
+        if (Osk == OskPath.None) return;
         Rect2 rect = oskView != null && target.Owner is Ms2.Avm2.Flash.AsTextField tf
             ? oskView.FieldScreenRect(tf)
             : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
+        if (Osk == OskPath.Steam)
+        {
+            // the field in window pixels (the root viewport's stretch applied), so the floating keyboard can keep clear of it
+            var r = GetViewport().GetScreenTransform() * rect;
+            OpenSteamLink(OskPlatform.SteamOpenUrl((int)r.Position.X, (int)r.Position.Y, (int)r.Size.X, (int)r.Size.Y,
+                OskPlatform.SteamMode(target)));
+            return;
+        }
         var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
             : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
             : DisplayServer.VirtualKeyboardType.Default;
@@ -305,8 +321,18 @@ public partial class FrontEndPadLayer : Node
     void HideVirtualKeyboard()
     {
         VirtualKeyboardHideCount++;
-        if (!HasVirtualKeyboard) return;
-        DisplayServer.VirtualKeyboardHide();
+        if (Osk == OskPath.Steam) OpenSteamLink(OskPlatform.SteamCloseUrl);
+        else if (Osk == OskPath.Native) DisplayServer.VirtualKeyboardHide();
+    }
+
+    /// <summary>Opens a steam:// keyboard link off the main thread, once per focus change (never per frame). The link
+    /// carries no field text. With MS2_SHELL_OPEN_LOG set (test runs) the link is appended to that file instead.</summary>
+    static void OpenSteamLink(string url)
+    {
+        GD.Print("osk: steam " + url);
+        string log = TestHooks.Env(Hook.SHELL_OPEN_LOG);
+        if (!string.IsNullOrEmpty(log)) { System.IO.File.AppendAllText(log, url + "\n"); return; }
+        OskPlatform.LaunchDetached(url);
     }
 
     void LeaveFrontEnd()
