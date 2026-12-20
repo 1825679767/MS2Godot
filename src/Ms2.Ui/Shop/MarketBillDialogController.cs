@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Quest;
+using Ms2.Ui.Hud;
 
 namespace Ms2.Ui.Shop;
 
@@ -60,8 +61,7 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30) and the gift
-/// confirm (FUN_140eab330), the buddy block test of a gift, the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
+/// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30), the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
 /// FUN_140eabdc0), the basket mode's rows,
 /// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
 /// </summary>
@@ -322,19 +322,75 @@ public sealed class MarketBillDialogController : ModalDialogController
         Close();
     }
 
-    /// <summary>onClickGiftOk: an empty name is the notice 0xa6d, the own name 0xa6e; else m_dgGift once and close.</summary>
+    /// <summary>CBuddyManager::FUN_140ae5240 (@0x140ae5240, buddymanager.cpp:234): the name is a buddy entry with the block flag.</summary>
+    public Func<string, bool> BlockedBuddy = _ => false;
+    /// <summary>CFeatureManager::IsFeatureEnabled; the gift question reads feature 0xec (the blueprint market).</summary>
+    public Func<int, bool> FeatureOn;
+    /// <summary>ShowMessageBox / ShowYesNoMessageBox: the box goes to the message box queue.</summary>
+    public Action<MessageBoxData> ShowBox = d => MessageBoxQueue.Show(d);
+
+    bool Feature(int id) => FeatureOn != null ? FeatureOn(id) : Model?.IsFeatureEnabled(id) ?? false;
+
+    /// <summary>HasItemType (@0x140ea9c30, uimarketbilldialog.cpp:811): a row's item (vfunc_1, 0 skipped) is of the type.</summary>
+    public bool HasItemType(int type)
+    {
+        if (Param == null) return false;
+        foreach (var r in Param.Rows)
+            if (r.ItemId != 0 && Model?.Tables.Items.Get(r.ItemId) is { } d && d.Type == type) return true;
+        return false;
+    }
+
+    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d, the own name 0xa6e;
+    /// outside the cash shop (dialog id 0x4ebc) a name the buddy list blocks is the box s_cashshop_err_fail_gift_block and the bill
+    /// stays open. Then the gift question (<see cref="AskGift"/>) when it applies, else m_dgGift once and the close.</summary>
     public void ClickGiftOk(string name, string message)
     {
         if (IsClosed || CloseAsked || Param == null) return;
         if (name.Length == 0) { Notice(TextId?.Invoke(0xa6d) ?? ""); return; }
         if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { Notice(TextId?.Invoke(0xa6e) ?? ""); return; }
+        if (Param.DialogId != 0x4ebc && BlockedBuddy(name))                       // uimarketbilldialog.cpp:906-913
+        {
+            ShowBox(MessageBoxQueue.CreateWithCallback(T("s_cashshop_err_fail_gift_block"), 0, (_, _) => true));
+            return;
+        }
+        if (AskGift(name, message)) return;                                        // bClose = false: the bill stays open
         var p = Param;
         Param = null;
         p.GiftBuy?.Invoke(p, Prices, name, message);
         Close();
     }
 
-    /// <summary>onUpdateTotalPrice: a row's option changed; the sums move by (price - previous) and (payback - previous).</summary>
+    /// <summary>FUN_140eab330 (@0x140eab330, uimarketbilldialog.cpp:1078): a blueprint row (item type 0x16) with feature 0xec asks
+    /// s_meratmarket_gift_ask_confirm_blueprint, the merat market (dialog id 0x4ec1) s_meratmarket_gift_ask_confirm, both formatted
+    /// with the name (FUN_14028dfa0); the yes/no box keeps the name and the message (AddStringArg). True when the box was opened.
+    /// The yes (FUN_140eab7b0 @0x140eab7b0, :1111) calls m_dgGift; the client then leaves the bill to
+    /// CMeratMarketMan::FinishPendingPurchases (@0x140d589f0, meratmarketman.cpp:1370), which closes 0x4f17 when the queued
+    /// purchases end, so the yes here takes the gift once and closes.</summary>
+    bool AskGift(string name, string message)
+    {
+        string key = HasItemType(0x16) && Feature(0xec) ? "s_meratmarket_gift_ask_confirm_blueprint"
+            : Param.DialogId == 0x4ec1 ? "s_meratmarket_gift_ask_confirm" : null;
+        if (key == null) return false;
+        string text = ClientFormat.Format(T(key), name);
+        if (text.Length == 0) return false;
+        var box = MessageBoxQueue.CreateWithCallback(text, 1, (button, _) =>
+        {
+            if (button == 0 && !IsClosed && !CloseAsked && Param is { } p)
+            {
+                Param = null;
+                p.GiftBuy?.Invoke(p, Prices, name, message);
+                Close();
+            }
+            return true;
+        });
+        box.AddStringArg(name);
+        box.AddStringArg(message);
+        ShowBox(box);
+        return true;
+    }
+
+    /// <summary>OnUpdateTotalPrice (@0x140eaa5e0, uimarketbilldialog.cpp:927): a row's option changed; the sums move by
+    /// (price - previous) and (payback - previous).</summary>
     public void UpdateTotalPrice(int index)
     {
         if (Param == null || index < 0 || index >= Param.Rows.Count) return;
@@ -345,7 +401,10 @@ public sealed class MarketBillDialogController : ModalDialogController
         FillTexts();
     }
 
-    /// <summary>onChangeMode(on): mode 2 (checked rows only) or 1; the sums rebuilt unless the price is fixed.</summary>
+    /// <summary>OnChangeMode (@0x140eaa860, uimarketbilldialog.cpp:956): SetMode(2) when on, else SetMode(1), then RebuildSums
+    /// (@0x140eaa8d0, :969): nothing with a fixed price (m_n30 &gt; 0); else the total and the three maps cleared and every row
+    /// (only the checked ones in mode 2) adds AddPrice(vfunc_4, vfunc_2), AddPayback(vfunc_8, vfunc_6) and
+    /// AddRandomPayback(vfunc_8, vfunc_9).</summary>
     public void ChangeMode(bool on)
     {
         Mode = on ? 2 : 1;

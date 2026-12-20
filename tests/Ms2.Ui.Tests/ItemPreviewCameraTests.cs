@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class ItemPreviewCameraTests
 {
-    static List<ItemData> AllItems(PackSet packs, GameTables tables)
+    internal static List<ItemData> AllItems(PackSet packs, GameTables tables)
     {
         var ids = new List<int>();
         var file = new System.Text.RegularExpressions.Regex(@"^itemdata/\d+\.xml$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);

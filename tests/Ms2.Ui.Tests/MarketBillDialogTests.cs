@@ -32,6 +32,7 @@ public class MarketBillDialogTests
         public MarketBillParam Param = new() { Type = 3, DialogId = 0x4e3b, Currency = 3, ShopId = 5, SourceKind = 4 };
         public int Bought;
         public List<string> Notices = new(), Gifts = new();
+        public List<MessageBoxData> Boxes = new();
         public UiHost Host;
         public Player P;
         public Runtime Rt;
@@ -50,6 +51,7 @@ public class MarketBillDialogTests
             C.TextId = id => "{0}";
             C.Notice = Notices.Add;
             C.PlayerName = () => "Me";
+            C.ShowBox = Boxes.Add;
             C.SetParam(Param);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -119,6 +121,65 @@ public class MarketBillDialogTests
         Assert.That(r.Gifts, Is.EqualTo(new[] { "Friend|hi" }));
         r.Settle();
         Assert.That(r.C.IsClosed, Is.True);
+    }
+
+    // OnClickGiftOk (uimarketbilldialog.cpp:906-913): a name the buddy list blocks is refused with a box outside the cash shop
+    [GameData]
+    [Test]
+    public void AGiftToABlockedNameIsRefusedOutsideTheCashShop()
+    {
+        var r = new Rig();
+        r.C.BlockedBuddy = n => n == "Foe";
+        r.C.OnCallback("onClickGiftOk", new object[] { "Foe", "hi" });
+        Assert.That((r.Gifts.Count, r.Boxes.Count, r.C.IsClosed, r.C.Total), Is.EqualTo((0, 1, false, 300L)));
+        Assert.That(r.Boxes[0].Msg, Is.EqualTo("s_cashshop_err_fail_gift_block"));
+        Assert.That(r.Boxes[0].Type, Is.EqualTo(0));
+
+        var cash = new Rig(configure: p => p.DialogId = 0x4ebc);
+        cash.C.BlockedBuddy = n => n == "Foe";
+        cash.C.OnCallback("onClickGiftOk", new object[] { "Foe", "hi" });
+        Assert.That((cash.Gifts, cash.Boxes.Count), Is.EqualTo((new List<string> { "Foe|hi" }, 0)));
+    }
+
+    // FUN_140eab330 (uimarketbilldialog.cpp:1078): the merat market's gift asks first; no sends nothing, yes gifts once
+    [GameData]
+    [Test]
+    public void AMeratMarketGiftAsksFirstAndOnlyTheYesGifts()
+    {
+        var r = new Rig(configure: p => p.DialogId = 0x4ec1);
+        r.C.OnCallback("onClickGiftOk", new object[] { "Friend", "hi" });
+        Assert.That((r.Gifts.Count, r.Boxes.Count, r.C.IsClosed), Is.EqualTo((0, 1, false)));
+        var box = r.Boxes[0];
+        Assert.That((box.Type, box.Msg, box.Args), Is.EqualTo((1, "s_meratmarket_gift_ask_confirm", new List<string> { "Friend", "hi" })));
+        box.InvokeCallback(1, null);
+        Assert.That((r.Gifts.Count, r.C.IsClosed, r.C.Total), Is.EqualTo((0, false, 300L)));
+        box.InvokeCallback(0, null);
+        box.InvokeCallback(0, null);
+        Assert.That(r.Gifts, Is.EqualTo(new[] { "Friend|hi" }));
+        r.Settle();
+        Assert.That(r.C.IsClosed, Is.True);
+    }
+
+    // FUN_140eab330: a blueprint row (item type 0x16) asks with the blueprint text when feature 0xec is on, in any bill
+    [GameData]
+    [Test]
+    public void ABlueprintRowAsksTheBlueprintGiftQuestionWithItsFeature()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        int blueprint = ItemPreviewCameraTests.AllItems(TestData.Packs(DataSets.Dir()), tables).First(d => d.Type == 0x16).Id;
+        foreach (var key in new[] { "s_meratmarket_gift_ask_confirm", "s_meratmarket_gift_ask_confirm_blueprint", "s_cashshop_err_fail_gift_block" })
+            Assert.That(tables.Common(key), Is.Not.Null.And.Not.Empty, key);
+        var r = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        Assert.That(r.C.HasItemType(0x16), Is.True);
+        r.C.FeatureOn = id => id == 0xec;
+        r.C.OnCallback("onClickGiftOk", new object[] { "Friend", "hi" });
+        Assert.That((r.Gifts.Count, r.Boxes.Count), Is.EqualTo((0, 1)));
+        Assert.That(r.Boxes[0].Msg, Is.EqualTo("s_meratmarket_gift_ask_confirm_blueprint"));
+
+        var off = new Rig(configure: p => p.Rows[1].ItemId = blueprint);
+        off.C.FeatureOn = _ => false;
+        off.C.OnCallback("onClickGiftOk", new object[] { "Friend", "hi" });
+        Assert.That((off.Gifts.Count, off.Boxes.Count), Is.EqualTo((1, 0)));
     }
 
     [GameData]

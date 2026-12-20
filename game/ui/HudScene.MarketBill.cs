@@ -74,6 +74,7 @@ public partial class HudScene
             PriceText = (kind, amount) => ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), kind, amount),
             CurrencyName = kind => ShopController.FormatCurrencyName(tables, kind),
             PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
+            BlockedBuddy = name => CommunityBook().IsBlockedName(name),        // CBuddyManager::FUN_140ae5240
             ApplyPayback = p => Ms2Godot.Net.LiveSession.Instance?.Payback.ApplyBillBottomLine(p),
         };
         c.SetParam(param);
