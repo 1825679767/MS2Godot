@@ -762,6 +762,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     internal int PendingSlotRefresh => pendingRefresh;
     /// <summary>True when at least one refresh flag is queued for the next frame.</summary>
     public bool HasPendingSlotRefresh => pendingRefresh != 0;
+    /// <summary>True when <see cref="RefreshGray"/> is queued for the next frame.</summary>
+    public bool HasPendingGrayRefresh => (pendingRefresh & RefreshGray) != 0;
 
     /// <summary>
     /// UIMainPlayerInfo::FUN_1419f3590 (uimainplayerinfo.cpp:1476), flushed on the next dirty frame instead of the

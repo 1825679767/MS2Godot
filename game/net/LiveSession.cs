@@ -2857,16 +2857,18 @@ public partial class LiveSession : Node
     {
         if (m.Kind != Ms2.Net.Packets.PremiumClubKind.Time)
         {
-            if (!HandlePremiumClubDialog(m)) ReadNotApplied("PremiumClub", m.Mode);   // OnPremiumClub (scenestategame.cpp:8425) has no case for it
+            if (!HandlePremiumClubDialog(m)) ReadNotApplied("PremiumClub", m.Mode);   // OnPremiumClub (scenestategame.cpp:8425) forwards it to UIVIPDialog::FUN_140fb87d0 (uivipdialog.cpp:234), which has cases for modes 1 and 2 only
             return;
         }
         if (!m.HasPlayerId) { ReadNotApplied("PremiumClub", m.Mode); return; }   // the 9-byte form: only the login session sends it (after the character list), never the game session
         if (m.PlayerId == selfObject)
         {
             Me.PremiumTime = m.EndTime; RedressOwn();   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
-            QuickSlotGrayDirty?.Invoke();               // :8436-8437 MyPC::vfunc_108 -> FUN_1419f37f0(1): the quick slots' gray state (VIP items)
+            QuickSlotGrayDirty?.Invoke();               // :8437-8438 MyPC::vfunc_108 -> FUN_1419f37f0(1): the quick slots' gray state (VIP items)
         }
         else if (remote == null || !remote.SetPremiumTime(m.PlayerId, m.EndTime)) return;   // WorldService::FindPCById found no player: the client returns
+        // :8436 FUN_141a60f00 (uinametag.cpp:694) re-sets the PC's name tag; its data (FUN_141a5ff60) and symbol (CNametagSymbolTable::GetIcon,
+        // FUN_141663080 reads the TENCENTVIP grade) read no premium time, so nothing to redraw: not ported
         InventoryButtonsDirty?.Invoke();   // :8439-8441 the inventory dialog (0x4e2d)'s UpdateButtonState (bOpenBank reads IsVip)
     }
 

@@ -225,7 +225,7 @@ public partial class CashPremiumHudWiringDriver : Node
                     Check(!info.HasPendingSlotRefresh, "another player's premium time must not queue the own quick slots");
                     info.FlushSlotRefresh();
                     onPremium.Invoke(session, new object[] { new PremiumClub(PremiumClubKind.Time, 0, true, 1, end, Array.Empty<int>()) });
-                    Check(info.HasPendingSlotRefresh, "the own premium time must queue the quick slots' gray state (FUN_1419f37f0(1))");
+                    Check(info.HasPendingGrayRefresh, "the own premium time must queue the quick slots' gray state (FUN_1419f37f0(1))");
                     Finish();
                     return;
                 }
