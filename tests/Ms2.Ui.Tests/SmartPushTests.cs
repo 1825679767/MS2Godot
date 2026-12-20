@@ -64,11 +64,73 @@ public class SmartPushTests
     public void AutoFishingRunsTheBaseNoticeThenItsResult()
     {
         var p = Make(out var notices, out _, out _);
-        int ran = 0;
-        p.AutoFishingResult = () => ran++;
+        var ran = new List<int>();
+        p.AutoFishingResult = ran.Add;
         p.OnPositional(6, 0);      // :492 CSmartPush::vfunc_4 first, then mode 9 and the option save
         Assert.That(notices, Is.EqualTo(new[] { "effect70000006L1 active" }));
-        Assert.That(ran, Is.EqualTo(1));
+        Assert.That(ran, Is.EqualTo(new[] { 6 }), "the push's id goes to the result");
+    }
+
+    const string PackageXml = "<ms2>" +
+        "<package content='AutoFishing' id='0' duration='60' merat='100' meso='0'/>" +
+        "<package content='AutoFishing' id='1' duration='60' merat='0' meso='5000'/>" +
+        "<package content='AutoFishing' id='2' duration='60' merat='0' meso='0'/>" +
+        "</ms2>";
+
+    /// <summary>CSmartPushAutoFishing::vfunc_4 (@0x140dd03e0, smartpush.cpp:491-499): after the base notice, mode 9 goes out when fishing is
+    /// active and no bite is pending, and the push's package money type (FUN_140dd06b0) is saved to the etc option either way.</summary>
+    static (SmartPushManager, SmartPushNotices, List<string>, List<int>) FishingResultSetup(bool fishing, bool biteNone)
+    {
+        var log = new List<string>(); var saved = new List<int>();
+        var n = Make(out _, out _, out _);
+        var field = new SmartPushField
+        {
+            FishingAllowed = () => fishing, FishingBiteNone = () => biteNone,
+            SendFishingMode9 = () => log.Add("mode9"), SaveAutoFishingMoneyType = saved.Add,
+        };
+        var table = new SmartPushTable(XDocument.Parse(Xml), e => (string)e.Attribute("feature") == null, XDocument.Parse(PackageXml));
+        var m = new SmartPushManager(table, n, k => k, field);
+        return (m, n, log, saved);
+    }
+
+    [Test]
+    public void AutoFishingResultSendsModeNineWhileFishingWithNoBitePending()
+    {
+        var (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.EqualTo(new[] { "mode9" }));
+        Assert.That(saved, Has.Count.EqualTo(1));
+
+        (_, n, log, saved) = FishingResultSetup(fishing: false, biteNone: true);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.Empty, "FUN_140954150 is 0: nothing is sent");
+        Assert.That(saved, Has.Count.EqualTo(1), "the option is saved all the same");
+
+        (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: false);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.Empty, "FUN_140cdbb90 is 0: a bite is pending");
+        Assert.That(saved, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AutoFishingResultSavesThePackageMoneyTypeOfThePushsPackage()
+    {
+        var (m, n, _, saved) = FishingResultSetup(fishing: false, biteNone: true);
+        m.SelectPackage("AutoFishing", 0); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 1); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 2); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 9); n.OnPositional(6, 0);
+        Assert.That(saved, Is.EqualTo(new[] { 2, 0, 2, 2 }), "FUN_140dd06b0: merat 2, meso only 0, neither 2, no such package 2");
+    }
+
+    [Test]
+    public void OtherPushClassesDoNotRunTheAutoFishingResult()
+    {
+        var (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
+        n.OnPositional(1, 0);
+        n.OnPositional(5, 0);
+        Assert.That(log, Is.Empty);
+        Assert.That(saved, Is.Empty);
     }
 
     [Test]

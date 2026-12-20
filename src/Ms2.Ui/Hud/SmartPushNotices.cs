@@ -63,9 +63,10 @@ public sealed class SmartPushNotices
     public Action<string> MasteryNotice;
     /// <summary>Raised after CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1104-1105) adds to GatherCounts.</summary>
     public Action<int, int> GatherAdded;
-    /// <summary>CSmartPushAutoFishing::vfunc_4's tail: SendFishingMode9 when the fishing manager has a rod out, then the option
-    /// saved. STILL-OPEN: the fishing manager and the character options are not wired.</summary>
-    public Action AutoFishingResult;
+    /// <summary>CSmartPushAutoFishing::vfunc_4's tail (smartpush.cpp:493-498), given the push's id: SendFishingMode9 when fishing is
+    /// active and no bite is pending, then the etc option m_n2c saved. The manager owns the push (its package index), so it sets this
+    /// (<see cref="SmartPushManager.OnAutoFishingResult"/>).</summary>
+    public Action<int> AutoFishingResult;
 
     /// <summary>g_143ab3150: the gather count per recipe id, which AutoInteraction results add to.</summary>
     public Dictionary<int, int> GatherCounts { get; }
@@ -74,7 +75,7 @@ public sealed class SmartPushNotices
     /// (CreatePushes), and the class decides: the base (:309) says an additionalEffect row's effect, at level 1, is active
     /// ("s_smartpush_active" with its name); the toggle shows nothing; AutoInteraction (:1096) says
     /// s_mastery_autointeraction_result with the value and the recipe's name and adds the value to the recipe's gather count;
-    /// AutoFishing runs the base notice, then <see cref="AutoFishingResult"/>.</summary>
+    /// AutoFishing runs the base notice, then <see cref="AutoFishingResult"/> with the push's id.</summary>
     public void OnPositional(int id, int value)
     {
         var d = table.Get(id);
@@ -82,7 +83,7 @@ public sealed class SmartPushNotices
         switch (ClassOf(d.Content))
         {
             case PushClass.Base: BaseResult(d); break;
-            case PushClass.AutoFishing: BaseResult(d); AutoFishingResult?.Invoke(); break;
+            case PushClass.AutoFishing: BaseResult(d); AutoFishingResult?.Invoke(id); break;
             case PushClass.AutoInteraction:
                 if (RecipeOf == null) break;
                 int recipe = RecipeOf(d.ActionValue);
