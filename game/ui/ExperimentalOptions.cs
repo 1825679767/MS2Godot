@@ -474,6 +474,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (key == PadPromptOptions.Key)
+        {
+            return Settings.SourceOfPadPromptStyle() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_PAD_PROMPT_STYLE).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (key == "tooltip_delay")
         {
             return Settings.SourceOfTooltipDelay() switch
@@ -569,6 +578,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
         WindowMotionOptions.Key => (int)Settings.WindowAnimation,
         UiScrollOptions.Key => UiScrollOptions.ToIndex(Settings.UiScrollSpeed),
+        PadPromptOptions.Key => PadPromptOptions.ToIndex(Settings.PadPromptStyle),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -671,6 +681,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("ui", key, WindowMotionOptions.Name(mode));
                 Settings.WindowAnimation = mode;
                 GD.Print($"options: experimental {key} {WindowMotionOptions.Name(mode)}");
+            }
+            else if (key == PadPromptOptions.Key)
+            {
+                var style = PadPromptOptions.FromIndex(index);
+                cfg.SetValue("ui", key, PadPromptOptions.Name(style));
+                bool styleChanged = Settings.PadPromptStyle != style;
+                Settings.PadPromptStyle = style;
+                if (styleChanged) Settings.NotifyPadPromptStyleChanged();
+                GD.Print($"options: experimental {key} {PadPromptOptions.Name(style)}");
             }
             else if (key == UiScrollOptions.Key)
             {

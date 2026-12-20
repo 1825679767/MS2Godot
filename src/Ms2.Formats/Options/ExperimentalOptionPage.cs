@@ -1103,6 +1103,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
                 "Monitor for full screen and window. Applies at once.", null, MonitorChoice.Primary),
         }),
+        (OwnOptionTab.Interface, "Movement", new[]
+        {
+            new ChoiceOption(PadPromptOptions.Key, "m_padPromptStyle", "Game pad button prompts",
+                "Xbox or PlayStation button art. Applies at once.", PadPromptOptions.Labels),
+        }),
         (OwnOptionTab.Interface, "Interface", new[]
         {
             new ChoiceOption(WindowMotionOptions.Key, "m_windowAnimation", "Window animation",

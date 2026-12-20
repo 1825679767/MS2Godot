@@ -85,6 +85,7 @@ public sealed partial class NpcTalk
         {
             PadFeature = () => padFeature,
             PadKind = () => GameOptionHost.DetectPadKind(padFeature),
+            PadStyle = static () => Settings.PadPromptStyle,
         };
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         popupModel.ServerKeys = live?.KeyTable is { Loaded: true } k ? k : UiFixture.NewCharacterKeyTable();

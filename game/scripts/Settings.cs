@@ -1022,6 +1022,36 @@ public static class Settings
     }
 
     /// <summary>
+    /// The button art of the game pad prompts: Auto (default, what the client does: the set follows the connected pad), Xbox or PlayStation.
+    /// <c>MS2_PAD_PROMPT_STYLE</c> or <c>[ui] pad_prompt_style</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
+    /// </summary>
+    public static Ms2.Formats.Options.PadPromptStyle PadPromptStyle
+    {
+        get => padPromptStyle ??= Text("MS2_PAD_PROMPT_STYLE", "ui", "pad_prompt_style") is { Length: > 0 } v
+            ? ParsePadPromptStyle(v)
+            : Ms2.Formats.Options.PadPromptStyle.Auto;
+        set => padPromptStyle = value;
+    }
+    static Ms2.Formats.Options.PadPromptStyle ParsePadPromptStyle(string v)
+    {
+        var style = Ms2.Formats.Options.PadPromptOptions.Parse(v, out bool known);
+        return known ? style : Unknown("ui", "pad_prompt_style", v, "auto, xbox or playstation", Ms2.Formats.Options.PadPromptStyle.Auto, style);
+    }
+    static Ms2.Formats.Options.PadPromptStyle? padPromptStyle;
+
+    /// <summary>Raised after the pad prompt style changes (the options page, a settings import): the HUD redraws its pad key captions.</summary>
+    public static event System.Action PadPromptStyleChanged;
+    internal static void NotifyPadPromptStyleChanged() => PadPromptStyleChanged?.Invoke();
+
+    /// <summary>Where <see cref="PadPromptStyle"/> comes from: MS2_PAD_PROMPT_STYLE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfPadPromptStyle()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_PAD_PROMPT_STYLE"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "pad_prompt_style") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Lines scrolled per mouse wheel notch across UI lists, scrollbars, text fields, and talk text (1 = retail default,
     /// or 2, 3, 5). <c>MS2_UI_SCROLL_SPEED</c> or <c>[ui] ui_scroll_speed</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
     /// </summary>
@@ -1665,6 +1695,7 @@ public static class Settings
     {
         bool prevStreamer = StreamerMode;
         int prevMonitor = Monitor;
+        var prevPadPromptStyle = PadPromptStyle;
         bakedNpc = null;
         bakedRemote = null;
         rtShadows = null;
@@ -1703,6 +1734,7 @@ public static class Settings
         windowEdgeSnap = null;
         windowAnimation = null;
         uiScrollSpeed = null;
+        padPromptStyle = null;
         originalRewardToasts = null;
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
@@ -1747,6 +1779,7 @@ public static class Settings
 
         bool nextStreamer = StreamerMode;
         if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
+        if (prevPadPromptStyle != PadPromptStyle) NotifyPadPromptStyleChanged();
         RendererSettings.ApplyFsr();
         RendererSettings.ApplyAnisotropic();
         RendererSettings.ApplyScreenAa();
