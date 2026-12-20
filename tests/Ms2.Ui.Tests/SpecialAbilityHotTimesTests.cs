@@ -71,4 +71,36 @@ public class SpecialAbilityHotTimesTests
         h.Total(35, true);
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) h.Total(35, true); }), Is.LessThan(512));
     }
+
+    [Test]
+    public void TheHotTimeFlagAndTooltipFollowTheHeldEventsTexts()
+    {
+        // CGameRule::HasHotTime (gamerule.cpp:822) and GetHotTimeTooltip (uiupperhuddialog.cpp:877)
+        var h = new SpecialAbilityHotTimes(_ => false);
+        Assert.That(h.HasHotTime(true), Is.False);
+        h.Apply(Msg(1, new SpecialAbilityHotTimeEvent(1, true, "35", "1", "pc bang"),
+                       new SpecialAbilityHotTimeEvent(2, false, "35", "1", "A\\nB"),
+                       new SpecialAbilityHotTimeEvent(3, false, "35", "1", "")));
+        Assert.That(h.HasHotTime(false), Is.True);
+        // a PC bang event's text only for a PC bang player; the empty one is skipped, a line break follows each but the last event
+        Assert.That(h.Tooltip(false), Is.EqualTo("A\nB\n"));
+        Assert.That(h.Tooltip(true), Is.EqualTo("pc bang\nA\nB\n"));
+        h.Apply(Removed(2, 3));
+        Assert.That(h.HasHotTime(false), Is.False, "only the PC bang event is left");
+        Assert.That(h.HasHotTime(true), Is.True);
+    }
+
+    [Test]
+    public void TheTooltipWalksTheMapInItsBinOrderAndAnUpdateMovesTheEventToTheHead()
+    {
+        // m_38 is a CAtlMap (gamerule.cpp:815, :826): ids 1 and 18 share a bin of 17, the later one at its head; the update's
+        // vfunc_7 is RemoveHotTimeEvent then AddHotTimeEvent, which puts the id at the head again
+        var h = new SpecialAbilityHotTimes(_ => false);
+        h.Apply(Msg(1, new SpecialAbilityHotTimeEvent(1, false, "35", "1", "A"),
+                       new SpecialAbilityHotTimeEvent(2, false, "35", "1", "C"),
+                       new SpecialAbilityHotTimeEvent(18, false, "35", "1", "B")));
+        Assert.That(h.Tooltip(false), Is.EqualTo("B\nA\nC"));
+        h.Apply(Msg(3, new SpecialAbilityHotTimeEvent(1, false, "35", "1", "A2")));
+        Assert.That(h.Tooltip(false), Is.EqualTo("A2\nB\nC"));
+    }
 }

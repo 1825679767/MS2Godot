@@ -8,8 +8,18 @@ public sealed record ShutdownInteractObjectEvent(int Id, IReadOnlyList<(uint Fie
 
 /// <summary>One GameEventSAHotTime or GameEventPCBangSAHotTime (commonfiles/gameevent.cpp:653-726): the event id, whether it
 /// is the PC bang one (its m_e8 = 1), and vfunc_4's first two strings (:705-706), the "," lists of special ability ids
-/// (m_68) and values (m_70) vfunc_2 parses.</summary>
-public sealed record SpecialAbilityHotTimeEvent(int Id, bool PcBang, string Ids, string Values);
+/// (m_68) and values (m_70) vfunc_2 parses, and the fourth string (m_80, :707): the text the scrolling notice and the hot time tooltip
+/// show (the ticker takes it as it is, the tooltip's m_e0 with the literal "\n" turned into a line break, :687-688).</summary>
+public sealed record SpecialAbilityHotTimeEvent(int Id, bool PcBang, string Ids, string Values, string Text = "");
+
+/// <summary>One GameEventStringBoard (commonfiles/gameeventstringboard.cpp:70, GameEventStringBoardCli in gameeventcli.cpp:900-921): the
+/// event id, the StringBoardText table id (m_d0; 0 = none) and the text (m_d8) sent with it. OnStart gives the scrolling notice
+/// the table's text for a non-zero string id, else the sent text.</summary>
+public sealed record StringBoardEvent(int Id, int StringId, string Text);
+
+/// <summary>One GameEventStringBoardLink (gameeventstringboard.cpp:109): the event id and the address (m_d0) a click on the scrolling
+/// notice opens (OnStart sets CGameRule's link, vfunc_6 clears it).</summary>
+public sealed record StringBoardLinkEvent(int Id, string Link);
 
 /// <summary>One GameEventPremiumMarketSale (commonfiles/gameevent.cpp:1415-1438): the event id, the discount rate in 1/10000
 /// (m_d0), the covered ids (m_d8; 0 covers everything) and the currency item id (m_e8) the context holds (OnStart :1439).</summary>
@@ -804,8 +814,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             {
                 int id = r.ReadInt();
                 string ids = r.ReadUnicodeString(), values = r.ReadUnicodeString();
-                W(r); W(r);
-                hotTimes?.Add(new SpecialAbilityHotTimeEvent(id, name == "PCBangSAHotTime", ids, values));
+                W(r);   // m_78
+                string text = r.ReadUnicodeString();   // m_80
+                hotTimes?.Add(new SpecialAbilityHotTimeEvent(id, name == "PCBangSAHotTime", ids, values, text));
                 return true;
             }
 
@@ -929,9 +940,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 userConditions?.Add(new UserConditionGameEvent(id, value, r.ReadUnicodeString()));
                 return true;
             }
-            // id, I, W: StringBoard (gameeventstringboard.cpp:70), SaleAutoFishing (gameevent.cpp:1580), SaleAutoPlayInstrument
-            // (:1639), MasteryReward (:3467)
-            case "StringBoard": case "SaleAutoFishing": case "SaleAutoPlayInstrument":
+            // id, I string id, W text: StringBoard (gameeventstringboard.cpp:70), kept for the scrolling notice
+            case "StringBoard":
+            {
+                int id = r.ReadInt(), stringId = r.ReadInt();
+                contexts?.Add(new StringBoardEvent(id, stringId, r.ReadUnicodeString()));
+                return true;
+            }
+            // id, I, W: SaleAutoFishing (gameevent.cpp:1580), SaleAutoPlayInstrument (:1639), MasteryReward (:3467)
+            case "SaleAutoFishing": case "SaleAutoPlayInstrument":
             case "MasteryReward":
                 r.ReadInt(); r.ReadInt(); W(r);
                 return true;
@@ -944,9 +961,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
 
-            // id, W: StringBoardLink (gameeventstringboard.cpp:109), UpdateString (gameevent.cpp:2625), RankDuel (:3075),
-            // MeratMarketOpenTab (:3506)
-            case "StringBoardLink": case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
+            // id, W: StringBoardLink (gameeventstringboard.cpp:109), kept for the scrolling notice's click
+            case "StringBoardLink":
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new StringBoardLinkEvent(id, r.ReadUnicodeString()));
+                return true;
+            }
+            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075), MeratMarketOpenTab (:3506)
+            case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
                 r.ReadInt(); W(r);
                 return true;
 

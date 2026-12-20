@@ -202,10 +202,28 @@ public class GameEventPacketTests
         Assert.That(m.Truncated, Is.False);
         Assert.That(m.HotTimes, Is.EqualTo(new[]
         {
-            new SpecialAbilityHotTimeEvent(7, false, "35,4", "0.1,3"),
+            new SpecialAbilityHotTimeEvent(7, false, "35,4", "0.1,3", "b"),   // m_80, the fourth string
             new SpecialAbilityHotTimeEvent(9, true, "35", "0.2"),
         }));
         Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 4 }));
+    }
+
+    [Test]
+    public void StringBoardAndLinkEventsKeepTheirTextAndAddress()
+    {
+        // GameEventStringBoard (gameeventstringboard.cpp:70): id, I string id, W text; StringBoardLink (:109): id, W address.
+        // The same-shaped events SaleAutoFishing (id, I, W) and UpdateString (id, W) are read past, not kept.
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(4);
+            w.WriteUnicodeString("StringBoard"); w.WriteInt(21); w.WriteInt(0); w.WriteUnicodeString("Welcome to the server");
+            w.WriteUnicodeString("SaleAutoFishing"); w.WriteInt(22); w.WriteInt(5); w.WriteUnicodeString("no");
+            w.WriteUnicodeString("StringBoardLink"); w.WriteInt(23); w.WriteUnicodeString("https://example.invalid/news");
+            w.WriteUnicodeString("UpdateString"); w.WriteInt(24); w.WriteUnicodeString("no");
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.EventContexts.OfType<StringBoardEvent>(), Is.EqualTo(new[] { new StringBoardEvent(21, 0, "Welcome to the server") }));
+        Assert.That(m.EventContexts.OfType<StringBoardLinkEvent>(), Is.EqualTo(new[] { new StringBoardLinkEvent(23, "https://example.invalid/news") }));
     }
 
     [Test]

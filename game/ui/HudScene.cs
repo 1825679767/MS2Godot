@@ -575,6 +575,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchCashAttend?.Invoke();
         unwatchVip?.Invoke();
         unwatchPcBang?.Invoke();
+        unwatchGameNotices?.Invoke();
         unwatchCashShop?.Invoke();
         unwatchSmartRecommend?.Invoke();
         unwatchLongTermAttend?.Invoke();
@@ -1379,6 +1380,7 @@ public partial class HudScene : Node, IUiStageHost
         upperHud = new MovieDialog(assets, upperHudSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(upperHud);
         WatchPcBang();
+        WatchNotices();
         WatchSmartRecommend();
         WatchLivePlayer(model);     // live, the mesos of ServerEnter and the Meso packets (status event 8)
     }
@@ -1972,6 +1974,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         var h = ChatLog.CommandHooks;
         h.Navigate = WebBrowser.Navigate;                                     // FindWebBrowser(0x4e6a)->Navigate(url, true)
+        h.SetNotice = text => upperHudSide?.SetNotice(text);                  // UIUpperHudDialog 0x4ebe SetNotice
+        h.SetNoticeSpeed = speed => upperHudSide?.SetNoticeSpeed(speed);      // UIUpperHudDialog 0x4ebe SetNoticeSpeed
         h.GuildInvite = name => GuildState().Invite(name);                   // CGuildManager FUN_1413b71c0
         h.ConfirmLeaveGuild = () => EnsureGuildDialog().ConfirmLeave();   // ShowMessageBox(BlockFormat(0x3e0), 1, the guild dialog, "leaveGuild")
         h.HasPlayer = () => hudModel.HasLocalPlayer;

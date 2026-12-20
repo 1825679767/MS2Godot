@@ -322,7 +322,7 @@ public class SkillTierTickTests
     public void EveryWriterOfTheHotTimeEventsRebuilds()
     {
         var lines = Source("src", "Ms2.Ui", "SpecialAbilityHotTimes.cs").Split('\n');
-        var writer = new System.Text.RegularExpressions.Regex(@"\b(events|normal|pcBang)(\[[^\]]*\]\s*(=[^=]|\+=|-=)|\.(Remove|Clear|Add|TryAdd)\b)");
+        var writer = new System.Text.RegularExpressions.Regex(@"\b(events|normal|pcBang)(\[[^\]]*\]\s*(=[^=]|\+=|-=)|\.(Remove|Clear|Add|TryAdd|SetAt|RemoveKey|RemoveAll)\b)");
         var at = lines.Select((l, i) => (l: l.Trim(), i)).Where(x => writer.IsMatch(x.l) && !x.l.StartsWith("//")).ToList();
         string Method(int line)
         {
@@ -337,7 +337,7 @@ public class SkillTierTickTests
             "bumps Version; a new writer bumps it too");
         var text = string.Join("\n", lines);
         Assert.That(text, Does.Contain("if (changed) Rebuild();"));
-        Assert.That(text, Does.Match(@"events\.Clear\(\);\s*Rebuild\(\);"));
+        Assert.That(text, Does.Match(@"events\.RemoveAll\(\);\s*Rebuild\(\);"));
         Assert.That(text, Does.Match(@"void Rebuild\(\)\s*\{\s*Version = unchecked\(Version \+ 1\);"));
     }
 

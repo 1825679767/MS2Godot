@@ -2068,7 +2068,7 @@ public sealed partial class GameTables
 
     /// <summary>
     /// CStringTable::FUN_141811980(table, id) for the tables of table/string.xml the trophy dialog reads: 3 mapName, 38 GuildEventDesc, 1 itemName, 4 skillName,
-    /// 11 stringInteractObjectAction, 14 actionName (the talk key's caption by npc), 15 mapNamePortalTooltip, 20 stringFieldEnterance (0x15: its uiDescription), 24 achieveName, 29 stringFishName, 30 stringFishDesc, 31 stringFishDetailDesc, 49 stringRideeName, 51 stringUgc, 59 petName, 67 stringFameLog (the fame point board's log), 72 stringColorPalette, 73 stringColorPaletteDesc, 74 achieveCategoryName, 54 GuildHouseName, 55 stringGuildHouseFacilityName, 63 GuildNpcName, 34 stringRankDuelGradeName, 77 jobGroupName (the rank duel lobby), and 80
+    /// 11 stringInteractObjectAction, 14 actionName (the talk key's caption by npc), 15 mapNamePortalTooltip, 20 stringFieldEnterance (0x15: its uiDescription), 24 achieveName, 29 stringFishName, 30 stringFishDesc, 31 stringFishDetailDesc, 49 stringRideeName, 51 stringUgc, 59 petName, 67 stringFameLog (the fame point board's log), 72 stringColorPalette, 73 stringColorPaletteDesc, 74 achieveCategoryName, 54 GuildHouseName, 55 stringGuildHouseFacilityName, 63 GuildNpcName, 64 StringBoardText (the scrolling notice), 34 stringRankDuelGradeName, 77 jobGroupName (the rank duel lobby), and 80
     /// specialQuestType (string/&lt;lang&gt;/specialquesttype.xml, the character ability dialog's); "" for an unknown id or
     /// another table.
     /// </summary>
@@ -2084,6 +2084,7 @@ public sealed partial class GameTables
             0x3b => "petname", 0x41 => "petcollectgroupname", 0x31 => "stringrideename", 0x33 => "stringugc", 0x48 => "stringcolorpalette", 0x49 => "stringcolorpalettedesc", 0x4a => "achievecategoryname", 0x50 => "specialquesttype",
             0x3c => "dungeonmissionname", 0x45 => "dungeongoal",
             0x43 => "stringfamelog", 0x36 => "guildhousename", 0x37 => "stringguildhousefacilityname", 0x3f => "guildnpcname",
+            0x40 => "stringboardtext",   // the scrolling notice's texts (GameEventStringBoardCli::OnStart, gameeventcli.cpp:907)
             0x22 => "stringrankduelgradename", 0x4d => "jobgroupname",   // the rank duel lobby (uirankpvpdialog.cpp:285, :373)
             0x20 => "stringarcadename", 0x34 => "stringgamerankingcategory",   // the rankings window (uigamerankingdialog.cpp:495, AddCategory)
             _ => null,

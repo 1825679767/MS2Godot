@@ -18,8 +18,17 @@ public sealed class UpperHudController : UiController
     public bool MouseMode, GamePadMode;
     public int PcBangGrade = -1;
     public int PcBangReceivable;
-    public string Notice = "";
-    public bool PartySearching, HotTime;
+    /// <summary>The party book whose search permissions drive m_searchDungeon (CPartyManager::IsAnySearching, partymanager.cpp:557).</summary>
+    public Ms2.Net.Packets.PartyBook Party;
+    bool PartySearching => Party?.IsAnySearching ?? false;
+
+    /// <summary>UpdateSearchDungeon (uiupperhuddialog.cpp:810), run by every Party packet (0x53, OnSearchDungeonPacket :679):
+    /// the icon shows while the party or a dungeon match search is registered.</summary>
+    public void UpdateSearchDungeon()
+    {
+        if (Host?.Entity == null) return;
+        Host.SetVisible(Host.Child("m_searchDungeon"), PartySearching);
+    }
     public int MaidReady;
 
     /// <summary>
@@ -43,6 +52,13 @@ public sealed class UpperHudController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        // :255-259: m_eventText with its textField (m_noticeText); the notice's Y is the field's own, a click opens the link
+        noticeText = Host.Child("textField", Host.Child("m_eventText"));
+        if (noticeText != null)
+        {
+            noticeY = (int)Rt.ToNumber(Host.Get(noticeText, "y"));
+            Listen(Host.Child("m_eventText"), "click", OpenEventBrowser);
+        }
         if (Host.Child("m_searchButton") is { } search)
         {
             if (Model.IsFeatureEnabled(Feature.SearchTooltip))
@@ -103,10 +119,11 @@ public sealed class UpperHudController : UiController
         }
         if (Host.Child("m_maidStatusButton") is AsDisplayObject maid) Host.SetChildVisible("badge", false, maid);
         UpdateMoney();
-        UpdateHotTime();
+        UpdateHotTime(true);
+        ShowPendingNotice();
         ResetClock();
         RefreshPcBang();
-        Host.SetVisible(Host.Child("m_searchDungeon"), PartySearching);      // UpdateSearchDungeon
+        UpdateSearchDungeon();
         RefreshNotice();
         Host.Invoke("arrangePos");
         UpdateMaidReadyCount();
@@ -234,16 +251,23 @@ public sealed class UpperHudController : UiController
         Host.Invoke("arrangePos");
     }
 
-    ulong lastTick;
+    ulong lastTick, lastFrame;
     /// <summary>vfunc_15 (uiupperhuddialog.cpp:424): once a second (m_timer.Check(1000)) the clock, the maid badge and the
-    /// hot time; the notice scroll every frame (no notice is set here).</summary>
+    /// hot time; the notice scroll every frame (UpdateNoticeScroll, by the time since the last call).</summary>
     public void Process(ulong nowMs)
     {
-        if (Host?.Entity == null || nowMs - lastTick < 1000) return;
-        lastTick = nowMs;
-        UpdateClock();
-        UpdateMaidReadyCount();
-        UpdateHotTime();
+        if (Host?.Entity == null) return;
+        double delta = lastFrame == 0 ? 0 : (nowMs - lastFrame) / 1000.0;
+        lastFrame = nowMs;
+        if (nowMs - lastTick >= 1000)
+        {
+            lastTick = nowMs;
+            UpdateClock();
+            UpdateMaidReadyCount();
+            UpdateHotTime(false);
+        }
+        lastNoticeDelta = (float)delta;
+        UpdateNoticeScroll(lastNoticeDelta);
     }
 
     /// <summary>SetChildText(root, "mesoText" / "maratText", number) (uiupperhuddialog.cpp:325; status events 8 and 11).</summary>
@@ -253,8 +277,24 @@ public sealed class UpperHudController : UiController
         Host.SetChildText("maratText", Thousands(Pc.Merats), Root);
     }
 
-    /// <summary>UpdateHotTime (uiupperhuddialog.cpp:744): m_effectHotTime shows during a hot time.</summary>
-    void UpdateHotTime() => Host.SetVisible(Host.Child("m_effectHotTime"), HotTime);
+    /// <summary>UpdateHotTime (uiupperhuddialog.cpp:744): m_effectHotTime shows (and its "eff" plays) while the game rule has a hot
+    /// time for the local player (CGameRule::HasHotTime(PC bang)), once per change unless forced.</summary>
+    void UpdateHotTime(bool force)
+    {
+        bool hot = HotTimes?.HasHotTime(PcBangGrade > 0) ?? false;
+        if (!force && hot == hotTime) return;
+        hotTime = hot;
+        var effect = Host.Child("m_effectHotTime");
+        Host.SetVisible(effect, hot);
+        if (hot && Host.Child("eff", effect) is { } eff) Host.Invoke(eff, "play");   // vfunc_12(1)
+    }
+    bool hotTime;
+
+    /// <summary>The game rule's hot time events (CGameRule m_38), the hot time flag and tooltip.</summary>
+    public SpecialAbilityHotTimes HotTimes;
+
+    /// <summary>The game rule's scrolling notice texts (CGameRule m_c18), what ShowPendingNotice pulls.</summary>
+    public GameNotices Notices;
 
     void ResetClock() { hour = minute = -1; UpdateClock(); }
 
@@ -283,12 +323,103 @@ public sealed class UpperHudController : UiController
         Host.SetVisible(Host.Child("m_pcBangButtonCn2"), false);
     }
 
-    /// <summary>RefreshNotice (uiupperhuddialog.cpp:819): no notice = m_eventText hidden.</summary>
+    // The scrolling notice (uiupperhuddialog.cpp:615-626, :770-840): the field scrolls left at m_fNoticeSpeed pixels a second from
+    // the right edge, the text repeated enough times to fill the bar.
+    object noticeText;
+    string notice = "";
+    bool noticeOnce;
+    float noticeSpeed = 50f, noticePos;
+    int noticeY, noticeWidth, noticeBoxWidth;
+    float lastNoticeDelta;   // the last frame's time, which RefreshNotice applies again (uiupperhuddialog.cpp:840)
+    int lastNoticeX = int.MinValue;
+
+    /// <summary>The start x of a notice (0x1d6) and the gap the repeated text is padded by.</summary>
+    const int NoticeStartX = 470;
+
+    /// <summary>The text the notice shows (m_strNotice).</summary>
+    public string Notice => notice;
+
+    /// <summary>The notice's scroll position (m_fNoticePos) and speed.</summary>
+    public float NoticePosition => noticePos;
+    public float NoticeSpeed => noticeSpeed;
+
+    /// <summary>SetNoticeSpeed (:615), the SetEventBoardTextSpeed item command.</summary>
+    public void SetNoticeSpeed(float speed) => noticeSpeed = speed;
+
+    /// <summary>SetNotice (:621): a notice set while another scrolls lets that one scroll out first (m_bNoticeOnce).</summary>
+    public void SetNotice(string text)
+    {
+        notice = text ?? "";
+        noticeOnce = true;
+        if (noticeWidth == 0) RefreshNotice();
+    }
+
+    /// <summary>ShowPendingNotice (:956): the game rule's joined texts, once they changed.</summary>
+    public void ShowPendingNotice()
+    {
+        if (Notices != null && Notices.TryTakePending(out var text)) SetNotice(text);
+    }
+
+    /// <summary>OpenEventBrowser (:537): the web browser 0x4e6a goes to the game rule's link; nothing without one.</summary>
+    void OpenEventBrowser()
+    {
+        string url = Notices?.Link ?? "";
+        if (url.Length > 0) OpenLink?.Invoke(url);
+    }
+
+    /// <summary>UIWebBrowserBase::Navigate(url, once) of the web browser 0x4e6a.</summary>
+    public event Action<string> OpenLink;
+
+    /// <summary>RefreshNotice (uiupperhuddialog.cpp:819): no notice hides m_eventText; else the field takes the text, then the
+    /// text repeated so the run is wider than the bar, and starts at the right edge.</summary>
     void RefreshNotice()
     {
+        if (noticeText == null || Host?.Entity == null) return;
         var ev = Host.Child("m_eventText");
-        Host.SetVisible(ev, !string.IsNullOrEmpty(Notice));
-        if (!string.IsNullOrEmpty(Notice)) Host.Set(Host.Child("textField", ev), "htmlText", Notice);
+        if (notice.Length == 0)
+        {
+            noticeWidth = 0;
+            Host.SetVisible(ev, false);
+            return;
+        }
+        Host.SetVisible(ev, true);
+        Host.Set(noticeText, "htmlText", notice);
+        noticeWidth = (int)Rt.ToNumber(Host.Get(noticeText, "textWidth"));
+        if (noticeWidth <= 0) return;   // an empty run measures nothing (the client would divide by zero)
+        int count = (noticeWidth + NoticeStartX) / noticeWidth + 1;
+        var repeat = new System.Text.StringBuilder(notice.Length * count);
+        for (int i = 0; i < count; i++) repeat.Append(notice);
+        Host.Set(noticeText, "htmlText", repeat.ToString());
+        noticeBoxWidth = (int)(Rt.ToNumber(Host.Get(noticeText, "textWidth")) + 20.0);
+        Host.Set(noticeText, "width", noticeBoxWidth);
+        Host.Set(noticeText, "y", noticeY);   // the field keeps its own y; only x scrolls
+        noticePos = NoticeStartX;
+        noticeOnce = false;
+        lastNoticeX = int.MinValue;
+        UpdateNoticeScroll(lastNoticeDelta);
+    }
+
+    /// <summary>UpdateNoticeScroll (:770): moves the field left by the speed times the frame time; a field that scrolled out its
+    /// own width starts over from 0 (the repeated text is seamless), a pending notice refreshes once the old one is gone.</summary>
+    void UpdateNoticeScroll(float delta)
+    {
+        if (noticeText == null || noticeWidth == 0) return;
+        noticePos -= noticeSpeed * delta;
+        int x = (int)noticePos;
+        if (!noticeOnce)
+        {
+            if (x < -noticeWidth) { noticePos = 0f; x = 0; }
+            PlaceNotice(x);
+        }
+        else if (x > -noticeBoxWidth) PlaceNotice(x);   // -(int)ceil(width): the box width is an integer
+        else RefreshNotice();
+    }
+
+    void PlaceNotice(int x)
+    {
+        if (x == lastNoticeX) return;
+        lastNoticeX = x;
+        Host.Set(noticeText, "x", Rt.Box(x));   // the runtime's cached box: a bare int would box a new object per moved pixel
     }
 
     /// <summary>UpdateMaidReadyCount (uiupperhuddialog.cpp:710) through SetButtonBadge.</summary>
@@ -347,15 +478,12 @@ public sealed class UpperHudController : UiController
     }
 
     /// <summary>GetHotTimeTooltip @0x141358b20 (uiupperhuddialog.cpp:877): the game rule's hot time event texts joined by
-    /// line breaks. The hot time events (GetGameRule()->GetHotTimeEvents) are not fed: <see cref="HotTimeTexts"/>.</summary>
+    /// line breaks (<see cref="SpecialAbilityHotTimes.Tooltip"/>); none, no tooltip.</summary>
     AsTooltip HotTimeTooltip()
     {
-        var text = string.Join("\n", HotTimeTexts.Where(t => !string.IsNullOrEmpty(t)));
+        string text = HotTimes?.Tooltip(PcBangGrade > 0) ?? "";
         return text.Length == 0 ? null : TextTooltip(text, 0x16, 8);
     }
-
-    /// <summary>The running hot time events' texts (SAHotTimeEventContext m_28) the player may see.</summary>
-    public List<string> HotTimeTexts = new();
 
     /// <summary>GetMeratTooltip @0x141358df0 (uiupperhuddialog.cpp:913): s_upper_hud_merat around one
     /// s_upper_hud_merat_raw line for the free name with cash + free, one per non-zero market / event kind, and with
