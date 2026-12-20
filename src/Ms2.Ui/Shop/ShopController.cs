@@ -1692,7 +1692,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>
     /// vfunc_28 (@0x141af5730) after UIDialog's: OnChangeTab, OnChangeCategory, OnCheckEnableItems and OnSearch; OnBuyItem,
-    /// OnSell and OnResetList are raised as <see cref="Request"/>; the preview, link, recipe and equip calls are not ported.
+    /// OnSell and OnResetList are raised as <see cref="Request"/>; OnRightClick, OnUseLink, OnUsePreview, OnClickRecipe and
+    /// OnClickPreview (the link, recipe and preview calls) and OnClickUnequipAll, OnClickShowMyEquip, OnClickShowMainItems and
+    /// OnUnequip (the equip calls) are handled below; the OnAvatar* calls go to the avatar preview.
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
