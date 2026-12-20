@@ -3682,11 +3682,21 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
         };
         player.BodyShownSet = OwnBodyShown;
-        // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts the
-        // packet's ride block (vfunc_120(GetRideOnAction()), pcbase.cpp:921) before the load's queued fall past it
-        // (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
+        // the own FieldAddUser: the dead flag of a body with no health (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts
+        // the packet's ride block (vfunc_120(GetRideOnAction()), pcbase.cpp:921) before the load's queued fall past it, alive or
+        // dead (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
         MountPendingOwnRide();
+        if (LiveCheck)
+        {
+            int left = 3;
+            void Entry(int id)
+            {
+                GD.Print($"live: field entry body {player.State} (state {id:x})");
+                if (--left == 0) player.MoveStateEntered -= Entry;
+            }
+            player.MoveStateEntered += Entry;
+        }
         player.EnterLoadFall();
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
