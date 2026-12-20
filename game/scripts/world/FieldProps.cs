@@ -398,19 +398,7 @@ public sealed class FieldProps
         frozen &= md.Meshes[mi].AnimatesMaterial;
         if (meshes.TryGetValue((md, mi, col, frozen, part), out var mesh)) return mesh;
         var m = md.Meshes[mi];
-        var src = builder.BuildMesh(m, skin: m.Skinned, instanceColor: true);
-        var arrays = src.SurfaceGetArrays(0);
-        int nv = ((Vector3[])arrays[(int)Godot.Mesh.ArrayType.Vertex]).Length;
-        var colors = new Color[nv];
-        Array.Fill(colors, col);
-        arrays[(int)Godot.Mesh.ArrayType.Color] = colors;
-        ulong format = ModelBuilder.FieldCustomFormat(m);
-        mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays, null, null, (Godot.Mesh.ArrayFormat)format);
-        mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
-        mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (ModelBuilder.BuildMesh)
-        ModelBuilder.SetFaceSource(mesh, m);      // its vertices and indices are src's
-        ModelBuilder.TagMaterialType(mesh, m);   // preserve MaterialTypeMeta and NoOutlineMeta (FieldProps builds a fresh ArrayMesh)
+        mesh = ModelBuilder.WithFieldColor(builder.BuildMesh(m, skin: m.Skinned, instanceColor: true), m, col);
         if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)

@@ -925,6 +925,26 @@ public sealed class ModelBuilder
         return format;
     }
 
+    /// <summary>A copy of the field mesh <paramref name="src"/> (<paramref name="m"/>'s, built with the instance colour) with
+    /// <paramref name="col"/> as every vertex's COLOR, for a draw that is no MultiMesh instance: field_lit reads the material
+    /// colour from COLOR (alpha 0: the NIF's own ambient and diffuse), and Godot reads a mesh without a COLOR array as white,
+    /// which would replace them. Keeps the material, bounds, face source and material type tags.</summary>
+    public static ArrayMesh WithFieldColor(ArrayMesh src, ModelMesh m, Color col)
+    {
+        var arrays = src.SurfaceGetArrays(0);
+        int nv = ((Vector3[])arrays[(int)Mesh.ArrayType.Vertex]).Length;
+        var colors = new Color[nv];
+        Array.Fill(colors, col);
+        arrays[(int)Mesh.ArrayType.Color] = colors;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)FieldCustomFormat(m));
+        mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
+        mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (BuildMesh)
+        SetFaceSource(mesh, m);             // its vertices and indices are src's
+        TagMaterialType(mesh, m);           // MaterialTypeMeta and NoOutlineMeta
+        return mesh;
+    }
+
     /// <summary>The uv set a field mesh's glow map reads when that is the third or fourth (TEXCOORD2, TEXCOORD3: the lapenta
     /// lamps' glow maps), which the field mesh carries in CUSTOM1 for field_glow (glow_uv_custom): the map reads the
     /// texture index of its NiTexturingProperty map as its input uv set

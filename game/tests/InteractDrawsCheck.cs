@@ -99,6 +99,7 @@ public partial class InteractDrawsCheck : Node
                      ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
                      ("noOutline on interact actors and meshes", CheckInteractNoOutline),
                      ("outline skips effects", CheckOutlineSkipsEffects), ("spawned mesh and swap outline", CheckSpawnedMeshAndSwapOutline),
+                     ("spawned mesh draws (billboards, shimmer)", CheckSpawnedMeshDraws),
                      ("outline mask shader (269)", CheckOutlineMaskShader),
                  })
         {
@@ -791,6 +792,98 @@ public partial class InteractDrawsCheck : Node
         finally { EquipApplier.EnchantEffectShown = prevEnchantShown; }
         if (!ReferenceEquals(EquipApplier.EnchantEffectShown, prevEnchantShown))
             fails.Add("outline effects: EquipApplier.EnchantEffectShown was not restored");
+    }
+
+    /// <summary>
+    /// A spawned MS2InteractMesh's draws, built as a placed cube's are: every InstallBillBoard item's model (the whole list,
+    /// items 20600001-20600012) draws each colour mesh with the spawned entity's material colour in COLOR (alpha 0: the NIF
+    /// material's own ambient and diffuse, FieldBuilder.ColorOf), not Godot's white default; a shimmer model (the cave haze
+    /// eff_ca_shimmer_01) draws no colour mesh (ms2renderlistprocessor.cpp:198, :693) but one shimmer layer draw per shimmer
+    /// mesh, no shadow, watched for ShimmerPass.
+    /// </summary>
+    void CheckSpawnedMeshDraws()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var items = GameTables.Shared(packs, GameOptions.StringLanguage).Items;
+        var root = new Node3D { Name = "SpawnedMeshDrawsRoot" };
+        AddChild(root);
+        var sDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null) { OutlineParent = root };
+        AddChild(sDraws.Fader);
+        var sLive = new LiveInteractObjects(new Host { Draws = sDraws }, InteractObjectTable.Shared(packs));
+        sLive.Attach(Array.Empty<FieldEntity>());
+        sDraws.SpawnWith(fnpcs, root, fb);
+        sDraws.Bind(sLive, null);
+
+        int at = 0;
+        Node3D Spawn(string a, string b)
+        {
+            string name = "EventCreate_SpawnDraws" + at;
+            sLive.Apply(new InteractObjectMessage
+            {
+                Mode = InteractObjectMessage.ModeAdd, Name = name, State = 0, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+                Position = new System.Numerics.Vector3(400 * at++, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+                Model = "MS2InteractMesh", AssetA = a, AssetB = b, Scale = 1,
+            });
+            return root.GetNodeOrNull<Node3D>(name + "_A");
+        }
+        static bool Colored(MeshInstance3D mi)
+        {
+            if (mi.Mesh is not ArrayMesh am) return false;
+            var c = am.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Color];
+            if (c.VariantType == Variant.Type.Nil) return false;
+            foreach (var x in c.AsColorArray()) if (x != new Color(0, 0, 0, 0)) return false;
+            return true;
+        }
+        static (int Color, int Shimmer, int Watched, int Bad) Draws(Node3D n)
+        {
+            int color = 0, shimmer = 0, watched = 0, bad = 0;
+            foreach (var c in n.GetChildren())
+            {
+                if (c is MeshInstance3D mi && mi.Layers != GlowPass.Bit) { color++; if (!Colored(mi)) bad++; }
+                if (c is MultiMeshInstance3D sh && sh.Layers == Field.ShimmerLayer)
+                {
+                    shimmer++;
+                    if (sh.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) bad++;
+                    if (sh.GetNodeOrNull<ShimmerWatch>("ShimmerWatch") != null) watched++;
+                }
+            }
+            return (color, shimmer, watched, bad);
+        }
+
+        int billboards = 0, meshItems = 0, meshes = 0, shimmerMeshes = 0;
+        for (int id = 20600001; id <= 20600012; id++)
+        {
+            if (items.Get(id) is not { FunctionName: "InstallBillBoard" } d) continue;
+            billboards++;
+            if (d.FunctionXmlString("model") != "MS2InteractMesh") continue;
+            meshItems++;
+            string stem = d.FunctionXmlString("normal");
+            var me = fb.ScenegraphModel("urn:gamebryo-scenegraph:" + stem);
+            var node = Spawn(stem, d.FunctionXmlString("reactable"));
+            if (me == null || node == null) { fails.Add($"spawned mesh draws: item {id} model {stem} not spawned"); continue; }
+            int own = me.Meshes.Count(x => !x.mesh.Shimmer), shim = me.Meshes.Count - own;
+            meshes += me.Meshes.Count;
+            shimmerMeshes += shim;
+            var (color, shimmer, watched, bad) = Draws(node);
+            if (color != own || shimmer != shim || watched != shim || bad != 0)
+                fails.Add($"spawned mesh draws: item {id} {stem}: {color}/{own} colour draws, {shimmer}/{shim} shimmer draws ({watched} watched), {bad} without the entity colour or casting");
+        }
+        if (billboards != 12 || meshItems != 10)
+            fails.Add($"spawned mesh draws: {billboards} billboard items ({meshItems} MS2InteractMesh), want 12 (10)");
+
+        const string Haze = "eff_ca_shimmer_01";
+        var hm = fb.ScenegraphModel("urn:gamebryo-scenegraph:" + Haze);
+        var hn = Spawn(Haze, Haze);
+        int hazeShim = hm?.Meshes.Count(x => x.mesh.Shimmer) ?? 0;
+        if (hm == null || hn == null || hazeShim == 0) fails.Add($"spawned mesh draws: {Haze} not spawned or without a shimmer mesh");
+        else
+        {
+            var (color, shimmer, watched, bad) = Draws(hn);
+            if (color != hm.Meshes.Count - hazeShim || shimmer != hazeShim || watched != hazeShim || bad != 0)
+                fails.Add($"spawned mesh draws: {Haze}: {color} colour draws, {shimmer}/{hazeShim} shimmer draws ({watched} watched), {bad} wrong");
+        }
+        GD.Print($"interact draws check: {billboards} billboard items, {meshItems} MS2InteractMesh with {meshes} meshes ({shimmerMeshes} shimmer) drawn with the entity colour; {Haze} {hazeShim} shimmer meshes on the shimmer layer");
+        root.QueueFree();
     }
 
     /// <summary>
