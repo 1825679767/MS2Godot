@@ -125,8 +125,8 @@ public abstract record BlackMarketMessage {
     /// <summary>Mode 5, FUN_140a21930 (:387): i64 listing id, i32 the count bought.</summary>
     public sealed record Bought(long Id, int Count) : BlackMarketMessage;
     /// <summary>
-    /// Mode 6 (:117): u8 flag (m_nF8), i64 two times (m_tmA, m_tmB, kept as CMsTime). STILL-OPEN: nothing in the client reads
-    /// the three back in the black market sources.
+    /// Mode 6 (:117): u8 flag (m_nF8), i64 two times (m_tmA, m_tmB, kept as CMsTime). Nothing in the client reads the three
+    /// back (CBlackMarketMan has no getter and no other method touches them), so the client shows nothing for it.
     /// </summary>
     public sealed record Status(byte Flag, long TimeA, long TimeB) : BlackMarketMessage;
     /// <summary>Mode 7 (:137): an own product sold: the sound BlackMarket_Sell, the chat line 0x925 and the own list asked again (mode 1).</summary>
@@ -170,7 +170,7 @@ public sealed record BlackMarketOwnListRequest : IOutPacket {
     public void Write(ByteWriter w) => w.WriteByte(1);
 }
 
-/// <summary>SendBlackMarketMode6 (@0x140a209a0, :163): u8 6 alone. Nothing in the client calls it (STILL-OPEN what it asks).</summary>
+/// <summary>SendBlackMarketMode6 (@0x140a209a0, :163): u8 6 alone. Nothing in the client calls it, so nothing here sends it.</summary>
 public sealed record BlackMarketMode6Request : IOutPacket {
     public Outbound Op => Outbound.BlackMarket;
     public void Write(ByteWriter w) => w.WriteByte(6);

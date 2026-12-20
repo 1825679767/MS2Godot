@@ -13,7 +13,9 @@ namespace Ms2.Ui.Hud;
 /// (uiblackmarketpagemeso.cpp: 2 and 4 BlackMarketPageMesoSearch, 4 the one-unit page of feature 0xf4, 3
 /// BlackMarketPageMesoRegister) whose sends go through <see cref="MesoMarketBook"/>.
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
-/// STILL-OPEN: mode 6 is not ported; the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
+/// Mode 6 has nothing to port: CBlackMarketMan keeps its flag and two times, which nothing reads, and its send
+/// (SendBlackMarketMode6) has no caller (blackmarketman.cpp:117-126, :163).
+/// STILL-OPEN: the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
 /// trade-count source (<see cref="TradeCount"/>); the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
