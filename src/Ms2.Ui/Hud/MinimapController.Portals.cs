@@ -55,7 +55,8 @@ public sealed partial class MinimapController
     public Func<int, int, bool> PortalNpcMaskPass = (_, _) => true;
 
     /// <summary>The quest state's NpcFieldOpen (FUN_1406fbb50's server-time check) for a timed (npc, field) pair; shut until the
-    /// session carries the term windows, as in the quest log and the world map.</summary>
+    /// session carries the term windows, as in the quest log and the world map. Once a window can open by time, the
+    /// portalQuests cache (dropped only by the quest stamp) must also drop when a window opens or closes.</summary>
     public Func<int, int, bool> NpcFieldOpen = (_, _) => false;
 
     /// <summary>

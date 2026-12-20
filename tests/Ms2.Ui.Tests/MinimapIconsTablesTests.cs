@@ -101,4 +101,43 @@ public class MinimapIconsTablesTests
         open = true;
         Assert.That(icons.PortalNpc(0, field)?.Id, Is.EqualTo(npc), "open window");
     }
+
+    [Test]
+    [GameData]
+    public void GroupNpcsFromAnOutdoorFieldSkipsAnNpcOutsideItsWindowInAClosureField()
+    {
+        using var packs = Packs();
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var fieldNpcs = new Dictionary<int, List<int>> { [100] = new() { 1 }, [200] = new() { 2 } };
+        var timed = new HashSet<(int Npc, int Field)> { (2, 200) };
+        bool open = false;
+        var icons = new MinimapIcons(packs, npcs, text, fieldNpcs, Array.Empty<int>(), g => new[] { 100, 200 }, timed, (n, f) => open);
+        Assert.That(icons.IsIndoor(0), Is.False);
+        Assert.That(icons.GroupNpcs(0, 100), Is.EqualTo(new[] { 1 }), "shut window in the closure field");
+        open = true;
+        Assert.That(icons.GroupNpcs(0, 100), Is.EqualTo(new[] { 1, 2 }), "open window");
+    }
+
+    [Test]
+    [GameData]
+    public void PortalNpcNeedsItsOwnWindowOpenInTheDestinationWhenAClosureFieldListsIt()
+    {
+        using var packs = Packs();
+        var meta = FieldMeta.Load(packs);
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var plain = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys);
+        int field = meta.FieldNpcs.Keys.First(f => plain.PortalNpc(0, f) != null);
+        int npc = plain.PortalNpc(0, field).Id;
+        int other = 99999999;
+        var fieldNpcs = new Dictionary<int, List<int>> { [field] = new() { npc }, [other] = new() { npc } };
+        var timed = new HashSet<(int Npc, int Field)> { (npc, field) };
+        bool open = false;
+        var icons = new MinimapIcons(packs, npcs, text, fieldNpcs, Array.Empty<int>(), g => new[] { g, other }, timed, (n, f) => open);
+        Assert.That(icons.GroupNpcs(0, field), Is.EqualTo(new[] { npc }), "listed through the other closure field");
+        Assert.That(icons.PortalNpc(0, field), Is.Null, "its pair in the destination is shut");
+        open = true;
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.EqualTo(npc));
+    }
 }

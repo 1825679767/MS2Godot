@@ -165,7 +165,7 @@ public sealed class MinimapIcons
     {
         if (!fieldNpcs.TryGetValue(targetField, out var own)) return null;
         foreach (var id in GroupNpcs(currentField, targetField))
-            if (own.Contains(id) && npcs.Find(id) is { } r && HasNpcMinimapInfo(r)) return r;
+            if (own.Contains(id) && Here(id, targetField) && npcs.Find(id) is { } r && HasNpcMinimapInfo(r)) return r;
         return null;
     }
 
