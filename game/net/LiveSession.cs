@@ -7042,6 +7042,35 @@ public partial class LiveSession : Node
                     await CombatRun(flow, Frames, async (c, max) => await Until(c, max), HarnessSteps.CombatSteps(step));
 #endif
                 }
+                else if (step.StartsWith("badgedrag:"))
+                {
+                    // "badgedrag:<x>:<y>": the dungeon revive badge dragged with the left button (pressed at its middle, moved in 12
+                    // steps, released) until its top left sits at screen pixel x, y, through the badge's own mouse input
+                    var bp = step[10..].Split(':');
+                    var to = new Vector2(float.Parse(bp[0], System.Globalization.CultureInfo.InvariantCulture),
+                        float.Parse(bp[1], System.Globalization.CultureInfo.InvariantCulture));
+                    if (tree.CurrentScene is Ui.HudScene h && h.FindChild("DungeonReviveCounter", true, false) is Control badge && badge.IsVisibleInTree())
+                    {
+                        var r = badge.GetGlobalRect();
+                        var grab = r.GetCenter();
+                        var end = to + (grab - r.Position);
+                        Input.WarpMouse(grab);
+                        await Frames(5);
+                        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = grab, GlobalPosition = grab });
+                        await Frames(2);
+                        for (int i = 1; i <= 12; i++)
+                        {
+                            var p = grab + (end - grab) * (i / 12f);
+                            Input.WarpMouse(p);
+                            Input.ParseInputEvent(new InputEventMouseMotion { Position = p, GlobalPosition = p, Relative = (end - grab) / 12f });
+                            await Frames(2);
+                        }
+                        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = end, GlobalPosition = end });
+                        await Frames(30);
+                        GD.Print($"live: move {n}: badge dragged from {r.Position} to {badge.GetGlobalRect().Position} (asked {to}), stage place {h.DungeonRevivePosition}");
+                    }
+                    else GD.Print($"live: move {n}: badgedrag: no revive badge shown");
+                }
                 else if (step.StartsWith("chat:"))
                 {
                     // "chat:<line>": a chat line (a GM command) typed in, no field move awaited (a /kill all in a dungeon, say)
