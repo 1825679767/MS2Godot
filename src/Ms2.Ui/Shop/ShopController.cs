@@ -1745,10 +1745,10 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     // ---- the movie's calls -----------------------------------------------------------------------------------------
 
     /// <summary>
-    /// vfunc_28 (@0x141af5730) after UIDialog's: OnChangeTab, OnChangeCategory, OnCheckEnableItems and OnSearch; OnBuyItem,
-    /// OnSell and OnResetList are raised as <see cref="Request"/>; OnRightClick, OnUseLink, OnUsePreview, OnClickRecipe and
-    /// OnClickPreview (the link, recipe and preview calls) and OnClickUnequipAll, OnClickShowMyEquip, OnClickShowMainItems and
-    /// OnUnequip (the equip calls) are handled below; the OnAvatar* calls go to the avatar preview.
+    /// vfunc_28 (@0x141af5730) after UIDialog's, the avatar preview's calls first (<see cref="AvatarCallback"/>): OnChangeTab,
+    /// OnChangeCategory, OnCheckEnableItems, OnSearch, OnBuyItem (the preview with the preview HUD on, else the buy or the star
+    /// item buy), OnRightClick, OnSell, OnResetList, OnUseLink, OnUsePreview, OnClickRecipe, OnClickPreview, OnClickUnequipAll,
+    /// OnClickShowMyEquip, OnClickShowMainItems and OnUnequip.
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -2543,8 +2543,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>
     /// vfunc_49 (@0x141af6b10): m_resetAni the time to the reset (days / hours / minutes / seconds strings 0x304-0x307), plus
-    /// the by-account note; m_resetListButton the restock text; a product row its item's tooltip (FUN_141349210 with
-    /// ASTooltip flags 4; gd's item tooltip body, <see cref="ItemTooltip.Fill"/>). The merat and gacha rows are not ported.
+    /// the by-account note; m_resetListButton the restock text; m_coinInfo the gacha coin's name; a product row (types 0 and 2,
+    /// gacha shop rows among them) its item's tooltip (FUN_141349210 with ASTooltip flags 4; gd's item tooltip body,
+    /// <see cref="ItemTooltip.Fill"/>); a star item row (type 1) <see cref="MeratTooltip"/>.
     /// </summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
@@ -2592,6 +2593,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (row == null || row is Undefined) return null;
         int serial = ToInt(Host.Get(row, "serialID"));
         int type = ToInt(Host.Get(row, "productType"));
+        if (type == 1) return MeratTooltip(serial);
         if (type != 0 && type != 2) return null;
         if (group < 0 || group >= 3 || !products[group].TryGetValue(serial, out var p) || p.Item == null) return null;
         // vfunc_49 (uishopdialog.cpp:1288-1311): flags 4, plus 0x4800 when equipment & (ComparesItems || type == 2)
@@ -2615,6 +2617,32 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         if (!t.FillCompare(worn, p.Item)) return null;
         t.SetEnablePreviewBoth(null, p.Item);
+        return t.Data;
+    }
+
+    /// <summary>vfunc_49's star item row (productType 1, uishopdialog.cpp:1311-1327): FindMeratItem by the serial, both tooltips
+    /// with flags 4 (no compare), the s_shop_tooltip_require_achieve line while the premium product's achievement is not reached
+    /// (FUN_140ebfb90), then the item tooltip (FUN_141349210) of the row's preview item (FUN_141b05180) and SetEnablePreview.</summary>
+    IDictionary<string, object> MeratTooltip(int serial)
+    {
+        var m = FindMeratItem(serial);
+        var prem = m?.Product;
+        if (prem == null) return null;
+        var item = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);   // FUN_141b05180
+        if (item == null) return null;
+        var record = Wearer?.Invoke();
+        var t = new ItemTooltip(Model, 4)
+        {
+            Owner = record != null ? (record.CharacterId, record.Name) : null,
+            ShiftHeld = ShiftHeld,
+        };
+        if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
+        {
+            string req = RequireAchieveTooltipText(prem.AchieveId, prem.AchieveGrade);
+            if (!string.IsNullOrEmpty(req)) t.ShopGuideText = Common("s_shop_tooltip_require_achieve", req);   // FUN_1409dbc30
+        }
+        if (!t.FillCompare(null, item)) return null;
+        t.SetEnablePreviewBoth(null, item);
         return t.Data;
     }
 

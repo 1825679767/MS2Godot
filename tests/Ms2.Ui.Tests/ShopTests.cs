@@ -640,7 +640,7 @@ public class ShopTests
         var model = NewModel();
         model.Player.JobGroup = 20;
         var (h, c) = Load(model);
-        var ok = new PremiumProduct { Id = 7101, Type = 2, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
+        var ok = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
         var full = new PremiumProduct { Id = 7102, Type = 1, ItemId = 11300001, Currency = 1, Price = 100, SalePrice = 100, BuyLimit = 1, BuyLimitMax = 1, BuyCount = 1 };
         c.ReadMeratStart(2);
         c.ReadMeratItems(new[] { new ShopMeratItem { Product = ok, DisplayOrder = 1 }, new ShopMeratItem { Product = full, DisplayOrder = 2 } });
@@ -2004,6 +2004,33 @@ public class ShopTests
         Assert.That(tip.ContainsKey("itemGuideDescription"), Is.True);
         Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
         Assert.That(c.GetTooltip(new object[] { "m_coinInfo" }), Is.Null, "non-gacha shop has no coin tooltip");
+    }
+
+    [Test]
+    [GameData]
+    public void AStarItemRowShowsItsItemsTooltipWithTheAchieveLineUntilReached()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = Load(model);
+        var prem = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 2, Currency = 0, Price = 500, SalePrice = 500, AchieveId = 1001, AchieveGrade = 2 };
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = prem, DisplayOrder = 1 } });
+        bool reached = false;
+        c.HasAchieve = (_, _) => reached;
+        c.RequireAchieveTooltipText = (_, _) => "Test Trophy";
+
+        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip, no compare, the achieve line
+        var tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "flags 4: no compare side");
+        Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
+        Assert.That(c.FindMeratItem(7101).Preview, Is.Not.Null.And.Property("ItemId").EqualTo(11400003), "the row's preview item, built once");
+
+        reached = true;
+        tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(tip?.TryGetValue("itemGuideDescription", out var g) == true && g?.ToString()?.Contains("Test Trophy") == true, Is.False, "reached: no line");
+        Assert.That(c.GetTooltip(new object[] { "", h.Obj(("serialID", 7199), ("productType", 1)) }), Is.Null, "an unknown star item: none");
     }
 
     [Test]
