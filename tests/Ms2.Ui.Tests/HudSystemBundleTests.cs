@@ -201,21 +201,31 @@ public class HudSystemBundleTests
         m.Keys = new KeyTable(TestData.Packs(DataSets.Dir()), "en");
         Assert.That(m.Keys.LoadDefaultPadKeys(padKind), Is.True);
         long clock = 1000;
-        var c = new GamePadMenuController { Table = GameMenuTable.Load(TestData.Packs(DataSets.Dir()), m.IsFeatureEnabled), EnabledBy = _ => true, Clock = () => clock };
-        Assert.That(c.KeyPressed(bound), Is.False, "nothing before the movie");
-        var h = HudTests.Load(c, m);
-        for (int steps = 0; c.PendingMenus.Count > 0 && steps < 100; steps++) { clock += GamePadMenuController.MoveMs; c.Tick(clock); }
-        for (int i = 0; i < 30; i++) h.Player.Tick();
-        Assert.That(h.RT.Errors, Is.Empty);
-        Assert.That(c.KeyPressed(bound), Is.True, "the pad's bound key clicks");
-        Assert.That(c.KeyPressed(other), Is.False, "the other face button is not the menu action on this sheet");
-        Assert.That(c.KeyPressed(0x39), Is.True, "Space, DefaultKey.xml's row of the action");
-        Assert.That(c.KeyPressed(0x1c), Is.False, "Enter is not bound to it");
-        Assert.That(c.KeyPressed(GamePadKeys.DpadDown), Is.True, "the d-pad steps the cursor");
-        Assert.That(h.RT.Errors, Is.Empty);
-        c.Close();
-        for (int i = 0; i < 120; i++) h.Player.Tick();
-        Assert.That(c.KeyPressed(bound), Is.False, "a closed bar takes nothing (vfunc_55)");
+        GamePadMenuController Make() => new() { Table = GameMenuTable.Load(TestData.Packs(DataSets.Dir()), m.IsFeatureEnabled), EnabledBy = _ => true, Clock = () => clock };
+        GamePadMenuController Open()
+        {
+            var c = Make();
+            var h = HudTests.Load(c, m);
+            for (int steps = 0; c.PendingMenus.Count > 0 && steps < 100; steps++) { clock += GamePadMenuController.MoveMs; c.Tick(clock); }
+            for (int i = 0; i < 30; i++) h.Player.Tick();
+            Assert.That(h.RT.Errors, Is.Empty);
+            return c;
+        }
+        Assert.That(Make().KeyPressed(bound), Is.False, "nothing before the movie");
+        // the click runs the row and closes the bar (vfunc_28); the ctor has no SetTweenEnabled (m_c4 0), so it closes at once
+        var clicked = Open();
+        Assert.That(clicked.KeyPressed(bound), Is.True, "the pad's bound key clicks");
+        Assert.That(clicked.IsClosed, Is.True, "the clicked row closed the bar at once");
+        Assert.That(clicked.KeyPressed(bound), Is.False, "a closed bar takes nothing (vfunc_55)");
+        var bar = Open();
+        Assert.That(bar.KeyPressed(other), Is.False, "the other face button is not the menu action on this sheet");
+        Assert.That(bar.KeyPressed(0x1c), Is.False, "Enter is not bound to it");
+        Assert.That(bar.KeyPressed(GamePadKeys.DpadDown), Is.True, "the d-pad steps the cursor");
+        Assert.That(bar.IsClosed, Is.False);
+        Assert.That(Open().KeyPressed(0x39), Is.True, "Space, DefaultKey.xml's row of the action");
+        bar.Close();
+        Assert.That(bar.IsClosed, Is.True, "no close tween (m_c4 0)");
+        Assert.That(bar.KeyPressed(bound), Is.False, "a closed bar takes nothing (vfunc_55)");
     }
 
     // UIIGuideMovieDialog::OnLoadComplete (@0x1412c3c80, unit_1412c3ac0_uiiguide-moviedialog.cpp:74-79): initData(charCreateGuideMoviePath)
