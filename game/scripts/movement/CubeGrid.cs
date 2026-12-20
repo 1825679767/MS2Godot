@@ -42,8 +42,11 @@ public sealed class CubeGrid : global::Ms2.Ui.ICubeCells
     readonly HashSet<(int, int, int)> undrawn = new();
 
     /// <summary>Whether a drawn cube holds a point (Godot space): a cube of <see cref="CubeAt"/> that is not one of
-    /// <see cref="undrawn"/> (a placed cube always has its model).</summary>
-    public bool DrawnAt(Vector3 godotPoint) => CubeAt(godotPoint) is { } k && !undrawn.Contains(k);
+    /// <see cref="undrawn"/> (a placed cube always has its model) and not away (SendAway turns its instance off,
+    /// cubemapinformationservice_3.cpp:3135-3160). A trigger cube's IsVisible (<see cref="SetVisible"/>) is not read: it
+    /// is the flag the pull and the mouse pick read (triggeractioncli.cpp:818-822), the cube keeps its collision.</summary>
+    public bool DrawnAt(Vector3 godotPoint) =>
+        CubeAt(godotPoint) is { } k && !undrawn.Contains(k) && !Cells.IsAway(global::Ms2.Ui.CubeCell.Key(k.X, k.Y, k.Z));
 
     /// <summary>A trigger cube event's IsVisible on the map cube in the entity's cell (TriggerObjectCube::vfunc_2,
     /// triggeractioncli.cpp:818-822).</summary>

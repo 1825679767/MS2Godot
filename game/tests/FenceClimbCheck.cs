@@ -27,6 +27,9 @@ namespace Ms2Godot.Tests;
 /// <para>A drawn cube column that an unseen box wraps flush is a wall all the way up: on 80000006 a PhysXWhitebox's face lies on
 /// the +X face of the column at 2550, -1050 (cube z 750), so the ray that passes the box would start again inside the cube and
 /// not meet it. The climb from its lowest cube must reach the column's top (hands within one step of it).</para>
+/// <para>A cube with nothing drawn stays no wall even where the ray meets its box: on 02000421 the invisible MS2CubeProp at
+/// -150, 1800, 3450 (GeneratePhysX, no NifAsset) is only an unseen box, so the hands' ray at its +X face meets the box and a
+/// cube there, but <see cref="ClimbProbe.WallInFront"/> must not hold (the cube is one of CubeGrid's undrawn cells).</para>
 /// <para>MS2_CHECK_PROBE=&lt;rows&gt; with MS2_CHECK_FIELD=&lt;field id&gt;: per row (kind, cube x,y,z, face dx,dy, hands z) the hands'
 /// ray 28 out from the face, plain and as <see cref="ClimbProbe.WallInFront"/>; prints per kind the faces whose plain ray meets
 /// a cube and those of them WallInFront loses.</para>
@@ -45,13 +48,17 @@ public partial class FenceClimbCheck : Node
     static readonly Vec3 FlushCube = new(2550, -1050, 750);
     static readonly Vec3 FlushFace = new(1, 0, 0);
 
+    const int UndrawnFieldId = 2000421;
+    static readonly Vec3 UndrawnCube = new(-150, 1800, 3450);
+    static readonly Vec3 UndrawnFace = new(1, 0, 0);
+
     FieldTriggers triggers;
     CubeGrid cubes;
     Transform3D world;
     Node3D fieldWorld;
     readonly List<int> fence = new();
     readonly List<string> fails = new();
-    int frame, flushFrame = -1;
+    int frame, flushFrame = -1, undrawnFrame = -1;
     string probeRows;
 
     public override void _Ready()
@@ -150,6 +157,16 @@ public partial class FenceClimbCheck : Node
             try { CheckFlush(); }
             catch (Exception e) { fails.Add(e.ToString()); }
             flushFrame = -1;
+            try { Load(UndrawnFieldId); undrawnFrame = 0; }
+            catch (Exception e) { fails.Add(e.ToString()); Done(); }
+            return;
+        }
+        if (undrawnFrame >= 0)
+        {
+            if (++undrawnFrame < 3) return;
+            try { CheckUndrawn(); }
+            catch (Exception e) { fails.Add(e.ToString()); }
+            undrawnFrame = -1;
             Done();
             return;
         }
@@ -188,6 +205,20 @@ public partial class FenceClimbCheck : Node
         GD.Print($"fence climb check: flush whitebox on field {FlushFieldId}: column top {top:F0}, the climb from hands {FlushCube.Z + 10:F0} stopped with the hands at {hands:F0} after {steps} steps");
         if (hands < top) fails.Add($"flush whitebox: the climb stopped {top - hands:F0} under the column's top ({top:F0}), at hands {hands:F0}");
         if (hands > top + Step) fails.Add($"flush whitebox: the climb went {hands - top:F0} past the column's top ({top:F0})");
+    }
+
+    /// <summary>The hands at the invisible cube's face: the ray meets its box and a cube there, and the climb takes no hold.</summary>
+    void CheckUndrawn()
+    {
+        var probe = new ClimbProbe(RayQuery.CastRay(), GetViewport().World3D.DirectSpaceState, default, cubes);
+        var (feet, forward) = AtFace(UndrawnCube, UndrawnFace, UndrawnCube.Z + 75);
+        var cell = CubeGrid.Key(Raw(UndrawnCube));
+        bool met = probe.Ray(feet + new Vector3(0, MoveConfig.ClimbHigh, 0), forward, MoveConfig.ClimbRay, ClimbProbe.ClimbGroups) is var (p, n)
+            && cubes.CubeAt(p - n) == cell;
+        bool hold = probe.WallInFront(feet, forward);
+        GD.Print($"fence climb check: undrawn cube on field {UndrawnFieldId} at {UndrawnCube}: the ray meets its box {met}, the climb takes a hold {hold}");
+        if (!met) fails.Add($"undrawn cube: the hands' ray does not meet the cube's box at {UndrawnCube} on field {UndrawnFieldId}");
+        if (hold) fails.Add($"undrawn cube: the climb takes a hold on a cube with nothing drawn at {UndrawnCube} on field {UndrawnFieldId}");
     }
 
     /// <summary>MS2_CHECK_PROBE: the rows' faces, per kind: faces, plain ray meets a cube, WallInFront, lost.</summary>

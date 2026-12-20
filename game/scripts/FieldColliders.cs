@@ -237,7 +237,8 @@ public static class ColliderTags
         shape >= 0 && Body(colliderId) is { } fb && shape < fb.ShapeCount && fb.Tag(shape).Unseen;
 
     /// <summary>The field body of a hit's collider id (null for any other collider), by id the way
-    /// <see cref="ColliderGroups.Of"/> keeps the groups; <see cref="ColliderGroups.Clear"/> empties both.</summary>
+    /// <see cref="ColliderGroups.Of"/> keeps the groups; <see cref="ColliderGroups.Clear"/> empties both. A collider that is
+    /// no field body is kept too, as null, so it is not looked up again on the next ray.</summary>
     static readonly System.Collections.Generic.Dictionary<ulong, FieldBody> bodies = new();
 
     static FieldBody Body(ulong colliderId)
