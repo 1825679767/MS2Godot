@@ -70,7 +70,7 @@ public class MagicClawEffectTests
                 bool Under(int i) { for (; i >= 0; i = sc.Nodes[i].Parent) if (bad[i]) return true; return false; }
                 badNifs++;
                 int meshes = sc.Meshes.Count(m => Under(m.Node));
-                var sys = sc.Systems.Where(d => Under(d.Node) || d.Emitters.Any(e => Under(e.Node) || Under(e.MeshNode))).Select(d => d.Name).ToList();
+                var sys = sc.Systems.Where(d => Under(d.Node) || d.Emitters.Any(e => Under(e.Node) || (e.MeshSources?.Any(m => Under(m.Node)) ?? false))).Select(d => d.Name).ToList();
                 systems += sc.Systems.Count; badMeshes += meshes; badSystems += sys.Count;
                 list.Add($"{entry}: nodes [{string.Join(", ", Enumerable.Range(0, bad.Length).Where(i => bad[i]).Select(i => sc.Nodes[i].Name))}], {meshes} meshes, systems [{string.Join(", ", sys)}]");
             }

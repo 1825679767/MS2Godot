@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Options;
 using Ms2.Formats.World;
+using NMatrix = System.Numerics.Matrix4x4;
 
 namespace Ms2Godot.Net;
 
@@ -1226,6 +1227,18 @@ void fragment() {
         needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0 && !d.MeshParticles);
         needAxes = scene.Systems.Any(d => d.Aligned || (d.MeshParticles && d.WorldSpace));
         anyWorld = scene.Systems.Any(d => d.WorldSpace && d.Emitters.Count > 0);
+        // every skinned emitter source's matrix cache is made here: an emitter with several refs picks one per particle, so
+        // a ref first picked late would otherwise make its cache (and grow the table) inside a frame
+        foreach (var d in scene.Systems)
+            foreach (var e in d.Emitters)
+                if (e.MeshSources != null)
+                    foreach (var s in e.MeshSources)
+                        if (s is { Skinned: true } && !(skinCaches ??= new()).ContainsKey(s))
+                        {
+                            var c = new SkinCache { Bones = new NMatrix[s.BoneNodes.Length], BoneStamp = new int[s.BoneNodes.Length] };
+                            Array.Fill(c.BoneStamp, -1);
+                            skinCaches[s] = c;
+                        }
         AddChild(z);
         foreach (var em in scene.Meshes)
         {
@@ -2419,6 +2432,7 @@ void fragment() {
         }
         // a static node's world transform depends on neither the time nor the camera: it is kept from the first frame
         foreach (int i in dynNodes) done[i] = false;
+        skinStamp++;
         if (lodRecheck && lodLevel != EffectLod.Step) ApplyLod();
         if (visDyn) Array.Clear(hidDone);
         long q1 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -3413,6 +3427,80 @@ void fragment() {
         cr += (k[i1].r / 255f - cr) * u; cg += (k[i1].g / 255f - cg) * u; cb += (k[i1].b / 255f - cb) * u; ca += (k[i1].a / 255f - ca) * u;
     }
 
+    /// <summary>
+    /// A point on a skinned emitter source and its direction, the client's skinned path
+    /// (EmitFromSkinnedVertex / Face / Edge, NiPSMeshEmitter.cpp:446-704): the vertices <see cref="MeshSource.Pick"/> takes,
+    /// each deformed by its bones this frame (<see cref="MeshSource.Deform"/> with <see cref="SkinBone"/>'s matrices), then
+    /// mixed by the pick's weights; the direction is the deformed vertex normal, or the unit mean of the triangle's or edge's
+    /// deformed normals, through <see cref="MeshSource.NormalDirection"/>. False when the velocity type is not normals or the
+    /// part has no normals (the client then uses the emitter direction). Allocates nothing: each source's cache is made
+    /// with the instance.
+    /// </summary>
+    bool SkinnedMeshPoint(MeshSource src, EmitterDef e, in EmitterValues v, Vector3 camLocal, out Vector3 pos, out Vector3 dir)
+    {
+        var part = src.Pick(e.MeshEmission, rng, out int a, out int b, out int c, out double la, out double lb, out double lc);
+        var cache = skinCaches[src];   // made with the instance (the constructor)
+        if (cache.Stamp != skinStamp)
+        {
+            // world to skin: the skin's Skeleton Transform times the inverse of its skeleton root's world, once a frame
+            cache.ToSkin = src.WorldToSkin(Row(World(src.SkinRoot, t, camLocal)));
+            cache.Stamp = skinStamp;
+        }
+        var bones = new SkinBones { Fx = this, Src = src, C = cache, Cam = camLocal };
+        MeshSource.Deform(part, a, ref bones, out var p0, out var n0);
+        pos = G(p0) * (float)la;
+        var n = G(n0);
+        if (b >= 0) { MeshSource.Deform(part, b, ref bones, out var p1, out var n1); pos += G(p1) * (float)lb; n += G(n1); }
+        if (c >= 0) { MeshSource.Deform(part, c, ref bones, out var p2, out var n2); pos += G(p2) * (float)lc; n += G(n2); }
+        dir = default;
+        if (e.MeshVelocityType != MeshVelocity.Normals || part.Normals == null || part.Normals.Length != part.Positions.Length) return false;
+        if (b >= 0 && n.LengthSquared() > 0) n = n.Normalized();
+        var d = MeshSource.NormalDirection(new Vec3(n.X, n.Y, n.Z), v.DeclinationVar, v.PlanarAngleVar, rng);
+        dir = new Vector3((float)d.X, (float)d.Y, (float)d.Z);
+        return true;
+    }
+
+    /// <summary>A skinned emitter source's matrices this frame: its WorldToSkin, and each bone's
+    /// <see cref="MeshSource.BoneMatrix"/> made on its first use in the frame (a stamp behind <see cref="skinStamp"/>,
+    /// which moves on every Advance, is stale).</summary>
+    sealed class SkinCache
+    {
+        public NMatrix ToSkin;
+        public int Stamp = -1;
+        public NMatrix[] Bones;
+        public int[] BoneStamp;
+    }
+
+    Dictionary<MeshSource, SkinCache> skinCaches;
+    int skinStamp;
+
+    /// <summary>The bone matrices <see cref="MeshSource.Deform"/> reads for one source this frame.</summary>
+    struct SkinBones : MeshSource.IBoneMatrices
+    {
+        public EffectInstance Fx; public MeshSource Src; public SkinCache C; public Vector3 Cam;
+        public readonly NMatrix Bone(int b) => Fx.SkinBone(Src, C, b, Cam);
+    }
+
+    /// <summary>A Godot transform as a System.Numerics row-vector matrix: <c>Vector3.Transform(p, Row(x))</c> is <c>x * p</c>.</summary>
+    static NMatrix Row(in Transform3D x)
+    {
+        var bs = x.Basis; var o = x.Origin;
+        return new NMatrix(bs.Column0.X, bs.Column0.Y, bs.Column0.Z, 0, bs.Column1.X, bs.Column1.Y, bs.Column1.Z, 0,
+                           bs.Column2.X, bs.Column2.Y, bs.Column2.Z, 0, o.X, o.Y, o.Z, 1);
+    }
+
+    /// <summary>Bone <paramref name="b"/>'s matrix this frame (WorldToSkin * BoneWorld * SkinToBone), from the bone node's
+    /// world (World caches it), made once a frame.</summary>
+    NMatrix SkinBone(MeshSource src, SkinCache c, int b, Vector3 camLocal)
+    {
+        if (c.BoneStamp[b] != skinStamp)
+        {
+            c.Bones[b] = src.BoneMatrix(b, Row(World(src.BoneNodes[b], t, camLocal)), c.ToSkin);
+            c.BoneStamp[b] = skinStamp;
+        }
+        return c.Bones[b];
+    }
+
     void Emit(PSys ps, EmitterDef e, in EmitterValues v, Vector3 camLocal, float psScale)
     {
         // the lifespan is drawn first; a particle already past it is not created (NiPSEmitter.cpp:139-144, its age at
@@ -3431,18 +3519,23 @@ void fragment() {
             case EmitterKind.Box: local = new Vector3(Spread((float)e.Width / 2), Spread((float)e.Height / 2), Spread((float)e.Depth / 2)); break;
             case EmitterKind.Sphere: { Vector3 q; do q = new Vector3(Spread(1), Spread(1), Spread(1)); while (q.LengthSquared() > 1); local = q * (float)e.Radius; break; }
             case EmitterKind.Cylinder: { float a = R() * Mathf.Tau, r = Mathf.Sqrt(R()) * (float)e.Radius; local = new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, Spread((float)e.Height / 2)); break; }
-            case EmitterKind.Mesh when e.MeshPositions != null && e.MeshPositions.Length >= 3:
+            case EmitterKind.Mesh when e.MeshSources != null:
             {
-                // NiPSMeshEmitter: a point on the mesh by its emission type, moved into place by the mesh's world transform
-                // (TransformIntoCoordinateSpace, NiPSMeshEmitter.cpp:770-823).
-                // STILL-OPEN: a skinned emitter mesh (bind-pose streams only) has no positions here, so its particles
-                // start at the emitter's node; the client emits from the skinned mesh (EmitFromSkinned*,
-                // NiPSMeshEmitter.cpp:440+). Only the first mesh emitter is used; the
-                // client picks one at random per particle (NiPSMeshEmitter.cpp:108-118).
-                var mw = e.MeshNode >= 0 ? World(e.MeshNode, t, camLocal) : Transform3D.Identity;
-                meshNormal = e.SampleMesh(rng, v.DeclinationVar, v.PlanarAngleVar, out var mp, out var mn);
-                ps.Pos[i] = mw * new Vector3((float)mp.X, (float)mp.Y, (float)mp.Z);
-                if (meshNormal) normalDir = (mw.Basis.Orthonormalized() * new Vector3((float)mn.X, (float)mn.Y, (float)mn.Z)).Normalized();
+                // NiPSMeshEmitter: one of the mesh refs at random (NiPSMeshEmitter.cpp:108-118), a point on it by its emission
+                // type, moved into place by the mesh's world transform (TransformIntoCoordinateSpace, NiPSMeshEmitter.cpp:769-823)
+                var srcs = e.MeshSources;
+                var src = srcs.Length == 1 ? srcs[0] : srcs[Math.Min((int)(rng.NextDouble() * srcs.Length), srcs.Length - 1)];
+                var mw = World(src.Node, t, camLocal);
+                Vector3 mp, mn = default;
+                if (src.Skinned) meshNormal = SkinnedMeshPoint(src, e, v, camLocal, out mp, out mn);
+                else
+                {
+                    meshNormal = src.Sample(e.MeshEmission, e.MeshVelocityType, rng, v.DeclinationVar, v.PlanarAngleVar, out var p, out var d);
+                    mp = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
+                    if (meshNormal) mn = new Vector3((float)d.X, (float)d.Y, (float)d.Z);
+                }
+                ps.Pos[i] = mw * mp;
+                if (meshNormal) normalDir = (mw.Basis.Orthonormalized() * mn).Normalized();
                 local = Vector3.Zero;
                 goto haveMeshPos;
             }
@@ -3452,7 +3545,7 @@ void fragment() {
         haveMeshPos:
         // NiPSEmitter::ComputeDirection; speed and life spread over +-var/2 (ComputeSpeed, NiPSEmitter.cpp:139), the other
         // variances over +-var; then the speed flip (NiPSEmitter.cpp:186-193). A mesh emitter with VELOCITY_USE_NORMALS
-        // takes the mesh normal (SampleMesh) and VELOCITY_USE_RANDOM a random unit vector (NiPSMeshEmitter.cpp:796-806).
+        // takes the mesh normal (MeshSource.Sample, SkinnedMeshPoint) and VELOCITY_USE_RANDOM a random unit vector (NiPSMeshEmitter.cpp:796-806).
         Vector3 dir;
         if (meshNormal) dir = normalDir;
         else if (e.Kind == EmitterKind.Mesh && e.MeshVelocityType == MeshVelocity.Random)
