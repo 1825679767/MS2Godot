@@ -376,6 +376,16 @@ public partial class AlphaRenderCheck : Node
         gblend.AlphaFlags = 0xED; gblend.MaterialAlpha = 0.5f; gblend.Textures["glow"] = "glow.dds";
         Model("glow_blend", glow, Grey(0.5f, "glow blended at material alpha 0.5"), gblend);
 
+        // the blink on a glow-mapped opaque mesh: its glow twin fades with it (SetNodeAlpha's walk sets the glow pass's draw of
+        // the mesh too, NodeFade.ApplyGlow): the white glow map at node alpha 0.5 reads half its full-alpha glow
+        foreach (var (name, alpha) in new[] { ("glow_fade_full", 1f), ("glow_fade_half", 0.5f) })
+        {
+            var gf = Quad("q", 0);
+            gf.Textures["glow"] = "glow.dds";
+            var fading = Model(name, glow, Grey(alpha, $"opaque mesh's glow at node alpha {alpha}"), gf);
+            if (alpha < 1f) NodeFade.Set(fading, alpha, false);
+        }
+
         // BLOCKER 1: a field mesh's glow takes field_lit's opacity: the AMB_DIFF + E_A_D vertex alpha 0.25
         {
             var fm = Quad("q", 0, vertexAlpha: 0.25f);

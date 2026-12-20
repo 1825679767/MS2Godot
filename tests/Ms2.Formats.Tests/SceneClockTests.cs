@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ms2Godot;
 using NUnit.Framework;
 
@@ -42,6 +43,38 @@ public class SceneClockTests
             steps++;
         }
         Assert.That(steps, Is.EqualTo(90));
+    }
+
+    [Test]
+    public void TheShadersReadTheSceneClock()
+    {
+        // FrameRateClock moves ShaderTime by SceneClock (the cap, no wrap), and nothing under game/ wraps it again
+        string game = GameDir();
+        string clock = File.ReadAllText(Path.Combine(game, "scripts", "FrameRateClock.cs"));
+        Assert.That(clock, Does.Contain("SceneClock.Advance("), "FrameRateClock does not move the shader time by SceneClock");
+        var wrap = new Regex(@"(%|fmod|Mathf\.PosMod|Math\.IEEERemainder)\s*\(?[^;\n]*3600|ShaderTime[^;\n]*%");
+        var hits = new List<string>();
+        foreach (var f in Directory.EnumerateFiles(game, "*.*", SearchOption.AllDirectories))
+        {
+            if (f.Contains($"{Path.DirectorySeparatorChar}.godot{Path.DirectorySeparatorChar}")) continue;
+            string ext = Path.GetExtension(f);
+            if (ext != ".cs" && ext != ".gdshader" && ext != ".gdshaderinc") continue;
+            string text = File.ReadAllText(f);
+            if (ext == ".cs" && !text.Contains("ShaderTime")) continue;
+            if (ext != ".cs" && !text.Contains("ms2_scene_time")) continue;
+            foreach (Match m in wrap.Matches(text)) hits.Add($"{Path.GetRelativePath(game, f)}: {m.Value}");
+            if (ext != ".cs" && Regex.IsMatch(text, @"mod\s*\([^;\n]*ms2_scene_time[^;\n]*3600")) hits.Add($"{Path.GetRelativePath(game, f)}: an hourly mod");
+        }
+        Assert.That(hits, Is.Empty, "the shader time is wrapped again: " + string.Join("; ", hits));
+    }
+
+    static string GameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Formats")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Fail("source tree not found");
+        return null!;
     }
 
     [Test]
