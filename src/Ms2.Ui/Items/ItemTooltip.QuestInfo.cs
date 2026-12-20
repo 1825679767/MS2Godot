@@ -58,8 +58,9 @@ public sealed partial class ItemTooltip
     /// one (FUN_14074b210: CGameRule::HasTermTag; a tag the context does not know counts as missing) and takes the job
     /// group when it lists jobs; kind 1 skips an item with the stream flag m_d4 (FUN_140529620). The state is 0 with no
     /// record, 1 in progress, 0 for a complete repeat quest; a complete non-repeat quest (and any other state) keeps the
-    /// default 4 and is left out. STILL-OPEN, taken as 0 so nothing is skipped: QuestDataTable::FUN_14074e510, the m_2d0
-    /// map lookup, whose setter is not found. Live, LiveQuestState.TermTag answers from the TermTag packet's running set (TermTagStore).
+    /// default 4 and is left out. A quest behind a locked quest (QuestDataTable::FUN_14074e510, the m_2d0 set,
+    /// <see cref="QuestTable.IsBehindLockedQuest"/>) is left out too (:1317). Live, LiveQuestState.TermTag answers from the
+    /// TermTag packet's running set (TermTagStore).
     /// </summary>
     public static List<QuestItemLink> QuestItemLinks(QuestTable table, IQuestContext quests, Item item)
     {
@@ -69,7 +70,7 @@ public sealed partial class ItemTooltip
             foreach (uint id in table.QuestIdsByKey((uint)item.ItemId, kind))
             {
                 var d = table.Quest(id);
-                if (d == null || d.Locking) continue;
+                if (d == null || d.Locking || table.IsBehindLockedQuest(id)) continue;
                 if (d.Schedule.Length != 0 && quests.TermTag(d.Schedule).Tag == null) continue;
                 if (d.Require.Job.Length != 0 && (quests.JobGroup is not int job || Array.IndexOf(d.Require.Job, job) < 0)) continue;
                 if (kind == 1 && item.Record?.HeaderFlagD4 == true) continue;
@@ -120,7 +121,7 @@ public sealed partial class ItemTooltip
             {
                 uint id = ids[i];
                 var d = table.Quest(id);
-                if (d == null || d.Locking) continue;
+                if (d == null || d.Locking || table.IsBehindLockedQuest(id)) continue;
                 if (d.Schedule.Length != 0 && quests.TermTag(d.Schedule).Tag == null) continue;
                 if (d.Require.Job.Length != 0 && (quests.JobGroup is not int job || Array.IndexOf(d.Require.Job, job) < 0)) continue;
                 if (kind == 1 && item.Record?.HeaderFlagD4 == true) continue;
@@ -150,7 +151,7 @@ public sealed partial class ItemTooltip
             {
                 uint id = ids[i];
                 var d = table.Quest(id);
-                if (d == null || d.Locking) continue;
+                if (d == null || d.Locking || table.IsBehindLockedQuest(id)) continue;
                 if (d.Schedule.Length != 0 && termTagRunning?.Invoke(d.Schedule) != true) continue;
                 if (d.Require.Job.Length != 0 && (jobGroup is not int job || Array.IndexOf(d.Require.Job, job) < 0)) continue;
                 if (kind == 1 && item.Record?.HeaderFlagD4 == true) continue;

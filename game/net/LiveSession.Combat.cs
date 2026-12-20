@@ -6990,7 +6990,7 @@ public partial class LiveSession
                 }
                 continue;
             }
-            if (step.StartsWith("bag"))      // the bag steps: baggive:N (MS2_LIVE_BAG_ITEM), bagkeep (MS2_LIVE_BAG_KEEP, one item), bagopen, bagclose, bagsort[:id], bagui, bagdrop:N, bagdestroy, bagexpand[:id], baguse:id[:box|yes|notice], bagselect:id[:row|open], bagyes, bagmove:id, bagmerge:id:N, baggemon:id, baggemoff:id[:drag], bagnamecheck:id:name[:used|rename], baggacha:id[:multi], baglullu:id[:multi], bagtreasure:id[:free]
+            if (step.StartsWith("bag"))      // the bag steps: baggive:N (MS2_LIVE_BAG_ITEM), bagkeep (MS2_LIVE_BAG_KEEP, one item), bagopen, bagclose, bagsort[:id], bagui, bagdrop:N, bagdestroy, bagexpand[:id], baguse:id[:box|yes|notice], bagselect:id[:row|open], bagtip[:shot], bagyes, bagmove:id, bagmerge:id:N, baggemon:id, baggemoff:id[:drag], bagnamecheck:id:name[:used|rename], baggacha:id[:multi], baglullu:id[:multi], bagtreasure:id[:free]
             {
                 string arg = step.Contains(':') ? step[(step.IndexOf(':') + 1)..] : "";
                 string name = step.Contains(':') ? step[..step.IndexOf(':')] : step;
@@ -7052,6 +7052,14 @@ public partial class LiveSession
                         Check($"the drag ended on no slot ({slot})", slot != null && hud.BagDragEndScripted(slot));
                         await frames(120);
                         Check($"over the UI the item returns: no box ({Tags()}), the bag kept it ({n0} -> {Count(id)})", boxes.Count == 0 && Count(id) == n0);
+                        break;
+                    }
+                    case "bagtip":      // bagtip[:<shot name>]: the bag open on the tab of MS2_LIVE_BAG_ITEM, the pointer on its first stack, the tooltip logged and shot
+                    {
+                        int id = int.Parse(Env(Hook.LIVE_BAG_ITEM, "0"));
+                        string slot = hud.BagSlotScripted(id, live.Items.TabOf(id));
+                        await frames(30);
+                        Check($"the item {id} has a bag slot ({slot}) the pointer reaches", slot != null && await HoverSlot(new[] { name, slot, arg.Length > 0 ? arg : "bagtip" }));
                         break;
                     }
                     case "bagdrop":

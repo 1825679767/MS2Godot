@@ -31,6 +31,7 @@ public partial class Player
     /// CTrafficOptimizer::GetTrafficLimit (@0x14087d2f0, trafficoptimizer.cpp:33-63): the ms a state record waits before
     /// it is sent. The parts come from the TrafficOptimizer game event (GameEventTrafficOptimizerCli::OnStart,
     /// gameeventcli.cpp:674-679), which is server data; without it every part is 0 and the limit is MIN_TRAFFIC, 100.
+    /// Set each sync step from <see cref="Ms2.Ui.TrafficOptimizerEvents"/> while a live session runs.
     /// </summary>
     public int TrafficLimitMs = 100;
 
@@ -273,6 +274,11 @@ public partial class Player
         }
         syncClock += dt;
         if (current != null) current.Time += dt;                                    // FUN_1417b76b0
+        // GetTrafficLimit of the record's owner: MyPC's (FUN_14087d410) on foot, the Ridee's (FUN_14087d540) on a mount; both
+        // read the owner's current state id (the Ridee's states use the same ids, ridee.cpp:925-934)
+        if (Net.LiveSession.Instance is { } traffic)
+            TrafficLimitMs = Mount == null ? traffic.TrafficOptimizer.PcLimit(traffic.FieldId ?? 0, StateId(State))
+                : traffic.TrafficOptimizer.RideLimit(StateId(State));
         if (current != null && !current.Sent && (int)(current.Time * 1000f) >= TrafficLimitMs) Flush();
         var g = GlobalPosition;                                                      // the feet (vfunc_18)
         var feet = new Vector3(g.X, -g.Z, g.Y);

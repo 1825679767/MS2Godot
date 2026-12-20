@@ -163,7 +163,11 @@ public partial class CharacterListScene : LobbyFieldScene
         LobbyLayout.UseWindowPixels(this);
         FrontEndPadWatch.Attach(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
-        if (Net.LiveSession.Instance is { } session) (burningSession = session).LobbyBurningLevelupPicked += OnBurningLevelupPicked;
+        if (Net.LiveSession.Instance is { } session)
+        {
+            (burningSession = session).LobbyBurningLevelupPicked += OnBurningLevelupPicked;
+            session.LobbyMap.Changed += OnLobbyMapChanged;
+        }
         Settings.StreamerModeChanged += OnStreamerModeChanged;
         StreamerModeBadge.Ensure(this);
     }
@@ -178,7 +182,11 @@ public partial class CharacterListScene : LobbyFieldScene
             UiScale.Changed -= QueueRelayout;
         }
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
-        if (burningSession != null) burningSession.LobbyBurningLevelupPicked -= OnBurningLevelupPicked;
+        if (burningSession != null)
+        {
+            burningSession.LobbyBurningLevelupPicked -= OnBurningLevelupPicked;
+            burningSession.LobbyMap.Changed -= OnLobbyMapChanged;
+        }
         burningSession = null;
         // the list's own art is not kept past the scene (what the HUD asks later is its own)
         assets?.ReleaseKeptAtlases();
@@ -222,8 +230,30 @@ public partial class CharacterListScene : LobbyFieldScene
         uiPacks = PackSet.Shared(Settings.DataDir);
         tables = new CreateTables(uiPacks);
         if (!reselecting) SelectSavedRow();
-        mapId = tables.SelectMap(SelectedJobGroup());
+        mapId = LobbyMapOr(uiPacks, tables, tables.SelectMap(SelectedJobGroup()));   // EnterSelectMode (scenestatemulti.cpp:807)
         return tables.XBlockOf(mapId) ?? defaultName;
+    }
+
+    /// <summary>
+    /// CSceneStateMulti::GetLobbyMap (@0x14174ff70, scenestatemulti.cpp:828) before the job's map: EnterSelectMode (:807) and
+    /// EnterCreateMode (:817) load the lobby map when it is not 0 (the birthday field in the SyncWorld month, else the
+    /// LobbyMap event's map), else <paramref name="jobMap"/>. A lobby map whose field has no block in the data (the restored set's
+    /// field 19 row has no environment) also takes the job's map: the client would load an empty field there.
+    /// </summary>
+    internal static int LobbyMapOr(PackSet packs, CreateTables tables, int jobMap)
+    {
+        if (Net.LiveSession.Instance is not { } live) return jobMap;
+        int birthday = Ms2.Ui.FeatureElements.Constants(packs).Int("BirthdayFieldID", 19);   // constantsblocks.cpp:1546
+        int lobby = live.LobbyMap.GetLobbyMap(live.ServerTime, birthday);
+        return lobby != 0 && lobby != jobMap && tables.XBlockOf(lobby) != null ? lobby : jobMap;
+    }
+
+    /// <summary>CSceneStateMulti::OnGameEventChanged (@0x14174ffb0, scenestatemulti.cpp:839): a LobbyMap event came or went, the
+    /// select mode enters itself again (EnterSelectMode); the field is loaded again when the map it picks is another one.</summary>
+    void OnLobbyMapChanged()
+    {
+        if (tables == null || !IsInsideTree()) return;
+        if (LobbyMapOr(uiPacks, tables, tables.SelectMap(SelectedJobGroup())) != mapId) Callable.From(CrossfadeReload).CallDeferred();
     }
 
     protected override void OnFieldBuilt(ModelBuilder builder, FieldMap map, string fieldName)

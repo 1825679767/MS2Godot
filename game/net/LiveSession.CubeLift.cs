@@ -158,6 +158,7 @@ public partial class LiveSession
     void SendOwnGuideSync(double delta)
     {
         if (CubeCraft.Guide is not { } g || CubeCraft.Owner is not { IsLocal: true } || player == null || !IsInstanceValid(player)) return;
+        g.Records.TrafficLimitMs = TrafficOptimizer.GuideLimit();   // IsRecordDue: GetTrafficLimit of the guide object
         var r = g.Records.Tick((float)delta, CubeCraftState.GuideFloatState, g.MoveInput, g.Busy, g.Position, g.Direction.Z,
             (byte)(player.CameraModeType?.Invoke() ?? 2), game.Session.ServerTick, out int tick);
         if (r == null) return;

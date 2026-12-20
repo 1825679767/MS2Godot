@@ -16,8 +16,8 @@ public partial class LiveSession
 
     /// <summary>
     /// The facts of <see cref="CashCall.Start"/> as far as the port knows them.
-    /// FUN_141527160(0x2a) is <see cref="OwnPcState.CanEnterCall"/> on the own state. STILL-OPEN: a FreeAirTaxi game event
-    /// (CGameRule::AddFreeAirTaxiEvent, gameevent.cpp:1065) is read but not kept, so no free air taxi runs; the JP region (not this
+    /// FUN_141527160(0x2a) is <see cref="OwnPcState.CanEnterCall"/> on the own state. CGameRule::IsFreeAirTaxiActive
+    /// (gamerule.cpp:975) is <see cref="GameEventStates.FreeAirTaxiActive"/>. STILL-OPEN: the JP region (not this
     /// data's). GetMeratBalance (cashcallmanager.cpp:124) is <see cref="CashCallMerats"/> while a HUD scene is up, else the session character's wallet.
     /// </summary>
     CashCallFacts CashCallFactsNow(int field)
@@ -34,6 +34,7 @@ public partial class LiveSession
             StateId = state,
             CanEnterCashCall = OwnPcState.CanEnterCall(CashCall.StateId, state, OwnCurSubStateNow),   // MyPC::FUN_141527160(0x2a), mypc.cpp:1873-1882
             Visited = Ms2Godot.Ui.StubHudData.Instance.VisitedFields.Contains(field),
+            FreeAirTaxi = EventStates.FreeAirTaxiActive,  // CGameRule::IsFreeAirTaxiActive (cashcallmanager.cpp:91)
             Vip = Me.PremiumTime > now,                  // PC::IsVip (pc.cpp:2209); m_n1198 is the fitting doll's
             VipAirTaxiFeature = CashCallFeature?.Invoke(CashCall.VipAirTaxiFeature) ?? false,
             MeratAirTaxiFeature = CashCallFeature?.Invoke(CashCall.MeratAirTaxiFeature) ?? false,

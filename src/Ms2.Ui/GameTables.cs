@@ -42,7 +42,8 @@ public sealed partial class GameTables
     public static readonly GameTables Empty = new();
 
     // the client reads its tables once (each table singleton loads at startup or on first use) and every window reads the
-    // same ones; nothing changes a GameTables after it is built, so the windows' models share one per pack set and language
+    // same ones; nothing changes a GameTables after it is built (but the cube category menus, which ConstructShowItem events
+    // add and remove on the main thread, as the client's UGCCubeCategoryTable), so the windows' models share one per pack set and language
     static readonly PackCache<System.Collections.Concurrent.ConcurrentDictionary<string, GameTables>> shared = new();
 
     /// <summary>The tables of <paramref name="packs"/> in <paramref name="language"/>, made on the first call. The tables are

@@ -700,23 +700,27 @@ public sealed class UgcManager
     /// on the banner. UIReportDialog's OnSelectWallPoster calls it with the reported banner (uireportdialog.cpp:437-438).</summary>
     public void RemoveBanner(int bannerId) => BannerPictures.Remove(bannerId);
 
+    /// <summary>A banner's reservations from the banners-loaded packet (@0x14188eb30, ugcmanager_4.cpp:3737-3749) or
+    /// OnReserveBannerList (@0x14188f220, :3773-3787): RemoveReserveBanner (@0x141888d30, :2509) drops the banner's list,
+    /// then AddReserveBanner (@0x1418889d0, :2440-2458) adds each hour whose key is not in yet (the first entry of a key
+    /// stays).</summary>
     public void SetReserveBannerList(int bannerId, IReadOnlyList<Ms2.Net.Packets.UgcReserveBannerEntry> entries)
     {
         var map = new Dictionary<ulong, (string Name, byte State)>();
         if (entries != null)
-            foreach (var e in entries) map[e.Key] = (e.Name ?? "", e.State);
+            foreach (var e in entries) map.TryAdd(e.Key, (e.Name ?? "", e.State));
         bannerReserves[bannerId] = map;
         ReserveChanged = true;
     }
 
+    /// <summary>OnReserveBannersConfirmed (@0x14188f350, ugcmanager_4.cpp:3790-3803) into SetReserveBannerState
+    /// (@0x141888af0, :2462-2481): a banner with a reservation list marks each listed hour it holds as confirmed (state 1);
+    /// a key it does not hold is not added. The reserve change flag is set once the banner has a list.</summary>
     public void ConfirmReserveBanners(int bannerId, IReadOnlyList<ulong> keys)
     {
         if (!bannerReserves.TryGetValue(bannerId, out var map) || keys == null) return;
         foreach (ulong k in keys)
-        {
             if (map.TryGetValue(k, out var cur)) map[k] = (cur.Name, 1);
-            else map[k] = ("", 1);
-        }
         ReserveChanged = true;
     }
 

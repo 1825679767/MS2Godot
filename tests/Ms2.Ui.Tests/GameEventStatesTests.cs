@@ -94,6 +94,37 @@ public class GameEventStatesTests
         Assert.That((s.GuildVsGameOpen, s.GuildChampionshipOpen), Is.EqualTo((false, false)), "cleared");
     }
 
+    /// <summary>CGameRule::IsFreeAirTaxiActive (@0x140477ea0, gamerule.cpp:975): m_3a0, the set of ids GameEventFreeAirTaxi::OnStart
+    /// (@0x1403bd520, gameevent.cpp:1065) inserts and its vfunc_6 (@0x1403bd560, :1069) erases, is not empty. The air taxi call
+    /// (cashcallmanager.cpp:91) then takes a visited field for free: kind 2 with no ticket. The old code read the event and kept
+    /// nothing, so the taxi was never free.</summary>
+    [Test]
+    public void AFreeAirTaxiEventMakesTheVisitedFieldTaxiFreeWhileAnyOneRuns()
+    {
+        var s = new GameEventStates();
+        s.Apply(M(0, new[] { (5, "Festival") }));
+        Assert.That(s.FreeAirTaxiActive, Is.False, "other events");
+        s.Apply(M(1, new[] { (20, "FreeAirTaxi"), (21, "freeairtaxi") }));
+        Assert.That(s.FreeAirTaxiActive, Is.True, "added: OnStart, the class by its name in any case");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 20));
+        Assert.That(s.FreeAirTaxiActive, Is.True, "erase drops only its own id: 21 still runs");
+        s.Apply(M(3, new[] { (21, "Festival") }));
+        Assert.That(s.FreeAirTaxiActive, Is.False, "the update stops 21's taxi event");
+        s.Apply(M(3, new[] { (30, "FreeAirTaxi") }));
+        Assert.That((s.FreeAirTaxiActive, s.Has(30)), Is.EqualTo((true, false)), "Update starts an id it does not hold (vfunc_7)");
+        s.Clear();
+        Assert.That(s.FreeAirTaxiActive, Is.False, "cleared");
+
+        s.Apply(M(1, new[] { (40, "FreeAirTaxi") }));
+        var facts = new CashCallFacts { HasPlayer = true, Visited = true, CanEnterCashCall = true, FreeAirTaxi = s.FreeAirTaxiActive };
+        Assert.That((CashCall.Start(facts, out int kind, out long item), kind, item),
+            Is.EqualTo((CashCall.Outcome.Call, CashCall.KindTicket, 0L)), "free: kind 2 with no ticket");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 40));
+        facts.FreeAirTaxi = s.FreeAirTaxiActive;
+        Assert.That((CashCall.Start(facts, out kind, out item), kind, item),
+            Is.EqualTo((CashCall.Outcome.Call, CashCall.KindMeso, 0L)), "no event, no ticket: mesos");
+    }
+
     /// <summary>CreateClassObject finds the event class by a case-insensitive name (classobject.cpp:24-30), so a name sent in
     /// another case still runs the class's OnStart and vfunc_6; IsEnabled keys the count by the name as sent (case-sensitive).</summary>
     [Test]

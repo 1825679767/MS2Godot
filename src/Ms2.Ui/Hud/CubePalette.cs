@@ -188,11 +188,63 @@ public sealed class FurnishingStock
     }
 }
 
+/// <summary>
+/// s_mapBoxes (@0x1400d6940, ugccubepalette.cpp:54, 678-753), one per session: a box id (a menu filter from 0x65 on) to its item ids, head first.
+/// FUN_140df1e00 makes the recent box (0x65) at start; AddBoxById / AddBoxByName (@0x140df20a0, @0x140df2130) add a menu to the
+/// category table and an empty box under its filter; RemoveBox (@0x140df2210) takes both away.
+/// </summary>
+public sealed class CubeBoxes
+{
+    readonly Dictionary<int, LinkedList<int>> boxes = new() { [CubePalette.RecentBox] = new LinkedList<int>() };
+
+    public bool Has(int box) => boxes.ContainsKey(box);
+
+    /// <summary>The box's ids in order, none for a box that is not there.</summary>
+    public IReadOnlyCollection<int> Items(int box) => boxes.TryGetValue(box, out var l) ? l : Array.Empty<int>();
+
+    /// <summary>FUN_140df1e90 (@0x140df1e90, :688-698): add the id at the head of the box, or move it there.</summary>
+    public void AddHead(int box, int itemId)
+    {
+        if (!boxes.TryGetValue(box, out var l)) return;
+        l.Remove(itemId);
+        l.AddFirst(itemId);
+    }
+
+    /// <summary>FUN_140df1f40 (@0x140df1f40, :703-713): the same at the tail.</summary>
+    public void AddTail(int box, int itemId)
+    {
+        if (!boxes.TryGetValue(box, out var l)) return;
+        l.Remove(itemId);
+        l.AddLast(itemId);
+    }
+
+    /// <summary>AddBoxById (@0x140df20a0, :729-734): AddMenuById, then an empty box under the new filter.</summary>
+    public int AddBoxById(CubeCategoryTable table, int nameId, int order) => NewBox(table.AddMenuById(nameId, order));
+
+    /// <summary>AddBoxByName (@0x140df2130, :739-744): AddMenu, then an empty box under the new filter.</summary>
+    public int AddBoxByName(CubeCategoryTable table, string name, int order) => NewBox(table.AddMenu(name, order));
+
+    int NewBox(int box)
+    {
+        boxes[box] = new LinkedList<int>();
+        return box;
+    }
+
+    /// <summary>RemoveBox (@0x140df2210, :749-753): RemoveMenu and the box goes.</summary>
+    public void RemoveBox(CubeCategoryTable table, int box)
+    {
+        table?.RemoveMenu(box);
+        boxes.Remove(box);
+    }
+}
+
 /// <summary>What the palette asks the game while it builds a list; every member may stay null (the client's answer for no
 /// player / no data).</summary>
 public sealed class CubePaletteContext
 {
     public GameTables Tables;
+    /// <summary>s_mapBoxes: the session's boxes; a palette without a session keeps its own.</summary>
+    public CubeBoxes Boxes = new();
     public FurnishingStock Stock = new();
     /// <summary>WorldService::GetLocalPlayer() != 0.</summary>
     public Func<bool> HasPc;
@@ -438,8 +490,8 @@ public sealed class CubePalette
 
     readonly CubePaletteContext ctx;
     List<int> mapItems;
-    /// <summary>s_mapBoxes: box id to its item ids, head first.</summary>
-    readonly Dictionary<int, LinkedList<int>> boxes = new() { [RecentBox] = new LinkedList<int>() };
+    /// <summary>s_mapBoxes, the session's (<see cref="CubePaletteContext.Boxes"/>).</summary>
+    CubeBoxes boxes => ctx.Boxes;
 
     public CubePalette(CubePaletteContext ctx) => this.ctx = ctx;
 
@@ -468,23 +520,13 @@ public sealed class CubePalette
         return false;
     }
 
-    /// <summary>FUN_140df1e90 (@0x140df1e90, :688-698): add the id at the head of the box, or move it there.</summary>
-    public void AddHead(int box, int itemId)
-    {
-        if (!boxes.TryGetValue(box, out var l)) return;
-        l.Remove(itemId);
-        l.AddFirst(itemId);
-    }
+    /// <summary>FUN_140df1e90: <see cref="CubeBoxes.AddHead"/>.</summary>
+    public void AddHead(int box, int itemId) => boxes.AddHead(box, itemId);
 
-    /// <summary>FUN_140df1f40 (@0x140df1f40): the same at the tail.</summary>
-    public void AddTail(int box, int itemId)
-    {
-        if (!boxes.TryGetValue(box, out var l)) return;
-        l.Remove(itemId);
-        l.AddLast(itemId);
-    }
+    /// <summary>FUN_140df1f40: <see cref="CubeBoxes.AddTail"/>.</summary>
+    public void AddTail(int box, int itemId) => boxes.AddTail(box, itemId);
 
-    public IReadOnlyCollection<int> BoxItems(int box) => boxes.TryGetValue(box, out var l) ? l : (IReadOnlyCollection<int>)Array.Empty<int>();
+    public IReadOnlyCollection<int> BoxItems(int box) => boxes.Items(box);
 
     /// <summary>FUN_140df1a40 (@0x140df1a40, :636-684): the box or normal list, less the tagged (when IncludeTagged is off),
     /// the locked (UsableOnly), the ones whose name misses the text and the ones without the tag; then sorted and numbered.</summary>
@@ -546,8 +588,8 @@ public sealed class CubePalette
     {
         var field = ctx.Field?.Invoke();
         if (field == null) return;
-        if (!boxes.TryGetValue(filter.Box, out var l)) return;
-        foreach (int id in l)
+        if (!boxes.Has(filter.Box)) return;
+        foreach (int id in boxes.Items(filter.Box))
         {
             var d = ctx.Data(id);
             if (d == null || Skip(field, d, filter)) continue;

@@ -108,10 +108,16 @@ public partial class CharacterCreateScene : LobbyFieldScene
     }
 
     static CharacterCreateScene current;
-    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadWatch.Attach(this); current = this; }
+    public override void _EnterTree()
+    {
+        base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadWatch.Attach(this); current = this;
+        if (Net.LiveSession.Instance is { } session) (lobbySession = session).LobbyMap.Changed += OnLobbyMapChanged;
+    }
     public override void _ExitTree()
     {
         if (current == this) current = null;
+        if (lobbySession != null) lobbySession.LobbyMap.Changed -= OnLobbyMapChanged;
+        lobbySession = null;
         if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
         // the create pages' art is not kept past the scene
         assets?.ReleaseKeptAtlases();
@@ -168,8 +174,23 @@ public partial class CharacterCreateScene : LobbyFieldScene
             job = t.PickJob();
         }
         if (gender < 0) gender = rng.Next(2);
-        int mapId = page == Page.Create ? tables.CreateMap(job) : tables.SelectMap(1);
+        mapId = PageMap();
         return tables.XBlockOf(mapId) ?? defaultName;
+    }
+
+    /// <summary>The field of the page: the lobby map first (CSceneStateMulti::GetLobbyMap), else the job's create map on the create
+    /// page (EnterCreateMode, scenestatemulti.cpp:817) or the select map on the job page (EnterSelectMode, :807).</summary>
+    int PageMap() => CharacterListScene.LobbyMapOr(uiPacks, tables, page == Page.Create ? tables.CreateMap(job) : tables.SelectMap(1));
+
+    int mapId;
+    Net.LiveSession lobbySession;
+
+    /// <summary>CSceneStateMulti::OnGameEventChanged (@0x14174ffb0, scenestatemulti.cpp:839): a LobbyMap event came or went, the
+    /// mode enters itself again; the field is loaded again when the map it picks is another one.</summary>
+    void OnLobbyMapChanged()
+    {
+        if (tables == null || !IsInsideTree() || PageMap() == mapId) return;
+        Callable.From(() => SwitchTo(page)).CallDeferred();
     }
 
     protected override void OnFieldBuilt(ModelBuilder builder, FieldMap map, string fieldName)
