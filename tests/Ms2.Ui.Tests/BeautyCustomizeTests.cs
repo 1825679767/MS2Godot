@@ -310,4 +310,32 @@ public class BeautyCustomizeTests
         var capsWrong = caps.Where(cap => Resets(hairs[0], cap) != attach.Contains(cap)).ToList();
         Assert.That(capsWrong, Is.Empty, "exactly the capAttach caps are put back");
     }
+
+    [Test]
+    [GameData]
+    public void EveryCapAttachFormOfTheDataSetIsRead()
+    {
+        // ItemModelHead::IsCapAttach: KMS itemmodel rows carry customize@capAttach, the GMS2 presets customize/CP@attach
+        // (no row of either set uses the other form); HeadOf reads both, and nothing else turns it on
+        var packs = TestData.Packs(DataSets.Dir());
+        int attr = 0, cp = 0, on = 0, wrong = 0;
+        foreach (var name in packs.List("Xml").Where(n => n.StartsWith("itemmodel/") || n.StartsWith("itempreset/")))
+        {
+            System.Xml.Linq.XDocument d;
+            try { d = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", name)); } catch (System.Xml.XmlException) { continue; }
+            foreach (var c in d.Descendants("customize"))
+            {
+                bool a = (string)c.Attribute("capAttach") == "1", b = c.Elements("CP").Any(e => (string)e.Attribute("attach") == "1");
+                if (a) attr++;
+                if (b) cp++;
+                bool got = ItemModelTable.HeadOf(c, System.Array.Empty<int>()).CapAttach;
+                if (got) on++;
+                if (got != (a || b)) wrong++;
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: customize@capAttach {attr}, CP@attach {cp}, read as capAttach {on}");
+        Assert.That(wrong, Is.Zero, "every customize reads capAttach exactly when one form says 1");
+        Assert.That(attr + cp, Is.Positive);
+        if (DataSets.Name == "gms2") Assert.That(cp, Is.Positive, "the GMS2 presets use the CP child form");
+    }
 }
