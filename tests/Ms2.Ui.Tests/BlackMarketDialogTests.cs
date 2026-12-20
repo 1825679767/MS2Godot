@@ -57,7 +57,7 @@ public class BlackMarketDialogTests
 
         public readonly MesoMarketBook Meso;
 
-        public Rig(bool meso = false)
+        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null)
         {
             if (packs == null)
             {
@@ -72,7 +72,7 @@ public class BlackMarketDialogTests
             if (Data == null) Assert.Ignore("no stackable item found");
             Book.Send = Sent.Add;
             Book.Common = id => $"#{id:x}";
-            Book.CommonKey = k => "$" + k;
+            Book.CommonKey = commonKey ?? (k => "$" + k);
             Book.ItemName = id => $"item{id}";
             Book.ItemData = items;
             Book.Mesos = () => Mesos;
@@ -93,6 +93,7 @@ public class BlackMarketDialogTests
                 AgreeTerms = _ => { }, ServerTime = () => 50, OwnAccountId = () => 77,
                 Table = tables.BlackMarket,   // the categories the client has loaded before initData (blackmarkettable.xml)
             };
+            if (features != null) { C.FeatureEnabled = features; C.Language = () => 2; }
             Book.Dialog = () => C;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -897,5 +898,156 @@ public class BlackMarketDialogTests
             Assert.That(r.H.RT.Errors, Is.Empty, "no AS3 errors during hover-in/hover-out");
         }
         finally { UiHost.Tooltips = null; }
+    }
+
+    // ---- the item search's name candidates and the register page's total price number ----
+
+    static readonly System.Xml.Linq.XDocument SearchableXml = System.Xml.Linq.XDocument.Parse(
+        "<ms2><v id=\"1\"/><v id=\"2\"/><v id=\"3\"/><v id=\"4\"/><v id=\"5\"/><v id=\"6\"/><v/></ms2>");
+
+    static string SearchableName(int id) => id switch
+    {
+        1 => "Sword", 2 => "apple", 3 => "", 4 => "SWORD", 5 => "Banana", 6 => "\uac80\uc740 Cap", _ => "",
+    };
+
+    /// <summary>LoadBlackMarketSearchable (itemdatatable.cpp:499): a nameless id is skipped; the CRBMap's case blind key keeps
+    /// the first spelling and takes the later id, in _wcsicmp order. UpdateNameCandidates' match (uiblackmarketpage.cpp:557):
+    /// the trimmed text's search form found in the name's, case sensitive; a Hangul syllable matches by its jamo.</summary>
+    [Test]
+    public void TheSearchableNamesAreTheClientsCaseBlindMap()
+    {
+        var t = new BlackMarketSearchable(SearchableXml, SearchableName);
+        Assert.That(t.Entries.Select(e => (e.Name, e.Id)), Is.EqualTo(new[] { ("apple", 2), ("Banana", 5), ("Sword", 4), ("\uac80\uc740 Cap", 6) }));
+        List<string> Match(string typed)
+        {
+            var into = new List<BlackMarketSearchable.Entry>();
+            t.Match(typed, into);
+            return into.Select(e => e.Name).ToList();
+        }
+        Assert.That(Match("an"), Is.EqualTo(new[] { "Banana" }));
+        Assert.That(Match("Sw  "), Is.EqualTo(new[] { "Sword" }), "the trailing blanks are trimmed");
+        Assert.That(Match("sword"), Is.Empty, "CStringW::Find is case sensitive");
+        Assert.That(Match("a"), Is.EqualTo(new[] { "apple", "Banana", "\uac80\uc740 Cap" }));
+        Assert.That(Match("\u3131\u3153"), Is.EqualTo(new[] { "\uac80\uc740 Cap" }), "a syllable's leading jamo match");
+        Assert.That(Match("   "), Is.Empty);
+        Assert.That(new BlackMarketSearchable(System.Xml.Linq.XDocument.Parse("<root><v id=\"1\"/></root>"), SearchableName).Entries, Is.Empty,
+            "no <ms2> root, no names");
+    }
+
+    /// <summary>Table/blackMarketSearchableItemID.xml loads with item names where the data has it, and the search tabs that ask
+    /// for the name candidates (autoCompleteName), on every data set.</summary>
+    [GameData]
+    [Test]
+    public void TheSearchableTableAndTheAutoCompleteTabsLoad()
+    {
+        _ = new Rig();
+        var names = tables.BlackMarketSearchable.Entries;
+        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
+        string entry = TablePath.Resolve(packs, "blackMarketSearchableItemID.xml");
+        TestContext.WriteLine($"{DataSets.Name}: {entry ?? "no table file"}, {names.Count} searchable names, {tabs} autoCompleteName tabs");
+        if (entry == null) Assert.That(names, Is.Empty, "no file, no names (the GMS2 data ships none)");
+        else Assert.That(names, Is.Not.Empty);
+        Assert.That(names.All(e => e.Name.Length > 0 && e.Id > 0), Is.True);
+        Assert.That(tabs, Is.GreaterThan(0));
+    }
+
+    static IEnumerable<BlackMarketTable.Tab> AllTabs(IEnumerable<BlackMarketTable.Tab> tabs)
+    {
+        foreach (var t in tabs)
+        {
+            yield return t;
+            foreach (var c in AllTabs(t.Children)) yield return c;
+        }
+    }
+
+    /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
+    /// m_inputName.setCandidates gets {label, id} of the matching names, an empty list for an empty text; nothing changes
+    /// without the input's focus. Nothing is sent.</summary>
+    [GameData]
+    [Test]
+    public void TheNameCandidatesFollowTheTypedText()
+    {
+        var r = new Rig();
+        r.C.Searchable = new BlackMarketSearchable(SearchableXml, SearchableName);
+        var input = r.H.Child("m_inputName", r.H.Child("m_searchPage"));
+        Assert.That(input, Is.Not.Null);
+        object Candidates() => r.H.Get(input, "m_candidate");
+        List<(string, uint)> Rows()
+        {
+            var dp = Candidates();
+            int n = Rt.ToInt32(r.H.Get(dp, "length"));
+            var rows = new List<(string, uint)>();
+            for (int i = 0; i < n; i++)
+            {
+                var row = r.H.Invoke(dp, "requestItemAt", i);
+                rows.Add((Rt.ToString(r.H.Get(row, "label")), (uint)Rt.ToNumber(r.H.Get(row, "id"))));
+            }
+            return rows;
+        }
+        r.Search();
+        var tab = AllTabs(tables.BlackMarket.Tabs).FirstOrDefault(x => x.AutoCompleteName);
+        if (tab == null) Assert.Ignore("no autoCompleteName tab");
+        var ret = r.H.Obj();
+        r.C.OnCallback("onChangeLowCategory", new object[] { tab.Id, ret });
+        Assert.That(Rt.ToBoolean(r.H.Get(ret, "autoCompleteName")), Is.True);
+        r.H.Set(input, "focused", true);
+        r.H.Set(input, "text", "an");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.EqualTo(new[] { ("Banana", 5u) }));
+        r.H.Set(input, "text", "a ");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.EqualTo(new[] { ("apple", 2u), ("Banana", 5u), ("\uac80\uc740 Cap", 6u) }));
+        r.H.Set(input, "text", "");
+        r.C.UpdateNameCandidates();
+        Assert.That(Rows(), Is.Empty, "an empty text clears the candidates");
+        var kept = Candidates();
+        r.H.Set(input, "focused", false);
+        r.H.Set(input, "text", "an");
+        r.C.UpdateNameCandidates();
+        Assert.That(Candidates(), Is.SameAs(kept), "without the focus nothing changes");
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+    }
+
+    static string NumberKey(string k) => k switch
+    {
+        "s_number_string_meso" => "{0} M",
+        "s_blackmarket_totalprice_numberstring" => "[{0}]",
+        "s_number_string_0111" => "{2}m {1}k {0}",
+        _ => "$" + k,
+    };
+
+    /// <summary>OnInit (uiblackmarketpage.cpp:1219-1244) and UpdateTotalPriceNumber (@0x140f13610): with feature 0xc5 the
+    /// number text starts at the meso word of 0 and follows the page's changeTotalPrice with the total's number words;
+    /// without it the number text is hidden, the max price takes its y and the total changes leave it alone.</summary>
+    [GameData]
+    [Test]
+    public void TheTotalPriceNumberFollowsTheRegisterTotal()
+    {
+        var r = new Rig(features: id => id == 0xc5, commonKey: NumberKey);
+        var page = r.H.Child("m_registerPage");
+        var ctl = r.H.Child("m_registerControl", page);
+        var number = r.H.Child("m_totalpriceNumberString", ctl);
+        Assert.That(number, Is.Not.Null);
+        string Text() => Rt.ToString(r.H.Get(number, "text"));
+        Assert.That((Rt.ToBoolean(r.H.Get(number, "visible")), Text()), Is.EqualTo((true, "0 M")));
+        r.H.Invoke(page, "updateTotalPrice", 12345.0, 100);
+        Assert.That(Text(), Is.EqualTo("[1m 234k 500 M]"));
+        r.H.Invoke(page, "updateTotalPrice", 100.0, 3);
+        Assert.That(Text(), Is.EqualTo("[300 M]"));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+
+        var off = new Rig(features: _ => false, commonKey: NumberKey);
+        var offPage = off.H.Child("m_registerPage");
+        var offCtl = off.H.Child("m_registerControl", offPage);
+        var offNumber = off.H.Child("m_totalpriceNumberString", offCtl);
+        Assert.That(Rt.ToBoolean(off.H.Get(offNumber, "visible")), Is.False);
+        Assert.That(Rt.ToBoolean(off.H.Get(off.H.Child("m_totalprice", offCtl), "visible")), Is.True, "the total itself stays");
+        Assert.That(Rt.ToNumber(off.H.Get(off.H.Child("m_maxPrice", offCtl), "y")), Is.EqualTo(Rt.ToNumber(off.H.Get(offNumber, "y"))));
+        string before = Rt.ToString(off.H.Get(offNumber, "text"));
+        off.H.Invoke(offPage, "updateTotalPrice", 12345.0, 100);
+        Assert.That(Rt.ToString(off.H.Get(offNumber, "text")), Is.EqualTo(before));
+        Assert.That(off.H.RT.Errors, Is.Empty);
     }
 }

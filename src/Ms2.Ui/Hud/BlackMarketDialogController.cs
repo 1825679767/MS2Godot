@@ -14,9 +14,8 @@ namespace Ms2.Ui.Hud;
 /// BlackMarketPageMesoRegister) whose sends go through <see cref="MesoMarketBook"/>.
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
 /// STILL-OPEN: mode 6 is not ported; vfunc_45's OnRightClick
-/// with the preview HUD on (OpenPreview), and the name candidates of vfunc_74; the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
-/// trade-count source (<see cref="TradeCount"/>); the register page's total price text (FUN_141275860, feature 0xc5) and
-/// its changeTotalPrice listener; the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
+/// with the preview HUD on (OpenPreview); the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
+/// trade-count source (<see cref="TradeCount"/>); the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
 {
@@ -39,6 +38,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public BlackMarketBook Book { get; }
     /// <summary>The black market tab and option tables (vfunc_65's table Load).</summary>
     public BlackMarketTable Table = BlackMarketTable.Empty;
+    /// <summary>CItemDataTable::GetBlackMarketSearchable: the item search's name candidates.</summary>
+    public BlackMarketSearchable Searchable = BlackMarketSearchable.Empty;
 
     // ---- hooks ------------------------------------------------------------------------------------------------------
 
@@ -386,6 +387,15 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         else if (curPage == 1) register.Tick();
     }
 
+    /// <summary>vfunc_74 (@0x1418cfa40, uiblackmarketdialog.cpp:203): a typed character (WM_CHAR 0x102, an IME composition 0x10f)
+    /// on the item search page rebuilds its name candidates (<c>UpdateNameCandidates</c>). The client adds the key to a copy of
+    /// the input's text (FUN_1418fccc0); here the input has taken the key and its text is read on the next frame.</summary>
+    public void UpdateNameCandidates()
+    {
+        if (Root == null || IsClosed) return;
+        if (curPage == 0) search.UpdateNameCandidates();
+    }
+
     /// <summary>vfunc_13: Enter → onProcessKey("onEnterKey"), Tab → onProcessKey("onTabKey").</summary>
     public void Key(bool enter) => Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
 
@@ -595,7 +605,12 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     void SetPageHtml(object page, string name, string text) => Host.Set(PageChild(page, name), "htmlText", text);
 
     /// <summary>GetNumberText (@0x1412757d0, unit_141274d10_uihelpers.cpp:447): the meso amount with its unit word in the active language's digit grouping.</summary>
-    string NumberWord(long n) => NumberText.GetNumberText(n, CommonKey, Language?.Invoke() ?? Model?.Tables.LanguageId ?? NumberText.DefaultLanguage);
+    string NumberWord(long n) => NumberText.GetNumberText(n, CommonKey, Lang);
+    int Lang => Language?.Invoke() ?? Model?.Tables.LanguageId ?? NumberText.DefaultLanguage;
+    /// <summary>FUN_141275860: s_number_string_meso of GetNumberText(n).</summary>
+    string MesoNumber(long n) => NumberText.MesoNumberText(n, CommonKey, Lang);
+    /// <summary>FUN_141275900: s_number_string_meso of FUN_141275790 (FUN_140b8f7a0, the number words) of a digit text.</summary>
+    string MesoNumberString(string digits) => ClientFormat.Format(CommonKey("s_number_string_meso") ?? "", NumberText.NumberString(digits, CommonKey, Lang));
 
     /// <summary>FUN_14028dfa0(key, args): the common string of the key formatted with the arguments.</summary>
     string KeyFormat(string key, params object[] args) => ClientFormat.Format(CommonKey(key), args);
@@ -1196,29 +1211,31 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         readonly BlackMarketDialogController d;
         readonly Request request = new();
         readonly List<BlackMarketTable.Tab> tabs = new();
-        object page, itemList;
+        object page, itemList, inputName;
         BlackMarketSearch cond;
         int pending, optionId = -1;
-        bool sendPending, optionsBuilt;
+        bool sendPending, optionsBuilt, autoCompleteName;
+        readonly List<BlackMarketSearchable.Entry> matches = new();
         long tick = long.MinValue / 2;
 
         public SearchPage(BlackMarketDialogController d) => this.d = d;
         UiHost Host => d.Host;
 
-        /// <summary>OnInit: m_searchPage and its m_itemList; the page's initData (maxLevel, enableSocketSystem 0x2e).</summary>
+        /// <summary>OnInit: m_searchPage, its m_itemList and m_inputName; the page's initData (maxLevel, enableSocketSystem 0x2e).</summary>
         public void OnInit()
         {
             page = Host.Child("m_searchPage");
             itemList = page != null ? Host.Child("m_itemList", page) : null;
+            inputName = page != null ? Host.Child("m_inputName", page) : null;
             Host.Invoke(page, "initData", Host.Obj(("maxLevel", d.LevelCap()), ("enableSocketSystem", d.FeatureEnabled(0x2e))));
         }
 
         /// <summary>vfunc_2: everything reset, option id -1, the tabs cleared.</summary>
         public void Shutdown()
         {
-            page = itemList = null;
+            page = itemList = inputName = null;
             request.Reset();
-            cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false;
+            cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false; autoCompleteName = false;
             tabs.Clear();
         }
 
@@ -1228,6 +1245,27 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (optionsBuilt) return;
             optionsBuilt = true;
             BuildSearchOptionList();
+        }
+
+        /// <summary>
+        /// UpdateNameCandidates (@0x140f0d630, uiblackmarketpage.cpp:542): only for a tab with autoCompleteName and while
+        /// m_inputName has the focus; an empty text gives m_inputName.setCandidates an empty DataProvider, else the
+        /// searchable names that hold the typed text ({label: name, id}, <see cref="BlackMarketSearchable.Match"/>).
+        /// </summary>
+        public void UpdateNameCandidates()
+        {
+            if (!autoCompleteName) return;
+            if (inputName == null || Rt.ToNumber(Host.Get(inputName, "focused")) <= 0) return;
+            string text = Rt.ToString(Host.Get(inputName, "text")) ?? "";
+            var candidates = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
+            if (text.Length > 0)
+            {
+                matches.Clear();
+                d.Searchable.Match(text, matches);
+                foreach (var m in matches) Host.Invoke(candidates, "push", Host.Obj(("label", m.Name), ("id", (uint)m.Id)));
+                matches.Clear();
+            }
+            Host.Invoke(inputName, "setCandidates", candidates);
         }
 
         bool CanSearchNow => (uint)d.Milliseconds() >= tick + 1000;
@@ -1368,6 +1406,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     Host.Set(ret, "option" + i + "_id", stats[i]);
                 }
             }
+            autoCompleteName = t.AutoCompleteName;
             Host.Set(ret, "autoCompleteName", t.AutoCompleteName);
             Host.Set(ret, "optionId", opt);
             Host.Set(ret, "result", true);
@@ -1595,7 +1634,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         readonly BlackMarketDialogController d;
         readonly Request request = new();
-        object page, counter;
+        object page, counter, totalPrice, totalPriceNumber;
+        Func<object[], object> totalHandler;
         bool filled, shown, built;
         // RegisterItem
         int regId, regRank, regDefault;
@@ -1619,8 +1659,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             (d.Book.CostRatePermyriad() / 100.0).ToString("0.##", CultureInfo.InvariantCulture),
             BlackMarketBook.RegisterDepositPercent, Grp(BlackMarketBook.RegisterDepositMax));
 
-        /// <summary>OnInit: m_registerPage, initData (the price limits, their tooltip 0x94a, the fee), m_counter; without
-        /// feature 0xc5 the total price is hidden (its y taken by the max price).</summary>
+        /// <summary>OnInit (uiblackmarketpage.cpp:1219-1244): m_registerPage, initData (the price limits, their tooltip 0x94a, the
+        /// fee), m_counter; m_registerControl's m_totalprice and its m_totalpriceNumberString: with feature 0xc5 the number
+        /// text shows FUN_141275860(0) (the meso word of 0), without it the number text is hidden and m_maxPrice and
+        /// m_textMaxPrice take its y; then the page's changeTotalPrice runs <see cref="UpdateTotalPriceNumber"/>.</summary>
         public void OnInit()
         {
             page = Host.Child("m_registerPage");
@@ -1630,18 +1672,45 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 ("noticeFee", FeeText())));
             counter = page != null ? Host.Child("m_counter", page) : null;
             var ctl = page != null ? Host.Child("m_registerControl", page) : null;
-            if (ctl != null && !d.FeatureEnabled(0xc5) && Host.Child("m_totalprice", ctl) is { } total)
+            if (ctl != null)
             {
-                Host.SetVisible(total, false);
-                var y = Host.Get(total, "y");
-                if (Host.Child("m_maxPrice", ctl) is { } mp) Host.Set(mp, "y", y);
-                if (Host.Child("m_textMaxPrice", ctl) is { } tm) Host.Set(tm, "y", y);
+                totalPrice = Host.Child("m_totalprice", ctl);
+                if (Host.Child("m_totalpriceNumberString", ctl) is { } number)
+                {
+                    if (d.FeatureEnabled(0xc5))
+                    {
+                        Host.SetVisible(number, true);
+                        Host.Set(number, "htmlText", d.MesoNumber(0));
+                        totalPriceNumber = number;
+                    }
+                    else
+                    {
+                        Host.SetVisible(number, false);
+                        var y = Host.Get(number, "y");
+                        if (Host.Child("m_maxPrice", ctl) is { } mp) Host.Set(mp, "y", y);
+                        if (Host.Child("m_textMaxPrice", ctl) is { } tm) Host.Set(tm, "y", y);
+                    }
+                }
             }
+            totalHandler = d.Listen(page, "changeTotalPrice", "register total price number", UpdateTotalPriceNumber);
+        }
+
+        /// <summary>UpdateTotalPriceNumber (@0x140f13610, uiblackmarketpage.cpp:1456): with both texts bound, the number text
+        /// shown with s_blackmarket_totalprice_numberstring of FUN_141275900 (s_number_string_meso of the grouped number words)
+        /// of m_totalprice's digits (FUN_14083cf10).</summary>
+        void UpdateTotalPriceNumber()
+        {
+            if (totalPriceNumber == null || totalPrice == null) return;
+            string digits = NumberText.NumericText(Rt.ToString(Host.Get(totalPrice, "text")) ?? "", d.Lang);
+            Host.SetVisible(totalPriceNumber, true);
+            Host.Set(totalPriceNumber, "htmlText", d.KeyFormat("s_blackmarket_totalprice_numberstring", d.MesoNumberString(digits)));
         }
 
         public void Shutdown()
         {
-            page = counter = null;
+            if (page != null) d.Unlisten(page, "changeTotalPrice", totalHandler);
+            totalHandler = null;
+            page = counter = totalPrice = totalPriceNumber = null;
             filled = shown = built = false;
             ResetItem();
             request.Reset();

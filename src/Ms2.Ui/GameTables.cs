@@ -2015,6 +2015,12 @@ public sealed partial class GameTables
         : new BlackMarketTable(GameStrings.Parse(packs.Read("Xml", "table/blackmarkettable.xml")),
             f => LobbyFeatures.IsEnabledByName(packs, f), CategoryName, ItemOptions.FindStatByName, ItemOptions.FindSpecialByName,
             StatName, SpecialAbilityName);
+    BlackMarketSearchable blackMarketSearchable;
+    /// <summary>CItemDataTable::GetBlackMarketSearchable (Table/blackMarketSearchableItemID.xml, named by string table 1), read on first use.</summary>
+    public BlackMarketSearchable BlackMarketSearchable => blackMarketSearchable ??=
+        (packs == null ? null : TablePath.Resolve(packs, "blackMarketSearchableItemID.xml")) is { } entry
+            ? new BlackMarketSearchable(GameStrings.Parse(packs.Read("Xml", entry)), ItemName)
+            : BlackMarketSearchable.Empty;
 
     /// <summary>
     /// CStringTable::FUN_141811980(table, id) for the tables of table/string.xml the trophy dialog reads: 3 mapName, 38 GuildEventDesc, 1 itemName, 4 skillName,

@@ -15,7 +15,7 @@ public partial class HudScene
 {
     BlackMarketDialogController blackMarket;
     MovieDialog blackMarketMovie;
-    bool blackMarketWatched;
+    bool blackMarketWatched, blackMarketTyped;
 
     bool BlackMarketOpen => blackMarket != null && !blackMarket.IsClosed;
 
@@ -82,14 +82,24 @@ public partial class HudScene
 
     Action unwatchBlackMarket;
 
-    /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks).</summary>
-    void BlackMarketTick() { if (BlackMarketOpen) blackMarket.Process(); }
+    /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
+    void BlackMarketTick()
+    {
+        if (!BlackMarketOpen) { blackMarketTyped = false; return; }
+        blackMarket.Process();
+        if (!blackMarketTyped) return;
+        blackMarketTyped = false;
+        blackMarket.UpdateNameCandidates();
+    }
 
     /// <summary>UIBlackMarketDialog's keys: Enter and Tab go to the movie (vfunc_13).</summary>
     bool BlackMarketKeys(InputEventKey k)
     {
         // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): only while it is the top dialog of its layer
-        if (!BlackMarketOpen || !ViewShown(blackMarketMovie) || !DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
+        if (!BlackMarketOpen || !ViewShown(blackMarketMovie)) return false;
+        // vfunc_74 (uiblackmarketdialog.cpp:203): a typed character or a Backspace (FUN_1418fccc0's edits) marks the candidates
+        if (k.Pressed && (k.Unicode >= 0x20 || k.Keycode == Key.Backspace)) blackMarketTyped = true;
+        if (!DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
         return false;
@@ -117,6 +127,7 @@ public partial class HudScene
             {
                 MesoBook = live.MesoMarket,
                 Table = t.BlackMarket,
+                Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
