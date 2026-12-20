@@ -7049,7 +7049,7 @@ public partial class LiveSession : Node
                     var bp = step[10..].Split(':');
                     var to = new Vector2(float.Parse(bp[0], System.Globalization.CultureInfo.InvariantCulture),
                         float.Parse(bp[1], System.Globalization.CultureInfo.InvariantCulture));
-                    if (tree.CurrentScene is Ui.HudScene h && h.FindChild("DungeonReviveCounter", true, false) is Control badge && badge.IsVisibleInTree())
+                    if (tree.CurrentScene is Ui.HudScene h && h.FindChild(Ui.HudScene.DungeonReviveTypeName, true, false) is Control badge && badge.IsVisibleInTree())
                     {
                         var r = badge.GetGlobalRect();
                         var grab = r.GetCenter();
