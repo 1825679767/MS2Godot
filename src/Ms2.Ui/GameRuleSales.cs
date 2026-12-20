@@ -12,6 +12,10 @@ namespace Ms2.Ui;
 /// <see cref="PetComposeRate"/> = GetPetComposeSaleRate @0x14047f520, <see cref="ApplyPetComposeSale"/> @0x14047f670.</item>
 /// <item>SaleRemake (m_568 under the item class): SetRemakeSaleRate @0x140478bd0, RemoveRemakeSaleRate @0x140478c50,
 /// <see cref="RemakeRate"/> = GetRemakeSaleRate @0x140478db0.</item>
+/// <item>BlackMarketFeeDiscount (m_690 rate, m_698 begin, m_6a0 end; one value, the last event wins): SetBlackMarketFeeDiscount
+/// @0x140479510 from OnStart (gameevent.cpp:1314, only for a rate in 0..10000), (-1, 0, 0) from vfunc_6 (:1325);
+/// <see cref="BlackMarketFeeDiscountRate"/> = GetBlackMarketFeeDiscountRate @0x140479560, <see cref="BlackMarketFeeDiscountBegin"/>
+/// @0x140479580, <see cref="BlackMarketFeeDiscountEnd"/> @0x1404795a0.</item>
 /// </list>
 /// Each key's rate is the largest of its running events' rates (Recompute @0x1404a6e40), 0 with none.
 /// <para>The manager keys its events by id across every type; this holder only sees these types, so an id it shares with
@@ -28,6 +32,13 @@ public sealed class GameRuleSales
 
     /// <summary>GetPetComposeSaleRate: m_e78.Get(0, 0).</summary>
     public uint PetComposeRate => Get(GameRuleSaleKind.PetCompose, 0);
+
+    /// <summary>GetBlackMarketFeeDiscountRate: -1 (the ctor and every vfunc_6) or the rate in 0..10000.</summary>
+    public int BlackMarketFeeDiscountRate { get; private set; } = -1;
+    /// <summary>GetBlackMarketFeeDiscountBeginTime (an MS time).</summary>
+    public long BlackMarketFeeDiscountBegin { get; private set; }
+    /// <summary>GetBlackMarketFeeDiscountEndTime (an MS time).</summary>
+    public long BlackMarketFeeDiscountEnd { get; private set; }
 
     /// <summary>GetRemakeSaleRate(type): the larger of the class's rate and the rate of class 0 (all).</summary>
     public uint RemakeRate(int itemClass) => Math.Max(Get(GameRuleSaleKind.Remake, itemClass), Get(GameRuleSaleKind.Remake, 0));
@@ -80,10 +91,29 @@ public sealed class GameRuleSales
     {
         maps.Clear();
         keyOf.Clear();
+        ResetFeeDiscount();
+    }
+
+    void ResetFeeDiscount()
+    {
+        BlackMarketFeeDiscountRate = -1;
+        BlackMarketFeeDiscountBegin = BlackMarketFeeDiscountEnd = 0;
     }
 
     void Set(GameRuleSaleEvent e)
     {
+        if (e.Kind == GameRuleSaleKind.BlackMarketFeeDiscount)
+        {
+            // OnStart (:1314): Unk_GameEventIntRange(0, 10000); outside it the client asserts and sets nothing (the event is still held)
+            keyOf[e.Id] = (e.Kind, 0);
+            if (e.Rate is >= 0 and <= 10000)
+            {
+                BlackMarketFeeDiscountRate = e.Rate;
+                BlackMarketFeeDiscountBegin = e.Begin;
+                BlackMarketFeeDiscountEnd = e.End;
+            }
+            return;
+        }
         var key = (e.Kind, e.Kind == GameRuleSaleKind.Remake ? e.ItemClass : 0);
         if (!maps.TryGetValue(key, out var rates)) maps[key] = rates = new Dictionary<int, int>();
         rates[e.Id] = e.Rate;
@@ -93,6 +123,7 @@ public sealed class GameRuleSales
     void Remove(int id)
     {
         if (!keyOf.Remove(id, out var key)) return;
+        if (key.Item1 == GameRuleSaleKind.BlackMarketFeeDiscount) { ResetFeeDiscount(); return; }   // vfunc_6 (:1325)
         if (maps.TryGetValue(key, out var rates) && rates.Remove(id) && rates.Count == 0) maps.Remove(key);
     }
 

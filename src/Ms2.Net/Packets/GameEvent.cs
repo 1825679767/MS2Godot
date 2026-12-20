@@ -254,11 +254,15 @@ public enum GameRuleSaleKind
     PetCompose,
     /// <summary>GameEventSaleRemake (gameevent.cpp:1959-2010): SetRemakeSaleRate (m_568) under the item class.</summary>
     Remake,
+    /// <summary>GameEventBlackMarketFeeDiscount (gameevent.cpp:1271-1325): SetBlackMarketFeeDiscount(rate, begin, end) (m_690,
+    /// m_698, m_6a0), one value for the whole rule; vfunc_6 sets (-1, 0, 0).</summary>
+    BlackMarketFeeDiscount,
 }
 
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
-/// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet).</summary>
-public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0);
+/// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A
+/// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311).</summary>
+public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, long Begin = 0, long End = 0);
 
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
@@ -884,9 +888,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 dungeonRoom?.Add(new DungeonOpenPeriodEvent(id, tag, begin, r.ReadLong()));
                 return true;
             }
-            case "BlackMarketFeeDiscount":   // :1304: id, I, L, L
-                r.ReadInt(); r.ReadInt(); r.ReadLong(); r.ReadLong();
+            case "BlackMarketFeeDiscount":   // :1304: id, I (rate), L (begin), L (end)
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                long begin = r.ReadLong();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, 0, begin, r.ReadLong()));
                 return true;
+            }
             case "PremiumMarketSale":   // :1415: id, I, i32 n x I, I
             {
                 int id = r.ReadInt(), rate = r.ReadInt();

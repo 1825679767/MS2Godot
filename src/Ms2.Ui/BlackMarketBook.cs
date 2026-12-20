@@ -138,9 +138,11 @@ public sealed class BlackMarketBook
     /// the session's <see cref="BlockBook"/>.</summary>
     public Func<int, bool> ActionBlocked = _ => false;
     /// <summary>CGameRule::GetBlackMarketFeeDiscountRate (@0x140479560, m_690): -1 (the ctor and reset) or the rate in
-    /// 0..10000 a GameEventBlackMarketFeeDiscount sets while it runs (gameevent.cpp:1314). STILL-OPEN: the port has no game
-    /// event feed, so it stays -1.</summary>
+    /// 0..10000 a GameEventBlackMarketFeeDiscount sets while it runs (gameevent.cpp:1314), fed from <see cref="GameRuleSales"/>.</summary>
     public Func<int> FeeDiscountRate = () => -1;
+    /// <summary>GetBlackMarketFeeDiscountBeginTime / GetBlackMarketFeeDiscountEndTime (@0x140479580, @0x1404795a0): the MS
+    /// times of the discount event (<see cref="GameRuleSales"/>), 0 without one.</summary>
+    public Func<long> FeeDiscountBegin = () => 0, FeeDiscountEnd = () => 0;
 
     // The client's precompiled Lua (Data/lua, the chunk's Blackmarket_RegisterDeposit_Max = 100000 and
     // Blackmarket_RegisterDeposit_Percent = 1, Blackmarket_RegisterDeposit_Rate = Percent / 100), reached through the CLua

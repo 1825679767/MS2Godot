@@ -82,7 +82,7 @@ public partial class LiveSession
 
     /// <summary>A quest's standing for the masks (portals and interact objects), from its record and the client's quest data:
     /// <see cref="QuestMaskStatus.Of"/>.</summary>
-    QuestMaskTable.QuestStatus QuestStatusOf(int id)
+    internal QuestMaskTable.QuestStatus QuestStatusOf(int id)
     {
         Ms2.Quest.QuestTable table = null;
         try { table = NpcTalk.ClientQuests(PackSet.Shared(Settings.DataDir)); } catch { }

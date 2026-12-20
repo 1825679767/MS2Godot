@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// "ItemEnchantDialog", movie uiitemenchantdialog). The state is <see cref="ItemEnchantBook"/>; this controller binds the two
 /// item bags, writes the movie's setEnchantInfo / setEnchantResult objects from it, handles the movie's callbacks and runs the
 /// confirm box chain (refund, enchanted ingredient, binding, protector, payback).
-/// The debug buttons stay hidden; onForceEnchant is answered at admin level 0x32.
+/// The debug buttons are shown and answered only in debug mode at admin level 0x32 and up; onForceEnchant is answered at 0x32.
 /// </summary>
 public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 {
@@ -296,6 +296,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 UpdateEnchantInfo();
                 BindIngredients();
                 PlaySystemSound?.Invoke(ItemChoiceSound);
+                BindDebugButtons();
                 break;
             case ItemEnchantMessage.ChargeChanged:
                 ModifiedExp();
@@ -316,6 +317,45 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     }
 
     Item Selected => Book.Find(Book.SelectedUid);
+
+    /// <summary>CInputKeyHandler::IsDebugMode: the four debug buttons are shown and answered only in it.</summary>
+    public Func<bool> DebugMode = () => InputKeyHandler.DebugMode;
+
+    /// <summary>The tail of the info packet's handler (uiitemenchantdialog.cpp:1007-1039): in the movie clip enchantListSelected
+    /// each of m_debugBtnFillIngredientUnit, m_debugBtnFillIngredient, m_debugBtnFillFailStack and m_debugBtnUseAllFailStack gets
+    /// vfunc_3(IsDebugMode), and its click handler only in debug mode. SendRequestItemEnchantMode19 (@0x1419c03d0) has no caller
+    /// in the client (no button, no movie callback), so it is not wired.</summary>
+    readonly HashSet<object> debugBound = new();
+
+    void BindDebugButtons()
+    {
+        if (Host.Child("enchantListSelected", Ani) is not { } list) return;
+        bool debug = DebugMode();
+        foreach (var (name, mode, extra) in new[] {
+            ("m_debugBtnFillIngredientUnit", (byte)0x10, 10),   // FUN_1419c6270: mode 16, uid, i32 10
+            ("m_debugBtnFillIngredient", (byte)0x10, 0),        // FUN_1419c6160: mode 16, uid, i32 0
+            ("m_debugBtnFillFailStack", (byte)0x11, 0),         // SendRequestItemEnchantMode17 (@0x1419c5f60)
+            ("m_debugBtnUseAllFailStack", (byte)0x12, 0) })     // SendRequestItemEnchantMode18 (@0x1419c6060)
+        {
+            if (Host.Child(name, list) is not { } button) continue;
+            Host.SetVisible(button, debug);
+            // Deliberate deviation: the client adds one click handler per info packet with no check (:1006-1039), so a click on
+            // retail sends once for every info packet received; here each button gets one handler, however often the info arrives.
+            if (!debug || !debugBound.Add(button)) continue;
+            byte m = mode; int x = extra;
+            Func<object[], object> click = _ => { SendDebugUid(m, x); return null; };
+            Host.Invoke(button, "addEventListener", "buttonClick", click, false, 0, false);   // ASButton::AddClickHandler
+        }
+    }
+
+    /// <summary>The four handlers' shared guards (uiitemenchantdialog.cpp:1434-1437 and the three like it): an open movie, admin
+    /// level 0x32 and up, and the uid in the movie's own m_lastGUID (TryGetString, FUN_140718350) that is not 0.</summary>
+    void SendDebugUid(byte mode, int extra)
+    {
+        if (Ani == null || GmLevel() < 0x32) return;
+        if (!ulong.TryParse(Rt.ToString(Host.Get(Ani, "m_lastGUID")), out ulong uid) || uid == 0) return;
+        Book.Send?.Invoke(new ItemEnchantDebugUidRequest(mode, (long)uid, extra));
+    }
 
     string Colored(int itemId, int rank) =>
         $"<FONT color='#{Model.Tables.Items.TextColor(rank):x}'>{Model.Tables.ItemName(itemId)}</FONT>";

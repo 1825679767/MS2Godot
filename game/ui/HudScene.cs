@@ -2112,6 +2112,13 @@ public partial class HudScene : Node, IUiStageHost
             OtherPlayerVisibility = MinimapOtherPlayerVisibility,
             SystemSound = key => FieldAudio.Instance?.PlayUi(key),
             HomePosition = MinimapHomePosition,
+            FieldId = fc.FieldId,
+            Buddies = CommunityBook(),
+            OwnHomeMapId = () => Ms2Godot.Net.LiveSession.Instance?.Home is { HasNoHome: false, Info: { } hi } ? hi.Field20 : null,
+            HousePosition = MinimapHousePosition,
+            BuddyHomeAddress = b => Ms2Godot.Net.LiveSession.Instance is { } bl
+                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName) : b.HomeName,
+            MapNameOf = id => hudModel.Tables.MapName(id) ?? "",
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
             RememberState = Settings.RememberUtilityPanels,
@@ -2149,6 +2156,11 @@ public partial class HudScene : Node, IUiStageHost
     Vec3? MinimapHomePosition() =>
         Ms2Godot.Net.LiveSession.Instance is { } live && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Map: { } map }
             ? Ms2.Ui.Hud.MinimapController.HomePositionOf(live.Home, live.FieldId, map.Entities) : null;
+
+    /// <summary>CubeMapInformationService::TryGetHouseMarkPosition for a plot of the field the player is on.</summary>
+    Vec3? MinimapHousePosition(int plot) =>
+        GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Map: { } map }
+            ? Ms2.Ui.Hud.MinimapController.SalePostPosition(plot, map.Entities) : null;
 
     Action unwatchMinimapPing;
 
@@ -2270,7 +2282,7 @@ public partial class HudScene : Node, IUiStageHost
         // (none without the table: no portal npcs and no taxi, the other marks still placed)
         var meta = FieldMeta.EntryOf(assets.Packs) != null ? QuestMapGraph.SharedMeta(assets.Packs) : null;
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
-            meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys);
+            meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
         // RegisterPortal's AddProxyObject): an xblock portal the server never lists has no proxy and no mark, a spawned one
@@ -2287,13 +2299,15 @@ public partial class HudScene : Node, IUiStageHost
             {
                 int field = fc.FieldId, target = p.TargetField, type = (int)p.Entity.Number("PortalType"), id = p.Id;
                 bool own = p.Visible && p.Entity.Bool("MinimapIconVisible", true);
-                var e = icons.Portal(field, target, type, own, true);
+                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible);
                 if (e == null) continue;
                 var at = p.Position;
                 marks.Add(new()
                 {
                     Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
-                    PortalVisible = () => own, FromPortal = () => icons.Portal(field, target, type, own, true),
+                    PortalVisible = () => own,
+                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible),
+                    PortalDest = () => target > 0 && icons.IsIndoor(target) ? target : 0,
                 });
             }
         static bool IsModel(FieldEntity e, string model) =>

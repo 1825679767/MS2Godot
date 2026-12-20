@@ -32,9 +32,16 @@ public sealed partial class MinimapController
     public static Vec3? HomePositionOf(OwnHome home, int? fieldId, System.Collections.Generic.IEnumerable<FieldEntity> entities)
     {
         if (home == null || home.HasNoHome || home.Info is not { } info || fieldId != info.Field20 || entities == null) return null;
+        return SalePostPosition(info.Field24, entities);
+    }
+
+    /// <summary>TryGetHouseMarkPosition's point for a group: the field's last MS2SalePost entity of that CubeSalableGroup.</summary>
+    public static Vec3? SalePostPosition(int group, System.Collections.Generic.IEnumerable<FieldEntity> entities)
+    {
         Vec3? at = null;
+        if (entities == null) return null;
         foreach (var e in entities)
-            if (e.HasMixin("MS2SalePost") && int.TryParse(e.Get("CubeSalableGroup"), out int g) && g == info.Field24) at = e.Position;
+            if (e.HasMixin("MS2SalePost") && int.TryParse(e.Get("CubeSalableGroup"), out int g) && g == group) at = e.Position;
         return at;
     }
 

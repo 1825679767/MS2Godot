@@ -859,6 +859,55 @@ public class ItemEnchantDialogTests
 
     [GameData]
     [Test]
+    public void TheDebugButtonsAreHiddenOutsideDebugModeAndSendModes16To18InIt()
+    {
+        var r = new Rig();
+        r.Add(5);
+        r.C.GmLevel = () => 0x32;
+        var ani = r.Host.Child("m_enchantAni");
+        r.Select(5, r.Info(5));
+        var list = r.Host.Child("enchantListSelected", ani);
+        if (list == null) Assert.Ignore("the movie has no enchantListSelected");
+        var names = new[] { "m_debugBtnFillIngredientUnit", "m_debugBtnFillIngredient", "m_debugBtnFillFailStack", "m_debugBtnUseAllFailStack" };
+        foreach (var n in names)
+            if (r.Host.Child(n, list) is { } b) Assert.That(Rt.ToBoolean(r.Host.Get(b, "visible")), Is.False, n);
+
+        r.C.DebugMode = () => true;
+        r.Sent.Clear();
+        r.Select(5, r.Info(5));
+        r.Select(5, r.Info(5));   // a second info must not double the handler
+        r.Sent.Clear();
+        foreach (var n in names)
+        {
+            var b = r.Host.Child(n, list);
+            if (b == null) continue;
+            Assert.That(Rt.ToBoolean(r.Host.Get(b, "visible")), Is.True, n);
+            r.Host.Invoke(b, "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        }
+        var sent = r.Sent.OfType<ItemEnchantDebugUidRequest>().Select(x => (x.Mode, x.Uid, x.Extra)).ToList();
+        Assert.That(sent, Is.EqualTo(new[] { ((byte)0x10, 5L, 10), ((byte)0x10, 5L, 0), ((byte)0x11, 5L, 0), ((byte)0x12, 5L, 0) }));
+
+        // the uid is the movie's own m_lastGUID (uiitemenchantdialog.cpp:1434-1437), not the picked item: 0 sends nothing
+        var fire = () => r.Host.Invoke(r.Host.Child(names[2], list), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(Rt.ToString(r.Host.Get(ani, "m_lastGUID")), Is.EqualTo("5"));
+        r.Host.Set(ani, "m_lastGUID", "9");
+        r.Sent.Clear();
+        fire();
+        Assert.That(r.Sent.OfType<ItemEnchantDebugUidRequest>().Select(x => x.Uid), Is.EqualTo(new[] { 9L }));
+        r.Host.Set(ani, "m_lastGUID", "0");
+        r.Sent.Clear();
+        fire();
+        Assert.That(r.Sent, Is.Empty, "a zero m_lastGUID returns without a packet");
+        r.Host.Set(ani, "m_lastGUID", "5");
+
+        r.C.GmLevel = () => 0x31;
+        r.Sent.Clear();
+        r.Host.Invoke(r.Host.Child(names[2], list), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(r.Sent, Is.Empty, "below admin level 0x32 nothing is sent");
+    }
+
+    [GameData]
+    [Test]
     public void ForceEnchantSendsModeFifteenOnlyAtAdminLevel()
     {
         var r = new Rig();

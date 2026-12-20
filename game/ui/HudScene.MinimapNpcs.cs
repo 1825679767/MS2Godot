@@ -25,6 +25,9 @@ public partial class HudScene
         var live = Ms2Godot.Net.LiveSession.Instance;
         var talk = fc.Talk;
         Func<string, string> common = model.Tables.Common;
+        Ms2.Formats.World.QuestMaskTable maskTable = null;
+        try { maskTable = World.FieldContents.Masks(assets.Packs); } catch (Exception) { }      // no table: every npc passes
+        c.PortalNpcMaskPass = (field, npc) => live == null || maskTable == null || maskTable.CheckNpc(field, npc, live.QuestStatusOf);
         c.NpcQuest = id => talk?.MinimapQuest(id, PlayerLevel, common) ?? NpcQuestMarks.Minimap.None;
         // CQuestNavigator::HasMap / HasNpc: the minimap opens before the navigator, so they read it when asked
         c.QuestTargetNpc = id => questNavigator?.Context.NpcIds.Contains(id) == true;

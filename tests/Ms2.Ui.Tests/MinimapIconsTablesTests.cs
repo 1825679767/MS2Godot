@@ -73,11 +73,71 @@ public class MinimapIconsTablesTests
         int withNpc = 0;
         foreach (int field in fieldNpcs.Keys.Concat(meta.FieldNpcs.Keys).Distinct())
         {
-            var a = before.PortalNpc(field);
-            Assert.That(after.PortalNpc(field)?.Id, Is.EqualTo(a?.Id), $"field {field}");
+            var a = before.PortalNpc(0, field);
+            Assert.That(after.PortalNpc(0, field)?.Id, Is.EqualTo(a?.Id), $"field {field}");
             if (a != null) withNpc++;
             Assert.That(after.HasTaxi(field), Is.EqualTo(before.HasTaxi(field)), $"field {field} taxi");
         }
         Assert.That(withNpc, Is.GreaterThan(0), "no field has a portal npc");
+    }
+
+    /// <summary>IsNpcInField runs FUN_1406fbb50 on the destination: the portal npc whose (npc, field) pair has a time window is
+    /// skipped while the window is shut, and found again once it is open.</summary>
+    [Test]
+    [GameData]
+    public void PortalNpcSkipsAnNpcOutsideItsTimeWindow()
+    {
+        using var packs = Packs();
+        var meta = FieldMeta.Load(packs);
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var plain = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys);
+        int field = meta.FieldNpcs.Keys.First(f => plain.PortalNpc(0, f) != null);
+        int npc = plain.PortalNpc(0, field).Id;
+        bool open = false;
+        var timed = new HashSet<(int Npc, int Field)> { (npc, field) };
+        var icons = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys, null, timed, (n, f) => open);
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.Not.EqualTo(npc), "shut window");
+        open = true;
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.EqualTo(npc), "open window");
+    }
+
+    [Test]
+    [GameData]
+    public void GroupNpcsFromAnOutdoorFieldSkipsAnNpcOutsideItsWindowInAClosureField()
+    {
+        using var packs = Packs();
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var fieldNpcs = new Dictionary<int, List<int>> { [100] = new() { 1 }, [200] = new() { 2 } };
+        var timed = new HashSet<(int Npc, int Field)> { (2, 200) };
+        bool open = false;
+        var icons = new MinimapIcons(packs, npcs, text, fieldNpcs, Array.Empty<int>(), g => new[] { 100, 200 }, timed, (n, f) => open);
+        Assert.That(icons.IsIndoor(0), Is.False);
+        Assert.That(icons.GroupNpcs(0, 100), Is.EqualTo(new[] { 1 }), "shut window in the closure field");
+        open = true;
+        Assert.That(icons.GroupNpcs(0, 100), Is.EqualTo(new[] { 1, 2 }), "open window");
+    }
+
+    [Test]
+    [GameData]
+    public void PortalNpcNeedsItsOwnWindowOpenInTheDestinationWhenAClosureFieldListsIt()
+    {
+        using var packs = Packs();
+        var meta = FieldMeta.Load(packs);
+        var npcs = new NpcTable(packs, "en");
+        var text = new GameStrings(packs, "en");
+        var plain = new MinimapIcons(packs, npcs, text, meta.FieldNpcs, meta.TaxiStations.Keys);
+        int field = meta.FieldNpcs.Keys.First(f => plain.PortalNpc(0, f) != null);
+        int npc = plain.PortalNpc(0, field).Id;
+        int other = 99999999;
+        var fieldNpcs = new Dictionary<int, List<int>> { [field] = new() { npc }, [other] = new() { npc } };
+        var timed = new HashSet<(int Npc, int Field)> { (npc, field) };
+        bool open = false;
+        var icons = new MinimapIcons(packs, npcs, text, fieldNpcs, Array.Empty<int>(), g => new[] { g, other }, timed, (n, f) => open);
+        Assert.That(icons.GroupNpcs(0, field), Is.EqualTo(new[] { npc }), "listed through the other closure field");
+        Assert.That(icons.PortalNpc(0, field), Is.Null, "its pair in the destination is shut");
+        open = true;
+        Assert.That(icons.PortalNpc(0, field)?.Id, Is.EqualTo(npc));
     }
 }
