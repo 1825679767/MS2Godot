@@ -23,6 +23,12 @@ public sealed class CharacterFolder : ICharacterFolder
         dir = $"user://Config/{AccountId}/{CharacterId}";
     }
 
+    CharacterFolder(string dir) => this.dir = dir;
+
+    /// <summary>The install's own folder, user://Config beside GameOption.xml: settings kept for every account and
+    /// character on this install (the dungeon revive badge's place).</summary>
+    public static CharacterFolder ForInstall() => new("user://Config");
+
     /// <summary>A hud shot's folder (--ui-folder account,character), for a scene without a chosen character.</summary>
     public static CharacterFolder Shot;
 
