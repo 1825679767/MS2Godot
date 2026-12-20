@@ -31,6 +31,7 @@ public class AnimatedWeaponCubeSweepTests
     public void EveryWeaponCubeAndLiftWhoseModelAnimatesItselfIsCounted(string variable, int weapons, int animatedWeapons, int lifts, int animatedLifts,
         int particleWeapons, int particleLifts, string models)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS counts pin KMS maps and models");
         using var packs = new PackSet(RcGap.Data(variable));
         var flats = new FlatLibrary(packs);
         var assets = AssetIndex.For(packs);

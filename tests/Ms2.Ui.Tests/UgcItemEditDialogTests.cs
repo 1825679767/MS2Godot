@@ -370,7 +370,7 @@ public class UgcItemEditDialogTests
             Assert.That((string)row["salePrice"], Does.Contain(sale.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)), "design " + d.ItemId);
             Assert.That(row["price"], Is.EqualTo(d.Price != sale ? AchieveTexts.Group(d.Price) : ""), "design " + d.ItemId);
         }
-        Assert.That(rows, Is.EqualTo(DataSets.Name == "gms2" ? 126 : 130), "visible designs with a row: the data changed");
+        Assert.That(rows, Is.EqualTo(DataSets.HoldsKmsData ? 130 : 126), "visible designs with a row: the data changed");
 
         r.Ready();
         int count = r.Count;

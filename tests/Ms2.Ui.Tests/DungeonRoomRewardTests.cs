@@ -241,6 +241,7 @@ public class DungeonRoomRewardTests
     public void BlaknovNo1ListsTheJobsWeaponAndTheBoxsSharedItems(int job, int weapon)
     {
         if (DataSets.Name != "kms") Assert.Ignore("the KMS reward box of the room");
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS reward box of the room");
         var t = Tables();
         var room = t.DungeonRooms.RoomList.FirstOrDefault(r => r.Id == 21015001);
         if (room == null) Assert.Ignore("no Blaknov No. 1");
