@@ -225,6 +225,61 @@ public class MessageBoxTests
         Assert.That(errors, Is.Empty);
     }
 
+    /// <summary>UIGroupMessenger OnMessage (uigroupmessenger.cpp:555 @0x141949130): msg 0 takes no tag, so the edit box
+    /// (0x15 "groupEdit") and the leave box (1 "groupExit") are answered as UIMsg 0x7d1 (uimessagebox.cpp:872-890), and
+    /// each answer ends with FUN_14151f200: OK and Cancel both close the box; OK renames the window, a leave OK sends
+    /// the leave.</summary>
+    [Test]
+    [GameData]
+    public void TheGroupEditAndLeaveBoxesCloseOnEitherButton()
+    {
+        var (h, c) = Load();
+        var sent = new List<IOutPacket>();
+        var b = new GroupMessengerBrowserController
+        {
+            Common = id => $"c{id:x} {{0}}", LocalName = () => "Me", LocalCharacterId = () => PartyFixture.SelfCharacterId,
+        };
+        b.Book.Common = b.Common;
+        b.Book.Send = sent.Add;
+        b.Book.LocalName = b.LocalName;
+        b.Book.Messenger = () => b;
+        b.OpenWindow = _ => true;
+        b.Names.Model = new UiModel(null) { HasLocalPlayer = true };
+        b.Book.AddChat(new GroupChat { Oid = 7 }.With(PartyFixture.SelfCharacterId));
+        b.OpenJoinedChatWindows();
+        var w = b.FindWindowByGroupId(7);
+        string before = w.Name;
+
+        void Open(string callback)
+        {
+            w.OnCallback(callback, System.Array.Empty<object>());
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            Assert.That(MessageBoxQueue.Current(), Is.Not.Null, callback + " shows its box");
+        }
+
+        Open("onShowConfigDialog");
+        Assert.That(MessageBoxQueue.Current().Extra, Is.EqualTo(GroupMessengerController.EditTag));
+        Click(h, "m_button1");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "Cancel closes the edit box");
+        Assert.That(w.Name, Is.EqualTo(before));
+
+        Open("onShowConfigDialog");
+        Assert.That(c.SetInputText(MessageBoxQueue.Current(), "Renamed"), Is.True);
+        Click(h, "m_button0");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "OK closes the edit box");
+        Assert.That(w.Name, Is.EqualTo("Renamed"));
+
+        Open("onLeaveGroupMessenger");
+        Click(h, "m_button1");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "No closes the leave box");
+        Assert.That(sent, Is.Empty);
+        Open("onLeaveGroupMessenger");
+        Click(h, "m_button0");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "Yes closes the leave box");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatLeaveRequest(7, 0) }));
+        Assert.That(errors, Is.Empty);
+    }
+
     [Test]
     public void TypesTakeTheirButtonPresets()
     {

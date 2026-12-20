@@ -144,11 +144,13 @@ public class GroupMessengerTests
         b.Book.AddChat(Chat(7));
         b.OpenJoinedChatWindows();
         var w = b.FindWindowByGroupId(7);
-        Assert.That(w.OnMessageBox(null, 1, GroupMessengerController.ExitTag), Is.True);
+        Assert.That(w.OnMessageBox(null, 0, GroupMessengerController.ExitTag), Is.False, "msg 0 takes no tag");
+        w.OnGroupMessage(null, GroupMessengerController.ExitTag, 1, null);
         Assert.That(sent, Is.Empty);
-        Assert.That(w.OnMessageBox(null, 0, GroupMessengerController.ExitTag), Is.True);
+        w.OnGroupMessage(null, GroupMessengerController.ExitTag, 0, null);
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatLeaveRequest(7, 0) }));
-        Assert.That(w.OnMessageBox(null, 0, "other"), Is.False);
+        w.OnGroupMessage(null, "groupList", 0, null);
+        Assert.That(sent, Has.Count.EqualTo(1));
     }
 
     [Test]

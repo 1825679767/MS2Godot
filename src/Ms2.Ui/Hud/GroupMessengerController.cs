@@ -20,7 +20,7 @@ namespace Ms2.Ui.Hud;
 /// profile icons resolve via <see cref="GroupMessengerBrowserController.ProfileImagePath"/>, and profile picture updates
 /// flush after 10 s via <see cref="Tick"/> (vfunc_15 :538, FUN_14194d6f0 :1355).
 /// </summary>
-public sealed class GroupMessengerController : UiController, IMessageBoxListener
+public sealed class GroupMessengerController : UiController, IMessageBoxListener, IMessageBoxGroupListener
 {
     /// <summary>FUN_141ad9e50 reopens it after a field move (the windows are the group messenger browser's (0x4e93), not the registry's).</summary>
     public override bool ReopenedAtFieldEnter => true;
@@ -659,33 +659,37 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// chat (SendGroupChatMode4 flag 0). STILL-OPEN: the platform check (IClientPlatform vfunc_37) is not ported and
     /// lets the name through.
     /// </summary>
-    public bool OnMessageBox(MessageBoxController sender, int button, string tag)
+    public bool OnMessageBox(MessageBoxController sender, int button, string tag) => false;   // msg 0: UIDialog::OnMessage takes none
+
+    /// <summary>The UIMsg 0x7d1 arm of OnMessage above (uigroupmessenger.cpp:555 @0x141949130): the box's answer comes with
+    /// its movie object, and each arm that answers ends with FUN_14151f200 (the queue's next box), so the box closes.</summary>
+    public void OnGroupMessage(MessageBoxController sender, string group, int button, object movieBox)
     {
-        if (tag == EditTag)
+        if (group == EditTag)
         {
             if (button == 0)
             {
-                var movieBox = sender.CurrentBox?.MovieBox;
-                if (movieBox != null && !Rt.IsNullish(sender.Host.Get(movieBox, "m_textInput")))
+                if (movieBox == null || Rt.IsNullish(movieBox)) movieBox = sender?.MovieBox();
+                if (movieBox != null && !Rt.IsNullish(movieBox) && sender.Host.Get(movieBox, "m_textInput") is { } input && !Rt.IsNullish(input))
                 {
-                    string name = sender.InputText(sender.CurrentBox);
-                    if (NameTaken(name)) return false;
+                    string name = Rt.ToString(sender.Host.Get(input, "text")) ?? "";
+                    if (NameTaken(name)) return;
                     Name = name;
                 }
-                if (movieBox != null && sender.Host.Get(movieBox, "m_slider0") is AsObject slider)
+                if (movieBox != null && !Rt.IsNullish(movieBox) && sender.Host.Get(movieBox, "m_slider0") is AsObject slider)
                     alpha = (int)Rt.ToNumber(sender.Host.Get(slider, "position"));
                 RefreshWindow();
                 browser.RefreshWindowList();
             }
             SaveTransform();
-            return true;
+            MessageBoxQueue.Next();
+            return;
         }
-        if (tag == ExitTag)
+        if (group == ExitTag)
         {
             if (button == 0) browser.Book.SendLeave(GroupId, 0);
-            return true;
+            MessageBoxQueue.Next();
         }
-        return false;
     }
 
     /// <summary>
