@@ -12,8 +12,10 @@ namespace Ms2Godot;
 /// <see cref="Cell"/> the cell key of the entity's Position property (FUN_1408a13d0, what PCBase::vfunc_68 keeps of the hit
 /// report's entity as m_unk_af4, pcbase.cpp:1800-1801; <see cref="NoCell"/> for a shape with no entity) and
 /// <see cref="CoupleBlocked"/> whether the entity refuses couple emotion placement (statecoupleemotion.cpp:1298-1309).
+/// <see cref="Unseen"/>: the shape has nothing drawn where it stands, a GeneratePhysX box of an entity with no NifAsset (a
+/// trigger mesh's invisible wall) or a PhysXWhitebox; a climb takes no hold on it (Movement.ClimbProbe.WallInFront).
 /// </summary>
-public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false)
+public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false, bool Unseen = false)
 {
     public const int NoKind = int.MinValue;
     /// <summary>PCBase m_unk_af4's first value (pcbase.cpp:789), never a key FUN_1408a13d0 makes (it packs three bytes).</summary>
@@ -228,6 +230,27 @@ public static class ColliderTags
             owner.HasMeta(FieldBuilder.BreakableMeta) ? (string)owner.GetMeta(FieldBuilder.BreakableMeta) : null,
             CoupleBlocked: owner.HasMeta(FieldBuilder.CoupleBlockedMeta) && (bool)owner.GetMeta(FieldBuilder.CoupleBlockedMeta));
     }
+
+    /// <summary>Whether a hit's shape is <see cref="ShapeTag.Unseen"/>: only a field body's shapes can be. The body comes
+    /// from <see cref="bodies"/>, so a ray does not look the instance up again.</summary>
+    public static bool Unseen(ulong colliderId, int shape) =>
+        shape >= 0 && Body(colliderId) is { } fb && shape < fb.ShapeCount && fb.Tag(shape).Unseen;
+
+    /// <summary>The field body of a hit's collider id (null for any other collider), by id the way
+    /// <see cref="ColliderGroups.Of"/> keeps the groups; <see cref="ColliderGroups.Clear"/> empties both. A collider that is
+    /// no field body is kept too, as null, so it is not looked up again on the next ray.</summary>
+    static readonly System.Collections.Generic.Dictionary<ulong, FieldBody> bodies = new();
+
+    static FieldBody Body(ulong colliderId)
+    {
+        if (bodies.TryGetValue(colliderId, out var fb)) return fb;
+        fb = GodotObject.InstanceFromId(colliderId) as FieldBody;
+        bodies[colliderId] = fb;
+        return fb;
+    }
+
+    /// <summary>Drops the field bodies <see cref="Unseen"/> keeps (<see cref="ColliderGroups.Clear"/>).</summary>
+    internal static void ClearBodies() => bodies.Clear();
 
     /// <summary>The collider's PropCollisionGroup: a field body's <see cref="FieldBody.Group"/>, a node's GroupMeta, else 0.</summary>
     public static int Group(GodotObject collider) =>

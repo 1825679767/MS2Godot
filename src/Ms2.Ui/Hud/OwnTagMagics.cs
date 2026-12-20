@@ -243,6 +243,14 @@ public sealed class OwnTagMagics
             if (m.SceneEffect) into.Add(new MagicSceneEffect(m.Key, MagicEffect(m.Attack), m.Current, m.SceneX, m.SceneY, m.SceneZ, m.Culled, m.OwnerId, m.SkillId));
     }
 
+    /// <summary>Every magic still alive, scene effect or not, as a <see cref="MagicSceneEffect"/> (its file empty when it
+    /// shows none), for the checks that follow a magic's flight.</summary>
+    public void LiveMagics(List<MagicSceneEffect> into)
+    {
+        foreach (var m in live)
+            into.Add(new MagicSceneEffect(m.Key, m.SceneEffect ? MagicEffect(m.Attack) : "", m.Current, m.SceneX, m.SceneY, m.SceneZ, m.Culled, m.OwnerId, m.SkillId));
+    }
+
     /// <summary>Adds the target keep effect of each kept magic that has one (<see cref="MagicTargetKeepEffect"/>) to
     /// <paramref name="into"/>: CMagic::Init plays it (FUN_141464b40, magicdata.cpp:707) on the record's target when the target
     /// id is set, the attack row is there and its arrow is not nonTarget 1 (:2136-2145), and the dtor stops it (:409), so it

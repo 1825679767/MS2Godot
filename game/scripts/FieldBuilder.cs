@@ -1505,7 +1505,7 @@ public sealed partial class FieldBuilder
                         // whitebox is the hit report's entity
                         var whitebox = BoxOf(new Vector3((float)d.X, (float)d.Y, (float)d.Z));
                         bodies.Add(Chunk(e.Position, (int)e.Number("PropCollisionGroup")), whitebox, xf,
-                            new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e)));
+                            new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e), Unseen: true));
                         npcGround.Add(whitebox, xf);
                         Whiteboxes++;
                     }
@@ -1726,7 +1726,8 @@ public sealed partial class FieldBuilder
                     var box = generated ?? GeneratePhysXBox(e, out generatedAt);
                     var into = Body(GeneratedBoxGroup);
                     cube?.Shapes.Add((into, into.ShapeCount));
-                    bodies.Add(into, box, generatedAt, tag with { Kind = group });
+                    // with no NifAsset the box is all there is of the entity, and nothing of it is drawn (ShapeTag.Unseen)
+                    bodies.Add(into, box, generatedAt, tag with { Kind = group, Unseen = llid == null });
                     Boxes++;
                 }
             }
