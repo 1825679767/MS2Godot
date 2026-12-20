@@ -102,7 +102,44 @@ public sealed class GameStrings
                 if (d.TryGetValue(id, out string left) && IsBareKey(left)) d.Remove(id);
         // a marker no language has a real text for is no text: the id is "" for every surface, never the raw key
         foreach (var id in d.Where(kv => IsUntranslated(kv.Value)).Select(kv => kv.Key).ToList()) d.Remove(id);
+        FixPlurals(name, valueAttr, d);
         return ExpandObjectWords(name, valueAttr, d);
+    }
+
+    /// <summary>
+    /// The plural name tables of an English client (the singular words never read them): a row that is only the data marker ":s",
+    /// ends in it ("Gem Box:s", the kr rows are "&lt;Korean name&gt;:s"), or holds Hangul is no plural name, and the client prints
+    /// the row as it is ("Gather &lt;Hangul&gt;:s (9/20)"). This client builds the plural from the singular English name
+    /// (<see cref="EnglishPlural"/>), the text before the marker when it is English. A row without the marker and without Hangul
+    /// stays as it is, and so does a name that is Hangul in the singular table too (no "s" after Korean). The kr, jp and cn
+    /// clients read no plural table.
+    /// </summary>
+    void FixPlurals(string name, string valueAttr, Dictionary<string, string> d)
+    {
+        string singular = name.ToLowerInvariant() switch { "itemnameplural" => "itemname", "npcnameplural" => "npcname", _ => null };
+        if (singular == null || valueAttr != "name" || d.Count == 0) return;
+        if ((Languages.FirstOrDefault() ?? "").ToLowerInvariant() is "kr" or "jp" or "cn") return;
+        IReadOnlyDictionary<string, string> names = null;
+        foreach (var (id, value) in d.ToList())
+        {
+            bool marked = value.EndsWith(":s", StringComparison.Ordinal);
+            if (!marked && !HasHangul(value)) continue;
+            string own = marked ? value[..^2].TrimEnd() : "";
+            string basis = own.Length != 0 && !HasHangul(own) ? own : (names ??= Shared(singular)).GetValueOrDefault(id, "");
+            if (basis.Length == 0) basis = own;
+            d[id] = HasHangul(basis) ? basis : EnglishPlural(basis);
+        }
+    }
+
+    /// <summary>Simple English plural of a name: consonant + y gives ies; s, x, z, ch and sh give es; else s. A name that does not end in a letter stays.</summary>
+    public static string EnglishPlural(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !char.IsLetter(name[^1])) return name;
+        char c = char.ToLowerInvariant(name[^1]);
+        string lower = name.ToLowerInvariant();
+        if (c == 'y' && name.Length > 1 && "aeiou".IndexOf(lower[^2]) < 0 && char.IsLetter(name[^2])) return name[..^1] + "ies";
+        if (c is 's' or 'x' or 'z' || lower.EndsWith("ch", StringComparison.Ordinal) || lower.EndsWith("sh", StringComparison.Ordinal)) return name + "es";
+        return name + "s";
     }
 
     [ThreadStatic] static HashSet<string> expanding;
