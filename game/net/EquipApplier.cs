@@ -482,10 +482,16 @@ public sealed partial class EquipApplier
         EquipItem held = null, IReadOnlyList<EquipItem> tagged = null, Ms2.Ui.Hud.PcItemUse.WornRule rule = null)
     {
         var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
-        var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
+        // dressed before: the last look's models and glows come off first (as Reapply frees a changed slot's), and the body
+        // meshes are the ones it kept, read as they were before it hid them; else each Apply leaves its parts beside the new ones
+        bool again = looks.TryGetValue(visual, out var before) && before.Skel == skel;
+        if (again) Undress(before);
+        var bodyNodes = again ? before.BodyNodes.Where(GodotObject.IsInstanceValid).ToList()
+            : skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
-            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible), Rule = rule };
-        look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
+            BodyShown = bodyNodes.ToDictionary(n => n, n => again && before.BodyShown.TryGetValue(n, out var shown) ? shown : n.Visible),
+            Rule = rule };
+        look.Wind = before?.Wind ?? new Look.WindGate();
         look.EffectsHidden = before?.EffectsHidden == true;
         if (rule == null && before != null) look.Rule = before.Rule;   // dressed again: the same wearer
         looks.AddOrUpdate(visual, look);
@@ -914,6 +920,17 @@ public sealed partial class EquipApplier
             top.Name = "old_" + top.Name;        // a rebuilt model of the same item keeps its name
             top.QueueFree();
         }
+    }
+
+    /// <summary>Frees every model and enchant glow a look hung on the body (its parts' nodes under the skeleton), for an Apply
+    /// over it; the idle effects go with PlayIdleEffects, which frees every item effect node first.</summary>
+    static void Undress(BuiltLook look)
+    {
+        foreach (var part in look.Parts.Values) FreeNodes(look, part);
+        look.Parts.Clear();
+        foreach (var g in look.GlowNodes)
+            if (GodotObject.IsInstanceValid(g) && !g.IsQueuedForDeletion()) { g.Name = "old_" + g.Name; g.QueueFree(); }
+        look.GlowNodes.Clear();
     }
 
     static void FreeEffects(Node3D model, int itemId)
@@ -3153,7 +3170,10 @@ public sealed partial class EquipApplier
             catch (Exception ex) { GD.PushWarning($"item {item.Id} Idle_A: {ex.Message}"); }
         }
         // the model then follows the wearer's body sequences (CEquipment::FUN_1411e8b60, equipment.cpp:1831-1844)
-        kfmFollows.GetOrCreateValue(skel.GetParent()).Add(follow);
+        // the models a put-off or a re-dress freed leave the list here (FollowKfms drops them only when the body plays a sequence)
+        var follows = kfmFollows.GetOrCreateValue(skel.GetParent());
+        follows.RemoveAll(f => !GodotObject.IsInstanceValid(f.Player) || f.Player.IsQueuedForDeletion());
+        follows.Add(follow);
         var made = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         foreach (var mi in made) mi.SetMeta("mesh", mi.Name.ToString());
         // ModelBuilder.Build marks each mesh node with its ModelMesh's index (names repeat, and Godot rewrites some)
