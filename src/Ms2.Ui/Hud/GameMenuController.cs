@@ -146,6 +146,7 @@ public sealed class GameMenuController : UiController
         SetNotifyRedCircle(0x16, redCircleHome);
         SetNotifyRedCircle(7, redCircleOption);
         UpdateAdventureBarCount();
+        UpdateEventPopups();                             // UpdateEventPopups (uigamemenudialog.cpp:1506)
         UpdateSkillUpgradeNotify();                      // UpdateSkillUpgradeNotify (uigamemenudialog.cpp:1507)
         UpdateCharacterAbilityNotify();                  // FUN_141938850 (uigamemenudialog.cpp:1508)
         UpdateStatPointNotify();                         // vfunc_oa0_29 (uigamemenudialog.cpp:1509)
@@ -604,13 +605,36 @@ public sealed class GameMenuController : UiController
     public void OnDailyReset() => UpdateQuestMenu();
 
     /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566), its "QuestTag" branch: the quest button
-    /// (UpdateQuestMenu), whose postbox quests read the running quest tags. Returns whether it ran.
-    /// STILL-OPEN: its IsAffectedBy dirty mark and the SurvivalKillExp / SurvivalTimeExp branch (FUN_14193a120).</summary>
+    /// (UpdateQuestMenu), whose postbox quests read the running quest tags, and its "SurvivalKillExp" / "SurvivalTimeExp" branch
+    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one ran.
+    /// STILL-OPEN: its IsAffectedBy dirty mark.</summary>
     public bool OnGameEventChanged(string name)
     {
-        if (name != "QuestTag") return false;
-        UpdateQuestMenu();
-        return true;
+        if (name == "QuestTag")
+        {
+            UpdateQuestMenu();
+            return true;
+        }
+        if (name is "SurvivalKillExp" or "SurvivalTimeExp")
+        {
+            UpdateEventPopups();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>UIGameMenuDialog::m_menuText (menu id to event popup text, written by the GameMenuPopup events) in its walk order
+    /// (<see cref="Ms2.Ui.GameMenuPopups.MenuTexts"/>).</summary>
+    public Func<IReadOnlyList<KeyValuePair<int, string>>> MenuTexts = () => Array.Empty<KeyValuePair<int, string>>();
+
+    /// <summary>UpdateEventPopups @0x1419384d0 (uigamemenudialog.cpp:1243-1251): for each (id, text) of the text map, the m_button
+    /// of the id's top entry (FindMenuItem(FUN_14193afc0(FindTopMenuId(id)))) gets setEventPopup(the id's entry name, text); the
+    /// movie shows the popup above the button for a text and hides it for "".</summary>
+    public void UpdateEventPopups()
+    {
+        if (Host?.Entity == null || Table == null) return;
+        foreach (var (id, text) in MenuTexts())
+            if (MenuItem(MenuName(Table.FindTopId(id))) is { } b) Host.Invoke(b, "setEventPopup", MenuName(id), text ?? "");
     }
 
     /// <summary>CQuestManager::FUN_1416d0920 (<see cref="Ms2.Quest.QuestRules.PostboxQuests"/>): the postbox quests the

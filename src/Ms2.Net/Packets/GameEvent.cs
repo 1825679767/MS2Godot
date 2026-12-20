@@ -96,6 +96,41 @@ public sealed record CollectItemGroupEvent(int Id, int EventId, string Name, lon
 /// reward rows, the ticket item id (m_20: the rps state's FUN_140b883c0 counts it in the inventory; the dialog reads only m_48), the key (m_48) the play count (user value 0x708) and the received list (0x709) are held under, and the end time.</summary>
 public sealed record RpsEvent(int Id, string Title, IReadOnlyList<RpsReward> Rewards, int UnreadValue, int Key, long EndTime);
 
+/// <summary>One GameEventBurningLevelup (BurningLevelupContext::Read @0x140404920, commonfiles/gameeventcontext.cpp:2022; the class at gameevent.h:194-230):
+/// the game event's id, the event id (m_eventId, the key of the attend values 2000-2004), the end time, the burning level range (m_beginLevel and
+/// m_endLevel, read as i32 and kept as u16), the bonus (m_burningBonus) and additional effect, the four popup string keys, the name tag symbol the
+/// event lends (m_equipNametagSymbolId), the target set (m_28), the reward items, and the jumping item with its target level (m_8c, u16), the
+/// tutorial end field and its three string keys (all empty and 0 when the bool before them is false).</summary>
+public sealed record BurningLevelupEvent(int Id, int EventId, long EndTime, int BeginLevel, int EndLevel, int BurningBonus, int AdditionalEffectId,
+    string SetCharacterPopupKey, string SetCharacterPopupBottomKey, string DescPopupKey, string RewardUiTitleKey, short EquipNametagSymbolId,
+    IReadOnlyList<int> Targets, IReadOnlyList<GuildStorageItem> RewardItems, GuildStorageItem? JumpingItem, int TargetLevel, int TutorialEndFieldId,
+    string JumpingItemDescPopupKey, string JumpingItemNotifyKey, string JumpingCompleteKey);
+
+/// <summary>One GameEventGameMenuPopup (commonfiles/gameevent.cpp:1456-1495, vfunc_4 @0x1403bf3c0): the base id, the game menu id whose
+/// entry gets the popup (an i16 widened to int) and the popup text.</summary>
+public sealed record GameMenuPopupEvent(int Id, int MenuId, string Text);
+
+/// <summary>One SaleCube of a GameEventSaleHousing (gameevent.h:1756, read by vfunc_4 @0x1403c39d0, gameevent.cpp:2459-2471): the
+/// housing filter it discounts (m_18, the multimap key), the price type it matches (m_1c, an ItemHousing priceCount) and the
+/// rate in 1/10000 (m_20). Both i16 fields are read sign-extended.</summary>
+public readonly record struct SaleCube(int Filter, int PriceType, int Rate);
+
+/// <summary>One GameEventSaleHousing (commonfiles/gameevent.cpp:2395-2475): the base id and its sale cubes in wire order (the
+/// CRBMultiMap keeps equal keys in insertion order).</summary>
+public sealed record SaleHousingEvent(int Id, IReadOnlyList<SaleCube> Cubes);
+
+/// <summary>One GameEventFieldEffect (commonfiles/gameevent.cpp:6240-6300, FieldEffectContext::Read @0x140405610, gameeventcontext.cpp:2149):
+/// the base id, the fields the event dresses (u8 count of i32 field ids) and the effect XML that replaces their map effect.</summary>
+public sealed record FieldEffectEvent(int Id, IReadOnlyList<int> FieldIds, string Effect)
+{
+    /// <summary>FieldEffectContext::HasField (@0x1404054d0): the field id is one of the event's.</summary>
+    public bool HasField(int fieldId)
+    {
+        foreach (int f in FieldIds) if (f == fieldId) return true;
+        return false;
+    }
+}
+
 /// <summary>One GameEventCashAttend (gameeventcontext.cpp:497): the event id, its begin and end (unix times), the AttendGiftData table whose
 /// groups are its days, the icon item (its name is the event's name, the button's slot shows it) and the description the tooltip shows.</summary>
 public sealed record CashAttendEvent(int Id, long Begin, long End, int TableId, int IconItem, string Desc);
@@ -257,7 +292,18 @@ public enum GameRuleSaleKind
     /// <summary>GameEventBlackMarketFeeDiscount (gameevent.cpp:1271-1325): SetBlackMarketFeeDiscount(rate, begin, end) (m_690,
     /// m_698, m_6a0), one value for the whole rule; vfunc_6 sets (-1, 0, 0).</summary>
     BlackMarketFeeDiscount,
+    /// <summary>GameEventSaleUGCDesign (gameevent.cpp:2259-2282): OnStart (@0x1403c2c90) SetSaleUgcDesignRate (@0x14047b9d0, m_8f0
+    /// under key 0), vfunc_6 (@0x1403c2cd0) RemoveSaleUgcDesignRate (@0x14047ba40).</summary>
+    UgcDesign,
 }
+
+/// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
+/// to text, in wire order (a repeated key keeps its last text when applied, as CRBMap::SetAt).</summary>
+public sealed record CustomTriggerStringEvent(int Id, IReadOnlyList<KeyValuePair<string, string>> Strings);
+
+/// <summary>GameEventWorldmapIcon (commonfiles/gameevent.cpp:3525-3570): the event id and its icon xml m_d0, a root element whose
+/// children each place one world map event tag (GameEventWorldmapIconCli::OnStart @0x140ce4e00, client/ms2/gameeventcli.cpp:859).</summary>
+public sealed record WorldmapIconEvent(int Id, string Xml);
 
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A
@@ -448,7 +494,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// <summary>The SaleLapenshardUpgradeRGB events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<LapenshardUpgradeSaleEvent> LapenshardUpgradeSaleEvents { get; init; } = Array.Empty<LapenshardUpgradeSaleEvent>();
 
-    /// <summary>The SaleGemStoneUpgrade, PetComposeSale and SaleRemake events of a kind 0, 1 or 3 message, in packet order.</summary>
+    /// <summary>The SaleGemStoneUpgrade, PetComposeSale, SaleRemake and SaleUGCDesign events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<GameRuleSaleEvent> GameRuleSaleEvents { get; init; } = Array.Empty<GameRuleSaleEvent>();
 
     /// <summary>The UGCMapContractSale and UGCMapExtensionSale events of a kind 0, 1 or 3 message, in packet order.</summary>
@@ -539,7 +585,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 for (int i = 0; i < n; i++)
                 {
                     string name = r.ReadUnicodeString();
-                    names.Add((name != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
+                    names.Add((BodyName(name) != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
                     if (!ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds, ruleSales))
                     {
                         truncated = true;     // Create failed (:144-147): the client returns here
@@ -570,6 +616,49 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     }
 
     /// <summary>
+    /// Every name <see cref="ReadBody"/> reads a body for, as its case labels spell it. CreateClassObject (@0x1401f7f50,
+    /// commonfiles/classobject.cpp:24-30) looks the class up in a case-insensitive map, so GameEventManagerCli::Create
+    /// (@0x140cebb30, gameeventmanagercli.cpp:248-257) builds the same class for a name in any case and keeps the name as sent
+    /// (SetName). The Maple2 server writes its own type names, two of them in another case than the class: SaleUgcDesign
+    /// (GameEventSaleUGCDesign) and RPS (GameEventRps).
+    /// </summary>
+    public static readonly IReadOnlyList<string> BodyNames = new[]
+    {
+        "AdventureLevelBonusExpRate", "ArcadeOpen", "AttendGift", "BattlePetSpawn", "BingoEvent", "BlackMarketFeeDiscount", "BlueMarble",
+        "BurningLevelup", "CashAttend", "CharacterCountRestricted", "ChatFiltering", "CollectItemGroup", "ConstructShowItem",
+        "CoupleDance", "CustomTriggerString", "DeleteUrlCache", "DTReward", "DungeonBonusReward", "DungeonEnterTimeLimit",
+        "DungeonExtraReward", "DungeonOpenPeriod", "DungeonRoomShutdown", "EnchantRate", "EpicRestart", "EventFieldPopup",
+        "ExchangeScrollSale", "Festival", "FieldEffect", "FieldShutdown", "FindDungeonHelperBonus", "FinishPayback", "FreeAirTaxi",
+        "Gallery", "GameMenuPopup", "GuildChampionship", "GuildCoin", "GuildEventFund", "GuildExp", "GuildFund", "GuildPersonalSkillSale",
+        "GuildSkillSale", "GuildVsGameOpen", "IgnoreConstructionLockEvent", "ItemBox", "ItemBuff", "ItemTradeRestriction",
+        "LevelUpPackage", "LobbyMap", "LoginNotice", "LongTermAttendGift", "MapleSurvivalPassBundle", "MassiveConstructionEvent",
+        "MasteryReduce", "MasteryReward", "MeratMarketNotice", "MeratMarketOpenTab", "MesoRevival", "NpcEventDrop", "NpcShopGivePoint",
+        "NpcShopResetPriceSale", "NpcShopTalk", "OnlinePatch", "Ontime", "PCBangSAHotTime", "PetBattleExp", "PetComposeSale", "PetMastery",
+        "PremiumMarketSale", "PublicTest", "QuestAdditionalReward", "QuestTag", "RankDuel", "Reactor", "ReturnUser", "Rps", "SAHotTime",
+        "SaleAutoFishing", "SaleAutoPlayInstrument", "SaleBeautyShop", "SaleChat", "SaleEnchant", "SaleGemStoneUpgrade", "SaleHousing",
+        "SaleItemsRestricted", "SaleLapenshardUpgradeRGB", "SalePetCrystal", "SaleRemake", "SaleSkillUpgrade", "SaleUGCDesign", "Shutdown",
+        "ShutdownBillboard", "ShutdownDesignersMarket", "ShutdownDummy", "ShutdownDungeonMatch", "ShutdownEnchantScroll",
+        "ShutdownFunctionItem", "ShutdownItemSocketTarget", "ShutdownItemSocketTargetGemStone", "ShutdownMapleSurvival",
+        "ShutdownMapleSurvivalPass", "ShutdownMapleSurvivalSquad", "ShutdownMastery", "ShutdownMasteryReward", "ShutdownMusicScoreMarket",
+        "ShutdownNoParam", "ShutdownNpcTalk", "ShutdownShop", "ShutdownSkillItem", "ShutdownSurvivalObserver", "ShutdownUGCBanner",
+        "ShutdownUGCDownload", "ShutdownUGCUpload", "Snowman", "StampEvent", "StampEventChar", "StarShop", "StringBoard",
+        "StringBoardLink", "TimeRunEvent", "TrafficOptimizer", "TransferItemBound", "TreeWatering", "UgcMapCommendationGM",
+        "UGCMapContractSale", "UGCMapExtensionSale", "UGCMapSaleCoupon", "UpdateString", "UserCondition", "WorldmapIcon"
+    };
+
+    static readonly Dictionary<string, string> bodyNameOf = BodyNameMap();
+
+    static Dictionary<string, string> BodyNameMap()
+    {
+        var m = new Dictionary<string, string>(BodyNames.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (string n in BodyNames) m.Add(n, n);
+        return m;
+    }
+
+    /// <summary>The case label of a sent name (<see cref="BodyNames"/>), the name itself when no class has it.</summary>
+    public static string BodyName(string name) => name != null && bodyNameOf.TryGetValue(name, out string n) ? n : name;
+
+    /// <summary>
     /// The vfunc_4 body of the class registered as "GameEvent" + <paramref name="name"/> (ClassObjectRegistrar: 125 names, and 21 Cli classes Create tries first, of which only TrafficOptimizerCli has its own vfunc_4).
     /// Reader slots (stream.h): ReadStringA is ReadUnicodeStringA, a unicode string on the wire; ReadString (DecodeStrA) is
     /// an ASCII string. Every body but MeratMarketNotice's starts with GameEvent::vfunc_4's i32 id (gameeventbase.cpp:196).
@@ -592,6 +681,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                                   List<UgcMapSaleEvent> ugcMapSales = null, List<TransferItemBoundEvent> transferBounds = null,
                                   List<GameRuleSaleEvent> ruleSales = null)
     {
+        name = BodyName(name);
         switch (name)
         {
             // GameEvent::vfunc_4 only (gameeventbase.cpp:196), the types that don't override it or call only it
@@ -729,7 +819,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
             case "LobbyMap": case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
-            case "SaleUGCDesign": case "GuildFund":
+            case "GuildFund":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":
@@ -783,10 +873,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
 
             // id, W: StringBoardLink (gameeventstringboard.cpp:109), UpdateString (gameevent.cpp:2625), RankDuel (:3075),
-            // MeratMarketOpenTab (:3506), WorldmapIcon (:3564)
-            case "StringBoardLink": case "UpdateString": case "RankDuel": case "MeratMarketOpenTab": case "WorldmapIcon":
+            // MeratMarketOpenTab (:3506)
+            case "StringBoardLink": case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
                 r.ReadInt(); W(r);
                 return true;
+
+            case "WorldmapIcon":          // vfunc_4 @0x1403c8370 (:3564-3570): id, W xml (m_d0)
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new WorldmapIconEvent(id, r.ReadUnicodeString()));
+                return true;
+            }
 
             // id, I, I: SaleChat (:618), PetMastery (:4048), NpcShopTalk (:5321),
             // NpcShopResetPriceSale (:5425)
@@ -814,9 +911,16 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
             case "SaleGemStoneUpgrade":   // a GameEventSale (gameevent.h:1260), read as it (:1952): id, I
             case "PetComposeSale":        // :4149-4153: id, I
+            case "SaleUGCDesign":         // a GameEventSale (gameevent.h:1344), read as it: id, I
             {
                 int id = r.ReadInt(), rate = r.ReadInt();
-                ruleSales?.Add(new GameRuleSaleEvent(name == "PetComposeSale" ? GameRuleSaleKind.PetCompose : GameRuleSaleKind.GemStoneUpgrade, id, rate));
+                var kind = name switch
+                {
+                    "PetComposeSale" => GameRuleSaleKind.PetCompose,
+                    "SaleUGCDesign" => GameRuleSaleKind.UgcDesign,
+                    _ => GameRuleSaleKind.GemStoneUpgrade,
+                };
+                ruleSales?.Add(new GameRuleSaleEvent(kind, id, rate));
                 return true;
             }
             case "EventFieldPopup":     // :1529: id, I (the field)
@@ -904,9 +1008,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 saleEvents?.Add(new PremiumMarketSaleEvent(id, rate, ids, r.ReadInt()));
                 return true;
             }
-            case "GameMenuPopup":       // :1482: id, i16, W
-                r.ReadInt(); r.ReadShort(); W(r);
+            case "GameMenuPopup":       // :1482, vfunc_4 @0x1403bf3c0: id, i16 (sign-extended), W
+            {
+                int id = r.ReadInt();
+                int menuId = r.ReadShort();
+                string text = r.ReadUnicodeString();
+                contexts?.Add(new GameMenuPopupEvent(id, menuId, text));
                 return true;
+            }
             case "DungeonExtraReward":  // :1899-1905: id, CAtlMap i32 n x (i32 key, I, I, I)
             {
                 int id = r.ReadInt();
@@ -952,11 +1061,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 dungeonRoom?.Add(new DungeonEnterTimeLimitEvent(id, ranges));
                 return true;
             }
-            case "SaleHousing":         // :2461: id, i32 n x (i16, i16, I)
+            case "SaleHousing":         // vfunc_4 @0x1403c39d0 (:2459): id, i32 n x (i16 filter, i16 price type, i32 rate)
             {
-                r.ReadInt();
-                uint n = (uint)r.ReadInt();
-                for (uint i = 0; i < n; i++) { r.ReadShort(); r.ReadShort(); r.ReadInt(); }
+                int id = r.ReadInt();
+                int n = r.ReadInt();
+                var cubes = new List<SaleCube>(Math.Clamp(n, 0, 256));
+                for (int i = 0; i < n; i++)
+                {
+                    int filter = r.ReadShort(), type = r.ReadShort();
+                    cubes.Add(new SaleCube(filter, type, r.ReadInt()));
+                }
+                contexts?.Add(new SaleHousingEvent(id, cubes));
                 return true;
             }
             case "EpicRestart":         // :2523: id, L, 3 x ReadStringA (unicode); OnStart is SetEpicRestart(id, end, m_d0, m_e0, m_d8)
@@ -1169,11 +1284,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 reactors?.Add(new ReactorEvent(id, eventId, max, end, fields));
                 return true;
             }
-            case "CustomTriggerString":  // :5577: id, CRBMap i32 n x (W, W)
+            case "CustomTriggerString":  // vfunc_4 @0x1403d03a0 (:5577): id, CRBMap i32 n x (W key, W text), SetAt each
             {
-                r.ReadInt();
+                int id = r.ReadInt();
                 uint n = (uint)r.ReadInt();
-                for (uint i = 0; i < n; i++) { W(r); W(r); }
+                var strings = new List<KeyValuePair<string, string>>(n < 4096 ? (int)n : 0);
+                for (uint i = 0; i < n; i++)
+                {
+                    string key = r.ReadUnicodeString();
+                    strings.Add(new(key, r.ReadUnicodeString()));
+                }
+                contexts?.Add(new CustomTriggerStringEvent(id, strings));
                 return true;
             }
             case "TreeWatering":        // :5651, TreeWateringContext::Read; all kept
@@ -1203,15 +1324,33 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                     bonusFlag, bonus2, resources, value, tree, waterItem, stateWater, stateBonus, extra));
                 return true;
             }
-            case "BurningLevelup":      // :6042, BurningLevelupContext::Read
+            case "BurningLevelup":      // :6042 (GameEventBurningLevelup::vfunc_4 @0x1403d2800): the base id, then BurningLevelupContext::Read
             {
-                r.ReadInt(); r.ReadInt(); r.ReadLong(); r.ReadInt(); r.ReadInt(); r.ReadInt(); r.ReadInt();
-                W(r); W(r); W(r); W(r); r.ReadShort();
+                int id = r.ReadInt();
+                int eventId = r.ReadInt();
+                long endTime = r.ReadLong();
+                int beginLevel = (ushort)r.ReadInt(), endLevel = (ushort)r.ReadInt();
+                int bonus = r.ReadInt(), effect = r.ReadInt();
+                string setPopup = r.ReadUnicodeString(), setPopupBottom = r.ReadUnicodeString(), descPopup = r.ReadUnicodeString(), rewardTitle = r.ReadUnicodeString();
+                short symbol = r.ReadShort();
                 int n = (ushort)r.ReadShort();
-                for (int i = 0; i < n; i++) r.ReadInt();
+                var targets = new List<int>(n);
+                for (int i = 0; i < n; i++) targets.Add(r.ReadInt());
                 uint m = (uint)r.ReadInt();
-                for (uint i = 0; i < m; i++) Item(r);
-                if (r.ReadBool()) { Item(r); r.ReadInt(); r.ReadInt(); W(r); W(r); W(r); }
+                var rewards = new List<GuildStorageItem>(m < 4096 ? (int)m : 0);
+                for (uint i = 0; i < m; i++) rewards.Add(GuildStorageItem.Read(r));
+                GuildStorageItem? jumping = null;
+                int targetLevel = 0, tutorialEndField = 0;
+                string jumpingDesc = "", jumpingNotify = "", jumpingComplete = "";
+                if (r.ReadBool())
+                {
+                    jumping = GuildStorageItem.Read(r);
+                    targetLevel = (ushort)r.ReadInt();
+                    tutorialEndField = r.ReadInt();
+                    jumpingDesc = r.ReadUnicodeString(); jumpingNotify = r.ReadUnicodeString(); jumpingComplete = r.ReadUnicodeString();
+                }
+                contexts?.Add(new BurningLevelupEvent(id, eventId, endTime, beginLevel, endLevel, bonus, effect, setPopup, setPopupBottom, descPopup,
+                    rewardTitle, symbol, targets, rewards, jumping, targetLevel, tutorialEndField, jumpingDesc, jumpingNotify, jumpingComplete));
                 return true;
             }
             case "Festival":            // :6100, FestivalContext::Read: id, B, B
@@ -1253,12 +1392,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 coupleDances?.Add(new CoupleDanceEvent(id, eventId, begin, end, daily, goodEnd, maxRound, dances, steps, fieldId));
                 return true;
             }
-            case "FieldEffect":         // :6292, FieldEffectContext::Read: id, u8 n x I, W
+            case "FieldEffect":         // :6292, FieldEffectContext::Read @0x140405610 (gameeventcontext.cpp:2149): id, u8 n x I, W
             {
-                r.ReadInt();
+                int id = r.ReadInt();
                 int n = r.ReadByte();
-                for (int i = 0; i < n; i++) r.ReadInt();
-                W(r);
+                var fields = new List<int>(n);
+                for (int i = 0; i < n; i++) fields.Add(r.ReadInt());
+                string effect = r.ReadUnicodeString();
+                contexts?.Add(new FieldEffectEvent(id, fields, effect));
                 return true;
             }
             case "ExchangeScrollSale":  // :6349: id, I (the rate), i32 n x I (the row ids)

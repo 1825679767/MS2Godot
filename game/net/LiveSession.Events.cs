@@ -45,8 +45,16 @@ public partial class LiveSession
     /// <summary>The running FinishPayback events (GameEventManagerCli::IsEnabled(L"FinishPayback")), kept across fields.</summary>
     public readonly HeldEventContexts<FinishPaybackEvent> FinishPaybacks = new(e => e.Id);
     /// <summary>GameEventManagerCli's held events per type name (IsEnabled), kept across fields.</summary>
-    public GameEventStates EventStates => eventStates ??= new GameEventStates { GuildChampionshipFeature = ChampionshipFeature };
+    public GameEventStates EventStates => eventStates ??= NewEventStates();
     GameEventStates eventStates;
+
+    GameEventStates NewEventStates()
+    {
+        var states = new GameEventStates { GuildChampionshipFeature = ChampionshipFeature };
+        // GameEventGuildVsGameOpen::OnStart (gameevent.cpp:4632): CGuildManager::NotifyVsGameCanRegister
+        states.GuildVsGameStarted += () => Guilds.NotifyVsGameCanRegister();
+        return states;
+    }
     /// <summary>CGameEventValueFestival's running festivals (GameEventFestival), kept across fields.</summary>
     public readonly HeldEventContexts<FestivalEvent> Festivals = new(e => e.Id);
 
@@ -57,6 +65,43 @@ public partial class LiveSession
 
     /// <summary>The running time run event (CGameRule::GetTimeRunEvent, set by TimeRunEvent's OnStart and cleared by its vfunc_6), kept across fields.</summary>
     public readonly HeldEventContexts<TimeRunEvent> TimeRuns = new(e => e.Id);
+    /// <summary>The running burning level-up events (GameEventBurningLevelup) and the event the burning widget holds, kept across fields.</summary>
+    public readonly Ms2.Ui.BurningLevelupEvents BurningLevelups = new();
+    /// <summary>The running field effect events (GameEventFieldEffect) and CGameEventValueFieldEffect's slot, kept across fields;
+    /// their start and end swap the current field's area effect (<see cref="WatchFieldEffectEvents"/>).</summary>
+    public readonly Ms2.Ui.FieldEffectEvents FieldEffectEvents = new();
+    /// <summary>The running game menu popup events (GameEventGameMenuPopup) and the game menu's text map they write (m_menuText),
+    /// kept across fields; the HUD's game menu reads it (UpdateEventPopups).</summary>
+    public readonly Ms2.Ui.GameMenuPopups GameMenuPopups = new();
+    /// <summary>The running housing sale events (GameEventSaleHousing, CGameRule m_ad0); the cube palette asks it for sale prices.</summary>
+    public readonly Ms2.Ui.SaleHousings SaleHousings = new();
+    /// <summary>The running world map icon events (GameEventWorldmapIcon, WorldMapManager m_c8); the world map tiles read their event tags.</summary>
+    public readonly Ms2.Ui.WorldmapEventIcons WorldmapEventIcons = new();
+    /// <summary>The running custom trigger string events (GameEventCustomTriggerString); the HUD attaches the trigger string group.</summary>
+    public readonly Ms2.Ui.CustomTriggerStrings CustomTriggerStrings = new();
+
+    /// <summary>
+    /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its
+    /// effect). vfunc_6 (@0x1403d3920, :6274): SetAreaEffectName(""), here the field's own map effect (see <see cref="Ms2.Ui.FieldEffectEvents"/>).
+    /// Called once from the constructor.
+    /// </summary>
+    void WatchFieldEffectEvents()
+    {
+        FieldEffectEvents.Started += e =>
+        {
+            if (triggerField == null || !GodotObject.IsInstanceValid(triggerField)) return;
+            if (Ms2.Ui.FieldEffectEvents.StartedAreaEffect(e, FieldId ?? 0) is { } effect) triggerField.ApplyAreaEffect(effect);
+        };
+        FieldEffectEvents.Ended += () =>
+        {
+            if (triggerField == null || !GodotObject.IsInstanceValid(triggerField)) return;
+            triggerField.ApplyAreaEffect(Ms2.Ui.FieldEffectEvents.EndedAreaEffect(triggerField.MapEffectId));
+        };
+    }
+    /// <summary>EventReward 0x0f / 0x11 for the running burning events (GameEventBurningLevelupCli::FUN_140ce7250 @0x140ce7250).</summary>
+    public event Action<BurningLevelupReply> BurningLevelupReplied;
+    /// <summary>The reward button's EventReward 0x0f (UIBurningEventWidgetDialog vfunc_86 @0x140c5a930).</summary>
+    public void SendBurningLevelupReward(int eventId) => Send(new BurningLevelupRewardRequest(eventId));
     /// <summary>The running cash attendance events (GameEventCashAttend, gameeventcontext.cpp:497) the cash attendance dialog shows.</summary>
     public readonly HeldEventContexts<CashAttendEvent> CashAttends = new(e => e.Id);
     /// <summary>The running long term attendance event (CGameRule::GetLongTermAttendGift, GameEventLongTermAttendGift), kept across fields.</summary>

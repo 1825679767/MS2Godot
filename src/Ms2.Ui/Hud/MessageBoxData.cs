@@ -154,6 +154,8 @@ public sealed class MessageBoxData
     public readonly List<string> Choices = new();
     /// <summary>m_spItem (SetItemEntry @0x141a01ee0, flag 1): the item FillObj binds as "MsgBoxData_&lt;id&gt;".</summary>
     public MessageBoxItem ItemEntry;
+    /// <summary>m_spItem2 (SetSecondItem @0x141a02220, flag 0x20): the second item FillObj binds as "MsgBoxData2_&lt;id&gt;".</summary>
+    public MessageBoxItem SecondItem;
 
     static readonly string[] AlignNames = { "left", "center", "right", "justify" };
 
@@ -302,6 +304,22 @@ public sealed class MessageBoxData
         e.Price = price;
         e.UnitCount = unitCount;
         ItemEntry = e;
+    }
+
+    /// <summary>SetItem @0x141a01e60: with an item, flag 1 and the item.</summary>
+    public void SetItem(MessageBoxItem e)
+    {
+        if (e == null) return;
+        Flags |= 1;
+        ItemEntry = e;
+    }
+
+    /// <summary>SetSecondItem @0x141a02220: with an item, flag 0x20 and the second item.</summary>
+    public void SetSecondItem(MessageBoxItem e)
+    {
+        if (e == null) return;
+        Flags |= 0x20;
+        SecondItem = e;
     }
 
     /// <summary>m_reqItems: the items type 0x23 lists (SetRequiredItems, uimessageboxdata.h:273): item id, rarity, count.</summary>
@@ -500,6 +518,28 @@ public sealed class MessageBoxData
                 }
             }
         }
+        if ((Flags & 0x20) != 0 && SecondItem != null && model != null)
+        {
+            // uimessageboxdata.cpp:178-196: the same for the second item, bag "MsgBoxData2_<id>" and the keys with a 2
+            var e = SecondItem;
+            string bag = "MsgBoxData2_" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            model.UnregisterItemSlot(bag);
+            model.ItemSlots[bag] = new Items.ItemInfoSlot(bag, e.Item, 0, e.IconType, 0);
+            e.BindId = bag;
+            o["bagId2"] = e.BindId;
+            o["itemName2"] = e.Name;
+            if (e.Count != -1)
+            {
+                o["itemCount2"] = e.Count;
+                o["itemMax2"] = e.Max;
+                o["itemUnitCount2"] = e.UnitCount;
+                if (e.Price != -1)
+                {
+                    o["itemTotalPrice2"] = (long)e.Price * e.Count;
+                    o["itemPrice2"] = e.Price;
+                }
+            }
+        }
         if (Type == 0x14)                               // FillCharProfileObj (@0x141a05380, uimessageboxdata.cpp:451-456)
         {
             o["charName"] = CharName;
@@ -601,6 +641,7 @@ public sealed class MessageBoxData
     public void ReleaseItems(UiModel model)
     {
         if (ItemEntry is { BindId.Length: > 0 } e) model?.UnregisterItemSlot(e.BindId);
+        if (SecondItem is { BindId.Length: > 0 } e2) model?.UnregisterItemSlot(e2.BindId);
     }
 }
 

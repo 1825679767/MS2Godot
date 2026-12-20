@@ -1597,6 +1597,12 @@ public partial class LiveSession
         BattlePetSpawns.Apply(m);
         TimeRuns.Apply(m);
         CashAttends.Apply(m);
+        BurningLevelups.Apply(m);
+        FieldEffectEvents.Apply(m);
+        GameMenuPopups.Apply(m);
+        SaleHousings.Apply(m);
+        WorldmapEventIcons.Apply(m);
+        CustomTriggerStrings.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

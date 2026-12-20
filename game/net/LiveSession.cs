@@ -277,6 +277,7 @@ public partial class LiveSession : Node
         FieldProperties.HideMyPCApplied += OnHideMyPC;   // FieldPropertyHideMyPCCli::vfunc_4 / vfunc_5
         FieldProperties.LockMyPCApplied += OnLockMyPC;   // FieldPropertyLockMyPCCli::vfunc_4 / vfunc_5
         FieldProperties.WeatherApplied += OnWeatherPropertyChanged;   // FieldPropertyWeatherCli::vfunc_4 / vfunc_5
+        WatchFieldEffectEvents();   // GameEventFieldEffect OnStart / vfunc_6: the current field's area effect
         FieldProperties.LocalCamerasChanged += OnLocalCamerasChanged;   // FieldPropertyEnableLocalCameraCli::vfunc_4 / vfunc_5
         BattleRecords.CharacterIdOf = id => remote?.Tracker.CharacterIdOf(id) ?? (id == selfObject ? CharacterId : 0);
         BattleRecords.NpcClassOf = id => remote?.NpcClassOf(id) ?? 0;
@@ -1561,6 +1562,7 @@ public partial class LiveSession : Node
                 return false;
             };
             guilds.CommonBox = id => CommonBoxSink?.Invoke(id);
+            guilds.GuildVsGameOpen = () => EventStates.GuildVsGameOpen;   // CGameRule::IsGuildVsGameOpen
             return guilds;
         }
     }
@@ -2268,6 +2270,7 @@ public partial class LiveSession : Node
             LoginNotice.Clear();
             userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
+            ApplyLobbyBurning(o);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
@@ -2707,6 +2710,12 @@ public partial class LiveSession : Node
         BattlePetSpawns.Clear();
         TimeRuns.Clear();
         CashAttends.Clear();
+        BurningLevelups.Clear();
+        FieldEffectEvents.Clear();
+        GameMenuPopups.Clear();
+        SaleHousings.Clear();
+        WorldmapEventIcons.Clear();
+        CustomTriggerStrings.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -3109,6 +3118,7 @@ public partial class LiveSession : Node
         field.InCubeMode = () => CubeCraft.InCubeMode;   // WorldService::GetPlayerHeight's PC::IsInCubeMode
         FieldProperties.Lights = field;   // the field's ambient and sun light entities: stored light records apply now
         if (field.TriggerCamera != null) field.TriggerCamera.LocalCamerasOn = FieldProperties.LocalCamerasOn;   // CameraMgr m_24c is not the field's: the list's kind 10 may have come first
+        field.ApplyAreaEffect(FieldEffectEvents.AreaEffect(FieldId ?? 0, field.MapEffectId));   // CEffectService::vfunc_1: a held field effect event dresses the field
         if (FieldProperties.Weather != 0) field.ApplyWeatherProperty(FieldProperties.Weather);   // FieldPropertyWeatherCli: stored weather applies now
         if (field.Triggers != null) field.Triggers.EndNpcTalk = EndTalkMode0;   // TriggerObjectCamera::vfunc_3 mode 4 (triggeractioncli.cpp:946-947)
         FieldProperties.Scene = field;    // its MS2PhysXScene: a stored gravity record applies now
@@ -5134,7 +5144,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.BonusGame)) { if (RouletteMessage.Read(p.Reader()) is { } rm) RouletteReceived?.Invoke(rm, Roulette.Apply(rm)); }   // UIRouletteDialog::OnRoulettePacket @0x141ac5e70
             else if (game.Is(p, Inbound.Gamble)) GambleReceived?.Invoke(GambleMessage.Read(p.Reader()));   // UIGambleDialog vfunc_79 @0x1419354f0
-            else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); }   // FUN_140e47f10 @0x140e47f10
+            else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); if (BurningLevelups.Held.Count > 0 && BurningLevelupReply.Read(p.Reader()) is { } burning) BurningLevelupReplied?.Invoke(burning); }   // FUN_140e47f10 @0x140e47f10
             else if (game.Is(p, Inbound.Reactor)) OnReactor(ReactorMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.TreeWatering)) OnTreeWatering(TreeWateringMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.ResponseCube)) OnResponseCube(p);
@@ -5232,6 +5242,19 @@ public partial class LiveSession : Node
     /// read here would only be skipped by the next request. The Ugc profile picture answer is applied
     /// (<see cref="OnLobbyProfileImage"/>), the rest dropped.
     /// </summary>
+    /// <summary>EventReward 0x10 on the login connection (OnEventReward -> UICharacterListDialog::OnBurningLevelupRewardTaken): the
+    /// character a burning level-up event was picked for.</summary>
+    public event Action<long> LobbyBurningLevelupPicked;
+
+    /// <summary>The login answer's burning level-up events (the same GameEvent load the login notice reads) and the player's event values
+    /// (GameEventUserValue, scenestatemulti.cpp:454), which the character list's burning icons, desc button and pick box read.</summary>
+    void ApplyLobbyBurning(LoginOutcome o)
+    {
+        BurningLevelups.Clear();
+        foreach (var ge in o.GameEvents) BurningLevelups.Apply(ge);
+        foreach (var uv in o.UserValues) UserValues.Apply(uv);
+    }
+
     void PumpLogin()
     {
         if (Busy || login == null) return;
@@ -5239,7 +5262,23 @@ public partial class LiveSession : Node
         {
             if (login.Is(p, Inbound.GameEvent))
             {
-                if (LoginClient.ReadGameEvent(p) is { } ge) LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                if (LoginClient.ReadGameEvent(p) is { } ge)
+                {
+                    LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                    BurningLevelups.Apply(ge);
+                }
+                continue;
+            }
+            if (login.Is(p, Inbound.GameEventUserValue))
+            {
+                if (LoginClient.ReadUserValue(p) is { } uv) UserValues.Apply(uv);   // scenestatemulti.cpp:454
+                continue;
+            }
+            if (login.Is(p, Inbound.EventReward))
+            {
+                // CSceneStateMulti::OnEventReward (@0x141750050, scenestatemulti.cpp:850-858): kind 0x10 goes to the character list
+                try { if (BurningLevelupPicked.Read(p.Reader()) is { } picked) LobbyBurningLevelupPicked?.Invoke(picked.CharacterId); }
+                catch (Exception ex) { GD.PushWarning("live: lobby event reward: " + ex.Message); }
                 continue;
             }
             if (!login.Is(p, Inbound.Ugc)) continue;

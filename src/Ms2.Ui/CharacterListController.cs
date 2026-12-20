@@ -174,6 +174,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         MarkOpen();
         if (Server is { } s) Host.Invoke(Host.Entity, "initData", Host.Obj(("name", s.Name ?? ""), ("iconPath", s.IconPath ?? "")));
         RefreshLobby();
+        AttachBurningLevelupDescButton();   // :711, after the login notice the scene opens
         if (!DeleteAccountEnabled && Host.Get(Host.Entity, "m_deleteAccount") is { } del) Host.Set(del, "visible", false);
         if (Host.Get(Host.Entity, "m_serverlist") is { } server)
         {
@@ -204,6 +205,97 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
                 && Host.Invoke(Host.Entity, "getCharacterRenderer", i) is Avm2.Flash.AsDisplayObject renderer)
                 AddPending(Characters[i].CharSN, renderer);
         built = true;
+        AttachBurningLevelupIcons();   // :1395
+    }
+
+    /// <summary>CGameEventValueManager::GetBurningLevelup: the held burning events; null keeps every burning part off.</summary>
+    public BurningLevelupEvents Burning;
+    /// <summary>DAT_143ab2fc0: the player's event values (the login GameEventUserValue load).</summary>
+    public GameEventUserValues UserValues;
+    /// <summary>SendEventReward (@0x1418f00b0): the pick box's OK, EventReward 0x10 with the character id.</summary>
+    public event Action<long> BurningLevelupPick;
+    /// <summary>FUN_140d73c60: show a burning box.</summary>
+    public Action<MessageBoxData> ShowBurningBox = MessageBoxQueue.Show;
+
+    int CharacterIndex(long id)
+    {
+        string sn = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Characters.FindIndex(c => c.CharSN == sn);
+    }
+
+    /// <summary>AttachBurningLevelupIcon (@0x1418ef890, uicharacterlistdialog.cpp:1298-1310): a non-zero id of a listed character
+    /// gives the movie's attachBurningLevelupIcon its row index.</summary>
+    public void AttachBurningLevelupIcon(long id)
+    {
+        if (Host?.Entity == null || id == 0) return;
+        int index = CharacterIndex(id);
+        if (index < 0) return;
+        Host.Invoke(Host.Entity, "attachBurningLevelupIcon", index);
+    }
+
+    /// <summary>AttachBurningLevelupIcons (@0x1418ef700): the icon of each character a held, not reached event was picked for.</summary>
+    public void AttachBurningLevelupIcons()
+    {
+        if (Burning == null) return;
+        foreach (long id in Burning.IconCharacters(UserValues)) AttachBurningLevelupIcon(id);
+    }
+
+    /// <summary>AttachBurningLevelupDescButton (@0x1418f0400): with any held event, the movie's attachBurningLevelupDescBtn.</summary>
+    public void AttachBurningLevelupDescButton()
+    {
+        if (Host?.Entity == null || Burning?.FirstHeld() == null) return;
+        Host.Invoke(Host.Entity, "attachBurningLevelupDescBtn");
+    }
+
+    /// <summary>OnBurningLevelupRewardTaken (@0x1418ed6b0, CSceneStateMulti::OnEventReward kind 0x10): the picked character's icon,
+    /// when a held event names it as picked.</summary>
+    public void OnBurningLevelupRewardTaken(long id)
+    {
+        if (Host?.Entity == null || Burning == null) return;
+        if (Burning.HoldsPickFor(id, UserValues)) AttachBurningLevelupIcon(id);
+    }
+
+    /// <summary>
+    /// ShowBurningLevelupPopup (@0x1418ef980, uicharacterlistdialog.cpp:2041-2086), after a new character is made: the event the
+    /// character may pick (<see cref="BurningLevelupEvents.PickPopupEvent"/>) asks, in box 0x2a, with the set character text
+    /// (its {0} the name), OK / cancel (preset 2), the event's items (<see cref="BurningLevelupEvents.FillBox"/>), the character id
+    /// as the box's argument and the bottom text as title when the event has one. OK sends the pick (<see cref="BurningLevelupPick"/>).
+    /// </summary>
+    public MessageBoxData ShowBurningLevelupPopup(long id)
+    {
+        int index = CharacterIndex(id);
+        if (index < 0 || Burning == null || Model?.Tables is not { } tables) return null;
+        var c = Characters[index];
+        var e = Burning.PickPopupEvent(c.JobCode, UserValues);
+        if (e == null) return null;
+        var box = MessageBoxQueue.Create(BurningLevelupEvents.BoxType, ClientFormat.Format(tables.Common(e.SetCharacterPopupKey) ?? "", c.CharName ?? ""), null, "");
+        if (box == null) return null;
+        box.SetButtonPreset(2);
+        BurningLevelupEvents.FillBox(box, e, tables);
+        box.Append(id);
+        if (!string.IsNullOrEmpty(e.SetCharacterPopupBottomKey))
+            box.Title = ClientFormat.Format(tables.Common(e.SetCharacterPopupBottomKey) ?? "", c.CharName ?? "");
+        box.Callback = (result, b) =>
+        {
+            if (result == 0) BurningLevelupPick?.Invoke(b.ArgLong(0, 0));
+            return true;
+        };
+        ShowBurningBox(box);
+        return box;
+    }
+
+    /// <summary>OnClickBurningLevelupDescBtn (@0x1418f0140): the first held event's desc text in box 0x2a, OK only (preset 3), with its
+    /// items (<see cref="BurningLevelupEvents.FillBox"/>).</summary>
+    public MessageBoxData OnClickBurningLevelupDescBtn()
+    {
+        var e = Burning?.FirstHeld();
+        if (e == null || Model?.Tables is not { } tables) return null;
+        var box = MessageBoxQueue.Create(BurningLevelupEvents.BoxType, tables.Common(e.DescPopupKey) ?? "", null, "");
+        if (box == null) return null;
+        box.SetButtonPreset(3);
+        BurningLevelupEvents.FillBox(box, e, tables);
+        ShowBurningBox(box);
+        return box;
     }
 
     /// <summary>
@@ -347,6 +439,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
             return true;
         }
         if (Is(name, "OnEndPopdown")) { OnEndPopdown(); return true; }
+        if (Is(name, "onClickBurningLevelupDescBtn")) { OnClickBurningLevelupDescBtn(); return true; }   // vfunc_28 :2410
         return false;
     }
 

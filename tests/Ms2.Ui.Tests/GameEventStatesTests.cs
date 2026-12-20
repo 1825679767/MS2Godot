@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Ms2.Net.Packets;
 using NUnit.Framework;
 
@@ -62,6 +63,74 @@ public class GameEventStatesTests
         var off = new GameEventStates { GuildChampionshipFeature = () => false };
         off.Apply(M(1, new[] { (7, "GuildChampionship") }));
         Assert.That((off.IsEnabled("GuildChampionship"), off.GuildChampionshipOpen), Is.EqualTo((true, false)), "feature 0x110 off: held, not open");
+    }
+
+    /// <summary>CGameRule::IsGuildVsGameOpen (m_d10, gamerule.cpp:2679): GameEventGuildVsGameOpen::OnStart (@0x1403cc250,
+    /// gameevent.cpp:4629) sets it and calls CGuildManager::NotifyVsGameCanRegister (@0x1413bd4c0), its vfunc_6 (@0x1403cc280,
+    /// :4637) clears it whatever other vs game event is held. The old code held the name only: never open, no notice.</summary>
+    [Test]
+    public void TheGuildVsGameOpenEventOpensTheRegistrationAndNotifies()
+    {
+        var s = new GameEventStates();
+        int started = 0;
+        s.GuildVsGameStarted += () => started++;
+        s.Apply(M(0, new[] { (5, "Festival"), (6, "GuildChampionship") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((false, 0)), "other events");
+        s.Apply(M(1, new[] { (9, "GuildVsGameOpen") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((true, 1)), "added: OnStart");
+        s.Apply(M(1, new[] { (9, "GuildVsGameOpen") }));
+        Assert.That(started, Is.EqualTo(1), "an id already held is not added again");
+        s.Apply(M(1, new[] { (10, "GuildVsGameOpen") }));
+        Assert.That(started, Is.EqualTo(2), "a second event starts too");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 10));
+        Assert.That(s.GuildVsGameOpen, Is.False, "vfunc_6 clears the flag although 9 is still held");
+        s.Apply(M(3, new[] { (9, "GuildVsGameOpen") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((true, 3)), "the update stops 9 and starts its new event");
+        s.Apply(M(3, new[] { (9, "Festival") }));
+        Assert.That(s.GuildVsGameOpen, Is.False, "replaced with another event");
+        s.Apply(M(0, new[] { (11, "GuildVsGameOpen") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((true, 4)), "the bulk list adds and starts too");
+        s.Clear();
+        Assert.That((s.GuildVsGameOpen, s.GuildChampionshipOpen), Is.EqualTo((false, false)), "cleared");
+    }
+
+    /// <summary>CreateClassObject finds the event class by a case-insensitive name (classobject.cpp:24-30), so a name sent in
+    /// another case still runs the class's OnStart and vfunc_6; IsEnabled keys the count by the name as sent (case-sensitive).</summary>
+    [Test]
+    public void ANameInAnotherCaseStillStartsItsEvent()
+    {
+        var s = new GameEventStates { GuildChampionshipFeature = () => true };
+        int started = 0;
+        s.GuildVsGameStarted += () => started++;
+        s.Apply(M(1, new[] { (9, "guildvsgameopen") }));
+        Assert.That((s.GuildVsGameOpen, started), Is.EqualTo((true, 1)), "OnStart in any case");
+        Assert.That((s.IsEnabled("guildvsgameopen"), s.IsEnabled("GuildVsGameOpen")), Is.EqualTo((true, false)), "IsEnabled by the sent name");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 9));
+        Assert.That(s.GuildVsGameOpen, Is.False, "vfunc_6");
+        s.Apply(M(0, new[] { (12, "GUILDCHAMPIONSHIP") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "the championship in any case");
+        s.Apply(M(3, new[] { (12, "guildVsGameOpen") }));
+        Assert.That((s.GuildChampionshipOpen, s.GuildVsGameOpen, started), Is.EqualTo((false, true, 2)), "the update stops and starts by class");
+    }
+
+    /// <summary>CGuildManager::NotifyVsGameCanRegister (guildmanager.cpp:1459-1467): only in a guild and while the flag is set,
+    /// ShowSystemNotice(GetStringCommonByKey(s_guild_vsGame_can_regist), 4, 1).</summary>
+    [Test]
+    public void TheVsGameNoticeNeedsAGuild()
+    {
+        var s = new GameEventStates();
+        var book = new GuildBook { CommonByKey = k => "<" + k + ">", GuildVsGameOpen = () => s.GuildVsGameOpen };
+        var notices = new List<(string, int, bool)>();
+        book.Notice += (t, type, log) => notices.Add((t, type, log));
+        s.GuildVsGameStarted += book.NotifyVsGameCanRegister;
+        s.Apply(M(1, new[] { (9, "GuildVsGameOpen") }));
+        Assert.That(notices, Is.Empty, "not in a guild");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 9));
+        book.Apply(new GuildMessage((byte)0) { GuildId = 7 });
+        book.NotifyVsGameCanRegister();
+        Assert.That(notices, Is.Empty, "in a guild, the vs game closed");
+        s.Apply(M(1, new[] { (9, "GuildVsGameOpen") }));
+        Assert.That(notices, Is.EqualTo(new[] { ("<s_guild_vsGame_can_regist>", 4, true) }));
     }
 
     [Test]

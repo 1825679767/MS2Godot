@@ -125,9 +125,9 @@ public class NametagSymbolSettingTests
         long now = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
         long june = new DateTimeOffset(2000, 6, 10, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
         long july = new DateTimeOffset(2000, 7, 15, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
-        var met = new NametagSymbols.Player(50, 100, 50, titles, 1000, now, now + 1, june, 2, 5, new[] { (t.EnchantItemGrade, t.EnchantLevel) });
+        var met = new NametagSymbols.Player(50, 100, 50, titles, 1000, now, now + 1, june, 2, 5, new[] { (t.EnchantItemGrade, t.EnchantLevel) }, _ => true);
         var under = new NametagSymbols.Player(49, 99, 49, Array.Empty<uint>(), 999, now, now, july, 1, 4,
-            new[] { (t.EnchantItemGrade - 1, t.EnchantLevel), (t.EnchantItemGrade, t.EnchantLevel - 1) });
+            new[] { (t.EnchantItemGrade - 1, t.EnchantLevel), (t.EnchantItemGrade, t.EnchantLevel - 1) }, _ => false);
         var saved = Ms2.Net.MsTime.Save();
         try
         {
@@ -144,7 +144,7 @@ public class NametagSymbolSettingTests
             }
             TestContext.Out.WriteLine("conditions: " + string.Join(",", seen));
             Assert.That(seen, Is.Not.Empty);
-            Assert.That(NametagSymbols.IsEvaluated(NametagSymbols.Condition.Burning), Is.False, "the burning widget is not fed");
+            Assert.That(NametagSymbols.IsEvaluated(NametagSymbols.Condition.Burning), Is.True, "the burning events are fed");
             foreach (var id in t.Ids.Where(i => t.Get(i).Condition == NametagSymbols.Condition.Birthday))
                 Assert.That(t.CheckCondition(id, met with { Birthday = 0 }), Is.Zero, "no birthday set");
             foreach (var id in t.Ids.Where(i => t.Get(i).Condition == NametagSymbols.Condition.SurvivalLevel))

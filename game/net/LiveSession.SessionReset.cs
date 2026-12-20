@@ -194,6 +194,12 @@ public partial class LiveSession
         r.Register(nameof(BattlePetSpawns), () => BattlePetSpawns.Clear());
         r.Register(nameof(TimeRuns), () => TimeRuns.Clear());
         r.Register(nameof(CashAttends), () => CashAttends.Clear());
+        r.Register(nameof(BurningLevelups), () => BurningLevelups.Clear());
+        r.Register(nameof(FieldEffectEvents), () => FieldEffectEvents.Clear());
+        r.Register(nameof(GameMenuPopups), () => GameMenuPopups.Clear());
+        r.Register(nameof(SaleHousings), () => SaleHousings.Clear());
+        r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
+        r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });

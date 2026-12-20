@@ -17,6 +17,10 @@ public sealed record LoginOutcome(LoginResult Result, IReadOnlyList<CharacterEnt
     /// <summary>The GameEvent packets (RecvOp 0xB2) that came before the list ended; the ones after it reach the lobby's pump.
     /// The lobby's game rule keeps from them whether the login notice event runs (GameEventLoginNotice::OnStart, gameeventlobbymap.cpp:115).</summary>
     public IReadOnlyList<GameEventMessage> GameEvents { get; init; } = Array.Empty<GameEventMessage>();
+    /// <summary>The GameEventUserValue packets (RecvOp 0xCB) that came before the list ended, in arrival order. CSceneStateMulti
+    /// reads them into the same tables as the game (scenestatemulti.cpp:454, FUN_140930fe0): the character list's burning level-up
+    /// popup and icons read the account's values 2000 and 0x7d1 (uicharacterlistdialog.cpp:1990-2130).</summary>
+    public IReadOnlyList<GameEventUserValueMessage> UserValues { get; init; } = Array.Empty<GameEventUserValueMessage>();
 }
 
 /// <summary>The answer to the server list login: the list, or the LoginResult refusal (then <see cref="List"/> is null).</summary>
@@ -195,12 +199,19 @@ public sealed class LoginClient {
         catch (Exception) { return null; }   // the lobby needs only the login notice among them: a body that does not read is dropped
     }
 
+    /// <summary>One GameEventUserValue packet of the login connection (CSceneStateMulti, scenestatemulti.cpp:454); null for one that does not read.</summary>
+    public static GameEventUserValueMessage ReadUserValue(RawPacket p) {
+        try { return GameEventUserValueMessage.Read(p.Reader()); }
+        catch (Exception) { return null; }
+    }
+
     public async Task<LoginOutcome> RunAsync(string user, string password, byte[] machineId, CancellationToken ct = default, int timeoutMs = 15000) {
         LoginResult result = null;
         int limit = 0, rows = 0;
         UgcEndpoint endpoint = null;
         var list = new List<CharacterEntry>();
         var events = new List<GameEventMessage>();
+        var values = new List<GameEventUserValueMessage>();
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
@@ -238,10 +249,13 @@ public sealed class LoginClient {
                     var m = CharacterListMessage.Read(p.Reader(), "KR", transport.Profile);
                     if (m.Command == CharacterListCommand.StartList) list.Clear();
                     else if (m.Command is CharacterListCommand.List or CharacterListCommand.AppendEntry) list.AddRange(m.Entries);
-                    else if (m.Command == CharacterListCommand.EndList) return new LoginOutcome(result ?? throw new InvalidDataException("CharacterList before LoginResult"), list) { CharacterLimit = limit, CharacterRows = rows, Endpoint = endpoint, CheckNames = m.CheckNames, GameEvents = events };
+                    else if (m.Command == CharacterListCommand.EndList) return new LoginOutcome(result ?? throw new InvalidDataException("CharacterList before LoginResult"), list) { CharacterLimit = limit, CharacterRows = rows, Endpoint = endpoint, CheckNames = m.CheckNames, GameEvents = events, UserValues = values };
                     break;
                 case Inbound.GameEvent:
                     if (ReadGameEvent(p) is { } ge) events.Add(ge);
+                    break;
+                case Inbound.GameEventUserValue:
+                    if (ReadUserValue(p) is { } uv) values.Add(uv);
                     break;
             }
         }
@@ -263,6 +277,7 @@ public sealed class LoginClient {
         }
         var list = new List<CharacterEntry>();
         var events = new List<GameEventMessage>();
+        var values = new List<GameEventUserValueMessage>();
         int limit = 0, rows = 0;
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
@@ -296,10 +311,13 @@ public sealed class LoginClient {
                     var cl = CharacterListMessage.Read(p.Reader(), "KR", transport.Profile);
                     if (cl.Command == CharacterListCommand.StartList) list.Clear();
                     else if (cl.Command is CharacterListCommand.List or CharacterListCommand.AppendEntry) list.AddRange(cl.Entries);
-                    else if (cl.Command == CharacterListCommand.EndList) return new LoginOutcome(new LoginResult(0, 0, "", 0, 0, 0, 0, 0, null), list) { CharacterLimit = limit, CharacterRows = rows, CheckNames = cl.CheckNames, GameEvents = events };
+                    else if (cl.Command == CharacterListCommand.EndList) return new LoginOutcome(new LoginResult(0, 0, "", 0, 0, 0, 0, 0, null), list) { CharacterLimit = limit, CharacterRows = rows, CheckNames = cl.CheckNames, GameEvents = events, UserValues = values };
                     break;
                 case Inbound.GameEvent:
                     if (ReadGameEvent(p) is { } ge) events.Add(ge);
+                    break;
+                case Inbound.GameEventUserValue:
+                    if (ReadUserValue(p) is { } uv) values.Add(uv);
                     break;
             }
         }

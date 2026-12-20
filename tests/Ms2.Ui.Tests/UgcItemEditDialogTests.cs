@@ -348,6 +348,72 @@ public class UgcItemEditDialogTests
         Assert.That(r.Sounds, Is.EqualTo(1));
     }
 
+    /// <summary>The design sale event (GameEventSaleUGCDesign, CGameRule::GetSaleUgcDesignRate): every visible design row of the
+    /// table (SetDesignPrice, uiugcitemeditdialog.cpp:1000-1016) prices its sale price under the rate, FUN_14088df20(rate, 10000,
+    /// sale price), shows the list price once that differs and carries eventSale; the make (GetDesignPrice :1628) charges the
+    /// same number. At the KMS server table's last rate (8000): 130 KMS rows, 126 GMS2 rows.</summary>
+    [GameData]
+    [Test] public void ADesignSaleEventPricesEveryDesignRowAndTheMake() {
+        var r = new Rig();
+        uint rate = 8000;
+        r.C.SaleRate = () => rate;
+        int rows = 0;
+        foreach (var t in r.C.Model.Tables.UgcDesigns.All)
+        {
+            if (t.ItemId == 0 || !t.Visible) continue;
+            var d = t.Info;
+            var row = r.C.FillDesignEntry(d);
+            if (row == null) continue;
+            rows++;
+            long sale = d.SalePrice * (10000 - rate) / 10000;
+            Assert.That(r.C.UnitPrice(d), Is.EqualTo(sale), "design " + d.ItemId);
+            Assert.That((string)row["salePrice"], Does.Contain(sale.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)), "design " + d.ItemId);
+            Assert.That(row["price"], Is.EqualTo(d.Price != sale ? AchieveTexts.Group(d.Price) : ""), "design " + d.ItemId);
+        }
+        Assert.That(rows, Is.EqualTo(DataSets.Name == "gms2" ? 126 : 130), "visible designs with a row: the data changed");
+
+        r.Ready();
+        int count = r.Count;
+        if (count == 0) Assert.Ignore("the movie's count starts at 0");
+        Assert.That(r.C.OnClickMake(0), Is.True);
+        Assert.That(r.Terms[0].ArgLong(0, -1), Is.EqualTo(20L * count), "the rig's design (100) at 8000");
+        r.Terms[0].InvokeCallback(0, null);
+        Assert.That(r.Sent, Is.EqualTo(new[] { (1, count, "", 20L * count, 0) }));
+
+        rate = 10000;
+        Assert.That(r.C.UnitPrice(new UgcDesignInfo(11100001, 1, 1, 100)), Is.EqualTo(0), "the whole rate is free");
+    }
+
+    /// <summary>m_bEventSale (BuildDesignItems :1224, OnGameEventChanged @0x141b44d50 :1918-1932): taken when the list is built; a
+    /// "SaleUgcDesign" change with the movie loaded takes it again and a sale that came or went flags updateDesignData. Another
+    /// name (the compare is by case) and an edited item change nothing.</summary>
+    [GameData]
+    [Test] public void ADesignSaleThatComesOrGoesRedrawsTheList() {
+        uint rate = 0;
+        var r = new Rig();
+        r.C.SaleRate = () => rate;
+        r.Tick(2);
+        r.C.Tick();
+        Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 0)), "no sale at the build");
+        rate = 5000;
+        r.C.OnGameEventChanged("SaleUGCDesign");
+        r.C.OnGameEventChanged("SaleRemake");
+        Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 0)), "another name");
+        r.C.OnGameEventChanged("SaleUgcDesign");
+        Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((true, 2)), "the sale came");
+        r.C.Tick();
+        Assert.That(r.C.Dirty & 2, Is.EqualTo(0), "updateDesignData ran");
+        r.C.OnGameEventChanged("SaleUgcDesign");
+        Assert.That(r.C.Dirty & 2, Is.EqualTo(0), "no change, no redraw");
+        rate = 0;
+        r.C.EditItemUid = 5;
+        r.C.OnGameEventChanged("SaleUgcDesign");
+        Assert.That(r.C.EventSale, Is.True, "an edited item keeps it");
+        r.C.EditItemUid = 0;
+        r.C.OnGameEventChanged("SaleUgcDesign");
+        Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 2)), "the sale went");
+    }
+
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
     /// blueprint and merat market register fees (GitHub issue #140): the number with the currency's icon, meso 1, merat 3, and
     /// pay type 10 the red merat icon only with feature 0x43.</summary>

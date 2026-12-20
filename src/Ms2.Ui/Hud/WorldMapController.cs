@@ -53,6 +53,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public Func<int, long?> SpawnGuarantee = _ => null;
     /// <summary>GetServerTime, Unix seconds (the field details' same-day test).</summary>
     public Func<long> ServerUnixTime = () => 0;
+    /// <summary>WorldMapManager m_c8 (the world map icon events, <see cref="WorldmapEventIcons"/>): the field's event tag or null.</summary>
+    public Func<uint, WorldmapEventIcon> EventIcon = _ => null;
     /// <summary>
     /// SendRequestWorldmapMode0 / Mode1 (packet RequestWorldmap: mode, then the radio mode and the world / the world).
     /// Null = no server: the icon request is answered at once with no icons (<see cref="OnIconPacket"/>) and mode 1
@@ -713,7 +715,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         TaxiMembers(t, o);
         SpecialNpcMembers(t, o);
         FieldMissionMembers(t.FieldId, o);
-        // SetEventScript is not ported
+        SetEventScript(t.FieldId, o);
         SetDungeonScript(t.FieldId, o);
         return o;
     }
@@ -852,6 +854,24 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>IsDungeonLevelInRange (dungeonroom.cpp:751), the arguments as FUN_141b95270 passes them.</summary>
     static bool LevelInRange(int level, int dungeonLevel) =>
         Math.Abs((ushort)level - (ushort)dungeonLevel) <= 5 || dungeonLevel >= 50 && level >= 50 && level <= dungeonLevel;
+
+    /// <summary>
+    /// WorldMapManager::SetEventScript @0x141b9a390 (src/ms2/guess/worldmapmanager.cpp:1203-1215), called by CreateMapTile
+    /// (uiworldmapdialog.cpp:1597-1625) after the field mission members: a field with an event icon gets eventField 1, the icon
+    /// frame, the event text by common string key (GetStringCommonByKey, "" for a key the table lacks), the tag offsets and
+    /// scale. The movie's createEventTag lights the tile's selected frame for any event field and adds the tag only when both
+    /// the frame and the text are set.
+    /// </summary>
+    void SetEventScript(uint field, Dictionary<string, object> o)
+    {
+        if (EventIcon(field) is not { } i) return;
+        o["eventField"] = 1;
+        o["eventIcon"] = i.IconFrame;
+        o["eventStr"] = Common(i.EventStr);
+        o["eventTagOffsetX"] = i.OffsetX;
+        o["eventTagOffsetY"] = i.OffsetY;
+        o["eventTagScale"] = (double)i.Scale;
+    }
 
     /// <summary>WorldMapManager::SetDungeonScript (worldmapmanager.cpp:1169): portalID and dungeonType.</summary>
     void SetDungeonScript(uint field, Dictionary<string, object> o)

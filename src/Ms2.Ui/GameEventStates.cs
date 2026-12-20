@@ -16,6 +16,8 @@ public sealed class GameEventStates
     readonly Dictionary<string, int> counts = new();
     /// <summary>The ids whose event in m_events is a GameEventGuildChampionship (Update keeps an id it has not held too).</summary>
     readonly HashSet<int> championships = new();
+    /// <summary>The ids whose event in m_events is a GameEventGuildVsGameOpen.</summary>
+    readonly HashSet<int> vsGames = new();
 
     /// <summary>The event name of GameEventGuildChampionship (gameevent.cpp:3084, GameEventManagerCli::Create drops the prefix).</summary>
     public const string GuildChampionshipName = "GuildChampionship";
@@ -30,6 +32,17 @@ public sealed class GameEventStates
     public bool GuildChampionshipOpen { get; private set; }
     /// <summary>IsFeatureEnabled(0x110): off until the session sets it.</summary>
     public Func<bool> GuildChampionshipFeature = () => false;
+
+    /// <summary>The event name of GameEventGuildVsGameOpen (gameevent.cpp:4606-4640; it reads only the base id).</summary>
+    public const string GuildVsGameOpenName = "GuildVsGameOpen";
+    /// <summary>CGameRule::IsGuildVsGameOpen (m_d10, @0x14047eca0, gamerule.cpp:2679): GameEventGuildVsGameOpen::OnStart
+    /// (@0x1403cc250, gameevent.cpp:4629) sets it with SetGuildVsGameOpen(true) (@0x14047ec80), its vfunc_6 (@0x1403cc280, :4637)
+    /// clears it, whatever other such event is still held. Add, Remove, Clear and Update start and stop it as they do the
+    /// championship.</summary>
+    public bool GuildVsGameOpen { get; private set; }
+    /// <summary>GameEventGuildVsGameOpen::OnStart's second call, after the flag is set: CGuildManager::NotifyVsGameCanRegister
+    /// (@0x1413bd4c0, guildmanager.cpp:1459).</summary>
+    public event Action GuildVsGameStarted;
 
     /// <summary>GameEventManagerCli::Find (gameeventmanagercli.cpp): whether the event of this id is held (CAchieve::CheckRequire
     /// type 2, achievecondition.cpp:266-285).</summary>
@@ -50,6 +63,8 @@ public sealed class GameEventStates
     {
         if (championships.Count > 0) GuildChampionshipOpen = false;
         championships.Clear();
+        if (vsGames.Count > 0) GuildVsGameOpen = false;
+        vsGames.Clear();
         held.Clear();
         counts.Clear();
     }
@@ -65,7 +80,10 @@ public sealed class GameEventStates
                 foreach (var (id, name) in m.Names)
                     if (held.TryAdd(id, name))
                     {
-                        if (name == GuildChampionshipName && !championships.Contains(id)) Start(id);   // Add: OnStart, then SetAt (gameeventmanagercli.cpp:211)
+                        // Add: OnStart, then SetAt (gameeventmanagercli.cpp:211); the class comes from the name in any case (BodyName)
+                        string body = GameEventMessage.BodyName(name);
+                        if (body == GuildChampionshipName && !championships.Contains(id)) Start(id);
+                        if (body == GuildVsGameOpenName && !vsGames.Contains(id)) StartVsGame(id);
                         counts[name] = counts.GetValueOrDefault(name) + 1;
                         if (m.Kind == 1) Changed?.Invoke(id, name, 0);
                     }
@@ -74,6 +92,7 @@ public sealed class GameEventStates
                 foreach (int id in m.RemovedIds)
                 {
                     if (championships.Remove(id)) GuildChampionshipOpen = false;   // Remove: vfunc_6 (gameeventmanagercli.cpp:228)
+                    if (vsGames.Remove(id)) GuildVsGameOpen = false;
                     if (Remove(id, out var name)) Changed?.Invoke(id, name, 1);
                 }
                 break;
@@ -82,7 +101,10 @@ public sealed class GameEventStates
                 {
                     // Update (@0x140ceba50, :238): the event of the id it replaces stops, then the new one starts (vfunc_7)
                     if (championships.Remove(id)) GuildChampionshipOpen = false;
-                    if (name == GuildChampionshipName) Start(id);
+                    if (vsGames.Remove(id)) GuildVsGameOpen = false;
+                    string body = GameEventMessage.BodyName(name);
+                    if (body == GuildChampionshipName) Start(id);
+                    if (body == GuildVsGameOpenName) StartVsGame(id);
                     if (held.ContainsKey(id))      // Update replaces a held event; an id not held stays unheld (gameeventmanagercli.cpp:238)
                     {
                         Remove(id, out _);
@@ -100,6 +122,14 @@ public sealed class GameEventStates
     {
         championships.Add(id);
         if (GuildChampionshipFeature()) GuildChampionshipOpen = true;
+    }
+
+    /// <summary>GameEventGuildVsGameOpen::OnStart: the flag, then the guild manager's notice.</summary>
+    void StartVsGame(int id)
+    {
+        vsGames.Add(id);
+        GuildVsGameOpen = true;
+        GuildVsGameStarted?.Invoke();
     }
 
     bool Remove(int id, out string name)

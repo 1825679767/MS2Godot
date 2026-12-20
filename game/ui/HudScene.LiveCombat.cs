@@ -479,6 +479,12 @@ public partial class HudScene
         $"ended {(ownEnded ? 1 : 0)} refused {pollRefusedKey:x}:{pollRefusedSkill?.Id ?? 0}";
     /// <summary>Harness: whether the own buff strip draws additional effect <paramref name="id"/>.</summary>
     public bool BuffBarShowsScripted(uint id) => playerInfo?.BuffShown(id) == true;
+    /// <summary>Harness: the trigger string group's text of "$<paramref name="key"/>$" (a running custom trigger string event's text).</summary>
+    public string TriggerStringScripted(string key) => hudModel.Tables.TriggerStrings.GetString("$" + key + "$");
+    /// <summary>Harness: the text the last trigger side popup showed.</summary>
+    public string LastTriggerSidePopupTextScripted => LastTriggerSidePopupText;
+    /// <summary>Harness: a burning event widget opened at the field entry.</summary>
+    public bool BurningWidgetOpenScripted => eventWidgets?.Exists(m => m.Host.Controller is Ms2.Ui.Hud.BurningEventWidgetController) == true;
 #endif
 
     /// <summary>The own skill state runs (<see cref="OwnSkillStateRuns"/>).</summary>

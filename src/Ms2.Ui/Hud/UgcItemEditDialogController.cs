@@ -73,7 +73,7 @@ public sealed class UgcItemViewer : IUgcViewer
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
 /// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the screenshot (SaveScreenshot has no host), the
-/// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), SetDesignPrice's sale text, the sale rate of GetDesignPrice (CGameRule), the
+/// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
 /// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
@@ -119,8 +119,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Func<UgcUploadFile, bool> PreviewTexture;
     /// <summary>Restores the active preview model's original texture (UgcItemViewer.RestoreAvatar).</summary>
     public Action RestoreTexture;
-    /// <summary>GetDesignPrice's per-unit price of a design (the sale rate applied); the default is the sale price.</summary>
-    public Func<UgcDesignInfo, long> UnitPrice = d => d.SalePrice;
+    /// <summary>CGameRule::GetSaleUgcDesignRate (@0x14047bab0): the largest rate (out of 10000) of the running design sale events.</summary>
+    public Func<uint> SaleRate = () => 0;
     /// <summary>CBanTextChecker::FUN_140225630: the message of a banned name, null when the name passes.</summary>
     public Func<string, string> BanText = _ => null;
     /// <summary>The inventory tab of an item id (0..14), -1 for none (FUN_140ebcc20's tab of the design item).</summary>
@@ -193,6 +193,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public int ImagesPerPage { get; private set; }
     /// <summary>m_nDirty: bit 2 the design list needs updateDesignData.</summary>
     public int Dirty;
+    /// <summary>m_bEventSale: a design sale event ran when the list was built (BuildDesignItems) or changed (OnGameEventChanged).</summary>
     public bool EventSale;
     /// <summary>m_spMadeItem: the made item while the rename box is up.</summary>
     public Ms2.Ui.Items.Item MadeItem { get; private set; }
@@ -265,6 +266,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>BuildDesignItems (@0x141b40c30): the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
     void BuildDesignItems()
     {
+        if (EditItemUid == 0) EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
         var rows = new List<object>();
         foreach (var d in Designs())
             if (d.ItemId != 0 && d.Visible && FillDesignEntry(d) is { } row) rows.Add(row);
@@ -300,6 +302,26 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
         }
         return row;
+    }
+
+    /// <summary>
+    /// The per-unit price of a design (SetDesignPrice :1007, GetDesignPrice @0x141b43240 :1628): the sale price under the design
+    /// sale rate, FUN_14088df20(rate, 10000, sale price) (<see cref="GameRuleSales.RemainingShare"/>).
+    /// </summary>
+    public long UnitPrice(UgcDesignInfo d) => GameRuleSales.RemainingShare(SaleRate(), 10000, d.SalePrice);
+
+    /// <summary>
+    /// OnGameEventChanged (@0x141b44d50, uiugcitemeditdialog.cpp:1918-1932): nothing while an item is edited; a change of a
+    /// "SaleUgcDesign" event (the name as sent; the server table spells it so) with the movie loaded takes the rate again, and a
+    /// sale that came or went flags the list for updateDesignData (m_nDirty |= 2).
+    /// </summary>
+    public void OnGameEventChanged(string eventName)
+    {
+        if (EditItemUid != 0) return;
+        if (eventName != "SaleUgcDesign" || IsClosed || Host?.Entity == null) return;
+        bool sale = SaleRate() > 0;
+        if (EventSale != sale) Dirty |= 2;
+        EventSale = sale;
     }
 
     /// <summary>FUN_140222b30(n, 0) (unit_1402226b0_featureenumhelpers.cpp:148-157): genderLimit 2 is 3 (all), 0 is 1, 1 is 2, else 0.</summary>

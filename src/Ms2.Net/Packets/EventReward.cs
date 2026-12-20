@@ -62,6 +62,46 @@ public sealed record CollectItemGroupRewardRequest(int EventId) : IOutPacket {
     public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteInt(EventId); }
 }
 
+/// <summary>SendOp::EventReward from the burning event widget's reward button (UIBurningEventWidgetDialog vfunc_86 @0x140c5a930,
+/// uileveluppackagewidgetdialog.cpp): u8 0x0f, i32 the event id.</summary>
+public sealed record BurningLevelupRewardRequest(int EventId) : IOutPacket {
+    public const byte Mode = 0x0f;
+    public Outbound Op => Outbound.EventReward;
+    public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteInt(EventId); }
+}
+
+/// <summary>SendOp::EventReward from the character list's burning level-up popup (UICharacterListDialog::SendEventReward @0x1418f00b0,
+/// uicharacterlistdialog.cpp): on the box's first button, u8 0x10 and the i64 character id the box carries (Append&lt;__int64&gt;).</summary>
+public sealed record BurningLevelupPickRequest(long CharacterId) : IOutPacket {
+    public const byte Mode = 0x10;
+    public Outbound Op => Outbound.EventReward;
+    public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteLong(CharacterId); }
+}
+
+/// <summary>RecvOp::EventReward on the character select (CSceneStateMulti::OnEventReward @0x141750050, scenestatemulti.cpp:850-858): u8 kind;
+/// only kind 0x10 is read, then the character list's OnBurningLevelupRewardTaken (@0x1418ed6b0) reads an i64 character id. Null for any
+/// other kind.</summary>
+public sealed record BurningLevelupPicked(long CharacterId) {
+    public static BurningLevelupPicked Read(ByteReader r) => r.ReadByte() == BurningLevelupPickRequest.Mode ? new(r.ReadLong()) : null;
+}
+
+/// <summary>RecvOp::EventReward as each running burning level-up event reads it (GameEventBurningLevelupCli::FUN_140ce7250 @0x140ce7250,
+/// gameeventcli.cpp): u8 type; 0x0f (the reward taken) has no body, 0x11 (the jumping item) an i32 event id. Other types are not this
+/// handler's; <see cref="Read"/> returns null for them.</summary>
+public sealed record BurningLevelupReply(byte Type, int EventId) {
+    public const byte RewardTaken = 0x0f, JumpingItem = 0x11;
+    public static BurningLevelupReply Read(ByteReader r)
+    {
+        byte type = r.ReadByte();
+        return type switch
+        {
+            RewardTaken => new(type, 0),
+            JumpingItem => new(type, r.ReadInt()),
+            _ => null,
+        };
+    }
+}
+
 /// <summary>RecvOp::EventReward (UIItemEventOpenBoxDialog::FUN_140e47f10 @0x140e47f10, :120-): u8 result; result 2 carries a bool
 /// (false shows the failure notice) and closes the dialog. Other results are not read.</summary>
 public sealed record EventRewardMessage(byte Result, bool Ok) {

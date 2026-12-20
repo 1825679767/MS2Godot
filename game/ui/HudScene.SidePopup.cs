@@ -53,8 +53,12 @@ public partial class HudScene
         WatchWeddingManager();
         if (Net.LiveSession.Instance is { } live)
         {
-            Action<Ms2.Net.Packets.TriggerSidePopup> on = p => sidePopup.ShowPopup(new SidePopupTalkParam(p.Kind, p.Name, p.Icon,
-                p.NpcOrDuration, p.Sound, p.Script, hudModel.Tables.ServerText(hudModel.Tables.TriggerStrings, p.Text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null)));
+            Action<Ms2.Net.Packets.TriggerSidePopup> on = p =>
+            {
+                string text = hudModel.Tables.ServerText(hudModel.Tables.TriggerStrings, p.Text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+                sidePopup.ShowPopup(new SidePopupTalkParam(p.Kind, p.Name, p.Icon, p.NpcOrDuration, p.Sound, p.Script, text));
+                LastTriggerSidePopupText = text;
+            };
             live.SidePopupReceived += on;
             Action<Ms2.Net.Packets.NpcNotice> notice = NpcNotice;
             live.NpcNoticeReceived += notice;
@@ -179,6 +183,8 @@ public partial class HudScene
 
     /// <summary>What the last npc notice showed (the live run's report).</summary>
     internal string LastNpcNoticeShown { get; private set; }
+    /// <summary>The text the last trigger side popup talk showed (the "$key$" through the trigger string group).</summary>
+    internal string LastTriggerSidePopupText { get; private set; }
 
     /// <summary>The symbol the own name tag shows (the live run's report).</summary>
     internal ushort OwnTagSymbolScripted() => playerNameTag?.ShownSymbol ?? 0;

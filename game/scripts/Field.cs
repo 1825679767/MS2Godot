@@ -171,6 +171,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public Func<int, System.Numerics.Vector3?> ObjectPosition;
     World.FieldWeather fieldWeather;
     string defaultMapEffectId;
+    // CEffectService m_strAreaEffectCur: the area effect weather 0 shows (the map effect, or a field effect event's), and the weather
+    // property running now (FieldPropertyWeatherCli; 0 = none)
+    string areaEffectId;
+    byte weatherProperty;
     PackSet weatherPacks;
     ModelBuilder weatherBuilder;
     // CubeMapInformationService's height index (f2a8): the map's cube columns, changed by the cubes and vibrate objects at run
@@ -484,6 +488,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
         defaultMapEffectId = fd?.MapEffectId;
+        areaEffectId = defaultMapEffectId;
         if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, rainHeights, () => player?.GlobalPosition) is { } weather)
         {
             fieldWeather = weather;
@@ -1921,13 +1926,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// </summary>
     public void ApplyWeatherProperty(byte weather)
     {
+        weatherProperty = weather;
         if (fieldWeather != null && GodotObject.IsInstanceValid(fieldWeather))
         {
             fieldWeather.QueueFree();
             fieldWeather = null;
         }
         if (weatherPacks == null || weatherBuilder == null) return;
-        string effectId = defaultMapEffectId;
+        string effectId = areaEffectId;
         if (Ms2.Ui.Hud.FieldProperties.WeatherEffectKey(weather) is { } key)
             effectId = Ms2.Ui.GameTables.Shared(weatherPacks, GameOptions.StringLanguage).CommonResource(key);
         if (World.FieldWeather.Create(weatherPacks, weatherBuilder, effectId, rainHeights, () => player?.GlobalPosition) is { } next)
@@ -1935,6 +1941,24 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             fieldWeather = next;
             AddChild(next);
         }
+    }
+
+    /// <summary>The field's own <c>mapEffectId</c> (FieldData), the area effect a field effect event replaces.</summary>
+    public string MapEffectId => defaultMapEffectId;
+    /// <summary>The area effect weather 0 shows now (m_strAreaEffectCur).</summary>
+    public string AreaEffectId => areaEffectId;
+
+    /// <summary>
+    /// CEffectService::SetAreaEffectName (@0x1411a7e00, effectservice.cpp:1922), from a field effect event's start or end and from the
+    /// field enter (vfunc_1 @0x1411a8070, :1971-1987): the area effect becomes <paramref name="effectId"/>. With a weather property
+    /// running the weather keeps playing (OnTick, :2353-2380, plays the next weather while m_bAreaEffect is set) and the new area effect
+    /// shows once the weather goes back to 0 (FUN_1411a7e80 case 0); without one it plays now.
+    /// </summary>
+    public void ApplyAreaEffect(string effectId)
+    {
+        if (effectId == areaEffectId) return;
+        areaEffectId = effectId;
+        if (weatherProperty == 0) ApplyWeatherProperty(0);
     }
 
     Ms2.Ui.CubeCellMap rainCells;

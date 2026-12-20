@@ -25,7 +25,7 @@ public sealed class NametagSymbols
     /// </summary>
     public sealed record Player(int Level, int AdventureLevel, int GmGrade, IReadOnlyCollection<uint> Titles, uint TrophySum,
         long ServerTime = 0, long PremiumTime = 0, long Birthday = 0, int MentorRole = 0, short SurvivalLevel = 0,
-        IReadOnlyCollection<(int Rarity, int Enchant)> ShownGear = null);
+        IReadOnlyCollection<(int Rarity, int Enchant)> ShownGear = null, Func<ushort, bool> Burning = null);
 
     /// <summary>Client::Constants ShowNameTagEnchantItemGrade and ShowNameTagEnchantLevel (constantsblocks.cpp:1497-1498,
     /// defaults 4 and 7), the enchant condition's least rarity and enchant level.</summary>
@@ -81,10 +81,8 @@ public sealed class NametagSymbols
         _ => Condition.None,
     };
 
-    /// <summary>True for the conditions <see cref="CheckCondition"/> evaluates as the client does. Burning is not: MyPC::FUN_1415275b0
-    /// (mypc.cpp:1918) asks the burning event widget (UI 0x4f6a) for its event, and that widget is not fed (see
-    /// BurningEventWidgetController), so it reads as "not met" here.</summary>
-    public static bool IsEvaluated(Condition c) => c is not (Condition.None or Condition.Burning);
+    /// <summary>True for the conditions <see cref="CheckCondition"/> evaluates as the client does: all but none.</summary>
+    public static bool IsEvaluated(Condition c) => c is not Condition.None;
 
     /// <summary>Exists (@0x1406c5a70): the table has the id.</summary>
     public bool Exists(ushort id) => symbols.ContainsKey(id);
@@ -104,7 +102,8 @@ public sealed class NametagSymbols
     /// fitting doll); the mentor role 2 with the mentoring flag (FUN_14165ffe0); the birthday in the server time's month
     /// (FUN_141660030, pc.cpp:1974, both local calendar months); survival level 5 (FUN_141663b50). The Tencent VIP and TGP values
     /// (FUN_141663080, FUN_1416630c0) are set only on the Tencent build (scenestategame.cpp:11161, DAT_143ab0248 == 3), so they
-    /// are 0 here. Burning: see <see cref="IsEvaluated"/>.
+    /// are 0 here. Burning (nametagsymboltable.cpp:275): MyPC::FUN_1415275b0 with the symbol id, <see cref="Player.Burning"/>
+    /// (<see cref="BurningLevelupEvents.NametagMet"/>), not met without one.
     /// </summary>
     public uint CheckCondition(ushort id, Player p)
     {
@@ -121,6 +120,7 @@ public sealed class NametagSymbols
             Condition.Birthday => p.Birthday != 0 && Ms2.Net.MsTime.LocalTm(p.ServerTime).Month == Ms2.Net.MsTime.LocalTm(p.Birthday).Month ? 1u : 0u,
             Condition.AdventureLevel => p.AdventureLevel >= 100 ? 1u : 0u,
             Condition.SurvivalLevel => (ushort)p.SurvivalLevel >= 5 ? 1u : 0u,
+            Condition.Burning => p.Burning != null && p.Burning(id) ? 1u : 0u,
             _ => 0,
         };
     }

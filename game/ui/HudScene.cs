@@ -499,6 +499,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchLearningQuest = null;
         unwatchEventWidgets?.Invoke();
         unwatchEventWidgets = null;
+        unwatchBurning?.Invoke();
+        unwatchBurning = null;
         unwatchItemMerge?.Invoke();
         unwatchItemMerge = null;
         UnwatchPhotoMode();
@@ -534,6 +536,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob?.Invoke();
         unwatchQuestPostBox?.Invoke();
         unwatchQuestPostBox = null;
+        unwatchGameMenuPopups?.Invoke();
+        unwatchGameMenuPopups = null;
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
@@ -1814,6 +1818,8 @@ public partial class HudScene : Node, IUiStageHost
             live.VersionTimeReceived += onVersionTime;
             unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
+            live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
+                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
             unwatchNotices = () => live.Notice -= onNotice;
@@ -2691,6 +2697,7 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
+        OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
         PartyDpsOnEntry();          // opt-in remember utility panel state
         UpdateDiscordPresence();
@@ -3682,31 +3689,55 @@ public partial class HudScene : Node, IUiStageHost
 
     List<MovieDialog> eventWidgets;     // the event widgets opened at field entry, kept across a window relayout
 
+    Control eventWidgetRoot;            // the HUD root the event widgets open in
+
     /// <summary>
-    /// UIEventWidgetDialog::FUN_140c59350 (uiservice.cpp:777), at field entry: each event widget whose event is on
-    /// (vfunc_84) opens. The level-up package reads the quest tables and the character's quest state; the burning event's
-    /// contexts are not fed, so it stays closed.
+    /// The HUD build: the event widgets' listeners, then the field entry's open (<see cref="OpenEventWidgets"/>).
     /// </summary>
     void EventWidgets(Control ui)
     {
         eventWidgets = new List<MovieDialog>();
-        var log = QuestLogSource();
-        var widgets = new List<Ms2.Ui.Hud.EventWidgetController> { new Ms2.Ui.Hud.BurningEventWidgetController(hudModel) };
-        if (log != null) widgets.Insert(0, new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
+        eventWidgetRoot = ui;
+        WatchBurning(Ms2Godot.Net.LiveSession.Instance);
         unwatchEventWidgets?.Invoke();
         unwatchEventWidgets = null;
-        foreach (var c in widgets)
+        OpenEventWidgets();
+        WatchGuideQuests();     // the guide window is a quest listener of its own (vfunc_o178_8 @0x140f84f30), widget open or not
+    }
+
+    /// <summary>
+    /// UIEventWidgetDialog::FUN_140c59350 (@0x140c59350), which CUIService::FUN_141ad9e50(0x620001d) runs at every field entry
+    /// (uiservice.cpp:777; the scene leave's FUN_141ada610 clears its gate, uiservice.cpp:1149): each event widget whose event is on
+    /// (vfunc_84) opens, one already open stays as it is. The level-up package reads the quest tables and the character's quest
+    /// state; the burning widget reads the session's held burning contexts and event values (<see cref="NewBurningWidget"/>), so an
+    /// event that starts in the field shows its widget at the next field entry.
+    /// </summary>
+    void OpenEventWidgets()
+    {
+        if (eventWidgetRoot == null || !IsInstanceValid(eventWidgetRoot) || eventWidgets == null) return;
+        var log = QuestLogSource();
+        var widgets = new List<Ms2.Ui.Hud.EventWidgetController>();
+        if (log != null && !EventWidgetOpen<Ms2.Ui.Hud.LevelUpPackageWidgetController>())
+            widgets.Add(new Ms2.Ui.Hud.LevelUpPackageWidgetController(hudModel) { Table = questTable, State = log.State });
+        if (!EventWidgetOpen<Ms2.Ui.Hud.BurningEventWidgetController>()) widgets.Add(NewBurningWidget(Ms2Godot.Net.LiveSession.Instance));
+        var ui = eventWidgetRoot;
+        foreach (var c in Ms2.Ui.Hud.EventWidgetSet.ToOpen(widgets, t => eventWidgets.Exists(m => m.Host.Controller.GetType() == t)))
         {
-            if (!c.ShouldOpen()) continue;
             var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-            c.Unloaded += () => { eventWidgets.Remove(m); m.Host.Unload(); m.QueueFree(); };
+            c.Unloaded += () =>
+            {
+                eventWidgets.Remove(m); m.Host.Unload(); m.QueueFree();
+                if (burningWidget == c) burningWidget = null;
+            };
+            if (c is Ms2.Ui.Hud.BurningEventWidgetController burning) burningWidget = burning;   // the EventReward 0x0f reply updates the open one
             c.OpenUi += () => { if (c is Ms2.Ui.Hud.LevelUpPackageWidgetController && levelUpGuide is not { IsClosed: false }) OpenLevelUpGuide(); };   // vfunc_87: OpenDialog(0x4efa)
             if (c is Ms2.Ui.Hud.LevelUpPackageWidgetController package) package.SendGuideReward += SendGuideReward;
             eventWidgets.Add(m);
             ui.AddChild(m);
         }
-        WatchGuideQuests();     // the guide window is a quest listener of its own (vfunc_o178_8 @0x140f84f30), widget open or not
     }
+
+    bool EventWidgetOpen<T>() where T : Ms2.Ui.Hud.EventWidgetController => eventWidgets.Exists(m => m.Host.Controller is T);
 
     Action unwatchEventWidgets;
 
@@ -3939,6 +3970,7 @@ public partial class HudScene : Node, IUiStageHost
             WireWorldMapDungeons(worldMapSide);
             // CFieldMetaTable's guaranteed spawns (LegionBattle) and GetServerTime for a boss's next spawn time
             worldMapSide.SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc);
+            worldMapSide.EventIcon = f => Ms2Godot.Net.LiveSession.Instance?.WorldmapEventIcons.Get(f);
             // CQuestManager IsQuestRewarded for the quest tiles (the sky fortress shows once its quest is rewarded); offline none is
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -4872,6 +4904,10 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
         hudModel.IsAchieveGradeCleared = (id, grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves.IsGradeCleared(id, grade) == true;
         hudModel.RequireAchieveText = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? AchieveTextsFor(s.Achieves).RequireText(id, grade) : "";
+        // an install item's tooltip price: the SaleHousing events (CGameRule::FUN_14047bc50) and a maid's owned count (FUN_141901d20)
+        hudModel.HousingSalePrice = (filter, type, price) => Ms2Godot.Net.LiveSession.Instance is { } sale ? sale.SaleHousings.SalePrice(filter, type, price) : price;
+        hudModel.CubeOwnedCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } owned
+            ? new Ms2.Ui.Hud.CubePaletteContext { Tables = hudModel.Tables, Stock = owned.Furnishing }.OwnedCount(id, uid, ugc) : 0;
         hudModel.LocalPlayer = () =>
         {
             var live = Ms2Godot.Net.LiveSession.Instance;
@@ -5272,6 +5308,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchGuild();
         WatchChangeJob();
         WatchQuestPostBox();
+        WatchGameMenuPopups();
         WatchAttend();
         WatchItemEventBox();
         WatchQuestEvents();
@@ -5313,6 +5350,7 @@ public partial class HudScene : Node, IUiStageHost
             AdventureBarCount = () => Ms2Godot.Net.LiveSession.Instance?.AdventurerBarCount ?? 0,
             SkyFortressEnabled = SkyFortressMenuEnabled,
             PostboxQuests = PostboxQuests, QuestType = PostboxQuestType,
+            MenuTexts = GameMenuPopupTexts,
         };
         // Live, the menu opens at the own MyPC (GameSceneHudOpen), after CharacterAbility() ran at the HUD build: it takes the
         // ability state here, so its first RefreshMenu raises the characterability up mark (FUN_141938850,
@@ -5923,13 +5961,18 @@ public partial class HudScene : Node, IUiStageHost
             Gender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : -1,   // the local player's gender (CreateAvatar, GetGenderList)
             JobGroup = () => hudModel.HasLocalPlayer ? hudModel.Player.JobGroup : 10,   // GetModelIndexForItem (@0x141b42b20, uiugcitemeditdialog.cpp:1569)
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),   // UIAvatarPC::vfunc_1 (:2551)
+            SaleRate = () => live?.GameRuleSales.UgcDesignRate ?? 0,   // GetSaleUgcDesignRate (@0x14047bab0)
         };
         if (!c.Open()) return null;
         if (ugcItemEditMovie != null) { ugcItemEditMovie.Host.Unload(); ugcItemEditMovie.QueueFree(); ugcItemEditMovie = null; }
         BindBoxAnswers();
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // NotifyGameEventChanged while the window is open: a design sale that came or went redraws the list (OnGameEventChanged :1918)
+        Action<int, string, int> gameEventChanged = (_, name, _) => { if (ugcItemEdit == c) c.OnGameEventChanged(name); };
+        if (live != null) live.EventStates.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            if (live != null) live.EventStates.Changed -= gameEventChanged;
             m.Host.Unload();
             m.QueueFree();
             if (ugcItemEditMovie == m) ugcItemEditMovie = null;

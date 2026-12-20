@@ -62,6 +62,8 @@ public sealed class GuildBook
     public event Action<Hud.MessageBoxData> ArenaJoinBoxRequested;
     /// <summary>CGameRule::IsGuildChampionshipOpen (gamerule.cpp:2605): the GuildChampionship game event is running.</summary>
     public Func<bool> GuildChampionshipOpen = () => false;
+    /// <summary>CGameRule::IsGuildVsGameOpen (gamerule.cpp:2679): a GuildVsGameOpen game event is running.</summary>
+    public Func<bool> GuildVsGameOpen = () => false;
     /// <summary>m_noticeAttendance: true from the constructor (guildmanager.cpp:200) until the first championship notice; nothing
     /// sets it again.</summary>
     bool noticeAttendance = true;
@@ -497,6 +499,15 @@ public sealed class GuildBook
 
     /// <summary>The guild's registration for the vs game (CGuildManager f354, the guild info's flag); the "another game exists" id is F350.</summary>
     public bool VsGameRegistered => Info?.F354 == true;
+
+    /// <summary>CGuildManager::NotifyVsGameCanRegister (@0x1413bd4c0, guildmanager.cpp:1459-1467), from GameEventGuildVsGameOpen::OnStart
+    /// (gameevent.cpp:4632): in a guild while the vs game is open, ShowSystemNotice(GetStringCommonByKey(s_guild_vsGame_can_regist), 4, 1).
+    /// Nothing else reads the open flag (the register button sends mode 0x73 and the server answers 0x2f outside the time).</summary>
+    public void NotifyVsGameCanRegister()
+    {
+        if (!InGuild) return;
+        if (GuildVsGameOpen()) Notice?.Invoke(CommonByKey("s_guild_vsGame_can_regist"), 4, true);
+    }
 
     /// <summary>CGuildManager::SendGuildMode115 (@0x1413bd2e0, guildmanager.cpp:1425-1440): register for the vs game. Already registered
     /// sends nothing; another game existing shows the box of key s_guild_vsGame_another_game_exist (FUN_140d73ff0, "system message box
