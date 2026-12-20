@@ -244,6 +244,12 @@ public sealed class UgcLook {
 public sealed class UgcBlueprint {
     public long Uid; public int Length, Width, Height; public long CreationTime; public int Type; public long AccountId, CharacterId;
     public string CharacterName = "";
+
+    /// <summary>CBlueprintItemData::Read (@0x140892750, ugcdef.cpp:1385), for the item's UGC block and ResponseCube 0x3f alike.</summary>
+    public static UgcBlueprint Read(ByteReader r) => new() {
+        Uid = r.ReadLong(), Length = r.ReadInt(), Width = r.ReadInt(), Height = r.ReadInt(), CreationTime = r.ReadLong(),
+        Type = r.ReadInt(), AccountId = r.ReadLong(), CharacterId = r.ReadLong(), CharacterName = r.ReadUnicodeString(),
+    };
 }
 
 /// <summary>
@@ -613,10 +619,7 @@ public static class ItemReader {
         if (it.HasUgc) {
             it.Ugc = ReadUgcLook(r);
             // CItemUgc::ReadFromStream (itemsocketsystemutil.cpp:1650): the look, then CBlueprintItemData::Read (ugcdef.cpp:1385)
-            it.Blueprint = new UgcBlueprint {
-                Uid = r.ReadLong(), Length = r.ReadInt(), Width = r.ReadInt(), Height = r.ReadInt(), CreationTime = r.ReadLong(),
-                Type = r.ReadInt(), AccountId = r.ReadLong(), CharacterId = r.ReadLong(), CharacterName = r.ReadUnicodeString(),
-            };
+            it.Blueprint = UgcBlueprint.Read(r);
         }
         if (gms2 && (badge || (extra & ItemExtra.Gem) != 0)) {
             // upstream Item.WriteTo writes ItemBadge for any badge-tab item, in an inventory list as in a worn badge

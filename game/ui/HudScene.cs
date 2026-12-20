@@ -1800,7 +1800,7 @@ public partial class HudScene : Node, IUiStageHost
                 else if (m is Ms2.Net.Packets.UgcUploadError e) Ugc().OnUploadError(e.Kind, e.Error);
             };
             Action<Ms2.Net.Packets.ResponseCubeBlueprintUpload> onBlueprintCreated = bp =>
-                Ugc().OnBlueprintCreated(bp.Ok, bp.ItemUid, bp.BlueprintUid);
+                Ugc().OnBlueprintCreated(bp.Ok, bp.ItemUid, bp.Blueprint);
             Action<Ms2.Net.Packets.UgcMessage> onUgcBanner = m => Ugc().ApplyBannerPacket(m);
             Action<int, int> onOpenBanner = (bannerId, fieldId) => OpenUgcBanner(bannerId, fieldId);
             Action<long, long> onVersionTime = (serverTime, bonus) => upperHudSide?.SetVersionText(serverTime, bonus);
@@ -5673,7 +5673,7 @@ public partial class HudScene : Node, IUiStageHost
             ReadFileAsync = Ms2Godot.Net.ProfileImageService.ReadUgcFileAsync,
             PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync,
             CancelPosts = Ms2Godot.Net.ProfileImageService.CancelUploads,
-            FindItemId = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid)?.Id ?? 0,
+            FindItem = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid),
             ItemIconChanged = uid => Ms2Godot.Net.LiveSession.Instance?.Items.NotifyChanged(uid),
             SendProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcProfileImageRequest(key)),
             SendWeddingProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcWeddingProfileImageRequest(key)),
