@@ -51,6 +51,9 @@ public abstract class LapenshardTabPage
     public virtual void SlotDragStarted(string name) { }
     public virtual void SlotDragDone(string name) { }
     public virtual void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner) { }
+    /// <summary>The skill a dragged slot puts on a quick slot (SkillSlot::vfunc_18's lapenshard branch, skillslot.cpp:612-640); 0 for
+    /// none.</summary>
+    public virtual int QuickSlotSkillOf(string name) => 0;
 }
 
 /// <summary>
@@ -62,7 +65,7 @@ public abstract class LapenshardTabPage
 /// <para>The pages are LapenshardEquipTabPage and LapenshardUpgradeTabPage; the item events listener is <see cref="OnItemEvent"/>.
 /// STILL-OPEN: the tab menu (OnTabMenu) has no client handler.</para>
 /// </summary>
-public sealed class LapenshardSystemController : ModalDialogController, IDragSlotOwner
+public sealed class LapenshardSystemController : ModalDialogController, ILapenshardSlotOwner
 {
     public override string Movie => "uilapenshardsystemdialog";
     protected override string EntityMethod => "alignment";
@@ -191,6 +194,8 @@ public sealed class LapenshardSystemController : ModalDialogController, IDragSlo
     public void SlotDragStarted(string name) => page?.SlotDragStarted(name);
     public void SlotDragDone(string name) => page?.SlotDragDone(name);
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner) => page?.SlotDroppedOn(name, source, sourceOwner);
+    /// <summary>The skill the dragged slot puts on a quick slot dropped on (0: none).</summary>
+    public int QuickSlotSkillOf(string name) => page?.QuickSlotSkillOf(name) ?? 0;
 
     /// <summary>SelectSlot(kind): the kind is kept and the pages light that kind's slots (event 10).</summary>
     public void SelectSlot(int kind)

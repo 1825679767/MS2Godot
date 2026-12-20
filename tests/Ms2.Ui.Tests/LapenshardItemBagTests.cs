@@ -258,6 +258,24 @@ public class LapenshardItemBagTests
         Assert.That(r.Notices, Is.Empty);
     }
 
+    // SkillSlot::vfunc_18's lapenshard branch (skillslot.cpp:612-640): a worn red slot's lapenshard in the equipped table gives its
+    // skill to a quick slot it is dropped on; a worn blue or green one, an empty slot and a bag slot give nothing, without a notice.
+    [Test]
+    [GameData]
+    public void AWornRedSlotGivesItsSkillToAQuickSlotAndNothingElseDoes()
+    {
+        var r = Load(t => new[] { (3, Pick(t, 2).Id), (5, Pick(t, 4).Id) }, t => new[] { Make(t, Pick(t, 1).Id, 41) });
+        var tables = r.Model.Tables;
+        var red = Rows(tables).First(x => x.Mask == 1);
+        Assert.That(r.C.QuickSlotSkillOf("LapenshardEquipSlotBag.0"), Is.Zero, "an empty slot");
+        r.Model.Player.Lapenshards.Apply(new LapenshardMessage.Equipped(1, red.Id));
+        Assert.That(r.C.QuickSlotSkillOf("LapenshardEquipSlotBag.0"), Is.EqualTo(tables.Items.Get(red.Id).SkillId));
+        Assert.That(r.C.QuickSlotSkillOf("LapenshardEquipSlotBag.2"), Is.Zero, "a blue slot");
+        Assert.That(r.C.QuickSlotSkillOf("LapenshardEquipSlotBag.4"), Is.Zero, "a green slot");
+        Assert.That(r.C.QuickSlotSkillOf("LapenshardItemSlotBag.0"), Is.Zero, "a bag slot");
+        Assert.That(r.Notices, Is.Empty);
+    }
+
     // LapenshardSlot::vfunc_14's equip slot branch (lapenshardslot.cpp:195-206): every red lapenshard worn in a red slot puts its
     // item's skill alone on the quick slots (FUN_14092fac0); a worn lapenshard of another mask gives
     // s_msg_shortcutkey_invalid_lapenshard and puts nothing on; nothing is sent to the lapenshard handler either way.

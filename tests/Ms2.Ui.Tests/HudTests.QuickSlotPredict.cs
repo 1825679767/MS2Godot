@@ -148,6 +148,30 @@ public partial class HudTests
         Assert.That(b.Sent, Has.Count.EqualTo(1));
     }
 
+    sealed class WornLapenshards : ILapenshardSlotOwner
+    {
+        public int Skill;
+        public int Refreshed;
+        public bool IsDragSlot(string name) => true;
+        public void RefreshSlot(string name) => Refreshed++;
+        public void SlotDropUnresolved(string name) { }
+        public int QuickSlotSkillOf(string name) => name == "red" ? Skill : 0;
+    }
+
+    [Test, GameData]
+    public void AWornRedLapenshardDroppedOnAQuickSlotPutsItsSkillThere()
+    {
+        // SkillSlot::vfunc_18 (skillslot.cpp:612-640): the lapenshard's skill alone, as a book's
+        var b = PredictSetup((4, SkA));
+        var lap = new WornLapenshards { Skill = SkB.SkillId };
+        b.C.SlotDroppedOn(QS(6), "blue", lap);                               // not a worn red slot: nothing
+        Assert.That(b.Sent, Is.Empty);
+        b.C.SlotDroppedOn(QS(6), "red", lap);
+        Assert.That(b.Sent, Is.EqualTo(new[] { new KeyTableSetQuickSlotRequest(0, SkB.SkillId, 0, 0, 6) }), "the wire is a book drop's");
+        Assert.That(b[6], Is.EqualTo(SkB), "the slot the server fills shows at once");
+        Assert.That(lap.Refreshed, Is.EqualTo(2), "the source is pushed again either way");
+    }
+
     [Test, GameData]
     public void ADragOfAnEntryTheBarHoldsTwiceShowsTheServersSwapAndRollsBack()
     {

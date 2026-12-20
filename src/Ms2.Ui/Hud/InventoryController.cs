@@ -19,6 +19,14 @@ public interface IInvenSlotOwner : IDragSlotOwner
     void RequestEquipItem(Item item, int slot, int layer);
 }
 
+/// <summary>The owner of a worn lapenshard slot (LapenshardSlot): a quick slot it is dropped on takes its skill
+/// (SkillSlot::vfunc_18, skillslot.cpp:612-640).</summary>
+public interface ILapenshardSlotOwner : IDragSlotOwner
+{
+    /// <summary>The skill of the worn red lapenshard in the slot, in the equipped table; 0 for any other slot.</summary>
+    int QuickSlotSkillOf(string name);
+}
+
 /// <summary>StoreSlot owner (StoreDialogController, invenslot.cpp:1170): withdraw/swapstoreout when dropped on a bag slot.</summary>
 public interface IStoreSlotOwner : IDragSlotOwner
 {

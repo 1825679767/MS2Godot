@@ -1355,7 +1355,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// Outside a skill set the page changes only by the server's KeyTable mode 0 / 7 (<see cref="OnShortkeyPageNotify"/>); there
     /// (ours) the slots do not take the client's copies but the slots the server is expected to change (<see cref="PredictMove"/>),
     /// which a refused or unanswered edit puts back. Then the source and this slot are pushed again (vfunc_10).
-    /// STILL-OPEN: a lapenshard ItemSlot source.
+    /// - a worn red lapenshard slot (<see cref="ILapenshardSlotOwner.QuickSlotSkillOf"/>, skillslot.cpp:612-640): Add of its
+    ///   skill alone, taken as a book's.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {
@@ -1402,7 +1403,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                     else PredictMove(t, page, i, e);                            // ours: the slots the server changes
                 }
             }
-            // STILL-OPEN: the lapenshard ItemSlot source (skillslot.cpp:612-640, FUN_140a6fef0) has no owner here.
+            else if (sourceOwner is ILapenshardSlotOwner lapen && lapen.QuickSlotSkillOf(source) is > 0 and var lapenSkill)
+            {
+                // skillslot.cpp:612-640: the worn red lapenshard's skill alone, as a book's
+                if (Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, lapenSkill, 0, 0, page, i))
+                {
+                    var e = new Ms2.Net.Packets.QuickSlotEntry(lapenSkill, 0, 0);
+                    if (w.SkillSetActive) slotFields[i] = e;
+                    else PredictMove(t, page, i, e);                            // ours: the slots the server changes
+                }
+            }
         }
         sourceOwner?.RefreshSlot(source);
         RefreshSlot(name);
