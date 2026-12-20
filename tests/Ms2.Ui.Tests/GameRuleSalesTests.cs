@@ -35,6 +35,37 @@ public class GameRuleSalesTests
         Assert.That(s.UgcDesignRate, Is.EqualTo(0u));
     }
 
+    static GameRuleSaleEvent Chat(int id, int world, int channel) =>
+        new(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: channel);
+
+    /// <summary>GameEventSaleChat (gameevent.cpp:579-642): OnStart SetChatMeratRates puts m_d0 (10000), m_d4 and m_d8 on the super, world
+    /// and channel maps under one event id; each map keeps its largest running rate; vfunc_6 RemoveChatMeratRates removes all three.</summary>
+    [Test]
+    public void ASaleChatEventSetsTheSuperWorldAndChannelRates()
+    {
+        var s = new GameRuleSales();
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((0u, 0u, 0u)), "no event");
+        s.Apply(Events(0, Chat(1, 2500, 4000), Chat(2, 1000, 9000), Gem(3, 700)));
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((10000u, 2500u, 9000u)), "the largest rate of each map");
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(700u), "the other maps are apart");
+        s.Apply(Events(1, Chat(1, 8000, 8000)));
+        Assert.That(s.WorldChatRate, Is.EqualTo(2500u), "an id already held is not started again");
+        s.Apply(Removed(1));
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((10000u, 1000u, 9000u)));
+        s.Apply(Events(3, Chat(2, 300, 0)));
+        Assert.That((s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((300u, 0u)), "an update replaces the held event's rates");
+        s.Clear();
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((0u, 0u, 0u)), "Clear runs every vfunc_6");
+    }
+
+    /// <summary>CGameRule::GetWorldChatMeratCost (@0x140477210) = FUN_140482050(constant, rate) (gamerule.cpp:360).</summary>
+    [TestCase(5u, 0u, 5u)]
+    [TestCase(5u, 2000u, 4u)]
+    [TestCase(5u, 10000u, 0u)]
+    [TestCase(2u, 5000u, 1u)]
+    public void TheChatPriceIsTheConstantCutByTheRate(uint value, uint rate, uint price) =>
+        Assert.That(GameRuleSales.ApplyRate(value, rate), Is.EqualTo(price));
+
     /// <summary>FUN_14088df20 (@0x14088df20): rate 0 keeps the value, the whole gives 0, else value * (total - rate) / total, the
     /// product in 64 bits and the division signed (toward zero); a rate past the whole wraps total - rate as unsigned 32 bits.</summary>
     [Test]

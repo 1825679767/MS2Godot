@@ -43,6 +43,20 @@ public class ChatConfirmBoxTests
         return r;
     }
 
+    /// <summary>GetWorldChatMeratCost / GetChannelChatMeratCost (@0x140477210 / @0x1404772a0): the constant cut by the SaleChat rate the
+    /// session holds, the price the target rows and the confirm box show.</summary>
+    [Test]
+    public void TheChatPricesFollowTheSaleChatRates()
+    {
+        var r = NewRig();
+        Assert.That((r.Win.WorldChatCost, r.Win.ChannelChatCost), Is.EqualTo((5u, 2u)), "no event: the constants");
+        uint world = 0, channel = 0;
+        r.Browser.WorldChatRate = () => world;
+        r.Browser.ChannelChatRate = () => channel;
+        world = 4000; channel = 10000;
+        Assert.That((r.Win.WorldChatCost, r.Win.ChannelChatCost), Is.EqualTo((3u, 0u)), "5 * 0.6 = 3, 2 * 0 = 0");
+    }
+
     /// <summary>What SendChat(type, text) alone puts on the wire (the line sent without a box).</summary>
     static (int Kind, string Message) Direct(int type, string text)
     {

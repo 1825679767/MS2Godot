@@ -85,8 +85,13 @@ public sealed class MessengerController : UiController
     /// <summary>m_pBrowser, the log and panel statics all windows share.</summary>
     public readonly MessengerBrowser Browser;
     /// <summary>CGameRule's world / channel chat discount rates (m_2b0 / m_2d0 Get(0, 0), gamerule.cpp:757, :766), set by
-    /// game events; 0 = none.</summary>
-    public uint WorldChatRate, ChannelChatRate;
+    /// the SaleChat game events and read through the browser; 0 = none.</summary>
+    public uint WorldChatRate => Browser.WorldChatRate();
+    public uint ChannelChatRate => Browser.ChannelChatRate();
+    /// <summary>GetWorldChatMeratCost (@0x140477210): the world chat price the rows and the confirm box show.</summary>
+    public uint WorldChatCost => Price(Model.Tables.MeratConsumeWorldChat, WorldChatRate);
+    /// <summary>GetChannelChatMeratCost (@0x1404772a0).</summary>
+    public uint ChannelChatCost => Price(Model.Tables.MeratConsumeChannelChat, ChannelChatRate);
     /// <summary>CInputKeyHandler::FUN_14116d7a0(0xf) (uimessenger.cpp:1613), <see cref="InputBlock"/>.</summary>
     public Func<bool> InputBlocked = () => InputBlock.Active;
 
@@ -609,10 +614,10 @@ public sealed class MessengerController : UiController
             Row(("frame", "super"), ("iconPath", SuperChatIcon(t.Items.Get(Browser.HasSuperChatItem() ? Browser.SuperChatItemId() : 0))),
                 ("label", L("$s_talkpanelsetting_super")), ("color", c["chatTextSuper"]));
         if (!IsTypeHidden(World))
-            Row(("frame", "world"), ("price", Price(t.MeratConsumeWorldChat, WorldChatRate)), ("originPrice", t.MeratConsumeWorldChat),
+            Row(("frame", "world"), ("price", WorldChatCost), ("originPrice", t.MeratConsumeWorldChat),
                 ("label", L("$s_talkpanelsetting_world")), ("color", c["chatTextWorld"]));
         if (!IsTypeHidden(Channel))
-            Row(("frame", "channel"), ("price", Price(t.MeratConsumeChannelChat, ChannelChatRate)), ("originPrice", t.MeratConsumeChannelChat),
+            Row(("frame", "channel"), ("price", ChannelChatCost), ("originPrice", t.MeratConsumeChannelChat),
                 ("label", L("$s_talkpanelsetting_channel")), ("color", c["chatTextChannel"]));
         if (!IsTypeHidden(Social)) Row(("label", L("$s_talkpanelsetting_social")), ("color", c["chatTextNormal"]));
         if (!IsTypeHidden(Party)) Row(("label", L("$s_talkpanelsetting_party")), ("color", c["chatTextParty"]));
@@ -1063,13 +1068,13 @@ public sealed class MessengerController : UiController
         }
         else if (type == World && community.DisplayChatComfirmWorld)
         {
-            uint cost = Price(Model.Tables.MeratConsumeWorldChat, WorldChatRate);
+            uint cost = WorldChatCost;
             box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa2), cost), null, "");
             answer = (button, b) => ConfirmAsked(button, b, World, c => c.DisplayChatComfirmWorld = false);
         }
         else if (type == Channel && community.DisplayChatComfirmChannel)
         {
-            uint cost = Price(Model.Tables.MeratConsumeChannelChat, ChannelChatRate);
+            uint cost = ChannelChatCost;
             box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa3), cost), null, "");
             answer = (button, b) => ConfirmAsked(button, b, Channel, c => c.DisplayChatComfirmChannel = false);
         }

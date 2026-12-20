@@ -208,6 +208,25 @@ public class GameEventPacketTests
         Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 4 }));
     }
 
+    /// <summary>GameEventSaleChat::vfunc_4 (@0x1403bb700, gameevent.cpp:618-622) reads m_d4 (world) and m_d8 (channel); m_d0, the super
+    /// chat rate, keeps the constructor's 10000 (:584-586), so the event is kept with the three rates OnStart hands to SetChatMeratRates.</summary>
+    [Test]
+    public void SaleChatEventKeepsItsThreeRates()
+    {
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(2);
+            w.WriteUnicodeString("SaleChat"); w.WriteInt(9); w.WriteInt(2500); w.WriteInt(4000);
+            w.WriteUnicodeString("SaleChat"); w.WriteInt(10); w.WriteInt(0); w.WriteInt(10000);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
+        {
+            new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, 9, 10000, WorldRate: 2500, ChannelRate: 4000),
+            new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, 10, 10000, WorldRate: 0, ChannelRate: 10000),
+        }));
+    }
+
     [Test]
     public void StringBoardAndLinkEventsKeepTheirTextAndAddress()
     {

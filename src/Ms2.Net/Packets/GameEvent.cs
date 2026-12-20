@@ -323,6 +323,14 @@ public enum GameRuleSaleKind
     PetMastery,
     /// <summary>The pet taming rate map m_dd8 (CGameRule::FUN_14047f180); only a <see cref="PetMastery"/> event fills it.</summary>
     PetTaming,
+    /// <summary>GameEventSaleChat (gameevent.cpp:579-642): OnStart (@0x1403bb790) SetChatMeratRates (@0x140477020) sets m_d0 on the super
+    /// chat map (m_290), m_d4 on the world chat map (m_2b0) and m_d8 on the channel chat map (m_2d0), all under key 0; vfunc_6
+    /// (@0x1403bb7e0) RemoveChatMeratRates (@0x1404770e0) removes the three. One event holds all three.</summary>
+    SuperChat,
+    /// <summary>The world chat rate map m_2b0 (GetWorldChatMeratCost @0x140477210); only a <see cref="SuperChat"/> event fills it.</summary>
+    WorldChat,
+    /// <summary>The channel chat rate map m_2d0 (GetChannelChatMeratCost @0x1404772a0); only a <see cref="SuperChat"/> event fills it.</summary>
+    ChannelChat,
 }
 
 /// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
@@ -336,8 +344,11 @@ public sealed record WorldmapIconEvent(int Id, string Xml);
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A PetMastery event
 /// reads two ints (:4069): m_d0 is <paramref name="Rate"/>, m_d4 the <paramref name="TamingRate"/>. A
-/// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311).</summary>
-public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0);
+/// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311). A SaleChat event (:618-622) holds
+/// three rates: m_d0 is <paramref name="Rate"/> (the constructor's 10000, never on the wire), m_d4 the <paramref name="WorldRate"/> and
+/// m_d8 the <paramref name="ChannelRate"/>.</summary>
+public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0,
+    int WorldRate = 0, int ChannelRate = 0);
 
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
@@ -980,8 +991,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
 
-            // id, I, I: SaleChat (:618), NpcShopTalk (:5321),
-            // NpcShopResetPriceSale (:5425)
+            // id, I, I: NpcShopTalk (:5321), NpcShopResetPriceSale (:5425)
             case "EnchantRate":   // gameevent.cpp:3021: id, I level (m_1c), I rate (m_20)
             {
                 int id = r.ReadInt(), lvl = r.ReadInt(), rate = r.ReadInt();
@@ -994,9 +1004,12 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.PetMastery, id, rate, TamingRate: r.ReadInt()));
                 return true;
             }
-            case "SaleChat":
-                r.ReadInt(); r.ReadInt(); r.ReadInt();
+            case "SaleChat":   // vfunc_4 @0x1403bb700 (:618-622): id, I m_d4 (world), I m_d8 (channel); m_d0 stays the constructor's 10000
+            {
+                int id = r.ReadInt(), world = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: r.ReadInt()));
                 return true;
+            }
             case "NpcShopTalk":   // :5324: id, I shop id (m_d0), I text id (m_d4)
             {
                 int id = r.ReadInt(), shop = r.ReadInt(), text = r.ReadInt();

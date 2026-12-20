@@ -21,6 +21,10 @@ namespace Ms2.Ui;
 /// <item>PetMastery (m_d88 and m_dd8 under key 0, one event sets both): SetPetMasteryRate @0x14047ef70 and FUN_14047f180
 /// @0x14047f180, removed by RemovePetMasteryRate @0x14047efe0 and FUN_14047f1f0 @0x14047f1f0; <see cref="PetMasteryEventActive"/> =
 /// IsPetMasteryEventActive @0x14047f0f0 and <see cref="PetTamingEventActive"/> = FUN_14047f300 @0x14047f300 (a rate above 0).</item>
+/// <item>SaleChat (m_290 super, m_2b0 world, m_2d0 channel chat rates under key 0, one event sets all three): SetChatMeratRates
+/// @0x140477020 from OnStart (@0x1403bb790), RemoveChatMeratRates @0x1404770e0 from vfunc_6 (@0x1403bb7e0); <see cref="SuperChatRate"/>,
+/// <see cref="WorldChatRate"/> and <see cref="ChannelChatRate"/> are the maps' Get(0, 0) read by GetSuperChatMeratCost @0x140477180,
+/// GetWorldChatMeratCost @0x140477210 and GetChannelChatMeratCost @0x1404772a0.</item>
 /// </list>
 /// Each key's rate is the largest of its running events' rates (Recompute @0x1404a6e40), 0 with none.
 /// <para>The manager keys its events by id across every type; this holder only sees these types, so an id it shares with
@@ -37,6 +41,19 @@ public sealed class GameRuleSales
 
     /// <summary>GetPetComposeSaleRate: m_e78.Get(0, 0).</summary>
     public uint PetComposeRate => Get(GameRuleSaleKind.PetCompose, 0);
+
+    /// <summary>GetSuperChatMeratCost's rate: m_290.Get(0, 0) (a SaleChat event's m_d0, the constructor's 10000: a running event makes
+    /// the super chat free). The client has no reader of the super chat cost beyond the wrapper at @0x1403bb810.</summary>
+    public uint SuperChatRate => Get(GameRuleSaleKind.SuperChat, 0);
+
+    /// <summary>GetWorldChatMeratCost's rate: m_2b0.Get(0, 0) (a SaleChat event's m_d4).</summary>
+    public uint WorldChatRate => Get(GameRuleSaleKind.WorldChat, 0);
+
+    /// <summary>GetChannelChatMeratCost's rate: m_2d0.Get(0, 0) (a SaleChat event's m_d8).</summary>
+    public uint ChannelChatRate => Get(GameRuleSaleKind.ChannelChat, 0);
+
+    /// <summary>FUN_140482050 (gamerule.cpp:360): (unsigned)(value * (1 - rate / 10000) + 1e-06); the chat price a rate gives.</summary>
+    public static uint ApplyRate(uint value, uint rate) => (uint)(value * (1.0 - rate / 10000.0) + 1e-06);
 
     /// <summary>GetBlackMarketFeeDiscountRate: -1 (the ctor and every vfunc_6) or the rate in 0..10000.</summary>
     public int BlackMarketFeeDiscountRate { get; private set; } = -1;
@@ -144,11 +161,27 @@ public sealed class GameRuleSales
         if (!maps.TryGetValue(key, out var rates)) maps[key] = rates = new Dictionary<int, int>();
         rates[e.Id] = e.Rate;
         keyOf[e.Id] = key;
+        if (e.Kind == GameRuleSaleKind.SuperChat)
+        {
+            // SetChatMeratRates: m_d4 on the world map and m_d8 on the channel map, under the same event id
+            SetSecond((GameRuleSaleKind.WorldChat, 0), e.Id, e.WorldRate);
+            SetSecond((GameRuleSaleKind.ChannelChat, 0), e.Id, e.ChannelRate);
+            return;
+        }
         if (e.Kind != GameRuleSaleKind.PetMastery) return;
         // OnStart's second call: the taming rate on m_dd8, under the same event id
-        var taming = (GameRuleSaleKind.PetTaming, 0);
-        if (!maps.TryGetValue(taming, out var tamingRates)) maps[taming] = tamingRates = new Dictionary<int, int>();
-        tamingRates[e.Id] = e.TamingRate;
+        SetSecond((GameRuleSaleKind.PetTaming, 0), e.Id, e.TamingRate);
+    }
+
+    void SetSecond((GameRuleSaleKind, int) key, int id, int rate)
+    {
+        if (!maps.TryGetValue(key, out var rates)) maps[key] = rates = new Dictionary<int, int>();
+        rates[id] = rate;
+    }
+
+    void RemoveSecond((GameRuleSaleKind, int) key, int id)
+    {
+        if (maps.TryGetValue(key, out var rates) && rates.Remove(id) && rates.Count == 0) maps.Remove(key);
     }
 
     void Remove(int id)
@@ -156,9 +189,12 @@ public sealed class GameRuleSales
         if (!keyOf.Remove(id, out var key)) return;
         if (key.Item1 == GameRuleSaleKind.BlackMarketFeeDiscount) { ResetFeeDiscount(); return; }   // vfunc_6 (:1325)
         if (maps.TryGetValue(key, out var rates) && rates.Remove(id) && rates.Count == 0) maps.Remove(key);
-        if (key.Item1 != GameRuleSaleKind.PetMastery) return;
-        var taming = (GameRuleSaleKind.PetTaming, 0);
-        if (maps.TryGetValue(taming, out var tamingRates) && tamingRates.Remove(id) && tamingRates.Count == 0) maps.Remove(taming);
+        if (key.Item1 == GameRuleSaleKind.SuperChat)
+        {
+            RemoveSecond((GameRuleSaleKind.WorldChat, 0), id);
+            RemoveSecond((GameRuleSaleKind.ChannelChat, 0), id);
+        }
+        else if (key.Item1 == GameRuleSaleKind.PetMastery) RemoveSecond((GameRuleSaleKind.PetTaming, 0), id);
     }
 
     uint Get(GameRuleSaleKind kind, int itemClass)
