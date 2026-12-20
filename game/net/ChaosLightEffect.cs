@@ -223,7 +223,9 @@ public static class ChaosLayers
         }
         if (b.Glow == null || !GodotObject.IsInstanceValid(b.Glow)) return;
         GlowSwitches++;
-        if (b.OwnGlow) ((ShaderMaterial)b.Glow.MaterialOverride).SetShaderParameter(ShaderParam.ChaosGlow, chaos);
+        // on the glow material outside a fade and on the fade's copy (NodeFade.GlowParam): a switch under the mesh's fade
+        // shows at once and is kept by its restore
+        if (b.OwnGlow) NodeFade.GlowParam(b.Glow, ShaderParam.ChaosGlow, chaos);
         else b.Glow.Visible = chaos;
     }
 }
@@ -257,6 +259,9 @@ public sealed partial class ChaosGlowSource : RefCounted
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         mi.AddChild(twin);
         if (mi.Skin != null) { twin.Skin = mi.Skin; twin.Skeleton = "../.."; }
+        // the mesh's draw in the glow pass fades with it as the build's twin does (ModelBuilder.Attached), joining a fade
+        // that runs now
+        if (mi.HasMeta(NodeFade.Meta)) NodeFade.LinkGlow(mi, twin, mesh.ZWrite);
         return twin;
     }
 }
