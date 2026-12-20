@@ -11,7 +11,8 @@ namespace Ms2.Ui.Tests;
 public class PadModelTests
 {
     // name only (no ids known)
-    [TestCase("Xbox 360 Controller", PadModel.Xbox)]
+    [TestCase("Xbox 360 Controller", PadModel.Xbox360)]
+    [TestCase("Microsoft X-Box 360 pad", PadModel.Xbox360)]
     [TestCase("Xbox Wireless Controller", PadModel.Xbox)]
     [TestCase("Microsoft X-Box One pad", PadModel.Xbox)]
     [TestCase("XInput Gamepad", PadModel.Xbox)]
@@ -19,7 +20,8 @@ public class PadModelTests
     [TestCase("PS4 Controller", PadModel.DualShock4)]
     [TestCase("Sony DualShock 4", PadModel.DualShock4)]
     [TestCase("Wireless Controller", PadModel.DualShock4)]
-    [TestCase("PS3 Controller", PadModel.DualShock4)]
+    [TestCase("PS3 Controller", PadModel.DualShock3)]
+    [TestCase("Sony DualShock 3", PadModel.DualShock3)]
     [TestCase("PS5 Controller", PadModel.DualSense)]
     [TestCase("DualSense Wireless Controller", PadModel.DualSense)]
     [TestCase("Sony Interactive Entertainment DualSense Edge Wireless Controller", PadModel.DualSense)]
@@ -52,14 +54,70 @@ public class PadModelTests
     [TestCase(0x057e, 0x2066, "Generic", PadModel.Switch2)]
     [TestCase(0x28de, 0x1205, "Generic", PadModel.SteamDeck)]
     [TestCase(0x28de, 0x1102, "Generic", PadModel.SteamController)]
-    [TestCase(0x28de, 0x1302, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1101, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1105, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1106, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1142, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1201, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1202, "Generic", PadModel.SteamController)]
+    [TestCase(0x28de, 0x1302, "Generic", PadModel.Unknown)]   // in no public list
+    [TestCase(0x057e, 0x2008, "Generic", PadModel.SwitchPro)]   // the Joy-Con pair joycond combines
+    [TestCase(0x057e, 0x0330, "Generic", PadModel.SwitchPro)]   // the Wii U Pro controller: the Switch layout
+    [TestCase(0x054c, 0x0268, "Generic", PadModel.DualShock3)]
     [TestCase(0x28de, 0x11ff, "Generic", PadModel.Xbox)]
     [TestCase(0x045e, 0x02ea, "Generic", PadModel.Xbox)]
+    [TestCase(0x045e, 0x028e, "Generic", PadModel.Xbox360)]
+    [TestCase(0x045e, 0x028f, "Generic", PadModel.Xbox360)]
+    [TestCase(0x045e, 0x0291, "Generic", PadModel.Xbox360)]
+    [TestCase(0x045e, 0x02a1, "Generic", PadModel.Xbox360)]
+    [TestCase(0x045e, 0x0719, "Generic", PadModel.Xbox360)]
+    // third party pads by product (SDL's lists), one row per maker: an Xbox 360 or One protocol pad is an Xbox one, whatever its name
+    [TestCase(0x046d, 0xc21d, "Gamepad F310", PadModel.Xbox360)]       // Logitech F310
+    [TestCase(0x046d, 0xc21f, "Gamepad F710", PadModel.Xbox360)]
+    [TestCase(0x20d6, 0x2001, "Generic", PadModel.Xbox)]               // PowerA One pad
+    [TestCase(0x24c6, 0x5500, "Generic", PadModel.Xbox360)]            // PowerA / ThrustMaster 360 pad
+    [TestCase(0x0e6f, 0x0113, "Generic", PadModel.Xbox360)]            // PDP 360 pad
+    [TestCase(0x0e6f, 0x02a4, "Generic", PadModel.Xbox)]               // PDP One pad
+    [TestCase(0x0738, 0x4716, "Generic", PadModel.Xbox360)]            // Mad Catz
+    [TestCase(0x1532, 0x0a14, "Generic", PadModel.Xbox)]               // Razer Wolverine Ultimate
+    [TestCase(0x0f0d, 0x000a, "Generic", PadModel.Xbox360)]            // Hori Xbox 360 pad
+    [TestCase(0x0f0d, 0x0063, "Generic", PadModel.Xbox)]               // Hori One pad
+    [TestCase(0x2dc8, 0x3106, "Generic", PadModel.Xbox)]               // 8BitDo Ultimate
+    // the same makers' other pads are not Xbox ones: the Switch layout pads of PowerA / PDP / Hori / Zuiki, the PlayStation labelled Xbox protocol pads
+    [TestCase(0x20d6, 0xa711, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x20d6, 0xa712, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0e6f, 0x0180, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0e6f, 0x0186, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0f0d, 0x00c1, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0f0d, 0x00f6, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0f0d, 0x00dc, "Generic", PadModel.SwitchPro)]          // a Switch pad of the Xbox 360 protocol
+    [TestCase(0x33dd, 0x0001, "Generic", PadModel.SwitchPro)]
+    [TestCase(0x0f0d, 0x00ed, "Generic", PadModel.DualShock4)]         // a PlayStation labelled stick of the Xbox 360 protocol
+    [TestCase(0x146b, 0x0609, "Generic", PadModel.DualShock4)]
+    // a product of those makers that no list has says nothing: the name decides, else Unknown (never the maker's vendor id alone)
+    [TestCase(0x20d6, 0x9999, "Generic", PadModel.Unknown)]
+    [TestCase(0x0e6f, 0x9999, "Generic", PadModel.Unknown)]
+    [TestCase(0x0f0d, 0x9999, "Generic", PadModel.Unknown)]
+    [TestCase(0x046d, 0x9999, "Generic", PadModel.Unknown)]
+    [TestCase(0x2dc8, 0x9999, "Generic", PadModel.Unknown)]
+    [TestCase(0x0f0d, 0x9999, "Xbox 360 Controller", PadModel.Xbox360)]
     [TestCase(0x1234, 0x5678, "Generic", PadModel.Unknown)]
     [TestCase(0x1234, 0x5678, "Xbox Clone", PadModel.Xbox)]   // unknown ids fall to the name
     [TestCase(0x054c, 0x9999, "Generic", PadModel.Unknown)]   // a Sony id that no rule lists, unknown
     public void TheUsbIdsNameTheModel(int vendor, int product, string name, PadModel model) =>
         Assert.That(PadModels.Identify(name, null, vendor, product), Is.EqualTo(model));
+
+    // XInput (the engine reports an XInput index for the pad on Windows) is an Xbox pad when no id and no name says otherwise
+    [Test]
+    public void AnXInputPadThatNoRuleKnowsIsAnXboxPad()
+    {
+        Assert.That(PadModels.Identify("Generic", null, 0x1234, 0x5678, xinput: true), Is.EqualTo(PadModel.Xbox));
+        Assert.That(PadModels.Identify("Generic", null, 0x1234, 0x5678, xinput: false), Is.EqualTo(PadModel.Unknown));
+        Assert.That(PadModels.Identify(null, null, -1, -1, xinput: true), Is.EqualTo(PadModel.Xbox));
+        // an id or name that says what it is still wins over the XInput flag (a PlayStation labelled pad of the Xbox protocol)
+        Assert.That(PadModels.Identify("Generic", null, 0x0f0d, 0x00ed, xinput: true), Is.EqualTo(PadModel.DualShock4));
+        Assert.That(PadModels.Identify("Generic", null, 0x20d6, 0xa711, xinput: true), Is.EqualTo(PadModel.SwitchPro));
+    }
 
     // SDL GUIDs: bus (USB 3 / Bluetooth 5), vendor at hex digits 8-11 and product at 16-19, little endian words
     [TestCase("030000004c050000cc09000000006800", 0x054c, 0x09cc)]
@@ -90,6 +148,8 @@ public class PadModelTests
     [TestCase(PadModel.None, PadPromptStyle.Original)]
     [TestCase(PadModel.Unknown, PadPromptStyle.Generic)]
     [TestCase(PadModel.Xbox, PadPromptStyle.Xbox)]
+    [TestCase(PadModel.Xbox360, PadPromptStyle.Xbox)]
+    [TestCase(PadModel.DualShock3, PadPromptStyle.PlayStation)]
     [TestCase(PadModel.DualShock4, PadPromptStyle.PlayStation)]
     [TestCase(PadModel.DualSense, PadPromptStyle.PlayStation)]
     [TestCase(PadModel.SwitchPro, PadPromptStyle.NintendoSwitch)]

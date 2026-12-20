@@ -86,7 +86,8 @@ public static class PadPoll
         using var owner = info;
         if (info.TryGetValue("vendor_id", out var v) && int.TryParse(v.ToString(), out int vid)) vendor = vid;
         if (info.TryGetValue("product_id", out var p) && int.TryParse(p.ToString(), out int pid)) product = pid;
-        return PadModels.Identify(Input.GetJoyName(device), Input.GetJoyGuid(device), vendor, product);
+        // the engine adds xinput_index for an XInput (Xbox 360 / One protocol) pad on Windows only (drivers/sdl/joypad_sdl.cpp)
+        return PadModels.Identify(Input.GetJoyName(device), Input.GetJoyGuid(device), vendor, product, info.ContainsKey("xinput_index"));
     }
 
     /// <summary>MS2InputService::GetPadKind through <see cref="PadDevicePicker.DetectedKind"/>: <see cref="PadKinds.None"/>

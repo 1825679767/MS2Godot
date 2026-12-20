@@ -10,9 +10,9 @@ public enum PadModel
     None = 0,
     /// <summary>A pad that none of the rules know (drawn with the Generic style under Auto).</summary>
     Unknown = 1,
-    /// <summary>An Xbox / XInput pad, or Steam Input's virtual gamepad (an Xbox 360 pad).</summary>
+    /// <summary>An Xbox One / Series pad, an XInput pad, or Steam Input's virtual gamepad: View / Menu buttons.</summary>
     Xbox = 2,
-    /// <summary>A DualShock 4 (and the DualShock 3): Start / Select are Options / Share.</summary>
+    /// <summary>A DualShock 4: Start / Select are Options / Share.</summary>
     DualShock4 = 3,
     /// <summary>A DualSense or DualSense Edge: Start / Select are Options / Create.</summary>
     DualSense = 4,
@@ -22,6 +22,10 @@ public enum PadModel
     Switch2 = 6,
     SteamDeck = 7,
     SteamController = 8,
+    /// <summary>An Xbox 360 pad, or a third party pad of its protocol: the Xbox style with Back / Start where the newer pads have View / Menu.</summary>
+    Xbox360 = 9,
+    /// <summary>A DualShock 3: the PlayStation style with Start / Select where the DualShock 4 has Options / Share.</summary>
+    DualShock3 = 10,
 }
 
 /// <summary>
@@ -29,13 +33,14 @@ public enum PadModel
 /// decimal text): the engine's SDL layer (drivers/sdl/joypad_sdl.cpp) exposes no gamepad type, so the table below is the whole of it: the USB ids first (a name
 /// differs by OS and driver), then the ids inside the GUID, then the name. Zero allocations; called once per pad change.
 /// </summary>
-public static class PadModels
+public static partial class PadModels
 {
     const int Sony = 0x054c, Nintendo = 0x057e, Valve = 0x28de, Microsoft = 0x045e;
 
     /// <summary>The model of a pad named <paramref name="name"/> with <paramref name="guid"/> (SDL's 32 hex digit GUID text) and USB ids (-1 when unknown;
-    /// the ids in the GUID are used then). <see cref="PadModel.None"/> is never returned: a pad that is there but unknown gives <see cref="PadModel.Unknown"/>.</summary>
-    public static PadModel Identify(string name, string guid, int vendor, int product)
+    /// the ids in the GUID are used then). <paramref name="xinput"/>: the engine reports an XInput user index for the pad (Windows), which only an Xbox 360 / One protocol pad has.
+    /// <see cref="PadModel.None"/> is never returned: a pad that is there but unknown gives <see cref="PadModel.Unknown"/>.</summary>
+    public static PadModel Identify(string name, string guid, int vendor, int product, bool xinput = false)
     {
         if (vendor < 0 || product < 0)
         {
@@ -44,7 +49,11 @@ public static class PadModels
             if (product < 0) product = gp;
         }
         var byId = ByIds(vendor, product);
-        return byId != PadModel.Unknown ? byId : ByName(name);
+        if (byId != PadModel.Unknown) return byId;
+        var byName = ByName(name);
+        if (byName != PadModel.Unknown) return byName;
+        // a pad of the Xbox protocol that no id or name rule knows: XInput is the Xbox 360 / One layout (A B X Y, LB RB LT RT)
+        return xinput ? PadModel.Xbox : PadModel.Unknown;
     }
 
     /// <summary>The USB vendor and product id inside an SDL GUID (little endian words at bytes 4-5 and 8-9); -1, -1 for a GUID that carries none (the bus is not USB or Bluetooth, or the pad is an XInput one).</summary>
@@ -67,41 +76,62 @@ public static class PadModels
 
     static int Hex(char c) => c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 
-    static PadModel ByIds(int vendor, int product) => vendor switch
+    /// <summary>The model of the USB ids: Sony, Nintendo, Valve and Microsoft by their own ids, any other maker by SDL's product lists (a maker
+    /// like PowerA, PDP or Hori sells Xbox, Switch and PlayStation pads, so a vendor id alone says nothing). Unknown for an id no list has (the name rules go on).</summary>
+    static PadModel ByIds(int vendor, int product)
     {
-        Sony => product switch
+        if (vendor < 0 || product < 0) return PadModel.Unknown;
+        switch (vendor)
         {
-            0x0268 or 0x05c4 or 0x09cc or 0x0ba0 => PadModel.DualShock4,
-            0x0ce6 or 0x0df2 => PadModel.DualSense,
-            _ => PadModel.Unknown,
-        },
-        Nintendo => product switch
-        {
-            0x2009 or 0x2006 or 0x2007 or 0x200e => PadModel.SwitchPro,
-            0x2069 or 0x2066 or 0x2067 => PadModel.Switch2,
-            _ => PadModel.Unknown,
-        },
-        Valve => product switch
-        {
-            0x1205 => PadModel.SteamDeck,
-            0x1102 or 0x1142 or 0x1302 => PadModel.SteamController,
-            0x11ff => PadModel.Xbox,   // "Steam Virtual Gamepad": Steam Input's Xbox 360 pad
-            _ => PadModel.Unknown,
-        },
-        Microsoft => PadModel.Xbox,
-        _ => PadModel.Unknown,
-    };
+            case Sony:
+                return product switch
+                {
+                    0x0268 => PadModel.DualShock3,   // Start / Select, drawn with the pack's playstation3 glyphs
+                    0x05c4 or 0x09cc or 0x0ba0 => PadModel.DualShock4,
+                    0x0ce6 or 0x0df2 => PadModel.DualSense,
+                    _ => PadModel.Unknown,
+                };
+            case Nintendo:
+                return product switch
+                {
+                    // 2008: the Joy-Con pair joycond combines; 2006 / 2007: a single Joy-Con, held sideways its buttons carry no B A Y X labels (drawn as the pair's);
+                    // 0330: the Wii U Pro controller, whose A B X Y sit and read like the Switch Pro's
+                    0x2009 or 0x2006 or 0x2007 or 0x2008 or 0x200e or 0x0330 => PadModel.SwitchPro,
+                    0x2069 or 0x2066 or 0x2067 => PadModel.Switch2,
+                    _ => PadModel.Unknown,
+                };
+            case Valve:
+                return product switch
+                {
+                    0x1205 => PadModel.SteamDeck,
+                    // SDL usb_ids.h: the Steam Controller wired (1101, 1102), Bluetooth (1105, 1106), the dongle (1142) and the HEADCRAB V2 (1201, 1202)
+                    0x1101 or 0x1102 or 0x1105 or 0x1106 or 0x1142 or 0x1201 or 0x1202 => PadModel.SteamController,
+                    0x11ff => PadModel.Xbox,   // "Steam Virtual Gamepad": Steam Input's Xbox 360 pad
+                    _ => PadModel.Unknown,
+                };
+            case Microsoft:
+                return Listed(Xbox360Ids, vendor, product) ? PadModel.Xbox360 : PadModel.Xbox;
+        }
+        // the Switch and PlayStation labelled pads that speak the Xbox 360 protocol are in SDL's Xbox 360 list too: they go first
+        if (Listed(SwitchIds, vendor, product) || Listed(XInputSwitchIds, vendor, product)) return PadModel.SwitchPro;
+        if (Listed(XInputPlayStationIds, vendor, product)) return PadModel.DualShock4;
+        if (Listed(Xbox360Ids, vendor, product)) return PadModel.Xbox360;
+        if (Listed(XboxOneIds, vendor, product)) return PadModel.Xbox;
+        return PadModel.Unknown;
+    }
 
     static PadModel ByName(string name)
     {
         if (string.IsNullOrEmpty(name)) return PadModel.Unknown;
         if (Has(name, "dualsense")) return PadModel.DualSense;
         if (Has(name, "ps5")) return PadModel.DualSense;
-        if (Has(name, "dualshock") || Has(name, "ps4") || Has(name, "ps3") || name.Equals("Wireless Controller", StringComparison.OrdinalIgnoreCase)) return PadModel.DualShock4;
+        if (Has(name, "ps3") || Has(name, "dualshock 3") || Has(name, "dualshock3")) return PadModel.DualShock3;
+        if (Has(name, "dualshock") || Has(name, "ps4") || name.Equals("Wireless Controller", StringComparison.OrdinalIgnoreCase)) return PadModel.DualShock4;
         if (Has(name, "switch 2") || Has(name, "switch2") || Has(name, "joy-con 2") || Has(name, "joycon 2")) return PadModel.Switch2;
         if (Has(name, "switch") || Has(name, "joy-con") || Has(name, "joycon")) return PadModel.SwitchPro;
         if (Has(name, "steam deck") || Has(name, "steamdeck")) return PadModel.SteamDeck;
         if (Has(name, "steam controller")) return PadModel.SteamController;
+        if (Has(name, "xbox 360") || Has(name, "x-box 360") || Has(name, "xbox360")) return PadModel.Xbox360;
         if (PadKinds.IsXInputName(name)) return PadModel.Xbox;
         return PadModel.Unknown;
     }
@@ -112,8 +142,8 @@ public static class PadModels
     public static PadPromptStyle StyleOf(PadModel model) => model switch
     {
         PadModel.None => PadPromptStyle.Original,
-        PadModel.Xbox => PadPromptStyle.Xbox,
-        PadModel.DualShock4 or PadModel.DualSense => PadPromptStyle.PlayStation,
+        PadModel.Xbox or PadModel.Xbox360 => PadPromptStyle.Xbox,
+        PadModel.DualShock3 or PadModel.DualShock4 or PadModel.DualSense => PadPromptStyle.PlayStation,
         PadModel.SwitchPro => PadPromptStyle.NintendoSwitch,
         PadModel.Switch2 => PadPromptStyle.NintendoSwitch2,
         PadModel.SteamDeck => PadPromptStyle.SteamDeck,
