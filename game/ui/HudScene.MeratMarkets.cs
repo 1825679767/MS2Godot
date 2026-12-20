@@ -150,6 +150,9 @@ public partial class HudScene
             c.Images = Net.BannerImageService.Images;
             c.OpenUrl = WebBrowser.OpenExternal;   // ShopBanner::OpenBannerLink: FUN_1418fe1c0, no prefix expanded
             c.MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);   // CreateProductItem (+0x8ff0)
+            int region = LobbyFeatures.RegionOf(assets.Packs);
+            c.Region = () => region;   // ShowUgcTerms: GetRegion
+            c.TermsGuide = NewUgcTermsGuide;   // OnUgcTermsConfirm: FUN_141900c80
             c.ProductIcons = Net.ProfileImageService.ProductIcons;
             // OnGameEventChanged (NotifyGameEventChanged): the star shop button
             gameEventChanged = (_, name, type) => { if (!c.IsClosed) c.OnGameEventChanged(name, type); };

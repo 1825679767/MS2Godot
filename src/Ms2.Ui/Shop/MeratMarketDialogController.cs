@@ -972,6 +972,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (Host?.Entity == null || tab < 0 || tab >= TabCount) return;
         int prev = Tab;
         Tab = tab;
+        ShowUgcTerms(prev, tab);
         bool fresh = !loaded[tab];
         if (fresh) LoadTab(tab);
         if (prev == 7 && !HasEventTab())
@@ -987,6 +988,36 @@ public sealed partial class MeratMarketDialogController : UiController
             if (Held.SetSellerState(0)) { Held.ResetSettledTotal(); SetCollectState(0, 0); }
             RefreshMyShop();
         }
+    }
+
+    /// <summary>GetRegion (localepath.cpp:394, the data's region: KR 0, JP 1, NA 2, CN 3); the UGC terms box shows at 1 only.</summary>
+    public Func<int> Region = () => 0;
+    /// <summary>FUN_141900c80 (uicommon.cpp:1416), which the terms box's answer runs first: buttons 2 and 3 open the story book and
+    /// the web page and keep the box.</summary>
+    public Func<UgcTermsGuide> TermsGuide = () => new UgcTermsGuide();
+    /// <summary>m_638: the designers' terms were agreed while the dialog lives (OnUgcTermsConfirm button 0); ResetUgcTermsAgreed clears it.</summary>
+    public bool UgcTermsAgreed { get; private set; }
+
+    /// <summary>ResetUgcTermsAgreed (@0x141310fe0): the terms box shows again on the next designers' tab.</summary>
+    public void ResetUgcTermsAgreed() => UgcTermsAgreed = false;
+
+    /// <summary>ShowUgcTerms (@0x1412ee460, uimeratmarketdialog.cpp:1436), from OnChangeTab with the tab left and the tab opened:
+    /// on the designers' tab (3) at region 1 until agreed, the terms box (type 0x1e, "$s_msgbox_ugc_shop_terms_content" titled
+    /// "$s_msgbox_ugc_shop_terms_title"; the movie resolves the keys) carrying the tab left as its int argument. Its answer,
+    /// OnUgcTermsConfirm (@0x141306850): FUN_141900c80, then button 0 marks the terms agreed and button 1 changes back to that tab.</summary>
+    void ShowUgcTerms(int prevTab, int tab)
+    {
+        if (tab != 3 || Region() != 1 || UgcTermsAgreed) return;
+        var box = MessageBoxQueue.CreateWithCallback("$s_msgbox_ugc_shop_terms_content", 0x1e, (button, b) =>
+        {
+            bool close = TermsGuide().Answer(button);
+            if (button == 0) UgcTermsAgreed = true;
+            else if (button == 1 && !IsClosed && Host?.Entity is { } root) Host.Invoke(root, "changeTab", b.ArgInt(0, 0));
+            return close;
+        });
+        box.Title = "$s_msgbox_ugc_shop_terms_title";
+        box.Append(prevTab);
+        ShowData(box);
     }
 
     /// <summary>LoadTab (@0x1412f3b00): the page's data, once.</summary>
