@@ -25,6 +25,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>FUN_141ad9e50 reopens it after a field move (the windows are the group messenger browser's (0x4e93), not the registry's).</summary>
     public override bool ReopenedAtFieldEnter => true;
     public override string Movie => "uigroupmessenger";
+    protected override bool TweenEnabled => true;   // UIGroupMessenger ctor: SetTweenEnabled(1) (uigroupmessenger.cpp:288)
     protected override string EntityMethod => "setData";
     public override string TypeName => "GroupMessenger";      // GetTypeName (:301)
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uigroupmessenger.cpp:289)

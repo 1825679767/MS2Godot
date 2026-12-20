@@ -22,6 +22,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemRemakeScrollDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitemremakescrolldialog";
+    protected override bool TweenEnabled => true;   // UIItemRemakeScrollDialog ctor: SetTweenEnabled(1) (uiitemremakescrolldialog.cpp:232)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemRemakeScrollDialog";
 

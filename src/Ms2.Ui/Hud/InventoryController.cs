@@ -58,6 +58,7 @@ public interface IItemScrollSlotOwner : IDragSlotOwner
 public sealed partial class InventoryController : UiController, IInventoryBinding, IInvenSlotOwner
 {
     public override string Movie => "uiinventorydialog";
+    protected override bool TweenEnabled => true;   // UIInventoryDialog ctor: SetTweenEnabled(1) (uiinventorydialog.cpp:490)
     protected override string EntityMethod => "changeMoney";
     public override string TypeName => "InventoryDialog";      // GetTypeName @0x141997190
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiinventorydialog.cpp:489)

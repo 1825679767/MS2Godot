@@ -15,6 +15,7 @@ public sealed class MaidRecipeListDialogController : UiController
     public const int UiId = 0x4ecb;
 
     public override string Movie => "uimaidrecipelistdialog";
+    protected override bool TweenEnabled => true;   // UIMaidRecipeListDialog ctor: SetTweenEnabled(1) (uimaidrecipelistdialog.cpp:196)
     protected override string EntityMethod => "resetList";
     public override string TypeName => "MaidRecipeListDialog";
 

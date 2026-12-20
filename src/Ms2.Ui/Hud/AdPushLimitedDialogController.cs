@@ -21,6 +21,7 @@ public sealed class AdPushLimitedDialogController : UiController
     public const int BannerUgcKind = 0xcf;
 
     public override string Movie => "uiadpushlimiteddialog";
+    protected override bool TweenEnabled => true;   // UIAdPushLimitedDialog ctor: SetTweenEnabled(1) (uiadpushlimiteddialog.cpp:104)
     protected override string EntityMethod => "initData";
     public override string TypeName => "AdPushLimitedDialog";     // GetTypeName @0x140e020f0 (:115)
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiadpushlimiteddialog.cpp:103)

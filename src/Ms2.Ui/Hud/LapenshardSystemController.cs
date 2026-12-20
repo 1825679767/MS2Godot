@@ -65,6 +65,7 @@ public abstract class LapenshardTabPage
 public sealed class LapenshardSystemController : ModalDialogController, IDragSlotOwner
 {
     public override string Movie => "uilapenshardsystemdialog";
+    protected override bool TweenEnabled => true;   // UILapenshardSystemDialog ctor: SetTweenEnabled(1) (uilapenshardsystemdialog.cpp:694)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "LapenshardSystemDialog";       // GetTypeName (@0x140c612a0)
     /// <summary>UILapenshardSystemDialog::vfunc_82 (@0x140c61ea0, uilapenshardsystemdialog.cpp:788): current page's vfunc_8, -1 without one.</summary>

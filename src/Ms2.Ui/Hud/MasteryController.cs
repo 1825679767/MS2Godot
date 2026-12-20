@@ -31,6 +31,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
 {
     public override string TypeName => "MasteryDialog";           // GetTypeName (@0x140eae470)
     public override string Movie => "uimasterydialog";
+    protected override bool TweenEnabled => true;   // UIMasteryDialog ctor: SetTweenEnabled(1) (uimasterydialog.cpp:357)
     protected override string EntityMethod => "setPage";
 
     /// <summary>The recipe list's row height (SetIntMember("rowHeight", 0x4c), FUN_140eb0da0:821).</summary>

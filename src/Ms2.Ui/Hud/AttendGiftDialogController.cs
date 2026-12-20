@@ -28,6 +28,7 @@ public sealed class AttendGiftDialogController : UiController
     public const long PreviewAction = 0x49406;
 
     public override string Movie => "uiattendgiftdialog";
+    protected override bool TweenEnabled => true;   // UIAttendGiftDialog ctor: SetTweenEnabled(1) (uiattendgiftdialog.cpp:199)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x14102bab0).</summary>
     public override string TypeName => "AttendGiftDialog";

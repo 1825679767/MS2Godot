@@ -64,6 +64,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     }
 
     public override string Movie => donation ? "uiitembreakdonationdialog" : "uiitembreakdialog";
+    protected override bool TweenEnabled => true;   // UIItemBreakDialog: its base UIItemBreakBase ctor SetTweenEnabled(1) (uiinventorydialog.cpp:2288)
     protected override string EntityMethod => "alignment";
     public override string TypeName => donation ? "ItemBreakDonationDialog" : "ItemBreakDialog";
 

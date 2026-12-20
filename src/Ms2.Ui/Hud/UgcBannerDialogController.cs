@@ -43,6 +43,7 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
 
     public UgcManager Manager { get; }
     public override string Movie => "uiugcbannerdialog";
+    protected override bool TweenEnabled => true;   // UIUGCBannerDialog ctor: SetTweenEnabled(1) (uiugcbannerdialog.cpp:168)
     protected override string EntityMethod => "buildUGCFiles";
     public override string TypeName => "UGCBannerDialog";
 

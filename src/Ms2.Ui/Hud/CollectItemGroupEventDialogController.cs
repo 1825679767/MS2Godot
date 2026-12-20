@@ -23,10 +23,10 @@ public sealed class CollectItemGroupEventDialogController : UiController
     public const int ButtonCount = 3, MinConditions = 2, MaxConditions = 5;
 
     public override string Movie => "uicollectitemgroupeventdialog";
+    protected override bool TweenEnabled => true;   // UICollectItemGroupEventDialog ctor: SetTweenEnabled(1) (uicollectitemgroupeventdialog.cpp:121)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x140be70e0).</summary>
     public override string TypeName => "CollectItemGroupEventDialog";
-    /// <summary>The ctor's SetTweenEnabled(1) (@0x140be6eb0).</summary>
     public override bool AlwaysOn => false;
 
     readonly CollectItemGroupBoard board;

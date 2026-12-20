@@ -16,6 +16,7 @@ public sealed class WeddingAffinityDialogController : UiController
 {
     public const int UiId = 0x4f95;
     public override string Movie => "uiweddingaffinitydialog";
+    protected override bool TweenEnabled => true;   // UIWeddingAffinityDialog ctor: SetTweenEnabled(1) (uiweddingaffinitydialog.cpp:44)
     protected override string EntityMethod => "setHistory";
     /// <summary>GetTypeName (@0x140fc2150).</summary>
     public override string TypeName => "WeddingAffinityDialog";

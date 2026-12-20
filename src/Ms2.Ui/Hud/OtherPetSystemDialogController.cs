@@ -13,6 +13,7 @@ namespace Ms2.Ui.Hud;
 public sealed class OtherPetSystemDialogController : PetSystemDialogController
 {
     public override string Movie => "uiotherpetsystemdialog";
+    protected override bool TweenEnabled => true;   // UIOtherPetSystemDialog ctor: SetTweenEnabled(1) (uiotherpetsystemdialog.cpp:52)
     public override string TypeName => "OtherPetSystemDialog";
     public new const int UiId = 0x4f41;
     protected override int PetKind => 0;

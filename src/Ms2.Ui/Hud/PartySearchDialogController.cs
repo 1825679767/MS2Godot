@@ -25,6 +25,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     const string AskJoinTag = "askPartyJoinByAlreadyMemberSearch";
 
     public override string Movie => "uipartysearchdialog";
+    protected override bool TweenEnabled => true;   // UIPartySearchDialog ctor: SetTweenEnabled(1) (uipartysearchdialog.cpp:305)
     protected override string EntityMethod => "buildItemListTo";
     /// <summary>GetTypeName (@0x140f8c580).</summary>
     public override string TypeName => "PartySearchDialog";

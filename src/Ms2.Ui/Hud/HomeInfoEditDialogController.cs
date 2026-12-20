@@ -18,6 +18,7 @@ public class HomeInfoEditDialogController : ModalDialogController
     public override int TypeId => UiId;
 
     public override string Movie => "uihomeinfoeditdialog";
+    protected override bool TweenEnabled => true;   // UIHomeInfoEditDialog ctor: SetTweenEnabled(1) (uihomeinfoeditdialog.cpp:125)
     /// <summary>Unused: the movie class's methods are not public (onConfirm, onChangeHomeName ...), see FindEntity.</summary>
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.HomeInfoEditDialog";

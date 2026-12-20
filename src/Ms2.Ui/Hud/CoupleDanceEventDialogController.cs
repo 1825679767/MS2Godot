@@ -27,6 +27,7 @@ public sealed class CoupleDanceEventDialogController : UiController
     public const string BannerCloseTag = "bannerClose";
 
     public override string Movie => "uicoupledanceeventdialog";
+    protected override bool TweenEnabled => true;   // UICoupleDanceEventDialog ctor: SetTweenEnabled(1) (uicoupledanceeventdialog.cpp:187)
     public override string TypeName => Name;
     protected override string EntityMethod => "setData";
 

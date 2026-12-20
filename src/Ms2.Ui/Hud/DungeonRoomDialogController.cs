@@ -36,6 +36,7 @@ public sealed class DungeonRoomDialogController : UiController
     }
 
     public override string Movie => "uidungeonroomdialog";
+    protected override bool TweenEnabled => true;   // UIDungeonRoomDialog ctor: SetTweenEnabled(1) (uidungeonroomdialog.cpp:1817)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "DungeonRoomDialog";

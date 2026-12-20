@@ -27,6 +27,7 @@ public class HomeInsideOptionDialogController : UiController, IMessageBoxListene
     public const int UiId = 0x4f7a;
 
     public override string Movie => "uihomeinsideoptiondialog";
+    protected override bool TweenEnabled => true;   // UIHomeInsideOptionDialog ctor: SetTweenEnabled(1) (uihomeinsideoptiondialog.cpp:92)
     /// <summary>Unused: the movie class adds no public method (only the component setup), see FindEntity.</summary>
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.HomeInsideOptionDialog";

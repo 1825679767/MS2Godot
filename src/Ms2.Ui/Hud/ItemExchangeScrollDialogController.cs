@@ -18,6 +18,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemExchangeScrollDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uiitemexchangescrolldialog";
+    protected override bool TweenEnabled => true;   // UIItemExchangeScrollDialog ctor: SetTweenEnabled(1) (uiitemexchangescrolldialog.cpp:122)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemExchangeScrollDialog";
 

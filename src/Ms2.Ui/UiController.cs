@@ -844,9 +844,11 @@ public abstract class UiController
         OnAfterStopDrag();
     }
 
-    /// <summary>m_c4 (SetTweenEnabled, uidialog.cpp:363; 0 in the ctor): the dialog opens and closes with the movie's
-    /// tween. The dialogs ported so far turn it on in their ctors; one that does not overrides this.</summary>
-    protected virtual bool TweenEnabled => true;
+    /// <summary>m_c4 (SetTweenEnabled, uidialog.cpp:363): the dialog opens and closes with the movie's tween (startOpen /
+    /// startClose). The UIDialog ctor sets it 0 (uidialog.cpp:200); only the dialogs whose ctor calls SetTweenEnabled(1) turn it
+    /// on, and each of those overrides this with its ctor cite. No other SetTweenEnabled call is live: the preload pair in
+    /// vfunc_65 / OnLoadComplete (uidialog.cpp:571-578, 705-710) runs only with m_158 set, which nothing sets.</summary>
+    protected virtual bool TweenEnabled => false;
 
     struct MotionOffsetState
     {

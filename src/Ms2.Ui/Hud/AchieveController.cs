@@ -21,6 +21,7 @@ namespace Ms2.Ui.Hud;
 public sealed class AchieveController : UiController
 {
     public override string Movie => "uiachievedialog";
+    protected override bool TweenEnabled => true;   // UIAchieveDialog ctor: SetTweenEnabled(1) (uiachievedialog.cpp:192)
     protected override string EntityMethod => "setCategory";
     /// <summary>GetTypeName (:206).</summary>
     public override string TypeName => "AchieveDialog";

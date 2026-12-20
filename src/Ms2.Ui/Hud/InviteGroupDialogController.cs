@@ -16,6 +16,7 @@ public sealed class InviteGroupDialogController : ModalDialogController
     public const int UiId = 0x4e90;
     public override int TypeId => UiId;
     public override string Movie => "uiinvitegroupdialog";
+    protected override bool TweenEnabled => true;   // UIInviteGroupDialog ctor: SetTweenEnabled(1) (uiinventorydialog.cpp:1944)
     protected override string EntityMethod => "updateUserCount";
     /// <summary>GetTypeName (@0x14199f820).</summary>
     public override string TypeName => "InviteGroupDialog";

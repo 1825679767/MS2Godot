@@ -31,6 +31,7 @@ public sealed class CashAttendDialogController : UiController
     public const int GiftsPerRow = 5;
 
     public override string Movie => "uicashattendgiftdialog";
+    protected override bool TweenEnabled => true;   // UICashAttendDialog ctor: SetTweenEnabled(1) (uicashattenddialog.cpp:321)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x140bc3250).</summary>
     public override string TypeName => "CashAttendGiftDialog";

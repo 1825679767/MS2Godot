@@ -20,6 +20,7 @@ namespace Ms2.Ui.Hud;
 public sealed class EnchantScrollDialogController : UiController, IItemScrollSlotOwner
 {
     public override string Movie => "uienchantscrolldialog";
+    protected override bool TweenEnabled => true;   // UIEnchantScrollDialog ctor: SetTweenEnabled(1) (uienchantscrolldialog.cpp:117)
     protected override string EntityMethod => "alignment";
     public override string TypeName => EnchantScrollBook.TypeName;
 

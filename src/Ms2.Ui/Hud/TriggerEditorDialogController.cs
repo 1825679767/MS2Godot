@@ -360,6 +360,7 @@ public sealed class TriggerEditorDialogController : UiController
     public const uint SendThrottleMs = 1100;
 
     public override string Movie => "uitriggereditordialog";
+    protected override bool TweenEnabled => true;   // UITriggerEditorDialog ctor: SetTweenEnabled(1) (uitriggereditordialog.cpp:180)
     protected override string EntityMethod => "initalMaxAttribute";
     public override string TypeName => "TriggerEditorDialog";
 

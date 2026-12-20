@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ChatEmoticonDialogController : UiController
 {
     public override string Movie => "uichatemoticondialog";
+    protected override bool TweenEnabled => true;   // UIChatEmoticonDialog ctor: SetTweenEnabled(1) (uichatemoticondialog.cpp:161)
     protected override string EntityMethod => "buildTab";
     public override string TypeName => "ChatEmoticonDialog";   // GetTypeName @0x140bd0f60 (uichatemoticondialog.cpp:165)
 

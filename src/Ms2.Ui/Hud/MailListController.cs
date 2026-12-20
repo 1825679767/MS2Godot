@@ -19,6 +19,7 @@ public sealed class MailListController : UiController
     public const int SendMailAction = 0xb;
     public const int UiId = 0x4e49;
     public override string Movie => "uimaillistdialog";
+    protected override bool TweenEnabled => true;   // UIMailListDialog ctor: SetTweenEnabled(1) (uimaillistdialog.cpp:330)
     protected override string EntityMethod => "setMailInfo";
     /// <summary>GetTypeName (@0x1419e3630).</summary>
     public override string TypeName => "MailListDialog";

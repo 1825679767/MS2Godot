@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemExtractionScrollDialogController : UiController, IDragSlotOwner
 {
     public override string Movie => "uiitemextractionscrolldialog";
+    protected override bool TweenEnabled => true;   // UIItemExtractionScrollDialog ctor: SetTweenEnabled(1) (uiitemextractionscrolldialog.cpp:216)
     protected override string EntityMethod => "alignment";
     public override string TypeName => Name;
 

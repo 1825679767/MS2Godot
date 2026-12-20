@@ -22,6 +22,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     public override int TypeId => UiId;
 
     public override string Movie => "uicommunityquerydialog";
+    protected override bool TweenEnabled => true;   // UICommunityQueryDialog ctor: SetTweenEnabled(1) (uibuddyeventlistener.cpp:1603)
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName (@0x1418da870).</summary>
     public override string TypeName => "CommunityQueryDialog";

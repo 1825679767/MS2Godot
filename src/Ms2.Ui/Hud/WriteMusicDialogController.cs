@@ -125,6 +125,7 @@ public sealed class WriteMusicDialogController : UiController
     static readonly string[] NoteNames = { "C", "C+", "D", "D+", "E", "F", "F+", "G", "G+", "A", "A+", "B" };
 
     public override string Movie => "uiwritemusicdialog";
+    protected override bool TweenEnabled => true;   // UIWriteMusicDialog ctor: SetTweenEnabled(1) (uiwritemusicdialog.cpp:340)
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.Instrument.WriteMusicDialog";
     public override string TypeName => "WriteMusicDialog";

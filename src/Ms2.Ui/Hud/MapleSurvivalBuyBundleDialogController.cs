@@ -16,6 +16,7 @@ public sealed class MapleSurvivalBuyBundleDialogController : UiController
     public MapleSurvivalBuyBundleDialogController(MapleSurvivalManager survival) => Survival = survival ?? new MapleSurvivalManager();
 
     public override string Movie => "uimaplesurvivalbuybundledialog";
+    protected override bool TweenEnabled => true;   // UIMapleSurvivalBuyBundleDialog ctor (GMS2): SetTweenEnabled(1) (call @0x14068f083)
     /// <summary>The movie's dialog class adds no method of its own (toString only), so the root is found by its class.</summary>
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass("scaleform.ms2.controls.dialog.Survival.MapleSurvivalBuyBundleDialog");

@@ -17,6 +17,7 @@ namespace Ms2.Ui.Hud;
 public sealed class PetExtractionScrollDialogController : UiController, IDragSlotOwner
 {
     public override string Movie => "uipetextractionscrolldialog";
+    protected override bool TweenEnabled => true;   // UIPetExtractionScrollDialog ctor: SetTweenEnabled(1) (uipetextractionscrolldialog.cpp:205)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "PetExtractionScrollDialog";
 

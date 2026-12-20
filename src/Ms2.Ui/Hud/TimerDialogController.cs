@@ -18,7 +18,8 @@ public sealed class TimerDialogController : UiController, IRoomTimerWindow
     protected override string EntityMethod => "setTime";
     public override string TypeName => "TimerDialog";        // GetTypeName (@0x141b26730)
     public override bool AlwaysOn => true;                    // ctor SetFlag(0, 1)
-    protected override bool TweenEnabled => !closingNow;
+    /// <summary>No SetTweenEnabled in the ctor (uitimerdialog.cpp:31) or UITimerBase's: m_c4 stays 0, no startOpen / startClose.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>CMainSystem::GetServerTick.</summary>
     public Func<int> ServerTick = () => 0;
@@ -36,7 +37,6 @@ public sealed class TimerDialogController : UiController, IRoomTimerWindow
     bool reset;                           // m_bReset
     bool effectRunning; int effect;       // m_nEffectRunning, m_nEffect
     uint lastCheck;                       // m_tick's m_nLast (Unk_IntervalTimer::Check @0x140268870: 0 is due at once)
-    bool closingNow;
 
     /// <summary>The text the movie was given last and through which call, for checks.</summary>
     public string ShownTime { get; private set; } = "";
@@ -70,13 +70,11 @@ public sealed class TimerDialogController : UiController, IRoomTimerWindow
 
     public void Open() => OpenRequested?.Invoke();
 
-    /// <summary>UIDialog::vfunc_68 (@0x141924df0): stopTweens, then the close with the tween off.</summary>
+    /// <summary>UIDialog::vfunc_68 (@0x141924df0): the close at once (m_c4 is 0, so no stopTweens).</summary>
     public void CloseNow()
     {
         if (Host?.Entity == null || IsClosed) return;
-        StopTweens();
-        closingNow = true;
-        try { Close(); } finally { closingNow = false; }
+        CloseAtOnce();
     }
 
     /// <summary>UITimerBase FUN_140edeba0 (@0x140edeba0): the server tick, plus the offset in seconds when above 0.</summary>

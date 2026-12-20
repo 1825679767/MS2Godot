@@ -17,6 +17,7 @@ namespace Ms2.Ui.Shop;
 public sealed partial class ShopController : UiController, Hud.IMessageBoxListener
 {
     public override string Movie => "uishopdialog";
+    protected override bool TweenEnabled => true;   // UIShopDialog ctor: SetTweenEnabled(1) (uishopdialog.cpp:593)
     protected override string EntityMethod => "initShop";
     public override string TypeName => "ShopDialog";                       // GetTypeName (@0x141af2be0)
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uishopdialog.cpp:594)

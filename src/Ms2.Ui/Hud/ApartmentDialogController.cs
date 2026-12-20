@@ -27,6 +27,7 @@ public sealed class ApartmentDialogController : UiController, IMessageBoxListene
     public const int MoveAction = 0x493e2;
 
     public override string Movie => "uiapartmentdialog";
+    protected override bool TweenEnabled => true;   // UIRealEstateDialog ctor: SetTweenEnabled(1) (uirealestatedialog.cpp:157)
     public override string TypeName => "ApartmentDialog";
     /// <summary>The AS3 ApartmentDialog's own method, which finds its clip.</summary>
     protected override string EntityMethod => "updateMyDoorTooltip";

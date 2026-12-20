@@ -61,6 +61,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     const string RetractionTag = "retraction";
 
     public override string Movie => "uicashshopdialog";
+    protected override bool TweenEnabled => true;   // UICashShopDialog ctor: SetTweenEnabled(1) (uicashshopdialog.cpp:342)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x141033660, uicashshopdialog.cpp:359).</summary>
     public override string TypeName => "CashShopDialog";

@@ -59,6 +59,7 @@ public sealed class SelectItemBoxState
 public sealed class SelectItemBoxController : UiController
 {
     public override string Movie => "uiselectitemboxdialog";
+    protected override bool TweenEnabled => true;   // UISelectItemBoxDialog ctor: SetTweenEnabled(1) (uiselectitemboxdialog.cpp:104)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "SelectItemBoxDialog";   // GetTypeName (@0x140f99500)
 

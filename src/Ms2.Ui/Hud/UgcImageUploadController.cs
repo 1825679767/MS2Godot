@@ -22,6 +22,7 @@ public sealed class UgcImageUploadController : UiController, IMessageBoxListener
     public UgcManager Manager { get; }
 
     public override string Movie => "uiugcimageuploaddialog";
+    protected override bool TweenEnabled => true;   // UIUGCImageUploadDialog ctor: SetTweenEnabled(1) (uiugcimageuploaddialog.cpp:79)
     protected override string EntityMethod => "buildUGCFiles";
     public override string TypeName => "UGCImageUploadDialog";
     /// <summary>UIUGCImageUploadDialog::vfunc_82 (@0x141b3a5e0, uiugcimageuploaddialog.cpp:297): the upload kind.</summary>

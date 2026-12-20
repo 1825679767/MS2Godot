@@ -26,6 +26,7 @@ public sealed class GalleryEventDialogController : UiController
     public const long PreviewAction = 0x49406;
 
     public override string Movie => "uigalleryeventdialog";
+    protected override bool TweenEnabled => true;   // UIGalleryEventDialog ctor: SetTweenEnabled(1) (uigalleryeventdialog.cpp:126)
     protected override string EntityMethod => "addCard";
     /// <summary>GetTypeName (@0x140c16740).</summary>
     public override string TypeName => "GalleryEventDialog";

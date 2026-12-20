@@ -16,6 +16,7 @@ public sealed class DarkStreamScoreDialogController : UiController, IScoreBoardD
     public const int TopOffset = 0x82;
 
     public override string Movie => "uidarkstreamscoredialog";
+    protected override bool TweenEnabled => true;   // UIDarkStreamScoreDialog ctor: SetTweenEnabled(1) (uidarkstreamscoredialog.cpp:36)
     protected override string EntityMethod => "setScore";
     /// <summary>GetTypeName (@0x140f35430).</summary>
     public override string TypeName => "DarkStreamScoreDialog";

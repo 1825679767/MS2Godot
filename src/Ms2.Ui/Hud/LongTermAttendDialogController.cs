@@ -22,6 +22,7 @@ public sealed class LongTermAttendDialogController : UiController
     public const int UiId = 0x4f98;
 
     public override string Movie => "uilongtermattendgiftdialog";
+    protected override bool TweenEnabled => true;   // UILongTermAttendGiftDialog ctor: SetTweenEnabled(1) (uilongtermattendgiftdialog.cpp:231)
     protected override string EntityMethod => "setAttendance";
     /// <summary>GetTypeName (@0x140c6b4a0).</summary>
     public override string TypeName => "LongTermAttendGiftDialog";

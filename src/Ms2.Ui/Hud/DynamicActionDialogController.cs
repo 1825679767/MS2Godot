@@ -19,6 +19,7 @@ namespace Ms2.Ui.Hud;
 public sealed class DynamicActionDialogController : UiController, IMessageBoxListener
 {
     public override string Movie => "uidynamicaction";
+    protected override bool TweenEnabled => true;   // UIDynamicActionDialog ctor: SetTweenEnabled(1) (uidynamicactiondialog.cpp:119)
     protected override string EntityMethod => "buildActions";
     public override string TypeName => "DynamicAction";
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uidynamicactiondialog.cpp:116)

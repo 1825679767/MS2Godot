@@ -30,6 +30,7 @@ public sealed class WeddingGuestDialogController : UiController
     public const string PageFriend = "PageFriend", PageGuild = "PageGuild", PageStranger = "PageStranger";
 
     public override string Movie => "uiweddingguestdialog";
+    protected override bool TweenEnabled => true;   // UIWeddingGuestDialog ctor: SetTweenEnabled(1) (uiweddingguestdialog.cpp:110)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName (@0x140fccb30).</summary>

@@ -25,7 +25,8 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
     protected override string EntityMethod => "alignment";
     public override string TypeName => "TimerGaugeDialog";   // GetTypeName (@0x140eded70)
     public override bool AlwaysOn => true;                    // ctor SetFlag(0, 1)
-    protected override bool TweenEnabled => !closingNow;
+    /// <summary>No SetTweenEnabled in the ctor (uitimergaugedialog.cpp:47) or UITimerBase's: m_c4 stays 0, no startOpen / startClose.</summary>
+    protected override bool TweenEnabled => false;
 
     /// <summary>CMainSystem::GetServerTick.</summary>
     public Func<int> ServerTick = () => 0;
@@ -44,7 +45,6 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
     object gauge;                                             // m_gauge (ASGaugeControl)
     readonly SortedDictionary<uint, Lap> laps = new();        // m_laps (std::map<unsigned long, Lap>)
     uint lastGauge, lastLap;                                  // m_tick1 / m_tick2's last (Unk_IntervalTimer::Check: 0 is due at once)
-    bool closingNow;
 
     /// <summary>The gauge's last setValue (elapsed, duration), for checks.</summary>
     public (int Cur, int Max)? ShownValue { get; private set; }
@@ -85,13 +85,11 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
 
     public void Open() => OpenRequested?.Invoke();
 
-    /// <summary>UIDialog::vfunc_68 (@0x141924df0): stopTweens, then the close with the tween off.</summary>
+    /// <summary>UIDialog::vfunc_68 (@0x141924df0): the close at once (m_c4 is 0, so no stopTweens).</summary>
     public void CloseNow()
     {
         if (Host?.Entity == null || IsClosed) return;
-        StopTweens();
-        closingNow = true;
-        try { Close(); } finally { closingNow = false; }
+        CloseAtOnce();
     }
 
     /// <summary>OnLoadComplete (@0x140edee40, :43): m_gauge (a SwfLoadError without it), then CreateLapIcons.</summary>

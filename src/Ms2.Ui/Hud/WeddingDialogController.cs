@@ -19,6 +19,7 @@ public sealed class WeddingDialogController : UiController
     public override string TypeName => "WeddingDialog";      // GetTypeName (@0x140fc73a0)
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddingdialog.cpp:91)
     public override string Movie => "uiweddingdialog";
+    protected override bool TweenEnabled => true;   // UIWeddingDialog ctor: SetTweenEnabled(1) (uiweddingdialog.cpp:92)
     protected override string EntityMethod => "setAffinity";
 
     /// <summary>vfunc_48: the dialog's UI id.</summary>

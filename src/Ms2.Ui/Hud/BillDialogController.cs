@@ -45,6 +45,7 @@ public sealed class BillDialogController : ModalDialogController
     public override int TypeId => UiId;
 
     public override string Movie => "uibilldialog";
+    protected override bool TweenEnabled => true;   // UIBillDialog ctor: SetTweenEnabled(1) (uibeautyshopdialog.cpp:2313)
     protected override string EntityMethod => "buildList";
     public override string TypeName => "BillDialog";
 

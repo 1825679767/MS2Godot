@@ -19,6 +19,7 @@ public sealed class VipDialogController : UiController
     public const string BuySound = "cash_Buy";  // s_sndCashBuy (uivipdialog.cpp:39)
 
     public override string Movie => "uivipdialog";
+    protected override bool TweenEnabled => true;   // UIVIPDialog ctor: SetTweenEnabled(1) (uivipdialog.cpp:89)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName (@0x140fb7ee0, uivipdialog.cpp:98).</summary>
     public override string TypeName => "VIPDialog";

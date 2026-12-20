@@ -19,6 +19,7 @@ public sealed class HomePasswordDialogController : UiController, IMessageBoxList
     public const string StopTag = "onStop";
 
     public override string Movie => "uihomepassworddialog";
+    protected override bool TweenEnabled => true;   // UIHomePasswordDialog ctor: SetTweenEnabled(1) (uihomepassworddialog.cpp:48)
     protected override string EntityMethod => "setState";
     public override string TypeName => "HomePasswordDialog";
 

@@ -15,6 +15,7 @@ namespace Ms2.Ui.Hud;
 public sealed class QuestDialogController : UiController
 {
     public override string Movie => "uiquestdialog";
+    protected override bool TweenEnabled => true;   // UIQuestDialog ctor: SetTweenEnabled(1) (uiquestdialog.cpp:297)
     protected override string EntityMethod => "setList";
 
     public QuestLog Log;

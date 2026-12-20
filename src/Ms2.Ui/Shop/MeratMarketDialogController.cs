@@ -41,6 +41,7 @@ public sealed partial class MeratMarketDialogController : UiController
     const int ConditionTail = 0x12;
 
     public override string Movie => "uimeratmarketdialog";
+    protected override bool TweenEnabled => true;   // UIMeratMarketDialog ctor: SetTweenEnabled(1) (uimeratmarketdialog.cpp:229)
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.MeratMarket.MeratMarketDialog";
     public override string TypeName => "MeratMarketDialog";

@@ -37,6 +37,7 @@ public sealed class WeddingHallReservationDialogController : UiController
     public const string DefaultPortrait = "./Data/Resource/Image/Character/default.png";
 
     public override string Movie => "uiweddinghallreservationdialog";
+    protected override bool TweenEnabled => true;   // UIWeddingHallReservationDialog ctor: SetTweenEnabled(1) (uiweddinghallreservationdialog.cpp:101)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName.</summary>

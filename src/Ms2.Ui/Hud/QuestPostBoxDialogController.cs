@@ -13,6 +13,7 @@ public sealed class QuestPostBoxDialogController : UiController
 {
     public const int UiId = 0x4f56;
     public override string Movie => "uiquestpostboxdialog";
+    protected override bool TweenEnabled => true;   // UIQuestPostBoxDialog ctor: SetTweenEnabled(1) (uiquestpostboxdialog.cpp:56)
     protected override string EntityMethod => "alignment";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "QuestPostBoxDialog";

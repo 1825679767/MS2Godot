@@ -40,6 +40,7 @@ public sealed class FittingDollDialogController : UiController, IFittingDollSlot
     public static readonly int[] GameSlots = { 6, 0xe, 0xf, 0x11, 8, 10, 9, 0x10, 7, 0xb, 5, 4 };
 
     public override string Movie => "uifittingdolldialog";
+    protected override bool TweenEnabled => true;   // UIFittingDollDialog ctor: SetTweenEnabled(1) (uifittingdolldialog.cpp:169)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "FittingDollDialog";
 

@@ -12,6 +12,7 @@ namespace Ms2.Ui.Hud;
 public sealed class ItemGetOptionDialogController : ModalDialogController
 {
     public override string Movie => "uiitemgetoptiondialog";
+    protected override bool TweenEnabled => true;   // UIItemGetOptionDialog ctor: SetTweenEnabled(1) (uiitemgetoptiondialog.cpp:96)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "ItemGetOptionDialog";
 

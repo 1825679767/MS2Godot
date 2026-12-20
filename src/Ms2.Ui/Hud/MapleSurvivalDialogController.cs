@@ -19,6 +19,7 @@ public sealed class MapleSurvivalDialogController : UiController
     public MapleSurvivalDialogController(MapleSurvivalManager survival) => Survival = survival ?? new MapleSurvivalManager();
 
     public override string Movie => "uimaplesurvivaldialog";
+    protected override bool TweenEnabled => true;   // UIMapleSurvivalDialog ctor (GMS2): SetTweenEnabled(1) (call @0x14068fe20)
     /// <summary>Dialog's (scaleform.ms2.controls.dialog.MapleSurvival.MapleSurvivalDialog adds no method of its own).</summary>
     protected override string EntityMethod => "alignment";
     public override string TypeName => Name;                 // GetTypeName (GMS 0x79e9c0)

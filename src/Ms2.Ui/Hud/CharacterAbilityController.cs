@@ -21,6 +21,7 @@ public sealed class CharacterAbilityController : UiController, IMessageBoxListen
 {
     public override string TypeName => "CharacterAbilityDialog";     // GetTypeName (@0x140f2a330)
     public override string Movie => "uicharacterabilitydialog";
+    protected override bool TweenEnabled => true;   // UICharacterAbilityDialog ctor: SetTweenEnabled(1) (uicharacterabilitydialog.cpp:335)
     protected override string EntityMethod => "buildAbility";
 
     /// <summary>The common string ids the dialog reads (commonstringtable.cpp:4757-4779).</summary>

@@ -21,6 +21,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public MapleSurvivalPassDialogController(MapleSurvivalManager survival) => Survival = survival ?? new MapleSurvivalManager();
 
     public override string Movie => "uimaplesurvivalpassdialog";
+    protected override bool TweenEnabled => true;   // UIMapleSurvivalPassDialog ctor (GMS2): SetTweenEnabled(1) (call @0x14069294e)
     protected override string EntityMethod => "alignment";
     public override string TypeName => Name;                 // GetTypeName (GMS 0x79f730)
     public const string Name = "MapleSurvivalPassDialog";

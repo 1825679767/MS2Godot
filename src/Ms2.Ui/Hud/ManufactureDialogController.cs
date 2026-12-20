@@ -28,6 +28,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     public const int MaidExpAbility = 0x3e, IngredientAbility = 0x3f;
 
     public override string Movie => "uimanufacturedialog";
+    protected override bool TweenEnabled => true;   // UIManufactureDialog ctor: SetTweenEnabled(1) (uimanufacturedialog.cpp:236)
     protected override string EntityMethod => "setTitle";
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uimanufacturedialog.cpp:265 and :273): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>

@@ -22,6 +22,7 @@ public sealed class BeautyListDialogController : UiController
     public const int KindHair = 1, KindColoring = 5, KindFace = 3;
 
     public override string Movie => "uibeautylistdialog";
+    protected override bool TweenEnabled => true;   // UIBeautyListDialog ctor: SetTweenEnabled(1) (uibeautylistdialog.cpp:45)
     protected override string EntityMethod => "alignment";
     public override string TypeName => "BeautyListDialog";
 

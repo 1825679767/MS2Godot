@@ -89,6 +89,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public UgcManager Manager { get; }
 
     public override string Movie => "uiugcitemeditdialog";
+    protected override bool TweenEnabled => true;   // UIUGCItemEditDialog ctor: SetTweenEnabled(1) (uiugcitemeditdialog.cpp:246)
     protected override string EntityMethod => "initData";
     public override string TypeName => "UGCItemEditDialog";
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiugcitemeditdialog.cpp:247)

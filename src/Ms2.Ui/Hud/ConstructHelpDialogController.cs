@@ -20,6 +20,7 @@ public sealed class ConstructHelpDialogController : UiController
     public const int UiId = 0x4e85;
 
     public override string Movie => "uiconstructhelpdialog";
+    protected override bool TweenEnabled => true;   // UIConstructHelpDialog ctor: SetTweenEnabled(1) (uiconstructhelpdialog.cpp:56)
     protected override string EntityMethod => "setMode";
     public override string TypeName => "ConstructHelpDialog";   // GetTypeName (:56-60)
     /// <summary>The ctor's SetFlag(0, 1) (uiconstructhelpdialog.cpp:57): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
