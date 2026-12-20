@@ -22,7 +22,9 @@ public class EventRowAlignTests
     static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
     static readonly PerDataSet<MovieSource> srcBySet = new();
 
-    const int StageW = 1920, StageH = 1080;
+    // the stage a movie has in a 1920 x 1080 window: GFxMovie::vfunc_7 (gfxmovie.cpp:146) gives it a viewport one pixel larger on every
+    // side, and ASDisplayObject::vfunc_1's FUN_1422c1500 / FUN_1422c1530 read that stage (UiScale.MovieStage)
+    const int StageW = 1922, StageH = 1082;
 
     sealed class Row
     {
@@ -107,11 +109,17 @@ public class EventRowAlignTests
             Assert.That(r.W(i), Is.GreaterThan(0), names[i] + " width");
             Assert.That(r.Y(i), Is.EqualTo(0), names[i] + " sits on the top edge (align type 6, offset y 0), not on the movie's own y");
         }
-        // the first one's right edge 298 from the stage's; each next one ends where the one before starts (ASDisplayObject::vfunc_2 places by
-        // the int width, LayoutEntities moves on by the ceiled one)
-        Assert.That(r.X(0) + r.W(0), Is.EqualTo(StageW - 298).Within(1));
-        Assert.That(r.X(1) + r.W(1), Is.EqualTo(r.X(0)).Within(1));
-        Assert.That(r.X(2) + r.W(2), Is.EqualTo(r.X(1)).Within(1));
+        // ASDisplayObject::vfunc_2 (asdisplayobject.cpp:44) places each by its int width at the running offset, x = stage width - (int)w + offset;
+        // LayoutEntities then moves the offset on by UISwfEntity::vfunc_44's ceiled width (uiswfentity.cpp:592), so a tile with a fractional
+        // width ends up to 1 px short of the one before it, as in the client
+        int offset = -298;
+        for (int i = 0; i < 3; i++)
+        {
+            double w = Rt.ToNumber(r.Dialogs[i].H.Get(r.Dialogs[i].H.Entity, "width"));
+            Assert.That(r.X(i), Is.EqualTo(StageW - (int)w + offset), names[i] + " x");
+            offset -= (int)Math.Ceiling(w);
+        }
+        Assert.That(r.X(0) + r.W(0), Is.EqualTo(StageW - 298).Within(1), "the first one's right edge 298 from the stage's");
         foreach (var d in r.Dialogs) Assert.That(d.Rt.Errors, Is.Empty, d.C.Movie);
     }
 
@@ -158,5 +166,42 @@ public class EventRowAlignTests
         r.Minimap = (true, 5.0);
         c.Layout(StageW, StageH);
         Assert.That((r.X(1), r.Y(1)), Is.EqualTo((0.0, 28.0)), "not left of 0");
+    }
+
+    /// <summary>Every entity of every align widget in table/alignwidget.xml: none of their ctors calls SetTweenEnabled (EnterEventField
+    /// @0x140f3fb10, DTEvent @0x140f359b0, DTAttendPopup @0x140c032b0, AdPush @0x140e3efd0, SnowmanEvent @0x140e943b0, the event widgets @0x140c593d0 /
+    /// @0x140c59f10, OxQuiz @0x140e6e400), so none runs startOpen; an open tween would put each back on its movie's own y after the
+    /// layout. Each name must match one controller, so a widget added to the table without one fails here too.</summary>
+    [Test]
+    [GameData]
+    public void NoAlignedDialogRunsTheOpenTween()
+    {
+        if (packs == null)
+        {
+            packs = TestData.Packs(DataSets.Dir());
+            src = TestData.Movies(packs);
+        }
+        var root = System.Xml.Linq.XDocument.Load(new MemoryStream(packs.Read("Xml", "table/alignwidget.xml"))).Root;
+        var names = root.Elements("widget").SelectMany(w => w.Elements("entity")).Select(e => (string)e.Attribute("name")).Distinct().ToArray();
+        Assert.That(names, Does.Contain("EnterEventFieldDialog").And.Contain("OxQuizDialog"));
+        var tween = typeof(UiController).GetProperty("TweenEnabled", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var byName = new Dictionary<string, List<UiController>>();
+        foreach (var t in typeof(UiController).Assembly.GetTypes())
+        {
+            if (t.IsAbstract || !typeof(UiController).IsAssignableFrom(t)) continue;
+            // TypeName and TweenEnabled are constants of the type: an instance with no ctor run reads them
+            var c = (UiController)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t);
+            string name;
+            try { name = c.TypeName; } catch (Exception) { continue; }
+            if (name == null || !names.Contains(name)) continue;
+            if (!byName.TryGetValue(name, out var list)) byName[name] = list = new();
+            list.Add(c);
+        }
+        foreach (var name in names)
+        {
+            Assert.That(byName.TryGetValue(name, out var cs), Is.True, name + " has a controller");
+            foreach (var c in cs)
+                Assert.That((bool)tween.GetValue(c), Is.False, c.GetType().Name + " (" + name + ") runs no open tween");
+        }
     }
 }

@@ -592,7 +592,10 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 int[] counts = new int[lists.Length];
                 for (int i = 0; i < n; i++)
                 {
-                    string name = r.ReadUnicodeString();
+                    string name;
+                    // the name is read before Create (:136): a packet that ends inside it throws there, with the events Added so far held
+                    try { name = r.ReadUnicodeString(); }
+                    catch (Exception) { truncated = true; break; }
                     names.Add((BodyName(name) != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
                     for (int l = 0; l < lists.Length; l++) counts[l] = lists[l].Count;
                     bool read;
@@ -615,7 +618,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case 2:
             {
                 int n = r.ReadInt();
-                for (int i = 0; i < n; i++) removed.Add(r.ReadInt());
+                // Packet2 (gameeventmanagercli.cpp:176-189) removes each id as it reads it: a list cut short keeps the removals before the cut
+                try { for (int i = 0; i < n; i++) removed.Add(r.ReadInt()); }
+                catch (Exception) { truncated = true; }
                 break;
             }
         }

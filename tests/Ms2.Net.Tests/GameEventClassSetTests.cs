@@ -112,4 +112,30 @@ public class GameEventClassSetTests
         Assert.That(m.AttendGiftEvents, Is.Empty);
         Assert.That(m.EventContexts, Is.EqualTo(new object[] { new FinishPaybackEvent(43) }));
     }
+
+    /// <summary>A name whose length runs past the packet: the client reads the name before Create (gameeventmanagercli.cpp:136), the read
+    /// throws to CNetworkService::ProcessPacket's catch and the events Added before it stay.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ANameCutByThePacketEndKeepsTheEventsBeforeIt(bool gms2)
+    {
+        var w = new ByteWriter();
+        w.WriteByte(0); w.WriteInt(4);
+        WidgetEvents(w);
+        w.WriteShort(50); w.WriteShort(68); w.WriteShort(84);   // 50 chars announced, "DT" written
+        var m = GameEventMessage.Read(Reader(w), gms2);
+        Assert.That(m.Truncated, Is.True);
+        Assert.That(m.Names.Select(n => n.Name), Is.EqualTo(new[] { "EventFieldPopup", "DTReward", "AttendGift" }));
+        AssertWidgetEvents(m);
+    }
+
+    /// <summary>Packet2 (gameeventmanagercli.cpp:176-189) removes each id as it reads it: a list that ends early keeps the ids before the cut.</summary>
+    [Test] public void ARemovalListCutShortKeepsTheIdsReadBeforeTheCut()
+    {
+        var w = new ByteWriter();
+        w.WriteByte(2); w.WriteInt(3); w.WriteInt(11); w.WriteInt(12); w.WriteShort(1);
+        var m = GameEventMessage.Read(Reader(w));
+        Assert.That(m.Truncated, Is.True);
+        Assert.That(m.RemovedIds, Is.EqualTo(new[] { 11, 12 }));
+    }
 }
