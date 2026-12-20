@@ -7,8 +7,8 @@ namespace Ms2.Net.Tests;
 
 /// <summary>GameEventManagerCli::Create (@0x140cebb30, gameeventmanagercli.cpp:248-257) finds the event class through
 /// CreateClassObject (@0x1401f7f50, commonfiles/classobject.cpp:24-30), a case-insensitive map, and keeps the name as sent. The
-/// Maple2 server sends SaleUgcDesign, RPS and GuildChampionShip; the old code matched names by case, took the three as unknown
-/// and dropped the rest of the list.</summary>
+/// Maple2 server sends SaleUgcDesign and RPS; the old code matched names by case, took the two as unknown and dropped the rest
+/// of the list. The test sends other names in another case too.</summary>
 public class GameEventNameCaseTests
 {
     static ByteReader Reader(ByteWriter w) => new(w.Buffer.AsSpan(0, w.Length).ToArray());
