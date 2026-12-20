@@ -88,10 +88,10 @@ public partial class SteamOskDriver : Node
                 hidesBeforeLobby = layer?.VirtualKeyboardHideCount ?? 0;
                 Check(FrontEndPadLayer.VirtualKeyboardShown && shows == showsAtId + 1 && hidesBeforeLobby == 0,
                     $"one more open on the password field and no close on the Tab (shows {showsAtId} -> {shows}, hides {hidesBeforeLobby})");
-                // UILoginDialog never masks m_inputPW (its TextInput's displayAsPassword is false); mask it here so the run
-                // proves a masked field takes the keyboard's key presses and keeps its mask
-                if (Focused() is { } mask) mask.displayAsPassword = true;
-                Log($"password field focused (shows={shows}), masked for the check; waiting for typed password + Return");
+                // the login dialog masks m_inputPW itself (LoginDialogController.OnLoadComplete): the run proves the masked
+                // field takes the keyboard's key presses and keeps its mask
+                Check(Focused() is { displayAsPassword: true }, "the login dialog masks the password field");
+                Log($"password field focused (shows={shows}); waiting for typed password + Return");
                 phase = 7; break;
             case 7:
                 if (Focused() is { } pwf && pwf.text == expectPw)

@@ -42,9 +42,16 @@ public sealed class LoginDialogController : UiController
     /// </summary>
     public event Action EndPopdown;
 
-    /// <summary>OnLoadComplete (uilogindialog.cpp:263-279): initData(id, saveId = id given, localedName = true, region).</summary>
+    /// <summary>
+    /// OnLoadComplete (uilogindialog.cpp:263-279): initData(id, saveId = id given, localedName = true, region).
+    /// <para>Then the password field is masked, which the original never does: UILoginDialog sets nothing on m_inputPW and
+    /// the movie's TextInput keeps displayAsPassword false, so the password showed in clear text (on streams and
+    /// screenshots too). A deliberate improvement; the id field stays clear. A masked field also keeps the window's IME off,
+    /// as the client's IMEManager does for password fields (<see cref="WindowIme.WantsIme"/>).</para>
+    /// </summary>
     public override void OnLoadComplete()
     {
+        if (Host.Get(Host.Entity, "m_inputPW") is { } pw) Host.Set(pw, "displayAsPassword", true);
         SaveId = SavedId.Length > 0;
         SaveIdChanged?.Invoke(SaveId);
         Host.Invoke(Host.Entity, "initData", SavedId, SaveId, true, RegionCode);
