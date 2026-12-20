@@ -175,12 +175,64 @@ public class WindowOpensOnScreenTests
         Assert.That(outside, Is.Empty, "movable windows that open with the top or left outside the stage");
     }
 
+    /// <summary>
+    /// The re-centring by what a window shows is only for a window the client's own centring would cut off: every ui movie that aligns
+    /// itself, opened bare on each stage, keeps the exact place alignment() gives it on every axis where its full size fits the stage
+    /// (the same movie as a plain entity with no dialog frame is the reference). The windows that move are in the failure message.
+    /// </summary>
+    [Test, GameData]
+    public void AWindowWhoseFullSizeFitsKeepsTheAlignmentsPlace()
+    {
+        Init();
+        var moved = new List<string>();
+        int compared = 0;
+        foreach (var e in packs.List("Resource/Gfx").Where(e => e.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase)))
+        {
+            var name = Path.GetFileNameWithoutExtension(e);
+            if (!name.StartsWith("ui", StringComparison.OrdinalIgnoreCase)) continue;
+            if (OwnPlacement.Contains(name.ToLowerInvariant())) continue;
+            foreach (var (w, ht) in WindowStages)
+            {
+                var dialog = Place(new Bare(name.ToLowerInvariant()), w, ht);
+                var plain = Place(new Bare(name.ToLowerInvariant(), false), w, ht);
+                if (dialog == null || plain == null) break;
+                var (d, f) = (dialog.Value, plain.Value);
+                bool fitsX = f.W <= w, fitsY = f.H <= ht;
+                if (fitsX || fitsY) compared++;
+                if (fitsX && Math.Abs(d.X - f.X) > 0.5 || fitsY && Math.Abs(d.Y - f.Y) > 0.5)
+                    moved.Add($"{name} {w}x{ht}: {f.W:0}x{f.H:0} aligned at {f.X:0.#},{f.Y:0.#}, opened at {d.X:0.#},{d.Y:0.#}");
+            }
+        }
+        TestContext.Out.WriteLine($"{compared} windows compared; moved: {moved.Count}");
+        foreach (var m in moved) TestContext.Out.WriteLine("MOVED " + m);
+        Assert.That(compared, Is.GreaterThan(100), "windows compared");
+        Assert.That(moved, Is.Empty, "windows that fit the stage and do not open where alignment() puts them");
+    }
+
+    /// <summary>Opens the movie bare on a stage and returns its box after 30 ticks, or null when it does not load.</summary>
+    (double X, double Y, double W, double H)? Place(UiController c, int w, int ht)
+    {
+        Player p;
+        try { (_, p) = src.Open(c.Movie, r => r.Budget = 5_000_000, c.Libraries); }
+        catch (Exception) { return null; }
+        if (p == null) return null;
+        p.StageW = w; p.StageH = ht;
+        var host = new UiHost(p, c, new UiModel(tables));
+        host.ClientStageW = w; host.ClientStageH = ht;
+        try { if (!host.Load() || host.Entity == null) return null; } catch (Exception) { return null; }
+        for (int i = 0; i < 30; i++) p.Tick();
+        var r = Rect(host);
+        return (r.X, r.Y, r.W, r.H);
+    }
+
     /// <summary>A bare dialog on any movie's alignment(): the window is whatever the movie centres.</summary>
     sealed class Bare : UiController
     {
         readonly string movie;
-        public Bare(string movie) { this.movie = movie; }
+        readonly bool dialog;
+        public Bare(string movie, bool dialog = true) { this.movie = movie; this.dialog = dialog; }
         public override string Movie => movie;
+        protected override bool IsDialog => dialog;
         protected override string EntityMethod => "alignment";
     }
 }

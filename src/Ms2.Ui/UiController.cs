@@ -80,21 +80,25 @@ public abstract class UiController
     /// <summary>
     /// The movie's alignment() centres by the entity's width and height, which hold everything under its masks: a window with a scrolled
     /// panel whose content is taller than the panel (the dungeon directory in the current game data: 1181 high around a 979 high frame)
-    /// is placed as if the hidden content were part of the window, so a window that fits the stage opens too high (riyukuro/MS2Godot#237).
-    /// A window the alignment centred on an axis is centred again by <see cref="AsContainer.VisibleBounds"/>, what it shows; the client
-    /// has no such step.
+    /// is placed as if the hidden content were part of the window, so a window whose frame fits the stage opens cut off by the stage
+    /// edge (riyukuro/MS2Godot#237). The client has no such step. It applies per axis, and only when centring by the full size puts the
+    /// window off the stage (the full size is larger than the stage), what the window shows fits the stage, and the alignment really
+    /// centred that axis by the full size; the axis is then centred again by <see cref="AsContainer.VisibleBounds"/>. A window whose
+    /// full size fits keeps the alignment's exact place, as the client has it.
     /// </summary>
     void CentreByVisibleSize(double stageW, double stageH)
     {
         if (Host.Entity is not AsContainer e) return;
+        double fw = Rt.ToNumber(Host.Get(e, "width")), fh = Rt.ToNumber(Host.Get(e, "height"));
+        bool tooWide = double.IsFinite(fw) && fw > stageW, tooHigh = double.IsFinite(fh) && fh > stageH;
+        if (!tooWide && !tooHigh) return;
         var vb = e.VisibleBounds();
         if (vb.IsEmpty) return;
-        double fw = Rt.ToNumber(Host.Get(e, "width")), fh = Rt.ToNumber(Host.Get(e, "height"));
         double vw = vb.W * Math.Abs(e.scaleX), vh = vb.H * Math.Abs(e.scaleY);
         var (x, y) = Position();
         float nx = x, ny = y;
-        if (double.IsFinite(fw) && vw < fw - 0.5 && Math.Abs(x - (stageW - fw) / 2) < 1) nx = (float)((stageW - vw) / 2);
-        if (double.IsFinite(fh) && vh < fh - 0.5 && Math.Abs(y - (stageH - fh) / 2) < 1) ny = (float)((stageH - vh) / 2);
+        if (tooWide && vw < fw - 0.5 && vw <= stageW && Math.Abs(x - (stageW - fw) / 2) < 1) nx = (float)((stageW - vw) / 2);
+        if (tooHigh && vh < fh - 0.5 && vh <= stageH && Math.Abs(y - (stageH - fh) / 2) < 1) ny = (float)((stageH - vh) / 2);
         if (nx != x || ny != y) SetPosition(nx, ny);
     }
 
