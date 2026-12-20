@@ -226,12 +226,15 @@ public partial class AlphaRenderCheck : Node
 
     /// <summary>Several meshes played by one effect (each with its own blend, opacity and depth flags already set), in a new
     /// viewport on layer 1; the camera as in <see cref="Effect"/>.</summary>
-    void EffectStack(string name, Func<Color, string> check, params ModelMesh[] meshes)
+    void EffectStack(string name, Func<Color, string> check, params ModelMesh[] meshes) => EffectStack(name, check, true, meshes);
+
+    void EffectStack(string name, Func<Color, string> check, bool saturate, params ModelMesh[] meshes)
     {
         var sc = new EffectScene { Duration = 10 };
         sc.Nodes.Add(new EffectNode { Name = "n" });
         foreach (var m in meshes) sc.Meshes.Add(new EffectMesh { Mesh = m, Node = 0 });
         var vp = View(1u);
+        if (!saturate) RendererSettings.SetSaturateEachBlend(vp.GetViewportRid(), false);
         var fx = new EffectInstance(sc, mb, 10, 1) { Name = name };
         vp.AddChild(fx);
         fx.FileSpace = Transform3D.Identity;
@@ -439,6 +442,13 @@ public partial class AlphaRenderCheck : Node
             var add2 = Emit(Quad("add2", 0.5f), 0.8f, 0.8f, 0.8f); add2.AlphaFlags = 0x100D; add2.ZFlags = 1; add2.MaterialAlpha = 1f;
             var red = Emit(Quad("red", 1f), 1, 0, 0); red.AlphaFlags = 0xED; red.ZFlags = 1; red.MaterialAlpha = 0.5f;
             EffectStack("fx_stack_saturated_hue", Rgb(1f, 0.5f, 0.5f, "two SRCALPHA / ONE 0.8 layers under a red layer at alpha 0.5"), add1, add2, red);
+        }
+        {
+            // a viewport that turns the pass off (HDR output, the glow and shimmer targets) keeps the float blend
+            var add1 = Emit(Quad("add1", 0), 0.8f, 0.8f, 0.8f); add1.AlphaFlags = 0x100D; add1.ZFlags = 1; add1.MaterialAlpha = 1f;
+            var add2 = Emit(Quad("add2", 0.5f), 0.8f, 0.8f, 0.8f); add2.AlphaFlags = 0x100D; add2.ZFlags = 1; add2.MaterialAlpha = 1f;
+            var black = Emit(Quad("black", 1f), 0, 0, 0); black.AlphaFlags = 0xED; black.ZFlags = 1; black.MaterialAlpha = 0.5f;
+            EffectStack("fx_stack_viewport_off", Grey(0.8f, "the same stack in a viewport with the pass off"), false, add1, add2, black);
         }
         // MINOR 4: the particle quads draw through the same standard material (SoftParticlesMaterial) into the same target
         Particle("fx_part_saturated", Grey(0.5f, "particle emissive (1.6, 1, 2) at alpha 0.5"), Emit(Quad("q", 0), 1.6f, 1f, 2f), 0.5f);
@@ -705,6 +715,7 @@ public partial class AlphaRenderCheck : Node
         srgbReadback = Mathf.Abs(half - 0.5f) > 0.05f;
         GD.Print($"alpha_render: calibration emissive 0.5 reads {half:F3} ({(srgbReadback ? "sRGB" : "linear")} readback)");
         CheckCases(0);
+        await FxStackToggle();
         await ShimmerOccluded();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "alpha_render: ALL OK" : $"alpha_render: {fails.Count} FAILED");
@@ -735,6 +746,25 @@ public partial class AlphaRenderCheck : Node
                 foreach (var e in effects) own |= e is Ms2Bloom { Ready: true, Failed: false };
             if (!own) fails.Add($"{name}: the view has no working Ms2Bloom conversion (GammaGuard falls back)");
         }
+    }
+
+    /// <summary>The 8-bit pass switched off and on again at runtime on a view that already drew with it (HDR output does
+    /// this on the root viewport): off blends in float again (the engine frees its 8-bit targets), on again saturates.</summary>
+    async System.Threading.Tasks.Task FxStackToggle()
+    {
+        int at = cases.FindIndex(c => c.Name == "fx_stack_saturated");
+        if (at < 0) { fails.Add("fx_stack_toggle: no fx_stack_saturated view"); return; }
+        var vp = cases[at].Vp;
+        int from = cases.Count;
+        RendererSettings.SetSaturateEachBlend(vp.GetViewportRid(), false);
+        for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        cases.Add(("fx_stack_toggle_off", vp, Grey(0.8f, "the saturated stack after the pass was turned off")));
+        CheckCases(from);
+        from = cases.Count;
+        RendererSettings.SetSaturateEachBlend(vp.GetViewportRid(), true);
+        for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        cases.Add(("fx_stack_toggle_on", vp, Grey(0.5f, "the same stack after the pass was turned on again")));
+        CheckCases(from);
     }
 
     /// <summary>The fastshimmer mode 0 (Lavaworks), alone once the other shimmer views are gone: the scene's other objects draw

@@ -59,6 +59,9 @@ public partial class ShimmerPass : SubViewport
         vp.cam.AddToGroup(GammaGuard.Exempt);   // the target keeps its own values, read by Ms2Bloom
         vp.AddChild(vp.cam);
         vp.target = vp.GetTexture().GetRid();
+        // the hazes blend SRCALPHA / INVSRCALPHA only, over a (0.5, 0.5, 0) clear, so nothing leaves [0, 1] for the 8-bit
+        // transparent pass to saturate; off, the target keeps its precision and skips that pass's two copies
+        RendererSettings.SetSaturateEachBlend(vp.GetViewportRid(), false);
         vp.ProcessPriority = 1000;   // after the camera moved this frame
         parent.AddChild(vp);
         vp.SetProcess(false);

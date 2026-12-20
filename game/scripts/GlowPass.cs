@@ -28,6 +28,8 @@ public partial class GlowPass : SubViewport
         vp.cam.AddToGroup(GammaGuard.Exempt);   // the glow target keeps its own values (field_glow), read by Ms2Bloom's bright pass
         vp.AddChild(vp.cam);
         vp.target = vp.GetTexture().GetRid();
+        // the client's glow target is R16F, not 8-bit: its blends do not saturate
+        RendererSettings.SetSaturateEachBlend(vp.GetViewportRid(), false);
         parent.AddChild(vp);
         return vp;
     }
