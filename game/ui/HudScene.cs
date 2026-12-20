@@ -3876,6 +3876,7 @@ public partial class HudScene : Node, IUiStageHost
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
         c.PlayerVip = () => Ms2Godot.Net.LiveSession.Instance is { } l && l.Me.PremiumTime > l.ServerTime;   // PC::IsVip
         c.FeatureEnabled = id => hudModel.IsFeatureEnabled(id);
+        c.FreeAirTaxi = () => Ms2Godot.Net.LiveSession.Instance?.EventStates.FreeAirTaxiActive ?? false;   // CGameRule::IsFreeAirTaxiActive
         c.TicketCount = tag => Ms2Godot.Net.LiveSession.Instance?.TicketCount(tag) ?? 0;
         c.AirTaxiDiscountRate = () => Ms2Godot.Net.LiveSession.Instance?.OwnAbilityRate(0xaa) ?? 0f;     // GetAbilityRate(0xaa)
         c.MeratAirTaxiPrice = constants.Int("MeratAirTaxiPrice", (int)Ms2.Ui.CashCall.DefaultMeratAirTaxiPrice);

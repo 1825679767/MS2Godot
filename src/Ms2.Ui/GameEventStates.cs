@@ -18,6 +18,8 @@ public sealed class GameEventStates
     readonly HashSet<int> championships = new();
     /// <summary>The ids whose event in m_events is a GameEventGuildVsGameOpen.</summary>
     readonly HashSet<int> vsGames = new();
+    /// <summary>CGameRule m_3a0: the ids of the started GameEventFreeAirTaxi events.</summary>
+    readonly HashSet<int> freeAirTaxis = new();
 
     /// <summary>The event name of GameEventGuildChampionship (gameevent.cpp:3084, GameEventManagerCli::Create drops the prefix).</summary>
     public const string GuildChampionshipName = "GuildChampionship";
@@ -44,6 +46,16 @@ public sealed class GameEventStates
     /// (@0x1413bd4c0, guildmanager.cpp:1459).</summary>
     public event Action GuildVsGameStarted;
 
+    /// <summary>The event name of GameEventFreeAirTaxi (gameevent.cpp:1041; it reads only the base id, :1060).</summary>
+    public const string FreeAirTaxiName = "FreeAirTaxi";
+    /// <summary>CGameRule::IsFreeAirTaxiActive (@0x140477ea0, gamerule.cpp:975): m_3a0 is not empty. GameEventFreeAirTaxi::OnStart
+    /// (@0x1403bd520, gameevent.cpp:1065) inserts its id (AddFreeAirTaxiEvent @0x140477dc0, gamerule.cpp:959), its vfunc_6
+    /// (@0x1403bd560, :1069) erases it (RemoveFreeAirTaxiEvent @0x140477e30, :967), so the taxi stays free while any one runs.
+    /// Add, Remove, Clear and Update start and stop it as they do the championship. The air taxi call
+    /// (CCashCallManager::FUN_140b030b0, cashcallmanager.cpp:91) and the world map's TakeCashTaxi box
+    /// (uiworldmapdialog.cpp:2484) read it.</summary>
+    public bool FreeAirTaxiActive => freeAirTaxis.Count > 0;
+
     /// <summary>GameEventManagerCli::Find (gameeventmanagercli.cpp): whether the event of this id is held (CAchieve::CheckRequire
     /// type 2, achievecondition.cpp:266-285).</summary>
     public bool Has(int id) => held.ContainsKey(id);
@@ -65,6 +77,7 @@ public sealed class GameEventStates
         championships.Clear();
         if (vsGames.Count > 0) GuildVsGameOpen = false;
         vsGames.Clear();
+        freeAirTaxis.Clear();
         held.Clear();
         counts.Clear();
     }
@@ -84,6 +97,7 @@ public sealed class GameEventStates
                         string body = GameEventMessage.BodyName(name);
                         if (body == GuildChampionshipName && !championships.Contains(id)) Start(id);
                         if (body == GuildVsGameOpenName && !vsGames.Contains(id)) StartVsGame(id);
+                        if (body == FreeAirTaxiName) freeAirTaxis.Add(id);
                         counts[name] = counts.GetValueOrDefault(name) + 1;
                         if (m.Kind == 1) Changed?.Invoke(id, name, 0);
                     }
@@ -93,6 +107,7 @@ public sealed class GameEventStates
                 {
                     if (championships.Remove(id)) GuildChampionshipOpen = false;   // Remove: vfunc_6 (gameeventmanagercli.cpp:228)
                     if (vsGames.Remove(id)) GuildVsGameOpen = false;
+                    freeAirTaxis.Remove(id);
                     if (Remove(id, out var name)) Changed?.Invoke(id, name, 1);
                 }
                 break;
@@ -102,9 +117,11 @@ public sealed class GameEventStates
                     // Update (@0x140ceba50, :238): the event of the id it replaces stops, then the new one starts (vfunc_7)
                     if (championships.Remove(id)) GuildChampionshipOpen = false;
                     if (vsGames.Remove(id)) GuildVsGameOpen = false;
+                    freeAirTaxis.Remove(id);
                     string body = GameEventMessage.BodyName(name);
                     if (body == GuildChampionshipName) Start(id);
                     if (body == GuildVsGameOpenName) StartVsGame(id);
+                    if (body == FreeAirTaxiName) freeAirTaxis.Add(id);
                     if (held.ContainsKey(id))      // Update replaces a held event; an id not held stays unheld (gameeventmanagercli.cpp:238)
                     {
                         Remove(id, out _);
