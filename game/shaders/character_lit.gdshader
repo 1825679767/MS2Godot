@@ -505,7 +505,7 @@ void fragment() {
 		discard;
 	}
 	if (has_ctrl && light_form == 0) {
-		vec4 c = texture(ctrl_tex, UV);
+		vec4 c = filter_sample(ctrl_tex, 7, UV);
 		vec3 dye = color0 * c.r + color1 * c.g + color2 * (1.0 - c.r);
 		t.rgb = mix(t.rgb, dye, c.a);
 	}
@@ -592,7 +592,7 @@ void fragment() {
 		}
 		vec3 ht = vec3(0.0);
 		if (specular_on && has_hair) {
-			vec2 d = texture(hair_tex, UV).rg * 2.0 - 1.0;
+			vec2 d = filter_sample(hair_tex, 8, UV).rg * 2.0 - 1.0;
 			ht = normalize(tg * d.x + bn * d.y);
 		}
 		if (specular_on) {

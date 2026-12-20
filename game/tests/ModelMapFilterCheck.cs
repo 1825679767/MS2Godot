@@ -18,6 +18,7 @@ namespace Ms2Godot.Tests;
 /// hard-edged squares. Each such mesh's material carries its NEAREST maps' filter bits, and the mesh drawn alone and
 /// magnified shows more equal neighbouring pixels than the same material read with uv_filter 0 (the trilinear sample,
 /// which blends the texels into a smooth gradient), and the two draws differ.
+/// The hair items' BILERP colour override and hair tangent maps (character_lit's custom maps) carry their filter mode too.
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class ModelMapFilterCheck : Node
@@ -31,6 +32,10 @@ public partial class ModelMapFilterCheck : Node
     };
     // the maps field_uv's uv_filter orders (ModelBuilder.UvFilter): base 0, glow 2
     static readonly (string slot, int index)[] Maps = { ("base", 0), ("glow", 2) };
+    // character_lit's custom maps (uv_filter maps 7 and 8, ModelBuilder.CtrlMap and HairMap): hair items whose colour
+    // override or hair tangent map is BILERP in the file
+    const string ItemArchive = "Resource/Model/Item";
+    static readonly string[] CustomNifs = { "0/02/10200095_f_livelytwintail_a.nif", "0/02/10200042_f_wonderbanny_a.nif" };
     const int Size = 256, Frames = 8;
     const float SceneTime = 0.05f;
     static readonly StringName SceneTimeParam = "ms2_scene_time";
@@ -79,6 +84,32 @@ public partial class ModelMapFilterCheck : Node
             }
             if (seen == 0) fails.Add($"{nif}: no mesh with a NEAREST base or glow map");
         }
+        CustomMaps(packs, spec);
+    }
+
+    // each mesh's colour override (map 7) and hair (map 8) maps carry their filter mode in uv_filter, as every other map's
+    // (GetShaderMap, ms2fragmentshader.cpp:455, then :463, :682), and such a mesh draws in character_lit's MAP_UV form, which
+    // samples by uv_filter
+    void CustomMaps(PackSet packs, NifSpec spec)
+    {
+        int ctrl = 0, hair = 0;
+        foreach (var nif in CustomNifs)
+        {
+            if (!packs.Exists(ItemArchive, nif)) { fails.Add($"{nif}: not in this data"); continue; }
+            var md = ModelData.Load(NifFile.Load(spec, packs.Read(ItemArchive, nif)));
+            foreach (var m in md.Meshes)
+                foreach (var (key, map) in new[] { (ModelBuilder.CtrlMap(m), 7), (ModelBuilder.HairMap(m), 8) })
+                {
+                    if (key == null || !m.Maps.TryGetValue(key, out var tm) || tm.Filter is not (TexMap.FilterNearest or TexMap.FilterBilerp)) continue;
+                    int bits = ModelBuilder.UvFilter(m) >> (2 * map) & 3;
+                    GD.Print($"model map filter: {nif} {m.Name} {key} (map {map}) filter {tm.Filter}, uv_filter bits {bits}, map uv {ModelBuilder.MapUv(m)}");
+                    if (bits != tm.Filter + 1) fails.Add($"{nif} {m.Name}: {key} filter {tm.Filter}, uv_filter map {map} bits {bits} (want {tm.Filter + 1})");
+                    if (!ModelBuilder.MapUv(m)) fails.Add($"{nif} {m.Name}: {key} filter {tm.Filter}, drawn in the plain form");
+                    if (map == 7) ctrl++; else hair++;
+                }
+        }
+        if (ctrl == 0) fails.Add("no colour override map with a NEAREST or BILERP filter");
+        if (hair == 0) fails.Add("no hair map with a NEAREST or BILERP filter");
     }
 
     // the mesh alone in its own world, drawn on black by an orthographic camera looking down -z at the middle quarter of

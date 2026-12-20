@@ -1760,8 +1760,19 @@ public sealed class ModelBuilder
         return bits;
     }
 
-    // the maps field_uv's uv_filter takes, in its map order: UvMaps', then the normal and the gloss map
+    // the maps field_uv's uv_filter takes, in its map order: UvMaps', then the normal and the gloss map; 7 and 8 are
+    // character_lit's custom maps (CtrlMap, HairMap)
     static readonly string[] FilterMaps = { "base", "dark", "glow", "decal0", "detail", "normal", "gloss" };
+
+    /// <summary>The colour override map character_lit reads (ctrl_tex): custom map ColorOverrideMapIndex (default 0), drawn
+    /// by the meshes of light form 0 alone.</summary>
+    internal static string CtrlMap(ModelMesh m) =>
+        LightForm(m) == 0 ? "shader" + (m.ExtraInts.TryGetValue("ColorOverrideMapIndex", out var ci) ? ci : 0) : null;
+
+    /// <summary>The hair tangent map character_lit reads (hair_tex): custom map 1 of a mesh drawn with
+    /// MS2CharacterHairMaterial that has tangents.</summary>
+    internal static string HairMap(ModelMesh m) =>
+        m.ActiveMaterial == "MS2CharacterHairMaterial" && m.Tangents != null ? "shader1" : null;
 
     /// <summary>
     /// field_uv's uv_filter: per map (<see cref="FilterMaps"/> order) its filter mode (TexMap.Filter), 2 bits a map: 1 NEAREST,
@@ -1773,19 +1784,25 @@ public sealed class ModelBuilder
     /// a LINEAR mip filter; the client's draws take it at anisotropy 1 (the stored captures' sampler rows), the model
     /// shaders keep their anisotropic sampler for it. A texture without mip levels drops the mip filter in the client
     /// (NiD3DTextureStage::ModifyFilterMode, :224-255); ours keeps the levels the file has, so it reads the top level the same.
-    /// No model map of either data set takes another mode (ModelMapFilterTests).
+    /// No model map of either data set takes another mode (ModelMapFilterTests). Maps 7 and 8 are character_lit's custom
+    /// maps, the colour override map (<see cref="CtrlMap"/>) and the hair tangent map (<see cref="HairMap"/>): the client
+    /// takes a shader map's filter mode as every other map's (GetShaderMap, ms2fragmentshader.cpp:455, then :463, :682).
     /// </summary>
     internal static int UvFilter(ModelMesh m)
     {
         int bits = 0;
-        for (int map = 0; map < FilterMaps.Length; map++)
-            if (m.Maps.TryGetValue(FilterMaps[map], out var tm) && tm.Filter is TexMap.FilterNearest or TexMap.FilterBilerp)
+        for (int map = 0; map < FilterMaps.Length + 2; map++)
+        {
+            string key = map < FilterMaps.Length ? FilterMaps[map] : map == FilterMaps.Length ? CtrlMap(m) : HairMap(m);
+            if (key != null && m.Maps.TryGetValue(key, out var tm) && tm.Filter is TexMap.FilterNearest or TexMap.FilterBilerp)
                 bits |= (tm.Filter + 1) << (2 * map);
+        }
         return bits;
     }
 
-    // uv_filter's maps character_lit's plain form samples: base, glow, normal, gloss (a standard detail map takes MAP_UV)
-    const int CharacterFilterBits = 0x3 | 0x3 << 4 | 0x3 << 10 | 0x3 << 12;
+    // uv_filter's maps character_lit's plain form samples: base, glow, normal, gloss, the colour override and hair maps
+    // (a standard detail map takes MAP_UV)
+    const int CharacterFilterBits = 0x3 | 0x3 << 4 | 0x3 << 10 | 0x3 << 12 | 0x3 << 14 | 0x3 << 16;
 
     // the axes a uv array leaves 0..1 on: bit 0 u, bit 1 v
     static int UvLeaves(float[] uv)
@@ -1807,8 +1824,8 @@ public sealed class ModelBuilder
     /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
     /// (<see cref="HasStandardDetail"/>), or its base, glow or standard detail map has a transform to draw
     /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's), or its base or glow map is clamped
-    /// where its uv leaves 0..1 (<see cref="UvClamp"/>), or its base, glow, normal or gloss map has a NEAREST or BILERP
-    /// filter mode (<see cref="UvFilter"/>). Other meshes keep the plain form, which reads the mesh uv as it is with
+    /// where its uv leaves 0..1 (<see cref="UvClamp"/>), or its base, glow, normal, gloss, colour override or hair map has a
+    /// NEAREST or BILERP filter mode (<see cref="UvFilter"/>). Other meshes keep the plain form, which reads the mesh uv as it is with
     /// wrapped maps through the samplers' own filter.
     /// </summary>
     internal static bool MapUv(ModelMesh m)
@@ -2241,7 +2258,7 @@ public sealed class ModelBuilder
         var gloss = m.Textures.TryGetValue("gloss", out var gn) ? Texture(gn) : null;
         sm.SetShaderParameter(ShaderParam.HasGloss, gloss != null);
         if (gloss != null) sm.SetShaderParameter(ShaderParam.GlossTex, gloss);
-        var hair = active == "MS2CharacterHairMaterial" && m.Tangents != null && m.Textures.TryGetValue("shader1", out var hn) ? Texture(hn) : null;
+        var hair = HairMap(m) is { } hk && m.Textures.TryGetValue(hk, out var hn) ? Texture(hn) : null;
         sm.SetShaderParameter(ShaderParam.HasHair, hair != null);
         if (hair != null) sm.SetShaderParameter(ShaderParam.HairTex, hair);
         // MS2StandardMaterial (its alpha-boost name and MS2GlassMaterial) adds the glow map's colour after lighting
