@@ -279,6 +279,11 @@ public sealed partial class EffectInstance : Node3D
         set { (waitLeft, float skip) = EffectPart.NifStart(value); if (skip > 0) t = skip; }
     }
     float waitLeft;
+    /// <summary>The part's own time: what its controllers and particles have run, from 0 (or from the skip of a negative
+    /// <see cref="Delay"/>).</summary>
+    public float Clock => t;
+    /// <summary>Whether its nodes are shown as last set (hidden while it waits out a start delay or is off view).</summary>
+    public bool Drawn => shown;
     /// <summary>When above 0, the simulation is skipped while the effect is hidden or a sphere of this radius (world units)
     /// around it is out of its camera's view: an item's idle effect, a part the client does not make out of view
     /// (CNifEffect::vfunc_3, nifeffectparam.cpp:763-772). The clock runs on meanwhile (a timed part still ends on time), and
