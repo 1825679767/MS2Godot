@@ -6548,6 +6548,10 @@ public partial class LiveSession : Node
                     await Frames(90);
                     GD.Print($"live: bm look preview: hud {bmHud.ItemPreviewHudOnScripted}, open {bmHud.ItemPreviewOpenScripted} item {bmHud.ItemPreviewItemIdScripted}");
                     Shot("bm_look_preview.png");
+                    GD.Print($"live: bm look preview hands: {bmHud.ItemPreviewHandsScripted}");
+                    bmHud.FaceItemPreviewScripted(90f);
+                    await Frames(30);
+                    Shot("bm_look_preview_back.png");
                     Shift(false);
                     await Frames(30);
                 }
