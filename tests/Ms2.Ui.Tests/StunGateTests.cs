@@ -23,10 +23,17 @@ public class StunGateTests
     Func<bool> savedStunned;
     Func<uint> savedFlags;
     Func<bool> savedDead;
+    Func<bool> savedRideeStunned, savedGuideStunned, savedRiding;
 
     [SetUp]
     public void SetUp()
     {
+        savedRideeStunned = InputBlock.RideeStunned;
+        savedGuideStunned = InputBlock.GuideStunned;
+        savedRiding = InputBlock.OwnRiding;
+        InputBlock.RideeStunned = () => false;
+        InputBlock.GuideStunned = () => false;
+        InputBlock.OwnRiding = () => false;
         savedStunned = InputBlock.OwnStunned;
         savedFlags = InputBlock.OwnStateFlags;
         savedDead = InputBlock.OwnDead;
@@ -40,6 +47,9 @@ public class StunGateTests
         InputBlock.OwnStunned = savedStunned;
         InputBlock.OwnStateFlags = savedFlags;
         InputBlock.OwnDead = savedDead;
+        InputBlock.RideeStunned = savedRideeStunned;
+        InputBlock.GuideStunned = savedGuideStunned;
+        InputBlock.OwnRiding = savedRiding;
     }
 
     [Test]
@@ -78,6 +88,65 @@ public class StunGateTests
         InputBlock.OwnStateFlags = () => 0;
         InputBlock.OwnDead = () => true;
         Assert.That(InputBlock.RideeKeysBlocked, Is.True, "the local player dead");
+    }
+
+    [Test]
+    public void TheMountsOwnListsStunShutsItsKeysUntilItsListSumsAgain()
+    {
+        // the Ridee is a PCBase with its own AdditionalCliList: OnBuff finds it by its object id (FUN_141bd1200,
+        // scenestategame.cpp:7591-7603), its Update latches the stun (FUN_1409713b0, additionalcli_2.cpp:786-835; not a PC, so
+        // the plain entry) and its Unk_PCMove's FUN_141683ef0 reads it with m_ready 0 (unit_141682f80.cpp:509-511)
+        var mount = new AdditionalBuffList(Level);
+        InputBlock.RideeStunned = () => mount.IsStunned;
+        InputBlock.OwnRiding = () => true;
+        Assert.That(InputBlock.RideeKeysBlocked, Is.EqualTo(InputBlock.Active), "no stun yet");
+        mount.Add(Add(1, 1));
+        Assert.That(InputBlock.RideeKeysBlocked, Is.EqualTo(InputBlock.Active), "not latched before the mount's update");
+        Assert.That(mount.UpdateStun(true, false)?.Sub, Is.EqualTo(StunState.SubPlain));
+        Assert.That(InputBlock.RideeKeysBlocked, Is.True, "the stunned mount's keys read nothing");
+        Assert.That(InputBlock.ClickedMoveBlocked, Is.True, "the riding click move gets no direction");
+        Assert.That(InputBlock.OwnKeysBlocked, Is.EqualTo(InputBlock.Active), "the rider's own keys are not the mount's stun");
+        mount.Remove(1, 7);
+        mount.UpdateStun(true, false);
+        Assert.That((InputBlock.RideeKeysBlocked, InputBlock.ClickedMoveBlocked), Is.EqualTo((InputBlock.Active, false)),
+            "the removal's sum cleared it");
+    }
+
+    [Test]
+    public void TheRidingMoveReadsTheMountsGateNotTheRiders()
+    {
+        // MyPC::vfunc_53 leaves the pc's move direction alone while it rides (mypc.cpp:2941-2946); the mount's states read the
+        // ridee's Unk_PCMove (statewalk.cpp:223), whose gate asks the ridee's list, not the rider's
+        InputBlock.OwnStunned = () => true;
+        Assert.That(InputBlock.ClickedMoveBlocked, Is.True, "on foot the stunned pc's click move stops");
+        InputBlock.OwnRiding = () => true;
+        Assert.That(InputBlock.ClickedMoveBlocked, Is.False, "riding, the rider's stun does not stop the mount");
+        InputBlock.RideeStunned = () => true;
+        Assert.That(InputBlock.ClickedMoveBlocked, Is.True, "the mount's own stun does");
+        // the ridee's flags are the rider's (pcbase.cpp:1228-1244): a state flag still stops the riding click move
+        InputBlock.RideeStunned = () => false;
+        InputBlock.OwnStateFlags = () => KeyInputLayers.MoveStateFlag;
+        Assert.That(InputBlock.ClickedMoveBlocked, Is.True, "the rider's state flag");
+    }
+
+    [Test]
+    public void TheGuidesOwnListsStunShutsItsKeys()
+    {
+        // the construction guide is a PCBase registered by its object id (OnGuideObject, scenestategame.cpp:12317) with its own
+        // list; its Unk_PCMove's gate reads that list's stun, not the owner's
+        var guide = new AdditionalBuffList(Level);
+        InputBlock.GuideStunned = () => guide.IsStunned;
+        InputBlock.OwnStunned = () => true;
+        Assert.That(InputBlock.GuideKeysBlocked, Is.EqualTo(InputBlock.Active), "the owner's stun is not the guide's");
+        guide.Add(Add(1, 1));
+        guide.UpdateStun(true, false);
+        Assert.That(InputBlock.GuideKeysBlocked, Is.True, "the stunned guide's keys read nothing");
+        guide.Add(Add(2, 2));
+        guide.UpdateStun(true, false);
+        Assert.That(InputBlock.GuideKeysBlocked, Is.True, "a sum with the stun effect still on latches it again");
+        guide.Remove(1, 7);
+        guide.UpdateStun(true, false);
+        Assert.That(InputBlock.GuideKeysBlocked, Is.EqualTo(InputBlock.Active));
     }
 
     [Test]

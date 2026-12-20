@@ -711,6 +711,7 @@ public partial class LiveSession : Node
     /// </summary>
     void OwnBuffUpdate()
     {
+        HelperBuffUpdate();   // the own mount's and guide's lists, updated as actors of their own (LiveSession.HelperBuffs)
         var list = OwnBuffList;
         list?.SumIfDirty();
         list?.UpdateBody((float)GetProcessDeltaTime());   // FUN_140972770 (additionalcli_2.cpp:453): the body alpha, hide reason 3 and the name tag
@@ -3861,6 +3862,7 @@ public partial class LiveSession : Node
                     if (OwnBuffList != null) OwnBuffList.QueuedRemovals = remote?.OwnRemovals;   // the field's queue, null without one
                     OwnBuff(b);
                 }
+                else if (OwnHelperBuff(b)) { }   // the own mount's or guide's own list (LiveSession.HelperBuffs)
 #if MS2_TESTHOOKS
                 else OtherBuffReceived?.Invoke(b);
 #endif

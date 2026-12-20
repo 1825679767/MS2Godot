@@ -10,8 +10,9 @@ public partial class LiveSession
     /// camera whose setup has CharacterMovable off refuses). The action key's taxi, hold and
     /// hold pc polls ask it. False without the own pc in the field. The move, jump and walk keys read through the same terms
     /// (<see cref="Movement.MoveInput.Blocked"/> over <see cref="Ms2.Ui.InputBlock.OwnKeysBlocked"/>), the click move's
-    /// direction through <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/> (Player Step), and the construction guide's keys
-    /// through its own owner's terms (<see cref="OwnGuideMove"/>, <see cref="Ms2.Ui.InputBlock.GuideKeysBlocked"/>).
+    /// direction through <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/> (Player Step); riding, both read the mount's own
+    /// terms (<see cref="Ms2.Ui.InputBlock.RideeKeysBlocked"/>, <see cref="Ms2.Ui.InputBlock.ClickedMoveBlocked"/>), and the
+    /// construction guide's keys its own (<see cref="OwnGuideMove"/>, <see cref="Ms2.Ui.InputBlock.GuideKeysBlocked"/>).
     /// </summary>
     public bool MoveGatePasses() =>
         player != null && IsInstanceValid(player)

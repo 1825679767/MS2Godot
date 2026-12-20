@@ -256,6 +256,7 @@ public partial class LiveSession
         r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null);
         r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false);  // PC m_b1224 starts false (pc.cpp:646)
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC
+        r.Register(nameof(OwnRideeBuffs), () => { ownRideeBuffs = null; ownRideeBuffsId = 0; ownGuideBuffs = null; ownGuideBuffsId = 0; });   // the helpers go with the field
         r.Register(nameof(OwnBuffList), () => { OwnBuffList = null; LastOwnBuff = null; LastOwnStateCast = null; lastRemovedItem = null; });
         r.Register(nameof(PcHud), () => PcHud.Clear());
         r.Register(nameof(EffectNifs), () => { EffectNifs.Clear(); FieldEffects = null; });
