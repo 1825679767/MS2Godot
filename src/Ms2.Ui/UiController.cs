@@ -111,9 +111,23 @@ public abstract class UiController
     {
         var (x, y) = Position();
         var (ox, oy) = WindowDragOrigin();
-        var (minX, minY, _, _) = WindowDragPolicy.ClampBounds(stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+        var (cw, ch) = OpenClampSize();
+        var (minX, minY, _, _) = WindowDragPolicy.ClampBounds(stageW, stageH, cw, ch, WindowTitleBarHeight());
         float nx = MathF.Max(x + ox, minX) - ox, ny = MathF.Max(y + oy, minY) - oy;
         if (nx != x || ny != y) SetPosition(nx, ny);
+    }
+
+    /// <summary>The clamp size at open time: <see cref="WindowClampWidth"/> / <see cref="WindowClampHeight"/> for a window that answers
+    /// (an m_panel, or getWindowWidth and getWindowHeight on its entity), else the entity's own width and height. A movie without those
+    /// methods is not invoked, which would only record an error on every layout.</summary>
+    (float W, float H) OpenClampSize()
+    {
+        var e = Host.Entity;
+        bool answers = Host.Get(e, "m_panel") is AsObject
+            || (ReferenceEquals(Host.Player.FindOwner("getWindowWidth"), e) && ReferenceEquals(Host.Player.FindOwner("getWindowHeight"), e));
+        if (answers) return (WindowClampWidth(), WindowClampHeight());
+        float w = (float)Math.Ceiling(Rt.ToNumber(Host.Get(e, "width"))), h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(e, "height")));
+        return (float.IsFinite(w) && w > 0f ? w : 0f, float.IsFinite(h) && h > 0f ? h : 0f);
     }
 
     /// <summary>The test of UIDialog::vfunc_43: placed from its settings file (m_78), not marked for re-alignment (m_60),
