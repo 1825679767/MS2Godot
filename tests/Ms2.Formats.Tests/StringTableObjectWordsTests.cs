@@ -104,4 +104,64 @@ public class StringTableObjectWordsTests
         Assert.That(GameStrings.Reads(packs, "stringinteractobjectaction"), Is.EqualTo(1));
         Assert.That(GameStrings.Reads(packs, "itemname"), Is.LessThanOrEqualTo(1));
     }
+
+    [Test]
+    [GameData]
+    public void AWordWithAnIdTheTableLacksReadsEmpty()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var text = new GameStrings(packs, "en");
+        // ids no data row has: the client's FUN_141811980 answers "" for them, so the word leaves no token behind
+        Assert.That(text.Shared("itemname").ContainsKey("999999999"), Is.False);
+        Assert.That(text.Shared("mapname").ContainsKey("999999999"), Is.False);
+        var words = new ReservedWords(text, null);
+        Assert.That(words.ReplaceObjectWords("Gather $item:999999999$"), Is.EqualTo("Gather "));
+        Assert.That(words.ReplaceObjectWords("$map:999999999$ Key"), Is.EqualTo(" Key"));
+    }
+
+    /// <summary>The table each object word reads (ReservedWords), as the word graph's edges.</summary>
+    static readonly Dictionary<string, string[]> WordTables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["item"] = new[] { "itemname" }, ["map"] = new[] { "mapname" }, ["skill"] = new[] { "skillname" },
+        ["npc"] = new[] { "npcname", "npctitle" }, ["npcTitle"] = new[] { "npctitle" }, ["npcName"] = new[] { "npcname" },
+        ["npcFunction"] = new[] { "npcfunctionname" }, ["achieve"] = new[] { "achievename" },
+        ["dungeonTitle"] = new[] { "stringfieldenterance" }, ["itemPlural"] = new[] { "itemnameplural" },
+        ["npcPlural"] = new[] { "npcnameplural" }, ["npcNamePlural"] = new[] { "npcnameplural" },
+        ["petCollectGroup"] = new[] { "petcollectgroupname" }, ["masteryRecipe"] = new[] { "stringmasteryreceipename" },
+        ["masteryRecipePlural"] = new[] { "stringmasteryreceipenameplural" }, ["job"] = new[] { "jobname" },
+        // words that read no string table: the josa pair and the script and quest words
+        ["pp"] = Array.Empty<string>(), ["pp2"] = Array.Empty<string>(), ["script"] = Array.Empty<string>(), ["quest"] = Array.Empty<string>(),
+    };
+
+    /// <summary>A table whose words lead back to itself would be read raw by the expansion guard and kept so; the data has none.</summary>
+    [Test]
+    [GameData]
+    public void TheWordGraphOfTheTablesHasNoCycle()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var text = new GameStrings(packs, "en");
+        var words = new ReservedWords(text, null);
+        var edges = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (table, id, raw) in RawRowsWithObjectWords(packs, text, words))
+            foreach (Match m in Token.Matches(raw))
+            {
+                if (!IsObjectWord(words, m.Groups[1].Value)) continue;
+                Assert.That(WordTables.TryGetValue(m.Groups[1].Value, out var targets), Is.True, $"word ${m.Groups[1].Value} has no table in the test's map");
+                if (!edges.TryGetValue(table, out var set)) edges[table] = set = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in targets) set.Add(t);
+            }
+        Assert.That(edges, Is.Not.Empty);
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // 1 = on the path, 2 = done
+        void Visit(string t, List<string> path)
+        {
+            if (state.GetValueOrDefault(t) == 2) return;
+            path.Add(t);
+            Assert.That(state.GetValueOrDefault(t), Is.Not.EqualTo(1), "cycle: " + string.Join(" -> ", path));
+            state[t] = 1;
+            if (edges.TryGetValue(t, out var next)) foreach (var n in next) Visit(n, path);
+            state[t] = 2;
+            path.RemoveAt(path.Count - 1);
+        }
+        foreach (var t in edges.Keys.ToList()) Visit(t, new());
+    }
 }

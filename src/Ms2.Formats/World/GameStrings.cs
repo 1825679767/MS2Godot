@@ -142,15 +142,18 @@ public sealed class GameStrings
         return name + "s";
     }
 
-    [ThreadStatic] static HashSet<string> expanding;
+    [ThreadStatic] static HashSet<(string Table, string Attr)> expanding;
 
     /// <summary>
     /// CStringTable::Load (@0x141810f70, stringtable.cpp:631-647) loads every table of table/string.xml and then runs
     /// CReservedWordTable::ReplaceObjectWords over each text that holds a "$", in place, so every reader of such a table gets the
     /// names: the interact object actions' "$item:30001033$", the achievements' "$map:61000001$", the recommend contents'
     /// "$dungeonTitle:N$" and the rest. Done here once per read for the rows a table's own client cache holds (<see cref="IsClientTable"/>,
-    /// the attribute its loader reads: "name", or the customValue's). A table read while its own words are being expanded (a word
-    /// whose table has words of its own that lead back to it) is returned as it is, never expanded twice.
+    /// the attribute its loader reads: "name", or the customValue's). A word whose table has words of its own reads replaced, as the
+    /// client's scan replaces inserted text again (FUN_1416fc320). A table (and attribute) read while its own words are being
+    /// expanded, which only a cycle of words could cause, is returned as it is, never expanded twice; the data has no such cycle
+    /// (a data test builds the word graph). $script and $quest read empty here (no script or quest table at this layer); no client
+    /// table holds either word in the KMS or GMS2 data.
     /// </summary>
     Dictionary<string, string> ExpandObjectWords(string name, string valueAttr, Dictionary<string, string> d)
     {
@@ -159,14 +162,15 @@ public sealed class GameStrings
         foreach (var (id, value) in d)
             if (value != null && value.Contains('$')) (keys ??= new()).Add(id);
         if (keys == null) return d;
-        expanding ??= new(StringComparer.OrdinalIgnoreCase);
-        if (!expanding.Add(name)) return d;
+        expanding ??= new();
+        var key = (name.ToLowerInvariant(), valueAttr);
+        if (!expanding.Add(key)) return d;
         try
         {
             var words = new ReservedWords(this, null);
             foreach (var id in keys) d[id] = words.ReplaceObjectWords(d[id]);
         }
-        finally { expanding.Remove(name); }
+        finally { expanding.Remove(key); }
         return d;
     }
 

@@ -20,8 +20,6 @@ public sealed partial class GameTables
     readonly Func<string, string> common = _ => null;
     readonly Dictionary<string, string> titleNames = new();
     readonly IReadOnlyDictionary<string, string> itemNames = new Dictionary<string, string>();
-    // the item names holding "$" with their object words replaced, by id (the shared rows above stay as read)
-    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> itemNameWords = new(StringComparer.Ordinal);
     /// <summary>A table text with its object words replaced, by the text read: the rewrite is kept here and not written back
     /// into the table rows, which several threads may read at once (the Ui tests share one GameTables per data set).</summary>
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> objectWordTexts = new(StringComparer.Ordinal);
@@ -581,9 +579,7 @@ public sealed partial class GameTables
     {
         var key = id.ToString(CultureInfo.InvariantCulture);
         if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
-        if (!n.Contains('$')) return n;
-        if (!itemNameWords.TryGetValue(key, out var w)) itemNameWords[key] = w = ReservedWords.ReplaceObjectWords(n);
-        return w;
+        return n;
     }
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
@@ -629,11 +625,11 @@ public sealed partial class GameTables
     /// <summary>CStringTable::FUN_141811980(0x4f, id): string table 79 "stringChangeJobDesc", "" when unknown.</summary>
     public string ChangeJobDesc(int id) => Lazy(ref changeJobDescs, "stringchangejobdesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
     Dictionary<string, string> changeJobDescs;
-    /// <summary>CStringTable::FUN_141811980(0x39, id): string table 57 "stringChapterBookName", "" when unknown; the object words are replaced at load (stringtable.cpp:640-647).</summary>
-    public string ChapterBookName(int id) => Lazy(ref chapterBookNames, "stringchapterbookname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? ReservedWords.ReplaceObjectWords(n) : "";
+    /// <summary>CStringTable::FUN_141811980(0x39, id): string table 57 "stringChapterBookName", "" when unknown; the object words are replaced at load (GameStrings.Table, stringtable.cpp:631-647).</summary>
+    public string ChapterBookName(int id) => Lazy(ref chapterBookNames, "stringchapterbookname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? n : "";
     Dictionary<string, string> chapterBookNames;
-    /// <summary>CStringTable::FUN_141811980(0x3a, id): string table 58 "stringChapterBookDesc", "" when unknown, the object words replaced as for the name.</summary>
-    public string ChapterBookDesc(int id) => Lazy(ref chapterBookDescs, "stringchapterbookdesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? ReservedWords.ReplaceObjectWords(n) : "";
+    /// <summary>CStringTable::FUN_141811980(0x3a, id): string table 58 "stringChapterBookDesc", "" when unknown, the object words replaced at load as for the name.</summary>
+    public string ChapterBookDesc(int id) => Lazy(ref chapterBookDescs, "stringchapterbookdesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? n : "";
     Dictionary<string, string> chapterBookDescs;
     ChapterBookTable chapterBooks;
     /// <summary>CChapterBookTable::GetInstance, read on first use (no rows without packs).</summary>
