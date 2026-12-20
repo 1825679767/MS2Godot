@@ -287,7 +287,7 @@ public partial class HudScene
         var slots = new BeautyItemSlots(tables.Items.Get, tables.ItemModels.Get)
         {
             Customize = tables.ItemModels.CustomizeFor,
-            DefaultColor = id => BeautyDyes().DefaultDyeOf(new Ms2.Net.Packets.EquipItem { Id = id }),   // InitColorsFromPalette
+            Tables = tables,   // InitColorsFromPalette
         };
         var avatar = new BeautyOwnAvatar(live.Me, Ms2Godot.Net.LiveSession.WornLayer,
             id => WornEquipment.IsCustomizeKind(tables.Items.Get(id), tables.ItemModels))
@@ -306,13 +306,6 @@ public partial class HudScene
             NextUid = () => --beautyPreviewUid,   // GenerateUniqueId is not recovered: a preview uid never meets a real one
         };
     }
-
-    Ms2Godot.Net.EquipApplier beautyDyes;
-
-    /// <summary>The applier whose palette default (<see cref="Ms2Godot.Net.EquipApplier.DefaultDyeOf"/>) a new preview item takes.</summary>
-    Ms2Godot.Net.EquipApplier BeautyDyes() => beautyDyes ??=
-        new Ms2Godot.Net.EquipApplier(assets.Packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), assets.Packs))
-        { Palettes = Ms2Godot.Look.ColorPalettes.Of(assets.Packs) };
 
     /// <summary>The colour edit (<see cref="ItemColoringOwnCustomize"/>) over the shop's own Customize; null when the shop has none.</summary>
     ItemColoringOwnCustomize BeautyColorEdit(BeautyShopDialogController c)

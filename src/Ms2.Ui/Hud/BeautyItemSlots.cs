@@ -31,9 +31,9 @@ public sealed class BeautyItemSlots
     /// gives a new item its extra data's starting values; host-set. Unset, a new item keeps zero appearance floats.</summary>
     public Func<ItemData, ItemCustomizeModel> Customize;
 
-    /// <summary>The colours CItemExtraData::InitColorsFromPalette gives a new item (itemextradata.cpp:165-172): the item model's palette default,
-    /// null for an item without one; host-set (the palette tables are the render side's). Unset, a new item keeps its zero colour.</summary>
-    public Func<int, EquipColor?> DefaultColor;
+    /// <summary>The game tables whose palettes CItemExtraData::InitColorsFromPalette reads for a new item (itemextradata.cpp:165-172,
+    /// <see cref="Shop.ShopController.InitColorsFromPalette"/>); host-set. Unset, a new item keeps its zero colour.</summary>
+    public GameTables Tables;
 
     /// <summary>The client's rand() for the starting values a new item picks.</summary>
     public Random Rng = Random.Shared;
@@ -112,13 +112,18 @@ public sealed class BeautyItemSlots
         if (d == null) return null;
         var slot = SlotOfId(itemId);
         if (slot == 0) return null;
-        return new EquipItem
+        var made = new EquipItem
         {
             Id = itemId,
             Rarity = d.Rank == 0 ? 1 : d.Rank,
             Slot = slot,
             Appearance = Customize?.Invoke(d)?.NewAppearance(slot, Rng) ?? CreateItem.DefaultAppearance(slot),
-            Color = DefaultColor?.Invoke(itemId) ?? default,
         };
+        if (Tables != null)
+        {
+            var item = Item.Create(d, made.Rarity);
+            if (Shop.ShopController.InitColorsFromPalette(item, Tables, Rng.Next)) made.Color = item.Record.Color;
+        }
+        return made;
     }
 }
