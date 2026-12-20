@@ -533,10 +533,11 @@ public sealed class AdditionalBuffList
     /// effect is enabled (m_bEnabled, the state's flag), not suspended and its level has pvpOnOff. The client sums on the
     /// list's Update only when m_bDirty is set (additionalcli_2.cpp:450); this reads the held effects at the call. That gives
     /// the same set only while every change goes through SetDirty. FUN_14096db40 (additionalcli_1.cpp:687, :694) does not set
-    /// it: its disabled effect stays in the sums until the next one (<see cref="AdditionalBuff.HeldInSums"/>). STILL-OPEN: the
-    /// battle-riding suspension (additionalcli_1.cpp:276-285) does not set it either, so the client's sums (this one,
-    /// <see cref="ForceApplyTarget"/>, <see cref="IsHidden"/>) keep a suspended effect until the next buff packet; this drops it
-    /// at once.
+    /// it: its disabled effect stays in the sums until the next one (<see cref="AdditionalBuff.HeldInSums"/>). The
+    /// battle-riding suspension (additionalcli_1.cpp:276-285) does not set it either, so the client's cached sums (this one,
+    /// <see cref="ForceApplyTarget"/>, <see cref="IsHidden"/>) would keep a suspended effect until the next buff packet. That
+    /// stale sum is a client quirk, not a rule: this drops the effect at once (the retail-deviation rule for a bug), the
+    /// mount's own buff packet sets the dirty flag in the same moment anyway.
     /// </summary>
     public bool IsPvpOnOff
     {
