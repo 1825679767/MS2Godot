@@ -18,7 +18,7 @@ namespace Ms2Godot.Tests;
 /// at the body's right, above the head; the mantle's MT_Point01 at the body's root; a longsword (13200149) still hangs on
 /// bone attachments. On both data sets: the mantle 11850265 (rigid, in both sets) is worn as well, and the GMS2 rigid orb
 /// 15600000 (a rigid mesh, no kfm) at the same place where it resolves; <see cref="EquipApplier.IsBodyRoot"/> takes the root's exact name
-/// only. Quits with 0 when all hold, else 1.
+/// only, and <see cref="EquipApplier.TargetMissed"/> a named target only. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OrbAttachCheck : Node3D
 {
@@ -77,6 +77,10 @@ public partial class OrbAttachCheck : Node3D
         Check(EquipApplier.IsBodyRoot(md, md.RootName), "IsBodyRoot: the root's own name is not the root");
         foreach (string other in new[] { "Bip01 Head", "scene root", "Scene Root ", null, "" })
             Check(!EquipApplier.IsBodyRoot(md, other), $"IsBodyRoot: '{other ?? "null"}' taken for the root");
+        // a target no body node takes attaches nothing (the client makes no attach node); "none" and unset do not count as misses
+        Check(EquipApplier.TargetMissed("NoSuchNode", 0), "TargetMissed: a target the body lacks is not a miss");
+        foreach (string notMissed in new[] { "none", null, "" })
+            Check(!EquipApplier.TargetMissed(notMissed, 0), $"TargetMissed: '{notMissed ?? "null"}' taken for a miss");
         // an item of one data set only: worn, and checked when the set has it (anything of it on the skeleton)
         static bool Has(Skeleton3D s, int id) => s.GetChildren().Any(n => n.Name.ToString().StartsWith($"eq{id}_", System.StringComparison.Ordinal));
 

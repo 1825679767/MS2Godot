@@ -2259,7 +2259,7 @@ public sealed partial class EquipApplier
     /// assets aimed at their slot's name, all skinned, drawn on the body's bones; no asset with a rigid mesh misses. Logged
     /// once per target name.
     /// </summary>
-    static bool TargetMissed(string target, int itemId)
+    internal static bool TargetMissed(string target, int itemId)
     {
         if (string.IsNullOrEmpty(target) || target == "none") return false;
         bool first;
