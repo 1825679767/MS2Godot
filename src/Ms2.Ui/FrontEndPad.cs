@@ -30,6 +30,7 @@ public sealed class FrontEndPad
         public PadInput.CursorStep Cursor;
         public int NavX, NavY;     // -1 left/up, +1 right/down, 0 none (outside cursor mode)
         public bool Confirm;       // South (A/Cross) or Start outside cursor mode
+        public bool South;         // South alone (Confirm without Start) outside cursor mode
         public bool Cancel;        // East (B/Circle), both in and out of cursor mode
         public bool TabNext;       // West (X/Square) outside cursor mode
     }
@@ -139,7 +140,8 @@ public sealed class FrontEndPad
                            pad.IsKeyDown(GamePadKeys.DpadDown) || pad.IsKeyDown(PadInput.LeftStickDown));
         s.NavX = Repeat(rawX, dt, ref navXDir, ref navXWait);
         s.NavY = Repeat(rawY, dt, ref navYDir, ref navYWait);
-        s.Confirm = pad.WasKeyPressed(confirmKey) || pad.WasKeyPressed(GamePadKeys.Start);
+        s.South = pad.WasKeyPressed(confirmKey);
+        s.Confirm = s.South || pad.WasKeyPressed(GamePadKeys.Start);
         s.TabNext = pad.WasKeyPressed(tabKey);
         return s;
     }

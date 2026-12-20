@@ -10,7 +10,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Steam on-screen keyboard check (res://tests/steam_osk.tscn, game data on Xvnc + x11, run with SteamDeck=1 and
 /// MS2_SHELL_OPEN_LOG set): pad-only Launcher -> Login. On the focused id field the steam://open/keyboard link must be
-/// logged once; an outside typer (real X key presses, as Steam's floating keyboard sends them) types the id, the West
+/// logged once; an outside typer (real X key presses, as Steam's floating keyboard sends them) types the id, South on the
+/// still-focused field logs the open link once more (no login, the focus stays), the West
 /// button tabs to the password field (a second open link), the typer types the password and presses Return, and the login
 /// must go through to Character Select with the steam://close/keyboard link logged. The pad side only injects
 /// InputEventJoypadButton events; no key event is made inside the game. Quits 0 on PASS, 1 on FAIL.
@@ -82,7 +83,20 @@ public partial class SteamOskDriver : Node
             case 4:
                 if (Focused() is not { } idf || idf.text != expectId) return;
                 Check(!idf.displayAsPassword, "id field is not a password field");
-                Log($"id field took X key presses: '{idf.text}'; West (X) to tab");
+                Log($"id field took X key presses: '{idf.text}'; South (A) to reopen the keyboard");
+                Button(JoyButton.A, true); wait = 3; phase = 41; break;
+            case 41:
+                Button(JoyButton.A, false); wait = 10; phase = 42; break;
+            case 42:
+                // Steam's keyboard closes itself on its Enter / close button with the field still focused: South on that
+                // field sends its open link once more and is not Enter (no login, the focus stays)
+                int reShows = layer?.VirtualKeyboardShowCount ?? 0;
+                Check(reShows == showsAtId + 1 && (layer?.VirtualKeyboardHideCount ?? 0) == 0,
+                    $"South on the focused field: one more open, no close (shows {showsAtId} -> {reShows})");
+                Check(scene is LoginScene && Focused() is { displayAsPassword: false } stay && stay.text == expectId,
+                    $"South on the field neither logged in nor moved the focus (scene {scene?.GetType().Name}, field {FieldForLog(Focused())})");
+                showsAtId = reShows;
+                Log($"South reopened the keyboard on the id field (shows={reShows}); West (X) to tab");
                 Button(JoyButton.X, true); wait = 3; phase = 5; break;
             case 5:
                 Button(JoyButton.X, false); wait = 10; phase = 6; break;

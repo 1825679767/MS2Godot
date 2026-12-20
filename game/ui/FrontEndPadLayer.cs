@@ -209,7 +209,12 @@ public partial class FrontEndPadLayer : Node
         {
             pendingFirstButtons = 0;
             if (activeInFrontEnd) LeaveFrontEnd();
-            SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
+            var shared = PadInput.Shared;
+            bool padInUse = PadPoll.Enabled && shared.Present;
+            // the HUD's pad ignores its keys while a field has focus (UiFocus.IsTyping), so South there is free to reopen
+            if (padInUse && !shared.CursorMode && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
+                ReopenSteamKeyboard();
+            SyncVirtualKeyboard(padInUse);
             return;
         }
         bool isFrontEnd = IsFrontEndScene(scene);
@@ -256,6 +261,9 @@ public partial class FrontEndPadLayer : Node
         if (cursor != cursorShown) ShowPadCursor(cursor);
 
         ApplyCursor(step.Cursor);
+        // South (A) on the field Steam's keyboard is already shown for opens it again (it closes itself on its Enter, its
+        // close button or B) and is not also Enter; Start and the keyboard's own Enter still submit
+        if (step.South && ReopenSteamKeyboard()) step.Confirm = false;
         ApplyNavigation(scene, step);
         SyncVirtualKeyboard(pad.Present);
     }
@@ -263,25 +271,44 @@ public partial class FrontEndPadLayer : Node
     void SyncVirtualKeyboard(bool padInUse)
     {
         if (!padInUse && !osk.Shown) return;
-        object focusOwner = null;
-        oskView = null;
-        oskControl = null;
-        if (padInUse)
-        {
-            if (As3View.FocusedInputField(out var view) is { } tf)
-            {
-                focusOwner = tf;
-                oskView = view;
-            }
-            else if (GetViewport()?.GuiGetFocusOwner() is Control ctrl && ctrl is LineEdit or TextEdit)
-            {
-                focusOwner = ctrl;
-                oskControl = ctrl;
-            }
-        }
+        object focusOwner = padInUse ? ReadFocusOwner() : null;
         osk.Sync(padInUse, focusOwner, readOskTarget);
         oskView = null;
         oskControl = null;
+    }
+
+    /// <summary>The focused editable field (an AS3 input field or a native LineEdit/TextEdit), or null; sets
+    /// <see cref="oskView"/>/<see cref="oskControl"/> for <see cref="ReadOskTarget"/> (the caller clears them).</summary>
+    object ReadFocusOwner()
+    {
+        oskView = null;
+        oskControl = null;
+        if (As3View.FocusedInputField(out var view) is { } tf)
+        {
+            oskView = view;
+            return tf;
+        }
+        if (GetViewport()?.GuiGetFocusOwner() is Control ctrl && ctrl is LineEdit or TextEdit)
+        {
+            oskControl = ctrl;
+            return ctrl;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Steam path only: a pad South press while Steam's keyboard is shown for the still-focused field sends its open link
+    /// again (one link per press, <see cref="PadVirtualKeyboard.Reopen"/>). Returns whether it did, so the press is not
+    /// also forwarded. The display server's own keyboard (android, web) reopens on a tap, and with no keyboard (None) South
+    /// keeps its Enter.
+    /// </summary>
+    bool ReopenSteamKeyboard()
+    {
+        if (Osk != OskPath.Steam || !osk.Shown) return false;
+        bool done = osk.Reopen(ReadFocusOwner(), readOskTarget);
+        oskView = null;
+        oskControl = null;
+        return done;
     }
 
     PadVirtualKeyboard.Target ReadOskTarget()

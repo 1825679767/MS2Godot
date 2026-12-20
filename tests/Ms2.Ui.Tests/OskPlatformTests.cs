@@ -161,4 +161,54 @@ public class OskPlatformTests
         native.Sync(true, null, read);
         Assert.That(nativeHides, Is.EqualTo(1));
     }
+
+    [Test]
+    public void SouthReopensSteamKeyboardOncePerPressOnTheSameFieldOnly()
+    {
+        var links = new List<string>();
+        var osk = new PadVirtualKeyboard(
+            t => links.Add(OskPlatform.SteamOpenUrl(100, 200, 160, 20, OskPlatform.SteamMode(t))),
+            () => links.Add(OskPlatform.SteamCloseUrl), hideGraceFrames: 3);
+        var p = Movie();
+        var id = Field(p, "hero");
+        var pw = Field(p, "hunter2", password: true);
+        Func<PadVirtualKeyboard.Target> readId = () => PadVirtualKeyboard.ForTextField(id);
+        Func<PadVirtualKeyboard.Target> readPw = () => PadVirtualKeyboard.ForTextField(pw);
+
+        // nothing shown yet: a press sends nothing (Sync opens on the focus)
+        Assert.That(osk.Reopen(id, readId), Is.False);
+        osk.Sync(true, id, readId);
+        Assert.That(links, Has.Count.EqualTo(1));
+
+        // Steam's keyboard closed itself (its Enter / close button); the field keeps focus, so frames send nothing
+        for (int i = 0; i < 120; i++) osk.Sync(true, id, readId);
+        Assert.That(links, Has.Count.EqualTo(1), "no link per frame");
+
+        // each South press: one open link, the keyboard stays shown for the same field, no close
+        Assert.That(osk.Reopen(id, readId), Is.True);
+        for (int i = 0; i < 120; i++) osk.Sync(true, id, readId);
+        Assert.That(osk.Reopen(id, readId), Is.True);
+        Assert.That(links, Has.Count.EqualTo(3));
+        Assert.That((osk.Shown, osk.ShownOwner), Is.EqualTo((true, (object)id)));
+
+        // a press while another field has focus (or none) sends nothing; Sync opens the new field once
+        Assert.That(osk.Reopen(pw, readPw), Is.False);
+        Assert.That(osk.Reopen(null, readPw), Is.False);
+        osk.Sync(true, pw, readPw);
+        Assert.That(links, Has.Count.EqualTo(4));
+
+        // a press inside the Tab grace (focus empty) sends nothing and the blur still closes after the grace
+        for (int i = 0; i < 2; i++) osk.Sync(true, null, readPw);
+        Assert.That(osk.Reopen(null, readPw), Is.False);
+        for (int i = 0; i < 2; i++) osk.Sync(true, null, readPw);
+        Assert.That(links, Is.EqualTo(new[]
+        {
+            "steam://open/keyboard?XPosition=100&YPosition=200&Width=160&Height=20&Mode=0",
+            "steam://open/keyboard?XPosition=100&YPosition=200&Width=160&Height=20&Mode=0",
+            "steam://open/keyboard?XPosition=100&YPosition=200&Width=160&Height=20&Mode=0",
+            "steam://open/keyboard?XPosition=100&YPosition=200&Width=160&Height=20&Mode=0",
+            "steam://close/keyboard",
+        }));
+        Assert.That(links.Exists(l => l.Contains("hunter2", StringComparison.Ordinal)), Is.False);
+    }
 }

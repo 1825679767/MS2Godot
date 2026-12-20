@@ -84,4 +84,19 @@ public sealed class PadVirtualKeyboard
             hide();
         }
     }
+
+    /// <summary>
+    /// Shows the keyboard again for the field it is already shown for (one show, no hide; <see cref="Shown"/> and
+    /// <see cref="ShownOwner"/> stay). Steam's floating keyboard closes itself (its Enter in single-line mode, its close
+    /// button, B while Steam Input owns the pad) without the field losing focus, and <see cref="Sync"/> only shows on a
+    /// focus change, so without this the player would have to leave the field and come back to type again. Returns false
+    /// (nothing sent) when nothing is shown or <paramref name="focusOwner"/> is another field: <see cref="Sync"/> opens that one.
+    /// </summary>
+    public bool Reopen(object focusOwner, Func<Target> readTarget)
+    {
+        if (!Shown || focusOwner == null || !ReferenceEquals(ShownOwner, focusOwner)) return false;
+        blurFrames = 0;
+        show(readTarget());
+        return true;
+    }
 }
