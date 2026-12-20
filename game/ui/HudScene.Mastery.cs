@@ -123,12 +123,13 @@ public partial class HudScene
                 case MasteryMessage.ExpChanged e:
                 {
                     if (e.Type == 1) hudModel.Player.FishingMastery = (uint)e.Exp;   // PC::GetMastery(1), the fishing mastery
-                    if (e.Type == 2 && InstrumentOpen) instrumentDialog.UpdateMasteryBar();   // scenestategame.cpp:3954
                     var mt = live?.MasteryTable ?? Ms2.Ui.Items.MasteryRecipeTable.Empty;
                     if (MasteryEvents.OnExpNotice(e.Type, gain, oldGrade, up, mt.Grade(e.Type, (uint)e.Exp), mt.MaxGrade(1),
-                            g => hudModel.Tables.Common(Ms2.Ui.FishingSpots.LevelKey(g))) is { } note)
-                        ChatLog.AddSystemLine(Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(note.Key) ?? "", note.Arg), TalkKind.SystemNotice);   // scenestategame.cpp:3940-3961
+                            g => hudModel.Tables.Common(Ms2.Ui.FishingSpots.LevelKey(g)), e.SubType, live?.GameRuleSales) is { } note)
+                        ChatLog.AddSystemLine(Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(note.Key) ?? "", note.Arg), note.Kind);   // scenestategame.cpp:3938-3982
                     var u = MasteryEvents.OnExpChanged(e.Type, up);
+                    if (u.InstrumentBar && InstrumentOpen) instrumentDialog.UpdateMasteryBar();   // scenestategame.cpp:3950-3954
+                    if (u.FisherBook && FishingBookOpen) fishingBook.SetFisher();                 // scenestategame.cpp:3945-3948
                     if (u.Dialog) mastery.OnMasteryChanged(e.Type, u.Tabs);        // FUN_140eb4c10(nType, bGradeUp)
                     if (u.GameMenu) gameMenu?.UpdateNotifyCount(0x4f1e);           // FUN_141938190 on a grade up
                     if (u.HomemadeCubeSounds) live?.RefreshHomemadeCubeSounds();   // scenestategame.cpp:3987-3988: CFunctionCubeService::FUN_141232260

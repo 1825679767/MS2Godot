@@ -101,7 +101,7 @@ public class GameRuleSalesTests
     }
 
     static GameRuleSaleEvent Fee(int id, int rate, long begin = 10, long end = 20) =>
-        new(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, 0, begin, end);
+        new(GameRuleSaleKind.BlackMarketFeeDiscount, id, rate, Begin: begin, End: end);
 
     [Test]
     public void TheBlackMarketFeeDiscountIsOneValueTheLastEventSets()

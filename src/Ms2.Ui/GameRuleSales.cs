@@ -18,6 +18,9 @@ namespace Ms2.Ui;
 /// @0x140479580, <see cref="BlackMarketFeeDiscountEnd"/> @0x1404795a0.</item>
 /// <item>SaleUGCDesign (m_8f0 under key 0): SetSaleUgcDesignRate @0x14047b9d0, RemoveSaleUgcDesignRate @0x14047ba40,
 /// <see cref="UgcDesignRate"/> = GetSaleUgcDesignRate @0x14047bab0.</item>
+/// <item>PetMastery (m_d88 and m_dd8 under key 0, one event sets both): SetPetMasteryRate @0x14047ef70 and FUN_14047f180
+/// @0x14047f180, removed by RemovePetMasteryRate @0x14047efe0 and FUN_14047f1f0 @0x14047f1f0; <see cref="PetMasteryEventActive"/> =
+/// IsPetMasteryEventActive @0x14047f0f0 and <see cref="PetTamingEventActive"/> = FUN_14047f300 @0x14047f300 (a rate above 0).</item>
 /// </list>
 /// Each key's rate is the largest of its running events' rates (Recompute @0x1404a6e40), 0 with none.
 /// <para>The manager keys its events by id across every type; this holder only sees these types, so an id it shares with
@@ -56,6 +59,12 @@ public sealed class GameRuleSales
         if (rate == total) return 0;
         return unchecked(value * (long)(ulong)(total - rate) / total);
     }
+
+    /// <summary>CGameRule::IsPetMasteryEventActive (@0x14047f0f0, gamerule.cpp:2741): the largest running pet mastery rate (m_d88) is above 0.</summary>
+    public bool PetMasteryEventActive => Get(GameRuleSaleKind.PetMastery, 0) > 0;
+
+    /// <summary>CGameRule::FUN_14047f300 (gamerule.cpp:2777): the largest running pet taming rate (m_dd8) is above 0.</summary>
+    public bool PetTamingEventActive => Get(GameRuleSaleKind.PetTaming, 0) > 0;
 
     /// <summary>GetRemakeSaleRate(type): the larger of the class's rate and the rate of class 0 (all).</summary>
     public uint RemakeRate(int itemClass) => Math.Max(Get(GameRuleSaleKind.Remake, itemClass), Get(GameRuleSaleKind.Remake, 0));
@@ -135,6 +144,11 @@ public sealed class GameRuleSales
         if (!maps.TryGetValue(key, out var rates)) maps[key] = rates = new Dictionary<int, int>();
         rates[e.Id] = e.Rate;
         keyOf[e.Id] = key;
+        if (e.Kind != GameRuleSaleKind.PetMastery) return;
+        // OnStart's second call: the taming rate on m_dd8, under the same event id
+        var taming = (GameRuleSaleKind.PetTaming, 0);
+        if (!maps.TryGetValue(taming, out var tamingRates)) maps[taming] = tamingRates = new Dictionary<int, int>();
+        tamingRates[e.Id] = e.TamingRate;
     }
 
     void Remove(int id)
@@ -142,6 +156,9 @@ public sealed class GameRuleSales
         if (!keyOf.Remove(id, out var key)) return;
         if (key.Item1 == GameRuleSaleKind.BlackMarketFeeDiscount) { ResetFeeDiscount(); return; }   // vfunc_6 (:1325)
         if (maps.TryGetValue(key, out var rates) && rates.Remove(id) && rates.Count == 0) maps.Remove(key);
+        if (key.Item1 != GameRuleSaleKind.PetMastery) return;
+        var taming = (GameRuleSaleKind.PetTaming, 0);
+        if (maps.TryGetValue(taming, out var tamingRates) && tamingRates.Remove(id) && tamingRates.Count == 0) maps.Remove(taming);
     }
 
     uint Get(GameRuleSaleKind kind, int itemClass)

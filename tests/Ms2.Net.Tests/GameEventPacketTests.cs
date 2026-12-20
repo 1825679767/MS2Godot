@@ -320,9 +320,24 @@ public class GameEventPacketTests
         Assert.That(m.Truncated, Is.False);
         Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
         {
-            new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, 90, 250, 0, 1_700_000_000, 1_700_086_400),
+            new GameRuleSaleEvent(GameRuleSaleKind.BlackMarketFeeDiscount, 90, 250, 0, Begin: 1_700_000_000, End: 1_700_086_400),
         }));
         Assert.That(m.MasteryReduceEvents, Is.EqualTo(new[] { new MasteryReduceEvent(50, 20000) }));
+    }
+
+    [Test]
+    public void APetMasteryEventKeepsItsPetMasteryAndTamingRates()
+    {
+        // GameEventPetMastery::vfunc_4 (gameevent.cpp:4069): id, ReadInt m_d0 (the pet mastery rate), ReadInt m_d4 (the taming rate)
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(2);
+            w.WriteUnicodeString("PetMastery"); w.WriteInt(80); w.WriteInt(3000); w.WriteInt(1500);
+            w.WriteUnicodeString("MasteryReduce"); w.WriteInt(50); w.WriteInt(20000);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[] { new GameRuleSaleEvent(GameRuleSaleKind.PetMastery, 80, 3000, TamingRate: 1500) }));
+        Assert.That(m.MasteryReduceEvents, Is.EqualTo(new[] { new MasteryReduceEvent(50, 20000) }), "the entry after it is still read");
     }
 
     [Test]

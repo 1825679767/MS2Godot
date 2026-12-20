@@ -22,6 +22,9 @@ public static class TalkKind
     public const int Merat = 6, Token = 7;
     /// <summary>RequireSetting "auth" (FUN_1414818b0): the trophy reward lines of a buy or use authority (CAchieveManager::NotifyReward).</summary>
     public const int Auth = 0x1c;
+    /// <summary>NoticeSetting "user" (FUN_141481040, messengerdata.cpp:299): the plain user notice lines, as the fishing grade-up lines
+    /// (OnMastery's FUN_1412751b0(.., 10), scenestategame.cpp:3942-3944).</summary>
+    public const int UserNotice = 10;
     /// <summary>NoticeSetting "friend" (FUN_141481040, messengerdata.cpp:299): the buddy lines (CBuddyManager::OnBuddy's
     /// FUN_1412751b0(.., 12)).</summary>
     public const int Friend = 0xc;
