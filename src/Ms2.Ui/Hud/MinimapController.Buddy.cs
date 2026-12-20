@@ -128,7 +128,9 @@ public sealed partial class MinimapController
         if (m.Clip != null) buddyMarks[id] = m;
     }
 
-    /// <summary>RemoveEntity of a friend's home mark: removeEntity(clip) and the mark leaves m_buddies.</summary>
+    /// <summary>RemoveEntity of a friend's home mark: removeEntity(clip) and the mark leaves m_buddies. (The client's RemoveEntity,
+    /// uiminimapentity.cpp:3655, removes the clip alone and leaves the m_buddies entry; nothing reads the stale entry, so the
+    /// dictionary here is kept in step instead.)</summary>
     bool RemoveBuddyMark(long id)
     {
         if (!buddyMarks.Remove(id, out var m)) return false;

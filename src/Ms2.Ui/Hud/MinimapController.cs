@@ -108,6 +108,11 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         /// <summary>For a portal: UpdatePortal(false) (uiminimapentity.cpp:3275), the entity from the portal as it is now; null
         /// when the destination has no field data (UpdatePortal returns before it changes the entity).</summary>
         public Func<MinimapIcons.Entity> FromPortal;
+        /// <summary>For a portal: a hash of everything <see cref="FromPortal"/> reads, so RefreshPortal rebuilds the entity only
+        /// when one input moved (the client's UpdatePortal does the same work each turn for a housing portal).</summary>
+        public Func<int> PortalInputs;
+        internal int PortalSeen;
+        internal bool PortalSeenSet;
     }
 
     /// <summary>The feature UIMinimapEntityProxy::vfunc_3 tests (IsFeatureEnabled(0x1a), uiminimapentity.cpp:682).</summary>
@@ -1076,7 +1081,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         var mark = m;
         mark.UserFunction = a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), MarkTooltipText(mark)), mark.HasPortal ? () => ClickMark(mark) : null);
         m.Clip = Create(m.Entity.Icon, m.Entity.Frame, m.Entity.Layer, m.Entity.Label ?? "", !string.IsNullOrEmpty(m.Entity.Label),
-            m.ShowGuide && m.Visible, m.Entity.InFieldNpc, m.Position(), m.Visible, m.GroupType, userFunction: mark.UserFunction);
+            m.ShowGuide && m.Visible, m.Entity.InFieldNpc, m.Position(), m.Visible, m.GroupType, userFunction: mark.UserFunction, guideName: m.Entity.Guide ?? "");
     }
 
     /// <summary>
@@ -1170,15 +1175,19 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         if (Host?.Entity == null || m.Clip == null || !m.HasPortal || m.PortalVisible == null || m.FromPortal == null) return;
         if (!entitiesInvalid && ClipVisible(m.Clip) == m.PortalVisible()) return;
+        int inputs = m.PortalInputs?.Invoke() ?? 0;
+        if (!entitiesInvalid && m.PortalSeenSet && m.PortalSeen == inputs) return;
+        m.PortalSeen = inputs;
+        m.PortalSeenSet = true;
         var was = m.Entity;
         bool wasVisible = m.Visible;
         if (m.FromPortal() is not { } e) return;
         m.Entity = e;
         m.Visible = e.Visible;
-        if (wasVisible == m.Visible && string.Equals(was?.Icon, e.Icon, StringComparison.Ordinal) && string.Equals(was?.Frame, e.Frame, StringComparison.Ordinal))
+        if (wasVisible == m.Visible && string.Equals(was?.Icon, e.Icon, StringComparison.Ordinal) && string.Equals(was?.Frame, e.Frame, StringComparison.Ordinal) && string.Equals(was?.Guide, e.Guide, StringComparison.Ordinal))
             return;
         var data = Data(e.Icon, e.Frame, e.Layer, e.Label ?? "", !string.IsNullOrEmpty(e.Label), m.ShowGuide && m.Visible, e.InFieldNpc,
-            m.Position(), m.Visible, 1, m.UserFunction);
+            m.Position(), m.Visible, 1, m.UserFunction, e.Guide ?? "");
         if (Host.Invoke("changeEntityData", m.Clip, data) is not AsObject clip) return;
         Show(clip, m.Visible);
         m.Clip = clip;

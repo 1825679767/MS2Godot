@@ -3,6 +3,7 @@ using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -117,6 +118,56 @@ public partial class HudTests
         book.FindById(4).HomeMapId = indoor;
         c.OnBuddyEvent(BuddyEventKind.Accepted, 4, 0);
         Assert.That(c.HomeList(indoor), Is.EqualTo(new long[] { 4 }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>UpdatePortal (uiminimapentity.cpp:3323-3331): FindPortalNpc's quest state (bSpecial) is read first and the home
+    /// icon is only tried when there is none.</summary>
+    [Test]
+    [GameData]
+    public void MinimapHousingPortalKeepsTheQuestNpcsIconOverTheHome()
+    {
+        Model();
+        int indoor = HomeIcons().IndoorFields.First();
+        var icons = new MinimapIcons(packs, new NpcTable(packs, "en"), new GameStrings(packs, "en"),
+            new Dictionary<int, List<int>> { [indoor] = new() { 11000001, 11000002 } }, Array.Empty<int>());
+        var book = FriendBook(Friend(1, indoor));
+        NpcQuestMarks.Minimap Quest(string frame, int score) => new(new NpcQuestMarks.Mark(0, 100, 0), frame, "quest_epic", "guide " + frame, "t", score);
+        var states = new Dictionary<int, NpcQuestMarks.Minimap>();
+        var c = new MinimapController { ImageName = "map/minimap/02000001.dds", LocalPlayer = () => (default, 90f, false), Viewport = NpcView };
+        c.FieldId = PortalField;
+        c.Buddies = book;
+        c.MapNameOf = id => icons.MapName(id);
+        c.NpcQuest = id => states.TryGetValue(id, out var q) ? q : NpcQuestMarks.Minimap.None;
+        var portals = new LivePortals(PortalField, null, null, null);
+        portals.Attach(new[] { PortalXblock(1, indoor, new Vec3(10, 20, 0)) });
+        portals.Apply(PortalAdd(1, minimap: false));   // the clip (IsShown) and the minimap flag disagree on every turn
+        c.WatchPortals(portals, icons, PortalField);
+        var h = Load(c, Model());
+        var portal = c.Marks.Single(m => m.HasPortal);
+        // no npc of the field has a quest: the friend's home icon
+        Assert.That((portal.Entity.Icon, portal.Entity.PortalState), Is.EqualTo(("friend_home", 2)));
+
+        // a quest event: the best score of the field's npcs wins (the first on a tie), and its icon beats the home icon
+        states[11000001] = Quest("quest_low", 5);
+        states[11000002] = Quest("quest_high", 9);
+        c.OnQuestEvent(true);
+        for (int i = 0; i < 8; i++) c.Process((ulong)(i * 100));
+        Assert.That((portal.Entity.Icon, portal.Entity.Frame, portal.Entity.Layer, portal.Entity.Guide, portal.Entity.PortalState),
+            Is.EqualTo(("quest", "quest_high", "quest_epic", "guide quest_high", 1)));
+
+        // the quest is gone again: the home icon returns
+        states.Clear();
+        c.OnQuestEvent(true);
+        for (int i = 8; i < 16; i++) c.Process((ulong)(i * 100));
+        Assert.That((portal.Entity.Icon, portal.Entity.PortalState), Is.EqualTo(("friend_home", 2)));
+
+        // an unchanged portal is not rebuilt on every portal turn, even while its clip and its minimap flag disagree
+        var resolve = portal.FromPortal;
+        int rebuilt = 0;
+        portal.FromPortal = () => { rebuilt++; return resolve(); };
+        for (int i = 16; i < 48; i++) c.Process((ulong)(i * 100));
+        Assert.That(rebuilt, Is.LessThanOrEqualTo(1), "FromPortal runs again only when one of its inputs moved");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

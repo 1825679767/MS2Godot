@@ -339,18 +339,22 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         {
             if (Host.Child(name, list) is not { } button) continue;
             Host.SetVisible(button, debug);
-            if (!debug || !debugBound.Add(button)) continue;   // one handler per button, however often the info arrives
+            // Deliberate deviation: the client adds one click handler per info packet with no check (:1006-1039), so a click on
+            // retail sends once for every info packet received; here each button gets one handler, however often the info arrives.
+            if (!debug || !debugBound.Add(button)) continue;
             byte m = mode; int x = extra;
             Func<object[], object> click = _ => { SendDebugUid(m, x); return null; };
             Host.Invoke(button, "addEventListener", "buttonClick", click, false, 0, false);   // ASButton::AddClickHandler
         }
     }
 
-    /// <summary>The four handlers' shared guards: an open movie, admin level 0x32 and up, and a picked item uid that is not 0.</summary>
+    /// <summary>The four handlers' shared guards (uiitemenchantdialog.cpp:1434-1437 and the three like it): an open movie, admin
+    /// level 0x32 and up, and the uid in the movie's own m_lastGUID (TryGetString, FUN_140718350) that is not 0.</summary>
     void SendDebugUid(byte mode, int extra)
     {
-        if (Ani == null || GmLevel() < 0x32 || Book.SelectedUid == 0) return;
-        Book.Send?.Invoke(new ItemEnchantDebugUidRequest(mode, Book.SelectedUid, extra));
+        if (Ani == null || GmLevel() < 0x32) return;
+        if (!ulong.TryParse(Rt.ToString(Host.Get(Ani, "m_lastGUID")), out ulong uid) || uid == 0) return;
+        Book.Send?.Invoke(new ItemEnchantDebugUidRequest(mode, (long)uid, extra));
     }
 
     string Colored(int itemId, int rank) =>

@@ -887,6 +887,19 @@ public class ItemEnchantDialogTests
         var sent = r.Sent.OfType<ItemEnchantDebugUidRequest>().Select(x => (x.Mode, x.Uid, x.Extra)).ToList();
         Assert.That(sent, Is.EqualTo(new[] { ((byte)0x10, 5L, 10), ((byte)0x10, 5L, 0), ((byte)0x11, 5L, 0), ((byte)0x12, 5L, 0) }));
 
+        // the uid is the movie's own m_lastGUID (uiitemenchantdialog.cpp:1434-1437), not the picked item: 0 sends nothing
+        var fire = () => r.Host.Invoke(r.Host.Child(names[2], list), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(Rt.ToString(r.Host.Get(ani, "m_lastGUID")), Is.EqualTo("5"));
+        r.Host.Set(ani, "m_lastGUID", "9");
+        r.Sent.Clear();
+        fire();
+        Assert.That(r.Sent.OfType<ItemEnchantDebugUidRequest>().Select(x => x.Uid), Is.EqualTo(new[] { 9L }));
+        r.Host.Set(ani, "m_lastGUID", "0");
+        r.Sent.Clear();
+        fire();
+        Assert.That(r.Sent, Is.Empty, "a zero m_lastGUID returns without a packet");
+        r.Host.Set(ani, "m_lastGUID", "5");
+
         r.C.GmLevel = () => 0x31;
         r.Sent.Clear();
         r.Host.Invoke(r.Host.Child(names[2], list), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));

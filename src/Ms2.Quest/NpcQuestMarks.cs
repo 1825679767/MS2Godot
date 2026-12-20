@@ -143,9 +143,10 @@ public sealed class NpcQuestMarks
     /// <summary>
     /// The minimap's view of an npc's quest state (UIMinimapDialog::UpdateNpc over the proxy's GetQuestState, m_wantText 1):
     /// the mark; when it has a quest, ResolveQuestIcon's frame and layer and GetQuestGuideText's guide; and m_text, the
-    /// quest-target tooltip.
+    /// quest-target tooltip. <c>Score</c> is the winning quest's score (FUN_1416d1100), which GetBestNpcQuestState ranks the
+    /// npcs of a portal's field by.
     /// </summary>
-    public readonly record struct Minimap(Mark Mark, string Frame, string Layer, string Guide, string Text)
+    public readonly record struct Minimap(Mark Mark, string Frame, string Layer, string Guide, string Text, int Score = 0)
     {
         public static readonly Minimap None = new(Mark.None, "", "", "", "");
         /// <summary>The mark has a quest (m_icon != 0xb).</summary>
@@ -190,7 +191,7 @@ public sealed class NpcQuestMarks
         string text = Ms2.Quest.ClientFormat.Format(common("s_minimap_tooltip_normal_alignleft"), string.Join("\n", lines));
         var (frame, layer) = MinimapIcon(best, ctx);
         string guide = common(GuideKeys(best.QuestId, best.State, ctx, playerLevel).Desc) ?? "";
-        return new Minimap(best, frame, layer, guide, text);
+        return new Minimap(best, frame, layer, guide, text, bestScore);
     }
 
     /// <summary>
