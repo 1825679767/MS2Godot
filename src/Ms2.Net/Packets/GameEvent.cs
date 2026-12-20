@@ -574,7 +574,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 for (int i = 0; i < n; i++)
                 {
                     string name = r.ReadUnicodeString();
-                    names.Add((name != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
+                    names.Add((BodyName(name) != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
                     if (!ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds, ruleSales))
                     {
                         truncated = true;     // Create failed (:144-147): the client returns here
@@ -605,6 +605,49 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     }
 
     /// <summary>
+    /// Every name <see cref="ReadBody"/> reads a body for, as its case labels spell it. CreateClassObject (@0x1401f7f50,
+    /// commonfiles/classobject.cpp:24-30) looks the class up in a case-insensitive map, so GameEventManagerCli::Create
+    /// (@0x140cebb30, gameeventmanagercli.cpp:248-257) builds the same class for a name in any case and keeps the name as sent
+    /// (SetName). The Maple2 server writes its own type names, three of them in another case than the class: SaleUgcDesign
+    /// (GameEventSaleUGCDesign), RPS (GameEventRps) and GuildChampionShip (GameEventGuildChampionship).
+    /// </summary>
+    public static readonly IReadOnlyList<string> BodyNames = new[]
+    {
+        "AdventureLevelBonusExpRate", "ArcadeOpen", "AttendGift", "BattlePetSpawn", "BingoEvent", "BlackMarketFeeDiscount", "BlueMarble",
+        "BurningLevelup", "CashAttend", "CharacterCountRestricted", "ChatFiltering", "CollectItemGroup", "ConstructShowItem",
+        "CoupleDance", "CustomTriggerString", "DeleteUrlCache", "DTReward", "DungeonBonusReward", "DungeonEnterTimeLimit",
+        "DungeonExtraReward", "DungeonOpenPeriod", "DungeonRoomShutdown", "EnchantRate", "EpicRestart", "EventFieldPopup",
+        "ExchangeScrollSale", "Festival", "FieldEffect", "FieldShutdown", "FindDungeonHelperBonus", "FinishPayback", "FreeAirTaxi",
+        "Gallery", "GameMenuPopup", "GuildChampionship", "GuildCoin", "GuildEventFund", "GuildExp", "GuildFund", "GuildPersonalSkillSale",
+        "GuildSkillSale", "GuildVsGameOpen", "IgnoreConstructionLockEvent", "ItemBox", "ItemBuff", "ItemTradeRestriction",
+        "LevelUpPackage", "LobbyMap", "LoginNotice", "LongTermAttendGift", "MapleSurvivalPassBundle", "MassiveConstructionEvent",
+        "MasteryReduce", "MasteryReward", "MeratMarketNotice", "MeratMarketOpenTab", "MesoRevival", "NpcEventDrop", "NpcShopGivePoint",
+        "NpcShopResetPriceSale", "NpcShopTalk", "OnlinePatch", "Ontime", "PCBangSAHotTime", "PetBattleExp", "PetComposeSale", "PetMastery",
+        "PremiumMarketSale", "PublicTest", "QuestAdditionalReward", "QuestTag", "RankDuel", "Reactor", "ReturnUser", "Rps", "SAHotTime",
+        "SaleAutoFishing", "SaleAutoPlayInstrument", "SaleBeautyShop", "SaleChat", "SaleEnchant", "SaleGemStoneUpgrade", "SaleHousing",
+        "SaleItemsRestricted", "SaleLapenshardUpgradeRGB", "SalePetCrystal", "SaleRemake", "SaleSkillUpgrade", "SaleUGCDesign", "Shutdown",
+        "ShutdownBillboard", "ShutdownDesignersMarket", "ShutdownDummy", "ShutdownDungeonMatch", "ShutdownEnchantScroll",
+        "ShutdownFunctionItem", "ShutdownItemSocketTarget", "ShutdownItemSocketTargetGemStone", "ShutdownMapleSurvival",
+        "ShutdownMapleSurvivalPass", "ShutdownMapleSurvivalSquad", "ShutdownMastery", "ShutdownMasteryReward", "ShutdownMusicScoreMarket",
+        "ShutdownNoParam", "ShutdownNpcTalk", "ShutdownShop", "ShutdownSkillItem", "ShutdownSurvivalObserver", "ShutdownUGCBanner",
+        "ShutdownUGCDownload", "ShutdownUGCUpload", "Snowman", "StampEvent", "StampEventChar", "StarShop", "StringBoard",
+        "StringBoardLink", "TimeRunEvent", "TrafficOptimizer", "TransferItemBound", "TreeWatering", "UgcMapCommendationGM",
+        "UGCMapContractSale", "UGCMapExtensionSale", "UGCMapSaleCoupon", "UpdateString", "UserCondition", "WorldmapIcon"
+    };
+
+    static readonly Dictionary<string, string> bodyNameOf = BodyNameMap();
+
+    static Dictionary<string, string> BodyNameMap()
+    {
+        var m = new Dictionary<string, string>(BodyNames.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (string n in BodyNames) m.Add(n, n);
+        return m;
+    }
+
+    /// <summary>The case label of a sent name (<see cref="BodyNames"/>), the name itself when no class has it.</summary>
+    public static string BodyName(string name) => name != null && bodyNameOf.TryGetValue(name, out string n) ? n : name;
+
+    /// <summary>
     /// The vfunc_4 body of the class registered as "GameEvent" + <paramref name="name"/> (ClassObjectRegistrar: 125 names, and 21 Cli classes Create tries first, of which only TrafficOptimizerCli has its own vfunc_4).
     /// Reader slots (stream.h): ReadStringA is ReadUnicodeStringA, a unicode string on the wire; ReadString (DecodeStrA) is
     /// an ASCII string. Every body but MeratMarketNotice's starts with GameEvent::vfunc_4's i32 id (gameeventbase.cpp:196).
@@ -627,6 +670,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                                   List<UgcMapSaleEvent> ugcMapSales = null, List<TransferItemBoundEvent> transferBounds = null,
                                   List<GameRuleSaleEvent> ruleSales = null)
     {
+        name = BodyName(name);
         switch (name)
         {
             // GameEvent::vfunc_4 only (gameeventbase.cpp:196), the types that don't override it or call only it
