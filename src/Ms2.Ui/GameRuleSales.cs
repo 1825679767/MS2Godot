@@ -16,6 +16,8 @@ namespace Ms2.Ui;
 /// @0x140479510 from OnStart (gameevent.cpp:1314, only for a rate in 0..10000), (-1, 0, 0) from vfunc_6 (:1325);
 /// <see cref="BlackMarketFeeDiscountRate"/> = GetBlackMarketFeeDiscountRate @0x140479560, <see cref="BlackMarketFeeDiscountBegin"/>
 /// @0x140479580, <see cref="BlackMarketFeeDiscountEnd"/> @0x1404795a0.</item>
+/// <item>SaleUGCDesign (m_8f0 under key 0): SetSaleUgcDesignRate @0x14047b9d0, RemoveSaleUgcDesignRate @0x14047ba40,
+/// <see cref="UgcDesignRate"/> = GetSaleUgcDesignRate @0x14047bab0.</item>
 /// </list>
 /// Each key's rate is the largest of its running events' rates (Recompute @0x1404a6e40), 0 with none.
 /// <para>The manager keys its events by id across every type; this holder only sees these types, so an id it shares with
@@ -39,6 +41,21 @@ public sealed class GameRuleSales
     public long BlackMarketFeeDiscountBegin { get; private set; }
     /// <summary>GetBlackMarketFeeDiscountEndTime (an MS time).</summary>
     public long BlackMarketFeeDiscountEnd { get; private set; }
+
+    /// <summary>GetSaleUgcDesignRate: m_8f0.Get(0, 0).</summary>
+    public uint UgcDesignRate => Get(GameRuleSaleKind.UgcDesign, 0);
+
+    /// <summary>
+    /// FUN_14088df20 (@0x14088df20, unit_14088dbf0_ugcreservationdatehelpers.cpp:93-102): the value itself at rate 0, 0 at the whole
+    /// (rate == total), else value * (u64)(total - rate) (64-bit, wrapping) divided by total as a signed 64-bit number. A rate past the
+    /// whole wraps total - rate as an unsigned 32-bit number. The design window prices a design with (rate, 10000, sale price).
+    /// </summary>
+    public static long RemainingShare(uint rate, uint total, long value)
+    {
+        if (rate == 0) return value;
+        if (rate == total) return 0;
+        return unchecked(value * (long)(ulong)(total - rate) / total);
+    }
 
     /// <summary>GetRemakeSaleRate(type): the larger of the class's rate and the rate of class 0 (all).</summary>
     public uint RemakeRate(int itemClass) => Math.Max(Get(GameRuleSaleKind.Remake, itemClass), Get(GameRuleSaleKind.Remake, 0));

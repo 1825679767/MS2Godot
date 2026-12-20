@@ -17,6 +17,38 @@ public class GameRuleSalesTests
     static GameRuleSaleEvent Pet(int id, int rate) => new(GameRuleSaleKind.PetCompose, id, rate);
     static GameRuleSaleEvent Remake(int id, int rate, int cls) => new(GameRuleSaleKind.Remake, id, rate, cls);
 
+    /// <summary>GameEventSaleUGCDesign's rate map (m_8f0 under key 0, GetSaleUgcDesignRate @0x14047bab0): the largest running rate,
+    /// unsigned, on a map of its own.</summary>
+    [Test]
+    public void TheDesignSaleRateIsTheLargestRunningOne()
+    {
+        var s = new GameRuleSales();
+        Assert.That(s.UgcDesignRate, Is.EqualTo(0u), "no event");
+        s.Apply(Events(0, new GameRuleSaleEvent(GameRuleSaleKind.UgcDesign, 1, 5000), new GameRuleSaleEvent(GameRuleSaleKind.UgcDesign, 2, 8000),
+            Gem(3, 9000)));
+        Assert.That((s.UgcDesignRate, s.GemStoneUpgradeRate), Is.EqualTo((8000u, 9000u)), "the largest design rate, apart from the gem rate");
+        s.Apply(Removed(2));
+        Assert.That(s.UgcDesignRate, Is.EqualTo(5000u));
+        s.Apply(Events(3, new GameRuleSaleEvent(GameRuleSaleKind.UgcDesign, 1, -1)));
+        Assert.That(s.UgcDesignRate, Is.EqualTo(uint.MaxValue), "a negative rate is a large unsigned one");
+        s.Clear();
+        Assert.That(s.UgcDesignRate, Is.EqualTo(0u));
+    }
+
+    /// <summary>FUN_14088df20 (@0x14088df20): rate 0 keeps the value, the whole gives 0, else value * (total - rate) / total, the
+    /// product in 64 bits and the division signed (toward zero); a rate past the whole wraps total - rate as unsigned 32 bits.</summary>
+    [Test]
+    public void TheRemainingShareIsTheClientsSignedDivision()
+    {
+        Assert.That(GameRuleSales.RemainingShare(0, 10000, 12345), Is.EqualTo(12345));
+        Assert.That(GameRuleSales.RemainingShare(10000, 10000, 12345), Is.EqualTo(0));
+        Assert.That(GameRuleSales.RemainingShare(8000, 10000, 3000), Is.EqualTo(600));
+        Assert.That(GameRuleSales.RemainingShare(3333, 10000, 999), Is.EqualTo(666), "999 * 6667 / 10000 = 666.03");
+        Assert.That(GameRuleSales.RemainingShare(5000, 10000, -1001), Is.EqualTo(-500), "signed, toward zero");
+        Assert.That(GameRuleSales.RemainingShare(10001, 10000, 1), Is.EqualTo(429496), "(u32)(10000 - 10001) = 4294967295");
+        Assert.That(GameRuleSales.RemainingShare(uint.MaxValue, 10000, 2), Is.EqualTo(2), "(u32)(10000 + 1) * 2 / 10000");
+    }
+
     [Test]
     public void EachKindKeepsTheLargestRunningRate()
     {

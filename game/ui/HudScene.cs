@@ -5931,13 +5931,18 @@ public partial class HudScene : Node, IUiStageHost
             Gender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : -1,   // the local player's gender (CreateAvatar, GetGenderList)
             JobGroup = () => hudModel.HasLocalPlayer ? hudModel.Player.JobGroup : 10,   // GetModelIndexForItem (@0x141b42b20, uiugcitemeditdialog.cpp:1569)
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),   // UIAvatarPC::vfunc_1 (:2551)
+            SaleRate = () => live?.GameRuleSales.UgcDesignRate ?? 0,   // GetSaleUgcDesignRate (@0x14047bab0)
         };
         if (!c.Open()) return null;
         if (ugcItemEditMovie != null) { ugcItemEditMovie.Host.Unload(); ugcItemEditMovie.QueueFree(); ugcItemEditMovie = null; }
         BindBoxAnswers();
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // NotifyGameEventChanged while the window is open: a design sale that came or went redraws the list (OnGameEventChanged :1918)
+        Action<int, string, int> gameEventChanged = (_, name, _) => { if (ugcItemEdit == c) c.OnGameEventChanged(name); };
+        if (live != null) live.EventStates.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            if (live != null) live.EventStates.Changed -= gameEventChanged;
             m.Host.Unload();
             m.QueueFree();
             if (ugcItemEditMovie == m) ugcItemEditMovie = null;

@@ -292,6 +292,9 @@ public enum GameRuleSaleKind
     /// <summary>GameEventBlackMarketFeeDiscount (gameevent.cpp:1271-1325): SetBlackMarketFeeDiscount(rate, begin, end) (m_690,
     /// m_698, m_6a0), one value for the whole rule; vfunc_6 sets (-1, 0, 0).</summary>
     BlackMarketFeeDiscount,
+    /// <summary>GameEventSaleUGCDesign (gameevent.cpp:2259-2282): OnStart (@0x1403c2c90) SetSaleUgcDesignRate (@0x14047b9d0, m_8f0
+    /// under key 0), vfunc_6 (@0x1403c2cd0) RemoveSaleUgcDesignRate (@0x14047ba40).</summary>
+    UgcDesign,
 }
 
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
@@ -483,7 +486,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// <summary>The SaleLapenshardUpgradeRGB events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<LapenshardUpgradeSaleEvent> LapenshardUpgradeSaleEvents { get; init; } = Array.Empty<LapenshardUpgradeSaleEvent>();
 
-    /// <summary>The SaleGemStoneUpgrade, PetComposeSale and SaleRemake events of a kind 0, 1 or 3 message, in packet order.</summary>
+    /// <summary>The SaleGemStoneUpgrade, PetComposeSale, SaleRemake and SaleUGCDesign events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<GameRuleSaleEvent> GameRuleSaleEvents { get; init; } = Array.Empty<GameRuleSaleEvent>();
 
     /// <summary>The UGCMapContractSale and UGCMapExtensionSale events of a kind 0, 1 or 3 message, in packet order.</summary>
@@ -808,7 +811,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
             case "LobbyMap": case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
-            case "SaleUGCDesign": case "GuildFund":
+            case "GuildFund":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":
@@ -893,9 +896,16 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
             case "SaleGemStoneUpgrade":   // a GameEventSale (gameevent.h:1260), read as it (:1952): id, I
             case "PetComposeSale":        // :4149-4153: id, I
+            case "SaleUGCDesign":         // a GameEventSale (gameevent.h:1344), read as it: id, I
             {
                 int id = r.ReadInt(), rate = r.ReadInt();
-                ruleSales?.Add(new GameRuleSaleEvent(name == "PetComposeSale" ? GameRuleSaleKind.PetCompose : GameRuleSaleKind.GemStoneUpgrade, id, rate));
+                var kind = name switch
+                {
+                    "PetComposeSale" => GameRuleSaleKind.PetCompose,
+                    "SaleUGCDesign" => GameRuleSaleKind.UgcDesign,
+                    _ => GameRuleSaleKind.GemStoneUpgrade,
+                };
+                ruleSales?.Add(new GameRuleSaleEvent(kind, id, rate));
                 return true;
             }
             case "EventFieldPopup":     // :1529: id, I (the field)
