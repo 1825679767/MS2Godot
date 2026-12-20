@@ -176,6 +176,9 @@ public partial class HudScene
     /// <summary>Shuts every dialog, then opens one of the everyday windows the way its menu button does (inventory: the guide's
     /// InventoryDialog occurrence, quest: the quest log toggle, sysmenu: the system menu); whether it is open. A live shot of the
     /// same window in two builds compares how the whole swf UI draws.</summary>
+    /// <summary>The open bag shows the tab that holds the item (the live step invtab:), as a click on the tab bar does.</summary>
+    public bool ShowBagTabOf(int itemId) => inventory is { IsClosed: false } && BagView is { } v && inventory.ShowTab(v.TabOfItem(itemId));
+
     public bool OpenWindowScripted(string name)
     {
         // the invite opens from inside the mentoring window, the skin window from the open Royale pass window's "+": those stay up;
