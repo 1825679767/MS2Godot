@@ -29,7 +29,8 @@ namespace Ms2.Ui.Shop;
 /// state, random sale picks, queries (<see cref="SearchByCategory"/>) and tooltips (vfunc_49) are in
 /// <c>MeratMarketDialogController.Commands.cs</c>.</item>
 /// </list>
-/// STILL-OPEN: UGC terms box (region 1 only), refresh button cooldown gate (platform vfunc_43), and big-data log.
+/// STILL-OPEN: the refresh button cooldown gate (platform vfunc_43), and OnChangeTab's "dialog_open" merat_* logs (:3503-3525):
+/// they go to CBigDataLogSystem, a log system this client does not have (the enchant and cut scene logs wait on it too).
 /// </summary>
 public sealed partial class MeratMarketDialogController : UiController
 {
