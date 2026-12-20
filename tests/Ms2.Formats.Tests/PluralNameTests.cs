@@ -16,7 +16,9 @@ public class PluralNameTests
     static readonly (string Plural, string Singular)[] Tables = { ("itemnameplural", "itemname"), ("npcnameplural", "npcname") };
 
     [TestCase("Box", "Boxes"), TestCase("Gem", "Gems"), TestCase("Berry", "Berries"), TestCase("Key", "Keys"), TestCase("Dish", "Dishes")]
-    [TestCase("Torch", "Torches"), TestCase("Buzz", "Buzzes"), TestCase("Moss", "Mosses"), TestCase("Scroll (Top)", "Scroll (Top)"), TestCase("", "")]
+    [TestCase("Torch", "Torches"), TestCase("Buzz", "Buzzes"), TestCase("Moss", "Mosses"), TestCase("Scroll (Top)", "Scrolls (Top)"), TestCase("", "")]
+    [TestCase("Knuckles", "Knuckles"), TestCase("Boots", "Boots"), TestCase("Cactus", "Cactuses"), TestCase("Iris", "Irises"), TestCase("Berry (Red)", "Berries (Red)")]
+    [TestCase("Star 7", "Star 7"), TestCase("Gold Star (Thrown Weapon)", "Gold Stars (Thrown Weapon)")]
     public void SimpleEnglishRules(string singular, string plural) => Assert.That(GameStrings.EnglishPlural(singular), Is.EqualTo(plural));
 
     /// <summary>The rows of the data's own plural files (every language) whose text is the marker or Hangul.</summary>
@@ -59,6 +61,8 @@ public class PluralNameTests
             {
                 // a marked row is built from the singular name (or the English text before the marker), never kept
                 Assert.That(rows.GetValueOrDefault(id, ""), Does.Not.EndWith(":s"), $"{plural} {id}");
+                // a name already plural is not pluralised again ("Knuckles", never "Knuckleses")
+                if (names.GetValueOrDefault(id, "").EndsWith("es", StringComparison.Ordinal)) Assert.That(rows.GetValueOrDefault(id, ""), Does.Not.EndWith("eses"), $"{plural} {id}");
                 fixedRows++;
             }
             TestContext.Out.WriteLine($"{DataSets.Name}: {plural} {rows.Count} rows, {marked.Count} with the marker or Hangul");

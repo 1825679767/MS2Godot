@@ -425,7 +425,7 @@ public sealed partial class GameTables
         r.RaceNames = s.Table("racename", "name");
         (r.CommonStrings, r.KeyNames) = s.CommonTables();
         r.TitleNames = s.Table("titlename", "name");
-        r.ItemNames = s.Table("itemname", "name");
+        r.ItemNames = new(s.Shared("itemname"));   // the shared rows, so the plural names below read them warm
         if (s.Languages.FirstOrDefault()?.ToLowerInvariant() is not ("kr" or "jp" or "cn")) r.ItemNamesPlural = s.Table("itemnameplural", "name");
         // the item option tables read the same two string tables (only looked up, as CommonTexts does)
         r.StatValueNames = s.Table("stringstatname", "name");

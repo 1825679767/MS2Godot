@@ -111,8 +111,8 @@ public sealed class GameStrings
     /// ends in it ("Gem Box:s", the kr rows are "&lt;Korean name&gt;:s"), or holds Hangul is no plural name, and the client prints
     /// the row as it is ("Gather &lt;Hangul&gt;:s (9/20)"). This client builds the plural from the singular English name
     /// (<see cref="EnglishPlural"/>), the text before the marker when it is English. A row without the marker and without Hangul
-    /// stays as it is, and so does a name that is Hangul in the singular table too (no "s" after Korean). The kr, jp and cn
-    /// clients read no plural table.
+    /// stays as it is, and so does a name that is Hangul in the singular table too (no "s" after Korean). A marked row whose id
+    /// the singular table lacks reads empty, as the singular word does. The kr, jp and cn clients read no plural table.
     /// </summary>
     void FixPlurals(string name, string valueAttr, Dictionary<string, string> d)
     {
@@ -131,14 +131,21 @@ public sealed class GameStrings
         }
     }
 
-    /// <summary>Simple English plural of a name: consonant + y gives ies; s, x, z, ch and sh give es; else s. A name that does not end in a letter stays.</summary>
+    /// <summary>Simple English plural of a name: consonant + y gives ies; ss, us, is, x, z, ch and sh give es; else s. A name already
+    /// plural (Knuckles, Boots) stays; a name that does not end in a letter stays, and one ending in a bracket ("Scroll (Top)")
+    /// takes the plural on the word before it ("Scrolls (Top)").</summary>
     public static string EnglishPlural(string name)
     {
-        if (string.IsNullOrEmpty(name) || !char.IsLetter(name[^1])) return name;
+        if (string.IsNullOrEmpty(name)) return name;
+        if (name[^1] == ')' && name.LastIndexOf(" (", StringComparison.Ordinal) is int p and > 0) return EnglishPlural(name[..p]) + name[p..];
+        if (!char.IsLetter(name[^1])) return name;
         char c = char.ToLowerInvariant(name[^1]);
         string lower = name.ToLowerInvariant();
         if (c == 'y' && name.Length > 1 && "aeiou".IndexOf(lower[^2]) < 0 && char.IsLetter(name[^2])) return name[..^1] + "ies";
-        if (c is 's' or 'x' or 'z' || lower.EndsWith("ch", StringComparison.Ordinal) || lower.EndsWith("sh", StringComparison.Ordinal)) return name + "es";
+        if (c == 's')
+            return lower.EndsWith("ss", StringComparison.Ordinal) || lower.EndsWith("us", StringComparison.Ordinal) || lower.EndsWith("is", StringComparison.Ordinal)
+                ? name + "es" : name;
+        if (c is 'x' or 'z' || lower.EndsWith("ch", StringComparison.Ordinal) || lower.EndsWith("sh", StringComparison.Ordinal)) return name + "es";
         return name + "s";
     }
 
