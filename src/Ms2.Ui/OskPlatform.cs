@@ -34,6 +34,9 @@ public enum OskPath
 /// both are honoured here, an explicit SDL_ENABLE_STEAM_SCREEN_KEYBOARD=0 turns it off. The floating keyboard types into
 /// the focused window as key presses, so the field keeps its own password mask and restrict/maxChars rules, and Enter
 /// reaches the field like a real key.</para>
+/// <para>As in SDL, the Steam path goes by the pad alone: with SDL_ENABLE_STEAM_SCREEN_KEYBOARD=1 (Big Picture on a desktop)
+/// and a pad in use, every field focus opens Steam's keyboard, even when the player then types on a physical keyboard
+/// (South on the focused field opens it again, see <see cref="PadVirtualKeyboard.Reopen"/>).</para>
 /// <para>Windows keeps the old behaviour (no on-screen keyboard): the touch keyboard (TabTip) only opens reliably through the
 /// undocumented ITipInvocation COM interface, not a simple call.</para>
 /// </summary>
