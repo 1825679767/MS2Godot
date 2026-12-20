@@ -53,6 +53,9 @@ public partial class LiveSession
     /// <summary>CUIService::OpenDialog(id) and by-name open for CGuideActionOpenDialog::vfunc_3 (guideaction.cpp:377-392).</summary>
     public Action<int> OpenDialogById { get; set; }
     public Action<string> OpenDialogByName { get; set; }
+    /// <summary>CGuideActionSideNpcTalk::vfunc_3 (guideaction.cpp:1379-1393): a guide event's side NPC talk for the HUD's
+    /// UISidePopupTalk (0x4f57); nothing shows while no HUD listens, as the client's without the UI object.</summary>
+    public event Action<GuideSideTalk> GuideSideTalkRequested;
 
     /// <summary>The guide's field data (WorldService::GetFieldData) of a field id, kept for the last id asked: the guide asks each tick.</summary>
     Ms2.Formats.World.FieldData GuideFieldData(int id)
@@ -255,6 +258,11 @@ public partial class LiveSession
         /// as the client's while no dialog object is there.</summary>
         public override GuideDialog FindDialog(string name) => s.FindDialogOf?.Invoke(name);
         public override void SmartRecommend(int code) => s.OnSmartRecommendRequested(code);
+        public override void ShowSideNpcTalk(GuideSideTalk talk)
+        {
+            if (LiveCheck) GD.Print($"live: guide side talk script {string.Join(",", talk.ScriptIds)} illust {talk.Illust} {(s.GuideSideTalkRequested != null ? "shown" : "no HUD")}");
+            s.GuideSideTalkRequested?.Invoke(talk);
+        }
         /// <summary>UIInventoryDialog::SetAlignMode (@0x141999d20).</summary>
         public override void SetInventoryTutorial(int mode) => s.InventoryAlignMode = mode;
         /// <summary>SetUseOpenAnim (@0x141a5d0a0).</summary>

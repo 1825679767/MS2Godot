@@ -153,6 +153,15 @@ public sealed class SidePopupTalkController : UiController
     public const int FieldWarKind = 4, FieldWarDuration = 30000;
 
     /// <summary>
+    /// CGuideActionSideNpcTalk::vfunc_3 (@0x141386360, guideaction.cpp:1379-1393): a guide event's side NPC talk as a popup of
+    /// its ui type, usm movie, the one script id (picked by AddPopup from stringSidePopupScript), illust, duration (3000 by
+    /// default), voice and sound; the action's npcID is not read (vfunc_2 @0x141386250).
+    /// </summary>
+    public static SidePopupTalkParam GuideParam(Ms2.Ui.Guide.GuideSideTalk talk) =>
+        new(talk.Kind, talk.Usm ?? "", talk.Illust ?? "", (int)talk.Duration, talk.Voice ?? "", talk.Sound ?? "", "")
+        { Scripts = talk.ScriptIds ?? Array.Empty<int>() };
+
+    /// <summary>
     /// CSceneStateGame::OnFieldWar mode 0 (@0x14173dfd0, scenestategame.cpp:9102-9124): the field war's FieldWarData row (none:
     /// no popup, null), then kind 4, icon "Neirin_normal", 30000 in the npc slot, script "System_FieldWar", the text
     /// s_fieldwar_sidepopup_script with the map name of the row's uiFieldID (CStringTable 3), that map name, the map tile

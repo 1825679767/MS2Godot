@@ -67,6 +67,9 @@ public partial class HudScene
                 else if (Net.LiveSession.LiveCheck) GD.Print($"live: field war {a.Id} has no FieldWarData row");
             };
             live.FieldWarReceived += fieldWar;
+            // CGuideActionSideNpcTalk::vfunc_3: a guide event's side NPC talk (Table/guide_popuptalk.xml and the like)
+            Action<Ms2.Ui.Guide.GuideSideTalk> guideTalk = t => sidePopup.ShowPopup(SidePopupTalkController.GuideParam(t));
+            live.GuideSideTalkRequested += guideTalk;
             // UIQuestEventListener slots 1, 3 and 2 (UISidePopupTalk's constructor adds it to the dispatcher)
             Action<int> started = sidePopup.OnQuestStarted, progress = sidePopup.OnQuestProgress, rewarded = sidePopup.OnQuestRewarded;
             live.Quests.Started += started;
@@ -74,7 +77,7 @@ public partial class HudScene
             live.Quests.Rewarded += rewarded;
             unwatchSidePopup = () =>
             {
-                live.SidePopupReceived -= on; live.NpcNoticeReceived -= notice; live.WorldShareInfoReceived -= share; live.FieldWarReceived -= fieldWar;
+                live.SidePopupReceived -= on; live.NpcNoticeReceived -= notice; live.WorldShareInfoReceived -= share; live.FieldWarReceived -= fieldWar; live.GuideSideTalkRequested -= guideTalk;
                 live.Quests.Started -= started; live.Quests.ProgressUpdated -= progress; live.Quests.Rewarded -= rewarded;
             };
         }
