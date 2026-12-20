@@ -1476,6 +1476,11 @@ public class RuntimeTests
         tf.replaceText(0, 1, "X");
         tf.text = "abc";
         Assert.That(tf.Text, Is.EqualTo("abc"), "replaceText: re-set");
+        var unedited = tf.Version;
+        tf.replaceText(2, 1, "Z"); tf.replaceText(-1, 1, "Z");
+        tf.text = "abc";
+        Assert.That((tf.Text, tf.Version), Is.EqualTo(("abc", unedited)),
+            "replaceText with b > e or a negative index edits nothing and leaves the flag (sfr_as3_13.cpp:2795-2796)");
         tf.setSelection(0, 1);
         tf.replaceSelectedText("Y");
         tf.text = "abc";
@@ -1510,13 +1515,16 @@ public class RuntimeTests
     {
         // styleSheetSet makes the editor read-only (sfr_as3_13.cpp:2114-2116), and typeSet("input") does not undo that while a
         // sheet is set (:2707); appendText, replaceText, replaceSelectedText, defaultTextFormat and appendHtml leave a field
-        // with a sheet as it is (:2180, :2788, :2762, :1993, sfr_as3_15.cpp:737)
+        // with a sheet as it is (:2180, :2788, :2762, :1993, sfr_as3_15.cpp:737); type reads the read-only flag (typeGet
+        // @0x1424b51a0) and typeSet ignores values other than "dynamic" and "input" (:2701-2711)
         var (rt, p) = Empty();
         var tf = Field(rt, 200, false);
         tf.type = "input";
         tf.text = "abc";
         tf.styleSheet = (AsObject)rt.GetClass("flash.text.StyleSheet").Construct();
+        Assert.That(tf.type, Is.EqualTo("dynamic"), "a sheet on an input field reads dynamic");
         tf.type = "input";
+        Assert.That(tf.type, Is.EqualTo("dynamic"), "type input while a sheet is set stays dynamic");
         tf.setSelection(1, 2);
         var clip = new Clip { Text = "Z" };
         tf.TypeText("x"); tf.Backspace(); tf.Delete();
@@ -1532,10 +1540,14 @@ public class RuntimeTests
         Assert.That(Rt.ToUint32(tf.defaultTextFormat.color), Is.Not.EqualTo(0xff0000u), "defaultTextFormat is kept");
         tf.styleSheet = null;
         tf.TypeText("x");
-        Assert.That(tf.Text, Is.EqualTo("abc"), "no sheet any more, still read-only until type is set");
+        Assert.That((tf.Text, tf.type), Is.EqualTo(("abc", "dynamic")), "no sheet any more, still read-only until type is set");
         tf.type = "input";
+        Assert.That(tf.type, Is.EqualTo("input"), "type input with no sheet reads input");
         tf.TypeText("x");
         Assert.That(tf.Text, Is.EqualTo("axc"), "type input with no sheet makes it writable again");
+        tf.type = "bogus";
+        tf.TypeText("y");
+        Assert.That((tf.Text, tf.type), Is.EqualTo(("axyc", "input")), "an unknown type changes nothing: the field still types");
     }
 
     sealed class Clip : ITextClipboard

@@ -1096,10 +1096,12 @@ public class AsTextField : AsInteractiveObject
     /// keep their html formats and the new ones take the format of the char before them (the heading of a CommonTooltip
     /// status text stays yellow after its "gauge:" marker is cut out). A field with a styleSheet is left as it is
     /// (sfr_as3_13.cpp:2788, appendText :2180 and replaceSelectedText :2762 the same); a replace sets Flags_NeedUpdateLayout
-    /// (TextField::ReplaceText, sfr_gfx_03f.cpp:202), so the same text set after it sets the text again.</summary>
+    /// (TextField::ReplaceText, sfr_gfx_03f.cpp:202), so the same text set after it sets the text again. A negative index
+    /// or b &gt; e is a no-op that leaves the flag alone (:2795-2796); an end past the text is clamped (ReplaceTextA).</summary>
     [As] public void replaceText(int b, int e, string s)
     {
         if (sheet != null) return;
+        if (b < 0 || e < 0 || b > e) return;
         needUpdateLayout = true;
         b = Math.Clamp(b, 0, Text.Length); e = Math.Clamp(e, b, Text.Length); s ??= "";
         var f = Formats;
@@ -1136,7 +1138,7 @@ public class AsTextField : AsInteractiveObject
         }
         return shifted;
     }
-    [As] public void replaceSelectedText(string s) => replaceText(SelBegin, SelEnd, s);
+    [As] public void replaceSelectedText(string s) => replaceText(Math.Min(SelBegin, SelEnd), Math.Max(SelBegin, SelEnd), s);
     [As] public int length => Text.Length;
     [As] public double textWidth => TextW();
     [As] public double textHeight => TextH();
@@ -1361,17 +1363,17 @@ public class AsTextField : AsInteractiveObject
 
     public string autoSizeMode = "none";
     [As] public string autoSize { get => autoSizeMode; set { autoSizeMode = value is "left" or "right" or "center" ? value : "none"; Version++; autoSizePending = true; needGeom = true; } }
-    string fieldType = "dynamic";
-    // the editor's read-only flag (EditorKit +0xa0 bit 1): typeSet (sfr_as3_13.cpp:2701-2711) sets it for "dynamic" and
-    // clears it for "input" only while no styleSheet is set; styleSheetSet sets it. Text the movie sets is not refused by it
+    // the editor's read-only flag (EditorKit +0xa0 bit 1) is the field's only type state: typeGet (@0x1424b51a0) reads
+    // IsReadOnly ? "dynamic" : "input"; typeSet (sfr_as3_13.cpp:2701-2711) sets it for "dynamic", clears it for "input"
+    // only while no styleSheet is set and ignores other values; styleSheetSet sets it. Text the movie sets is not refused
     bool readOnly = true;
     [As] public string type
     {
-        get => fieldType;
-        set { fieldType = value; if (value == "input") { if (sheet == null) readOnly = false; } else readOnly = true; }
+        get => readOnly ? "dynamic" : "input";
+        set { if (value == "dynamic") readOnly = true; else if (value == "input" && sheet == null) readOnly = false; }
     }
-    /// <summary>The editor takes typing, backspace, delete, cut and paste: an input field whose editor is not read-only.</summary>
-    bool Editable => fieldType == "input" && !readOnly;
+    /// <summary>The editor takes typing, backspace, delete, cut and paste: its read-only flag is off.</summary>
+    bool Editable => !readOnly;
     bool multilineFlag;
     [As] public bool multiline { get => multilineFlag; set { if (multilineFlag != value) { multilineFlag = value; MarkChanged(); } } }
     bool wordWrapFlag;
