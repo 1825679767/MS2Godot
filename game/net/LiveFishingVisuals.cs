@@ -114,14 +114,14 @@ public sealed class LiveFishingVisuals
             bool isOwn = g.OwnerUid == ownCharacterId;
             int pcSub;
             Vector3 rodTip;
-            bool hasOwner = false;
+            bool hasOwner = false, ownerHidden = false;
             if (isOwn && ownPlayer != null && GodotObject.IsInstanceValid(ownPlayer))
             {
                 pcSub = ownPlayer.FishingSub;
                 rodTip = RodTipOf(vis, ownPlayer.Visual, ownPlayer.GlobalPosition);
                 hasOwner = true;
             }
-            else if (!isOwn && remote != null && remote.TryFishingPc(g.OwnerUid, out var remoteRoot, out var remoteVisual, out int rSub))
+            else if (!isOwn && remote != null && remote.TryFishingPc(g.OwnerUid, out var remoteRoot, out var remoteVisual, out int rSub, out ownerHidden))
             {
                 pcSub = rSub;
                 rodTip = RodTipOf(vis, remoteVisual, remoteRoot.GlobalPosition);
@@ -133,7 +133,7 @@ public sealed class LiveFishingVisuals
                 rodTip = floatWorld;
             }
 
-            bool showFloat = FishingFloatModel.Shown(g.Visible, hasOwner, pcSub);
+            bool showFloat = FishingFloatModel.Shown(g.Visible, hasOwner, pcSub, ownerHidden);
             vis.FloatRoot.Visible = showFloat;
             if (vis.FloatModel != null && vis.FloatSub != g.SubState)
             {

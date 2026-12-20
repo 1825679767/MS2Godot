@@ -1000,6 +1000,9 @@ public sealed partial class RemotePc : IRemotePc
     bool bodyShown = true, optimalModel;
     /// <summary>GameObject m_unk_40: the "optimalHide" option hides this PC (COptimizer, <see cref="Ms2.Ui.Hud.PlayerOptimizer"/>).</summary>
     public bool OptimalHidden { get; private set; }
+    /// <summary>The hide reached the model (<see cref="OptimalHidden"/> in mode 0, COptimizer::FUN_140ddcc90() == 0): what
+    /// CFishingGuideObject::vfunc_24 (cubecraft_1.cpp:1125-1160) reads back through the owner's vfunc_25 for its float.</summary>
+    public bool OptimalModelHidden => OptimalHidden && optimalModel;
 
     /// <summary>PC::vfunc_24's end (pc.cpp:2734-2752): m_unk_40 set; only in mode 0 (<paramref name="model"/>) the model
     /// follows: a hidden PC's goes, a shown one's comes back unless the PC hides itself (m_unk_b0); the equipment is tagged

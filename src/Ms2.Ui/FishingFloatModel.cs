@@ -13,8 +13,10 @@ namespace Ms2.Ui;
 /// statefishingdata.cpp:610-620): 0x7a float_Idle_A, 0x7b float_Fishing_A, 0x7c float_End_A; no other sub plays anything.
 /// All six kfms carry the A01 kf files. The guide is made at the owner's feet position with no scale set (the kfm's own scale).</item>
 /// </list>
-/// STILL-OPEN: CFishingGuideObject::vfunc_24 (@0x1410a41c0, cubecraft_1.cpp:1124) hides the float and effects A/B on the
-/// owner's vfunc_25 flag; what that flag means is not recovered, so the float shows by <see cref="Shown"/> only.
+/// CFishingGuideObject::vfunc_24 (@0x1410a5120, cubecraft_1.cpp:1124-1160) copies the owner's vfunc_25 (GameObject m_unk_40,
+/// gameobject.h:103) - the optimizer's hide of that PC (PC::vfunc_24, pc.cpp:2708-2735) - and, while the optimizer hides
+/// models (COptimizer::FUN_140ddcc90() == 0), hides the float and its effects A (the line) and B with it, and shows them
+/// again once the PC is shown; see <see cref="Shown"/>. The own PC is never hidden that way.
 /// </summary>
 public static class FishingFloatModel
 {
@@ -82,7 +84,8 @@ public static class FishingFloatModel
 
     /// <summary>Whether the float is drawn: the guide's own shown flag (FUN_1410a4cb0 shows it, vfunc_11 hides it,
     /// cubecraft_1.cpp:1030, :1073-1086, :1167) or the owner already left the cast sub state 0x75 (the float is shown when the owner
-    /// is in StateFishing and not in 0x75).</summary>
-    public static bool Shown(bool guideVisible, bool hasOwner, int ownerSub) =>
-        guideVisible || (hasOwner && ownerSub != FishingState.SubStart);
+    /// is in StateFishing and not in 0x75). A float whose owner the optimizer hides is not drawn (<paramref name="ownerHidden"/>,
+    /// CFishingGuideObject::vfunc_24, cubecraft_1.cpp:1137-1146), and its line with it.</summary>
+    public static bool Shown(bool guideVisible, bool hasOwner, int ownerSub, bool ownerHidden = false) =>
+        !ownerHidden && (guideVisible || (hasOwner && ownerSub != FishingState.SubStart));
 }
