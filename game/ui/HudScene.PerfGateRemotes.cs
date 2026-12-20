@@ -22,6 +22,13 @@ public partial class HudScene
     /// load). Off by default: the gate's players then carry no tab.</summary>
     static readonly bool GateRemoteJobs = TestHooks.Env(Hook.PERF_GATE_REMOTE_JOBS) == "1";
     static readonly int[] GateJobs = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
+    /// <summary>MS2_PERF_GATE_REMOTE_WEAPON=item id: the players wear that right-hand weapon (an idle-effect one, as the staff
+    /// 15200152 with its particles), and in the remotes window each puts it off and on again every GateRemoteSwap frames on
+    /// its own offset, through the put-off and put-on a live field's packets give (RemoteLayer.PutOff / PutOn). Off by
+    /// default, not for baselines: the equip churn of a crowded field (its models, idle effects and kfm models made and freed).</summary>
+    static readonly int GateRemoteWeapon = int.TryParse(TestHooks.Env(Hook.PERF_GATE_REMOTE_WEAPON), out var gw) && gw > 0 ? gw : 0;
+    const int GateRemoteSwap = 150;
+    const long GateRemoteWeaponUid = 0x71000000L;
     /// <summary>The players' spawn frame (after the move window), the fewest frames from it to the remotes window, and the
     /// most frames it waits past those for the spawn to settle (<see cref="GateRemotesSettled"/>).</summary>
     const int GateRemotesAt = 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30;
@@ -88,7 +95,12 @@ public partial class HudScene
                     foreach (var sd in jd.Skills)
                         if (sd.JobLevel <= 1) u.Skills.Add(((int)sd.SkillId, Math.Max(1, (int)jobs.GetSkillMaxLevel(sd.SkillId)), false, true));
             }
-            u.Equips.AddRange(worn);
+            if (GateRemoteWeapon != 0)
+            {
+                foreach (var e in worn) if (e.Slot != EquipSlot.RH) u.Equips.Add(e);
+                u.Equips.Add(GateWeapon(i));
+            }
+            else u.Equips.AddRange(worn);
             gateRemoteTabSkills += u.Skills.Count;
             gateRemotes.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
         }
@@ -162,6 +174,8 @@ public partial class HudScene
         if (gateRemotes?.Bakes is { } bakes) o["pose_bake"] = bakes.Report();
     }
 
+    static EquipItem GateWeapon(int i) => new() { Id = GateRemoteWeapon, Uid = GateRemoteWeaponUid + i, Slot = EquipSlot.RH, Rarity = 4 };
+
     /// <summary>Player <paramref name="i"/>'s point of the recorded walk at step <paramref name="step"/>: the players spread
     /// evenly along it, each going round it.</summary>
     int GatePathAt(int i, int step) => (i * gatePath.Count / Math.Max(1, GateRemoteCount) + step) % gatePath.Count;
@@ -193,6 +207,8 @@ public partial class HudScene
                 };
                 events.Enqueue(new UserMovedEvent(0, id, false, p, yaw, rec));
             }
+            if (GateRemoteWeapon != 0 && fi % GateRemoteSwap == 30) gateRemotes.PutOff(new ItemPutOff(id, GateRemoteWeaponUid + i), Net.LiveSession.WornLayer);
+            if (GateRemoteWeapon != 0 && fi % GateRemoteSwap == 105) gateRemotes.PutOn(new ItemPutOn(id, 0, GateWeapon(i)), Net.LiveSession.WornLayer);
             if (fi % 120 == 60 && gateRemoteSkill != 0)
             {
                 var p = gateRemoteAt[i];
