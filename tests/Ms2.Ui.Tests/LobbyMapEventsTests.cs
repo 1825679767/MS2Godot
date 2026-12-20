@@ -96,7 +96,7 @@ public class LobbyMapBirthdayFieldTests
     [DataCase("MS2_GMS2_DATA", true)]
     public void TheBirthdayFieldRowIsThereAndHasABlockWhereTheSetKeepsIt(string variable, bool hasBlock)
     {
-        var packs = TestData.Packs(DataSets.Dir());
+        var packs = TestData.Packs(hasBlock ? DataSets.Dir() : RcGap.KmsData());
         int id = FeatureElements.Constants(packs).Int("BirthdayFieldID", 19);
         var x = packs.Exists("Xml", "table/fielddata.xml") ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/fielddata.xml")) : Ms2.Formats.World.FieldData.Document(packs);
         var fd = x?.Root.Elements("fieldData").FirstOrDefault(e => (int?)e.Attribute("id") == id);
