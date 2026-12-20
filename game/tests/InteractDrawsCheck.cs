@@ -795,8 +795,8 @@ public partial class InteractDrawsCheck : Node
     }
 
     /// <summary>
-    /// A spawned MS2InteractMesh's draws, built as a placed cube's are: every InstallBillBoard item's model (the whole list,
-    /// items 20600001-20600012) draws each colour mesh with the spawned entity's material colour in COLOR (alpha 0: the NIF
+    /// A spawned MS2InteractMesh's draws, built as a placed cube's are: every InstallBillBoard item's model (every row of the item table
+    /// is read; the data holds 12, 20600001-20600012) draws each colour mesh with the spawned entity's material colour in COLOR (alpha 0: the NIF
     /// material's own ambient and diffuse, FieldBuilder.ColorOf), not Godot's white default; a shimmer model (the cave haze
     /// eff_ca_shimmer_01) draws no colour mesh (ms2renderlistprocessor.cpp:198, :693) but one shimmer layer draw per shimmer
     /// mesh, no shadow, watched for ShimmerPass.
@@ -850,9 +850,11 @@ public partial class InteractDrawsCheck : Node
             return (color, shimmer, watched, bad);
         }
 
-        int billboards = 0, meshItems = 0, meshes = 0, shimmerMeshes = 0;
-        for (int id = 20600001; id <= 20600012; id++)
+        // the whole item table: every item that installs a billboard (FunctionName InstallBillBoard), wherever its id lies
+        int billboards = 0, meshItems = 0, meshes = 0, shimmerMeshes = 0, scanned = 0;
+        foreach (int id in items.Ids())
         {
+            scanned++;
             if (items.Get(id) is not { FunctionName: "InstallBillBoard" } d) continue;
             billboards++;
             if (d.FunctionXmlString("model") != "MS2InteractMesh") continue;
@@ -868,6 +870,8 @@ public partial class InteractDrawsCheck : Node
             if (color != own || shimmer != shim || watched != shim || bad != 0)
                 fails.Add($"spawned mesh draws: item {id} {stem}: {color}/{own} colour draws, {shimmer}/{shim} shimmer draws ({watched} watched), {bad} without the entity colour or casting");
         }
+        if (scanned < 1000)
+            fails.Add($"spawned mesh draws: the item table gave {scanned} rows, want the whole table");
         if (billboards != 12 || meshItems != 10)
             fails.Add($"spawned mesh draws: {billboards} billboard items ({meshItems} MS2InteractMesh), want 12 (10)");
 
@@ -882,7 +886,7 @@ public partial class InteractDrawsCheck : Node
             if (color != hm.Meshes.Count - hazeShim || shimmer != hazeShim || watched != hazeShim || bad != 0)
                 fails.Add($"spawned mesh draws: {Haze}: {color} colour draws, {shimmer}/{hazeShim} shimmer draws ({watched} watched), {bad} wrong");
         }
-        GD.Print($"interact draws check: {billboards} billboard items, {meshItems} MS2InteractMesh with {meshes} meshes ({shimmerMeshes} shimmer) drawn with the entity colour; {Haze} {hazeShim} shimmer meshes on the shimmer layer");
+        GD.Print($"interact draws check: {billboards} billboard items of {scanned}, {meshItems} MS2InteractMesh with {meshes} meshes ({shimmerMeshes} shimmer) drawn with the entity colour; {Haze} {hazeShim} shimmer meshes on the shimmer layer");
         root.QueueFree();
     }
 

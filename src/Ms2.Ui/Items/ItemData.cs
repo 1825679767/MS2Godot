@@ -967,6 +967,26 @@ public sealed class ItemDataTable
 
     static string Piece(int file) => $"itemdata-{file:000}";
     static string Code => CacheStore.Build(typeof(ItemDataTable).Assembly, typeof(PerFileTable).Assembly);
+    /// <summary>Every item the data holds, in file order (the KMS itemdata/&lt;nnn&gt;.xml rows, else the GMS2 per-item files'
+    /// ids): a whole-list sweep reads each row through <see cref="Get"/>. Reads every file; for the checks, not the game.</summary>
+    public IEnumerable<int> Ids()
+    {
+        if (packs == null) yield break;
+        bool any = false;
+        foreach (var name in packs.List("Xml"))
+        {
+            if (!name.StartsWith("itemdata/", StringComparison.Ordinal) || !name.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            var stem = name.Substring("itemdata/".Length, name.Length - "itemdata/".Length - 4);
+            if (stem.Length != 3 || !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out int file)) continue;
+            any = true;
+            var rows = files.GetOrAdd(file, static (f, self) => new Lazy<ItemDataFile>(() => self.LoadFile(f),
+                System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+            foreach (var d in rows.All()) yield return d.Id;
+        }
+        if (any) yield break;
+        foreach (var id in perItemIndex.Value.Keys.Order()) yield return id;
+    }
+
     // the rows SelectEnvironment picks: by the features stamp and the data's locale (as the per-file tables)
     static string Config(PackSet packs) => LobbyFeatures.Stamp(packs) + "|" + LobbyFeatures.LocaleOf(packs);
 
