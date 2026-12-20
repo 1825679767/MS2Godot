@@ -684,6 +684,28 @@ public class ShopTests
         Assert.That(boxes.Count, Is.EqualTo(1));
     }
 
+    /// <summary>OnBuyFailed (@0x140d5f190, meratmarketman.cpp:2675): the queue takes the answer first (OnPendingPurchaseResult),
+    /// then the failure goes on with the echoed buy and the error (RefreshAfterBuyFailure); a bought answer does not.</summary>
+    [Test]
+    [GameData]
+    public void AFailedMeratBuyGoesOnAfterTheQueueTookIt()
+    {
+        var (c, _, _, bill, sent, _, boxes) = MeratBill();
+        var failed = new List<(MeretMarketBuy Buy, int Error, bool Running)>();
+        c.BuyFailed = (b, e) => failed.Add((b, e, c.Purchases.Running));
+        bill.Buy(bill, new Dictionary<int, long>());
+        c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteSucceeded(sent[0], 1, 0, 0, 0))));
+        Assert.That(failed, Is.Empty, "a bought answer is not a failure");
+
+        Assert.That(c.BuyMeratItem(7201), Is.True);
+        bill.Buy(bill, new Dictionary<int, long>());
+        c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteFailed(sent[1], 0x9d))));
+        Assert.That(failed.Count, Is.EqualTo(1));
+        Assert.That((failed[0].Buy.PremiumId, failed[0].Buy.ShopId, failed[0].Error, failed[0].Running), Is.EqualTo((7201, c.Info.ShopId, 0x9d, false)),
+            "the shop's one row has finished the queue first");
+        Assert.That(boxes.Count, Is.EqualTo(2));
+    }
+
     /// <summary>Shop with one star product (Id 7201, price 500, sale 400) and the bill opened for it; the queue's sends are collected.</summary>
     (ShopController c, UiHost h, UiModel model, MarketBillParam bill, List<MeretMarketBuy> sent, List<string> notices, List<(string, string)> boxes)
         MeratBill(PremiumProduct prem = null, Action<ShopController> setup = null)

@@ -1387,12 +1387,18 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return true;
     }
 
-    /// <summary>OnBuySucceeded / OnBuyFailed (0x6C): the queue takes the answer; a bought product's buy count follows the answer.</summary>
+    /// <summary>OnBuyFailed's RefreshAfterBuyFailure (@0x140d5f330), run after the queue took the answer
+    /// (<see cref="MeratHeldProducts.RefreshAfterBuyFailure"/>): the buy echoed and the error.</summary>
+    public Action<Ms2.Net.Packets.MeretMarketBuy, int> BuyFailed;
+
+    /// <summary>OnBuySucceeded / OnBuyFailed (0x6C): the queue takes the answer; a bought product's buy count follows the answer;
+    /// a failure then refreshes what shows the product (OnBuyFailed @0x140d5f190, meratmarketman.cpp:2675).</summary>
     public void OnMeretMarket(Ms2.Net.Packets.MeretMarketPacket p)
     {
         if (p?.Buy == null) return;
         if (p.Succeeded && FindMeratItem(p.Buy.PremiumId)?.Product is { } prem) prem.BuyCount = p.BuyCount;   // OnBuySucceeded (meratmarketman.cpp:2647); the sold count is STILL-OPEN
         Purchases.OnAnswer(p);
+        if (!p.Succeeded) BuyFailed?.Invoke(p.Buy, p.Error);
     }
 
     /// <summary>

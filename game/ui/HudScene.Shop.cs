@@ -130,8 +130,21 @@ public partial class HudScene
         live.TalkUiClose += OnClose;
         live.TalkOver += openGate.Cancel;                 // a wait for the header ends with its talk (walk away, npc gone, Esc, field change)
         live.EventStates.Changed += liveShop.GameEventChanged;   // UIShopDialog::GameEventChanged (NotifyGameEventChanged)
+        // OnBuyFailed's RefreshAfterBuyFailure (meratmarketman.cpp:2693): the failed product shown again in the open markets
+        var held = live.MeratHeld;
+        liveShop.BuyFailed = held.RefreshAfterBuyFailure;
+        held.FindBlueprintProduct = key => BlueprintMarketDialog?.Products.Find(x => x != null && x.Key.Equals(key));
+        Action<Ms2.Net.Packets.MeratProduct, bool> buyFailedRefresh = (p, ugc) =>
+        {
+            MeratMarketDialog?.OnProductSelected(p);
+            if (ugc) BlueprintMarketDialog?.OnProductChanged(p);
+        };
+        held.BuyFailedRefresh += buyFailedRefresh;
         unwatchShop = () =>
         {
+            held.BuyFailedRefresh -= buyFailedRefresh;
+            held.FindBlueprintProduct = _ => null;
+            liveShop.BuyFailed = null;
             live.ShopReceived -= OnPacket;
             live.MeretMarketReceived -= liveShop.OnMeretMarket;
             live.SystemShopReceived -= OnSystemShop;

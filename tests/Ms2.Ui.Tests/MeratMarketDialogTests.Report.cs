@@ -219,6 +219,41 @@ public partial class MeratMarketDialogTests
         Assert.That(bperrs, Is.Empty);
     }
 
+    /// <summary>RefreshAfterBuyFailure (@0x140d5f330, meratmarketman.cpp:2693): a failed buy's product is found as
+    /// FUN_140d57150 (:1095) finds it (with a bookmark id only in that bookmark; else search, blueprint page, page lists, the
+    /// basket (FindBasketProduct @0x140d57f70, :1233), the ads); a ugc product gets state 3 on error 0x6a and is shown again in
+    /// both markets, a premium product in the merat market; a shop buy, another ugc error or an unknown key changes nothing.</summary>
+    [Test]
+    public void AFailedBuyShowsItsProductAgainAndMarksAUgcOn0x6a()
+    {
+        var h = new MeratHeldProducts();
+        var shown = new List<(MeratProduct, bool)>();
+        h.BuyFailedRefresh += (p, ugc) => shown.Add((p, ugc));
+        static MeratProduct Ugc(long uid) => new() { Kind = 1, Key = new MeratKey(0, uid), Ugc = new MeratUgcProduct { Uid = uid, State = 2 } };
+        var basketUgc = Ugc(9001);
+        var blueprintUgc = Ugc(9002);
+        var ad = new MeratProduct { Kind = 0, Key = new MeratKey(8001, 0), Premium = new MeratPremiumProduct { Id = 8001, JobFlags = 0xfff } };
+        Assert.That(h.AddBasketLine(new MeratBasketEntry { Product = basketUgc }), Is.True);
+        Assert.That(h.AddAdProduct(ad), Is.True);
+        h.FindBlueprintProduct = k => k.Equals(blueprintUgc.Key) ? blueprintUgc : null;
+        static MeretMarketBuy Buy(MeratKey k, int shopId = 0, long bookmark = 0) =>
+            new() { PremiumId = k.PremiumId, UgcId = k.UgcId, ShopId = shopId, BookmarkId = bookmark };
+
+        h.RefreshAfterBuyFailure(Buy(ad.Key, shopId: 5), 0x9d);
+        h.RefreshAfterBuyFailure(Buy(basketUgc.Key), 0x88);
+        h.RefreshAfterBuyFailure(Buy(new MeratKey(0, 777)), 0x6a);
+        h.RefreshAfterBuyFailure(Buy(basketUgc.Key, bookmark: 42), 0x6a);
+        Assert.That(shown, Is.Empty, "a shop buy, another ugc error, an unknown key or a bookmark not held shows nothing");
+        Assert.That(basketUgc.Ugc.State, Is.EqualTo(2));
+        Assert.That(h.FindProduct(basketUgc.Key), Is.Null, "the click lookup has no basket: the answer's lookup is its own");
+
+        h.RefreshAfterBuyFailure(Buy(basketUgc.Key), 0x6a);
+        h.RefreshAfterBuyFailure(Buy(blueprintUgc.Key), 0x6a);
+        h.RefreshAfterBuyFailure(Buy(ad.Key), 0x88);
+        Assert.That((basketUgc.Ugc.State, blueprintUgc.Ugc.State), Is.EqualTo((3, 3)));
+        Assert.That(shown, Is.EqualTo(new[] { (basketUgc, true), (blueprintUgc, true), (ad, false) }));
+    }
+
     /// <summary>CMeratMarketMan::MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281), OnPendingPurchaseResult
     /// (@0x140d58810, :1343-1349) and ClearPendingPurchases (@0x140d595b0, :1457-1477): basket buys (sourceKind 2) mark each
     /// answered basket line bought and drop marked lines in reverse index order when the queue finishes or cancels, notifying
