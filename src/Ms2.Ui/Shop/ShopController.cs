@@ -475,7 +475,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// <summary>RepurchaseAdded (@0x141afb320, uishopdialog.cpp:2004): appends a newly sold item to the buyback view.</summary>
     void RepurchaseAdded(Product p)
     {
-        if (group == 1 && shop != null && PopulateProduct(p) is { } row)
+        if (group == 1 && shop != null && PopulateProduct(p, null) is { } row)
             Host.Invoke(shop, "addItem", row);
     }
 
@@ -545,7 +545,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     void UpdateProduct(Product p)
     {
         if (shop == null || p == null || group != 0) return;
-        if (PopulateProduct(p) is { } row)
+        if (PopulateProduct(p, ShopEvents.GivePoint(info.ShopId)) is { } row)
             Host.Invoke(shop, "updateItem", selection.Index, row);
     }
 
@@ -923,15 +923,24 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// vfunc_72 (@0x141af3460, uishopdialog.cpp:726), per frame: a shop that is not a system shop (m_nSortKind 0) closes (CloseShop)
     /// once the player is no longer talking (the npc walked out of range, was removed, or the talk ended); otherwise, once the
     /// reset time has passed, invokes endTime, clears group 0 products and sends Shop mode 10; on a limited-reset shop when the
-    /// local day rolls over (IsEarlierDay), clears group 0 and sends Shop mode 10. Zero heap allocations per frame.
+    /// local day rolls over (IsEarlierDay), clears group 0 and sends Shop mode 10; then the dirty star items and reset price
+    /// (<see cref="GameEventChanged"/>) refresh. Zero heap allocations per frame.
     /// </summary>
     public void Process()
     {
         if (shop == null || !Model.HasLocalPlayer) return;
         if (sortKind == 0 && PlayerTalking != null && !PlayerTalking()) { CloseShop(); return; }
-        if (!resetPending) return;
+        if (resetPending && !CheckReset()) return;
+        // the dirty refreshes after the reset check; its early returns (no server time, reset type 99) skip them (:767-777)
+        if (saleDirty) { RefreshPremium(); saleDirty = false; }
+        if (resetSaleDirty) { RefreshResetPrice(); resetSaleDirty = false; }
+    }
+
+    /// <summary>vfunc_72's reset block (uishopdialog.cpp:739-765); false where it returns early.</summary>
+    bool CheckReset()
+    {
         long now = ServerTime();
-        if (now == 0 || info.ResetType == 99) return;
+        if (now == 0 || info.ResetType == 99) return false;
         if (info.ResetTime < now)
         {
             Host.Invoke(shop, "endTime");
@@ -947,6 +956,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             Send?.Invoke(new ShopRequestListRequest());
             Request?.Invoke("list", Array.Empty<object>());
         }
+        return true;
     }
 
     /// <summary>The reset day check (uishopdialog.cpp:758 -> timeutil.cpp:320-326): CMsTime days, the server's zone.</summary>
@@ -1098,12 +1108,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>
     /// RefreshItems (@0x141afbfb0): group 0 lists the shown category's products (shuffled for a random-order shop) that
-    /// contain the search text, group 1 every bought-back product; then buildShopList(rows, shuffled). The star items, the
-    /// new-items group and the give-point event are not ported.
+    /// contain the search text, group 1 every bought-back product; then buildShopList(rows, shuffled). Groups 0 and 2 pass the
+    /// shop's give-point event (CGameEventValueNpcShopGivePoint::Get(m_nShopId), :2279), group 1 none.
     /// </summary>
     public void RefreshItems(string text)
     {
         var rows = new List<object>();
+        var ev = ShopEvents.GivePoint(info.ShopId);
         var list = tabs[group];
         if (group == 0 && category >= 0)
         {
@@ -1121,18 +1132,18 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 {
                     if (p == null) continue;
                     if (searching && (p.Item == null || ItemName(p.Item).IndexOf(text, StringComparison.Ordinal) < 0)) continue;
-                    if (PopulateProduct(p) is { } row) rows.Add(row);
+                    if (PopulateProduct(p, ev) is { } row) rows.Add(row);
                 }
             }
         }
         else if (group == 1)
         {
             foreach (var p in products[1].Values)
-                if (PopulateProduct(p) is { } row) rows.Add(row);
+                if (PopulateProduct(p, null) is { } row) rows.Add(row);
         }
         else if (info.HasNewTab && group == 2)
         {
-            FillNewProducts(rows, text);
+            FillNewProducts(rows, text, ev);
         }
         if (shop != null) Host.Invoke(shop, "buildShopList", DataProvider(rows), info.Shuffle);
         search = text;
@@ -1140,7 +1151,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>FillNewProducts (@0x141afc9d0, uishopdialog.cpp:2264): requests group 2 via Outbound 0x28 mode 13 until
     /// complete, then populates new-tab rows (PopulateNewProduct :3039).</summary>
-    void FillNewProducts(List<object> rows, string text)
+    void FillNewProducts(List<object> rows, string text, NpcShopGivePoint ev)
     {
         if (!info.HasNewTab) return;
         if (!newComplete)
@@ -1157,12 +1168,12 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             if (p == null) continue;
             if (searching && (p.Item == null || ItemName(p.Item).IndexOf(text, StringComparison.Ordinal) < 0)) continue;
-            if (PopulateNewProduct(p) is { } row) rows.Add(row);
+            if (PopulateNewProduct(p, ev) is { } row) rows.Add(row);
         }
     }
 
     /// <summary>PopulateNewProduct (@0x141b01e90, uishopdialog.cpp:3039): row for CNpcShopProductNewCli (productType 2).</summary>
-    AsObject PopulateNewProduct(Product p)
+    AsObject PopulateNewProduct(Product p, NpcShopGivePoint ev)
     {
         if (p?.Item?.Data == null) return null;
         var item = p.Item;
@@ -1179,7 +1190,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("saleTag", r.SaleTag));
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
-        slot.Add(("bgFrame", BackgroundFrame(r.Label)));
+        slot.Add(("bgFrame", BackgroundFrame(r.Label, ev)));
         return Host.Obj(slot.ToArray());
     }
 
@@ -1224,10 +1235,10 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// ticked, unless paid in guild points) for an item the player cannot use or whose job is not recommended. Else the
     /// slot (FUN_1409c3860, 0x415), itemCount, remain, the grade-coloured label, level, the prices (and the discount),
     /// soldOut, displayOrder, meratItem, premiumSlotBG, saleTag, bgFrame, the requirements the player does not meet, serialID,
-    /// itemID, productType, showRecipe and showPreview. The guild / achievement / championship / fame checks are not ported
+    /// itemID, productType, givePointText (SetProductPoints), showRecipe and showPreview. The guild / achievement / championship / fame checks are not ported
     /// (their products show no requirement line).
     /// </summary>
-    AsObject PopulateProduct(Product p)
+    AsObject PopulateProduct(Product p, NpcShopGivePoint ev)
     {
         if (p?.Item?.Data == null) return null;
         var item = p.Item;
@@ -1265,10 +1276,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("meratItem", false));
         slot.Add(("premiumSlotBG", r.PremiumSlot));
         slot.Add(("saleTag", r.SaleTag));
-        slot.Add(("bgFrame", BackgroundFrame(r.Label)));
+        slot.Add(("bgFrame", BackgroundFrame(r.Label, ev)));
         slot.Add(("serialID", r.Serial));
         slot.Add(("itemID", (uint)item.ItemId));
         slot.Add(("productType", 0));                                                     // m_1c: 0 for CNpcShopProductCli
+        if (ev != null) SetProductPoints(slot, ev, r);
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         return Host.Obj(slot.ToArray());
@@ -1529,17 +1541,33 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// <summary>GetStackCount (@0x141b04700): a stackable item's count (the bundle), else 0.</summary>
     static int StackCount(Product p) => p.Item?.Data is { IsStackable: true } ? (int)p.Item.Count : 0;
 
-    /// <summary>SetProductBackground (@0x141b02450): the row frame by the product's label (2 premium, 4 hot, 5-7 the black
-    /// friday ones), else normal; the CN spring event's is not ported.</summary>
-    static string BackgroundFrame(int label) => label switch
+    /// <summary>SetProductBackground (@0x141b02450, uishopdialog.cpp:3088): the row frame by the product's label (2 premium,
+    /// 4 hot, 5-7 the black friday ones), cn_spring for a label 3 product while the shop's give-point event of type 1 runs,
+    /// else normal.</summary>
+    internal static string BackgroundFrame(int label, NpcShopGivePoint ev)
     {
-        2 => "premium",
-        4 => "hot",
-        5 => "bf_1",
-        6 => "bf_2",
-        7 => "bf_3",
-        _ => "normal",
-    };
+        if (ev is { Type: 1 } && label == 3) return "cn_spring";
+        return label switch
+        {
+            2 => "premium",
+            4 => "hot",
+            5 => "bf_1",
+            6 => "bf_2",
+            7 => "bf_3",
+            _ => "normal",
+        };
+    }
+
+    /// <summary>SetProductPoints (@0x141b02260, uishopdialog.cpp:3069): while the shop's give-point event runs, a product that
+    /// earns points (GetGivePoint, <see cref="NpcShopGivePoint.Points(NpcShopGivePoint, long, int, int)"/>) shows
+    /// givePointText: s_shop_text_give_point with the points and the point item's icon (FUN_1418fe870 kind 2,
+    /// export_common_icon_item_{id}).</summary>
+    void SetProductPoints(List<(string, object)> slot, NpcShopGivePoint ev, ShopProduct r)
+    {
+        long point = NpcShopGivePoint.Points(ev, r.Price, r.Currency, r.Label);
+        if (point > 0)
+            slot.Add(("givePointText", Common("s_shop_text_give_point", point, "export_common_icon_item_" + ev.GiveItemId.ToString(CultureInfo.InvariantCulture))));
+    }
 
     /// <summary>
     /// FUN_141349f30 (unit_141347b10.cpp:562): the price text of a currency kind: with an icon tag FUN_1418fee40, else
@@ -1681,11 +1709,31 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return () => manager.ShopCoinRefresh -= OnResult;
     }
 
-    /// <summary>UpdateMoney (@0x141b03800): the reset price; the reset-price sale event is not ported, so its original.</summary>
+    /// <summary>UpdateMoney (@0x141b03800, uishopdialog.cpp:3309): the reset price, with the shop's running reset-price sale
+    /// (CGameEventValueNpcShopResetPriceSale) taken off (ApplyDiscount), else its original.</summary>
     void UpdateMoney()
     {
         if (!info.ResetEnable) return;
-        resetPrice = info.ResetPrice;
+        uint discount = ShopEvents.ResetPriceSale(info.ShopId);
+        resetPrice = discount > 0 ? (int)ItemExchangeScroll.ApplyDiscount(info.ResetPrice, discount) : info.ResetPrice;
+    }
+
+    /// <summary>The running npc shop events by shop id (give points, reset price sale), shared with the live session.</summary>
+    public NpcShopEventValues ShopEvents { get; set; } = new();
+
+    bool saleDirty, resetSaleDirty;   // m_dirty bits 1 (premium sale) and 2 (reset price sale)
+
+    /// <summary>
+    /// GameEventChanged (@0x141b039a0, uishopdialog.cpp:3340), on NotifyGameEventChanged (type 0 added, 1 removed, 2 updated):
+    /// with the shop shown, a PremiumMarketSale added or removed marks the star items dirty, an NpcShopResetPriceSale one the
+    /// reset price; <see cref="Process"/> refreshes them. The NpcShopTalk one sets the talk of a type 1 shop, whose npc talk
+    /// field is not ported.
+    /// </summary>
+    public void GameEventChanged(int id, string name, int type)
+    {
+        if (shop == null || name == null || (type != 0 && type != 1)) return;
+        if (name.Equals("PremiumMarketSale", StringComparison.OrdinalIgnoreCase)) saleDirty = true;
+        else if (name.Equals("NpcShopResetPriceSale", StringComparison.OrdinalIgnoreCase)) resetSaleDirty = true;
     }
 
     // ---- the movie's calls -----------------------------------------------------------------------------------------

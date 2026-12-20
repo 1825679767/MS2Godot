@@ -764,4 +764,24 @@ public class GameEventPacketTests
             (64, "ShutdownSurvivalObserver"), (65, "MapleSurvivalPassBundle"), (77, "FinishPayback"),
         }), "the entry after the pass bundle is still read");
     }
+
+    [Test]
+    public void NpcShopGivePointAndResetPriceSaleKeepTheirShopAndValues()
+    {
+        // GameEventNpcShopGivePoint::vfunc_4 (gameevent.cpp:5380): id, i32 shop, u8 type, W xml; GameEventNpcShopResetPriceSale
+        // (:5425): id, i32 shop, i32 rate. Both used to be read and dropped, so the shop never saw them
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(3);
+            w.WriteUnicodeString("NpcShopGivePoint"); w.WriteInt(31); w.WriteInt(106); w.WriteByte(1);
+            w.WriteUnicodeString("<ms2><x giveItemID=\"30000001\"/></ms2>");
+            w.WriteUnicodeString("NpcShopResetPriceSale"); w.WriteInt(32); w.WriteInt(106); w.WriteInt(2500);
+            Shutdown(w, 8, (2000006, 1));
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.EventContexts.OfType<NpcShopGivePointEvent>(),
+            Is.EqualTo(new[] { new NpcShopGivePointEvent(31, 106, 1, "<ms2><x giveItemID=\"30000001\"/></ms2>") }));
+        Assert.That(m.EventContexts.OfType<NpcShopResetPriceSaleEvent>(), Is.EqualTo(new[] { new NpcShopResetPriceSaleEvent(32, 106, 2500) }));
+        Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 8 }), "the entry after them is still read");
+    }
 }

@@ -38,6 +38,7 @@ public partial class HudScene
             Npcs = World.FieldContents.Npcs(assets.Packs),
             ServerTime = Now,
             SaleEvents = live?.SaleEvents ?? new Ms2.Ui.Shop.ShopSaleEvents(),
+            ShopEvents = live?.NpcShopEvents ?? new Ms2.Ui.Shop.NpcShopEventValues(),
             ShopSeedResetTime = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("ShopSeedResetTime", 0),
             ItemUseError = itemUse.Error,
             EmptySlotCount = tab => live?.Inventory?.Cells(tab).Count(cell => cell.Empty) ?? 0,
@@ -128,11 +129,13 @@ public partial class HudScene
         live.TalkUiOpen += OnOpen;
         live.TalkUiClose += OnClose;
         live.TalkOver += openGate.Cancel;                 // a wait for the header ends with its talk (walk away, npc gone, Esc, field change)
+        live.EventStates.Changed += liveShop.GameEventChanged;   // UIShopDialog::GameEventChanged (NotifyGameEventChanged)
         unwatchShop = () =>
         {
             live.ShopReceived -= OnPacket;
             live.MeretMarketReceived -= liveShop.OnMeretMarket;
             live.SystemShopReceived -= OnSystemShop;
+            live.EventStates.Changed -= liveShop.GameEventChanged;
             live.TalkUiOpen -= OnOpen;
             live.TalkUiClose -= OnClose;
             live.TalkOver -= openGate.Cancel;

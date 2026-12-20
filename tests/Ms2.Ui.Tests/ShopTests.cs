@@ -54,9 +54,11 @@ public class ShopTests
         public void Write(string file, string text) => Files[file] = text;
     }
 
-    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null)
+    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
+        ShopProduct[] products = null, NpcShopEventValues events = null)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
+        if (events != null) c.ShopEvents = events;
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
@@ -66,7 +68,7 @@ public class ShopTests
         c.ReadShopInfo(header);
         beforeLoad?.Invoke(h);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        c.ReadProducts(Products());
+        c.ReadProducts(products ?? Products());
         for (int i = 0; i < 5; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
         return (h, c);
@@ -442,6 +444,146 @@ public class ShopTests
         Assert.That(Rt.ToString(h.Get(weapon, "salePriceText")), Does.Contain("export_common_icon_meso_h21"));
         Assert.That(Rt.ToString(h.Get(weapon, "label")), Does.StartWith("<FONT color='#"));
         Assert.That(Rt.ToString(h.Get(weapon, "bgFrame")), Is.EqualTo("normal"));
+    }
+
+    // the root's own attributes (GetFirstChildElement of the document); a child element's are not read
+    const string SpringXml = "<ms2 giveItemID=\"30000001\" normalPercent=\"1000\" specialPercent=\"2500\"/>";
+
+    static GameEventMessage ShopEventMessage(byte kind, params object[] contexts) =>
+        new(kind, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false) { EventContexts = contexts };
+
+    static GameEventMessage ShopEventEnd(params int[] ids) => new(2, Array.Empty<ShutdownInteractObjectEvent>(), ids, false);
+
+    /// <summary>CNpcShopGivePointContextBase::Create (@0x140402150, gameeventcontext.cpp:1551) builds type 1 only, from its xml's
+    /// root; CNSpring::GetGivePoint (@0x1404020b0, :1536) gives points for currencies 4 and 9 only, a priced product only, the
+    /// special percent for label 3, rounded up.</summary>
+    [Test]
+    public void TheGivePointContextFollowsTheClientMaths()
+    {
+        var c = NpcShopGivePoint.Create(1, SpringXml);
+        Assert.That(c, Is.EqualTo(new NpcShopGivePoint(1, 30000001, 1000, 2500)));
+        Assert.That(NpcShopGivePoint.Create(2, SpringXml), Is.Null, "only the CN spring type is built");
+        Assert.That(NpcShopGivePoint.Create(1, "<ms2"), Is.Null, "an xml that does not load");
+        Assert.That(NpcShopGivePoint.Create(1, ""), Is.Null);
+        Assert.That(NpcShopGivePoint.Create(1, "<ms2><x giveItemID=\"1\"/></ms2>"), Is.EqualTo(new NpcShopGivePoint(1, 0, 0, 0)),
+            "missing root attributes stay 0");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 4, 3), Is.EqualTo(458), "ceil(1830 * 2500 / 10000)");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 9, 0), Is.EqualTo(183));
+        Assert.That(NpcShopGivePoint.Points(c, 1831, 4, 0), Is.EqualTo(184), "rounded up");
+        Assert.That(NpcShopGivePoint.Points(c, 0, 4, 3), Is.Zero, "a free product earns nothing");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 0, 3), Is.Zero, "a meso product earns nothing");
+        Assert.That(NpcShopGivePoint.Points(c, 1830, 1, 3), Is.Zero);
+        Assert.That(NpcShopGivePoint.Points(null, 1830, 4, 3), Is.Zero, "no event, no points");
+        Assert.That(NpcShopGivePoint.Points(c with { Type = 2 }, 1830, 4, 3), Is.Zero);
+    }
+
+    /// <summary>The event values keep one slot per shop: OnStart sets it (a later event replaces it), the end removes the shop's
+    /// slot (gameevent.cpp:5340-5435); an event whose context is not built sets nothing.</summary>
+    [Test]
+    public void NpcShopEventValuesFollowTheEventsOfEachShop()
+    {
+        var v = new NpcShopEventValues();
+        v.Apply(ShopEventMessage(0, new NpcShopGivePointEvent(31, 106, 1, SpringXml), new NpcShopGivePointEvent(33, 107, 2, SpringXml),
+            new NpcShopResetPriceSaleEvent(32, 106, 2500)));
+        Assert.That(v.GivePoint(106)?.GiveItemId, Is.EqualTo(30000001));
+        Assert.That(v.GivePoint(107), Is.Null, "type 2 builds no context");
+        Assert.That(v.ResetPriceSale(106), Is.EqualTo(2500u));
+        Assert.That(v.ResetPriceSale(107), Is.Zero);
+        v.Apply(ShopEventEnd(31, 32));
+        Assert.That(v.GivePoint(106), Is.Null);
+        Assert.That(v.ResetPriceSale(106), Is.Zero);
+        v.Apply(ShopEventMessage(1, new NpcShopResetPriceSaleEvent(34, 106, 1000)));
+        v.Clear();
+        Assert.That(v.ResetPriceSale(106), Is.Zero, "a session reset ends every event");
+    }
+
+    static object Row(UiHost h, ShopController c, int serial)
+    {
+        var dp = h.Get(h.Get(c.ShopView, "m_list"), "dataProvider");
+        int n = (int)Rt.ToNumber(h.Get(dp, "length"));
+        for (int i = 0; i < n; i++) { var r = h.Get(dp, i.ToString()); if (Rt.ToNumber(h.Get(r, "serialID")) == serial) return r; }
+        return null;
+    }
+
+    /// <summary>UIShopDialog::SetProductPoints (@0x141b02260, uishopdialog.cpp:3069) and SetProductBackground (@0x141b02450, :3088):
+    /// while the shop's give-point event runs, a product paid in currency 4 or 9 shows givePointText (s_shop_text_give_point with
+    /// the points and the point item's icon) and a label 3 product the cn_spring frame; a meso product shows no text, and once
+    /// the event ends every row is back to its plain frame.</summary>
+    [Test]
+    [GameData]
+    public void TheGivePointEventAddsThePointTextAndTheSpringFrame()
+    {
+        Packs();
+        var model = NewModel();
+        string format = model.Tables.Common("s_shop_text_give_point");
+        Assert.That(format, Is.Not.Null.And.Not.Empty, "the give point text is in the string table");
+        var events = new NpcShopEventValues();
+        events.Apply(ShopEventMessage(1, new NpcShopGivePointEvent(31, 106, 1, SpringXml)));
+        var products = Products();
+        products[0] = products[0] with { Currency = 4, Label = 3 };
+        products[1] = products[1] with { Currency = 9 };
+        var (h, c) = Load(model, products: products, events: events);
+        var special = Row(h, c, 1);
+        var normal = Row(h, c, 16);
+        var meso = Row(h, c, 91);
+        Assert.That(special, Is.Not.Null);
+        Assert.That(Rt.ToString(h.Get(special, "givePointText")),
+            Is.EqualTo(Ms2.Quest.ClientFormat.Format(format, 458L, "export_common_icon_item_30000001")));
+        Assert.That(Rt.ToString(h.Get(special, "givePointText")), Does.Contain("458"));
+        Assert.That(Rt.ToString(h.Get(special, "bgFrame")), Is.EqualTo("cn_spring"));
+        Assert.That(Rt.ToString(h.Get(normal, "givePointText")), Is.EqualTo(Ms2.Quest.ClientFormat.Format(format, 236L, "export_common_icon_item_30000001")));
+        Assert.That(Rt.ToString(h.Get(normal, "bgFrame")), Is.EqualTo("normal"));
+        Assert.That(h.Get(meso, "givePointText"), Is.Null.Or.EqualTo(Undefined.Value), "a meso product earns no points");
+
+        events.Apply(ShopEventEnd(31));
+        c.RefreshItems("");
+        special = Row(h, c, 1);
+        Assert.That(h.Get(special, "givePointText"), Is.Null.Or.EqualTo(Undefined.Value));
+        Assert.That(Rt.ToString(h.Get(special, "bgFrame")), Is.EqualTo("normal"));
+    }
+
+    /// <summary>UIShopDialog::UpdateMoney (@0x141b03800, uishopdialog.cpp:3309) takes the shop's reset-price sale off the reset
+    /// price; GameEventChanged (@0x141b039a0, :3340) marks it dirty on an NpcShopResetPriceSale added or removed (not updated),
+    /// and vfunc_72 (:726) refreshes it after the reset check, which returns first while the server time is 0.</summary>
+    [Test]
+    [GameData]
+    public void TheResetPriceSaleRefreshesTheResetPriceOnTheNextFrame()
+    {
+        Packs();
+        var events = new NpcShopEventValues();
+        var (_, c) = Load(NewModel(), events: events);
+        var sent = new List<IOutPacket>();
+        c.Send = sent.Add;
+        long now = 0;
+        c.ServerTime = () => now;
+        c.ReadShopInfo(Header() with { ResetTime = 5_000 });
+
+        events.Apply(ShopEventMessage(1, new NpcShopResetPriceSaleEvent(32, 106, 2500)));
+        c.GameEventChanged(32, "NpcShopResetPriceSale", 2);
+        now = 1_000;
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "an update marks nothing");
+
+        sent.Clear();
+        now = 0;
+        c.GameEventChanged(32, "npcshopresetpricesale", 0);
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "no server time: the frame returns before the refresh");
+
+        sent.Clear();
+        now = 1_000;
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(750) }), "1000 with 25% off");
+
+        sent.Clear();
+        events.Apply(ShopEventEnd(32));
+        c.GameEventChanged(32, "NpcShopResetPriceSale", 1);
+        c.Process();
+        c.ResetList();
+        Assert.That(sent, Is.EqualTo(new[] { new ShopResetListRequest(1000) }), "the sale ended");
     }
 
     [Test]
