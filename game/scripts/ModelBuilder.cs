@@ -681,9 +681,11 @@ public sealed class ModelBuilder
     /// <param name="effectMorph">An effect mesh's keyed morph (ModelMesh.AnyMorph, at most <see cref="EffectMorphTargets"/>
     /// offset targets): its target 0 as the vertices, the offsets in CUSTOM0-3 (EffectInstance's morph shader), and a bound
     /// that holds every weight the keys reach.</param>
-    public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null)
+    /// <param name="fieldColor">with instanceColor: this colour as every vertex's COLOR (<see cref="WithFieldColor"/>), for a
+    /// field mesh drawn as no MultiMesh instance</param>
+    public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
-        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph);
+        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
@@ -811,7 +813,7 @@ public sealed class ModelBuilder
 
     /// <summary><see cref="BuildMesh"/>'s surface arrays and custom formats, with no engine object (a worker thread may make
     /// them).</summary>
-    public static Godot.Collections.Array MeshArrays(ModelMesh m, out ulong format, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null)
+    public static Godot.Collections.Array MeshArrays(ModelMesh m, out ulong format, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
         var positions = effectMorph?.Base ?? m.Positions;
         int nv = positions.Length / 3;
@@ -890,6 +892,12 @@ public sealed class ModelBuilder
                 for (int t = 0; t < m.Morph.Deltas.Length; t++) arrays[(int)Mesh.ArrayType.Custom1 + t] = m.Morph.Deltas[t];
             else if (GlowHighUvs(m) is { } gu) arrays[(int)Mesh.ArrayType.Custom1] = gu;
             format |= FieldCustomFormat(m);
+            if (fieldColor is { } fc)
+            {
+                var c = new Color[nv];
+                Array.Fill(c, fc);
+                arrays[(int)Mesh.ArrayType.Color] = c;
+            }
         }
         else if (effectMorph != null)
             for (int t = 0; t < effectMorph.Deltas.Length && t < EffectMorphTargets; t++)
@@ -925,19 +933,17 @@ public sealed class ModelBuilder
         return format;
     }
 
-    /// <summary>A copy of the field mesh <paramref name="src"/> (<paramref name="m"/>'s, built with the instance colour) with
-    /// <paramref name="col"/> as every vertex's COLOR, for a draw that is no MultiMesh instance: field_lit reads the material
-    /// colour from COLOR (alpha 0: the NIF's own ambient and diffuse), and Godot reads a mesh without a COLOR array as white,
-    /// which would replace them. Keeps the material, bounds, face source and material type tags.</summary>
-    public static ArrayMesh WithFieldColor(ArrayMesh src, ModelMesh m, Color col)
+    /// <summary>A copy of the field mesh <paramref name="src"/> (<paramref name="m"/>'s, built by <see cref="BuildMesh"/> with
+    /// the instance colour and <paramref name="skin"/>) with <paramref name="col"/> as every vertex's COLOR, for a draw that is
+    /// no MultiMesh instance: field_lit reads the material colour from COLOR (alpha 0: the NIF's own ambient and diffuse), and
+    /// Godot reads a mesh without a COLOR array as white, which would replace them. Keeps the material, bounds, face source
+    /// and material type tags. The arrays are made again from the model (<see cref="MeshArrays"/>): reading src's surface
+    /// back would wait on the render thread.</summary>
+    public static ArrayMesh WithFieldColor(ArrayMesh src, ModelMesh m, Color col, bool skin)
     {
-        var arrays = src.SurfaceGetArrays(0);
-        int nv = ((Vector3[])arrays[(int)Mesh.ArrayType.Vertex]).Length;
-        var colors = new Color[nv];
-        Array.Fill(colors, col);
-        arrays[(int)Mesh.ArrayType.Color] = colors;
+        var arrays = MeshArrays(m, out ulong format, skin, instanceColor: true, fieldColor: col);
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)FieldCustomFormat(m));
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
         mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (BuildMesh)
         SetFaceSource(mesh, m);             // its vertices and indices are src's

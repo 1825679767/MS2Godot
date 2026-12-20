@@ -971,7 +971,7 @@ public sealed class FieldInteractDraws
             {
                 var field = meshBuilder.BuildFieldMesh(mesh, traced: false);   // a spawned entity is no traced lamp
                 // a spawned entity carries no MaterialColor (FieldBuilder.ColorOf of its raw entity: alpha 0)
-                spawnedMeshCache[mesh] = built = (mesh.Shimmer ? field : ModelBuilder.WithFieldColor(field, mesh, SpawnedColor), meshBuilder.GlowOf(mesh));
+                spawnedMeshCache[mesh] = built = (mesh.Shimmer ? field : ModelBuilder.WithFieldColor(field, mesh, SpawnedColor, skin: false), meshBuilder.GlowOf(mesh));
             }
             if (mesh.Shimmer)
             {

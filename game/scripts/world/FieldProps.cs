@@ -398,7 +398,7 @@ public sealed class FieldProps
         frozen &= md.Meshes[mi].AnimatesMaterial;
         if (meshes.TryGetValue((md, mi, col, frozen, part), out var mesh)) return mesh;
         var m = md.Meshes[mi];
-        mesh = ModelBuilder.WithFieldColor(builder.BuildMesh(m, skin: m.Skinned, instanceColor: true), m, col);
+        mesh = builder.BuildMesh(m, skin: m.Skinned, instanceColor: true, fieldColor: col);
         if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)
