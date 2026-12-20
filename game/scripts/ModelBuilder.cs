@@ -1460,16 +1460,12 @@ public sealed class ModelBuilder
     }
 
     /// <summary>
-    /// The time a field's static entities are added at, in seconds wrapped at the one-hour rollover.
-    /// <see cref="Freeze"/> holds their material controllers there. It is wall time since start, not the shaders' scene
-    /// time (FrameRateClock.ShaderTime, the sum of the frame steps, which differs under --fixed-fps or after a stall). Only the held value matters, as
-    /// the client's controllers hold the game time at the add.
+    /// The time a field's static entities are added at: the scene time (<see cref="FrameRateClock.ShaderTime"/>), as the
+    /// client's update-once list updates them at the game clock's time of the add (SceneGraphService::UpdateDynamicEntities
+    /// with performUpdateOnce, SceneGraphService.cpp:241-262, MS2SceneGraphService @0x1414f12f0). <see cref="Freeze"/> holds
+    /// their material controllers there.
     /// </summary>
-    public static float FreezeTimeNow() => (float)(Time.GetTicksMsec() / 1000.0 % TimeRollover);
-
-    /// <summary>The scene time's rollover in seconds (FrameRateClock.ShaderTime, the ms2_scene_time global): one hour, as
-    /// the shader TIME's default (rendering/limits/time/time_rollover_secs).</summary>
-    public const double TimeRollover = 3600.0;
+    public static float FreezeTimeNow() => FrameRateClock.ShaderTime;
 
     /// <summary>
     /// A static entity's field mesh: every field material on it (and its next passes) holds its controllers at
