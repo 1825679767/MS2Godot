@@ -189,7 +189,7 @@ public partial class BuffMountCheck : Node3D
         fx.ViewerOf = () => EffectView.Client(IsInstanceValid(mountVisual) && mountVisual.IsInsideTree() ? mountVisual.GlobalPosition : viewAt);
 
         var buffOwner = t.GetMethod("BuffOwner", Any);
-        var helperBuff = t.GetMethod("OwnHelperBuff", Any);
+        var onBuff = t.GetMethod("OnBuff", Any);   // the 0x47 handler's whole body: the actor by the owner id, then its list
         var update = t.GetMethod("HelperBuffUpdate", Any);
         BuffPacket Packet(byte mode, int key, uint id) =>
             new(mode, mountObj, key, 6, 0, mode == BuffPacket.Remove ? null : new BuffState(0, uint.MaxValue, id, 1, 1, 1), 0);
@@ -197,7 +197,7 @@ public partial class BuffMountCheck : Node3D
         {
             var owner = buffOwner.Invoke(live, new object[] { b });
             Check(owner is HelperBuffRouter.Owner.Ridee, $"the mount's buff {b.Key} routed to {owner}, want the mount's own list");
-            helperBuff.Invoke(live, new object[] { owner, b });
+            onBuff.Invoke(live, new object[] { b });
         }
         int keepHandle = 0;
         void Played(string xml, int owner, int h) { if (owner == mountObj && h > 0) keepHandle = h; }
@@ -224,7 +224,8 @@ public partial class BuffMountCheck : Node3D
 
             Send(Packet(BuffPacket.Add, 3, 3));
             var router = (HelperBuffRouter)t.GetField("helperBuffs", Any).GetValue(live);
-            for (int i = 0; i < 40; i++) router.Update(true, 0.05f);
+            Check(router != null, "no helper list was made: the mount's buffs never reached the mount");
+            for (int i = 0; router != null && i < 40; i++) router.Update(true, 0.05f);
             Check(Mathf.IsEqualApprox(mount.BuffRatio, 1.5f) && Mathf.IsEqualApprox(mountVisual.Scale.X, mount.BaseScale * 1.5f),
                 $"the mount's scale ratio {mount.BuffRatio} / body {mountVisual.Scale.X}, expected 1.5 x {mount.BaseScale}");
             Check(Mathf.IsEqualApprox(body.Visual.Scale.X, 1f), $"the mount's scale buff scaled the rider ({body.Visual.Scale.X})");

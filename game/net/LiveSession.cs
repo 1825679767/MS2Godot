@@ -3908,23 +3908,7 @@ public partial class LiveSession : Node
                 if (was != selfEmotion) BattleStanceChanged?.Invoke(selfObject, selfEmotion);   // SetEmotion's change guard (pcbase.cpp:1268)
                 if (was != selfEmotion && selfEmotion == 0) KillCount?.Hide();   // MyPC::vfunc_66(0) (mypc.cpp:1063-1068): battle off hides the kill counter
             }
-            else if (game.Is(p, Inbound.Buff))
-            {
-                var b = BuffPacket.Read(p.Reader());
-                var owner = BuffOwner(b);   // OnBuff's actor by the owner id (HelperBuffRouter.Route)
-                if (owner == Ms2.Ui.Skills.HelperBuffRouter.Owner.Own)
-                {
-                    if (LiveCheck) GD.Print($"live: own buff {b.Describe()}");
-                    LastOwnBuff = b;
-                    if (b.Mode == BuffPacket.Remove) remote?.OwnBuffRemoving(b.OwnerObjectId, b.Key, OwnBuffList?.Find(b.Key));
-                    if (OwnBuffList != null) OwnBuffList.QueuedRemovals = remote?.OwnRemovals;   // the field's queue, null without one
-                    OwnBuff(b);
-                }
-                else if (owner != Ms2.Ui.Skills.HelperBuffRouter.Owner.Other) OwnHelperBuff(owner, b);   // the own mount's or guide's own list (LiveSession.HelperBuffs)
-#if MS2_TESTHOOKS
-                else OtherBuffReceived?.Invoke(b);
-#endif
-            }
+            else if (game.Is(p, Inbound.Buff)) OnBuff(BuffPacket.Read(p.Reader()));
             else if (game.Is(p, Inbound.ExpUp))
             {
                 var e = ExpUp.Read(p.Reader());   // CSceneStateGame::OnExpUp (scenestategame.cpp:4129); no ExpectEnd: the client ignores trailing bytes

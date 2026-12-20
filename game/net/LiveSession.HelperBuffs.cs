@@ -43,6 +43,25 @@ public partial class LiveSession
     /// <summary>OnBuff's owner (<see cref="HelperBuffRouter.Route"/>) for a packet: the own pc, its mount, its guide or another actor.</summary>
     HelperBuffRouter.Owner BuffOwner(BuffPacket b) => HelperBuffRouter.Route(b.OwnerObjectId, selfObject, OwnRideeId, OwnGuideId);
 
+    /// <summary>CSceneStateGame::OnBuff (FUN_141bd1200, scenestategame.cpp:7591-7603): the packet goes to its owner actor's list,
+    /// the own pc's, the own mount's or the own guide's (<see cref="BuffOwner"/>); another actor's buff is the remote layer's.</summary>
+    void OnBuff(BuffPacket b)
+    {
+        var owner = BuffOwner(b);
+        if (owner == HelperBuffRouter.Owner.Own)
+        {
+            if (LiveCheck) GD.Print($"live: own buff {b.Describe()}");
+            LastOwnBuff = b;
+            if (b.Mode == BuffPacket.Remove) remote?.OwnBuffRemoving(b.OwnerObjectId, b.Key, OwnBuffList?.Find(b.Key));
+            if (OwnBuffList != null) OwnBuffList.QueuedRemovals = remote?.OwnRemovals;   // the field's queue, null without one
+            OwnBuff(b);
+        }
+        else if (owner != HelperBuffRouter.Owner.Other) OwnHelperBuff(owner, b);   // the own mount's or guide's own list
+#if MS2_TESTHOOKS
+        else OtherBuffReceived?.Invoke(b);
+#endif
+    }
+
     /// <summary>OnBuff (scenestategame.cpp:7591-7603) whose owner is the own mount or the own guide: its list takes the packet
     /// (Add, Remove or DecodeModifyPacket).</summary>
     void OwnHelperBuff(HelperBuffRouter.Owner kind, BuffPacket b)
