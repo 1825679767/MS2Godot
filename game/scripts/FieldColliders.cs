@@ -12,8 +12,10 @@ namespace Ms2Godot;
 /// <see cref="Cell"/> the cell key of the entity's Position property (FUN_1408a13d0, what PCBase::vfunc_68 keeps of the hit
 /// report's entity as m_unk_af4, pcbase.cpp:1800-1801; <see cref="NoCell"/> for a shape with no entity) and
 /// <see cref="CoupleBlocked"/> whether the entity refuses couple emotion placement (statecoupleemotion.cpp:1298-1309).
+/// <see cref="Unseen"/>: the shape has nothing drawn where it stands, a GeneratePhysX box of an entity with no NifAsset (a
+/// trigger mesh's invisible wall) or a PhysXWhitebox; a climb takes no hold on it (Movement.ClimbProbe.WallInFront).
 /// </summary>
-public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false)
+public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false, bool Unseen = false)
 {
     public const int NoKind = int.MinValue;
     /// <summary>PCBase m_unk_af4's first value (pcbase.cpp:789), never a key FUN_1408a13d0 makes (it packs three bytes).</summary>
@@ -228,6 +230,10 @@ public static class ColliderTags
             owner.HasMeta(FieldBuilder.BreakableMeta) ? (string)owner.GetMeta(FieldBuilder.BreakableMeta) : null,
             CoupleBlocked: owner.HasMeta(FieldBuilder.CoupleBlockedMeta) && (bool)owner.GetMeta(FieldBuilder.CoupleBlockedMeta));
     }
+
+    /// <summary>Whether a hit's shape is <see cref="ShapeTag.Unseen"/>: only a field body's shapes can be.</summary>
+    public static bool Unseen(ulong colliderId, int shape) =>
+        shape >= 0 && GodotObject.InstanceFromId(colliderId) is FieldBody fb && shape < fb.ShapeCount && fb.Tag(shape).Unseen;
 
     /// <summary>The collider's PropCollisionGroup: a field body's <see cref="FieldBody.Group"/>, a node's GroupMeta, else 0.</summary>
     public static int Group(GodotObject collider) =>

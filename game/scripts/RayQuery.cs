@@ -45,19 +45,30 @@ sealed class RayQuery
     /// ray cast again, up to 16 times. The hit's collider is its instance id; the "collider" key would make an object
     /// Variant (a finalizable disposer, 116 B a ray), so the group comes from <see cref="ColliderGroups"/> and a caller
     /// that needs the object takes it from the id.
+    /// With <paramref name="seenOnly"/> a hit on a <see cref="ShapeTag.Unseen"/> shape is passed too: the ray goes on from
+    /// <see cref="PastUnseen"/> beyond the hit, inside the shape (a box, convex), which a ray does not hit from inside; the
+    /// shape's body may hold seen shapes as well, so it is not excluded.
     /// </summary>
-    public Hit? Nearest(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid self, uint groups)
+    public Hit? Nearest(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid self, uint groups, bool seenOnly = false)
     {
         var q = Set(from, to, self);
         for (int i = 0; i < 16; i++)
         {
             if (!Cast(space, q, out var hit, out var rid)) return null;
-            if ((groups & (1u << ColliderGroups.Of(hit.ColliderId))) != 0) return hit;
-            Ex.Add(rid);
-            q.Exclude = Ex;
+            if ((groups & (1u << ColliderGroups.Of(hit.ColliderId))) == 0)
+            {
+                Ex.Add(rid);
+                q.Exclude = Ex;
+                continue;
+            }
+            if (!seenOnly || !ColliderTags.Unseen(hit.ColliderId, hit.Shape)) return hit;
+            q.From = hit.Position + (to - from).Normalized() * PastUnseen;
         }
         return null;
     }
+
+    /// <summary>How far past an unseen shape's face <see cref="Nearest"/> starts again.</summary>
+    const float PastUnseen = 0.5f;
 
     public readonly record struct Hit(Vector3 Position, Vector3 Normal, ulong ColliderId, int Shape);
 
