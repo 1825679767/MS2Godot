@@ -102,6 +102,34 @@ public sealed class GameStrings
                 if (d.TryGetValue(id, out string left) && IsBareKey(left)) d.Remove(id);
         // a marker no language has a real text for is no text: the id is "" for every surface, never the raw key
         foreach (var id in d.Where(kv => IsUntranslated(kv.Value)).Select(kv => kv.Key).ToList()) d.Remove(id);
+        return ExpandObjectWords(name, valueAttr, d);
+    }
+
+    [ThreadStatic] static HashSet<string> expanding;
+
+    /// <summary>
+    /// CStringTable::Load (@0x141810f70, stringtable.cpp:631-647) loads every table of table/string.xml and then runs
+    /// CReservedWordTable::ReplaceObjectWords over each text that holds a "$", in place, so every reader of such a table gets the
+    /// names: the interact object actions' "$item:30001033$", the achievements' "$map:61000001$", the recommend contents'
+    /// "$dungeonTitle:N$" and the rest. Done here once per read for the rows a table's own client cache holds (<see cref="IsClientTable"/>,
+    /// the attribute its loader reads: "name", or the customValue's). A table read while its own words are being expanded (a word
+    /// whose table has words of its own that lead back to it) is returned as it is, never expanded twice.
+    /// </summary>
+    Dictionary<string, string> ExpandObjectWords(string name, string valueAttr, Dictionary<string, string> d)
+    {
+        if (!LoadsAttribute(name, valueAttr)) return d;
+        List<string> keys = null;
+        foreach (var (id, value) in d)
+            if (value != null && value.Contains('$')) (keys ??= new()).Add(id);
+        if (keys == null) return d;
+        expanding ??= new(StringComparer.OrdinalIgnoreCase);
+        if (!expanding.Add(name)) return d;
+        try
+        {
+            var words = new ReservedWords(this, null);
+            foreach (var id in keys) d[id] = words.ReplaceObjectWords(d[id]);
+        }
+        finally { expanding.Remove(name); }
         return d;
     }
 
@@ -204,6 +232,15 @@ public sealed class GameStrings
     }
 
     HashSet<string> clientTables;
+    HashSet<(string Table, string Attr)> clientAttrs;
+
+    /// <summary>Whether the client's cache of the table reads <paramref name="attr"/> (CStringTable::FUN_141813c80: "name", or
+    /// the customValue parser's attribute, stringFieldEnterance's uiDescription).</summary>
+    bool LoadsAttribute(string name, string attr)
+    {
+        if (!IsClientTable(name)) return false;
+        return clientAttrs.Contains((name.ToLowerInvariant(), attr));
+    }
 
     /// <summary>
     /// A table the client's CStringTable loads (the rows of table/string.xml that are available themselves: CStringTable::Load
@@ -219,9 +256,16 @@ public sealed class GameStrings
         if (clientTables == null)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var attrs = new HashSet<(string, string)>();
             if (TablePath.Resolve(packs, "string.xml") is { } path)
                 foreach (var k in Parse(packs.Read("Xml", path)).Root?.Elements("key") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n) set.Add(n);
+                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n)
+                    {
+                        set.Add(n);
+                        bool custom = string.Equals((string)k.Attribute("parser"), "customValue", StringComparison.Ordinal);
+                        attrs.Add((n.ToLowerInvariant(), custom ? (string)k.Attribute("parserValue") ?? "" : "name"));
+                    }
+            clientAttrs = attrs;
             clientTables = set;
         }
         return clientTables.Contains(name);

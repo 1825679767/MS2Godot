@@ -313,7 +313,15 @@ public class AchieveDataTests
         var m = Model();
         var (book, texts) = Book(m);
         var token = new System.Text.RegularExpressions.Regex(@"\$(item|itemPlural|map|skill|npc|npcTitle|npcName|npcNamePlural|npcPlural|npcFunction|achieve|dungeonTitle):");
-        var table = new GameStrings(packs, "en").Table("achievename", "name");
+        // the names as the data's files hold them: GameStrings.Table gives them with the words already replaced
+        var table = new Dictionary<string, string>();
+        foreach (var lang in new GameStrings(packs, "en").Languages)
+        {
+            string file = $"string/{lang}/achievename.xml";
+            if (!packs.Exists("Xml", file)) continue;
+            foreach (var e in GameStrings.Parse(packs.Read("Xml", file)).Root?.Descendants() ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+                if ((string)e.Attribute("id") is { } id && (string)e.Attribute("name") is { } n) table.TryAdd(id, n);
+        }
         int named = 0, worded = 0;
         var raw = new List<string>();
         foreach (var a in book.GetListFromTable(0, 0, false, false))
