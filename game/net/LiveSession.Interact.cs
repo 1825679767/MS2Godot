@@ -836,7 +836,7 @@ public partial class LiveSession
     /// 0x0B and 0x0C then run FUN_14122c460 (the pet's bar, and 0x0B's eat or play notice).
     /// The sub-kinds' dialogs, the trigger editor (sub-kind 1, <see cref="TriggerEditor"/>) and the furniture state 0x29 go through
     /// <see cref="OnFunctionCubeUse"/>. The home-made
-    /// modes (9, 10) have no cube subclass here and are logged as read. 0x0D (:2581-2597) of the own pc shows the nest's error
+    /// results (9, 10: :2492-2553) go to the cube's harvest time and <see cref="OnHomemadeResult"/>. 0x0D (:2581-2597) of the own pc shows the nest's error
     /// notice once per approach (<see cref="Ms2.Ui.FunctionCubes.NurtureError"/>); the use check FUN_14122bda0, which also
     /// handles m_bNotice, is <see cref="Ms2.Ui.FunctionCubes.CanUseNurturing"/>.
     /// </summary>
