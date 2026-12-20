@@ -51,12 +51,23 @@ public class ReservedWordsSharedTablesTests
         GameTables.Shared(packs, "en");
         var strings = new GameStrings(packs, "en");
         var words = new ReservedWords(new GameStrings(packs, "en"), null);
-        foreach (var n in new[] { "itemname", "itemnameplural" })
+        // and the dungeon room names (GameTables.FieldEnteranceName reads them by number: "1006" and "00001006" are one room)
+        foreach (var n in new[] { "itemname", "itemnameplural", "stringfieldenterance" })
         {
             var table = strings.Table(n, "name");
+            // the client's int view (CStringTable FUN_141814310): empty rows skipped, SetAt by the number the id parses to, the
+            // later row winning. Two rows of one number have one text (KMS npcname: 02040998 and 2040998), so the rows' order
+            // never changes a name
             var ids = new Dictionary<int, string>();
+            List<string> same = new(), differ = new();
             foreach (var (k, v) in table)
-                if (int.TryParse(k, out int id)) ids.TryAdd(id, v ?? "");
+            {
+                if (string.IsNullOrEmpty(v) || !int.TryParse(k, out int id)) continue;
+                if (ids.TryGetValue(id, out var had)) (had == v ? same : differ).Add(k);
+                ids[id] = v;   // SetAt: the later row
+            }
+            if (same.Count != 0) TestContext.Out.WriteLine($"{DataSets.Name}: {n} rows whose number an earlier row with the same text has: {string.Join(" ", same)}");
+            Assert.That(differ, Is.Empty, n + ": ids that parse to a number an earlier row with another text has");
             Assert.That(ids, Is.Not.Empty, n);
             var shared = strings.SharedIds(n);
             Assert.That(shared.Count, Is.EqualTo(ids.Count), n);
