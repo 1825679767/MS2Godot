@@ -481,8 +481,9 @@ public partial class HudScene
     public bool BuffBarShowsScripted(uint id) => playerInfo?.BuffShown(id) == true;
     /// <summary>Harness: the trigger string group's text of "$<paramref name="key"/>$" (a running custom trigger string event's text).</summary>
     public string TriggerStringScripted(string key) => hudModel.Tables.TriggerStrings.GetString("$" + key + "$");
-    /// <summary>Harness: a burning event widget opened at the field entry.</summary>
+    /// <summary>Harness: the text the last trigger side popup showed.</summary>
     public string LastTriggerSidePopupTextScripted => LastTriggerSidePopupText;
+    /// <summary>Harness: a burning event widget opened at the field entry.</summary>
     public bool BurningWidgetOpenScripted => eventWidgets?.Exists(m => m.Host.Controller is Ms2.Ui.Hud.BurningEventWidgetController) == true;
 #endif
 

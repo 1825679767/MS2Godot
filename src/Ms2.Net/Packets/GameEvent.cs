@@ -619,8 +619,8 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// Every name <see cref="ReadBody"/> reads a body for, as its case labels spell it. CreateClassObject (@0x1401f7f50,
     /// commonfiles/classobject.cpp:24-30) looks the class up in a case-insensitive map, so GameEventManagerCli::Create
     /// (@0x140cebb30, gameeventmanagercli.cpp:248-257) builds the same class for a name in any case and keeps the name as sent
-    /// (SetName). The Maple2 server writes its own type names, three of them in another case than the class: SaleUgcDesign
-    /// (GameEventSaleUGCDesign), RPS (GameEventRps) and GuildChampionShip (GameEventGuildChampionship).
+    /// (SetName). The Maple2 server writes its own type names, two of them in another case than the class: SaleUgcDesign
+    /// (GameEventSaleUGCDesign) and RPS (GameEventRps).
     /// </summary>
     public static readonly IReadOnlyList<string> BodyNames = new[]
     {

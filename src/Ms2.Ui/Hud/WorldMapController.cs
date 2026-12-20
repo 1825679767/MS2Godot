@@ -855,7 +855,6 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     static bool LevelInRange(int level, int dungeonLevel) =>
         Math.Abs((ushort)level - (ushort)dungeonLevel) <= 5 || dungeonLevel >= 50 && level >= 50 && level <= dungeonLevel;
 
-    /// <summary>WorldMapManager::SetDungeonScript (worldmapmanager.cpp:1169): portalID and dungeonType.</summary>
     /// <summary>
     /// WorldMapManager::SetEventScript @0x141b9a390 (src/ms2/guess/worldmapmanager.cpp:1203-1215), called by CreateMapTile
     /// (uiworldmapdialog.cpp:1597-1625) after the field mission members: a field with an event icon gets eventField 1, the icon
@@ -874,6 +873,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         o["eventTagScale"] = (double)i.Scale;
     }
 
+    /// <summary>WorldMapManager::SetDungeonScript (worldmapmanager.cpp:1169): portalID and dungeonType.</summary>
     void SetDungeonScript(uint field, Dictionary<string, object> o)
     {
         if (!dungeonIcons.TryGetValue(field, out var d) || d.Dungeon == 0) return;
