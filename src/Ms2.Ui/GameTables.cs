@@ -16,7 +16,7 @@ public sealed partial class GameTables
     readonly IReadOnlyDictionary<string, string> jobNames = new Dictionary<string, string>();
     readonly IReadOnlyDictionary<string, string> mapNames = new Dictionary<string, string>();
     readonly Dictionary<string, string> mapTileDescs = new(), interactNames = new(), raceNames = new();
-    readonly IReadOnlyDictionary<string, string> npcFunctionNames = new Dictionary<string, string>(), fieldEnterances = new Dictionary<string, string>();
+    readonly IReadOnlyDictionary<string, string> npcFunctionNames = new Dictionary<string, string>();
     readonly Func<string, string> common = _ => null;
     readonly Dictionary<string, string> titleNames = new();
     readonly IReadOnlyDictionary<string, string> itemNames = new Dictionary<string, string>();
@@ -105,7 +105,7 @@ public sealed partial class GameTables
         commonResource = r.CommonResource;
         npcFunctionNames = s.Adopt("npcfunctionname", r.NpcFunctionNames);
         interactNames = r.InteractNames;
-        fieldEnterances = s.Adopt("stringfieldenterance", r.FieldEnterances);
+        s.Adopt("stringfieldenterance", r.FieldEnterances);   // FieldEnteranceName reads it by number (SharedIds)
         raceNames = r.RaceNames;
         common = GameStrings.Common(r.CommonStrings, r.KeyNames);
         titleNames = r.TitleNames;
@@ -2092,8 +2092,10 @@ public sealed partial class GameTables
     public string NpcFunctionName(int npcId) => npcFunctionNames.TryGetValue(npcId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
     /// <summary>An interact object's name (string table 16 "interactName", table/string.xml, by the 8-digit object id); null = none.</summary>
     public string InteractName(int objectId) => interactNames.TryGetValue(objectId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
-    /// <summary>A dungeon room's name (string table 20 "stringFieldEnterance", by room id); null = none.</summary>
-    public string FieldEnteranceName(int roomId) => fieldEnterances.TryGetValue(roomId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
+    /// <summary>A dungeon room's name (string table 20 "stringFieldEnterance", by room id); null = none. CStringTable::FUN_141811980(0x14, id)
+    /// keys the table by the number the id parses to, so a row written "1006" (a union reward room) is found as well as an 8-digit one;
+    /// the loader skips empty rows and the later of two rows with the same number wins (<see cref="GameStrings.SharedIds"/>).</summary>
+    public string FieldEnteranceName(int roomId) => strings != null && strings.SharedIds("stringfieldenterance").TryGetValue(roomId, out var n) ? n : null;
     /// <summary>A race's name (string table 17 "raceName", parser raceName: by <see cref="Ms2.Formats.World.NpcTable.RaceKeys"/>); null = none.</summary>
     public string RaceName(int race) => Ms2.Formats.World.NpcTable.RaceName(raceNames, race);
     /// <summary>The map's display name (string table mapname, id = 8-digit map id); null when unknown.</summary>

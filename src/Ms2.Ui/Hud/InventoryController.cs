@@ -156,7 +156,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// 0x2e, merge 0x6f, open bank 0x75, enchant transform 0xa6, unlimited enchant 0x10d), then updateButtonPos.</summary>
     void RefreshFeatureButtons()
     {
-        if (Host.Child("m_itemBreak") is { } brk) SetTooltipText(brk, GetItemBreakTooltip());
+        if (Host.Child("m_itemBreak") is { } brk) Host.SetTooltipText(brk, GetItemBreakTooltip());   // ASUIComponent::SetTooltipText
         foreach (var (feature, name) in new[] { (0x2e, "m_itemSocketAndGem"), (0x6f, "m_itemMerge"), (0x75, "m_openBank"), (0xa6, "m_itemEnchantTransform"), (0x10d, "m_unlimitedEnchant") })
             if (!Feature(feature) && Host.Child(name) is { } b) Host.SetVisible(b, false);
         Host.Invoke("updateButtonPos");
@@ -421,15 +421,6 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
         foreach (var v in values) Host.Invoke(dp, "push", v);
         return dp;
-    }
-
-    /// <summary>ASUIComponent::SetTooltipText @0x1422c7b40: the text into an existing _tooltipData, else tooltipData = {id: text}.
-    /// (Its RegisterTooltip, the tooltip manager's side, is the tooltip hosting's.)</summary>
-    void SetTooltipText(object c, string text)
-    {
-        var data = Host.Get(c, "_tooltipData");
-        if (!Rt.IsNullish(data)) Host.Set(data, "text", text);
-        else Host.Set(c, "tooltipData", Host.Obj(("id", text)));
     }
 
     /// <summary>StringFormat: "{n}" replaced by the n-th argument.</summary>

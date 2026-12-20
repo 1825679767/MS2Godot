@@ -111,6 +111,10 @@ public class DungeonRoomPanelTests
         return Rt.ToString(e.Host.Get(f, "htmlText"));
     }
     static bool Visible(Env e, object o) => Rt.ToBoolean(e.Host.Get(o, "visible"));
+    /// <summary>The text a component's tooltip shows: its _tooltipData.text when the component's enableTooltip() holds (the
+    /// TooltipManager then shows that data without asking the dialog), else null.</summary>
+    static string TooltipText(Env e, object c) =>
+        Rt.ToBoolean(e.Host.Invoke(c, "enableTooltip")) ? Rt.ToString(e.Host.Get(e.Host.Get(c, "_tooltipData"), "text")) : null;
     static double X(Env e, object o) => Rt.ToNumber(e.Host.Get(o, "x"));
     static double Y(Env e, object o) => Rt.ToNumber(e.Host.Get(o, "y"));
 
@@ -344,7 +348,9 @@ public class DungeonRoomPanelTests
         Assert.That(first.Text, Is.EqualTo(has.Panel.F("s_dungeonRoom_limit_additionalEffect", t.AdditionalDescription(id, 1, "name"))));
         Assert.That(first.Colors, Does.Contain("ffffff").And.Not.Contain("ff0000"));
         string tip = t.StringTableText(0x4c, id);
-        Assert.That(has.Panel.Limits.TooltipText("m_limitLabel0"), Is.EqualTo(string.IsNullOrEmpty(tip) ? null : tip));
+        // AddText (:512-513): a non-empty tooltip is the label's own SetTooltipText, which the movie's TooltipManager shows on hover
+        if (!string.IsNullOrEmpty(tip)) Assert.That(TooltipText(has, has.Panel.Limits.Labels[0]), Is.EqualTo(tip));
+        else Assert.That(Rt.IsNullish(has.Host.Get(has.Panel.Limits.Labels[0], "_tooltipData")), Is.True, "no tooltip, no tooltipData");
         var lacks = Make(room, before: x => x.C.Hooks.AdditionalEffectActive = _ => false);
         Assert.That(LimitLabels(lacks)[0].Colors, Does.Contain("ff0000"));
     }
@@ -618,6 +624,154 @@ public class DungeonRoomPanelTests
         e.C.Refresh();
         Assert.That(Visible(e, Child(e, "m_rewardIcon2")), Is.True);
         Assert.That(Text(e, Child(e, "m_rewardText2")), Does.Contain("/"));
+    }
+
+    // ---- tooltips ----
+
+    /// <summary>The run's tooltip movie as a recorder: every "Tooltip" call a movie makes (createTooltip carries the copied data).</summary>
+    sealed class RecordingTooltips : ITooltipMovie
+    {
+        public readonly List<(string Method, object[] Args)> Calls = new();
+        public void Call(string method, object[] args) => Calls.Add((method, args));
+    }
+
+    /// <summary>Moves the mouse off the window and then onto a point of the component (as the HUD's mouse does) and returns the text
+    /// of the tooltip the movie's TooltipManager created for it, null for none.</summary>
+    static string Hover(Env e, RecordingTooltips tips, object target)
+    {
+        var d = target as AsDisplayObject;
+        Assert.That(d, Is.Not.Null, "a display object to hover");
+        e.P.MouseMove(1, 1);
+        for (int i = 0; i < 3; i++) e.P.Tick();
+        int from = tips.Calls.Count;
+        var b = d.GetBounds(null);
+        (double X, double Y)? pt = null;
+        for (double y = b.Y + 1; y < b.Y + b.H && pt == null; y += 2)
+            for (double x = b.X + 1; x < b.X + b.W && pt == null; x += 2)
+                for (var t = (AsDisplayObject)e.P.MouseTarget(x, y); t != null; t = t.Parent)
+                    if (t == d) { pt = (x, y); break; }
+        Assert.That(pt, Is.Not.Null, "a point on the component");
+        e.P.MouseMove(pt.Value.X, pt.Value.Y);
+        for (int i = 0; i < 4; i++) e.P.Tick();
+        for (int i = tips.Calls.Count - 1; i >= from; i--)
+            if (tips.Calls[i] is ("createTooltip", { Length: > 1 } a) && a[1] is IDictionary<string, object> data)
+                return data.TryGetValue("text", out var text) ? Rt.ToString(text) : null;
+        return null;
+    }
+
+    /// <summary>
+    /// RefreshNormalReward (@0x1412b0da0, uidungeonroomdialog.cpp:880-930): the daily reward icon's tooltip is common block 0x9b1, the
+    /// weekly one GetRewardCooldownTooltip of the reward room, each set by ASUIComponent::SetTooltipText (asuicomponent.cpp:211) into
+    /// the icon's _tooltipData. The movie authors both icons with a placeholder id ("toolTip", "tooltip"), so a text kept anywhere else
+    /// leaves the placeholder to the TooltipManager's hover, which shows the component's own data without asking the dialog.
+    /// </summary>
+    [Test]
+    [GameData]
+    [NonParallelizable]   // UiHost.Tooltips is static
+    public void HoveringTheRewardIconsShowsTheDailyAndWeeklyTextsNotTheMoviePlaceholders()
+    {
+        var room = Room(r => r.GroupType > 0 && r.SubRewardCount > 0 && r.UnionRewardId == 0, "a daily and weekly reward room");
+        var e = Make(room);
+        AddRecord(e, Rec(room.Id, subClears: 1));
+        e.C.Refresh();
+        string daily = Ms2.Quest.ClientFormat.Format(Tables().Common(0x9b1) ?? "");
+        string weekly = e.Panel.RewardCooldownTooltip(room.RewardRoomId);
+        Assert.That(daily, Is.Not.Empty, "common block 0x9b1");
+        Assert.That(weekly, Is.Not.Empty, "the reward room's cooldown tooltip");
+        var tips = new RecordingTooltips();
+        UiHost.Tooltips = tips;
+        try
+        {
+            Assert.That(Hover(e, tips, Child(e, "m_rewardIcon1")), Is.EqualTo(daily), "the daily reward icon");
+            Assert.That(Hover(e, tips, Child(e, "m_rewardIcon2")), Is.EqualTo(weekly), "the weekly reward icon");
+        }
+        finally { UiHost.Tooltips = null; }
+    }
+
+    /// <summary>UIDungeonRoomLimitTextGroup::AddText (@0x1412a9630, uidungeonroomdialog.cpp:503-515): a line with a tooltip is the new
+    /// label's SetTooltipText, shown by the movie on hover; a line without one leaves the label without tooltip data.</summary>
+    [Test]
+    [GameData]
+    public void ALimitLineTooltipIsTheLabelsOwnTooltipData()
+    {
+        var e = Make(Any());
+        e.Panel.Limits.Clear();
+        e.Panel.Limits.AddText("a", 0xffffff, "b");
+        e.Panel.Limits.AddText("c", 0xffffff, "");
+        Assert.That(TooltipText(e, e.Panel.Limits.Labels[0]), Is.EqualTo("b"));
+        Assert.That(Rt.IsNullish(e.Host.Get(e.Panel.Limits.Labels[1], "_tooltipData")), Is.True);
+    }
+
+    /// <summary>
+    /// Every tooltip the room panel shows is a client text: the reward icons, the find buttons, the sub tab bars and the limit labels
+    /// all take theirs through SetTooltipText (uidungeonroomdialog.cpp:513, :671, :832, :848, :894-917, :959, :1071). No shown,
+    /// tooltip-enabled component of the panel may keep a movie placeholder id (a bare ASCII word; the client's texts are sentences
+    /// or string keys; "null" and "#callback" hand the tooltip to the dialog or a tooltip function).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoShownTooltipOfTheRoomPanelIsAMoviePlaceholder()
+    {
+        var rooms = new[]
+        {
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SubRewardCount > 0 && r.UnionRewardId == 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SubRewardCount == 0 && r.RewardCount > 0 && r.UnionRewardId == 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.SeasonRankRewardId != 0),
+            Rooms().RoomList.FirstOrDefault(r => r.GroupType > 0 && r.HasMissions),
+        }.Where(r => r != null).Distinct().ToList();
+        if (rooms.Count == 0) Assert.Ignore("no group rooms");
+        int shown = 0;
+        foreach (var room in rooms)
+        {
+            var e = Make(room, before: x => { x.Model.Features.Add(0x71); x.Model.Features.Add(0x93); });
+            AddRecord(e, Rec(room.Id, subClears: 1));
+            e.C.Refresh();
+            var info = e.Host.Child("m_dungeonInfo") as AsDisplayObject;
+            var queue = new Queue<AsDisplayObject>();
+            queue.Enqueue(info);
+            while (queue.Count > 0)
+            {
+                var d = queue.Dequeue();
+                if (!Visible(e, d)) continue;
+                // "null" and "#callback" are the movie's own markers for a tooltip asked of the dialog or of a tooltip function
+                // (the reward slots' ASItemSlot::SetTooltipFunction), not texts
+                if (e.Host.Has(d, "enableTooltip") && TooltipText(e, d) is { } text && text != "null" && text != "#callback")
+                {
+                    shown++;
+                    Assert.That(System.Text.RegularExpressions.Regex.IsMatch(text, "^[A-Za-z]+$"), Is.False,
+                        $"room {room.Id}: {Rt.ToString(e.Host.Get(d, "name"))} shows the movie placeholder \"{text}\"");
+                }
+                if (d is AsContainer c) foreach (var k in c.Children) queue.Enqueue(k);
+            }
+        }
+        Assert.That(shown, Is.GreaterThan(0), "tooltips were checked");
+    }
+
+    /// <summary>
+    /// RefreshNormalReward / RefreshRoundReward (uidungeonroomdialog.cpp:892-893, :902-903, :915-916, :957-958): a room with a union
+    /// reward adds s_dungeonRoom_unionRewardInfo with the union room's name, CStringTable::FUN_141811980(0x14, union id), which finds
+    /// the row by the number its id parses to (union room 1006 is written "1006", not 8 digits). Every union reward room of the data
+    /// set, one room per union id: the reward icon's tooltip names it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryUnionRewardTooltipNamesTheUnionRoom()
+    {
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.UnionRewardId != 0).GroupBy(r => r.UnionRewardId).Select(g => g.First()).ToList();
+        var names = new GameStrings(packs, "en").SharedIds("stringfieldenterance");   // the client's numeric-id lookup (ReservedWords.Lookup)
+        if (rooms.Count == 0) Assert.Ignore("no union reward rooms");
+        var failed = new List<string>();
+        foreach (var room in rooms)
+        {
+            string name = names.GetValueOrDefault((int)room.UnionRewardId, "");
+            if (name.Length == 0) { failed.Add($"union {room.UnionRewardId}: no name row"); continue; }
+            var e = Make(room);
+            AddRecord(e, Rec(room.Id, subClears: 1));
+            e.C.Refresh();
+            string text = TooltipText(e, Child(e, "m_rewardIcon1")) ?? "";
+            if (!text.Contains(name)) failed.Add($"room {room.Id} union {room.UnionRewardId}: \"{text}\" lacks \"{name}\"");
+        }
+        Assert.That(failed, Is.Empty, $"{failed.Count} of {rooms.Count} union reward rooms");
     }
 
     [Test]
@@ -1173,5 +1327,146 @@ public class DungeonRoomPanelTests
             }
         }
         Assert.That(labels, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// RefreshMissionRank (@0x1412b2e70, uidungeonroomdialog.cpp:1060-1071): the mission tab's tooltip, the header and one line per
+    /// rank with its score, is set only when the room has a rank requirement (GetRankRequire != NULL). A mission room without one keeps
+    /// the text the tab had, here the movie's own (the tab of a room without missions, which RefreshMissionRank leaves alone). Every
+    /// group room with missions of the data set; the count without a requirement is printed.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheMissionTabTooltipIsSetOnlyForARoomWithARankRequirement()
+    {
+        var plain = Room(r => r.GroupType > 0 && !r.HasMissions, "a group room without missions");
+        var pe = Make(plain, before: x => x.Model.Features.Add(0x71));
+        string movie = Rt.ToString(pe.Host.Get(pe.Host.Get(Sub(pe, "m_subTabButton3"), "_tooltipData"), "text"));
+
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.HasMissions).ToList();
+        if (rooms.Count == 0) Assert.Ignore("no group room with missions");
+        int with = 0, without = 0;
+        foreach (var room in rooms)
+        {
+            var e = Make(room, before: x => x.Model.Features.Add(0x71));
+            e.C.Refresh();
+            var tab = Sub(e, "m_subTabButton3");
+            string text = Rt.ToString(e.Host.Get(e.Host.Get(tab, "_tooltipData"), "text"));
+            var req = Rooms().GetRankRequire(room);
+            if (req == null)
+            {
+                without++;
+                Assert.That(text, Is.EqualTo(movie), $"room {room.Id} (no rank requirement) keeps the tab's text");
+                continue;
+            }
+            with++;
+            Assert.That(text, Is.Not.EqualTo(movie), $"room {room.Id}");
+            Assert.That(text, Does.StartWith(e.C.CommonText("s_dungeonRoom_missionBar_tooltip")), $"room {room.Id}");
+            for (int i = 0; i < req.Count; i++)
+                Assert.That(text, Does.Contain(e.Panel.RankName(i + 1)).And.Contain(((int) req.GetScore(i)).ToString()), $"room {room.Id} rank {i + 1}");
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {rooms.Count} group rooms with missions, {with} with a rank requirement, {without} without; movie text \"{movie}\"");
+        Assert.That(with, Is.GreaterThan(0), "rooms with a rank requirement were checked");
+
+        // neither data set has a mission room without a rank table, so one is made: a field copy of a mission room whose rankTableID
+        // names no table (GetRankRequire null); its tab keeps the movie's text, no header-only tooltip
+        var copy = new DungeonRoomData();
+        foreach (var f in typeof(DungeonRoomData).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            f.SetValue(copy, f.GetValue(rooms[0]));
+        copy.RankTableIdRaw = uint.MaxValue;
+        Assert.That(Rooms().GetRankRequire(copy), Is.Null);
+        var ce = Make(copy, before: x => x.Model.Features.Add(0x71));
+        ce.C.Refresh();
+        Assert.That(Visible(ce, Sub(ce, "m_subTabButton3")), Is.True, "the mission tab is shown");
+        Assert.That(Rt.ToString(ce.Host.Get(ce.Host.Get(Sub(ce, "m_subTabButton3"), "_tooltipData"), "text")), Is.EqualTo(movie),
+            "a mission room without a rank requirement keeps the tab's text");
+    }
+
+    static Dictionary<string, string> Fields(Env e, object c)
+    {
+        var d = (AsObject) e.Host.Get(c, "_tooltipData");
+        return d.DynamicKeys.Where(k => k != "text").ToDictionary(k => k, k => Rt.ToString(d.GetDynamic(k)));
+    }
+
+    /// <summary>
+    /// ASUIComponent::SetTooltipText (asuicomponent.cpp:211-233) writes only the text of a component's existing _tooltipData: the data
+    /// the movie built from the authored tooltipData (the tooltip class, align, delays, offsets) stays, the same object. The reward
+    /// icons (:894-917) and the season rank tab (m_subTabButton4, :671) of a room with season rank and both reward icons shown.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void SetTooltipTextKeepsTheMoviesTooltipData()
+    {
+        var room = Room(r => r.GroupType > 0 && r.SeasonRankRewardId != 0 && r.SubRewardCount > 0, "season rank and a weekly reward");
+        var e = Make(room, before: x => { x.Model.Features.Add(0x71); x.Model.Features.Add(0x93); });
+        var parts = new (string Name, object C)[] { ("m_rewardIcon1", Child(e, "m_rewardIcon1")), ("m_rewardIcon2", Child(e, "m_rewardIcon2")), ("m_subTabButton4", Sub(e, "m_subTabButton4")) };
+        // the movie's own data, as the frame-script tooltipData setter left it before any client text
+        var fresh = Make(Room(r => r.GroupType > 0 && r.SeasonRankRewardId == 0 && r.SubRewardCount == 0 && !r.HasMissions, "a plain group room"));
+        var before = parts.Select(p => (Data: e.Host.Get(p.C, "_tooltipData"), Fields: Fields(e, p.C))).ToArray();
+        AddRecord(e, Rec(room.Id, subClears: 1));
+        e.C.Refresh();
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var (name, c) = parts[i];
+            Assert.That(Visible(e, c), Is.True, name + " shown");
+            Assert.That(e.Host.Get(c, "_tooltipData"), Is.SameAs(before[i].Data), name + ": the same _tooltipData object");
+            Assert.That(Fields(e, c), Is.EquivalentTo(before[i].Fields), name + ": the movie's fields stay");
+            Assert.That(TooltipText(e, c), Is.Not.Empty.And.Not.EqualTo("null"), name + ": the client's text");
+            TestContext.Out.WriteLine($"{name}: {string.Join(", ", before[i].Fields.Select(kv => kv.Key + "=" + kv.Value))}; text \"{TooltipText(e, c)}\"");
+        }
+        Assert.That(TooltipText(e, parts[2].C), Is.EqualTo(e.C.CommonText("s_dungeonRoom_seasonRankBar_tooltip")));
+        // the season tab's authored data (className export_common_tooltip_tooltipText, align topLeft, onDelay 300) as the movie stores it
+        var tab = Fields(e, parts[2].C);
+        Assert.That(tab["tooltip"], Is.EqualTo("export_common_tooltip_tooltipText"));
+        Assert.That(tab["onDelay"], Is.EqualTo("300"));
+        Assert.That(tab, Is.EquivalentTo(Fields(fresh, Sub(fresh, "m_subTabButton4"))), "the season tab's fields are the movie's own");
+    }
+
+    /// <summary>
+    /// UiHost's tooltip calls against the movie's UIComponent: SetTooltipText on a component with no _tooltipData sets tooltipData =
+    /// {id: text} (asuicomponent.cpp:222) and registers the component with the TooltipManager once (RegisterTooltip, m_bTooltip,
+    /// :247); SetTooltipOffset changes nothing without data (:240) and sets offsetX/offsetY with it; a null component is ignored.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void UiHostTooltipCallsFollowTheClientComponent()
+    {
+        var e = Make(Any());
+        // a movie component with no tooltip data the movie never registered (no rollOver listener)
+        AsDisplayObject c = null;
+        var queue = new Queue<AsDisplayObject>();
+        queue.Enqueue((AsDisplayObject) e.Host.Child("m_dungeonInfo"));
+        while (queue.Count > 0 && c == null)
+        {
+            var d = queue.Dequeue();
+            if (e.Host.Has(d, "enableTooltip") && Rt.IsNullish(e.Host.Get(d, "_tooltipData")) && !Rt.ToBoolean(e.Host.Invoke(d, "hasEventListener", "rollOver")))
+                c = d;
+            if (d is AsContainer k) foreach (var x in k.Children) queue.Enqueue(x);
+        }
+        Assert.That(c, Is.Not.Null, "a component without tooltip data");
+        var tm = e.Host.RT.GetClass("scaleform.ms2.manager.TooltipManager");
+        bool Listens() => Rt.ToBoolean(e.Host.Invoke(c, "hasEventListener", "rollOver"));
+
+        e.Host.SetTooltipOffset(c, 7, 9);
+        Assert.That(Rt.IsNullish(e.Host.Get(c, "_tooltipData")), Is.True, "no offset without data");
+
+        e.Host.SetTooltipText(c, "first");
+        var data = e.Host.Get(c, "_tooltipData");
+        Assert.That(Rt.ToString(e.Host.Get(data, "text")), Is.EqualTo("first"), "tooltipData = {id: text}");
+        Assert.That(Rt.ToString(e.Host.Get(data, "tooltip")), Is.EqualTo("export_common_tooltip_tooltipText"), "the movie's defaults for an {id} data");
+        Assert.That(Listens(), Is.True, "registered with the TooltipManager");
+
+        e.Host.Invoke(tm, "unregisterMouseEvent", c);
+        Assert.That(Listens(), Is.False);
+        e.Host.SetTooltipText(c, "second");
+        Assert.That(e.Host.Get(c, "_tooltipData"), Is.SameAs(data), "the existing data takes the text");
+        Assert.That(Rt.ToString(e.Host.Get(data, "text")), Is.EqualTo("second"));
+        Assert.That(Listens(), Is.False, "RegisterTooltip runs once per component");
+
+        e.Host.SetTooltipOffset(c, 7, 9);
+        Assert.That(Rt.ToNumber(e.Host.Get(data, "offsetX")), Is.EqualTo(7));
+        Assert.That(Rt.ToNumber(e.Host.Get(data, "offsetY")), Is.EqualTo(9));
+
+        Assert.DoesNotThrow(() => { e.Host.SetTooltipText(null, "x"); e.Host.SetTooltipOffset(null, 1, 1); e.Host.RegisterTooltip(null); });
     }
 }

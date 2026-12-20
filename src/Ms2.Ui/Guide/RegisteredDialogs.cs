@@ -184,6 +184,12 @@ public static class RegisteredDialogs
         "MainPlayerInfo",
         "ManufactureDialog",
         "ManufactureStatus",
+        // the GMS clients' Mushking Royale lobby (UI id 0x4fc0) and pass window (0x4fc1): the game menu's entry 50 toggles them by
+        // UI id, so the GMS client keeps both registered (the GMS2 x64 exe holds both classes, RTTI .?AVUIMapleSurvivalDialog@@
+        // and .?AVUIMapleSurvivalPassDialog@@, and their type names at 0x141931fc0 and 0x141932cd0). The KMS client has neither. The GMS2 guide event 600
+        // (feature SurvivalContents03) points at the menu entry while the pass window is closed.
+        "MapleSurvivalDialog",
+        "MapleSurvivalPassDialog",
         "MarketBillDialog",
         "MasteryDialog",
         "MentoringDialog",

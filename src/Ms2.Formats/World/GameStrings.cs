@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
@@ -175,8 +176,11 @@ public sealed class GameStrings
     }
 
     /// <summary>
-    /// The shared rows by numeric id (CStringTable::FUN_141811980's key): the ids that parse as an int, the first of two that
-    /// parse to the same number kept, a null text as "". Built once from <see cref="Shared"/>.
+    /// The shared rows by numeric id (CStringTable::FUN_141811980's key): the ids that parse as an int. The loader
+    /// (FUN_141814310, stringtable.cpp:1076) skips a row with empty text and stores the rest with CAtlMap::SetAt, so of two
+    /// rows that parse to the same number the later one wins; here the later in the rows' order. Such pairs of the shared
+    /// tables have one text (KMS npcname 02040998 and 2040998, SharedNameTablesTests), so that order never changes a name.
+    /// Built once from <see cref="Shared"/>.
     /// </summary>
     public IReadOnlyDictionary<int, string> SharedIds(string name)
     {
@@ -187,7 +191,7 @@ public sealed class GameStrings
         var rows = Shared(name);
         var t = new Dictionary<int, string>(rows.Count);
         foreach (var (k, v) in rows)
-            if (int.TryParse(k, out int n)) t.TryAdd(n, v ?? "");
+            if (!string.IsNullOrEmpty(v) && int.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)) t[n] = v;
         lock (set)
         {
             if (set.Ids.TryGetValue(key, out var had)) return had;

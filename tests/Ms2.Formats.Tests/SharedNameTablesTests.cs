@@ -79,6 +79,24 @@ public class SharedNameTablesTests
         }
     }
 
+    /// <summary>
+    /// The int view follows the client's loader (CStringTable FUN_141814310, stringtable.cpp:1076): a row with empty text is not
+    /// stored, and of two rows whose ids parse to the same number the later one is (CAtlMap::SetAt). The data sets have neither
+    /// case with two texts, so made rows show it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void SharedIdsSkipEmptyRowsAndKeepTheLaterRow()
+    {
+        using var packs = new PackSet(DataSets.Dir());   // its own shared set: the made table reaches no other test
+        var strings = new GameStrings(packs, "en");
+        strings.Adopt("madeids", new Dictionary<string, string>
+        {
+            ["00000005"] = "first", ["5"] = "later", ["00000007"] = "seven", ["7"] = "", ["8"] = null, ["word"] = "x",
+        });
+        Assert.That(strings.SharedIds("madeids"), Is.EquivalentTo(new Dictionary<int, string> { [5] = "later", [7] = "seven" }));
+    }
+
     [Test]
     [GameData]
     public void SharedRowsAreTheTableRows()
@@ -98,10 +116,19 @@ public class SharedNameTablesTests
             var shared = strings.Shared(n);
             Assert.That(shared, Is.EquivalentTo(table), n);
             Assert.That(new GameStrings(packs, "en").Shared(n), Is.SameAs(shared), n + ": one rows object per data set");
-            // the int view ReservedWords.Lookup built from the table itself before
+            // the client's int view (CStringTable FUN_141814310): empty rows skipped, SetAt by the number the id parses to, the
+            // later row winning. Two rows of one number have one text (KMS npcname: 02040998 and 2040998), so the rows' order
+            // never changes a name
             var ids = new Dictionary<int, string>();
+            List<string> same = new(), differ = new();
             foreach (var (k, v) in table)
-                if (int.TryParse(k, out int id) && !ids.ContainsKey(id)) ids[id] = v ?? "";
+            {
+                if (string.IsNullOrEmpty(v) || !int.TryParse(k, out int id)) continue;
+                if (ids.TryGetValue(id, out var had)) (had == v ? same : differ).Add(k);
+                ids[id] = v;   // SetAt: the later row
+            }
+            if (same.Count != 0) TestContext.Out.WriteLine($"{DataSets.Name}: {n} rows whose number an earlier row with the same text has: {string.Join(" ", same)}");
+            Assert.That(differ, Is.Empty, n + ": ids that parse to a number an earlier row with another text has");
             Assert.That(strings.SharedIds(n), Is.EquivalentTo(ids), n);
             var words = new ReservedWords(new GameStrings(packs, "en"), null);
             foreach (var id in ids.Keys.Take(500)) Assert.That(words.Lookup(n, id), Is.EqualTo(ids[id]), $"{n} {id}");

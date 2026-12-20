@@ -544,7 +544,8 @@ public sealed class DungeonRoomDialogController : UiController
     /// the panel's banner (ASTooltip(1, 2), align 5); "m_requireCondition" the achievement tooltip when the room needs one
     /// (<see cref="ShowAchieveTooltip"/>), else the VIP text when the room is limited to VIP (<see cref="ShowVipTooltip"/>);
     /// "m_cooldownIcon" the expire date of the record of the room's reward room (<see cref="CooldownTooltip"/>); "m_seasonSummary" m_188
-    /// (text tooltip, align 7). The panel's reward, find and sub tab bar texts are answered by their names.
+    /// (text tooltip, align 7). The panel's reward icon, find button, sub tab bar and limit label texts are not answered here: the client
+    /// writes them into each component's tooltipData (ASUIComponent::SetTooltipText, <see cref="UiHost.SetTooltipText"/>).
     /// </summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
@@ -572,11 +573,6 @@ public sealed class DungeonRoomDialogController : UiController
                 return null;
             case "m_cooldownIcon":
                 return CooldownTooltip();
-        }
-        if (Panel?.TooltipText(name) is { } text)
-        {
-            var t = new AsTooltip();
-            return t.ApplyTextTooltip(text) ? t : null;
         }
         return null;
     }
