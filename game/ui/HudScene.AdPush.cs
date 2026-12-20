@@ -83,6 +83,7 @@ public partial class HudScene
             FieldLimitsAdPush = () => live.FieldHasLimitContent(0x80),
             EnsureDialog = EnsureAdPush,
             ActiveDialog = () => adPush,
+            LimitedBought = p => MeratMarketDialog?.OnProductSelected(p),
             FindPendingProduct = idx => liveShop?.Purchases is { Items: var items } && idx >= 0 && idx < items.Count ? items[idx].Product : null,
         };
         adPushFlow = flow;

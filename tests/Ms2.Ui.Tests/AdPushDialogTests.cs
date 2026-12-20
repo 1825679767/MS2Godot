@@ -314,6 +314,42 @@ public sealed class AdPushDialogTests
     }
 
     [Test]
+    public void ABoughtLimitedProductShowsInTheMarketAndABasketUgcTakesItsCounts()
+    {
+        // CMeratMarketMan::OnBuySucceeded (meratmarketman.cpp:2617-2665): the lookup without a pending row also reads the
+        // basket (FUN_140d57150 :1095), a ugc product takes m_n3c/m_n40 (:2637), a limited premium one reaches
+        // UIMeratMarketDialog::OnProductSelected (:2648) before the ad dialog, an unlimited one does not.
+        var held = new MeratHeldProducts();
+        var ugc = new MeratProduct { Kind = 1, Key = new MeratKey(0, 9001), Ugc = new MeratUgcProduct { Uid = 9001, State = 2, Value3c = 1, Value40 = 2 } };
+        var limited = MakeAdProduct(8001, limit: 10, sold: 2);
+        var plain = MakeAdProduct(8002, limit: 0);
+        Assert.That(held.AddBasketLine(new MeratBasketEntry { Product = ugc }), Is.True);
+        Assert.That(held.AddBasketLine(new MeratBasketEntry { Product = limited }), Is.True);
+        Assert.That(held.AddBasketLine(new MeratBasketEntry { Product = plain }), Is.True);
+        var shown = new List<MeratProduct>();
+        var flow = new AdPushCoordinator { Held = held, LimitedBought = shown.Add, FindPendingProduct = _ => null };
+
+        var failed = new MeretMarketPacket { Mode = 0x1f, Error = 0x88, Ugc3c = 7, Ugc40 = 8, Buy = new MeretMarketBuy { UgcId = 9001 } };
+        Assert.That(flow.OnBuySucceeded(failed), Is.False);
+        var unknown = new MeretMarketPacket { Mode = 0x1e, Ugc3c = 7, Ugc40 = 8, Buy = new MeretMarketBuy { UgcId = 9999 } };
+        Assert.That(flow.OnBuySucceeded(unknown), Is.False);
+        Assert.That((ugc.Ugc.Value3c, ugc.Ugc.Value40), Is.EqualTo((1, 2)), "a failed or unknown answer changes nothing");
+
+        var boughtUgc = new MeretMarketPacket { Mode = 0x1e, Ugc3c = 7, Ugc40 = 8, Buy = new MeretMarketBuy { UgcId = 9001 } };
+        Assert.That(flow.OnBuySucceeded(boughtUgc), Is.True);
+        Assert.That((ugc.Ugc.Value3c, ugc.Ugc.Value40), Is.EqualTo((7, 8)));
+
+        var boughtPlain = new MeretMarketPacket { Mode = 0x1e, BuyCount = 1, SoldCount = 5, Buy = new MeretMarketBuy { PremiumId = 8002 } };
+        Assert.That(flow.OnBuySucceeded(boughtPlain), Is.True);
+        Assert.That(shown, Is.Empty, "an unlimited product does not refresh the market dialog");
+
+        var boughtLimited = new MeretMarketPacket { Mode = 0x1e, BuyCount = 1, SoldCount = 3, Buy = new MeretMarketBuy { PremiumId = 8001 } };
+        Assert.That(flow.OnBuySucceeded(boughtLimited), Is.True);
+        Assert.That(shown, Is.EqualTo(new[] { limited }));
+        Assert.That((limited.Premium.BuyCount, limited.Premium.SoldCount), Is.EqualTo((1, 3)));
+    }
+
+    [Test]
     public void AdPushCoordinator_LevelAchieveAndBuySucceededPathsFollowClientRules()
     {
         long now = 1000;
