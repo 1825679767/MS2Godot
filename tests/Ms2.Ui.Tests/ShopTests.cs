@@ -706,9 +706,32 @@ public class ShopTests
         Assert.That(boxes.Count, Is.EqualTo(2));
     }
 
+    /// <summary>OnBuySucceeded (meratmarketman.cpp:2643-2647): the answer's sold count goes to the home count of a type 6
+    /// product and to the sold count of any other, so the next buy of a product the answer sold out is refused by
+    /// CanBuyPremiumProduct's sold-out check (:1756) with a notice and no bill or packet.</summary>
+    [Test]
+    [GameData]
+    public void ABoughtAnswersSoldCountMakesTheNextBuySoldOut()
+    {
+        foreach (int type in new[] { 3, 6 })
+        {
+            var prem = new PremiumProduct { Id = 7301, Type = type, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, LimitCount = 2 };
+            var (c, _, _, bill, sent, notices, _) = MeratBill(prem);
+            bill.Buy(bill, new Dictionary<int, long>());
+            Assert.That(sent.Count, Is.EqualTo(1));
+            c.OnMeretMarket(MeretMarketPacket.Read(new Maple2.PacketLib.Tools.ByteReader(MeretMarketPacket.WriteSucceeded(sent[0], 1, 2, 0, 0))));
+            Assert.That((prem.BuyCount, prem.SoldCount, prem.HomeSoldCount), Is.EqualTo(type == 6 ? (1, 0, 2) : (1, 2, 0)), $"type {type}");
+            MarketBillParam again = null;
+            c.OpenMarketBill += b => again = b;
+            notices.Clear();
+            Assert.That(c.BuyMeratItem(7301), Is.False, $"type {type}: sold out after the answer");
+            Assert.That((notices.Count, again, sent.Count), Is.EqualTo((1, (MarketBillParam)null, 1)));
+        }
+    }
+
     /// <summary>Shop with one star product (Id 7201, price 500, sale 400) and the bill opened for it; the queue's sends are collected.</summary>
     (ShopController c, UiHost h, UiModel model, MarketBillParam bill, List<MeretMarketBuy> sent, List<string> notices, List<(string, string)> boxes)
-        MeratBill(PremiumProduct prem = null, Action<ShopController> setup = null)
+        MeratBill(PremiumProduct prem = null, Action<ShopController> setup = null, bool opens = true)
     {
         Packs();
         var model = NewModel();
@@ -729,7 +752,8 @@ public class ShopTests
         model.Player.Merats = 100000;
         MarketBillParam bill = null;
         c.OpenMarketBill += b => bill = b;
-        Assert.That(c.BuyMeratItem(prem.Id), Is.True);
+        Assert.That(c.BuyMeratItem(prem.Id), Is.EqualTo(opens));
+        if (!opens) Assert.That(bill, Is.Null, "a refused click opens no bill");
         return (c, h, model, bill, sent, notices, boxes);
     }
 
@@ -783,9 +807,8 @@ public class ShopTests
             new PremiumProduct { Id = 7303, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 3 },
         })
         {
-            (c, _, model, bill, sent, notices, boxes) = MeratBill(limited, s => s.HasAchieve = (_, _) => false);
-            model.Player.Level = 10;
-            bill.Buy(bill, new Dictionary<int, long>());
+            // the click checks it first (BuyMeratItem's CanBuyPremiumProduct, uishopdialog.cpp:2495): no bill, nothing sent
+            (c, _, model, bill, sent, notices, boxes) = MeratBill(limited, s => s.HasAchieve = (_, _) => false, opens: false);
             Assert.That(sent, Is.Empty, $"product {limited.Id}");
             Assert.That(c.Purchases.Running, Is.False);
         }
@@ -2499,23 +2522,21 @@ public class ShopTests
     [GameData]
     public void CanBuyMeratChecksJobMaskPcBangGradeAndSaleDatesLikeClient()
     {
+        // BuyMeratItem runs CanBuyPremiumProduct before the bill (uishopdialog.cpp:2495): a refused product opens no bill
         // Matching job bit (Knight = 10 -> bit 2), PC bang grade 2, and inside sale window all pass
         var okPrem = new PremiumProduct
         {
             Id = 7401, Type = 2, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400,
             JobMask = 2, PcBangLevel = 2, StartDate = 1000, EndDate = 2000, EventStart = 500, EventEnd = 999,
         };
-        var (c, _, model, bill, sent, notices, _) = MeratBill(okPrem, s => { s.ServerTime = () => 1500; s.PcBangGrade = () => 2; });
-        model.Player.JobGroup = 10;
+        var (c, _, model, bill, sent, notices, _) = MeratBill(okPrem, s => { s.ServerTime = () => 1500; s.PcBangGrade = () => 2; s.Model.Player.JobGroup = 10; });
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(sent.Count, Is.EqualTo(1), "matching job, PC bang grade and sale date send one buy packet");
         Assert.That(notices, Is.Empty);
 
         // Wrong job bit: refused with s_meratmarket_error_buy_limit_job_detail and nothing sent
         (c, _, model, bill, sent, notices, _) = MeratBill(
-            new PremiumProduct { Id = 7402, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 2 });
-        model.Player.JobGroup = 20;
-        bill.Buy(bill, new Dictionary<int, long>());
+            new PremiumProduct { Id = 7402, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, JobMask = 2 }, opens: false);
         Assert.That(sent, Is.Empty);
         Assert.That(notices.Count, Is.EqualTo(1));
 
@@ -2524,8 +2545,7 @@ public class ShopTests
         {
             (c, _, model, bill, sent, notices, _) = MeratBill(
                 new PremiumProduct { Id = 7403, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, PcBangLevel = 2 },
-                s => s.PcBangGrade = () => grade);
-            bill.Buy(bill, new Dictionary<int, long>());
+                s => s.PcBangGrade = () => grade, opens: false);
             Assert.That(sent, Is.Empty, $"pcBang grade {grade} sends nothing");
             Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(key) }));
         }
@@ -2535,15 +2555,13 @@ public class ShopTests
         {
             (c, _, model, bill, sent, notices, _) = MeratBill(
                 new PremiumProduct { Id = 7404, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, StartDate = 1000, EndDate = 2000 },
-                s => s.ServerTime = () => now);
-            bill.Buy(bill, new Dictionary<int, long>());
+                s => s.ServerTime = () => now, opens: false);
             Assert.That(sent, Is.Empty, $"server time {now} outside [1000..2000] sends nothing");
             Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0xa17) }));
         }
         (c, _, model, bill, sent, notices, _) = MeratBill(
             new PremiumProduct { Id = 7405, Type = 2, ItemId = 11400003, Currency = 1, Price = 500, SalePrice = 400, StartDate = 2000, EndDate = 3000, EventStart = 1000, EventEnd = 1999 },
-            s => s.ServerTime = () => 1500);
-        bill.Buy(bill, new Dictionary<int, long>());
+            s => s.ServerTime = () => 1500, opens: false);
         Assert.That(sent, Is.Empty, "event period before sale start sends nothing");
         Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0xa17) }));
     }

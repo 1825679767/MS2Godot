@@ -1351,7 +1351,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>
     /// BuyMeratItem (@0x141b05cd0, uishopdialog.cpp:2473): needs the star point event, a star item of group 0; a product at its
-    /// buy limit only notice 0xa17 (StartMeratItem for one not shown sold out is STILL-OPEN); not enough currency a notice; else one bill row (name, sale price, pay type, star point text)
+    /// buy limit only notice 0xa17 (StartMeratItem for one not shown sold out is STILL-OPEN); one CanBuyPremiumProduct refuses (sold out, job, level, selling
+    /// window: <see cref="CanBuyMerat"/>, :2495) its notice; not enough currency a notice; else one bill row (name, sale price, pay type, star point text)
     /// with source kind 4 goes to the bill dialog; its buy callback queues the packet (CMeratMarketBuy::FUN_140d604c0: key,
     /// option, quantity 1, price, star point, pay type; type 6 home fields and type 7/8 random rate not read here: the products'
     /// source of them is STILL-OPEN) and starts the queue.
@@ -1364,6 +1365,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (prem == null || group != 0) return false;
         long price = MeratSalePrice(prem);
         if (MeratBuyLimitReached(prem)) { SystemNotice?.Invoke(Common(0xa17)); return false; }
+        if (!CanBuyMerat(prem)) return false;   // CanBuyPremiumProduct(product, 1) before the price check (uishopdialog.cpp:2495)
         int currency = MeratUiCurrency(prem);
         if (!HasEnoughCurrency(currency, price, 0))
         {
@@ -1391,12 +1393,19 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// (<see cref="MeratHeldProducts.RefreshAfterBuyFailure"/>): the buy echoed and the error.</summary>
     public Action<Ms2.Net.Packets.MeretMarketBuy, int> BuyFailed;
 
-    /// <summary>OnBuySucceeded / OnBuyFailed (0x6C): the queue takes the answer; a bought product's buy count follows the answer;
+    /// <summary>OnBuySucceeded / OnBuyFailed (0x6C): the queue takes the answer; a bought product's buy and sold counts follow the answer;
     /// a failure then refreshes what shows the product (OnBuyFailed @0x140d5f190, meratmarketman.cpp:2675).</summary>
     public void OnMeretMarket(Ms2.Net.Packets.MeretMarketPacket p)
     {
         if (p?.Buy == null) return;
-        if (p.Succeeded && FindMeratItem(p.Buy.PremiumId)?.Product is { } prem) prem.BuyCount = p.BuyCount;   // OnBuySucceeded (meratmarketman.cpp:2647); the sold count is STILL-OPEN
+        if (p.Succeeded && FindMeratItem(p.Buy.PremiumId)?.Product is { } prem)
+        {
+            // OnBuySucceeded (meratmarketman.cpp:2643-2647): the buy count, and the sold count of the answer goes to the home
+            // count for type 6, else to the sold count, so CanBuyMerat's sold-out check sees the buy
+            prem.BuyCount = p.BuyCount;
+            if (prem.Type == 6) prem.HomeSoldCount = p.SoldCount;
+            else prem.SoldCount = p.SoldCount;
+        }
         Purchases.OnAnswer(p);
         if (!p.Succeeded) BuyFailed?.Invoke(p.Buy, p.Error);
     }
