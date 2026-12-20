@@ -747,6 +747,33 @@ public class DungeonRoomPanelTests
         Assert.That(shown, Is.GreaterThan(0), "tooltips were checked");
     }
 
+    /// <summary>
+    /// RefreshNormalReward / RefreshRoundReward (uidungeonroomdialog.cpp:892-893, :902-903, :915-916, :957-958): a room with a union
+    /// reward adds s_dungeonRoom_unionRewardInfo with the union room's name, CStringTable::FUN_141811980(0x14, union id), which finds
+    /// the row by the number its id parses to (union room 1006 is written "1006", not 8 digits). Every union reward room of the data
+    /// set, one room per union id: the reward icon's tooltip names it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryUnionRewardTooltipNamesTheUnionRoom()
+    {
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.UnionRewardId != 0).GroupBy(r => r.UnionRewardId).Select(g => g.First()).ToList();
+        var names = new GameStrings(packs, "en").SharedIds("stringfieldenterance");   // the client's numeric-id lookup (ReservedWords.Lookup)
+        if (rooms.Count == 0) Assert.Ignore("no union reward rooms");
+        var failed = new List<string>();
+        foreach (var room in rooms)
+        {
+            string name = names.GetValueOrDefault((int)room.UnionRewardId, "");
+            if (name.Length == 0) { failed.Add($"union {room.UnionRewardId}: no name row"); continue; }
+            var e = Make(room);
+            AddRecord(e, Rec(room.Id, subClears: 1));
+            e.C.Refresh();
+            string text = TooltipText(e, Child(e, "m_rewardIcon1")) ?? "";
+            if (!text.Contains(name)) failed.Add($"room {room.Id} union {room.UnionRewardId}: \"{text}\" lacks \"{name}\"");
+        }
+        Assert.That(failed, Is.Empty, $"{failed.Count} of {rooms.Count} union reward rooms");
+    }
+
     [Test]
     [GameData]
     public void TheExtraRewardButtonIsShownOnlyWithAnExtraRewardTicket()

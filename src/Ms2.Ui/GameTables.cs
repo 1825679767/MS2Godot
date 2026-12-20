@@ -2092,8 +2092,19 @@ public sealed partial class GameTables
     public string NpcFunctionName(int npcId) => npcFunctionNames.TryGetValue(npcId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
     /// <summary>An interact object's name (string table 16 "interactName", table/string.xml, by the 8-digit object id); null = none.</summary>
     public string InteractName(int objectId) => interactNames.TryGetValue(objectId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
-    /// <summary>A dungeon room's name (string table 20 "stringFieldEnterance", by room id); null = none.</summary>
-    public string FieldEnteranceName(int roomId) => fieldEnterances.TryGetValue(roomId.ToString("D8", CultureInfo.InvariantCulture), out var n) ? n : null;
+    /// <summary>A dungeon room's name (string table 20 "stringFieldEnterance", by room id); null = none. CStringTable::FUN_141811980(0x14, id)
+    /// keys the table by the number the id parses to, so a row written "1006" (a union reward room) is found as well as an 8-digit one;
+    /// the first of two rows that parse to the same number is kept.</summary>
+    public string FieldEnteranceName(int roomId) => (fieldEnteranceIds ??= NumericIds(fieldEnterances)).TryGetValue(roomId, out var n) ? n : null;
+    IReadOnlyDictionary<int, string> fieldEnteranceIds;
+
+    static Dictionary<int, string> NumericIds(IReadOnlyDictionary<string, string> rows)
+    {
+        var t = new Dictionary<int, string>(rows.Count);
+        foreach (var (k, v) in rows)
+            if (int.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) t.TryAdd(id, v);
+        return t;
+    }
     /// <summary>A race's name (string table 17 "raceName", parser raceName: by <see cref="Ms2.Formats.World.NpcTable.RaceKeys"/>); null = none.</summary>
     public string RaceName(int race) => Ms2.Formats.World.NpcTable.RaceName(raceNames, race);
     /// <summary>The map's display name (string table mapname, id = 8-digit map id); null when unknown.</summary>
