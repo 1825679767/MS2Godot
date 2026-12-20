@@ -28,6 +28,10 @@ public sealed record NpcShopGivePointEvent(int Id, int ShopId, byte Type, string
 /// discount (m_d4, 1/10000) OnStart keeps under the shop id in CGameEventValueNpcShopResetPriceSale; its end removes it.</summary>
 public sealed record NpcShopResetPriceSaleEvent(int Id, int ShopId, int Rate);
 
+/// <summary>One GameEventNpcShopTalk (commonfiles/gameevent.cpp:5277-5326): event id, the shop (m_d0) and its talk text id (m_d4,
+/// string table 0x40) OnStart keeps under the shop id in CGameEventValueNpcShopTalk; its end (vfunc_6) removes the shop's one.</summary>
+public sealed record NpcShopTalkEvent(int Id, int ShopId, int TextId);
+
 /// <summary>One GameEventSaleEnchant (commonfiles/gameevent.cpp:1183): event id and sale rate (CGameRule::SetSaleEnchantRate, /10000).</summary>
 public sealed record SaleEnchantEvent(int Id, int Rate);
 /// <summary>One GameEventGuildSkillSale (commonfiles/gameevent.cpp:3218, vfunc_4 @0x1403c7090): event id and the rate (m_d0, 1/10000) OnStart
@@ -943,9 +947,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.PetMastery, id, rate, TamingRate: r.ReadInt()));
                 return true;
             }
-            case "SaleChat": case "NpcShopTalk":
+            case "SaleChat":
                 r.ReadInt(); r.ReadInt(); r.ReadInt();
                 return true;
+            case "NpcShopTalk":   // :5324: id, I shop id (m_d0), I text id (m_d4)
+            {
+                int id = r.ReadInt(), shop = r.ReadInt(), text = r.ReadInt();
+                contexts?.Add(new NpcShopTalkEvent(id, shop, text));
+                return true;
+            }
             case "NpcShopResetPriceSale":   // :5425: id, I shop id (m_d0), I rate (m_d4)
             {
                 int id = r.ReadInt(), shop = r.ReadInt(), rate = r.ReadInt();

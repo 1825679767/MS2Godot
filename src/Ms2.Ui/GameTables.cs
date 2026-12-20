@@ -1543,6 +1543,10 @@ public sealed partial class GameTables
     /// <summary>CStringTable::FUN_141811980(0x53, id): string table 83 "stringShopTitle", a shop's title by shop id; "" when unknown.</summary>
     public string ShopTitle(int id) => Lazy(ref shopTitles, "stringshoptitle", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
     Dictionary<string, string> categoryNames, shopTitles;
+    /// <summary>CStringTable::FUN_141811980(0x40, id): string table 64 "StringBoardText" (an npc shop's event talk, GetTalk); "" when
+    /// unknown.</summary>
+    public string StringBoardText(int id) => Lazy(ref boardTexts, "stringboardtext", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
+    Dictionary<string, string> boardTexts;
     /// <summary>CStringTable::FUN_141811980(0x4d, id): string table 77 "jobGroupName", a job group's name (1 Beginner, 10
     /// Knight ... 110, 999); "" when unknown.</summary>
     public string JobGroupName(int id) => Lazy(ref jobGroupNames, "jobgroupname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";

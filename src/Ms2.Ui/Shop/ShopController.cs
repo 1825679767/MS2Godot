@@ -762,6 +762,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             data.Add(("coinAmount", GachaCoinValue()));
         }
         Host.Invoke(shop, "initData", Host.Obj(data.ToArray()));
+        if (info.ShopType == 1) BindTalk(gender);
         if (info.ShopType == 3) BindWebGuideButton("m_webGuideButton", 0, shop);   // BindWebGuideButton(m_spShop, ..., 0), uishopdialog.cpp:885
         OpenAvatar();
         if (info.ShopType == 3) Host.Invoke(shop, "alignTopButtons");   // bAlignTop, uishopdialog.cpp:908-910
@@ -811,6 +812,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         info = new ShopInfo { ResetEnable = false, HideReset = true };
         resetPrice = 0;
         shop = null;
+        talk = null;
         shopEnabled = true;
         // SendNpcTalkMode0 (@0x141b1feb0, uitalkcinematic.cpp:1441) returns at once when no talk is open: a close after the talk
         // ended (walking away) sends nothing
@@ -1738,16 +1740,52 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     bool saleDirty, resetSaleDirty;   // m_dirty bits 1 (premium sale) and 2 (reset price sale)
 
+    object talk;   // m_spTalk: the npc picture's text field of a type 1 shop
+
+    /// <summary>The type 1 open (uishopdialog.cpp:874-881): m_npcImage's picture of the npc's gender, its textField taken as
+    /// the talk and set to <see cref="GetTalk"/> with the welcome. A movie without them binds none.</summary>
+    void BindTalk(string gender)
+    {
+        if (gender.Length == 0) return;
+        var image = Host.Get(shop, "m_npcImage");
+        if (Rt.IsNullish(image)) return;
+        var picture = Host.Get(image, gender);
+        if (Rt.IsNullish(picture)) return;
+        var field = Host.Get(picture, "textField");
+        talk = Rt.IsNullish(field) ? null : field;
+        SetTalk(GetTalk(info.ShopId, true));
+    }
+
+    /// <summary>GetTalk (@0x141b03470, uishopdialog.cpp:3240): the shop's NpcShopTalk event text (string table 64,
+    /// StringBoardText), else with <paramref name="welcome"/> s_shop_npc_talk_welcome, else empty.</summary>
+    public string GetTalk(int shopId, bool welcome)
+    {
+        uint textId = ShopEvents.Talk(shopId);
+        if (textId > 0) return Model.Tables.StringBoardText((int)textId);
+        return welcome ? Common("s_shop_npc_talk_welcome") : "";
+    }
+
+    /// <summary>SetTalk (@0x141b035c0, :3253): the talk's html text, none bound: nothing.</summary>
+    void SetTalk(string text)
+    {
+        if (talk == null) return;
+        Host.Set(talk, "htmlText", text);
+    }
+
+    /// <summary>The talk text field the shop bound (null: none), for tests.</summary>
+    public object Talk => talk;
+
     /// <summary>
     /// GameEventChanged (@0x141b039a0, uishopdialog.cpp:3340), on NotifyGameEventChanged (type 0 added, 1 removed, 2 updated):
     /// with the shop shown, a PremiumMarketSale added or removed marks the star items dirty, an NpcShopResetPriceSale one the
-    /// reset price; <see cref="Process"/> refreshes them. The NpcShopTalk one sets the talk of a type 1 shop, whose npc talk
-    /// field is not ported.
+    /// reset price; <see cref="Process"/> refreshes them. An NpcShopTalk one sets the talk of a type 1 shop again (none bound:
+    /// nothing).
     /// </summary>
     public void GameEventChanged(int id, string name, int type)
     {
         if (shop == null || name == null || (type != 0 && type != 1)) return;
-        if (name.Equals("PremiumMarketSale", StringComparison.OrdinalIgnoreCase)) saleDirty = true;
+        if (name.Equals("NpcShopTalk", StringComparison.OrdinalIgnoreCase)) { if (talk != null) SetTalk(GetTalk(info.ShopId, true)); }
+        else if (name.Equals("PremiumMarketSale", StringComparison.OrdinalIgnoreCase)) saleDirty = true;
         else if (name.Equals("NpcShopResetPriceSale", StringComparison.OrdinalIgnoreCase)) resetSaleDirty = true;
     }
 

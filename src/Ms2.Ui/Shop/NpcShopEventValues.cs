@@ -40,16 +40,19 @@ public sealed record NpcShopGivePoint(int Type, int GiveItemId, uint NormalPerce
 }
 
 /// <summary>
-/// CGameEventValueNpcShopGivePoint and CGameEventValueNpcShopResetPriceSale (commonfiles/gameeventvalue.cpp:1238-1265): the running
-/// GameEventNpcShopGivePoint contexts and GameEventNpcShopResetPriceSale rates, by shop id. An event's OnStart sets its shop's slot
-/// (SetAt: a later one replaces it), its end (vfunc_6) removes the shop's slot (gameevent.cpp:5340-5435).
+/// CGameEventValueNpcShopGivePoint, CGameEventValueNpcShopResetPriceSale and CGameEventValueNpcShopTalk (commonfiles/gameeventvalue.cpp:
+/// 1204-1265): the running GameEventNpcShopGivePoint contexts, GameEventNpcShopResetPriceSale rates and GameEventNpcShopTalk text
+/// ids, by shop id. An event's OnStart sets its shop's slot (SetAt: a later one replaces it), its end (vfunc_6) removes the shop's
+/// slot (gameevent.cpp:5277-5435).
 /// </summary>
 public sealed class NpcShopEventValues
 {
     readonly Dictionary<int, NpcShopGivePoint> givePoints = new();
     readonly Dictionary<int, uint> resetSales = new();
+    readonly Dictionary<int, uint> talks = new();
     readonly HeldEventContexts<NpcShopGivePointEvent> givePointEvents = new(e => e.Id);
     readonly HeldEventContexts<NpcShopResetPriceSaleEvent> resetSaleEvents = new(e => e.Id);
+    readonly HeldEventContexts<NpcShopTalkEvent> talkEvents = new(e => e.Id);
 
     public NpcShopEventValues()
     {
@@ -61,6 +64,8 @@ public sealed class NpcShopEventValues
         givePointEvents.Ended += e => givePoints.Remove(e.ShopId);
         resetSaleEvents.Started += e => resetSales[e.ShopId] = (uint)e.Rate;
         resetSaleEvents.Ended += e => resetSales.Remove(e.ShopId);
+        talkEvents.Started += e => talks[e.ShopId] = (uint)e.TextId;     // OnStart: Set(m_d0, m_d4) (gameevent.cpp:5304)
+        talkEvents.Ended += e => talks.Remove(e.ShopId);                // vfunc_6: Remove(m_d0)
     }
 
     /// <summary>CGameEventValueNpcShopGivePoint::Get (Lookup): the shop's give-point context, null without one.</summary>
@@ -69,19 +74,25 @@ public sealed class NpcShopEventValues
     /// <summary>CGameEventValueNpcShopResetPriceSale::Get: the shop's reset price discount (1/10000), 0 without one.</summary>
     public uint ResetPriceSale(int shopId) => resetSales.GetValueOrDefault(shopId);
 
+    /// <summary>CGameEventValueNpcShopTalk::Get (@0x1404271c0, gameeventvalue.cpp:1224): the shop's talk text id, 0 without one.</summary>
+    public uint Talk(int shopId) => talks.GetValueOrDefault(shopId);
+
     /// <summary>One GameEvent message: kinds 0 and 1 start, 2 ends, 3 ends the old event and starts the new one.</summary>
     public void Apply(GameEventMessage m)
     {
         if (m == null) return;
         givePointEvents.Apply(m);
         resetSaleEvents.Apply(m);
+        talkEvents.Apply(m);
     }
 
     public void Clear()
     {
         givePointEvents.Clear();
         resetSaleEvents.Clear();
+        talkEvents.Clear();
         givePoints.Clear();
         resetSales.Clear();
+        talks.Clear();
     }
 }

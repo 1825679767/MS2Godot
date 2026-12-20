@@ -497,6 +497,63 @@ public class ShopTests
         Assert.That(v.ResetPriceSale(106), Is.Zero, "a session reset ends every event");
     }
 
+    /// <summary>CGameEventValueNpcShopTalk (gameeventvalue.cpp:1204-1265): OnStart sets the shop's text id (gameevent.cpp:5304),
+    /// a later one replaces it, the end removes it, and a session reset clears them all.</summary>
+    [Test]
+    public void NpcShopTalkValuesFollowTheEventsOfEachShop()
+    {
+        var v = new NpcShopEventValues();
+        v.Apply(ShopEventMessage(0, new NpcShopTalkEvent(41, 106, 72), new NpcShopTalkEvent(42, 107, 73)));
+        Assert.That(v.Talk(106), Is.EqualTo(72u));
+        Assert.That(v.Talk(107), Is.EqualTo(73u));
+        Assert.That(v.Talk(108), Is.Zero);
+        v.Apply(ShopEventMessage(1, new NpcShopTalkEvent(43, 106, 76)));
+        Assert.That(v.Talk(106), Is.EqualTo(76u), "a later event replaces the text");
+        v.Apply(ShopEventEnd(43));
+        Assert.That(v.Talk(106), Is.Zero);
+        Assert.That(v.Talk(107), Is.EqualTo(73u), "another shop keeps its text");
+        v.Clear();
+        Assert.That(v.Talk(107), Is.Zero, "a session reset ends every event");
+    }
+
+    /// <summary>A type 1 shop binds its npc picture's text field (uishopdialog.cpp:874-881) and shows GetTalk (:3240): the
+    /// welcome without an event, the event's StringBoardText while one runs; GameEventChanged (:3340) sets it again on an
+    /// NpcShopTalk added or removed. Other shop types bind no talk and ignore the event.</summary>
+    [Test]
+    [GameData]
+    public void ATypeOneShopShowsItsTalkAndFollowsTheTalkEvent()
+    {
+        Packs();
+        var model = NewModel();
+        string welcome = model.Tables.Common("s_shop_npc_talk_welcome");
+        // the board table's rows are locale and feature gated (each data set shows a few): the first one this data shows
+        int boardId = Enumerable.Range(1, 400).FirstOrDefault(i => model.Tables.StringBoardText(i).Length > 0);
+        string board = model.Tables.StringBoardText(boardId);
+        Assert.That(welcome, Is.Not.Null.And.Not.Empty, "the welcome is in the string table");
+        Assert.That(boardId, Is.Not.Zero, "the board string table has a row this data shows");
+        var events = new NpcShopEventValues();
+        var (_, c) = Load(model, shopType: 1, events: events);
+        Assert.That(c.Talk, Is.InstanceOf<AsTextField>(), "the npc picture's text field is bound");
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(welcome)));
+
+        events.Apply(ShopEventMessage(0, new NpcShopTalkEvent(41, 106, boardId)));
+        c.GameEventChanged(41, "npcshoptalk", 0);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(board)), "the event's text");
+
+        events.Apply(ShopEventEnd(41));
+        c.GameEventChanged(41, "NpcShopTalk", 2);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(board)), "an update sets nothing");
+        c.GameEventChanged(41, "NpcShopTalk", 1);
+        Assert.That(((AsTextField)c.Talk).Text, Does.Contain(StripTags(welcome)), "the event ended: the welcome again");
+
+        var (_, other) = Load(NewModel(), events: events);
+        Assert.That(other.Talk, Is.Null, "a type 0 shop binds no talk");
+        other.GameEventChanged(41, "NpcShopTalk", 0);
+        Assert.That(other.Talk, Is.Null);
+    }
+
+    static string StripTags(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<[^>]*>", "").Trim();
+
     static object Row(UiHost h, ShopController c, int serial)
     {
         var dp = h.Get(h.Get(c.ShopView, "m_list"), "dataProvider");

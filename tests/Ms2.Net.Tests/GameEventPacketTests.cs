@@ -784,4 +784,20 @@ public class GameEventPacketTests
         Assert.That(m.EventContexts.OfType<NpcShopResetPriceSaleEvent>(), Is.EqualTo(new[] { new NpcShopResetPriceSaleEvent(32, 106, 2500) }));
         Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 8 }), "the entry after them is still read");
     }
+
+    [Test]
+    public void NpcShopTalkKeepsItsShopAndText()
+    {
+        // GameEventNpcShopTalk::vfunc_4 (gameevent.cpp:5324): id, i32 shop, i32 text id. It used to be read and dropped with
+        // the other three-int events, so the shop never showed its greeting
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(2);
+            w.WriteUnicodeString("NpcShopTalk"); w.WriteInt(41); w.WriteInt(106); w.WriteInt(72);
+            Shutdown(w, 8, (2000006, 1));
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.EventContexts.OfType<NpcShopTalkEvent>(), Is.EqualTo(new[] { new NpcShopTalkEvent(41, 106, 72) }));
+        Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 8 }), "the entry after it is still read");
+    }
 }
