@@ -1176,7 +1176,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (Host?.Entity == null || m.Clip == null || !m.HasPortal || m.PortalVisible == null || m.FromPortal == null) return;
         if (!entitiesInvalid && ClipVisible(m.Clip) == m.PortalVisible()) return;
         int inputs = m.PortalInputs?.Invoke() ?? 0;
-        if (!entitiesInvalid && m.PortalSeenSet && m.PortalSeen == inputs) return;
+        if (!entitiesInvalid && m.PortalInputs != null && m.PortalSeenSet && m.PortalSeen == inputs) return;
         m.PortalSeen = inputs;
         m.PortalSeenSet = true;
         var was = m.Entity;

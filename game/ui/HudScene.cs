@@ -2279,7 +2279,7 @@ public partial class HudScene : Node, IUiStageHost
         // (none without the table: no portal npcs and no taxi, the other marks still placed)
         var meta = FieldMeta.EntryOf(assets.Packs) != null ? QuestMapGraph.SharedMeta(assets.Packs) : null;
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
-            meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys);
+            meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields);
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
         // RegisterPortal's AddProxyObject): an xblock portal the server never lists has no proxy and no mark, a spawned one

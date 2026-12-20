@@ -73,8 +73,8 @@ public class MinimapIconsTablesTests
         int withNpc = 0;
         foreach (int field in fieldNpcs.Keys.Concat(meta.FieldNpcs.Keys).Distinct())
         {
-            var a = before.PortalNpc(field);
-            Assert.That(after.PortalNpc(field)?.Id, Is.EqualTo(a?.Id), $"field {field}");
+            var a = before.PortalNpc(0, field);
+            Assert.That(after.PortalNpc(0, field)?.Id, Is.EqualTo(a?.Id), $"field {field}");
             if (a != null) withNpc++;
             Assert.That(after.HasTaxi(field), Is.EqualTo(before.HasTaxi(field)), $"field {field} taxi");
         }

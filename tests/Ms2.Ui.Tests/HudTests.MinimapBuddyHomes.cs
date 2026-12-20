@@ -156,18 +156,61 @@ public partial class HudTests
         Assert.That((portal.Entity.Icon, portal.Entity.Frame, portal.Entity.Layer, portal.Entity.Guide, portal.Entity.PortalState),
             Is.EqualTo(("quest", "quest_high", "quest_epic", "guide quest_high", 1)));
 
+        // equal scores: the first npc wins (strictly greater replaces, GetBestNpcQuestState @0x1416d1800)
+        states[11000001] = Quest("quest_first", 7);
+        states[11000002] = Quest("quest_second", 7);
+        c.OnQuestEvent(true);
+        for (int i = 8; i < 12; i++) c.Process((ulong)(i * 100));
+        Assert.That(portal.Entity.Frame, Is.EqualTo("quest_first"));
+
+        // CheckNpc(group, npc) hides the higher npc: the lower one's quest is the best
+        states[11000001] = Quest("quest_low", 5);
+        states[11000002] = Quest("quest_high", 9);
+        c.PortalNpcMaskPass = (field, npc) => field == indoor && npc != 11000002;
+        c.OnQuestEvent(true);
+        for (int i = 12; i < 16; i++) c.Process((ulong)(i * 100));
+        Assert.That(portal.Entity.Frame, Is.EqualTo("quest_low"));
+        c.PortalNpcMaskPass = (_, _) => true;
+
         // the quest is gone again: the home icon returns
         states.Clear();
         c.OnQuestEvent(true);
-        for (int i = 8; i < 16; i++) c.Process((ulong)(i * 100));
+        for (int i = 16; i < 24; i++) c.Process((ulong)(i * 100));
         Assert.That((portal.Entity.Icon, portal.Entity.PortalState), Is.EqualTo(("friend_home", 2)));
 
         // an unchanged portal is not rebuilt on every portal turn, even while its clip and its minimap flag disagree
         var resolve = portal.FromPortal;
         int rebuilt = 0;
         portal.FromPortal = () => { rebuilt++; return resolve(); };
-        for (int i = 16; i < 48; i++) c.Process((ulong)(i * 100));
+        for (int i = 24; i < 56; i++) c.Process((ulong)(i * 100));
         Assert.That(rebuilt, Is.LessThanOrEqualTo(1), "FromPortal runs again only when one of its inputs moved");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>GetGroupNpcs (fieldmetatable.cpp:540-558): from an outdoor field a portal's group is the destination plus the
+    /// fields its indoor portals reach, so a quest npc standing there marks the portal.</summary>
+    [Test]
+    [GameData]
+    public void MinimapHousingPortalReadsTheQuestNpcsOfTheIndoorClosure()
+    {
+        Model();
+        var fields = HomeIcons().IndoorFields.Take(2).ToArray();
+        int indoor = fields[0], reached = fields[1];
+        var icons = new MinimapIcons(packs, new NpcTable(packs, "en"), new GameStrings(packs, "en"),
+            new Dictionary<int, List<int>> { [indoor] = new() { 11000001 }, [reached] = new() { 11000002 } }, Array.Empty<int>(),
+            f => f == indoor ? new List<int> { indoor, reached } : new List<int> { f });
+        NpcQuestMarks.Minimap Quest(string frame, int score) => new(new NpcQuestMarks.Mark(0, 100, 0), frame, "quest_epic", "guide " + frame, "t", score);
+        var c = new MinimapController { ImageName = "map/minimap/02000001.dds", LocalPlayer = () => (default, 90f, false), Viewport = NpcView };
+        c.FieldId = PortalField;
+        c.MapNameOf = id => icons.MapName(id);
+        c.NpcQuest = id => id == 11000002 ? Quest("quest_far", 4) : NpcQuestMarks.Minimap.None;
+        var portals = new LivePortals(PortalField, null, null, null);
+        portals.Attach(new[] { PortalXblock(1, indoor, new Vec3(10, 20, 0)) });
+        portals.Apply(PortalAdd(1));
+        c.WatchPortals(portals, icons, PortalField);
+        var h = Load(c, Model());
+        var portal = c.Marks.Single(m => m.HasPortal);
+        Assert.That((portal.Entity.Icon, portal.Entity.Frame, portal.Entity.PortalState), Is.EqualTo(("quest", "quest_far", 1)));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

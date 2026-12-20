@@ -33,10 +33,25 @@ public sealed class MinimapIcons
     /// </summary>
     public sealed record PortalQuest(string Frame, string Layer, string Guide);
 
-    /// <summary>CFieldMetaTable::GetGroupNpcs of the portal's destination: the field's npcs in file order.</summary>
-    public IReadOnlyList<int> GroupNpcs(int targetField) => fieldNpcs.TryGetValue(targetField, out var list) ? list : Array.Empty<int>();
+    /// <summary>
+    /// CFieldMetaTable::GetGroupNpcs (fieldmetatable.cpp:540-558) of a portal's destination <paramref name="group"/>, asked from
+    /// <paramref name="currentField"/>: from an indoor field the group's own npcs (FUN_1406fb610), from an outdoor one the npcs
+    /// of every field in FUN_1406fc2f0(group) (the group and the fields its indoor portals reach), in ascending field id.
+    /// STILL-OPEN: the npcs' active time windows (FUN_1406fbb50) are not applied.
+    /// </summary>
+    public IReadOnlyList<int> GroupNpcs(int currentField, int group)
+    {
+        if (IsIndoor(currentField)) return NpcsOf(group);
+        if (connectedFields == null) return NpcsOf(group);
+        var all = new List<int>();
+        foreach (int f in connectedFields(group)) all.AddRange(NpcsOf(f));
+        return all;
+    }
+
+    IReadOnlyList<int> NpcsOf(int field) => fieldNpcs.TryGetValue(field, out var list) ? list : Array.Empty<int>();
 
     readonly IReadOnlyDictionary<int, List<int>> fieldNpcs;
+    readonly Func<int, IList<int>> connectedFields;
     readonly HashSet<int> indoor = new();
     readonly ICollection<int> taxiFields;
     readonly IReadOnlyDictionary<string, string> mapNames, functionNames;
@@ -55,9 +70,11 @@ public sealed class MinimapIcons
     /// <paramref name="fieldNpcs"/> and <paramref name="taxiFields"/> are CFieldMetaTable's m_fieldNpcs (field -> its npcs, in
     /// file order) and m_taxi fields: the caller passes the field meta table it already holds, so the 1.8 MB
     /// fieldmetadata.xml is not read a second time here. The indoor fields come from the shared FieldData document.
+    /// <paramref name="connectedFields"/> is the table's FUN_1406fc2f0 (FieldMeta.ConnectedFields): without it a group is only itself.
     /// </summary>
-    public MinimapIcons(PackSet packs, NpcTable npcs, GameStrings text, IReadOnlyDictionary<int, List<int>> fieldNpcs, ICollection<int> taxiFields)
+    public MinimapIcons(PackSet packs, NpcTable npcs, GameStrings text, IReadOnlyDictionary<int, List<int>> fieldNpcs, ICollection<int> taxiFields, Func<int, IList<int>> connectedFields = null)
     {
+        this.connectedFields = connectedFields;
         this.npcs = npcs;
         this.fieldNpcs = fieldNpcs;
         this.taxiFields = taxiFields;
@@ -114,12 +131,13 @@ public sealed class MinimapIcons
     public bool HasNpcMinimapInfo(NpcRow r) =>
         r.Kind != 0 && KindIcons.ContainsKey(r.Kind) && !string.IsNullOrEmpty(Lookup(functionNames, r.Id));
 
-    /// <summary>FindPortalNpc without quests: the first npc of the field with minimap info.</summary>
-    public NpcRow PortalNpc(int targetField)
+    /// <summary>FindPortalNpc's npc half (uiminimapentity.cpp:416-433): the first npc of GetGroupNpcs that stands in the
+    /// destination field itself (IsNpcInField) and has minimap info.</summary>
+    public NpcRow PortalNpc(int currentField, int targetField)
     {
-        if (!fieldNpcs.TryGetValue(targetField, out var list)) return null;
-        foreach (var id in list)
-            if (npcs.Find(id) is { } r && HasNpcMinimapInfo(r)) return r;
+        if (!fieldNpcs.TryGetValue(targetField, out var own)) return null;
+        foreach (var id in GroupNpcs(currentField, targetField))
+            if (own.Contains(id) && npcs.Find(id) is { } r && HasNpcMinimapInfo(r)) return r;
         return null;
     }
 
@@ -259,7 +277,7 @@ public sealed class MinimapIcons
             return new Entity("quest", quest.Frame, quest.Layer, label, homeShown ?? shown, true) { PortalState = 1, Guide = quest.Guide ?? "" };
         if (housing && !string.IsNullOrEmpty(homeIcon))
             return new Entity(homeIcon, "", "home", null, homeShown ?? shown, true) { PortalState = 2 };
-        if (housing && PortalNpc(targetField) is { } npc)
+        if (housing && PortalNpc(fieldId, targetField) is { } npc)
         {
             var icon = NpcIcon(npc);     // FUN_141a44c00: the npc's icon, frame = icon, layer npc, label shown
             return new Entity(icon, icon, "npc", label, visible, true) { PortalState = 1 };
