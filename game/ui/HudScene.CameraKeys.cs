@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2Godot.Ui;
@@ -16,8 +17,21 @@ public partial class HudScene
     {
         var f = field ?? Field.Active;
         if (hudModel == null || f == null || !IsInstanceValid(f)) return;
-        f.HoldZoom(CompactActionDown(CameraZoomInput.ZoomInAction), CompactActionDown(CameraZoomInput.ZoomOutAction));
+        if (hudModel.Keys is not { } keys) { f.HoldZoom(false, false); return; }
+        // the keys split in two reads, the keyboard's (and mouse's) and the pad's, so the pad's camera options take only the
+        // pad: its speed scales a zoom only pad keys hold, its invert swaps the right stick's up and down. Plain, the two
+        // reads together are the one read of every bound key (KeyIdDown: an id past 0x91 that is no keyboard or mouse key is
+        // the pad's)
+        zoomKeyDown ??= id => !IsPadKeyId(id) && CastKeyDown(id);
+        zoomPadDown ??= id => IsPadKeyId(id) && CastKeyDown(CameraSensitivity.PadKey(id, Settings.CameraPadInvertY));
+        bool keyIn = keys.IsActionKeyDown(CameraZoomInput.ZoomInAction, zoomKeyDown), keyOut = keys.IsActionKeyDown(CameraZoomInput.ZoomOutAction, zoomKeyDown);
+        bool padIn = keys.IsActionKeyDown(CameraZoomInput.ZoomInAction, zoomPadDown), padOut = keys.IsActionKeyDown(CameraZoomInput.ZoomOutAction, zoomPadDown);
+        f.HoldZoom(keyIn || padIn, keyOut || padOut, padOnly: (padIn || padOut) && !keyIn && !keyOut);
     }
+    System.Func<int, bool> zoomKeyDown, zoomPadDown;
+
+    /// <summary>A client key id KeyIdDown reads from the pad: past 0x91 and no keyboard or mouse key.</summary>
+    static bool IsPadKeyId(int id) => id > 0x91 && MouseButtonOfId(id) == null && GodotKeyOfId(id) == null;
 
     /// <summary>Whether a key the key table binds to the action is held, for the live run's scripted key press (the same read as any own key).</summary>
     public bool ActionHeld(long action) => CompactActionDown(action);

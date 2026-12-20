@@ -1490,6 +1490,53 @@ public static class Settings
     static bool? cameraZoomNoStop;
 
     /// <summary>
+    /// The mouse's camera sensitivity in percent (25..300, default 100): the wheel's zoom push and the free and photo cameras'
+    /// mouse look (<see cref="Ms2.Formats.Options.CameraSensitivity"/>). [game] camera_mouse_sensitivity in res://local.cfg or
+    /// user://settings.cfg, MS2_CAMERA_MOUSE_SENSITIVITY overrides. Live.
+    /// </summary>
+    public static int CameraMouseSensitivity
+    {
+        get => cameraMouseSensitivity ??= Text("MS2_CAMERA_MOUSE_SENSITIVITY", "game", "camera_mouse_sensitivity") is { Length: > 0 } v
+            ? ParseCameraSensitivity("camera_mouse_sensitivity", v) : Ms2.Formats.Options.CameraSensitivity.DefaultPercent;
+        set => cameraMouseSensitivity = Ms2.Formats.Options.CameraSensitivity.ClampPercent(value);
+    }
+    static int? cameraMouseSensitivity;
+
+    /// <summary>The pad's camera sensitivity in percent (25..300, default 100): the zoom push of the pad keys bound to the zoom
+    /// actions. [game] camera_pad_sensitivity, MS2_CAMERA_PAD_SENSITIVITY overrides. Live.</summary>
+    public static int CameraPadSensitivity
+    {
+        get => cameraPadSensitivity ??= Text("MS2_CAMERA_PAD_SENSITIVITY", "game", "camera_pad_sensitivity") is { Length: > 0 } v
+            ? ParseCameraSensitivity("camera_pad_sensitivity", v) : Ms2.Formats.Options.CameraSensitivity.DefaultPercent;
+        set => cameraPadSensitivity = Ms2.Formats.Options.CameraSensitivity.ClampPercent(value);
+    }
+    static int? cameraPadSensitivity;
+
+    static int ParseCameraSensitivity(string key, string v)
+    {
+        int pct = Ms2.Formats.Options.CameraSensitivity.ParsePercent(v, out bool known);
+        return known ? pct : Unknown(key, v, "25..300", Ms2.Formats.Options.CameraSensitivity.DefaultPercent, pct);
+    }
+
+    /// <summary>Invert the free and photo cameras' vertical mouse look (default off). [game] camera_mouse_invert_y,
+    /// MS2_CAMERA_MOUSE_INVERT_Y overrides. Live.</summary>
+    public static bool CameraMouseInvertY
+    {
+        get => cameraMouseInvertY ??= Flag("MS2_CAMERA_MOUSE_INVERT_Y", "game", "camera_mouse_invert_y", false);
+        set => cameraMouseInvertY = value;
+    }
+    static bool? cameraMouseInvertY;
+
+    /// <summary>Swap the pad's right stick up and down for the camera (the zoom keys; default off). [game]
+    /// camera_pad_invert_y, MS2_CAMERA_PAD_INVERT_Y overrides. Live.</summary>
+    public static bool CameraPadInvertY
+    {
+        get => cameraPadInvertY ??= Flag("MS2_CAMERA_PAD_INVERT_Y", "game", "camera_pad_invert_y", false);
+        set => cameraPadInvertY = value;
+    }
+    static bool? cameraPadInvertY;
+
+    /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
     /// </summary>
@@ -1552,6 +1599,10 @@ public static class Settings
         "camera_smooth_collision" => "MS2_CAMERA_SMOOTH_COLLISION",
         "camera_smooth_follow" => "MS2_CAMERA_SMOOTH_FOLLOW",
         "camera_zoom_no_stop" => "MS2_CAMERA_ZOOM_NO_STOP",
+        "camera_mouse_sensitivity" => "MS2_CAMERA_MOUSE_SENSITIVITY",
+        "camera_mouse_invert_y" => "MS2_CAMERA_MOUSE_INVERT_Y",
+        "camera_pad_sensitivity" => "MS2_CAMERA_PAD_SENSITIVITY",
+        "camera_pad_invert_y" => "MS2_CAMERA_PAD_INVERT_Y",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1560,7 +1611,8 @@ public static class Settings
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
     public static string SectionOfKey(string key) => key switch
     {
-        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect" => "game",
+        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect"
+            or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y" => "game",
         "tooltip_delay" => "ui",
         _ => "render",
     };
@@ -1716,6 +1768,10 @@ public static class Settings
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
+        cameraMouseSensitivity = null;
+        cameraPadSensitivity = null;
+        cameraMouseInvertY = null;
+        cameraPadInvertY = null;
         cameraSmoothCollision = null; cameraSmoothFollow = null; cameraZoomNoStop = null;
         quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;

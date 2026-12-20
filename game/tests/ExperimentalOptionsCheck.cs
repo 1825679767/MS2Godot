@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "camera_mouse_invert_y", "camera_pad_invert_y" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -68,6 +68,8 @@ public partial class ExperimentalOptionsDriver : Node
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
         ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
+        ("camera_mouse_sensitivity", 150, CameraSensitivity.DefaultPercent),
+        ("camera_pad_sensitivity", 50, CameraSensitivity.DefaultPercent),
         ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
         ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
@@ -140,6 +142,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
         "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
+        "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
+        "camera_pad_invert_y" => Settings.CameraPadInvertY,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
@@ -159,6 +163,8 @@ public partial class ExperimentalOptionsDriver : Node
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
+        "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
@@ -403,6 +409,8 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 0);   // Camera
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
+        c.SetValue(Control("camera_mouse_sensitivity"), 150f);
+        c.SetValue(Control("camera_pad_sensitivity"), 50f);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
@@ -426,6 +434,8 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 0);   // Camera
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
+        Eq("camera_mouse_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_mouse_sensitivity")) ?? -1f), changed ? 150 : CameraSensitivity.DefaultPercent);
+        Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
@@ -751,6 +761,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_collision", true);
             cfg.SetValue("game", "camera_smooth_follow", true);
             cfg.SetValue("game", "camera_zoom_no_stop", true);
+            cfg.SetValue("game", "camera_mouse_sensitivity", 200);
+            cfg.SetValue("game", "camera_pad_invert_y", true);
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -765,6 +777,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (!Settings.CameraSmoothCollision) Fail("reload: CameraSmoothCollision stayed false");
             if (!Settings.CameraSmoothFollow) Fail("reload: CameraSmoothFollow stayed false");
             if (!Settings.CameraZoomNoStop) Fail("reload: CameraZoomNoStop stayed false");
+            if (Settings.CameraMouseSensitivity != 200) Fail($"reload: CameraMouseSensitivity is {Settings.CameraMouseSensitivity}, want 200");
+            if (!Settings.CameraPadInvertY) Fail("reload: CameraPadInvertY stayed false");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -778,6 +792,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_collision", false);
             cfg.SetValue("game", "camera_smooth_follow", false);
             cfg.SetValue("game", "camera_zoom_no_stop", false);
+            cfg.SetValue("game", "camera_mouse_sensitivity", CameraSensitivity.DefaultPercent);
+            cfg.SetValue("game", "camera_pad_invert_y", false);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);

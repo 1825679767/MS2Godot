@@ -884,6 +884,19 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("camera_zoom_no_stop", "m_cameraZoomNoStop", "Zoom out in one go",
                 "No stop before the last zoom step. Applies at once."),
         }),
+        (OwnOptionTab.Camera, "Camera control", new[]
+        {
+            Slide("camera_mouse_sensitivity", "m_cameraMouseSensitivity", "Mouse camera speed",
+                "Wheel zoom and free camera look. Applies at once.",
+                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
+            B("camera_mouse_invert_y", "m_cameraMouseInvertY", "Invert mouse Y",
+                "Free and photo camera look up and down. Applies at once."),
+            Slide("camera_pad_sensitivity", "m_cameraPadSensitivity", "Pad camera speed",
+                "Right stick zoom. Applies at once.",
+                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
+            B("camera_pad_invert_y", "m_cameraPadInvertY", "Invert pad Y",
+                "Right stick up and down swap. Applies at once."),
+        }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
             B("ground_snap", "m_groundSnap", "Stick to stairs and slopes",

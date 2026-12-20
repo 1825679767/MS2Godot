@@ -156,6 +156,10 @@ public sealed class HomeCameraMode
     /// <paramref name="wheel"/> the frame's wheel notches (+ in, - out), which take the place of the axis when not 0
     /// (<see cref="WheelImpulse"/>). Returns the passes.
     /// </summary>
+    /// <summary>The camera sensitivity options' zoom push scales (<see cref="CameraZoomInput.Push"/>): the wheel's, and the
+    /// held zoom keys'. 1 is the plain push.</summary>
+    public float WheelScale = 1f, HeldScale = 1f;
+
     public int Update(Vector3 target, float dt, int zoom, ITargetCameraView view, int wheel = 0)
     {
         frameAcc += dt > 0 ? dt * FrameRate : 1f;
@@ -179,7 +183,7 @@ public sealed class HomeCameraMode
             }
             if (i == 0 && (wheel != 0 || zoom != 0))           // :270-283
             {
-                Velocity = Math.Clamp(Velocity + (wheel != 0 ? WheelImpulse(wheel) : ZoomImpulse(zoom, dt)), -150f, 150f);
+                Velocity = Math.Clamp(Velocity + CameraZoomInput.Push(zoom, wheel, dt, WheelScale, HeldScale), -150f, 150f);
                 playerCoast = true;
             }
             Blocked = view.Show(PlacedEye, Look, PlacedEye - Look, dt);   // vfunc_37 (@0x140b66bc0): m_bc = vfunc_38 (:547-549)

@@ -1876,6 +1876,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
         }
         followPass = true;
+        SetZoomScales(ref zoom.WheelScale, ref zoom.HeldScale);
         LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this, WheelNotches());
         LastCameraDt = (float)dt;
         followPass = false;
@@ -2089,9 +2090,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Shift = active && Input.IsKeyPressed(Key.Shift),
             LeftButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Left),
             RightButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Right),
-            MouseX = (int)freeMouseX, MouseY = (int)freeMouseY, Wheel = zoomInput, InputHeld = held,
+            MouseX = Ms2.Formats.Options.CameraSensitivity.TakeMouse(ref freeMouseX, Settings.CameraMouseSensitivity),
+            MouseY = Ms2.Formats.Options.CameraSensitivity.TakeMouse(ref freeMouseY, Settings.CameraMouseSensitivity),
+            Wheel = zoomInput, InputHeld = held,
         };
-        freeMouseX = freeMouseY = 0;
         zoomInput = 0;
         freeCamera.Update((float)dt, target, bound, input);
         if (photoModeOn) ClampPhotoModeCameraAgainstWorld();
@@ -2175,6 +2177,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
         }
+        SetZoomScales(ref homeCamera.WheelScale, ref homeCamera.HeldScale);
         homeCamera.Update(target, (float)dt, ZoomAxis(), this, WheelNotches());
         zoomInput = 0;
         SetFogBias(homeCamera.Distance);
@@ -2393,10 +2396,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     bool eulerLogged;
     int zoomInput;
     int wheelIn, wheelOut;   // the frame's wheel notches in and out, read while zoomInput holds the wheel
-    bool zoomInHeld, zoomOutHeld;
+    bool zoomInHeld, zoomOutHeld, zoomPadOnly;
     /// <summary>The zoom actions' held state (300008 / 300009, read through the key table by the HUD each frame): the target and home
-    /// modes' vfunc_9 take them with the wheel as one axis (<see cref="Ms2.Formats.World.CameraZoomInput"/>).</summary>
-    public void HoldZoom(bool zoomIn, bool zoomOut) { zoomInHeld = zoomIn; zoomOutHeld = zoomOut; }
+    /// modes' vfunc_9 take them with the wheel as one axis (<see cref="Ms2.Formats.World.CameraZoomInput"/>). <paramref name="padOnly"/>:
+    /// only pad keys hold them, so the pad's camera speed scales the push.</summary>
+    public void HoldZoom(bool zoomIn, bool zoomOut, bool padOnly = false) { zoomInHeld = zoomIn; zoomOutHeld = zoomOut; zoomPadOnly = padOnly; }
+    /// <summary>The camera speed options' zoom push scales: the mouse's for the wheel, the pad's for a zoom only pad keys hold.</summary>
+    void SetZoomScales(ref float wheelScale, ref float heldScale)
+    {
+        wheelScale = Ms2.Formats.Options.CameraSensitivity.Scale(Settings.CameraMouseSensitivity);
+        heldScale = Ms2.Formats.Options.CameraSensitivity.HeldZoomScale(zoomPadOnly, Settings.CameraPadSensitivity);
+    }
     int ZoomAxis() => Ms2.Formats.World.CameraZoomInput.Axis(zoomInput, zoomInHeld, zoomOutHeld);
     /// <summary>The frame's wheel notches (+ in, - out; zoom in wins), 0 once the frame's wheel was taken (zoomInput 0).</summary>
     int WheelNotches() => Ms2.Formats.World.CameraZoomInput.Notches(zoomInput, wheelIn, wheelOut, zoomInHeld);
@@ -3055,8 +3065,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending || photoModeOn || photoModePending))
         {
-            freeMouseX += mm.Relative.X;
-            freeMouseY += mm.Relative.Y;
+            // the camera speed options: scaled, and the vertical move flipped when inverted (both plain by default)
+            int pct = Settings.CameraMouseSensitivity;
+            freeMouseX += Ms2.Formats.Options.CameraSensitivity.MouseDelta(mm.Relative.X, pct, false);
+            freeMouseY += Ms2.Formats.Options.CameraSensitivity.MouseDelta(mm.Relative.Y, pct, Settings.CameraMouseInvertY);
         }
     }
 

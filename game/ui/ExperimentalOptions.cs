@@ -84,6 +84,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
         "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
+        "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
+        "camera_pad_invert_y" => Settings.CameraPadInvertY,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
@@ -165,6 +167,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
+        "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
@@ -185,6 +189,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_smooth_collision": Settings.CameraSmoothCollision = on; break;
             case "camera_smooth_follow": Settings.CameraSmoothFollow = on; break;
             case "camera_zoom_no_stop": Settings.CameraZoomNoStop = on; break;
+            case "camera_mouse_invert_y": Settings.CameraMouseInvertY = on; break;
+            case "camera_pad_invert_y": Settings.CameraPadInvertY = on; break;
             case "hdr_output":
                 Settings.HdrOutput = on;
                 HdrOutput.Apply();
@@ -322,6 +328,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.CameraZoomMax = value;
                 Field.Active?.ApplyExperimentalCamera();
                 break;
+            case "camera_mouse_sensitivity": Settings.CameraMouseSensitivity = value; break;   // read each frame
+            case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
             case "fsr_sharpness":
                 Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
                 RendererSettings.ApplyFsr();
