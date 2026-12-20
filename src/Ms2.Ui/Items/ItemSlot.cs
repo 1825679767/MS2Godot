@@ -44,12 +44,26 @@ public static class ItemSlot
         public Func<long, bool> Wears;
     }
 
+    /// <summary>SetItemQuestMark's "none" value (4).</summary>
+    public const int NoQuestMark = 4;
+
+    /// <summary>SetItemQuestMark's value (CQuestManager::FUN_1416ce6a0): 0 a quest can begin with the item, 1 one in progress uses it, else 4.</summary>
+    public static int QuestMarkOf(Item item, UiModel model, Sources sources) =>
+        sources?.QuestMark != null
+            ? sources.QuestMark(item)
+            : model.QuestItemLinks?.Invoke(item) is { Count: > 0 } links ? ItemTooltip.QuestItemState(links) : NoQuestMark;
+
     /// <summary>
     /// FUN_1409c3860 (:1262) for <paramref name="item"/>; <paramref name="hasPlayer"/> is a local player being there
     /// (WorldService::GetLocalPlayer, which ItemInfoSlot::vfunc_8 passes). Returns false (the client's 0) without an item.
     /// </summary>
-    public static bool Build(List<(string, object)> slot, Item item, bool hasPlayer, int flags, UiModel model, Sources sources = null)
+    public static bool Build(List<(string, object)> slot, Item item, bool hasPlayer, int flags, UiModel model, Sources sources = null) =>
+        Build(slot, item, hasPlayer, flags, model, sources, out _);
+
+    /// <summary><see cref="Build(List{ValueTuple{string, object}}, Item, bool, int, UiModel, Sources)"/> that also hands back the quest mark it drew (4 without the 0x4000 flag).</summary>
+    public static bool Build(List<(string, object)> slot, Item item, bool hasPlayer, int flags, UiModel model, Sources sources, out int questMark)
     {
+        questMark = NoQuestMark;
         if (item?.Data == null) return false;
         if ((flags & ~Ported) != 0) throw new NotImplementedException($"ASSlot::FUN_1409c3860 flags 0x{flags & ~Ported:x}");
         var data = item.Data;
@@ -128,9 +142,7 @@ public static class ItemSlot
         if ((flags & 0x2000) != 0) slot.Add(("dropShadowDisable", 1));              // DisableDropShadow (:1372)
         if ((flags & 0x4000) != 0)                                                  // SetItemQuestMark (:1175)
         {
-            int mark = sources?.QuestMark != null
-                ? sources.QuestMark(item)
-                : model.QuestItemLinks?.Invoke(item) is { Count: > 0 } links ? ItemTooltip.QuestItemState(links) : 4;
+            int mark = questMark = QuestMarkOf(item, model, sources);
             switch (mark)
             {
                 case 0: slot.Add(("questBeginAble", 1)); break;

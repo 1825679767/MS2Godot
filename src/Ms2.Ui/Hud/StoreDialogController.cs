@@ -746,6 +746,15 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         for (int i = 0; i < Book.Capacity; i++) PushSlot(SlotOf(i));
     }
 
+    /// <summary>StoreSlot's UIQuestEventListener slots 1, 2 and 5 (vfunc_o178_1/2/5 @0x14180ad50-adb0, storeslot.cpp:556-571) call
+    /// FUN_14180ade0 (:575): a slot whose item a quest uses is refreshed (vfunc_10), so its quest mark follows the quest state.</summary>
+    public void OnQuestChanged()
+    {
+        if (closing || Host?.Entity == null || Book == null || Model == null) return;
+        for (int i = 0; i < Book.Capacity; i++)
+            if (Book.Slot(i) is { } e && Model.MayBeUsedByQuest(e.Id) && Model.IsItemUsedByQuest(InventoryController.ToItem(e, Model.Tables.Items))) PushSlot(SlotOf(i));
+    }
+
     public override IEnumerable<string> GetBagSlotBindings(string bag)
     {
         if (bag != BagId || Book == null) return Array.Empty<string>();

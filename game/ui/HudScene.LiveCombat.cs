@@ -228,6 +228,9 @@ public partial class HudScene
         return false;
     }
 
+    /// <summary>The open bag shows the tab that holds the item (the live step invtab:), as a click on the tab bar does.</summary>
+    public bool ShowBagTabOf(int itemId) => inventory is { IsClosed: false } && BagView is { } v && inventory.ShowTab(v.TabOfItem(itemId));
+
     /// <summary>Harness: the window point on the named descendant (a dotted path of names) of a shown hosted movie whose id holds
     /// <paramref name="movieId"/>, where the movie's hit test reaches it; null when there is none. With the ids of the shown
     /// movies for the log.</summary>

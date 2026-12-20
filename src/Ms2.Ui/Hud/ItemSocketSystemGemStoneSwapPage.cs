@@ -84,7 +84,7 @@ public sealed class GemStoneSwapPage : ItemSocketSystemPage
         for (int i = 0; i < GemSlotCount; i++)
         {
             string name = prefix + i.ToString(CultureInfo.InvariantCulture);
-            gemSlots.Remove(name);
+            if (gemSlots.Remove(name)) Model?.UnregisterBinding(name);
             DestroyItemInfoSlot(name);
         }
     }

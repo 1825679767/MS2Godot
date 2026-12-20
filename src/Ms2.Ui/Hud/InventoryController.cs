@@ -186,6 +186,36 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else if (e is StatusEvent.Level or StatusEvent.Job) PushAllSlots();
     }
 
+    /// <summary>InvenSlot's UIQuestEventListener slots 1, 2 and 5 (vfunc_o178_1/2/5 @0x141405e20-e80, invenslot.cpp:735-751) call
+    /// FUN_14140c100 (:1785): IsItemUsedByQuest answers 0 or 1, never 2, so the slot is always refreshed (vfunc_10); the quest
+    /// mark of the item follows the quest state.</summary>
+    public void OnQuestChanged()
+    {
+        if (Host?.Entity == null || Model == null) return;
+        for (int i = 0; i < slotCount; i++)
+        {
+            // the refresh only changes the quest mark of the slot, so a slot whose mark is as drawn is left alone
+            int mark = ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item ? ItemSlot.QuestMarkOf(item, Model, Model.ItemSlotSources) : NoMark;
+            if (i >= questMarks.Length || questMarks[i] != mark) Host.Push(SlotName(i));
+        }
+    }
+
+    void SetQuestMark(int i, int mark)
+    {
+        if (i >= questMarks.Length)
+        {
+            int old = questMarks.Length;
+            Array.Resize(ref questMarks, Math.Max(slotCount, i + 1));
+            Array.Fill(questMarks, Unbuilt, old, questMarks.Length - old);
+        }
+        questMarks[i] = mark;
+    }
+
+    const int Unbuilt = int.MinValue;
+
+    const int NoMark = -1;
+    int[] questMarks = Array.Empty<int>();    // the quest mark each slot was built with (GetBinding), NoMark for an empty cell
+
     void PushAllSlots()
     {
         if (Host?.Entity == null) return;
@@ -1096,7 +1126,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (mode == 5) { RequestEquip(item, 0, item.Data.HasSkinType ? 1 : 0); return; }   // case 5 (:992-998): bCodi = HasSkin
         if (mode == 11)                                                           // case 11 (:1016-1029): the black market's register slot
         {
-            if (CanRegisterToBlackMarket(item)) BlackMarketRegister?.Invoke(item, GetBinding($"{BagName}.{i}"));
+            if (CanRegisterToBlackMarket(item)) BlackMarketRegister?.Invoke(item, BuildSlot(i, false));
             return;
         }
         if (mode == 13 && InstrumentDialog?.Invoke() is { } play) { AddScoreFromBag(play, item); return; }   // case 13 (:1030-1055)
@@ -2084,11 +2114,27 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (!name.StartsWith(BagName + ".", StringComparison.Ordinal) || !int.TryParse(name.AsSpan(BagName.Length + 1), out int i))
             return base.GetBinding(name);
+        return BuildSlot(i, true);
+    }
+
+    /// <summary>The binding of bag slot <paramref name="name"/> for a reader of its own (test hooks): the drawn quest marks stay as they are.</summary>
+    public object GetBindingUnrecorded(string name) =>
+        name != null && name.StartsWith(BagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(BagName.Length + 1), out int i) ? BuildSlot(i, false) : null;
+
+    /// <summary>
+    /// The binding of slot <paramref name="i"/>. <paramref name="record"/> notes the quest mark it drew for OnQuestChanged,
+    /// which only the host's draw may do: a caller that reads the binding for its own use leaves the drawn marks as they are.
+    /// </summary>
+    public object BuildSlot(int i, bool record)
+    {
+        if (i < 0 || i >= slotCount) return null;
+        if (record) SetQuestMark(i, NoMark);
         if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources)) return null;
+        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources, out int mark)) return null;
+        if (record) SetQuestMark(i, mark);
         slot.Add(("updateIconSearchOn", SearchOn(item)));
         return Host.Obj(slot.ToArray());
     }

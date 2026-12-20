@@ -3660,6 +3660,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live?.GameSession == null || questTable == null && QuestLogSource() == null) return null;
+        if (questTable != null && questTable.QuestIdsByKey((uint)item.ItemId, 0).Count == 0 && questTable.QuestIdsByKey((uint)item.ItemId, 1).Count == 0)
+            return null;       // no quest names the item: nothing to link, so no state object per call
         hudModel.Quests = questTable;
         return Ms2.Ui.Items.ItemTooltip.QuestItemLinks(questTable, MakeItemQuestState(live), item);
     }
@@ -3741,6 +3743,14 @@ public partial class HudScene : Node, IUiStageHost
 
     Action unwatchEventWidgets;
 
+    /// <summary>The open item slot windows' quest listeners (InvenSlot, PetSlot and StoreSlot vfunc_o178_1/2/5): their slots refresh.</summary>
+    void RefreshQuestSlots()
+    {
+        if (InventoryOpen) inventory.OnQuestChanged();
+        if (PetSystemOpen) petSystem.OnQuestChanged();
+        if (StoreOpen) store.OnQuestChanged();
+    }
+
     /// <summary>
     /// A quest update of the level guide quest the open panels show: the level-up package widget and the level-up guide
     /// window both read it (vfunc_o178_8 @0x140c59740 and @0x140f84f30), so the claim's reply (the quest rewarded) moves both.
@@ -3759,6 +3769,7 @@ public partial class HudScene : Node, IUiStageHost
                 gameMenu?.UpdateNotifyCount(0x4f18);
                 gameMenu?.OnType5QuestChanged();
                 gameMenu?.OnType7QuestChanged();
+                RefreshQuestSlots();
                 return;
             }
             // by index from the end: an update with no quest left closes the widget, whose unload takes it out of the list
@@ -3782,9 +3793,11 @@ public partial class HudScene : Node, IUiStageHost
             if (DailyMissionOpen) dailyMission.OnQuestUpdated(id);     // vfunc_o178_8 @0x140bffd70, a listener while open
             if (WeddingOpen) weddingSide.OnQuestUpdated(id);      // the mission page's vfunc_o178_12 @0x140fe8e20, a listener while open
         };
+        // the item slot windows' quest listener slots: start, complete and remove (see QuestSlotListener)
         live.Quests.Changed += onQuest;
+        var detachSlots = Ms2.Ui.Hud.QuestSlotListener.Attach(live.Quests, id => questTable?.Quest(id)?.Type ?? -1, RefreshQuestSlots);
         var unwatchPackage = WatchLevelUpPackage(live);
-        unwatchEventWidgets = () => { live.Quests.Changed -= onQuest; unwatchPackage(); };
+        unwatchEventWidgets = () => { live.Quests.Changed -= onQuest; detachSlots(); unwatchPackage(); };
     }
 
     /// <summary>Quest 0x18 with a level guide quest, the one request the level-up guide window's claim and the level-up
@@ -4899,6 +4912,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HasLocalPlayer = true;     // the HUD runs in a field, where WorldService::GetLocalPlayer is the MyPC
         hudModel.Tables.ReservedWords.LocalPlayerGender = () => Ms2Godot.Net.LiveSession.Instance is { } live ? live.Me.User?.Gender : hudModel.HasLocalPlayer ? hudModel.Player.Gender : null;   // Rw_Gender
         hudModel.CanBreakItem = it => Ms2Godot.Net.LiveSession.Instance is { } l && WireBreakManager(l).CanBreakItem(it);   // CItemBreakManager::CanBreakItem
+        hudModel.ItemIdInQuests = id => questTable == null || questTable.QuestIdsByKey((uint)id, 0).Count != 0 || questTable.QuestIdsByKey((uint)id, 1).Count != 0;
         hudModel.QuestItemLinks = ItemQuestLinks;    // CQuestManager::GetQuestItemLinks, an item tooltip's quest line
         // an install item's guide lines: the own housing grade, CAchieveManager::IsGradeCleared, GetRequireAchieveText
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;

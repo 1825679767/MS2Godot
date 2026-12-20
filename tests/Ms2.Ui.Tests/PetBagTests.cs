@@ -114,6 +114,21 @@ public class PetBagTests
 
     static string Slot(int i) => PetSystemDialogController.PetBagSlot(i);
 
+    /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (petslot.cpp:372-393) refresh a slot only when a quest uses its
+    /// item (RefreshIfUsedByQuest, :395).</summary>
+    [Test, GameData]
+    public void AQuestChangeRebuildsOnlyTheQuestItemSlotsOfThePetBag()
+    {
+        var r = new Rig();
+        int marks = 0;
+        (r.Model.ItemSlotSources ??= new()).QuestMark = _ => { marks++; return 4; };
+        r.C.OnQuestChanged();
+        Assert.That(marks, Is.EqualTo(0), "no quest uses an item: no slot is rebuilt");
+        r.Model.QuestItemLinks = it => it.ItemId == r.StackId ? new[] { new QuestItemLink(1, 0, 0) } : null;
+        r.C.OnQuestChanged();
+        Assert.That(marks, Is.EqualTo(1), "the one slot holding the quest item is rebuilt");
+    }
+
     [Test, GameData]
     public void TheInfoTabMakesTheBagFromThePetInventoryAndFollowsItsEvents()
     {

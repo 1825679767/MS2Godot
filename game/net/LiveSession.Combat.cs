@@ -1006,6 +1006,12 @@ public partial class LiveSession
                 await frames(90);
                 continue;
             }
+            if (step.StartsWith("invtab:"))      // invtab:<item id>: the open bag shows the tab that holds this item, then settles for a shot
+            {
+                Check($"the bag shows the tab of item {step[7..]}", hud.ShowBagTabOf(int.Parse(step[7..])));
+                await frames(90);
+                continue;
+            }
             if (step == "survskin")      // the Royale pass window, its "+" on the tail slot: the skin window lists the table's tail skins
             {
                 Check("the Royale skin window opens", hud.OpenWindowScripted("survskin"));
