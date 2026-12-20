@@ -499,6 +499,48 @@ public class AsContainer : AsInteractiveObject
 
     protected virtual RectD OwnGraphicsBounds() => RectD.None;
 
+    /// <summary>
+    /// What this object shows, in its own coordinates: <see cref="LocalBounds"/> without the hidden children and the timeline masks, and
+    /// with every child a clip-depth mask covers cut to the mask's rectangle. A scrolled panel keeps all of its content under a mask, so
+    /// its full bounds (what the movie's width and height read) are the content's, not the window's. UI layout only: it walks the
+    /// subtree every call, and hit tests keep using the full bounds.
+    /// </summary>
+    public RectD VisibleBounds()
+    {
+        var r = base.LocalBounds();
+        if (this is AsMovieClip || this is AsSprite) r = OwnGraphicsBounds();
+        // the renderer's mask rules (As3View.SyncChildren): a timeline mask is a child with a clip depth that was not added by script
+        // (Depth int.MinValue), and its range ends at the first child deeper than the clip depth
+        RectD mask = RectD.None;
+        int maskEnd = 0;
+        bool inMask = false;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            var k = Children[i];
+            if (k == null) continue;
+            if (inMask && k.Depth > maskEnd) inMask = false;
+            if (k.ClipDepth is > 0 and var clip && k.Depth != int.MinValue)
+            {
+                mask = k.Matrix.Apply(k is AsContainer kc ? kc.VisibleBounds() : k.LocalBounds());
+                maskEnd = clip;
+                inMask = true;
+                continue;
+            }
+            if (!k.IsVisible || k.MaskOwner != null) continue;
+            var kb = k is AsContainer cc ? cc.VisibleBounds() : k.LocalBounds();
+            if (kb.IsEmpty) continue;
+            kb = k.Matrix.Apply(kb);
+            if (inMask)
+            {
+                double x0 = Math.Max(kb.X, mask.X), y0 = Math.Max(kb.Y, mask.Y), x1 = Math.Min(kb.X + kb.W, mask.X + mask.W), y1 = Math.Min(kb.Y + kb.H, mask.Y + mask.H);
+                if (mask.IsEmpty || x1 <= x0 || y1 <= y0) continue;
+                kb = new RectD(x0, y0, x1 - x0, y1 - y0);
+            }
+            r = r.Union(kb);
+        }
+        return r;
+    }
+
     [As] public AsDisplayObject addChild(AsDisplayObject child) => addChildAt(child, child?.Parent == this ? Children.Count - 1 : Children.Count);
 
     [As] public AsDisplayObject addChildAt(AsDisplayObject child, int index)
