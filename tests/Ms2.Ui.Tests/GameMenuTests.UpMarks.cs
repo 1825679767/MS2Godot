@@ -114,6 +114,34 @@ public partial class GameMenuTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The 0x14 mark's level rule (FUN_141938850, uigamemenudialog.cpp:1278-1300: an ability counts only when its
+    /// requireLevel is at most the player's level): the open quest rewarded and points left, the only unlearned ability
+    /// above the level raises no mark; at its level it does.</summary>
+    [Test]
+    [GameData]
+    public void AnUnlearnedTraitAboveTheLevelRaisesNoMark()
+    {
+        var model = LevelSixty();
+        var (h, c) = Load(model);
+        int quest = (int)model.Tables.CharacterAbilityOpenQuestID;
+        c.StatPointsLeft = () => 0;
+        c.CanUpgradeAnySkill = () => false;
+        c.NotifyCount = _ => 0;
+        c.AbilityTable = CharacterAbilityTable.Load(
+            System.Xml.Linq.XDocument.Parse("<ms2><category id='1' name='a' tooltip='b'/></ms2>"),
+            System.Xml.Linq.XDocument.Parse("<ms2><ability id='10' categoryID='1' requireLevel='61'/></ms2>"), _ => true, k => k);
+        c.Abilities = new CharacterAbilityData();
+        c.IsQuestRewarded = q => q == quest;
+        Assume.That(c.Abilities.Remain(60, model.Tables.CharacterAbilityDefaultPoint), Is.GreaterThan(0), "points left at level 60");
+
+        c.RefreshMenu();
+        OnlyMarked(h, c, 0, 0, 0, "the only unlearned trait needs level 61, the player is 60");
+        model.Player.Level = 61;
+        c.RefreshMenu();
+        OnlyMarked(h, c, HasAbilityEntry(c) ? 0x14 : 0, 0, 0, "the player reached the trait's level 61");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheCharacterGroupLabelsAreTheIssuesEntries()
