@@ -18,13 +18,16 @@ namespace Ms2Godot.Ui;
 /// NOT A GAP: FUN_141a8b670 (:3893, the interact objects of tag 0x72f49865) -> FUN_141a8b190 (:3830-3862) returns false
 /// before any popup unless the service region DAT_143ab0248 is 3 (:3835, the China service); the KMS (0) and global (2)
 /// clients never open the guild house poster's mode 2 menu, so the click falls through as it does here.
-/// STILL-OPEN: the scene entity property lookup (:3678-3685) opens nothing here.
+/// The scene entity property lookup (:3676-3686, property 0x85b708e6 of the picked mesh's entity -> FindObjectById) is the dead
+/// PC's tombstone (pc.cpp:4084; breakableobject.cpp:254, worldservice_1.cpp:10464 are the only other readers): its pick body
+/// (<see cref="Ms2Godot.Movement.PlayerTombstone.OwnerOf"/>) opens the PC's menu after the PCs, pets and banners the earlier loops take.
 /// </summary>
 public partial class HudScene
 {
     readonly RayQuery popupRay = RayQuery.CastRay(Ms2Godot.Movement.MoveConfig.PcLayer | Ms2Godot.Movement.MoveConfig.NpcLayer
-        | 1u << Ms2Godot.World.NpcPresence.DeadGroup);
+        | 1u << Ms2Godot.World.NpcPresence.DeadGroup | Ms2Godot.Movement.PlayerTombstone.PickLayer);
     readonly List<(float Distance, ulong Id)> popupHits = new();
+    readonly List<ulong> popupTombs = new();
 
     public override void _UnhandledInput(InputEvent e)
     {
@@ -49,6 +52,7 @@ public partial class HudScene
         var from = camera.ProjectRayOrigin(at);
         var to = from + camera.ProjectRayNormal(at) * 20000f;
         popupHits.Clear();
+        popupTombs.Clear();
         popupRay.Set(from, to, default);
         popupRay.Ex.Clear();
         for (int i = 0; i < 16; i++)
@@ -59,6 +63,7 @@ public partial class HudScene
             var rid = (Rid)hit[PhysicsKeys.Rid];
             ulong id = (ulong)hit[PhysicsKeys.ColliderId];
             popupRay.Ex.Add(rid);
+            if (Ms2Godot.Movement.PlayerTombstone.OwnerOf(id) is { } tombOwner) { popupTombs.Add(tombOwner); continue; }
             var screen = camera.UnprojectPosition(InstancePosition(id));
             popupHits.Add((screen.DistanceTo(at), id));
         }
@@ -68,6 +73,9 @@ public partial class HudScene
         foreach (var (_, id) in popupHits)
             if (OpenFieldPcPopup(menu, me, id) || OpenFieldPetPopup(menu, id)) return true;
         if (OpenFieldBannerPopup(menu, from, camera.ProjectRayNormal(at), at)) return true;
+        // the scene entity property lookup (:3676-3686): a tombstone's mesh is no object's own, its entity names the PC
+        foreach (var owner in popupTombs)
+            if (OpenFieldPcPopup(menu, me, owner)) return true;
         menu.ClosePopup();                                          // ClosePopupMenu (:3690)
         return false;
     }

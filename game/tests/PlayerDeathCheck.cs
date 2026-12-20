@@ -153,6 +153,14 @@ public partial class PlayerDeathCheck : Node3D
         tomb = PlayerTombstone.Build(this, packs, builder, pc, InDeath, false, true);
         if (tomb == null) { fails.Add("tomb not built"); return; }
         string initial = tomb.Current;
+        // the field popup's scene-entity lookup (uipartydialog.cpp:3676-3686, pc.cpp:4084): the tomb's pick body names its PC
+        var pickBody = tomb.GetNodeOrNull<StaticBody3D>("TombPick");
+        var pickShape = pickBody?.GetChildOrNull<CollisionShape3D>(0)?.Shape as BoxShape3D;
+        Expect(pickBody != null && pickBody.CollisionLayer == PlayerTombstone.PickLayer && pickBody.CollisionMask == 0
+            && pickShape != null && pickShape.Size.X > 0f && pickShape.Size.Y > 0f && pickShape.Size.Z > 0f,
+            $"tomb pick body: {(pickBody == null ? "none" : $"layer {pickBody.CollisionLayer:x}, mask {pickBody.CollisionMask:x}, box {pickShape?.Size}")}");
+        Expect(pickBody != null && PlayerTombstone.OwnerOf(pickBody.GetInstanceId()) == pc.GetInstanceId() && PlayerTombstone.OwnerOf(pc.GetInstanceId()) == null,
+            "the tomb's pick body names its PC, no other collider names one");
         Expect(tomb.State.State == Ms2.Ui.Hud.Tombstone.Regen && !string.IsNullOrEmpty(initial)
             && !string.Equals(initial, tomb.State.IdleSequence, System.StringComparison.OrdinalIgnoreCase),
             $"tomb seen dying: state {tomb.State.State} '{initial}' (idle '{tomb.State.IdleSequence}')");
