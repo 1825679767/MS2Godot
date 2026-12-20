@@ -19,6 +19,9 @@ public partial class HudScene
 
     bool DtAttendOpen => dtAttend != null && !dtAttend.IsClosed && dtAttendMovie != null;
 
+    /// <summary>Scripted runs: whether the popup is up.</summary>
+    public bool DtAttendOpenScripted => DtAttendOpen;
+
     /// <summary>Once per scene: the popup's hooks (the movie's open, close and the attendance dialog's opener), then the game scene's notice.</summary>
     void WatchDtAttend()
     {

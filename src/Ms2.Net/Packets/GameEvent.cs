@@ -465,7 +465,9 @@ public sealed record AttendGiftEvent(int Id, long Begin, long End, string Name, 
 /// Every entry is read in packet order with its type's vfunc_4 layout (<see cref="ReadBody"/>); kept are
 /// GameEventShutdownInteractObjectId's content (vfunc_4, gameevent.cpp:4306-4317: i32 count; each: u32 field id,
 /// i32 object id) and the types listed on the init properties. A name no class is registered under makes Create fail: the client asserts and returns with the rest of
-/// the packet unread (:144-147); the reader stops there too and sets Truncated.
+/// the packet unread (:144-147); the reader stops there too and sets Truncated. A body that does not read throws out of the client's
+/// decode (commonfiles/packet.cpp:412) after the events before it were Added: the reader keeps those, drops that one and the rest, and
+/// sets Truncated. The GMS2 and KMS clients register different class sets (the gms2 argument of <see cref="Read"/>).
 /// </summary>
 public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractObjectEvent> Shutdowns, IReadOnlyList<int> RemovedIds,
     bool Truncated)
@@ -547,7 +549,8 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// <summary>The UserCondition events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<UserConditionGameEvent> UserConditionEvents { get; init; } = Array.Empty<UserConditionGameEvent>();
 
-    public static GameEventMessage Read(ByteReader r)
+    /// <param name="gms2">The GMS2 client's class set (<see cref="Gms2OnlyNames"/>, <see cref="KmsOnlyNames"/>); the KMS one otherwise.</param>
+    public static GameEventMessage Read(ByteReader r, bool gms2 = false)
     {
         byte kind = r.ReadByte();
         var shutdowns = new List<ShutdownInteractObjectEvent>();
@@ -588,14 +591,31 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case 3:
             {
                 int n = r.ReadInt();
+                System.Collections.IList[] lists = { shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces,
+                    extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings,
+                    userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales,
+                    transferBounds, ruleSales };
+                int[] counts = new int[lists.Length];
                 for (int i = 0; i < n; i++)
                 {
-                    string name = r.ReadUnicodeString();
+                    string name;
+                    // the name is read before Create (:136): a packet that ends inside it throws there, with the events Added so far held
+                    try { name = r.ReadUnicodeString(); }
+                    catch (Exception) { truncated = true; break; }
                     names.Add((BodyName(name) != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
-                    if (!ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds, ruleSales))
+                    for (int l = 0; l < lists.Length; l++) counts[l] = lists[l].Count;
+                    bool read;
+                    // Packet0/Packet1 (gameeventmanagercli.cpp:131-170) Add each event once its vfunc_4 returns; a body that runs past the
+                    // packet throws out of DecodeBuffer (commonfiles/packet.cpp:412, :449) to CNetworkService::ProcessPacket's catch
+                    // (networkservice.cpp:571), so the events read before it stay held and only it and the ones after it are lost
+                    try { read = ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds, ruleSales, gms2); }
+                    catch (Exception) { read = false; }
+                    if (!read)
                     {
                         truncated = true;     // Create failed (:144-147): the client returns here
                         names.RemoveAt(names.Count - 1);
+                        for (int l = 0; l < lists.Length; l++)
+                            while (lists[l].Count > counts[l]) lists[l].RemoveAt(lists[l].Count - 1);
                         break;
                     }
                 }
@@ -604,7 +624,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case 2:
             {
                 int n = r.ReadInt();
-                for (int i = 0; i < n; i++) removed.Add(r.ReadInt());
+                // Packet2 (gameeventmanagercli.cpp:176-189) removes each id as it reads it: a list cut short keeps the removals before the cut
+                try { for (int i = 0; i < n; i++) removed.Add(r.ReadInt()); }
+                catch (Exception) { truncated = true; }
                 break;
             }
         }
@@ -630,26 +652,32 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// </summary>
     public static readonly IReadOnlyList<string> BodyNames = new[]
     {
-        "AdventureLevelBonusExpRate", "ArcadeOpen", "AttendGift", "BattlePetSpawn", "BingoEvent", "BlackMarketFeeDiscount", "BlueMarble",
-        "BurningLevelup", "CashAttend", "CharacterCountRestricted", "ChatFiltering", "CollectItemGroup", "ConstructShowItem",
-        "CoupleDance", "CustomTriggerString", "DeleteUrlCache", "DTReward", "DungeonBonusReward", "DungeonEnterTimeLimit",
-        "DungeonExtraReward", "DungeonOpenPeriod", "DungeonRoomShutdown", "EnchantRate", "EpicRestart", "EventFieldPopup",
-        "ExchangeScrollSale", "Festival", "FieldEffect", "FieldShutdown", "FindDungeonHelperBonus", "FinishPayback", "FreeAirTaxi",
-        "Gallery", "GameMenuPopup", "GuildChampionship", "GuildCoin", "GuildEventFund", "GuildExp", "GuildFund", "GuildPersonalSkillSale",
-        "GuildSkillSale", "GuildVsGameOpen", "IgnoreConstructionLockEvent", "ItemBox", "ItemBuff", "ItemTradeRestriction",
-        "LevelUpPackage", "LobbyMap", "LoginNotice", "LongTermAttendGift", "MapleSurvivalPassBundle", "MassiveConstructionEvent",
-        "MasteryReduce", "MasteryReward", "MeratMarketNotice", "MeratMarketOpenTab", "MesoRevival", "NpcEventDrop", "NpcShopGivePoint",
-        "NpcShopResetPriceSale", "NpcShopTalk", "OnlinePatch", "Ontime", "PCBangSAHotTime", "PetBattleExp", "PetComposeSale", "PetMastery",
-        "PremiumMarketSale", "PublicTest", "QuestAdditionalReward", "QuestTag", "RankDuel", "Reactor", "ReturnUser", "Rps", "SAHotTime",
-        "SaleAutoFishing", "SaleAutoPlayInstrument", "SaleBeautyShop", "SaleChat", "SaleEnchant", "SaleGemStoneUpgrade", "SaleHousing",
-        "SaleItemsRestricted", "SaleLapenshardUpgradeRGB", "SalePetCrystal", "SaleRemake", "SaleSkillUpgrade", "SaleUGCDesign", "Shutdown",
-        "ShutdownBillboard", "ShutdownDesignersMarket", "ShutdownDummy", "ShutdownDungeonMatch", "ShutdownEnchantScroll",
-        "ShutdownFunctionItem", "ShutdownItemSocketTarget", "ShutdownItemSocketTargetGemStone", "ShutdownMapleSurvival",
-        "ShutdownMapleSurvivalPass", "ShutdownMapleSurvivalSquad", "ShutdownMastery", "ShutdownMasteryReward", "ShutdownMusicScoreMarket",
-        "ShutdownNoParam", "ShutdownNpcTalk", "ShutdownShop", "ShutdownSkillItem", "ShutdownSurvivalObserver", "ShutdownUGCBanner",
-        "ShutdownUGCDownload", "ShutdownUGCUpload", "Snowman", "StampEvent", "StampEventChar", "StarShop", "StringBoard",
-        "StringBoardLink", "TimeRunEvent", "TrafficOptimizer", "TransferItemBound", "TreeWatering", "UgcMapCommendationGM",
-        "UGCMapContractSale", "UGCMapExtensionSale", "UGCMapSaleCoupon", "UpdateString", "UserCondition", "WorldmapIcon"
+        "AdventureLevelBonusExpRate", "ArcadeOpen", "AttendGift", "BattlePetSpawn", "BingoEvent", "BlackMarketFeeDiscount",
+        "BlueMarble", "BurningLevelup", "CashAttend", "CharacterCountRestricted", "ChatFiltering", "CollectItemGroup",
+        "ConstructShowItem", "CoupleDance", "CustomTriggerString", "DeleteUrlCache", "DTReward", "DungeonBonusReward",
+        "DungeonEnterTimeLimit", "DungeonExtraReward", "DungeonHelpBonusReward", "DungeonOpenPeriod", "DungeonRoomShutdown",
+        "EnchantRate", "EpicRestart", "EventFieldPopup", "ExchangeScrollSale", "Festival", "FieldBossReward", "FieldEffect",
+        "FieldShutdown", "FindDungeonHelperBonus", "FinishPayback", "FreeAirTaxi", "Gallery", "GameMenuPopup", "GuildChampionship",
+        "GuildCoin", "GuildEventFund", "GuildExp", "GuildFund", "GuildPartyDungeonReward", "GuildPersonalSkillSale", "GuildSkillSale",
+        "GuildVsGameOpen", "IDIP", "IgnoreConstructionLockEvent", "ItemBox", "ItemBuff", "ItemTradeRestriction", "LevelUpPackage",
+        "LimitedQuantity", "LobbyMap", "LoginNotice", "LongTermAttendGift", "LuckyChance", "MapleSurvivalPassBundle",
+        "MassiveConstructionEvent", "MasteryReduce", "MasteryReward", "MeratMarketNotice", "MeratMarketOpenTab",
+        "MeratMarketRecommendSwap", "MesoRevival", "MiniGameReward", "NpcEventDrop", "NpcShopGivePoint",
+        "NpcShopPremiumItemBonusCount", "NpcShopResetPriceSale", "NpcShopShowItem", "NpcShopTalk", "OnlinePatch", "Ontime",
+        "PCBangSAHotTime", "PetBattleExp", "PetComposeSale", "PetMastery", "PremiumMarketSale", "PublicTest", "QuestAdditionalReward",
+        "QuestTag", "RankDuel", "RankDuelReward", "Reactor", "ReturnUser", "Rps", "SAHotTime", "SaleAutoFishing",
+        "SaleAutoPlayInstrument", "SaleBeautyShop", "SaleChat", "SaleEnchant", "SaleGemStoneUpgrade", "SaleHousing",
+        "SaleItemsRestricted", "SaleLapenshardUpgradeRGB", "SalePetCrystal", "SaleRemake", "SaleSkillUpgrade", "SaleUGCDesign",
+        "Shutdown", "ShutdownBillboard", "ShutdownCoupleEmotion", "ShutdownDesignersMarket", "ShutdownDropId", "ShutdownDummy",
+        "ShutdownDungeonMatch", "ShutdownEnchantScroll", "ShutdownFunctionItem", "ShutdownItemRemakeOption",
+        "ShutdownItemSocketTarget", "ShutdownItemSocketTargetGemStone", "ShutdownItemTransfer", "ShutdownMapleSurvival",
+        "ShutdownMapleSurvivalPass", "ShutdownMapleSurvivalSquad", "ShutdownMastery", "ShutdownMasteryReward",
+        "ShutdownMusicScoreMarket", "ShutdownNoParam", "ShutdownNpcTalk", "ShutdownQuest", "ShutdownShop", "ShutdownSkillItem",
+        "ShutdownSurvivalObserver", "ShutdownUGCBanner", "ShutdownUGCDownload", "ShutdownUGCUpload", "ShutdownWedding", "Snowman",
+        "StampEvent", "StampEventChar", "StarShop", "StringBoard", "StringBoardLink", "SurvivalBox", "SurvivalDoubleHotField",
+        "SurvivalHotField", "SurvivalHotTime", "SurvivalKillExp", "SurvivalMonster", "SurvivalPlayRewards", "SurvivalTimeExp",
+        "TimeRunEvent", "TrafficOptimizer", "TransferItemBound", "TreeWatering", "UgcMapCommendationGM", "UGCMapContractSale",
+        "UGCMapExtensionSale", "UGCMapSaleCoupon", "UpdateString", "UserCondition", "WorldmapIcon"
     };
 
     static readonly Dictionary<string, string> bodyNameOf = BodyNameMap();
@@ -668,7 +696,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// The vfunc_4 body of the class registered as "GameEvent" + <paramref name="name"/> (ClassObjectRegistrar: 125 names, and 21 Cli classes Create tries first, of which only TrafficOptimizerCli has its own vfunc_4).
     /// Reader slots (stream.h): ReadStringA is ReadUnicodeStringA, a unicode string on the wire; ReadString (DecodeStrA) is
     /// an ASCII string. Every body but MeratMarketNotice's starts with GameEvent::vfunc_4's i32 id (gameeventbase.cpp:196).
-    /// Returns false for a name no class is registered under.
+    /// Returns false for a name no class is registered under in the client <paramref name="gms2"/> picks.
     /// </summary>
     internal static bool ReadBody(string name, ByteReader r, List<ShutdownInteractObjectEvent> shutdowns,
                                   List<SpecialAbilityHotTimeEvent> hotTimes = null, List<PremiumMarketSaleEvent> saleEvents = null,
@@ -685,9 +713,10 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                                   List<BlueMarbleEvent> blueMarbles = null,
                                   List<CoupleDanceEvent> coupleDances = null, List<object> contexts = null,
                                   List<UgcMapSaleEvent> ugcMapSales = null, List<TransferItemBoundEvent> transferBounds = null,
-                                  List<GameRuleSaleEvent> ruleSales = null)
+                                  List<GameRuleSaleEvent> ruleSales = null, bool gms2 = false)
     {
         name = BodyName(name);
+        if ((gms2 ? KmsOnlyNames : Gms2OnlyNames).Contains(name)) return false;   // no class of that name in this client
         switch (name)
         {
             // GameEvent::vfunc_4 only (gameeventbase.cpp:196), the types that don't override it or call only it
@@ -1480,10 +1509,59 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new LongTermAttendEvent(id, tag, rewards, begin, end, title, merat, max));
                 return true;
             }
+
+            // The GMS2 client's own classes (Gms2OnlyNames), read as its vfunc_4 does; none of them drives a dialog of ours.
+            // GameEvent::vfunc_4 only: the id
+            case "DungeonHelpBonusReward": case "FieldBossReward": case "GuildPartyDungeonReward": case "LuckyChance":
+            case "MiniGameReward": case "NpcShopPremiumItemBonusCount": case "NpcShopShowItem": case "RankDuelReward":
+            case "ShutdownCoupleEmotion": case "ShutdownDropId": case "ShutdownItemRemakeOption": case "ShutdownItemTransfer":
+            case "ShutdownQuest": case "ShutdownWedding": case "SurvivalPlayRewards":
+                r.ReadInt();
+                return true;
+            // id, i32: IDIP, SurvivalKillExp, SurvivalTimeExp
+            case "IDIP": case "SurvivalKillExp": case "SurvivalTimeExp":
+                r.ReadInt(); r.ReadInt();
+                return true;
+            // MeratMarketRecommendSwap (GMS2 @0x1402c8650): id, 3 x i32
+            case "MeratMarketRecommendSwap":
+                r.ReadInt(); r.ReadInt(); r.ReadInt(); r.ReadInt();
+                return true;
+            // LimitedQuantity (GMS2 @0x1402d6ee0 -> @0x1402e3450): id, i32, i32, i32 n, n x (i32, i32)
+            case "LimitedQuantity":
+            {
+                r.ReadInt(); r.ReadInt(); r.ReadInt();
+                uint n = (uint)r.ReadInt();
+                for (uint i = 0; i < n; i++) { r.ReadInt(); r.ReadInt(); }
+                return true;
+            }
+            // SurvivalBox and SurvivalMonster (GMS2 -> @0x1402e0b20): id, 4 int lists (@0x1402d71e0: i32 n, n x i32);
+            // SurvivalHotField, SurvivalHotTime and SurvivalDoubleHotField (-> @0x1402e0990): the same, then an i32
+            case "SurvivalBox": case "SurvivalMonster": case "SurvivalHotField": case "SurvivalHotTime": case "SurvivalDoubleHotField":
+                r.ReadInt();
+                for (int i = 0; i < 4; i++) Ints(r);
+                if (name is not ("SurvivalBox" or "SurvivalMonster")) r.ReadInt();
+                return true;
             default:
                 return false;
         }
     }
+
+    /// <summary>Classes only the GMS2 client registers (ClassObjectRegistrar of the GMS2 x64 client): the KMS client has no class for
+    /// them, so Create fails there and the list ends (gameeventmanagercli.cpp:144-147).</summary>
+    static readonly HashSet<string> Gms2OnlyNames = new(StringComparer.Ordinal)
+    {
+        "DungeonHelpBonusReward", "FieldBossReward", "GuildPartyDungeonReward", "IDIP", "LimitedQuantity", "LuckyChance",
+        "MeratMarketRecommendSwap", "MiniGameReward", "NpcShopPremiumItemBonusCount", "NpcShopShowItem", "RankDuelReward",
+        "ShutdownCoupleEmotion", "ShutdownDropId", "ShutdownItemRemakeOption", "ShutdownItemTransfer", "ShutdownQuest",
+        "ShutdownWedding", "SurvivalBox", "SurvivalDoubleHotField", "SurvivalHotField", "SurvivalHotTime", "SurvivalKillExp",
+        "SurvivalMonster", "SurvivalPlayRewards", "SurvivalTimeExp",
+    };
+
+    /// <summary>Classes only the KMS client registers: the GMS2 client has neither the class nor the name, so its list ends there.</summary>
+    static readonly HashSet<string> KmsOnlyNames = new(StringComparer.Ordinal)
+    {
+        "GuildEventFund", "LongTermAttendGift", "SaleLapenshardUpgradeRGB", "ShutdownSkillItem",
+    };
 
     static void W(ByteReader r) => r.ReadUnicodeString();
 

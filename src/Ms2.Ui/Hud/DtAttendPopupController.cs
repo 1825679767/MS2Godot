@@ -22,6 +22,9 @@ public sealed class DtAttendPopupController : UiController
     public override string TypeName => "DTAttendPopup";
     /// <summary>The ctor's SetFlag(0, 1) (@0x140c032b0).</summary>
     public override bool AlwaysOn => true;
+    /// <summary>No SetTweenEnabled in the ctor (@0x140c032b0): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
 
     readonly DtAttendPopupState state;
     object item, time, icon;                    // m_item, m_time, m_icon

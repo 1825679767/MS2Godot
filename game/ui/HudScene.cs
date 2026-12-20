@@ -2155,7 +2155,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (minimapPcsFixture) MinimapPcsFixture(c);
         minimap = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
         minimapSlot.AddChild(minimap);
-        EventFieldMinimapLoaded();          // uiminimapentity.cpp:1120: LayoutAndClear on 0x4f00
+        EventFieldMinimapLoaded();          // uiminimapentity.cpp:1119-1124: LayoutAndClear on 0x4f00, 0x4f01, 0x4f5e
     }
 
     /// <summary>MyPC::GetHomePosition for the minimap's own home mark: the own plot's sale post on the loaded field (none offline).</summary>

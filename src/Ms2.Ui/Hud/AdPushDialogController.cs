@@ -154,6 +154,9 @@ public sealed class AdPushDialogController : UiController
     /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
     /// uiservice.cpp:1005).</summary>
     public override bool AlwaysOn => true;
+    /// <summary>No SetTweenEnabled in the ctor (@0x140e3efd0): m_c4 stays 0, so UIDialog::OnLoadComplete (uidialog.cpp:701) never
+    /// invokes startOpen and the align widget's place (table/alignwidget.xml, top right) is not tweened back to the movie's y.</summary>
+    protected override bool TweenEnabled => false;
     public override int LoadLayer => CommonDepth.Dialog;
 
     readonly Dictionary<int, AdPushEntityLimitedBundle> pending = new();

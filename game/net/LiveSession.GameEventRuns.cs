@@ -28,6 +28,16 @@ public partial class LiveSession
         return string.Join(" ", w.ToArray().Select(b => b.ToString("X2")));
     }
 
+    /// <summary>A GameEvent of <paramref name="kind"/> (0 load, 1 add) with every event of <paramref name="events"/> in order.</summary>
+    string GameEventListBytes(byte kind, params (string Name, int Id, Action<Maple2.PacketLib.Tools.ByteWriter> Body)[] events)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        w.WriteShort((short)game.Profile.Number(Ms2.Net.Inbound.GameEvent));
+        w.WriteByte(kind); w.WriteInt(events.Length);
+        foreach (var e in events) { w.WriteUnicodeString(e.Name); w.WriteInt(e.Id); e.Body?.Invoke(w); }
+        return string.Join(" ", w.ToArray().Select(b => b.ToString("X2")));
+    }
+
     /// <summary>A GameEventUserValue kind 1 (one value) into list 0.</summary>
     string UserValueBytes(int type, int id, string value, long expiry)
     {
@@ -137,6 +147,41 @@ public partial class LiveSession
                 check($"gameevent triggerstring: the side popup shows \"{hud.LastTriggerSidePopupTextScripted}\" (sent {popup})",
                     hud.LastTriggerSidePopupTextScripted == text);
                 shot("gameevent_triggerstring.png");
+                return true;
+            }
+            case "issue238":        // a GMS2 server's list: GMS2-only events, then the "Go to Event Map", "Reward" and timed attendance events
+            {
+                int id = LiveEventBase + 20, eventField = 63000060;
+                long now = ServerTime;
+                bool sent = hud.SubmitChatLine("/debug packet " + GameEventListBytes(1,
+                    ("LuckyChance", id, null),
+                    ("SurvivalHotTime", id + 1, w => { for (int i = 0; i < 4; i++) w.WriteInt(0); w.WriteInt(0); }),
+                    ("EventFieldPopup", id + 2, w => w.WriteInt(eventField)),
+                    ("DTReward", id + 3, w =>
+                    {
+                        w.WriteUnicodeString("0,3600,0,20302686,1,1,0,0,0"); w.WriteUnicodeString("1,1"); w.WriteUnicodeString("1"); w.WriteUnicodeString("0");
+                    }),
+                    ("AttendGift", id + 4, w =>
+                    {
+                        w.WriteLong(now - 86400); w.WriteLong(now + 7 * 86400);
+                        w.WriteUnicodeString("Play Time Event"); w.WriteString("");
+                        w.WriteBool(false); w.WriteBool(false); w.WriteInt(1800); w.WriteByte(0); w.WriteInt(0); w.WriteByte(0);
+                        w.WriteInt(1); w.WriteInt(20302686); w.WriteShort(1); w.WriteInt(1); w.WriteInt(0);
+                    })));
+                await until(() => hud.EnterEventFieldOpenScripted && hud.DtEventOpenScripted && hud.DtAttendOpenScripted, 60 * 15);
+                await frames(90);
+                check($"gameevent issue238: enter event field {hud.EnterEventFieldOpenScripted} (field {EventFieldPopups.FieldId}), dt event {hud.DtEventOpenScripted}, "
+                    + $"{hud.DtAttendText()} (sent {sent})",
+                    hud.EnterEventFieldOpenScripted && hud.DtEventOpenScripted && hud.DtAttendOpenScripted && EventFieldPopups.FieldId == eventField);
+                // table/alignwidget.xml's first widget (top right, x offset -298): from the right "Go to Event Map", the gauge tile, the
+                // attendance tile, one row at the top, each the next one's left neighbour (within 1: placed by the int width, moved on by the
+                // ceiled one)
+                var row = hud.EventRowScripted();
+                bool inRow = row.All(e => e is { Visible: true, Y: 0 })
+                    && Math.Abs(row[1].Value.X + row[1].Value.W - row[0].Value.X) <= 1 && Math.Abs(row[2].Value.X + row[2].Value.W - row[1].Value.X) <= 1;
+                check("gameevent issue238 row: " + string.Join("; ", row.Select(e => e is { } v
+                    ? $"{v.Name} x={v.X} y={v.Y} w={v.W} visible={v.Visible} editAlign={v.EditAlign} held={v.Held}" : "not loaded")), inRow);
+                shot("gameevent_issue238.png");
                 return true;
             }
             case "burning":         // a burning event with symbol 47 and a reward, and the value that picks this character; the widget opens at the next field entry

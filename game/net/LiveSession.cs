@@ -5145,7 +5145,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.InteractNpc)) OnInteractNpc(InteractNpcMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.GameEvent))
             {
-                var ge = GameEventMessage.Read(p.Reader());
+                var ge = GameEventMessage.Read(p.Reader(), game.Profile.IsGms2);
                 OnGameEvent(ge);
                 ReactorRules.Apply(ge);   // GameEventManagerCli's reactor context (CGameRule)
                 TreeWaterings.Apply(ge);  // and its tree watering context (GameEventTreeWatering)
@@ -5272,7 +5272,7 @@ public partial class LiveSession : Node
         {
             if (login.Is(p, Inbound.GameEvent))
             {
-                if (LoginClient.ReadGameEvent(p) is { } ge)
+                if (LoginClient.ReadGameEvent(p, login.Profile.IsGms2) is { } ge)
                 {
                     LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
                     BurningLevelups.Apply(ge);

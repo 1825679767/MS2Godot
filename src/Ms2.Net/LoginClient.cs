@@ -194,8 +194,8 @@ public sealed class LoginClient {
     }
 
     /// <summary>One GameEvent packet of the login connection (GameEventManagerCli::Dispatch); null for one that does not read.</summary>
-    public static GameEventMessage ReadGameEvent(RawPacket p) {
-        try { return GameEventMessage.Read(p.Reader()); }
+    public static GameEventMessage ReadGameEvent(RawPacket p, bool gms2 = false) {
+        try { return GameEventMessage.Read(p.Reader(), gms2); }
         catch (Exception) { return null; }   // the lobby needs only the login notice among them: a body that does not read is dropped
     }
 
@@ -252,7 +252,7 @@ public sealed class LoginClient {
                     else if (m.Command == CharacterListCommand.EndList) return new LoginOutcome(result ?? throw new InvalidDataException("CharacterList before LoginResult"), list) { CharacterLimit = limit, CharacterRows = rows, Endpoint = endpoint, CheckNames = m.CheckNames, GameEvents = events, UserValues = values };
                     break;
                 case Inbound.GameEvent:
-                    if (ReadGameEvent(p) is { } ge) events.Add(ge);
+                    if (ReadGameEvent(p, transport.Profile.IsGms2) is { } ge) events.Add(ge);
                     break;
                 case Inbound.GameEventUserValue:
                     if (ReadUserValue(p) is { } uv) values.Add(uv);
@@ -314,7 +314,7 @@ public sealed class LoginClient {
                     else if (cl.Command == CharacterListCommand.EndList) return new LoginOutcome(new LoginResult(0, 0, "", 0, 0, 0, 0, 0, null), list) { CharacterLimit = limit, CharacterRows = rows, CheckNames = cl.CheckNames, GameEvents = events, UserValues = values };
                     break;
                 case Inbound.GameEvent:
-                    if (ReadGameEvent(p) is { } ge) events.Add(ge);
+                    if (ReadGameEvent(p, transport.Profile.IsGms2) is { } ge) events.Add(ge);
                     break;
                 case Inbound.GameEventUserValue:
                     if (ReadUserValue(p) is { } uv) values.Add(uv);
