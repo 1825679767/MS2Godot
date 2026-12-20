@@ -212,7 +212,7 @@ public sealed class CubeBillDialogController : UiController
     {
         var rows = new List<(int, long)>();
         var totals = new long[] { -1, -1, -1, -1 };
-        void Add(int kind, long amount) { if (kind is >= 0 and < 4) totals[kind] = totals[kind] >= 0 ? totals[kind] + amount : amount; }   // AddWalletAmount @0x1409314e0
+        void Add(int kind, long amount) { if (kind is >= 0 and < 4) totals[kind] = totals[kind] >= 0 ? totals[kind] + amount : amount; }   // AddWalletAmount @0x140931590
         foreach (var (mask, amount) in entries)
         {
             long remain = amount;

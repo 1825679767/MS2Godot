@@ -482,8 +482,9 @@ public class MarketBillDialogTests
     {
         0x998 => "N[{0}]", 0x999 => "A[{0}|{1}]", 0x987 => "{0}m", >= 0x98a and <= 0x98d => "pool" + (id - 0x98a), _ => "{0}",
     };
-    static string Html(Rig r, string child) => System.Text.RegularExpressions.Regex.Replace(
-        System.Text.RegularExpressions.Regex.Replace((string)r.Host.Get(r.Host.Child(child), "htmlText"), "</P>", "\n"), "<[^>]+>", "").TrimEnd('\n');
+    static string RawHtml(Rig r, string child) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace((string)r.Host.Get(r.Host.Child(child), "htmlText"), "</P>", "\n"), "<[^>]+>", "");
+    static string Html(Rig r, string child) => RawHtml(r, child).TrimEnd('\n');
 
     // FUN_140eabc00 (uimarketbilldialog.cpp:143): the pay type 3 line is the wallet's pool rows (kinds 3, 2, the rest on 1), one per line,
     // and the total keeps the plain price.
@@ -515,9 +516,25 @@ public class MarketBillDialogTests
     // FillFeeTexts :569: nLines counts every pay type once, so a pool of several rows adds no name-line padding of its own.
     [GameData]
     [Test]
+    public void ThePayTypesOfTheSumsComeInTheClientsMapOrder()
+    {
+        // the rows pay type 3 first, then 1: the client's CAtlMap walks bin key % 17 ascending, so the pay type 1 line comes first
+        var r = new Rig(configure: p => { p.Rows[0].PayType = 3; p.Rows[1].PayType = 1; }, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        Assert.That(Html(r, "m_totalFeeText"), Is.EqualTo("N[1pool3]"), "the pay type 1 name, then the pool rows (no separator before a pool)");
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("200\n100"), "the totals in the same order");
+        Assert.That(MarketBillDialogController.AtlOrder(new Dictionary<int, long> { [3] = 1, [1] = 2, [20] = 3, [17] = 4, [0] = 5 }).Select(kv => kv.Key),
+            Is.EqualTo(new[] { 0, 17, 1, 20, 3 }), "bin 0 holds 17 then 0 inserted (newest first), bin 1 holds 1, bin 3 holds 3 then 20 inserted (newest first)");
+    }
+
+    // FillFeeTexts :540-570 pads the name text with nLines - 1 newlines, a pay type counted once however many pool rows it prints.
+    [GameData]
+    [Test]
     public void APoolLineCountsOnceForThePaddingNewlines()
     {
-        var r = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
-        Assert.That(Html(r, "m_totalFeeText"), Does.Not.Contain("\n\n"));
+        var r = new Rig(configure: p => { p.Rows[0].PayType = 1; p.Rows[1].PayType = 3; }, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        string names = RawHtml(r, "m_totalFeeText");
+        // two pay types (lines = 2): the pool rows' own separator, then exactly one padding newline after the name block
+        Assert.That(names.TrimEnd('\n'), Is.EqualTo("N[1pool3\npool2]"));
+        Assert.That(names.Length - names.TrimEnd('\n').Length, Is.EqualTo(1), "lines - 1 padding newlines, the two pool rows count once");
     }
 }

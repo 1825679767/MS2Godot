@@ -62,8 +62,10 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the basket mode's rows,
-/// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
+/// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
+/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4) and the per-row tooltip
+/// callbacks (m_dgTooltip) of the other callers: the cash shop, the merat market (:5035), the blueprint market, the ad-push limited
+/// dialog and the payback bill. VipGoodsShop and MailList already wire theirs.</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {
@@ -260,7 +262,7 @@ public sealed class MarketBillDialogController : ModalDialogController
                 totals.Append(PriceText(type, value));
                 lines++;
             }
-            foreach (var (type, value) in Prices) Line(type, value);
+            foreach (var (type, value) in AtlOrder(Prices)) Line(type, value);
             if (totals.Length == 0)
             {
                 int cur = Param?.Currency ?? 1;
@@ -271,7 +273,7 @@ public sealed class MarketBillDialogController : ModalDialogController
             string amountText = ClientFormat.Format(TextId?.Invoke(0x999) ?? "", amounts.ToString(), totals.ToString());
             if (lines > 1) nameText += new string('\n', lines - 1);
             var giveNames = new List<string>(); var giveAmounts = new List<string>();
-            foreach (var (type, value) in Paybacks)
+            foreach (var (type, value) in AtlOrder(Paybacks))
             {
                 if (value <= 0) continue;
                 giveNames.Add(CurrencyName(type)); giveAmounts.Add(PriceText(type, value));
@@ -298,7 +300,7 @@ public sealed class MarketBillDialogController : ModalDialogController
             {
                 int oldPaybackHeight = HeightCeil(payback);
                 var pn = new List<string>(); var pa = new List<string>();
-                foreach (var (type, value) in RandomPaybacks)
+                foreach (var (type, value) in AtlOrder(RandomPaybacks))
                 {
                     pn.Add(ClientFormat.Format(T("s_meratmarket_random_payback"), CurrencyName(type))); pa.Add(PriceText(type, value));
                 }
@@ -316,6 +318,11 @@ public sealed class MarketBillDialogController : ModalDialogController
         }
         Dirty = false;
     }
+
+    /// <summary>The walk order of a CAtlMap&lt;int, ...&gt; (the client's price and payback maps): 17 bins from bin 0 (key % 17), the newest
+    /// entry first within a bin. The sums list the pay types in this order, so pay types under 17 come in ascending key order.</summary>
+    public static IEnumerable<KeyValuePair<int, long>> AtlOrder(Dictionary<int, long> map) =>
+        map.Select((kv, i) => (kv, i)).OrderBy(t => (uint)t.kv.Key % 17).ThenByDescending(t => t.i).Select(t => t.kv);
 
     int HeightCeil(object target) => (int)Math.Ceiling(Rt.ToNumber(Host.Get(target, "height")));
 
@@ -386,8 +393,11 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>FUN_140eaad30 (@0x140eaad30, uimarketbilldialog.cpp:1025): ask before the buy. A blueprint row (item type 0x16) with feature
     /// 0xec: the yes/no box s_meratmarket_buy_notice_blueprint and the bill stays open (bClose false). Else, with a local player: no home
     /// and a UGCMapPackage row -> the 0x1f box with common string 0x6eb; a home and a row FUN_1418ffba0 refuses (the package does not fit the
-    /// plot) -> the same box with 0x6ec; the bill closes as OnClickBuy does with bClose true. The yes of any of them (FUN_140eab6b0 @0x140eab6b0,
-    /// :1100) calls m_dgBuy once; the blueprint yes also closes the bill (the client leaves it to CMeratMarketMan::FinishPendingPurchases).
+    /// plot) -> the same box with 0x6ec; the bill closes as OnClickBuy does with bClose true. The yes of the blueprint box (FUN_140eab6b0 @0x140eab6b0,
+    /// :1100) calls m_dgBuy once and also closes the bill (the client leaves it to CMeratMarketMan::FinishPendingPurchases).
+    /// DELIBERATE DEVIATION (retail bug, kept as a fix): on the UGC boxes the client leaves bClose true (:1041-1053), so OnClickBuy closes the
+    /// bill at once and CloseDialog's vfunc_67 nulls m_spParam (:300-310); the later yes then finds no parameter (:1104-1112) and buys nothing.
+    /// We keep the buy: the answer holds the parameter and the sums itself, so the yes of the UGC box buys once.
     /// True when a box was opened; <paramref name="close"/> is OnClickBuy's bClose.</summary>
     bool AskBuy(out bool close)
     {
@@ -413,7 +423,8 @@ public sealed class MarketBillDialogController : ModalDialogController
     }
 
     /// <summary>FUN_140eab6b0: the yes (button 0) with the parameter still held calls m_dgBuy once. The UGC boxes outlive the bill (it closed
-    /// at once), so the answer holds the parameter and the sums itself.</summary>
+    /// at once); there the client's yes is a no-op (m_spParam was nulled, see AskBuy), and this port buys anyway: the answer holds the
+    /// parameter and the sums itself (deliberate deviation from a retail bug).</summary>
     Func<int, MessageBoxData, bool> BuyAnswer(bool closeBill)
     {
         var p = Param;
