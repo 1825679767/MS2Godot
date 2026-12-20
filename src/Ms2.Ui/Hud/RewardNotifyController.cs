@@ -290,15 +290,26 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
         AppendReward(Host.Obj(("type", "boxOpen"), ("nextType", "cashCoupon"), ("icon", d.IconPath), ("msg", Model.Tables.ItemName(itemId))));
     }
 
+    /// <summary>The name and icon a picked-up drop's toast shows (UIRewardNotify::FUN_141abfa10 reads them off the dropped item's
+    /// CItem): CItem::FUN_140527b10 (<see cref="Ms2.Ui.Items.ItemTooltip.FormatName"/>: a UGC look's name, a music title, a pet's
+    /// name) and CItem::GetIconPath (item.cpp:2319, <see cref="Ms2.Ui.Items.Item.GetIconPath(GameTables)"/>: a UGC look's design
+    /// icon, a pet gem's pet icon, else the data icon). Null without the record or its item data.</summary>
+    public static (string Name, string Icon)? PickedItemLook(Ms2.Net.Packets.EquipItem record, GameTables tables)
+    {
+        if (record == null || tables == null) return null;
+        var made = InventoryController.ToItem(record, tables.Items);
+        return made == null ? null : (Ms2.Ui.Items.ItemTooltip.FormatName(tables, made), made.GetIconPath(tables));
+    }
+
     /// <summary>FUN_141abfa10 (uirewardnotify.cpp:358), a picked-up drop's toast: nothing for the special ids (FUN_14053f900, the EP
-    /// and SP balls), else as <see cref="ShowItemReward"/> with the item's own name (CItem::FUN_140527b10: a UGC look's name, a music
-    /// title, a pet's name; <paramref name="name"/> null is the table name).</summary>
-    public void ShowPickedItem(int itemId, int grade, string name = null)
+    /// and SP balls), else as <see cref="ShowItemReward"/> with the item's own name and icon (<see cref="PickedItemLook"/>;
+    /// <paramref name="name"/> null is the table name, <paramref name="icon"/> null the data icon).</summary>
+    public void ShowPickedItem(int itemId, int grade, string name = null, string icon = null)
     {
         if (Ms2.Formats.World.DropPickup.IsSpecialId(itemId)) return;
-        if (name == null) { ShowItemReward(itemId, grade); return; }
+        if (name == null && icon == null) { ShowItemReward(itemId, grade); return; }
         if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d) return;
-        ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), name, d.IconPath, d.IsPieceItem);
+        ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), name ?? Model.Tables.ItemName(itemId), icon ?? d.IconPath, d.IsPieceItem);
     }
 
     /// <summary>FUN_141abfdc0 (@0x141abfdc0): the achievement toast; emblem when the achievement's type is 9.</summary>

@@ -3471,9 +3471,10 @@ public partial class LiveSession : Node
     /// scenestategame.cpp:8436-8437): the quick slots' gray state is queued, so a VIP item on a slot follows the new IsVip.</summary>
     public Action QuickSlotGrayDirty;
 
-    /// <summary>The picked-up item's reward toast (UIRewardNotify::FUN_141abfa10): item id, grade and the item's own name
-    /// (CItem::FUN_140527b10 of the dropped item's record: a UGC look, a music title or a pet name; null is the table name).</summary>
-    public Action<int, int, string> PickupRewardSink;
+    /// <summary>The picked-up item's reward toast (UIRewardNotify::FUN_141abfa10): item id, grade, the item's own name
+    /// (CItem::FUN_140527b10 of the dropped item's record: a UGC look, a music title or a pet name) and CItem::GetIconPath (a UGC look's design
+    /// icon, a pet gem's pet icon); null is the table's.</summary>
+    public Action<int, int, string, string> PickupRewardSink;
 
     /// <summary>An npc talk's reward item toast (UITalkManager::OnRewardItems to UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> TalkRewardSink;
@@ -3494,7 +3495,7 @@ public partial class LiveSession : Node
     void DropPickedByMe(FieldAddItem item)
     {
         bool toast = DropPickup.Toasts(item.ItemId, item.Rarity, item.IsMeso);
-        if (toast) PickupRewardSink?.Invoke(item.ItemId, item.Rarity, PickedItemName(item));
+        if (toast) { var look = PickedItemLook(item); PickupRewardSink?.Invoke(item.ItemId, item.Rarity, look?.Name, look?.Icon); }
         var k = Kinds();
         bool pet = k.ExtraOf(item.ItemId) is { } x && x.HasFlag(ItemExtra.Pet);
         var p = triggerField?.Packs;
@@ -3510,15 +3511,12 @@ public partial class LiveSession : Node
         if (LiveCheck) GD.Print($"live: picked up item {item.ItemId} rarity {item.Rarity}: toast {toast} guide {counts}");
     }
 
-    /// <summary>CItem::FUN_140527b10 of a picked-up drop (the name UIRewardNotify::FUN_141abfa10 puts in its toast): the name the
-    /// dropped item's record gives (<see cref="Ms2.Ui.Items.ItemTooltip.FormatName"/>); null without a record or item data.</summary>
-    string PickedItemName(FieldAddItem drop)
+    /// <summary>A picked-up drop's toast name and icon (<see cref="Ms2.Ui.Hud.RewardNotifyController.PickedItemLook"/>); null without a record.</summary>
+    (string Name, string Icon)? PickedItemLook(FieldAddItem drop)
     {
         var p = triggerField?.Packs;
         if (drop.Item == null || p == null) return null;
-        var tables = Ms2.Ui.GameTables.Shared(p, GameOptions.StringLanguage);
-        var made = Ms2.Ui.Hud.InventoryController.ToItem(drop.Item, tables.Items);
-        return made == null ? null : Ms2.Ui.Items.ItemTooltip.FormatName(tables, made);
+        return Ms2.Ui.Hud.RewardNotifyController.PickedItemLook(drop.Item, Ms2.Ui.GameTables.Shared(p, GameOptions.StringLanguage));
     }
 
     /// <summary>The own Stat (0x2E; CSceneStateGame::OnStat, scenestategame.cpp:9424): health, spirit and stamina reach the HUD data.</summary>
