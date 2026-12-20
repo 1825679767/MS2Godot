@@ -20,6 +20,26 @@ public partial class MeratMarketDialogTests
         return id;
     }
 
+    /// <summary>A downloader with a host and nothing on disk; <paramref name="downloads"/> gets each pushed (kind, key).</summary>
+    static UgcProductIcons Icons(List<(int, string)> downloads)
+    {
+        var icons = new UgcProductIcons { Host = "http://ugc.test", Exists = (_, _) => false };
+        icons.DownloadRequested += (kind, key, _, _) => downloads.Add((kind, key));
+        return icons;
+    }
+
+    static MeratProduct BlueprintProduct(ModelHouseRun r, long uid, string url)
+    {
+        var p = Blueprint(7);
+        p.Ugc.Blueprint = p.Ugc.Blueprint with { Uid = uid };
+        p.Ugc.ItemId = Equip(r.Model.Tables, r.Model.Player.Gender);
+        p.Ugc.Look = new UgcLook { Url = url };
+        return p;
+    }
+
+    static string BlueprintImage(ModelHouseRun r) =>
+        Rt.ToString(r.Host.Get(r.Host.Get(View(r, "m_blueprintInfo"), "image"), "imgpath"));
+
     static MeratProduct MusicProduct(int itemId)
     {
         var p = Blueprint(9);
@@ -50,18 +70,35 @@ public partial class MeratMarketDialogTests
         {
             var r = on ? LoadModelHouse() : LoadModelHouse(0xec);
             Assume.That(Rt.IsNullish(View(r, "m_blueprintInfo")), Is.False, "the preview's blueprint panel in this movie");
-            var downloads = new List<(string, string)>();
-            r.C.DownloadBlueprintImage = (u, f) => downloads.Add((u, f));
-            var p = Blueprint(7);
-            p.Ugc.ItemId = Equip(r.Model.Tables, r.Model.Player.Gender);
-            p.Ugc.Look = new UgcLook { Url = "/blueprint/abc.png" };
-            r.C.PreviewProduct(p);
+            var downloads = new List<(int, string)>();
+            r.C.ProductIcons = Icons(downloads);
+            r.C.PreviewProduct(BlueprintProduct(r, 77, "/blueprint/2025/0101/abc.png"));
             Assert.That(Shown(r, "m_modelHouse"), Is.EqualTo(on), "model house, feature 0xec " + on);
             Assert.That(Shown(r, "m_blueprintInfo"), Is.EqualTo(on));
             Assert.That(Shown(r, "m_renderTarget"), Is.EqualTo(!on));
             Assert.That(Shown(r, "m_buyEquipAll"), Is.EqualTo(!on));
-            Assert.That(downloads, on ? Has.Count.EqualTo(1) : Is.Empty, "the kind 9 download");
+            Assert.That(downloads, on ? Is.EqualTo(new[] { (9, "/blueprint/2025/0101/abc.png") }) : Is.Empty, "the kind 9 download of the look url");
         }
+    }
+
+    [Test, GameData]
+    public void ADownloadedBlueprintImageLoadsIntoTheModelHousePanelOfItsBlueprintOnly()
+    {
+        var r = LoadModelHouse();
+        Assume.That(Rt.IsNullish(View(r, "m_blueprintInfo")), Is.False, "the preview's blueprint panel in this movie");
+        var downloads = new List<(int, string)>();
+        var icons = Icons(downloads);
+        r.C.ProductIcons = icons;
+        r.C.PreviewProduct(BlueprintProduct(r, 77, "/blueprint/2025/0101/abc.png"));
+        r.C.PreviewProduct(BlueprintProduct(r, 78, "/blueprint/2025/0101/def.png"));
+        Assert.That(downloads, Has.Count.EqualTo(2));
+        string before = BlueprintImage(r);
+        icons.Downloaded(9, "/blueprint/2025/0101/abc.png", true);
+        Assert.That(BlueprintImage(r), Is.EqualTo(before), "blueprint 77 is no longer previewed");
+        icons.Downloaded(9, "/blueprint/2025/0101/def.png", true);
+        Assert.That(BlueprintImage(r), Is.EqualTo("img://icon:./Custom/Download/Blueprint/" + ProfileImages.FileName("/blueprint/2025/0101/def.png")),
+            "updateData {type: blueprint, imagePath}");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
     }
 
     [Test, GameData]

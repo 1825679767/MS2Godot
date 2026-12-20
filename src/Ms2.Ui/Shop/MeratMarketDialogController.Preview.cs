@@ -24,13 +24,8 @@ public sealed partial class MeratMarketDialogController
     /// <summary>m_29c: the slot kind of the shown product (ResetPreview: 7).</summary>
     public int PreviewKind { get; private set; } = 7;
 
-    /// <summary>_access on .\Custom\Download\Blueprint\&lt;name&gt; (CUgcManager::FUN_1418859f0, ugcmanager_4.cpp:1933).</summary>
-    public Func<string, bool> BlueprintImageOnDisk = _ => false;
-    /// <summary>The kind 9 download FUN_1418859f0 pushes: (look url, file name).</summary>
-    public Action<string, string> DownloadBlueprintImage = (_, _) => { };
-
-    /// <summary>The kind 9 (blueprint image) download kind of CUgcManager.</summary>
-    public const int BlueprintImageKind = 9;
+    /// <summary>The blueprint uids (CUgcBlueprintImageProxy m_n18) waiting on each kind 9 image download, by url.</summary>
+    readonly Dictionary<string, List<long>> pendingBlueprintImages = new();
 
     /// <summary>SlotKindOf (@0x1412f8ea0): slot 0 is 5 for a score item, 6 for a type 0x16 item, else 0; slots 1-4 are
     /// their own kind; any other slot is 7.</summary>
@@ -152,21 +147,47 @@ public sealed partial class MeratMarketDialogController
     /// SetBlueprintInfo (@0x141309c60, :5378): with feature 0xec, a UGC product with a blueprint gets its image path: the
     /// default blueprint tooltip image (CommonResource DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH) while CUgcManager::FUN_1418859f0
     /// (ugcmanager_4.cpp:1933) pushes the kind 9 download (the file is not on disk and the look has a url), else the
-    /// downloaded file (GetDownloadFilePath(9, FUN_141027490(url))).
+    /// downloaded file (GetDownloadFilePath(9, FUN_141027490(url))). The download goes through <see cref="ProductIcons"/>
+    /// (kind <see cref="UgcProductIcons.BlueprintImageKind"/>); its proxy carries the blueprint's uid for
+    /// <see cref="OnBlueprintImageReady"/>. Without a downloader the default image stays.
     /// </summary>
     void SetBlueprintInfo(AsObject data, MeratProduct product)
     {
         if (product == null || !Feature(0xec) || !HasBlueprint(product)) return;
         string url = product.Ugc.Look?.Url ?? "";
-        string file = url.Length == 0 ? "" : ProfileImages.FileName(url);
         string path;
-        if (url.Length != 0 && !BlueprintImageOnDisk(file))
+        if (url.Length == 0) path = "";
+        else if (ProductIcons == null) path = DefaultBlueprintImage();
+        else
         {
-            DownloadBlueprintImage(url, file);
-            path = Model?.Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "";
+            SubscribeProductIcons();
+            if (ProductIcons.Request(UgcProductIcons.BlueprintImageKind, url, out path, out string key))
+            {
+                if (!pendingBlueprintImages.TryGetValue(key, out var uids)) pendingBlueprintImages[key] = uids = new List<long>(1);
+                if (!uids.Contains(product.Ugc.Blueprint.Uid)) uids.Add(product.Ugc.Blueprint.Uid);
+                path = DefaultBlueprintImage();
+            }
+            else if (path.Length == 0) path = DefaultBlueprintImage();
         }
-        else path = UgcProductIcons.MoviePath(UgcProductIcons.BlueprintIconKind, file);
         Host.Set(data, "blueprintInfo", Host.Obj(("imagePath", path)));
+    }
+
+    string DefaultBlueprintImage() => Model?.Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "";
+
+    /// <summary>
+    /// OnUgcDownloadComplete (@0x14130bba0, :5866) of a kind 9 download (CUgcDownloadBlueprintImage::ProcessResult
+    /// @0x1418740f0 posts one per proxy, uid = the blueprint's m_n18): when the previewed product (m_spProduct) has a
+    /// blueprint whose uid waited on it, <c>m_charView.updateData({type: "blueprint", imagePath})</c> loads the image into
+    /// the model house panel.
+    /// </summary>
+    void OnBlueprintImageReady(string url, string moviePath)
+    {
+        if (!pendingBlueprintImages.Remove(url, out var uids)) return;
+        if (SelectedProduct is not { Kind: 1, Ugc.Blueprint: { } bp } || !uids.Contains(bp.Uid)) return;
+        var view = Host.Child("m_charView");
+        if (Rt.IsNullish(view) || !Host.Has(view, "updateData")) return;
+        var data = Host.Obj(("type", "blueprint"), ("imagePath", moviePath ?? ""));
+        Host.RT.Guard("merat updateData", () => Host.Invoke(view, "updateData", data));
     }
 
     /// <summary>SetPreviewItem's state (@0x1412f9320, :2716): the shown product's index and kind, then AddPreviewSlot's

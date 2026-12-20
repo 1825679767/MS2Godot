@@ -281,6 +281,7 @@ public sealed partial class MeratMarketDialogController : UiController
         base.Close();
         UnsubscribeImages();
         pendingIcons.Clear();
+        pendingBlueprintImages.Clear();
         layerPage = null;
         Array.Clear(loaded);
         SendPending = SearchPending = false;
@@ -710,12 +711,7 @@ public sealed partial class MeratMarketDialogController : UiController
         bool isBlueprint = Model?.Tables.Items.Get(u.ItemId)?.IsType16 == true
             || (!string.IsNullOrEmpty(look.Url) && look.Url.Contains("blueprint/", StringComparison.Ordinal));
         int kind = isBlueprint ? UgcProductIcons.BlueprintIconKind : UgcProductIcons.ItemIconKind;
-        if (productIconsSubscribed != ProductIcons)
-        {
-            if (productIconsSubscribed != null) productIconsSubscribed.Ready -= OnProductIconReady;
-            productIconsSubscribed = ProductIcons;
-            ProductIcons.Ready += OnProductIconReady;
-        }
+        SubscribeProductIcons();
         bool pending = ProductIcons.Request(look, kind, out string iconPath, out string iconKey);
         if (pending)
         {
@@ -733,6 +729,15 @@ public sealed partial class MeratMarketDialogController : UiController
         }
     }
 
+    /// <summary>Hooks <see cref="OnProductIconReady"/> to the current <see cref="ProductIcons"/> once.</summary>
+    void SubscribeProductIcons()
+    {
+        if (productIconsSubscribed == ProductIcons) return;
+        if (productIconsSubscribed != null) productIconsSubscribed.Ready -= OnProductIconReady;
+        productIconsSubscribed = ProductIcons;
+        ProductIcons.Ready += OnProductIconReady;
+    }
+
     /// <summary>
     /// UIMeratMarketDialog::vfunc_ugc_3 (@0x1412ed650, uimeratmarketdialog.cpp:1319-1343): refreshes every market row
     /// waiting on the downloaded product icon via <c>updateProductIcon</c> with <c>{ productOID, iconPath }</c>.
@@ -740,6 +745,11 @@ public sealed partial class MeratMarketDialogController : UiController
     void OnProductIconReady(int kind, string iconKey, string moviePath)
     {
         if (IsClosed || Host?.Entity == null || string.IsNullOrEmpty(iconKey)) return;
+        if (kind == UgcProductIcons.BlueprintImageKind)
+        {
+            OnBlueprintImageReady(iconKey, moviePath);
+            return;
+        }
         if (!pendingIcons.Remove((kind, iconKey), out var waiters)) return;
         var currentQuery = CurrentSearchKey();
         for (int i = 0; i < waiters.Count; i++)
