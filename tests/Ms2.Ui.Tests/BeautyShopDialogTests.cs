@@ -1248,7 +1248,26 @@ public class BeautyShopDialogTests
             Assert.That(r.Host.Get(guide, "visible"), Is.EqualTo(true));
             string left = Rt.ToString(r.Host.Get(r.Host.Get(guide, "m_descLeftClick"), "text"));
             Assert.That(left, Is.Not.Empty, "the category's mouse hint is set");
+            // the movie's VideoPlayer (BeautyShopGuideMovieDialog.initData: 320x200, looped, play(path)) is what the host's MovieVideo
+            // draws: it is on the stage, plays the category's path from Client::Constants, and its stop (close) takes it off
+            var player = r.Host.Get(guide, "m_moviePlayer") as AsVideo;
+            Assert.That(player, Is.Not.Null, "the guide movie has its VideoPlayer");
+            string want = kind == BeautyShopDialogController.KindHair ? tables.HairGuideMoviePath : tables.MakeUpGuideMoviePath;
+            Assert.That(want, Does.EndWith(kind == BeautyShopDialogController.KindHair ? "Customize_Hair.usm" : "Customize_MakeUp.usm"));
+            Assert.That(PlayerField(r.Host, player, "m_url"), Is.EqualTo(want), "it plays the category's guide movie");
+            Assert.That(Rt.ToBoolean(PlayerField(r.Host, player, "m_loop")), Is.True, "looped (setLoop(true))");
+            Assert.That(Rt.ToBoolean(PlayerField(r.Host, player, "m_stop")), Is.False, "playing");
+            Assert.That(player.OnStage, Is.True);
         }
+    }
+
+    /// <summary>A scaleform.ms2.video.VideoPlayer's own field, read as the host's MovieVideo reads it.</summary>
+    static object PlayerField(UiHost host, object v, string name)
+    {
+        object r = null;
+        var n = new Name(name, new[] { Ns.Public, Ns.Protected, Ns.Get(NsKind.Internal, "scaleform.ms2.video") });
+        host.RT.Guard("get " + name, () => r = host.RT.GetProperty(v, n));
+        return r;
     }
 
     /// <summary>Runtime failing-before test for UIBeautyShopDialog::BuildPage -> vfunc_84/vfunc_87 (@0x1418c5dc0/:1084):

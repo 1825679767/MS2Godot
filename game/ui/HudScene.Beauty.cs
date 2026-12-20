@@ -22,6 +22,7 @@ public partial class HudScene
     readonly BeautyStyleFlow beautyStyleFlow = new();
     readonly ItemColoringFlow itemColoringFlow = new();
     readonly ItemEditFlow itemEditFlow = new();
+    MovieVideo beautyGuideVideo;   // the hair / makeup shop's guide movie (BeautyShopGuideMovieDialog's VideoPlayer)
     MovieDialog beautyMovie, beautyStyleMovie, itemColoringMovie, itemEditMovie, beautySceneMovie;
     long beautyPreviewUid;
     BeautyTalkCommand beautyTalk;
@@ -357,10 +358,14 @@ public partial class HudScene
 
     void ShowBeauty(BeautyShopDialogController c)
     {
-        if (beautyMovie != null) { beautyMovie.Host.Unload(); beautyMovie.QueueFree(); beautyMovie = null; }
+        if (beautyMovie != null) { beautyMovie.Host.Unload(); beautyMovie.QueueFree(); beautyMovie = null; beautyGuideVideo = null; }
         var m = beautyMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         m.View.Blocked = () => BillOpen || c.InputOff;   // the bill is modal (UIModalDialog vfunc_8 @0x141a55380): no mouse reaches the shop, and its move and attack channels of s_keyInput are held (BillDialogController is a ModalDialogController); after a buy the root's input stays off until the answer (:1860)
-        c.Unloaded += () => { m.Host.Unload(); m.QueueFree(); if (beautyMovie == m) beautyMovie = null; };
+        // BeautyShopDialog.initData -> m_movieGuideDialog.initData(guideCategory, guideMoviePath) puts a looped VideoPlayer (m_moviePlayer,
+        // 320x200) in m_movie and plays the path (Common/Customize_Hair.usm, Customize_MakeUp.usm); the host draws its picture. close
+        // stops and nulls the player (the host stops with it), and the video is the movie's child: it goes with the dialog.
+        m.AddChild(beautyGuideVideo = new MovieVideo(m, assets.Packs, () => m.Host.Child("m_movieGuideDialog") is { } g ? m.Host.Get(g, "m_moviePlayer") : null));
+        c.Unloaded += () => { m.Host.Unload(); m.QueueFree(); if (beautyMovie == m) { beautyMovie = null; beautyGuideVideo = null; } };
         GD.Print($"beauty shop: load={m.Loaded}");
         uiRoot.AddChild(m);
     }
