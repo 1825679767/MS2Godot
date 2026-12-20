@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -180,6 +181,44 @@ public class SmartPushTests
         Assert.That(m.Count, Is.EqualTo(4));
         Assert.That(m.Get(7), Is.Null);
         Assert.That(m.Get(8), Is.Null);
+    }
+
+    sealed class ViewStrip : ISmartPushStrip
+    {
+        public readonly Dictionary<int, string> Popup = new();
+        public int Adds;
+        public bool Ready => true;
+        public bool AddPush(SmartPushView v) { Adds++; Popup[v.Id] = v.EventPopup; return true; }
+        public bool RemovePush(int id) => Popup.Remove(id);
+    }
+
+    /// <summary>CSmartPushManager::FUN_140dd87d0 (smartpushmanager.cpp:151), which the sale events' OnStart and vfunc_6 call: every push
+    /// the field wants is added to the strip again, so the fishing button's sale popup (vfunc_10, the sale in percent) follows the rule.</summary>
+    [Test]
+    public void RefreshStripAddsEveryWantedPushAgainWithTheCurrentSale()
+    {
+        var sales = new GameRuleSales();
+        var strings = new Dictionary<string, string> { ["s_smartpush_autoaction_sale_popup"] = "{0}% off" };
+        var strip = new ViewStrip();
+        var n = Make(out _, out _, out _);
+        var field = new SmartPushField
+        {
+            HasPlayer = () => true, FishingAllowed = () => true,
+            Sale = c => c == "AutoFishing" ? sales.AutoFishingSale : sales.AutoPlayInstrumentSale,
+        };
+        var m = new SmartPushManager(Table(), n, k => strings.TryGetValue(k, out var v) ? v : "", field) { Strip = strip };
+        sales.AutoActionChanged += m.RefreshStrip;
+        m.Update(1000);
+        Assert.That(strip.Popup[6], Is.EqualTo(""), "no sale, no popup");
+        int adds = strip.Adds;
+        sales.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+        {
+            GameRuleSaleEvents = new[] { new GameRuleSaleEvent(GameRuleSaleKind.AutoFishing, 5, 2500, Name: "") },
+        });
+        Assert.That(strip.Adds, Is.GreaterThan(adds), "the start added the wanted push again");
+        Assert.That(strip.Popup[6], Is.EqualTo("25% off"), "the popup shows the rule's sale");
+        sales.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 5 }, false));
+        Assert.That(strip.Popup[6], Is.EqualTo(""), "the stop refreshed it again");
     }
 
     [Test]

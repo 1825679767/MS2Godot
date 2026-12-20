@@ -331,6 +331,13 @@ public enum GameRuleSaleKind
     WorldChat,
     /// <summary>The channel chat rate map m_2d0 (GetChannelChatMeratCost @0x1404772a0); only a <see cref="SuperChat"/> event fills it.</summary>
     ChannelChat,
+    /// <summary>GameEventSaleAutoFishing (gameevent.cpp:1550-1606): OnStart (@0x1403bf990) sets m_d0 on CGameRule::FUN_1404798e0 (m_6f4, the
+    /// sale in hundredths of a percent) and m_d8 on SetAutoFishingName (m_6f8); vfunc_6 (@0x1403bfa10) sets 0 and "". One value for the whole
+    /// rule: the last start wins, any stop clears it.</summary>
+    AutoFishing,
+    /// <summary>GameEventSaleAutoPlayInstrument (gameevent.cpp:1608-1665): as <see cref="AutoFishing"/> on FUN_140479a00 (m_700) and
+    /// SetAutoPlayInstrumentName (m_708).</summary>
+    AutoPlayInstrument,
 }
 
 /// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
@@ -346,9 +353,10 @@ public sealed record WorldmapIconEvent(int Id, string Xml);
 /// reads two ints (:4069): m_d0 is <paramref name="Rate"/>, m_d4 the <paramref name="TamingRate"/>. A
 /// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311). A SaleChat event (:618-622) holds
 /// three rates: m_d0 is <paramref name="Rate"/> (the constructor's 10000, never on the wire), m_d4 the <paramref name="WorldRate"/> and
-/// m_d8 the <paramref name="ChannelRate"/>.</summary>
+/// m_d8 the <paramref name="ChannelRate"/>. A SaleAutoFishing or SaleAutoPlayInstrument event (:1580, :1639) reads the sale m_d0 (<paramref name="Rate"/>)
+/// and the smart push package name m_d8 (<paramref name="Name"/>).</summary>
 public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0,
-    int WorldRate = 0, int ChannelRate = 0);
+    int WorldRate = 0, int ChannelRate = 0, string Name = "");
 
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
@@ -958,8 +966,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardEvent(id, stringId, r.ReadUnicodeString()));
                 return true;
             }
-            // id, I, W: SaleAutoFishing (gameevent.cpp:1580), SaleAutoPlayInstrument (:1639), MasteryReward (:3467)
+            // id, I sale, W package name: SaleAutoFishing (vfunc_4 @0x1403bf8d0, gameevent.cpp:1580), SaleAutoPlayInstrument (@0x1403bfc60, :1639)
             case "SaleAutoFishing": case "SaleAutoPlayInstrument":
+            {
+                int id = r.ReadInt(), sale = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(name == "SaleAutoFishing" ? GameRuleSaleKind.AutoFishing : GameRuleSaleKind.AutoPlayInstrument,
+                    id, sale, Name: r.ReadUnicodeString()));
+                return true;
+            }
+            // id, I, W: MasteryReward (:3467)
             case "MasteryReward":
                 r.ReadInt(); r.ReadInt(); W(r);
                 return true;

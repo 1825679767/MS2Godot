@@ -384,6 +384,17 @@ public sealed class SmartPushManager
         else field.ShowLackMeso?.Invoke();
     }
 
+    /// <summary>CSmartPushManager::FUN_140dd87d0 (@0x140dd87d0, smartpushmanager.cpp:151): without the strip's entity nothing happens;
+    /// else every push the field wants (vfunc_6 != 0) is added to the strip again, so a button's text and sale popup follow a change
+    /// of the auto fishing or auto instrument sale. A push's state is not touched.</summary>
+    public void RefreshStrip()
+    {
+        if (Strip == null || !Strip.Ready) return;
+        bool hide = Suppressed();
+        foreach (var p in pushes)
+            if (!hide && Wanted(p) != 0) AddToStrip(p);
+    }
+
     bool AddToStrip(Push p)
     {
         var v = view;

@@ -227,16 +227,35 @@ public class GameEventPacketTests
         }));
     }
 
+    /// <summary>GameEventSaleAutoFishing (vfunc_4 @0x1403bf8d0, gameevent.cpp:1580) and GameEventSaleAutoPlayInstrument (@0x1403bfc60, :1639)
+    /// read the id, the sale m_d0 and the package name m_d8; OnStart hands them to CGameRule, so the events are kept with both.</summary>
+    [Test]
+    public void SaleAutoFishingAndInstrumentEventsKeepTheirSaleAndPackageName()
+    {
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(3);
+            w.WriteUnicodeString("SaleAutoFishing"); w.WriteInt(22); w.WriteInt(2000); w.WriteUnicodeString("AutoFishingEvent");
+            w.WriteUnicodeString("SaleAutoPlayInstrument"); w.WriteInt(23); w.WriteInt(500); w.WriteUnicodeString("");
+            w.WriteUnicodeString("UpdateString"); w.WriteInt(24); w.WriteUnicodeString("no");
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
+        {
+            new GameRuleSaleEvent(GameRuleSaleKind.AutoFishing, 22, 2000, Name: "AutoFishingEvent"),
+            new GameRuleSaleEvent(GameRuleSaleKind.AutoPlayInstrument, 23, 500, Name: ""),
+        }));
+    }
+
     [Test]
     public void StringBoardAndLinkEventsKeepTheirTextAndAddress()
     {
         // GameEventStringBoard (gameeventstringboard.cpp:70): id, I string id, W text; StringBoardLink (:109): id, W address.
-        // The same-shaped events SaleAutoFishing (id, I, W) and UpdateString (id, W) are read past, not kept.
+        // The same-shaped event UpdateString (id, W) is read past, not kept.
         var m = GameEventMessage.Read(Reader(w =>
         {
-            w.WriteByte(1); w.WriteInt(4);
+            w.WriteByte(1); w.WriteInt(3);
             w.WriteUnicodeString("StringBoard"); w.WriteInt(21); w.WriteInt(0); w.WriteUnicodeString("Welcome to the server");
-            w.WriteUnicodeString("SaleAutoFishing"); w.WriteInt(22); w.WriteInt(5); w.WriteUnicodeString("no");
             w.WriteUnicodeString("StringBoardLink"); w.WriteInt(23); w.WriteUnicodeString("https://example.invalid/news");
             w.WriteUnicodeString("UpdateString"); w.WriteInt(24); w.WriteUnicodeString("no");
         }));

@@ -35,6 +35,41 @@ public class GameRuleSalesTests
         Assert.That(s.UgcDesignRate, Is.EqualTo(0u));
     }
 
+    static GameRuleSaleEvent AutoFish(int id, int sale, string name) => new(GameRuleSaleKind.AutoFishing, id, sale, Name: name);
+    static GameRuleSaleEvent AutoPlay(int id, int sale, string name) => new(GameRuleSaleKind.AutoPlayInstrument, id, sale, Name: name);
+
+    /// <summary>GameEventSaleAutoFishing / SaleAutoPlayInstrument (gameevent.cpp:1589-1606, :1648-1665): OnStart sets the rule's sale and
+    /// package name (one value each, the last start wins), vfunc_6 sets 0 and ""; the getters give the default name when it is empty.
+    /// The Cli classes refresh the push strip on each start and stop (gameeventcli.cpp:361-392).</summary>
+    [Test]
+    public void AutoFishingAndInstrumentEventsSetTheSaleAndPackageName()
+    {
+        var s = new GameRuleSales();
+        int changed = 0;
+        s.AutoActionChanged += () => changed++;
+        Assert.That((s.AutoFishingSale, s.AutoFishingName, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName),
+            Is.EqualTo((0u, "AutoFishing", 0u, "AutoPlayInstrument")), "no event: the default names");
+        s.Apply(Events(0, AutoFish(1, 2000, "FishEvent"), AutoPlay(2, 500, "")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName),
+            Is.EqualTo((2000u, "FishEvent", 500u, "AutoPlayInstrument")), "an empty name reads as the default");
+        Assert.That(changed, Is.EqualTo(2));
+        s.Apply(Events(1, AutoFish(1, 9000, "Other")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((2000u, "FishEvent")), "an id already held is not started again");
+        s.Apply(Events(0, AutoFish(3, 1000, "Second")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((1000u, "Second")), "the last start wins, not the largest sale");
+        s.Apply(Removed(1));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((0u, "AutoFishing")), "any stop clears the rule's value");
+        s.Apply(Events(3, AutoPlay(2, 300, "Renamed")));
+        Assert.That((s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName), Is.EqualTo((300u, "Renamed")), "an update stops, then starts");
+        changed = 0;
+        s.Clear();
+        Assert.That((s.AutoFishingSale, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName), Is.EqualTo((0u, 0u, "AutoPlayInstrument")));
+        Assert.That(changed, Is.EqualTo(1), "Clear refreshes the strip");
+        changed = 0;
+        s.Clear();
+        Assert.That(changed, Is.EqualTo(0), "nothing was running");
+    }
+
     static GameRuleSaleEvent Chat(int id, int world, int channel) =>
         new(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: channel);
 
