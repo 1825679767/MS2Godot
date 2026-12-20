@@ -24,12 +24,39 @@ public class WindowOpensOnScreenTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    // the stages the client gives a 1920x1080, 1366x768 and 1280x720 window (UiScale.MovieStage: (window + 2) * viewport factor), the
-    // smaller ones a UI scale above 100% or an ultrawide safe zone gives, and the one that showed #237 (a stage 880 high: top -49.5)
-    public static readonly (int W, int H)[] Stages = { (1922, 1082), (1763, 992), (1837, 1034), (1600, 900), (1920, 880), (1280, 720) };
+    /// <summary>The stage a movie sees for a window: floor((window + 2) * the client's viewport factor), at an experimental UI scale
+    /// percent (100 = off); the same formula as UiScale.MovieStage, from the shared GameOption code.</summary>
+    static (int W, int H) StageOf(int windowW, int windowH, int uiScalePercent = 100)
+    {
+        float f = Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(windowW, windowH, 1f, uiScalePercent);
+        return ((int)Math.Floor((windowW + 2) * f), (int)Math.Floor((windowH + 2) * f));
+    }
 
-    /// <summary>The stages of a 1920x1080 and a 1280x720 window (UiScale.MovieStage), where the dungeon directory's frame fits.</summary>
-    public static readonly (int W, int H)[] WindowStages = { (1922, 1082), (1837, 1034) };
+    // Every stage stands for a window: the real stages of common window sizes at 100% UI scale and at the experimental scales that
+    // shrink the stage (it never goes below 1024x720), plus a 1920x878 window (the stage 880 high that showed top -49.5 in the first probe).
+    public static readonly (string What, int W, int H)[] LabelledStages =
+    {
+        Label("1920x1080 window (the tester's stage)", 1920, 1080),
+        Label("1600x900 window", 1600, 900),
+        Label("1366x768 window", 1366, 768),
+        Label("1280x720 window", 1280, 720),
+        Label("1920x1080 window, UI scale 125%", 1920, 1080, 125),
+        Label("1920x1080 window, UI scale 200%", 1920, 1080, 200),
+        Label("1280x720 window, UI scale 150%", 1280, 720, 150),
+        Label("1920x878 window (a stage 880 high)", 1920, 878),
+    };
+
+    static (string, int, int) Label(string what, int w, int h, int pct = 100) { var s = StageOf(w, h, pct); return (what, s.W, s.H); }
+
+    public static readonly (int W, int H)[] Stages = LabelledStages.Select(t => (t.W, t.H)).ToArray();
+
+    /// <summary>The stages of a 1920x1080 and a 1280x720 window, where the dungeon directory's frame fits.</summary>
+    public static readonly (int W, int H)[] WindowStages = { StageOf(1920, 1080), StageOf(1280, 720) };
+
+    /// <summary>Movies whose real controller places the window itself (its Layout does not call the base), so a bare controller's
+    /// alignment() is not what the game shows: the revival dialog is placed under the boss bar (ApplyBossBarPlacement), the wedding hall
+    /// reservation beside the talk window (PlaceBesideTalk). The sweep leaves them out; their placement is tested with their controllers.</summary>
+    static readonly string[] OwnPlacement = { "uirevivaldialog", "uiweddinghallreservationdialog" };
 
     static GameTables Init()
     {
@@ -88,9 +115,9 @@ public class WindowOpensOnScreenTests
     [Test, GameData]
     public void TheDungeonDirectoryKeepsItsTopOnTheStageThroughAResize()
     {
-        var (c, h, p) = OpenDungeonRoom(1922, 1082);
-        double ow = 1922, oh = 1082;
-        foreach (var (w, ht) in new[] { (1920, 880), (1280, 720), (1922, 1082), (1600, 900) })
+        var (c, h, p) = OpenDungeonRoom(StageOf(1920, 1080).W, StageOf(1920, 1080).H);
+        double ow = StageOf(1920, 1080).W, oh = StageOf(1920, 1080).H;
+        foreach (var (w, ht) in new[] { StageOf(1920, 878), StageOf(1920, 1080, 200), StageOf(1920, 1080), StageOf(1280, 720, 150) })
         {
             p.StageW = w; p.StageH = ht; h.ClientStageW = w; h.ClientStageH = ht;
             c.Resize(ow, oh, w, ht);
@@ -115,6 +142,7 @@ public class WindowOpensOnScreenTests
         {
             var name = Path.GetFileNameWithoutExtension(e);
             if (!name.StartsWith("ui", StringComparison.OrdinalIgnoreCase)) continue;
+            if (OwnPlacement.Contains(name.ToLowerInvariant())) continue;
             foreach (var (w, ht) in Stages)
             {
                 var c = new Bare(name.ToLowerInvariant());
