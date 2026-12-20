@@ -56,7 +56,8 @@ public sealed record UserReportData(int Type, string Target, long Id = 0, string
 /// (BlockReportedTarget @0x141aba110). OnCancel closes.
 /// <para>The block of those kinds is the <see cref="TargetBlocked"/> event; the HUD puts it on the blind list (BlindList:
 /// BlindManager::BlockId, Block). A wall poster block also drops its banner registration (<see cref="BannerBlinded"/>).
-/// STILL-OPEN: the design item notice (NotifyBlindTarget).</para>
+/// A design item block also posts NotifyBlindTarget(3, key) (<see cref="DesignItemBlinded"/>), which the open merat and
+/// blueprint markets answer in OnBlindTarget.</para>
 /// </summary>
 public sealed class ReportDialogController : UiController, IMessageBoxListener
 {
