@@ -95,10 +95,11 @@ public partial class HudScene
     /// <summary>UIBlackMarketDialog's keys: Enter and Tab go to the movie (vfunc_13).</summary>
     bool BlackMarketKeys(InputEventKey k)
     {
-        // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): only while it is the top dialog of its layer
         if (!BlackMarketOpen || !ViewShown(blackMarketMovie)) return false;
-        // vfunc_74 (uiblackmarketdialog.cpp:203): a typed character or a Backspace (FUN_1418fccc0's edits) marks the candidates
+        // vfunc_74 (uiblackmarketdialog.cpp:203): a typed character or a Backspace (FUN_1418fccc0's edits) marks the candidates.
+        // Not a key answer (the key goes on); the update only reads the search box while it has focus.
         if (k.Pressed && (k.Unicode >= 0x20 || k.Keycode == Key.Backspace)) blackMarketTyped = true;
+        // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): answers only while it is the top dialog of its layer
         if (!DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
