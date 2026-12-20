@@ -7,8 +7,10 @@ namespace Ms2.Net.Packets;
 
 /// <summary>
 /// GuideRecord inbound (0x89), CGuideManager::ReceiveStates (@0x14138b280): u32 count, then count × (i32 save id, i32 step);
-/// a pair with save id 0 is skipped. Then u8 the 8-bit set the manager keeps (m_bits; what its bits mean is STILL-OPEN, no
-/// reader of it is known).
+/// a pair with save id 0 is skipped. Then u8 the 8-bit set the manager keeps (m_bits). Its known reader is in the GMS2 client:
+/// CGuideManager @0x140a87340 tests bit N of it (N from a player record field, 0..7), and the game scene's open list adds
+/// UITutorialSkipDialog (0x4ea6) only when that bit is set and the field's tutorialType is not 0. The KMS client has no such
+/// dialog, and the upstream GMS2 server always writes 0 here.
 /// </summary>
 public sealed record GuideRecordIn(IReadOnlyList<(int SaveId, int Step)> Steps, byte Bits) {
     public static GuideRecordIn Read(ByteReader r) {
