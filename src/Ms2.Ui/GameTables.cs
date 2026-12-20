@@ -55,7 +55,7 @@ public sealed partial class GameTables
     public string Locale => LobbyFeatures.LocaleOf(packs);
 
     readonly int languageId = NumberText.DefaultLanguage;
-    /// <summary>Client language id (GetLanguage @0x1406516b0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
+    /// <summary>Client language id (GetLanguage @0x1406516a0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
     /// 6 PT, 7 ES) of the loaded string table; determines GetDigitGroupSize (localepath.cpp:406).</summary>
     public int LanguageId => languageId;
 
@@ -65,7 +65,7 @@ public sealed partial class GameTables
     public int NumberLanguage => NumberLanguageFor(languageId);
 
     /// <summary>The language whose digit grouping fits the loaded s_number_string_* templates for client language
-    /// <paramref name="lang"/> (GetLanguage @0x1406516b0, localepath.cpp:388): <paramref name="lang"/>, or EN (2) when
+    /// <paramref name="lang"/> (GetLanguage @0x1406516a0, localepath.cpp:388): <paramref name="lang"/>, or EN (2) when
     /// <paramref name="lang"/> groups by 4 but the loaded table holds the English templates. The client takes the group size
     /// from GetLanguage (localepath.cpp:406) and the templates from the language's own table (KR "{1}\uB9CC {0}" for 4-digit
     /// groups, EN "{1},{0}" for 3-digit groups); the GMS2 client runs EN with the English table. A KMS data set whose "kr"

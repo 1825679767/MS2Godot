@@ -1353,7 +1353,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>
     /// BuyMeratItem (@0x141b05cd0, uishopdialog.cpp:2473): needs the star point event, a star item of group 0; a product at its
-    /// buy limit only notice 0xa17 (StartMeratItem for one not shown sold out is STILL-OPEN); one CanBuyPremiumProduct refuses (sold out, job, level, selling
+    /// buy limit only notice 0xa17 (for one not shown sold out the exe's StartMeratItem(int) @0x141afb290 only calls itself, as <see cref="MeratHeldProducts"/> says); one CanBuyPremiumProduct refuses (sold out, job, level, selling
     /// window: <see cref="CanBuyMerat"/>, :2495) its notice; not enough currency a notice; else one bill row (name, sale price, pay type, star point text)
     /// with source kind 4 goes to the bill dialog; its buy callback queues the packet (CMeratMarketBuy::FUN_140d604c0: key,
     /// option, quantity 1, price, star point, pay type; type 6 home fields and type 7/8 random rate not read here: the products'

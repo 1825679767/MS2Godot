@@ -186,7 +186,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Action<string> OpenUrl = _ => { };
     /// <summary>DAT_143ab2943, the account's state byte (7 = the state that may buy with feature 0x111).</summary>
     public Func<int> AccountState = () => 7;
-    /// <summary>GetLanguage (@0x1406516b0, localepath.cpp:388): active client language id for GetDigitGroupSize (localepath.cpp:406).</summary>
+    /// <summary>GetLanguage (@0x1406516a0, localepath.cpp:388): active client language id for GetDigitGroupSize (localepath.cpp:406).</summary>
     public Func<int> Language;
 
     /// <summary>OnDetailButtonClick (@0x1418d1430): only on the one-unit meso search or the meso register page; the
