@@ -64,14 +64,7 @@ public partial class HudScene
         var box = MessageBoxQueue.Create(BurningLevelupEvents.BoxType, Ms2.Quest.ClientFormat.Format(tables.Common(b.TextKey) ?? ""), null, "");
         if (box == null) return;
         box.SetButtonPreset(3);
-        if (b.Item is { } it && Ms2.Ui.Items.Item.Create(tables.Items, it.ItemId, it.Rank) is { } item)
-        {
-            item.SetCountClamped(it.Count);
-            var e = new MessageBoxItem { Item = item, Count = (int)item.Count, IconType = 0x411 };
-            e.SetName(tables.ItemName(it.ItemId) ?? "", true, item.Rarity, tables.Items.TextColor);
-            box.Flags |= 1;
-            box.ItemEntry = e;
-        }
+        if (b.Item is { } it) box.SetItem(BurningLevelupEvents.BoxItem(it, tables));
         MessageBoxQueue.Show(box);
     }
 }

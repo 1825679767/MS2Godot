@@ -59,7 +59,12 @@ public partial class CharacterListScene : LobbyFieldScene
         lastSn = e.User.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         lastName = "";
         Flow.Session.SelectedIndex = Flow.Session.List().IndexOf(e);
+        pendingBurningPopup = e.User.CharacterId;   // :932, ShowBurningLevelupPopup(id) once the list is up
     }
+
+    /// <summary>The character whose burning level-up pick box (ShowBurningLevelupPopup) the next list shows: the create answer's
+    /// mode 1 shows it right after SelectCharacter; here the list is built on the lobby scene that follows.</summary>
+    static long? pendingBurningPopup;
 
     /// <summary>The row the dialog's RefreshLobby selects from <see cref="lastName"/> / <see cref="lastSn"/>. In the client that
     /// selection's OnSelectCharacter loads the select map and previews the character; here the scene loads the map and
@@ -158,6 +163,7 @@ public partial class CharacterListScene : LobbyFieldScene
         LobbyLayout.UseWindowPixels(this);
         FrontEndPadWatch.Attach(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
+        if (Net.LiveSession.Instance is { } session) (burningSession = session).LobbyBurningLevelupPicked += OnBurningLevelupPicked;
         Settings.StreamerModeChanged += OnStreamerModeChanged;
         StreamerModeBadge.Ensure(this);
     }
@@ -172,6 +178,8 @@ public partial class CharacterListScene : LobbyFieldScene
             UiScale.Changed -= QueueRelayout;
         }
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
+        if (burningSession != null) burningSession.LobbyBurningLevelupPicked -= OnBurningLevelupPicked;
+        burningSession = null;
         // the list's own art is not kept past the scene (what the HUD asks later is its own)
         assets?.ReleaseKeptAtlases();
         base._ExitTree();
@@ -301,6 +309,14 @@ public partial class CharacterListScene : LobbyFieldScene
             if (sel == a) Flow.Session.SelectedIndex = b;
             else if (sel == b) Flow.Session.SelectedIndex = a;
         };
+        // the burning level-up parts read the lobby's events and values (RefreshLobby's icons and OnLoadComplete's desc button run in
+        // the load below); the pick box's OK is EventReward 0x10 on the login connection (SendEventReward, FUN_140710590)
+        if (Net.LiveSession.Instance is { } live)
+        {
+            controller.Burning = live.BurningLevelups;
+            controller.UserValues = live.UserValues;
+            controller.BurningLevelupPick += id => Net.LiveSession.Instance?.SendLobby(new Ms2.Net.Packets.BurningLevelupPickRequest(id));
+        }
         dialog = OpenList(assets, controller, GetViewport().GetVisibleRect().Size);
         // FUN_1412761e0(m_30, 0) (HidePopups, OnSelectCharacter) takes the mouse from the whole dialog; the runtime's hit test still
         // targets a mouse-enabled child under a root with mouseChildren and mouseEnabled off (as3-runtime-gaps.md), so the view
@@ -310,8 +326,16 @@ public partial class CharacterListScene : LobbyFieldScene
         layer.AddChild(dialog);
         if (!popupPlays) dialog.Step(PopupFrames);
         if (LoginNoticeRunning()) OpenLoginNotice();   // OnLoadComplete (uicharacterlistdialog.cpp:709-710)
+        if (pendingBurningPopup is long pick)
+        {
+            pendingBurningPopup = null;
+            controller.ShowBurningLevelupPopup(pick);
+        }
         controller.ResumeGameStart();   // the preview came with the field (PreviewCharacter -> FUN_1418f1d00): a Start made meanwhile goes on
     }
+
+    Net.LiveSession burningSession;
+    void OnBurningLevelupPicked(long id) => controller?.OnBurningLevelupRewardTaken(id);
 
     MovieDialog loginNotice;
 

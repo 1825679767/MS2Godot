@@ -2270,6 +2270,7 @@ public partial class LiveSession : Node
             LoginNotice.Clear();
             userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
+            ApplyLobbyBurning(o);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
@@ -5241,6 +5242,19 @@ public partial class LiveSession : Node
     /// read here would only be skipped by the next request. The Ugc profile picture answer is applied
     /// (<see cref="OnLobbyProfileImage"/>), the rest dropped.
     /// </summary>
+    /// <summary>EventReward 0x10 on the login connection (OnEventReward -> UICharacterListDialog::OnBurningLevelupRewardTaken): the
+    /// character a burning level-up event was picked for.</summary>
+    public event Action<long> LobbyBurningLevelupPicked;
+
+    /// <summary>The login answer's burning level-up events (the same GameEvent load the login notice reads) and the player's event values
+    /// (GameEventUserValue, scenestatemulti.cpp:454), which the character list's burning icons, desc button and pick box read.</summary>
+    void ApplyLobbyBurning(LoginOutcome o)
+    {
+        BurningLevelups.Clear();
+        foreach (var ge in o.GameEvents) BurningLevelups.Apply(ge);
+        foreach (var uv in o.UserValues) UserValues.Apply(uv);
+    }
+
     void PumpLogin()
     {
         if (Busy || login == null) return;
@@ -5248,7 +5262,23 @@ public partial class LiveSession : Node
         {
             if (login.Is(p, Inbound.GameEvent))
             {
-                if (LoginClient.ReadGameEvent(p) is { } ge) LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                if (LoginClient.ReadGameEvent(p) is { } ge)
+                {
+                    LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                    BurningLevelups.Apply(ge);
+                }
+                continue;
+            }
+            if (login.Is(p, Inbound.GameEventUserValue))
+            {
+                if (LoginClient.ReadUserValue(p) is { } uv) UserValues.Apply(uv);   // scenestatemulti.cpp:454
+                continue;
+            }
+            if (login.Is(p, Inbound.EventReward))
+            {
+                // CSceneStateMulti::OnEventReward (@0x141750050, scenestatemulti.cpp:850-858): kind 0x10 goes to the character list
+                try { if (BurningLevelupPicked.Read(p.Reader()) is { } picked) LobbyBurningLevelupPicked?.Invoke(picked.CharacterId); }
+                catch (Exception ex) { GD.PushWarning("live: lobby event reward: " + ex.Message); }
                 continue;
             }
             if (!login.Is(p, Inbound.Ugc)) continue;

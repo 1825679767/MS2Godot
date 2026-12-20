@@ -1,4 +1,5 @@
 using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
 
 namespace Ms2.Ui;
 
@@ -8,11 +9,11 @@ namespace Ms2.Ui;
 /// (CGameEventValueBurningLevelup Add/Remove from OnStart and vfunc_6, GetAll in start order, Get by event id), the event the burning
 /// widget holds (UIBurningEventWidgetDialog m_198, SetEvent from each OnStart and cleared by each vfunc_6) and the player's event
 /// values (DAT_143ab2fc0, list 0): 2000 the character the event was picked for, 0x7d1 reached, 0x7d2 the reward taken, 0x7d3 the
-/// jumping item notify flag.
+/// jumping item notify flag, 0x7d4 the jumping item done.
 /// </summary>
 public sealed class BurningLevelupEvents
 {
-    public const int PickedCharacter = 2000, Reached = 0x7d1, RewardTaken = 0x7d2, JumpingNotify = 0x7d3;
+    public const int PickedCharacter = 2000, Reached = 0x7d1, RewardTaken = 0x7d2, JumpingNotify = 0x7d3, JumpingDone = 0x7d4;
     /// <summary>The message box type every burning box uses (CreateMessageBox(0x2a, ...)).</summary>
     public const int BoxType = 0x2a;
 
@@ -90,6 +91,88 @@ public sealed class BurningLevelupEvents
         if (!PickedFor(e, v, characterId)) return false;
         if (Value(v, Reached, e.EventId) != 0) return false;
         return symbolId == (ushort)e.EquipNametagSymbolId;
+    }
+
+    /// <summary>BurningLevelupContext::HasTarget (@0x140405230, gameeventcontext.cpp:2085): no targets, or the job code among them.</summary>
+    public static bool HasTarget(BurningLevelupEvent e, int jobCode) => e.Targets.Count == 0 || e.Targets.Contains(jobCode);
+
+    /// <summary>
+    /// UICharacterListDialog::ShowBurningLevelupPopup (@0x1418ef980, uicharacterlistdialog.cpp:2050-2072): the first held event (GetAll
+    /// order) not reached (0x7d1 is 0), with a target level and a jumping item not jumping done (0x7d4 is 0), picked for no character
+    /// (2000 is 0) and targeting the character's job code; null without one.
+    /// </summary>
+    public BurningLevelupEvent PickPopupEvent(int jobCode, GameEventUserValues v)
+    {
+        foreach (var e in Held.All)
+        {
+            if (Value(v, Reached, e.EventId) != 0) continue;
+            if (e.TargetLevel > 0 && e.JumpingItem != null && Value(v, JumpingDone, e.EventId) != 0) continue;
+            if (Value(v, PickedCharacter, e.EventId) != 0) continue;
+            if (!HasTarget(e, jobCode)) continue;
+            return e;
+        }
+        return null;
+    }
+
+    /// <summary>UICharacterListDialog::AttachBurningLevelupIcons (@0x1418ef700, uicharacterlistdialog.cpp:2014-2034): for each held event
+    /// not reached (0x7d1 is 0), the character it was picked for (2000), when there is one; in GetAll order, repeats kept.</summary>
+    public List<long> IconCharacters(GameEventUserValues v)
+    {
+        var ids = new List<long>();
+        foreach (var e in Held.All)
+        {
+            if (Value(v, Reached, e.EventId) != 0) continue;
+            long id = Value(v, PickedCharacter, e.EventId);
+            if (id != 0) ids.Add(id);
+        }
+        return ids;
+    }
+
+    /// <summary>UICharacterListDialog::OnBurningLevelupRewardTaken (@0x1418ed6b0, uicharacterlistdialog.cpp:1991-2009): some held event
+    /// was picked for the character (2000 is its id), reached or not.</summary>
+    public bool HoldsPickFor(long characterId, GameEventUserValues v)
+    {
+        foreach (var e in Held.All)
+            if (Value(v, PickedCharacter, e.EventId) == characterId) return true;
+        return false;
+    }
+
+    /// <summary>OnClickBurningLevelupDescBtn (@0x1418f0140) and AttachBurningLevelupDescButton (@0x1418f0400): the first held event, null
+    /// when none is held.</summary>
+    public BurningLevelupEvent FirstHeld()
+    {
+        foreach (var e in Held.All) return e;
+        return null;
+    }
+
+    /// <summary>The CMsgBoxDataItem of a burning item: a new CItem of its id and rarity (FUN_140523c40), the count clamped to the slot
+    /// (SetCountClamped), the name coloured by rarity, the count and icon type 0x411; null when the item is unknown.</summary>
+    public static MessageBoxItem BoxItem(GuildStorageItem it, GameTables tables)
+    {
+        if (Items.Item.Create(tables.Items, it.ItemId, it.Rank) is not { } item) return null;
+        item.SetCountClamped(it.Count);
+        var e = new MessageBoxItem { Item = item, Count = (int)item.Count, IconType = 0x411 };
+        e.SetName(tables.ItemName(it.ItemId) ?? "", true, item.Rarity, tables.Items.TextColor);
+        return e;
+    }
+
+    /// <summary>
+    /// FUN_1418f4df0 (@0x1418f4df0, uicharacterlistdialog.cpp:2168-2204), the pick and desc boxes' items: with a jumping item it is the
+    /// box's item (SetItem, flag 1), the second line is the jumping item desc text and the first reward item is the second item
+    /// (SetSecondItem, flag 0x20); without one the first reward item is the box's item.
+    /// </summary>
+    public static void FillBox(MessageBoxData box, BurningLevelupEvent e, GameTables tables)
+    {
+        var first = e.JumpingItem is { } j ? BoxItem(j, tables) : null;
+        var second = e.RewardItems.Count > 0 ? BoxItem(e.RewardItems[0], tables) : null;
+        if (first != null)
+        {
+            box.SetItem(first);
+            box.Msg2 = Ms2.Quest.ClientFormat.Format(tables.Common(e.JumpingItemDescPopupKey) ?? "");
+            box.SetSecondItem(second);
+            return;
+        }
+        box.SetItem(second);
     }
 
     /// <summary>One burning message box: the common string key of its text and the item it shows (none when the event has no such item).</summary>

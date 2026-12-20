@@ -83,4 +83,16 @@ public class BurningLevelupPacketTests {
             Assert.That(BurningLevelupReply.Read(Reader(w)), Is.Null, $"type {other:x}");
         }
     }
+    // the character list's pick box OK (UICharacterListDialog::SendEventReward @0x1418f00b0) is EventReward 0x10 and the character id
+    // (i64); the login server's answer (CSceneStateMulti::OnEventReward @0x141750050, kind 0x10) carries the picked character id
+    [Test] public void ThePickRequestAndItsAnswerAreMode0x10AndTheCharacterId() {
+        var w = new ByteWriter();
+        new BurningLevelupPickRequest(0x0102030405L).Write(w);
+        Assert.That(Bytes(w), Is.EqualTo(new byte[] { 0x10, 0x05, 0x04, 0x03, 0x02, 0x01, 0, 0, 0 }), "u8 0x10, i64 character id");
+        Assert.That(new BurningLevelupPickRequest(1).Op, Is.EqualTo(Outbound.EventReward));
+        w = new ByteWriter(); w.WriteByte(0x10); w.WriteLong(5_000_000_123L);
+        Assert.That(BurningLevelupPicked.Read(Reader(w)), Is.EqualTo(new BurningLevelupPicked(5_000_000_123L)));
+        w = new ByteWriter(); w.WriteByte(0x0f); w.WriteLong(5_000_000_123L);
+        Assert.That(BurningLevelupPicked.Read(Reader(w)), Is.Null, "another reward kind");
+    }
 }
