@@ -315,6 +315,51 @@ public class RewardNotifyTests
         Assert.That(c.Pending, Is.EqualTo(1));
     }
 
+    /// <summary>FUN_141abfa10 puts CItem::FUN_140527b10 in the msg: the dropped item's own name (a UGC look's name, a music title,
+    /// a pet's name), not the table name; no name given keeps the table name.</summary>
+    [Test]
+    [GameData]
+    public void APickedItemToastCarriesTheItemsOwnName()
+    {
+        var (h, c, _) = Load();
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        int id = Enumerable.Range(20000000, 1000000).First(i => model.Tables.Items.Get(i) is { IconPath.Length: > 0 } && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
+        c.ItemOf = i => model.Tables.Items.Get(i);
+        c.Block = true;
+        c.ShowPickedItem(id, 2, "My Pet Rock");
+        c.ShowPickedItem(id, 2);
+        Assert.That(c.Pending, Is.EqualTo(2));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("My Pet Rock"));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(1), "msg")), Does.Contain(model.Tables.ItemName(id)));
+    }
+
+    /// <summary>The list this covers: the pet items (a pet of the pet table) whose name FUN_140527b10 wraps in the pet word
+    /// (0xcd5 / 0xcd6) and so differs from the table name; the counts of pet and score items are printed for the report. The
+    /// sweep reads itemdata/ files, which the GMS2 data (per-item files) does not have.</summary>
+    [Test]
+    [GameData]
+    public void PetItemsPickedToastNameIsTheFormattedName()
+    {
+        var tables = GameTables.Shared(Packs(), "en");
+        int pets = 0, formatted = 0, scores = 0;
+        var table = new Ms2.Ui.Items.ItemDataTable(Packs());
+        foreach (var name in Packs().List("Xml"))
+        {
+            if (!name.StartsWith("itemdata/", StringComparison.Ordinal) || !name.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            foreach (var d in table.ParseFile(name).Values)
+            {
+                if (d.IsScoreItem) scores++;
+                if (!d.IsPetItem || tables.Pets.TypeOf((uint)d.PetId) == null) continue;
+                pets++;
+                var item = Ms2.Ui.Items.Item.Create(d, 1);
+                if (Ms2.Ui.Items.ItemTooltip.FormatName(tables, item) != tables.ItemName(d.Id)) formatted++;
+            }
+        }
+        TestContext.WriteLine($"pet items {pets} formatted {formatted}, score items {scores}");
+        if (pets == 0) Assert.Inconclusive("no itemdata/ files in this data set");
+        Assert.That(formatted, Is.GreaterThan(0), "FUN_140527b10: the pet word wraps a pet item's name");
+    }
+
     [Test]
     [GameData]
     public void ACashCouponIsTheBoxOpenToastWithTheItemsIconAndName()

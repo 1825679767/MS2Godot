@@ -207,7 +207,7 @@ public partial class HudScene : Node, IUiStageHost
             // CSceneStateGame::FUN_141736240 (@0x141736240, scenestategame.cpp:9340): ShowSystemNotice(strText, 0, 1) (type 0: chat copy only, no warning banner)
             sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, text => SystemNoticeText(text, 0, true))));
             sinks.Own(v => livePortals.ReactorRewardSink = v, () => livePortals.ReactorRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowItemReward(id, grade)));
-            sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
+            sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int, string>)((id, grade, name) => EnsureRewardNotify()?.ShowPickedItem(id, grade, name)));
             sinks.Own(v => livePortals.TalkRewardSink = v, () => livePortals.TalkRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
             sinks.Own(v => livePortals.CashCouponSink = v, () => livePortals.CashCouponSink, (Action<int>)(id => EnsureRewardNotify()?.ShowCashCoupon(id)));
             sinks.Own(v => livePortals.GameMenuDirty = v, () => livePortals.GameMenuDirty, (Action)(() => gameMenu?.MarkDirty()));
