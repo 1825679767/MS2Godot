@@ -83,6 +83,37 @@ public class HudBadgePlacementTests
         Assert.That(HudBadgePlacement.Load(null, Type, W, H, 1280, 720), Is.Null);
     }
 
+    /// <summary>The client's rate rule (UiController.LoadTransform, uidialog.cpp:324): one saved rate of 0 or more places
+    /// by both rates, the missing one as -1 (then clamped onto the stage); a rate above 1 is the client's re-align, the
+    /// badge's default place.</summary>
+    [Test]
+    public void LoadFollowsTheDialogsRateRule()
+    {
+        var f = new MemoryFolder();
+        f.Files[Type + ".xml"] = "<" + Type + "><transform x=\"100\" y=\"200\" rateX=\"0.5\" /></" + Type + ">";
+        Assert.That(HudBadgePlacement.Load(f, Type, W, H, 1280, 720), Is.EqualTo((640f, 0f)), "rateX only: rateY is -1, clamped to the top");
+        f.Files[Type + ".xml"] = "<" + Type + "><transform x=\"100\" y=\"200\" rateX=\"-1\" rateY=\"-1\" /></" + Type + ">";
+        Assert.That(HudBadgePlacement.Load(f, Type, W, H, 1280, 720), Is.EqualTo((100f, 200f)), "no rate: x and y");
+        f.Files[Type + ".xml"] = "<" + Type + "><transform x=\"100\" y=\"200\" rateX=\"1.5\" rateY=\"0.5\" /></" + Type + ">";
+        Assert.That(HudBadgePlacement.Load(f, Type, W, H, 1280, 720), Is.Null, "a rate above 1: re-aligned, the default place");
+    }
+
+    /// <summary>The badge and the dialogs share one transform step: the same file text for a place, the same place read back
+    /// on another stage, the same position after a resize.</summary>
+    [Test]
+    public void TheBadgeUsesTheDialogTransform()
+    {
+        var f = new MemoryFolder();
+        HudBadgePlacement.Save(f, Type, 333f, 120f, 1280, 720);
+        var s = new DialogSettings(Type);
+        DialogTransform.Write(s, 333f, 120f, true, 1280, 720);
+        Assert.That(f.Files[Type + ".xml"], Is.EqualTo(s.ToString()));
+        var (x, y, realign) = DialogTransform.Read(DialogSettings.Parse(Type, f.Files[Type + ".xml"]), 1600, 900);
+        Assert.That(realign, Is.False);
+        Assert.That(HudBadgePlacement.Load(f, Type, W, H, 1600, 900), Is.EqualTo((x, y)));
+        Assert.That(HudBadgePlacement.Resize(333f, 120f, W, H, 1280, 720, 1600, 900), Is.EqualTo(DialogTransform.Rescale(333f, 120f, 1280, 720, 1600, 900)));
+    }
+
     [Test]
     public void ResizeKeepsTheRateAndStaysOnTheStage()
     {

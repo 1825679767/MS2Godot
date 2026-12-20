@@ -611,13 +611,7 @@ public abstract class UiController
         bool bar = HasDragBar;
         if (bar) s.Set("transform", "editAlign", EditAlign);
         var (x, y) = Position();
-        s.Set("transform", "x", x);
-        s.Set("transform", "y", y);
-        if (bar)
-        {
-            s.Set("transform", "rateX", x / (float)Host.ClientStageW);
-            s.Set("transform", "rateY", y / (float)Host.ClientStageH);
-        }
+        DialogTransform.Write(s, x, y, bar, Host.ClientStageW, Host.ClientStageH);
         SaveSettings(s);
         Host.Folder.Write(TypeName + ".xml", s.ToString());
     }
@@ -636,17 +630,8 @@ public abstract class UiController
         if (HasDragBar && Host.Entity != null)
         {
             s.Get("transform", "editAlign", ref EditAlign);
-            float x = 0f, y = 0f, rateX = -1f, rateY = -1f;
-            s.Get("transform", "x", ref x);
-            s.Get("transform", "y", ref y);
-            s.Get("transform", "rateX", ref rateX);
-            s.Get("transform", "rateY", ref rateY);
-            if (rateX >= 0f || rateY >= 0f)
-            {
-                x = rateX * (float)Host.ClientStageW;
-                y = rateY * (float)Host.ClientStageH;
-            }
-            if (rateX > 1f || rateY > 1f) realign = true;
+            var (x, y, rateOver1) = DialogTransform.Read(s, Host.ClientStageW, Host.ClientStageH);
+            if (rateOver1) realign = true;
             else
             {
                 var (sw, sh) = StageSize();
@@ -692,8 +677,7 @@ public abstract class UiController
         {
             if (closeState == 0 && !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween"))) Host.Invoke("stopOpenTweens");
             var (x, y) = Position();
-            float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
-            float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+            var (fx, fy) = DialogTransform.Rescale(x, y, oldW, oldH, newW, newH);
             (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);
             SetPosition(fx, fy);
             if (hasOpenPos) openPos = (fx, fy);
@@ -712,8 +696,7 @@ public abstract class UiController
     {
         if (!IsDialog || !HasDragBar || IsClosed) return;
         var (x, y) = Position();
-        float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
-        float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+        var (fx, fy) = DialogTransform.Rescale(x, y, oldW, oldH, newW, newH);
         (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);
         SetPosition(fx, fy);
         if (hasOpenPos) openPos = (fx, fy);
