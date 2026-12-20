@@ -1280,7 +1280,15 @@ public partial class TextNode : Node2D
     {
         get
         {
-            if (Label.AutowrapMode == TextServer.AutowrapMode.Off) return Math.Max(1, LabelText.Split('\n').Length);
+            if (Label.AutowrapMode == TextServer.AutowrapMode.Off)
+            {
+                // a field's own text keeps its paragraphs apart with CR (AsTextField.Text), html with LF: the label breaks at both
+                string t = LabelText;
+                int lines = 1;
+                for (int i = 0; i < t.Length; i++)
+                    if (t[i] == '\n' || (t[i] == '\r' && (i + 1 == t.Length || t[i + 1] != '\n'))) lines++;
+                return lines;
+            }
             if (Label.IsInsideTree() || HasSizedRuns || HasImages) return Math.Max(1, Layout().Count);   // the lines as drawn (the label's own wrap at the field's size)
             var ls = Label.LabelSettings;
             using var p = new TextParagraph { Width = Label.Size.X, BreakFlags = TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive };
