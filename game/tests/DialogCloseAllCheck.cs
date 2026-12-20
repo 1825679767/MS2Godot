@@ -773,15 +773,52 @@ public partial class DialogCloseAllDriver : Node
         GetViewport().GetTexture().GetImage()?.SavePng(System.IO.Path.Combine(shotDir, name + ".png"));
     }
 
-    /// <summary>The stage bounds of what is shown under <paramref name="o"/>: visible leaves only, a hidden branch adds nothing.</summary>
+    /// <summary>
+    /// The stage bounds of what is shown under <paramref name="o"/>: visible leaves only (a hidden branch adds nothing),
+    /// clipped as drawn: by a timeline mask layer (the siblings up to its clip depth), a script mask and a scroll rect
+    /// (0,0 to its size in the object's own space). A leaf with NaN or far-off bounds (a stale tween or an unset
+    /// position, e.g. -1498244224) adds nothing.
+    /// </summary>
     static Ms2.Avm2.Flash.RectD Shown(Ms2.Avm2.Flash.AsDisplayObject o, Ms2.Avm2.Flash.Mat parent)
     {
-        if (!o.IsVisible || o.ClipDepth != null) return Ms2.Avm2.Flash.RectD.None;   // a mask layer is not drawn
+        if (!o.IsVisible || o.ClipDepth != null || o.MaskOwner != null) return Ms2.Avm2.Flash.RectD.None;   // masks are not drawn
         var m = o.Matrix.Then(parent);
-        if (o is not Ms2.Avm2.Flash.AsContainer c || c.Children.Count == 0) { var lb = o.LocalBounds(); return lb.IsEmpty ? lb : m.Apply(lb); }
-        var r = Ms2.Avm2.Flash.RectD.None;
-        foreach (var ch in c.Children) r = r.Union(Shown(ch, m));
+        Ms2.Avm2.Flash.RectD r;
+        if (o is not Ms2.Avm2.Flash.AsContainer c || c.Children.Count == 0)
+        {
+            var lb = o.LocalBounds();
+            r = lb.IsEmpty ? lb : Sane(m.Apply(lb));
+        }
+        else
+        {
+            r = Ms2.Avm2.Flash.RectD.None;
+            var kids = c.Children;
+            for (int i = 0; i < kids.Count; i++)
+            {
+                var ch = kids[i];
+                if (ch.ClipDepth is not { } clip || clip <= 0) { r = r.Union(Shown(ch, m)); continue; }
+                // a mask layer: the siblings above it up to its clip depth show only inside it
+                var mask = Sane(m.Apply(ch.Matrix.Apply(ch.LocalBounds())));
+                var under = Ms2.Avm2.Flash.RectD.None;
+                int k = i + 1;
+                for (; k < kids.Count && kids[k].Depth <= clip; k++) under = under.Union(Shown(kids[k], m));
+                r = r.Union(Clip(under, mask));
+                i = k - 1;
+            }
+        }
+        if (o.ScrollRect is { } sr) r = Clip(r, Sane(m.Apply(new Ms2.Avm2.Flash.RectD(0, 0, sr.W, sr.H))));
+        if (o.MaskObject is { } mo && mo.MaskOwner == o) r = Clip(r, Sane(mo.ToGlobalMatrix().Apply(mo.LocalBounds())));
         return r;
+    }
+
+    static Ms2.Avm2.Flash.RectD Sane(Ms2.Avm2.Flash.RectD b) =>
+        b.IsEmpty || !(Math.Abs(b.X) < 1e6 && Math.Abs(b.Y) < 1e6 && b.W < 1e6 && b.H < 1e6) ? Ms2.Avm2.Flash.RectD.None : b;
+
+    static Ms2.Avm2.Flash.RectD Clip(Ms2.Avm2.Flash.RectD a, Ms2.Avm2.Flash.RectD b)
+    {
+        if (a.IsEmpty || b.IsEmpty) return Ms2.Avm2.Flash.RectD.None;
+        double x0 = Math.Max(a.X, b.X), y0 = Math.Max(a.Y, b.Y), x1 = Math.Min(a.X + a.W, b.X + b.W), y1 = Math.Min(a.Y + a.H, b.Y + b.H);
+        return x1 <= x0 || y1 <= y0 ? Ms2.Avm2.Flash.RectD.None : new Ms2.Avm2.Flash.RectD(x0, y0, x1 - x0, y1 - y0);
     }
 
     void Finish(string what)
