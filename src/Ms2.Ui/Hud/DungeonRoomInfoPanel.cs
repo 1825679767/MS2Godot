@@ -810,11 +810,15 @@ public sealed class DungeonRoomInfoPanel
     {
         var room = Room;
         if (room == null || !room.HasMissions) return;
-        var sb = new StringBuilder(Common("s_dungeonRoom_missionBar_tooltip"));
+        // the tab's tooltip is set only for a room with a rank requirement (:1060); without one the tab keeps the text it had
         var req = owner.Table.GetRankRequire(room);
-        for (int i = 0; req != null && i < req.Count; i++)
-            sb.Append(F("s_dungeonRoom_missionBar_tooltip_item", RankName(i + 1), (int) req.GetScore(i)));
-        Host.SetTooltipText(subTabs[3], sb.ToString());   // :1071
+        if (req != null)
+        {
+            var sb = new StringBuilder(Common("s_dungeonRoom_missionBar_tooltip"));
+            for (int i = 0; i < req.Count; i++)
+                sb.Append(F("s_dungeonRoom_missionBar_tooltip_item", RankName(i + 1), (int) req.GetScore(i)));
+            Host.SetTooltipText(subTabs[3], sb.ToString());   // :1071
+        }
         rank.Refresh(room);
     }
 
