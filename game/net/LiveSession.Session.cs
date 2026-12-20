@@ -12,7 +12,8 @@ namespace Ms2Godot.Net;
 /// <see cref="WaitingTicketCancelRequest"/>), and RelocateWorld mode 2 error (<see cref="Ms2.Ui.SessionBoxes.ShowRelocateWorldError"/>,
 /// box 0x227) are handled on both login and game connections.
 /// STILL-OPEN: DataPatch (COnlinePatchManagerCli, onlinepatchmanagercli.cpp:110), RelocateWorld's live world transfer
-/// (CSceneStateRelocateWorld 0x6200042 and RequestKey RelocateWorld 5, networkservice.cpp:861-868), and BypassKey's value
+/// (CSceneStateRelocateWorld 0x6200042 and RequestKey RelocateWorld 5, networkservice.cpp:861-868; no retail recording has a
+/// RelocateWorld packet and the Maple2 server never writes one: mode 0 is read and dropped, modes 2 (result 0) and 4 are logged once), and BypassKey's value
 /// in ResponseLogin. The idle timer (<see cref="IdleTimer"/>) is ported
 /// with its four callers, and WorldService::OnGameStart (@0x141bcf9f0, worldservice_1.cpp:5774-5781) sends Attendance mode 1
 /// before ResetIdleTimer; STILL-OPEN there: the start's skip while the sub scene is 0x620001b (:823), and the other Unk_PCMove::IsActionKeyDown users
