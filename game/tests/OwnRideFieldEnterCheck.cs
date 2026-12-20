@@ -395,9 +395,15 @@ public partial class OwnRideFieldEnterCheck : Node3D
         // 8. A new MyPC ends every own state record without a send: the re-add of the own pc (scenestategame.cpp:11115-11120,
         // the old body dropped with its state manager, worldservice_1.cpp:3126-3145) and the field change (SetMyPC(0)).
         // Each record is started, the new body comes, then the records are checked gone and the recall cast, past its
-        // duration, finishes nothing (its finish would send the party recall).
+        // duration, finishes nothing (its finish would send the party recall). The body holds one state at a time, so the
+        // homemade and the nurturing record take turns. While the new body comes the session has a game connection that
+        // holds its sends (a fake one): every packet the session sends then is counted, and none may go out (the fake has
+        // no send queue, so a send through it also throws; the throw is counted as well).
         string recordsSeen = "";
+        var gameField = t.GetField("game", Any);
+        var wireHomemade = t.GetMethod("WireHomemadePlayer", Any);
         foreach (bool againPath in new[] { true, false })
+        foreach (bool homemade in new[] { true, false })
         {
             drop.Invoke(live, null);
             var body = SpawnBody();
@@ -418,19 +424,44 @@ public partial class OwnRideFieldEnterCheck : Node3D
             var tree = new TreeWateringState((ITreeWateringHost)Activator.CreateInstance(treeHostType, Any, null, new object[] { live }, null));
             t.GetField("treeWatering", Any).SetValue(live, tree);
             tree.Begin(TreeWateringAction.KindWater, 1000, "");
+            string bodyRecord = homemade ? "homemade" : "nurturing";
+            wireHomemade.Invoke(live, new object[] { body });
+            bool bodyStarted = homemade ? body.EnterHomemade(HomemadeState.SubSuccess) : body.EnterNurturing(NurturingState.SubEat);
+            bool BodyRecordOn() => homemade ? body.Homemade.Active || body.State == Player.MoveState.Homemade
+                : body.Nurturing.Active || body.State == Player.MoveState.Nurturing;
+            Check(bodyStarted && BodyRecordOn(), $"records setup: {bodyRecord} entered {bodyStarted}, state {body.State}");
             object cash = t.GetField("cashCall", Any).GetValue(live), home = t.GetField("homeCall", Any).GetValue(live);
             Check(live.RecallCast.IsCasting && live.SummonState.IsCasting && live.React.Active && live.TaxiCalling && cash != null && home != null,
                 $"records setup: recall {live.RecallCast.IsCasting}, summon {live.SummonState.IsCasting}, react {live.React.Active}, taxi {live.TaxiCalling}, cash {cash != null}, home {home != null}");
 
-            string path = againPath ? "re-add" : "field change";
-            if (againPath)
+            string path = (againPath ? "re-add" : "field change") + " with " + bodyRecord;
+            var sent = new List<string>();
+            void Tap(Ms2.Net.Wire.IOutPacket pk) => sent.Add(pk.GetType().Name);
+            var fakeGame = new Ms2.Net.TcpTransport();
+            var fakeChannel = (Ms2.Net.Wire.MapleChannel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Ms2.Net.Wire.MapleChannel));
+            typeof(Ms2.Net.Wire.MapleChannel).GetField("profile", Any).SetValue(fakeChannel, Ms2.Net.ProtocolProfile.Default);
+            typeof(Ms2.Net.TcpTransport).GetField("session", Any).SetValue(fakeGame, new Ms2.Net.ClientSession(fakeChannel));
+            live.SendTap += Tap;
+            gameField.SetValue(live, fakeGame);
+            try
             {
-                live.Me.Apply(add);
-                prep.Invoke(live, new object[] { add });
-                bindPendingField.SetValue(live, true);
-                tryBind.Invoke(live, null);
+                if (againPath)
+                {
+                    live.Me.Apply(add);
+                    prep.Invoke(live, new object[] { add });
+                    bindPendingField.SetValue(live, true);
+                    tryBind.Invoke(live, null);
+                }
+                else drop.Invoke(live, null);
             }
-            else drop.Invoke(live, null);
+            catch (TargetInvocationException e) { sent.Add("(threw " + e.InnerException?.GetType().Name + ")"); }
+            finally
+            {
+                gameField.SetValue(live, null);
+                live.SendTap -= Tap;
+                fakeGame.Dispose();
+            }
+            Check(sent.Count == 0, $"{path}: the new body sent {sent.Count} packets: {string.Join(", ", sent)}");
 
             var left = new List<string>();
             if (live.RecallCast.IsCasting) left.Add("recall");
@@ -440,6 +471,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
             if (t.GetField("cashCall", Any).GetValue(live) != null) left.Add("cash call");
             if (t.GetField("homeCall", Any).GetValue(live) != null) left.Add("home call");
             if (t.GetField("treeWatering", Any).GetValue(live) != null) left.Add("tree watering");
+            if (BodyRecordOn()) left.Add(bodyRecord);
             Check(left.Count == 0, $"{path}: own state records outlived the old body: {string.Join(", ", left)}");
             Check(tree.Finished && !tree.Sent, $"{path}: tree watering finished {tree.Finished}, sent {tree.Sent}");
 
@@ -448,7 +480,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
             ulong until = Time.GetTicksMsec() + 5;
             while (Time.GetTicksMsec() < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(!live.RecallCast.Tick(false) && !live.SummonState.Tick(false), $"{path}: a cast finished after the new body came");
-            recordsSeen += (recordsSeen.Length > 0 ? ", " : "") + $"{path} ended {7 - left.Count}/7";
+            recordsSeen += (recordsSeen.Length > 0 ? ", " : "") + $"{path} ended {8 - left.Count}/8, sent {sent.Count}";
 
             drop.Invoke(live, null);
             RemoveChild(body);

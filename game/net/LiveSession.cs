@@ -3253,10 +3253,6 @@ public partial class LiveSession : Node
         TargetBar?.UntrackAll();
     }
 
-    /// <summary>SetMyPC(0) of a field change (RequestFieldEnter in game, GameToGame): the own PC's running invincible ends with
-    /// it (<see cref="DropOwnPcInvincible"/>), the old field's player stops sending and the own object is unknown until the
-    /// new field's FieldAddUser. A running ride item summon (StateSummon) goes with the old MyPC: its bar is cancelled and
-    /// nothing is sent.</summary>
     /// <summary>
     /// Every own state's record ends with the body whose state manager held it, without a send. A new MyPC (the re-add's
     /// OnAddUser, scenestategame.cpp:11115-11120; a field change's LoadMap teardown FUN_141bbc580, worldservice_1.cpp:9963,
@@ -3292,6 +3288,10 @@ public partial class LiveSession : Node
         ResetNurturingOnLeave();
     }
 
+    /// <summary>SetMyPC(0) of a field change (RequestFieldEnter in game, GameToGame): the own PC's running invincible ends with
+    /// it (<see cref="DropOwnPcInvincible"/>), the old field's player stops sending and the own object is unknown until the
+    /// new field's FieldAddUser. A running ride item summon (StateSummon) goes with the old MyPC: its bar is cancelled and
+    /// nothing is sent.</summary>
     void DropOwnPc()
     {
         DropOwnPcInvincible();
