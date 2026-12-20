@@ -1091,7 +1091,7 @@ public partial class HudScene
 
     FrameOnce ownEndStepFrame;                     // the end step runs once a frame (StateSkill::vfunc_8)
     bool ownEnded;                                 // StateSkill m_b48: EndOfSequence came, the state holds on
-    long lastEchoEffectCast = -1;                  // the cast id whose SkillUse echo inserted its no-sequence cast-start effect last
+    Ms2.Ui.Skills.CastStartEchoGate ownEchoGate;   // the own SkillUse echoes that insert a no-sequence cast-start effect (a mutable struct: never readonly)
     bool ownNoSequence;                            // the state's motion has no sequence: nothing played (FUN_1417f0940)
     ulong ownEndMs;                                // m_fStartTime from EndOfSequence (stateskill.cpp:1068)
     double ownSequenceLength;                      // the own sequence's kf duration
@@ -2565,11 +2565,8 @@ public partial class HudScene
         if (!string.IsNullOrEmpty(motion.MotionEffect) && Net.LiveSession.Instance is { } live && player.Visual != null)
         {
             if (played) ownTagIds.Motion = live.SpawnKeptEffect(motion.MotionEffect, player.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
-            else if (offer == null && (sync || r.CastId != lastEchoEffectCast))
+            else if (offer == null && ownEchoGate.Take(r.CastId, r.Motion, sync))   // once per cast: see CastStartEchoGate
             {
-                // the upstream GMS2 server answers one cast with two SkillUse packets (the cast's own Broadcast and the handler's):
-                // one cast inserts its effect once
-                if (!sync) lastEchoEffectCast = r.CastId;
                 int fx = live.SpawnKeptEffect(motion.MotionEffect, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
                 if (Ms2Godot.Net.LiveSession.LiveCheck)
                     GD.Print($"cast: skill {r.Skill.Id} cast-start effect {motion.MotionEffect}{(fx == 0 ? " did not spawn" : "")} on the server's {(sync ? "sync" : "SkillUse")}");

@@ -410,6 +410,28 @@ public class EffectCasterKindSiteTests
         return text[lineStart..];
     }
 
+    /// <summary>The no-sequence cast-start effect is the server's SkillUse answer (PlayCastStartEffect, stateskill.cpp:1820-1838,
+    /// called only from OnSkillUse / OnSkillSync): the own StartServerOwnCast inserts it for the echo through the gate, the cast
+    /// itself inserts nothing, and a remote caster's insert goes through its own gate with the sync passing sync: true.</summary>
+    [Test]
+    public void TheNoSequenceCastStartEffectInsertsOnTheServersSkillUse()
+    {
+        string game = GameDir();
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.Cast.cs")).Replace("\r\n", "\n");
+        int at = hud.IndexOf("void StartServerOwnCast(", StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), "StartServerOwnCast not found");
+        int end = hud.IndexOf("\n    }\n", at, StringComparison.Ordinal);
+        var own = hud[at..end];
+        Assert.That(own, Does.Contain("else if (offer == null && ownEchoGate.Take(r.CastId, r.Motion, sync))"),
+            "the own SkillUse echo must insert the effect through the gate");
+        Assert.That(own, Does.Not.Contain("offer == null && sync)"), "an insert for the sync alone leaves the own echo without its effect");
+        Assert.That(hud, Does.Not.Contain("InsertsMotionEffectAtCast"), "the cast itself inserts no no-sequence effect");
+
+        var remote = File.ReadAllText(Path.Combine(game, "net", "RemoteLayer.Casts.cs")).Replace("\r\n", "\n");
+        Assert.That(remote, Does.Contain("if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId);"));
+        Assert.That(remote, Does.Contain("castUid: s.CastUid, sync: true);"), "a remote SkillSync inserts every time, as the client does");
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

@@ -26,6 +26,8 @@ public sealed partial class RemoteLayer : Node3D
         public HashSet<Ms2.Net.Packets.EquipSlot> GemHidden;
         /// <summary>CostumeManager (costumemanager.cpp:46): active layer-4 costume set items from buff CostumeSetId.</summary>
         public readonly Ms2.Ui.Skills.CostumeManager Costume = new();
+        /// <summary>Which of its SkillUse packets insert a no-sequence cast-start effect (one per cast on a server that sends each twice).</summary>
+        public Ms2.Ui.Skills.CastStartEchoGate CastStartEcho;
         /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>) and the face texture it takes off and puts
         /// back around a move between the routes.</summary>
         public RemoteBakes.Slot Baked;

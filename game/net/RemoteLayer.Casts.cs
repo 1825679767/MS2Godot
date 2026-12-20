@@ -93,7 +93,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         }
         else if (npcs.Info(s.ActorId) == null) return;
         PlayCast(s.ActorId, s.SkillId, s.Level, s.Motion, new System.Numerics.Vector3(s.Position.X, s.Position.Y, s.Position.Z), s.Rotation.Z,
-            new System.Numerics.Vector3(s.Direction.X, s.Direction.Y, s.Direction.Z), s.Speed, castUid: s.CastUid);
+            new System.Numerics.Vector3(s.Direction.X, s.Direction.Y, s.Direction.Z), s.Speed, castUid: s.CastUid, sync: true);
     }
 
     /// <summary>OnSkillCancel @0x141718680 (:3409): the cast of the uid in the skill state leaves it for StateIdle
@@ -133,7 +133,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// (<see cref="Ms2.Ui.Hud.RemoteTagMagics.BeginCast"/>).
     /// </summary>
     void PlayCast(int actorId, int skillId, int level, int motionIndex, System.Numerics.Vector3 pos, float rotZ,
-        System.Numerics.Vector3 dir, float speed, int holdId = 0, string holdNode = "", long castUid = 0)
+        System.Numerics.Vector3 dir, float speed, int holdId = 0, string holdNode = "", long castUid = 0, bool sync = false)
     {
         skillMotions ??= Ms2.Formats.World.SkillTable.For(packs);
         var motion = skillMotions.Motion(skillId, level, motionIndex);
@@ -168,8 +168,9 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
             else if (string.IsNullOrEmpty(motion.SequenceName) && !string.IsNullOrEmpty(motion.MotionEffect))
             {
                 // PlayCastStartEffect for a level without a sequence (stateskill.cpp:1829-1838): InsertEffect on the caster,
-                // which nothing keeps, past the sight test (:1837)
-                InsertOnRemote(r, motion.MotionEffect, skillId);
+                // which nothing keeps, past the sight test (:1837). One insert per cast on a server that sends each SkillUse twice
+                // (Ms2.Ui.Skills.CastStartEchoGate states the deviation from the client)
+                if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId);
             }
             return;   // a sequence the body lacks never activates, so AnimActivated plays no motion effect
         }
