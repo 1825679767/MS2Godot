@@ -269,7 +269,15 @@ public sealed partial class EffectInstance : Node3D
         }
     }
     public int ParticlesEmitted;
-    public float Delay;                  // seconds before it starts (the effect xml's startDelay)
+    /// <summary>The effect xml's startDelay: set, a positive one is the wait before it starts; a negative one starts it at once
+    /// that far into its timeline (<see cref="EffectPart.NifStart"/>), so it ends as the client's at start + duration. Read,
+    /// the wait left.</summary>
+    public float Delay
+    {
+        get => waitLeft;
+        set { (waitLeft, float skip) = EffectPart.NifStart(value); if (skip > 0) t = skip; }
+    }
+    float waitLeft;
     /// <summary>When above 0, the simulation is skipped while the effect is hidden or a sphere of this radius (world units)
     /// around it is out of its camera's view: an item's idle effect, a part the client does not make out of view
     /// (CNifEffect::vfunc_3, nifeffectparam.cpp:763-772). The clock runs on meanwhile (a timed part still ends on time), and
@@ -1778,7 +1786,7 @@ void fragment() {
             // the bird takes its first target when the part is made, before its start delay (CNifEffect::vfunc_3 updates the
             // root once, nifeffectparam.cpp:746-750), so a delayed root flies from where it was made
             if (bird != null && inTree && !bird.Started) Follow(0);
-            Delay -= (float)delta; if (shown) { z.Visible = false; shown = false; }
+            waitLeft -= (float)delta; if (shown) { z.Visible = false; shown = false; }
             return;
         }
         if (OffViewRadius > 0 && OutOfView())
