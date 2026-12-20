@@ -19,7 +19,7 @@ public partial class Player
     /// vfunc_59) has the flag and no state: CStateManager starts at m_nCur 0 (statemanager.cpp:195), nothing registered there.
     /// Here the body stays in the state it had and takes no other; the move, jump and click-move input is not read (MyPC's
     /// input paths return while IsDead, mypc.cpp:1346, 2210, 4518). The server's Revival clears it. The new body's load
-    /// enters its first state past the flag (<see cref="EnterAddedDead"/>).
+    /// enters its first state past the flag (<see cref="EnterLoadFall"/>).
     /// </summary>
     public bool DeadFlag;
 
@@ -27,15 +27,24 @@ public partial class Player
 
     /// <summary>
     /// The new body's load (pcbase.cpp:922, FUN_1416795e0 at :3557-3567) enters the state queued since the constructor, 5
-    /// (m_unk_c48(5), pcbase.cpp:792), through CStateManager::ChangeState itself: PC::vfunc_124's refusal is only in
-    /// PC::vfunc_59 (pc.cpp:1189-1193), so a body the own FieldAddUser added dead is in StateFall, not state 0: it plays
-    /// JUMP_FALL with the fall's gravity, and its touchdown's vfunc_59(4) (statefall.cpp:218) is refused, so it stays in the
-    /// fall on the ground until the Revival. Called by the live session for the new own body with <see cref="DeadFlag"/> set.
-    /// STILL-OPEN: an alive body's load also enters the fall (then lands, StateLand); the own body here starts in the idle.
+    /// (m_unk_c48(5), pcbase.cpp:792), through CStateManager::ChangeState itself, for every new body: StateFall. Riding (the
+    /// load mounts the packet's ride first, vfunc_120 at :921) it goes to the ridee's vfunc_59, which takes 5
+    /// (ridee.cpp:365-374): the mount falls. Alive, the fall's touchdown enters StateLand (StateFall::vfunc_9's
+    /// vfunc_59(4), statefall.cpp:218), whose sequence end goes on to the idle. Dead: PC::vfunc_124's refusal is only in
+    /// PC::vfunc_59 (pc.cpp:1189-1193), so the load's fall goes past the flag; the body plays JUMP_FALL with the fall's
+    /// gravity, and its touchdown's vfunc_59(4) is refused, so it stays in the fall on the ground until the Revival.
+    /// Called by the live session for the new own body. A body already in the fall (or, dead, in StateDead or StateRevival
+    /// from the same death) keeps it: ChangeState returns for the current state (statemanager.cpp:297).
     /// </summary>
-    public void EnterAddedDead()
+    public void EnterLoadFall()
     {
-        if (!DeadFlag || State is MoveState.Fall or MoveState.Dead or MoveState.Revival) return;
+        if (State == MoveState.Fall || (DeadFlag && State is MoveState.Dead or MoveState.Revival)) return;
+        if (!DeadFlag)
+        {
+            // the new body has no death: a StateDead or StateRevival left on this body from before is left
+            deadSequence = null;
+            deadReviveInPlace = false;
+        }
         loadEntry = true;
         try { Enter(MoveState.Fall); }
         finally { loadEntry = false; }
@@ -43,16 +52,10 @@ public partial class Player
 
     /// <summary>
     /// A repeat of the own FieldAddUser on the same field, which keeps this body: OnAddUser makes a new MyPC for every
-    /// FieldAddUser (scenestategame.cpp:11115-11120), whose load enters its queued state past the dead flag (pcbase.cpp:922,
-    /// :3557-3567). Dead (the flag already synced from the packet): <see cref="EnterAddedDead"/>, the held fall; a body
-    /// already in StateDead or StateRevival keeps that state (the same death). Alive: the new body has no death, so a
-    /// StateDead or StateRevival left from before is left (<see cref="LeaveDeath"/>).
+    /// FieldAddUser (scenestategame.cpp:11115-11120), whose load enters its queued fall (<see cref="EnterLoadFall"/>, with
+    /// the dead flag already synced from the packet).
     /// </summary>
-    public void EnterAddedAgain()
-    {
-        if (DeadFlag) EnterAddedDead();
-        else LeaveDeath();
-    }
+    public void EnterAddedAgain() => EnterLoadFall();
 
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>
     public bool DeathHoldsMove => DeadFlag || State is MoveState.Dead or MoveState.Revival;

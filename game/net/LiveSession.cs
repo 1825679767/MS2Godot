@@ -3687,7 +3687,7 @@ public partial class LiveSession : Node
         // (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
         MountPendingOwnRide();
-        player.EnterAddedDead();
+        player.EnterLoadFall();
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
     }

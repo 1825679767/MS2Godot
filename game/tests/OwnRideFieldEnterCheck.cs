@@ -22,7 +22,7 @@ namespace Ms2Godot.Tests;
 /// - multi-seat passengers (m_mapB28) and OwnNoBoarding (PC m_b1224);
 /// - deferred Player bind and pre-bind ResponseRide mode 1 (cancel) and mode 6 (flag update);
 /// - unmounted field enter (portal to no-ride field) and repeat own FieldAddUser on the same field;
-/// - dead own FieldAddUser while riding (Health == 0 -> DeadFlag + EnterAddedDead + mount preserved);
+/// - dead own FieldAddUser while riding (Health == 0 -> DeadFlag + EnterLoadFall + mount preserved);
 /// - reset paths: DropOwnPc (portal / teleport / channel change) and ResetSessionCaches (relog).
 /// Quits with 0 when all hold, else 1.
 /// </summary>

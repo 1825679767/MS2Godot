@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 ///   hook), and another pc spawned by RemoteLayer (its BodyShownSet); a pc without an effect is left alone.
 /// - The bind of a body added dead enters the load's held fall once the state hooks are wired (the server state left).
 /// - A repeat own FieldAddUser on the same field (TryBindPlayer keeps the body): added dead, the held fall; added alive
-///   after a death, the death is left.
+///   after a death, the death is left for the load's fall.
 /// - The invincible blink (PC::vfunc_42, pc.cpp:4545-4571) hands its factor to the own tails and the random target's kept
 ///   factor (CRandomTargetEffect::SetScale) and 1 at the end, for the own pc and another pc.
 /// Quits with 0 when clean, else 1.
@@ -130,8 +130,8 @@ public partial class RandomTargetBodyHideCheck : Node3D
         pc.EnterDead(false, 1);       // the DeadUser after it
         me.Dead = false;
         AddAgain();
-        Expect(!pc.DeadFlag && pc.State == Player.MoveState.Idle && pc.Visual.Visible && ownAnchor.Visible,
-            $"added again alive after a death: flag {pc.DeadFlag}, {pc.State}, body shown {pc.Visual.Visible}, random target shown {ownAnchor.Visible}");
+        Expect(!pc.DeadFlag && pc.State == Player.MoveState.Fall && pc.Visual.Visible && ownAnchor.Visible,
+            $"added again alive after a death: flag {pc.DeadFlag}, {pc.State}, body shown {pc.Visual.Visible}, random target shown {ownAnchor.Visible}, want the load's fall");
 
         // the invincible blink's vfunc_42 (pc.cpp:4545-4571): the tree, the tails, then the random target's kept factor
         var setAlpha = typeof(Ms2.Ui.Skills.BuffTailSet).GetField("alpha", Any);
