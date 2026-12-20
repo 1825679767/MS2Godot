@@ -44,6 +44,9 @@ public partial class SteamOskDriver : Node
 
     static AsTextField Focused() => As3View.FocusedInputField(out _);
 
+    /// <summary>A field for the log: a masked field by its length only, the password never goes into a log.</summary>
+    static string FieldForLog(AsTextField f) => f == null ? "none" : f.displayAsPassword ? $"masked, {f.text?.Length ?? 0} chars" : $"'{f.text}'";
+
     public override void _Ready()
     {
         var e = System.Environment.GetEnvironmentVariable("MS2_OSK_EXPECT");
@@ -53,7 +56,7 @@ public partial class SteamOskDriver : Node
 
     public override void _Process(double delta)
     {
-        if (++ticks > 9000) { Check(false, $"timed out in phase {phase} (scene {GetTree().CurrentScene?.GetType().Name}, field '{Focused()?.text}')"); Done(); return; }
+        if (++ticks > 9000) { Check(false, $"timed out in phase {phase} (scene {GetTree().CurrentScene?.GetType().Name}, field {FieldForLog(Focused())})"); Done(); return; }
         if (wait > 0) { wait--; return; }
         var scene = GetTree().CurrentScene;
         var layer = FrontEndPadLayer.Instance;
