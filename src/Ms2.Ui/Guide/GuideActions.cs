@@ -482,11 +482,12 @@ public sealed class GameMenuLimitAction : GuideAction
 {
     public int MenuId, Enabled;
     /// <summary>vfunc_3's body (@0x141385ff0, guideaction.cpp:1306-1315): the game menu (FindGameMenuDialog(0x4e28)) and the
-    /// gamepad menu (Unk_GaGetUI(0x4f63)), each when there is one, get SetMenuEnable(menuID, enabled).</summary>
-    public static void Apply(Hud.GameMenuController menu, Hud.GamePadMenuController pad, int menuId, bool enabled)
+    /// gamepad menu (Unk_GaGetUI(0x4f63)), each when there is one, get SetMenuEnable(menuID, enabled) with the raw int: the game
+    /// menu reads it as a truth value, the pad menu keeps it as it is in m_enable.</summary>
+    public static void Apply(Hud.GameMenuController menu, Hud.GamePadMenuController pad, int menuId, int enable)
     {
-        menu?.SetMenuEnable(menuId, enabled);
-        pad?.SetMenuEnable(menuId, enabled ? 1 : 0);
+        menu?.SetMenuEnable(menuId, enable != 0);
+        pad?.SetMenuEnable(menuId, enable);
     }
     public override void Load(XElement e)
     {
@@ -494,7 +495,7 @@ public sealed class GameMenuLimitAction : GuideAction
         GuideXml.UInt(e, "menuID", ref MenuId);
         GuideXml.Int(e, "enabled", ref Enabled);
     }
-    public override void Start(GuideManager g) => g.World.SetMenuEnable(MenuId, Enabled != 0);
+    public override void Start(GuideManager g) => g.World.SetMenuEnable(MenuId, Enabled);
 }
 
 /// <summary>RequestTutorialItem: asks the server for the starter items.</summary>

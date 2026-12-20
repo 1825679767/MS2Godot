@@ -65,7 +65,7 @@ public class GuideSideNpcTalkTests
         public override bool StartCinematicSkip(Action onSkip) { H("StartCinematicSkip"); return true; }
         public override void StopCinematicSkip() => H("StopCinematicSkip");
         public override void SmartRecommend(int code) => H("SmartRecommend");
-        public override void SetMenuEnable(int menuId, bool enabled) => H("SetMenuEnable");
+        public override void SetMenuEnable(int menuId, int enable) => H("SetMenuEnable");
         public override void ShowSideNpcTalk(GuideSideTalk talk) { H("ShowSideNpcTalk"); Talks.Add(talk); }
         public override void Send(IOutPacket packet) => H("Send");
     }
@@ -132,6 +132,7 @@ public class GuideSideNpcTalkTests
         int n = 0;
         var failures = new List<string>();
         var illusts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        int voiced = 0;
         foreach (var e in Actions().Where(e => string.Equals((string)e.Attribute("type"), "SideNpcTalk", StringComparison.OrdinalIgnoreCase)))
         {
             n++;
@@ -139,6 +140,7 @@ public class GuideSideNpcTalkTests
             GuideAction.Create(e).Start(new GuideManager(w));
             int script = int.TryParse((string)e.Attribute("scriptID"), out int s) ? s : 0;
             string illust = (string)e.Attribute("illust") ?? "";
+            string usm = (string)e.Attribute("usm") ?? "", voice = (string)e.Attribute("voice") ?? "", sound = (string)e.Attribute("sound") ?? "";
             string where = $"{e.Ancestors("event").FirstOrDefault()?.Attribute("id")?.Value} script {script}";
             if (w.Talks.Count != 1) { failures.Add($"{where}: {w.Talks.Count} talks"); continue; }
             var t = w.Talks[0];
@@ -151,11 +153,14 @@ public class GuideSideNpcTalkTests
             string msg = m?["msg"] as string ?? "";
             if (string.IsNullOrEmpty(tables.SidePopupScript(script))) failures.Add($"{where}: no stringSidePopupScript text");
             else if (msg.Length == 0 || msg.Contains("$npcName", StringComparison.Ordinal)) failures.Add($"{where}: msg \"{msg}\"");
-            if (!Equals(m?["illust"], illust) || !Equals(m?["duration"], duration) || !Equals(m?["type"], t.Kind))
-                failures.Add($"{where}: addPopup {m?["type"]} {m?["illust"]} {m?["duration"]}");
+            // AddPopup's members (@0x140e88010): movie = usm, voice = voice, sound = sound
+            if (!Equals(m?["illust"], illust) || !Equals(m?["duration"], duration) || !Equals(m?["type"], t.Kind)
+                || !Equals(m?["movie"], usm) || !Equals(m?["voice"], voice) || !Equals(m?["sound"], sound))
+                failures.Add($"{where}: addPopup {m?["type"]} {m?["illust"]} {m?["duration"]} movie \"{m?["movie"]}\" voice \"{m?["voice"]}\" sound \"{m?["sound"]}\", wants \"{usm}\" \"{voice}\" \"{sound}\"");
+            if (voice.Length > 0) voiced++;
             illusts.Add(illust);
         }
-        TestContext.Progress.WriteLine($"side NPC talk actions ({DataSets.Name}): {n}, illusts {illusts.Count}: {string.Join(", ", illusts)}");
+        TestContext.Progress.WriteLine($"side NPC talk actions ({DataSets.Name}): {n}, with a voice {voiced}, illusts {illusts.Count}: {string.Join(", ", illusts)}");
         Assert.That(n, Is.GreaterThan(0));
         Assert.That(failures, Is.Empty);
         Assert.That(rt.Errors, Is.Empty);
@@ -164,7 +169,8 @@ public class GuideSideNpcTalkTests
     sealed class MenuWorld(GameMenuController menu, GamePadMenuController pad) : GuideWorld
     {
         public int Calls;
-        public override void SetMenuEnable(int menuId, bool enabled) { Calls++; GameMenuLimitAction.Apply(menu, pad, menuId, enabled); }
+        public int LastEnable = -1;
+        public override void SetMenuEnable(int menuId, int enable) { Calls++; LastEnable = enable; GameMenuLimitAction.Apply(menu, pad, menuId, enable); }
     }
 
     /// <summary>
@@ -200,14 +206,15 @@ public class GuideSideNpcTalkTests
             string where = $"event {e.Ancestors("event").FirstOrDefault()?.Attribute("id")?.Value}";
             string raw = (string)e.Attribute("enabled") ?? "";
             states[raw] = states.GetValueOrDefault(raw) + 1;
-            if (raw is not ("" or "0" or "1")) failures.Add($"{where}: enabled \"{raw}\" is not 0 or 1 (the hook passes a bool)");
+            int rawInt = int.TryParse(raw, out int ri) ? ri : 0;
             int id = int.Parse((string)e.Attribute("menuID") ?? "0");
-            bool on = raw == "1";
+            bool on = rawInt != 0;
             if (ids.Add(id) && ChildItem(id) is { } first && Equals(Rt.ToNumber(h.Get(first, "enabled")), 0.0))
                 failures.Add($"{where}: drop-down item {id} is disabled before any guide action");
             int calls = w.Calls;
             GuideAction.Create(e).Start(new GuideManager(w));
             if (w.Calls != calls + 1) { failures.Add($"{where}: SetMenuEnable not called"); continue; }
+            if (w.LastEnable != rawInt) failures.Add($"{where}: the hook got {w.LastEnable}, the client passes the raw {rawInt}");
             if (c.IsMenuEnabled(id) != on) failures.Add($"{where}: game menu {id} kept {c.IsMenuEnabled(id)}, wants {on}");
             if (pad.IsMenuEnabled(id) != on) failures.Add($"{where}: pad menu {id} kept {pad.IsMenuEnabled(id)}, wants {on}");
             if (ChildItem(id) is { } item) { shown++; if (!Equals(Rt.ToNumber(h.Get(item, "enabled")), on ? 1.0 : 0.0)) failures.Add($"{where}: drop-down item {id} enabled {h.Get(item, "enabled")}"); }

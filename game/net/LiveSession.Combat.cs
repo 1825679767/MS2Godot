@@ -1146,6 +1146,16 @@ public partial class LiveSession
                 hud.MouseScripted(pt, false); await frames(60);
                 continue;
             }
+            if (step.StartsWith("menuhover:"))      // menuhover:<menu id>[/<menu id>...]: the pointer over the game menu's top entry holding the first id opens its dropdown; the kept states of every id, then a shot
+            {
+                var ids = step["menuhover:".Length..].Split('/').Select(int.Parse).ToArray();
+                string group = hud.HoverGameMenuGroupScripted(ids[0]);
+                await frames(30);
+                Check($"{step}: the dropdown of {group ?? "no entry"} opens", group != null && hud.GameMenuGroupExpandedScripted(ids[0]));
+                foreach (int id in ids) GD.Print($"live: combat {step}: menu {id}: {hud.GuideMenuState(id)}; {hud.GameMenuRendererScripted(id) ?? "no renderer"}");
+                Shot($"menuhover_{ids[0]}.png");
+                continue;
+            }
             if (step.StartsWith("postbox:"))      // postbox:<quest id, 0 the first listed>[:<pages>[:keep]]: the game menu's quest button (shown?), the quest postbox it opens (the quest listed?), the quest's row picked (onSelectPost), then Next through the talk without an npc as talk: does; keep leaves the talk open (for escreal:)
             {
                 var a = step.Split(':');

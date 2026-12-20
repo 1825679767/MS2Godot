@@ -259,8 +259,9 @@ public class GuideWorld
     Action cinematicSkip;
     /// <summary>The smart recommend dialog (0x4e9e): set the item code and reopen it.</summary>
     public virtual void SmartRecommend(int code) { }
-    /// <summary>The game menu (0x4e28) and the gamepad menu (0x4f63): SetMenuEnable.</summary>
-    public virtual void SetMenuEnable(int menuId, bool enabled) { }
+    /// <summary>The game menu (0x4e28) and the gamepad menu (0x4f63): SetMenuEnable(int nId, int nEnable), the action's raw
+    /// enabled value as vfunc_3 hands it on.</summary>
+    public virtual void SetMenuEnable(int menuId, int enable) { }
     /// <summary>The side NPC talk popup (0x4f57).</summary>
     public virtual void ShowSideNpcTalk(GuideSideTalk talk) { }
     /// <summary>Sends a packet.</summary>
