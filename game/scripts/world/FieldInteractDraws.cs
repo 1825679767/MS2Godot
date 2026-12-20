@@ -38,10 +38,14 @@ namespace Ms2Godot.World;
 /// Data census: 0 of 2,649 reactable MS2InteractMesh entities across 1,927 KMS xblocks and 0 of 2,531 across 1,869 GMS2
 /// xblocks carry the EffectMesh mixin required by <see cref="FieldEntity.PlaysAsEffect"/>, so no reactable interact mesh plays
 /// as an effect in KMS or GMS2 data.
-/// STILL-OPEN: how the client's BGTransparencyMgr element
-/// carries over a scene graph swap (here the fade is dropped and the next test fades the new model again); a
-/// spawned MS2InteractMesh (InteractObject mode 9 with "urn:gamebryo-scenegraph:" assets: the billboards the InstallBillBoard
-/// items place, 10 of the 12 such items; no field event sends one) has no drawn entity here; EnableHighlight / DisableDynamicUpdate (the scene graph's update list) have no draw effect.
+/// <item>A scene graph swap drops the entity's BGTransparencyMgr fade, as the client's does: the NifAsset change replaces the
+/// asset (SceneGraphService::ReplaceAsset -> RemoveEntityFromAssetData -> UnsetSceneGraph @0x142005300, SceneGraphService.cpp:2134,
+/// :2530), whose SceneGraphRemoved message reaches WorldService::FUN_141bc0290 @0x141bc0290 (worldservice_1.cpp:3688), which
+/// calls BGTransparencyMgr::EraseEntity @0x140a0d450: the elements are deleted without a restore, and the next 300 ms test
+/// fades the new model again (<see cref="SetVisible"/>, <see cref="FieldFade.Release"/>).</item>
+/// <item>A spawned MS2InteractMesh (InteractObject mode 9 with "urn:gamebryo-scenegraph:" assets: the billboards the
+/// InstallBillBoard items place) is drawn from its two scene graph models (<see cref="SpawnMesh"/>).</item>
+/// EnableHighlight / DisableDynamicUpdate (the scene graph's update list) have no draw effect.
 /// <item>The outline (<see cref="Highlight"/>): the action key's pick in range gets the entity's highlight.</item>
 /// </summary>
 public sealed class FieldInteractDraws
