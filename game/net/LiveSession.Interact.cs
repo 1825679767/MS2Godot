@@ -1601,6 +1601,7 @@ public partial class LiveSession
         FieldEffectEvents.Apply(m);
         GameMenuPopups.Apply(m);
         SaleHousings.Apply(m);
+        WorldmapEventIcons.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

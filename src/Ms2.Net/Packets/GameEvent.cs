@@ -297,6 +297,10 @@ public enum GameRuleSaleKind
     UgcDesign,
 }
 
+/// <summary>GameEventWorldmapIcon (commonfiles/gameevent.cpp:3525-3570): the event id and its icon xml m_d0, a root element whose
+/// children each place one world map event tag (GameEventWorldmapIconCli::OnStart @0x140ce4e00, client/ms2/gameeventcli.cpp:859).</summary>
+public sealed record WorldmapIconEvent(int Id, string Xml);
+
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A
 /// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311).</summary>
@@ -865,10 +869,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
 
             // id, W: StringBoardLink (gameeventstringboard.cpp:109), UpdateString (gameevent.cpp:2625), RankDuel (:3075),
-            // MeratMarketOpenTab (:3506), WorldmapIcon (:3564)
-            case "StringBoardLink": case "UpdateString": case "RankDuel": case "MeratMarketOpenTab": case "WorldmapIcon":
+            // MeratMarketOpenTab (:3506)
+            case "StringBoardLink": case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
                 r.ReadInt(); W(r);
                 return true;
+
+            case "WorldmapIcon":          // vfunc_4 @0x1403c8370 (:3564-3570): id, W xml (m_d0)
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new WorldmapIconEvent(id, r.ReadUnicodeString()));
+                return true;
+            }
 
             // id, I, I: SaleChat (:618), PetMastery (:4048), NpcShopTalk (:5321),
             // NpcShopResetPriceSale (:5425)

@@ -3945,6 +3945,7 @@ public partial class HudScene : Node, IUiStageHost
             WireWorldMapDungeons(worldMapSide);
             // CFieldMetaTable's guaranteed spawns (LegionBattle) and GetServerTime for a boss's next spawn time
             worldMapSide.SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc);
+        worldMapSide.EventIcon = f => Ms2Godot.Net.LiveSession.Instance?.WorldmapEventIcons.Get(f);
             // CQuestManager IsQuestRewarded for the quest tiles (the sky fortress shows once its quest is rewarded); offline none is
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
