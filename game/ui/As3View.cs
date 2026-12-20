@@ -2474,6 +2474,9 @@ public partial class FieldText : Node2D
     /// <summary>The text node the field is drawn with, null until it is built.</summary>
     public TextNode Node => node;
 
+    /// <summary>The field the text is drawn for.</summary>
+    internal AsTextField Field => tf;
+
     /// <summary>The field's nodes: itself and its text node's (<see cref="TextNode.NodeCount"/>).</summary>
     internal int NodeCount() => 1 + (node != null && IsInstanceValid(node) && node.GetParent() == this ? node.NodeCount() : 0);
 

@@ -594,8 +594,11 @@ public class AsTextField : AsInteractiveObject
         string valign = VerticalAlign;
         if (TextAutoSize != "none" && !multiline && valign == "none") valign = "center";
         if (valign is not ("center" or "bottom")) return top;
-        // the lines as laid out, times the text auto size's scale (LineBuffer::Scale)
+        // the lines as laid out, times the text auto size's scale: LineBuffer::Scale (@0x142669f40, sfr_render_04d.cpp:394)
+        // truncates each line's height and leading to whole twips, so a text shrunk to fit the rect exactly still fits it
+        // line by line below (DocView::Format, sfr_render_03b.cpp:2531-2544)
         double line = TextMeasure.LineHeight(FontName, Size, 0) * scale, lead = Leading * scale;
+        if (scale != 1) { line = Math.Floor(line * 20 + 1e-6) / 20; lead = Math.Floor(lead * 20 + 1e-6) / 20; }
         double textH = lineCount == 0 ? 0 : Math.Floor(lineCount * (line + lead) - lead);
         // lines with IMG chars have their own heights (ImageTextH)
         if (lineCount > 0 && RunHeights && lineCount == Spans().Count)

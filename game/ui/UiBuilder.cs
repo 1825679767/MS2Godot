@@ -842,6 +842,7 @@ public partial class TextNode : Node2D
         // it (a label's children go first): the dialog is no longer drawn, so the label lays out nothing
         if ((face != null && !GodotObject.IsInstanceValid(face)) || (selection != null && !GodotObject.IsInstanceValid(selection))) return;
         float dx = 0;
+        alignedScale = ViewScale;
         var align = Label.HorizontalAlignment;
         var ls = Label.LabelSettings;
         bool exact = align == HorizontalAlignment.Center || align == HorizontalAlignment.Right;
@@ -904,7 +905,8 @@ public partial class TextNode : Node2D
         while (end > line.Start && ImageAt(end - 1) == null && CodePointAt(end - 1) is ' ' or '\t' or '\n' or '\r') end--;
         if (end <= line.Start) return null;
         // the same shown chars of a line (a kept line keeps its text and formats) at the same alignment, width and scale
-        if (line.ClientXLength == end - line.Start && line.ClientXAlign == align && line.ClientXWidth == Label.Size.X && line.ClientXScale == Label.Scale.X)
+        float width = ViewWidth;
+        if (line.ClientXLength == end - line.Start && line.ClientXAlign == align && line.ClientXWidth == width && line.ClientXScale == Label.Scale.X)
             return line.ClientX;
         double sum = 0;
         foreach (var (a, b) in Runs(line.Start, end))
@@ -921,9 +923,9 @@ public partial class TextNode : Node2D
             sum += run * (LabelSize(size) / ShapeSize(size));
         }
         float twip = 1 / (20 * Label.Scale.X);          // a twip of the field in label pixels
-        float room = Label.Size.X - (float)sum;
+        float room = width - (float)sum;
         float x = Math.Max(0, MathF.Round((align == HorizontalAlignment.Center ? room / 2 : room) / twip) * twip);
-        (line.ClientXLength, line.ClientXAlign, line.ClientXWidth, line.ClientXScale, line.ClientX) = (end - line.Start, align, Label.Size.X, Label.Scale.X, x);
+        (line.ClientXLength, line.ClientXAlign, line.ClientXWidth, line.ClientXScale, line.ClientX) = (end - line.Start, align, width, Label.Scale.X, x);
         return x;
     }
 
@@ -1372,6 +1374,8 @@ public partial class TextNode : Node2D
     {
         if (scaledFrom is { } w0) PlaceSize(new Vector2(w0, placedSize.Y));
         scaledFrom = null;
+        // the lines that fit and a wrapped line's centre follow the scale (VisibleRoom, ViewWidth): laid out again at the next draw
+        if (alignedScale != ViewScale) Label.QueueRedraw();
         if (scale == 1 || Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment == HorizontalAlignment.Left) return;
         scaledFrom = placedSize.X;
         // a centred unwrapped label spans the whole field (no gutters) and the scale pivots on the gutter: its width puts
@@ -1382,6 +1386,22 @@ public partial class TextNode : Node2D
         PlaceSize(new Vector2(placedSize.X * w / field, placedSize.Y));       // label units per field unit as built
     }
     float? scaledFrom;
+
+    /// <summary>The text auto size scale a script field's node is drawn at (FieldText.ApplyTextScale sets it as the node's
+    /// scale), 1 for any other node.</summary>
+    float ViewScale => PlacedInField ? Math.Max(0.001f, Math.Abs(Scale.Y)) : 1;
+
+    /// <summary>The view scale <see cref="AlignLine"/> last placed the lines at.</summary>
+    float alignedScale = 1;
+
+    /// <summary>
+    /// The width a centred or right-aligned line is placed in, label pixels. After a text auto size the client places those
+    /// lines again in the whole text rect (DocView::Format, NeedRecenterLines, sfr_render_03b.cpp:1720-1731, :2556-2571:
+    /// IRound(width / 2) - lineWidth / 2 or IRound(width) - lineWidth, the line's width scaled and the rect's not), for a
+    /// word-wrapped field too. An unwrapped label is widened to that width (<see cref="RecenterScaled"/>); a wrapped one keeps
+    /// its width (a wider one would break its lines elsewhere), and its lines are placed in the width divided by the scale.
+    /// </summary>
+    float ViewWidth => Label.AutowrapMode != TextServer.AutowrapMode.Off ? Label.Size.X / ViewScale : Label.Size.X;
 
     /// <summary>Scaleform TEXTAUTOSZ_SHRINK: lowers the font size until the text fits the field width (2 px gutters).</summary>
     public void ShrinkToFit()
