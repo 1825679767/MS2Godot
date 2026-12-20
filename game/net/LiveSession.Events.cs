@@ -77,6 +77,8 @@ public partial class LiveSession
     public readonly Ms2.Ui.SaleHousings SaleHousings = new();
     /// <summary>The running world map icon events (GameEventWorldmapIcon, WorldMapManager m_c8); the world map tiles read their event tags.</summary>
     public readonly Ms2.Ui.WorldmapEventIcons WorldmapEventIcons = new();
+    /// <summary>The running custom trigger string events (GameEventCustomTriggerString); the HUD attaches the trigger string group.</summary>
+    public readonly Ms2.Ui.CustomTriggerStrings CustomTriggerStrings = new();
 
     /// <summary>
     /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its

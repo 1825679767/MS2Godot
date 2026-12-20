@@ -297,6 +297,10 @@ public enum GameRuleSaleKind
     UgcDesign,
 }
 
+/// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
+/// to text, in wire order (a repeated key keeps its last text when applied, as CRBMap::SetAt).</summary>
+public sealed record CustomTriggerStringEvent(int Id, IReadOnlyList<KeyValuePair<string, string>> Strings);
+
 /// <summary>GameEventWorldmapIcon (commonfiles/gameevent.cpp:3525-3570): the event id and its icon xml m_d0, a root element whose
 /// children each place one world map event tag (GameEventWorldmapIconCli::OnStart @0x140ce4e00, client/ms2/gameeventcli.cpp:859).</summary>
 public sealed record WorldmapIconEvent(int Id, string Xml);
@@ -1280,11 +1284,17 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 reactors?.Add(new ReactorEvent(id, eventId, max, end, fields));
                 return true;
             }
-            case "CustomTriggerString":  // :5577: id, CRBMap i32 n x (W, W)
+            case "CustomTriggerString":  // vfunc_4 @0x1403d03a0 (:5577): id, CRBMap i32 n x (W key, W text), SetAt each
             {
-                r.ReadInt();
+                int id = r.ReadInt();
                 uint n = (uint)r.ReadInt();
-                for (uint i = 0; i < n; i++) { W(r); W(r); }
+                var strings = new List<KeyValuePair<string, string>>(n < 4096 ? (int)n : 0);
+                for (uint i = 0; i < n; i++)
+                {
+                    string key = r.ReadUnicodeString();
+                    strings.Add(new(key, r.ReadUnicodeString()));
+                }
+                contexts?.Add(new CustomTriggerStringEvent(id, strings));
                 return true;
             }
             case "TreeWatering":        // :5651, TreeWateringContext::Read; all kept

@@ -1818,6 +1818,8 @@ public partial class HudScene : Node, IUiStageHost
             live.VersionTimeReceived += onVersionTime;
             unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
+            live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
+                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
             unwatchNotices = () => live.Notice -= onNotice;

@@ -2714,6 +2714,7 @@ public partial class LiveSession : Node
         GameMenuPopups.Clear();
         SaleHousings.Clear();
         WorldmapEventIcons.Clear();
+        CustomTriggerStrings.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
