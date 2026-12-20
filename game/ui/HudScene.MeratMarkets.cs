@@ -474,6 +474,7 @@ public partial class HudScene
         };
         bpIcons.Ready += onBpIconReady;
         if (live != null && liveShop != null) c.Purchases = liveShop.Purchases;
+        if (live != null) c.Held = live.MeratHeld;            // the manager's blueprint pages (m_150), filled before OnBrowse
         Action<Ms2.Net.Packets.MeretMarketBrowse> onBrowse = c.OnBrowse;
         if (live != null) live.MeretMarketBrowseReceived += onBrowse;
         if (blueprintMarket != null && blueprintMarketMovie != null) blueprintMarket.CloseAtOnce();

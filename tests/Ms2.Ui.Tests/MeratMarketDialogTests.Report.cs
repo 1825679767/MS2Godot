@@ -70,7 +70,7 @@ public partial class MeratMarketDialogTests
         var browse = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 2, Count = 2, PerPage = 8 };
         browse.Products.Add(Blueprint(7));
         browse.Products.Add(Blueprint(8));
-        bp.OnBrowse(browse);
+        BlueprintAnswer(bp, browse);
         bpAsked.Clear();
         Assert.That(bp.OnBlindTarget(new MeratKey(0, 7)), Is.True);
         Assert.That(bpAsked, Is.EqualTo(new[] { 7L }), "the row is drawn from the blind list, not forced blinded");
@@ -235,7 +235,7 @@ public partial class MeratMarketDialogTests
         var ad = new MeratProduct { Kind = 0, Key = new MeratKey(8001, 0), Premium = new MeratPremiumProduct { Id = 8001, JobFlags = 0xfff } };
         Assert.That(h.AddBasketLine(new MeratBasketEntry { Product = basketUgc }), Is.True);
         Assert.That(h.AddAdProduct(ad), Is.True);
-        h.FindBlueprintProduct = k => k.Equals(blueprintUgc.Key) ? blueprintUgc : null;
+        h.Apply(new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { blueprintUgc } });
         static MeretMarketBuy Buy(MeratKey k, int shopId = 0, long bookmark = 0) =>
             new() { PremiumId = k.PremiumId, UgcId = k.UgcId, ShopId = shopId, BookmarkId = bookmark };
 
@@ -252,6 +252,28 @@ public partial class MeratMarketDialogTests
         h.RefreshAfterBuyFailure(Buy(ad.Key), 0x88);
         Assert.That((basketUgc.Ugc.State, blueprintUgc.Ugc.State), Is.EqualTo((3, 3)));
         Assert.That(shown, Is.EqualTo(new[] { (basketUgc, true), (blueprintUgc, true), (ad, false) }));
+    }
+
+    /// <summary>OnBlueprintPage (meratmarketman.cpp:2534-2558) fills the manager's m_150 / m_170 whether the blueprint dialog is
+    /// open or not, and FindBlueprintProduct (:1132) reads them there: a page past the end (page &gt; 1, no rows) keeps them, a
+    /// new page replaces them (AClosedBlueprintMarketSendsNothing: a closed dialog leaves them).</summary>
+    [Test]
+    public void TheManagerHoldsTheBlueprintPageWithoutTheDialog()
+    {
+        var h = new MeratHeldProducts();
+        static MeratProduct Ugc(long uid) => new() { Kind = 1, Key = new MeratKey(0, uid), Ugc = new MeratUgcProduct { Uid = uid, State = 2 } };
+        var a = Ugc(9101);
+        var b = Ugc(9102);
+        var c = Ugc(9103);
+        h.Apply(new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 2, Total = 2, Products = new List<MeratProduct> { a, b } });
+        Assert.That((h.FindBlueprintProduct(a.Key), h.FindBlueprintProduct(b.Key)), Is.EqualTo((a, b)));
+        Assert.That(h.FindAnswered(b.Key, 0), Is.SameAs(b), "the buy answer's lookup finds the held page");
+        h.Apply(new MeretMarketBrowse { Mode = 0x1c, Page = 2, PerPage = 8, Count = 0, Total = 2 });
+        Assert.That(h.FindBlueprintProduct(a.Key), Is.SameAs(a), "a page past the end keeps the held ones");
+        h.Apply(new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { c } });
+        Assert.That((h.FindBlueprintProduct(a.Key), h.FindBlueprintProduct(c.Key)), Is.EqualTo(((MeratProduct)null, c)));
+        var d = new BlueprintMarketDialogController { Held = h };
+        Assert.That(d.Products, Is.SameAs(h.BlueprintProducts), "the dialog shows the manager's pages");
     }
 
     /// <summary>CMeratMarketMan::MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281), OnPendingPurchaseResult

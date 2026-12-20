@@ -138,8 +138,11 @@ public sealed class BlueprintMarketDialogController : UiController
         return true;
     }
 
-    /// <summary>The held products of the last answer (five pages).</summary>
-    public readonly List<MeratProduct> Products = new();
+    /// <summary>The merat market manager whose blueprint pages (m_150) the dialog shows; the live session's, offline its own.</summary>
+    public MeratHeldProducts Held { get; set; } = new();
+
+    /// <summary>The held products of the last answer (five pages): the manager's (OnBlueprintPage fills them).</summary>
+    public List<MeratProduct> Products => Held.BlueprintProducts;
     long previewId;
     long previewAt = long.MinValue / 2;
     object search, input, sort;
@@ -173,8 +176,7 @@ public sealed class BlueprintMarketDialogController : UiController
     public override void Close()
     {
         base.Close();
-        search = input = sort = null;
-        Products.Clear();
+        search = input = sort = null;   // the manager keeps its blueprint pages: OnDialogClosed(0x4f7f) clears nothing (meratmarketman.cpp:1602)
         SendPending = false;
         SavedId = 0;
         SavedText = "";
@@ -239,17 +241,16 @@ public sealed class BlueprintMarketDialogController : UiController
         if (Back) Page = page - 4;
     }
 
-    /// <summary>OnBlueprintPage (meratmarketman.cpp:2534) and ShowSearchResult: the products join the held list, the page shows.</summary>
+    /// <summary>OnBlueprintPage (meratmarketman.cpp:2534) and ShowSearchResult: the manager holds the answer's products
+    /// (<see cref="MeratHeldProducts.Apply(MeretMarketBrowse)"/>, before this), the page shows.</summary>
     public void OnBrowse(MeretMarketBrowse b)
     {
         if (b == null || b.Mode != 0x1c || Host?.Entity == null) return;
         int page = b.Page;
         bool more = false;
         if (page > 1 && b.Count == 0) { page--; more = true; }
-        else Products.Clear();
         int perPage = Math.Max(b.PerPage, 1);
         int first = Math.Max(page - 1, 0) % SendUnitPageCount * perPage;
-        foreach (var p in b.Products) if (p != null) Products.Add(p);
         int end = first + perPage - 1;
         int last = Math.Min(end, Products.Count - 1);
         if (!more) more = last < end;

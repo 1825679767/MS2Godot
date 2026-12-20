@@ -42,6 +42,13 @@ public partial class MeratMarketDialogTests
         return (host, rt.Errors, () => p.Tick());
     }
 
+    /// <summary>A blueprint answer as the live session routes it: the manager holds its products, then the dialog shows the page.</summary>
+    static void BlueprintAnswer(BlueprintMarketDialogController c, MeretMarketBrowse b)
+    {
+        c.Held.Apply(b);
+        c.OnBrowse(b);
+    }
+
     static MeratProduct Blueprint(long uid, int price = 100) => new()
     {
         Kind = 1,
@@ -84,7 +91,7 @@ public partial class MeratMarketDialogTests
         var browse = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 2, Count = 2, PerPage = 8 };
         browse.Products.Add(Blueprint(1));
         browse.Products.Add(Blueprint(2));
-        c.OnBrowse(browse);
+        BlueprintAnswer(c, browse);
         Assert.That(c.Products, Has.Count.EqualTo(2));
         sent.Clear();
         Assert.That(c.OnCallback("onChangePageRequest", new object[] { 6, 1 }), Is.True);
@@ -137,11 +144,15 @@ public partial class MeratMarketDialogTests
         var sent = new List<IOutPacket>();
         var c = new BlueprintMarketDialogController { Send = sent.Add };
         var (_, _, tick) = Load(c, model);
+        var held = Blueprint(3);
+        BlueprintAnswer(c, new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { held } });
         c.Close();
         for (int i = 0; i < 60 && !c.IsClosed; i++) tick();
         Assert.That(c.IsClosed, Is.True);
+        // OnDialogClosed(0x4f7f) clears nothing (meratmarketman.cpp:1602): the manager keeps the page the dialog showed
+        Assert.That(c.Held.FindBlueprintProduct(held.Key), Is.SameAs(held));
         c.Tick();
-        c.OnBrowse(new MeretMarketBrowse { Mode = 0x1c, Page = 1 });
+        BlueprintAnswer(c, new MeretMarketBrowse { Mode = 0x1c, Page = 1 });
         Assert.That(sent.Count(p => p is MeretMarketSearchRequest), Is.LessThanOrEqualTo(1));
     }
 
@@ -983,11 +994,11 @@ public partial class MeratMarketDialogTests
         c.Tick();
         var answer = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 119, Count = 1, PerPage = 8 };
         answer.Products.Add(Blueprint(1));
-        c.OnBrowse(answer);
+        BlueprintAnswer(c, answer);
         Assert.That(boxes, Is.Empty);
         Assert.That(Rt.ToString(host.Get(host.Child("m_sort"), "title")), Is.EqualTo("$s_meratmarket_search_category"));
         answer.Total = 120;
-        c.OnBrowse(answer);
+        BlueprintAnswer(c, answer);
         Assert.That(boxes, Has.Count.EqualTo(1));
         Assert.That(boxes[0].HasCallback, Is.True);
     }
@@ -1227,7 +1238,7 @@ public partial class MeratMarketDialogTests
         bpProd.Ugc.Price = 300;
         bpProd.Ugc.State = 2;
         bpProd.Ugc.User = new MeratUgcUser(0, 99, 88, "", "Architect");
-        c.OnBrowse(new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { bpProd } });
+        BlueprintAnswer(c, new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { bpProd } });
 
         sent.Clear();
         c.CalculateBlueprint(bpProd);
@@ -2253,7 +2264,7 @@ public partial class MeratMarketDialogTests
         bp.Ugc.State = 2;
         bp.Ugc.User = new MeratUgcUser(0, 99, 88, "", "Builder");
         sent.Clear();
-        c.OnBrowse(new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { bp } });
+        BlueprintAnswer(c, new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { bp } });
         Assert.That(Rt.ToString(h.Get(h.Child("m_inputSearch"), "text")), Is.EqualTo("Villa"));
         Assert.That(sent.OfType<BlueprintPreviewRequest>().Single().BlueprintUid, Is.EqualTo(bp.Ugc.Blueprint.Uid));
         Assert.That((c.SavedId, c.SavedText), Is.EqualTo((0L, "")));

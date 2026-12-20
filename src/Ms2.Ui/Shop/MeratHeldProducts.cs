@@ -231,8 +231,18 @@ public sealed class MeratHeldProducts
         return null;
     }
 
-    /// <summary>FindBlueprintProduct (@0x140d576a0, m_170): the blueprint market's page, which the open blueprint dialog holds here.</summary>
-    public Func<MeratKey, MeratProduct> FindBlueprintProduct = _ => null;
+    /// <summary>m_150 / m_170: the blueprint market's held pages (OnBlueprintPage fills them, the blueprint dialog shows them).</summary>
+    public List<MeratProduct> BlueprintProducts => blueprintProducts;
+    readonly List<MeratProduct> blueprintProducts = new();
+
+    /// <summary>FindBlueprintProduct (@0x140d576a0, meratmarketman.cpp:1132): m_170's product of the key (SetAt: the last one
+    /// held under it), null when none.</summary>
+    public MeratProduct FindBlueprintProduct(MeratKey key)
+    {
+        for (int i = blueprintProducts.Count - 1; i >= 0; i--)
+            if (blueprintProducts[i] is { } p && p.Key.Equals(key)) return p;
+        return null;
+    }
 
     /// <summary>FUN_140d57150 (meratmarketman.cpp:1095) as a buy answer looks its product up: with a bookmark id only that
     /// bookmark's products; else the search results (m_120), the blueprint page (m_170), the page lists (m_1f8), the basket,
@@ -609,6 +619,11 @@ public sealed class MeratHeldProducts
                 SearchResultArrived?.Invoke(page, first, last, m.Total, more);
                 break;
             }
+            case 0x1c:                                       // OnBlueprintPage (meratmarketman.cpp:2534-2558)
+                // a page past the end (page > 1, no rows) keeps the held ones; any other answer replaces them, open dialog or not
+                if (!(m.Page > 1 && m.Count == 0)) blueprintProducts.Clear();
+                foreach (var p in m.Products) if (p != null) blueprintProducts.Add(p);
+                break;
             case 0x67:                                       // OnAdProducts (meratmarketman.cpp:2129-2178)
                 ClearAdProducts();
                 foreach (var p in m.Products) AddAdProduct(p);

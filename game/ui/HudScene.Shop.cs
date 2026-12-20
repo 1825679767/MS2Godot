@@ -133,7 +133,6 @@ public partial class HudScene
         // OnBuyFailed's RefreshAfterBuyFailure (meratmarketman.cpp:2693): the failed product shown again in the open markets
         var held = live.MeratHeld;
         liveShop.BuyFailed = held.RefreshAfterBuyFailure;
-        held.FindBlueprintProduct = key => BlueprintMarketDialog?.Products.Find(x => x != null && x.Key.Equals(key));
         Action<Ms2.Net.Packets.MeratProduct, bool> buyFailedRefresh = (p, ugc) =>
         {
             MeratMarketDialog?.OnProductSelected(p);
@@ -143,7 +142,6 @@ public partial class HudScene
         unwatchShop = () =>
         {
             held.BuyFailedRefresh -= buyFailedRefresh;
-            held.FindBlueprintProduct = _ => null;
             liveShop.BuyFailed = null;
             live.ShopReceived -= OnPacket;
             live.MeretMarketReceived -= liveShop.OnMeretMarket;
