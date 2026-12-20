@@ -60,14 +60,17 @@ public class EffectEmitterTests
         Assert.That(e.Kind, Is.EqualTo(EmitterKind.Mesh));
         Assert.That(e.MeshEmission, Is.EqualTo(MeshEmitFrom.FaceSurface));
         Assert.That(e.MeshVelocityType, Is.EqualTo(MeshVelocity.Normals));
-        Assert.That(e.MeshTriangles, Has.Length.EqualTo(108));
-        Assert.That(e.MeshNormals, Has.Length.EqualTo(e.MeshPositions.Length));
+        var src = e.MeshSources.Single();
+        Assert.That(src.Skinned, Is.False);
+        var part = src.Parts.Single();
+        Assert.That(part.Triangles, Has.Length.EqualTo(108));
+        Assert.That(part.Normals, Has.Length.EqualTo(part.Positions.Length));
         var rng = new Random(7);
         int middle = 0, sideways = 0;
         const int N = 2000;
         for (int k = 0; k < N; k++)
         {
-            Assert.That(e.SampleMesh(rng, out var p, out var d), Is.True);
+            Assert.That(src.Sample(e.MeshEmission, e.MeshVelocityType, rng, e.DeclinationVar, e.PlanarAngleVar, out var p, out var d), Is.True);
             Assert.That(p.Z, Is.InRange(-1e-3, 120 + 1e-3));
             if (p.Z > 10 && p.Z < 110) middle++;
             if (Math.Abs(d.Z) < 0.3) sideways++;
@@ -82,34 +85,37 @@ public class EffectEmitterTests
     [Test]
     public void MeshEmissionTypes()
     {
-        var e = new EmitterDef
+        var part = new MeshPart
         {
-            MeshPositions = new float[] { 0, 0, 0, 10, 0, 0, 0, 10, 0 },
-            MeshNormals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1 },
-            MeshTriangles = new[] { 0, 1, 2 },
+            Positions = new float[] { 0, 0, 0, 10, 0, 0, 0, 10, 0 },
+            Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+            Triangles = new[] { 0, 1, 2 },
         };
+        var src = new MeshSource { Parts = new[] { part } };
+        var velocity = MeshVelocity.Normals;
         var rng = new Random(3);
+        bool Sample(MeshEmitFrom from, out Vec3 p, out Vec3 d) => src.Sample(from, velocity, rng, 0, 0, out p, out d);
         bool IsVertex(Vec3 p) => (p.X == 0 && p.Y == 0) || (p.X == 10 && p.Y == 0) || (p.X == 0 && p.Y == 10);
         bool IsMid(Vec3 p) => (p.X == 5 && p.Y == 0) || (p.X == 5 && p.Y == 5) || (p.X == 0 && p.Y == 5);
         for (int k = 0; k < 200; k++)
         {
-            e.MeshEmission = MeshEmitFrom.Vertices; e.SampleMesh(rng, out var p, out var d);
+            Sample(MeshEmitFrom.Vertices, out var p, out var d);
             Assert.That(IsVertex(p), Is.True, $"vertex {p}");
             Near(d, 0, 0, 1, "normal");
-            e.MeshEmission = MeshEmitFrom.FaceCenter; e.SampleMesh(rng, out p, out _);
+            Sample(MeshEmitFrom.FaceCenter, out p, out _);
             Near(p, 10.0 / 3, 10.0 / 3, 0, "centroid");
-            e.MeshEmission = MeshEmitFrom.EdgeCenter; e.SampleMesh(rng, out p, out _);
+            Sample(MeshEmitFrom.EdgeCenter, out p, out _);
             Assert.That(IsMid(p), Is.True, $"edge midpoint {p}");
-            e.MeshEmission = MeshEmitFrom.FaceSurface; e.SampleMesh(rng, out p, out _);
+            Sample(MeshEmitFrom.FaceSurface, out p, out _);
             Assert.That(p.X >= -1e-9 && p.Y >= -1e-9 && p.X + p.Y <= 10 + 1e-9 && p.Z == 0, Is.True, $"face surface {p}");
-            e.MeshEmission = MeshEmitFrom.EdgeSurface; e.SampleMesh(rng, out p, out _);
+            Sample(MeshEmitFrom.EdgeSurface, out p, out _);
             Assert.That(Math.Abs(p.X) < 1e-9 || Math.Abs(p.Y) < 1e-9 || Math.Abs(p.X + p.Y - 10) < 1e-9, Is.True, $"edge surface {p}");
         }
-        e.MeshTriangles = null; e.MeshEmission = MeshEmitFrom.FaceSurface;
-        e.SampleMesh(rng, out var q, out _);
+        part.Triangles = null;
+        Sample(MeshEmitFrom.FaceSurface, out var q, out _);
         Assert.That(IsVertex(q), Is.True, "no indices: a vertex");
-        e.MeshVelocityType = MeshVelocity.Direction;
-        Assert.That(e.SampleMesh(rng, out _, out _), Is.False, "direction velocity takes no normal");
+        velocity = MeshVelocity.Direction;
+        Assert.That(Sample(MeshEmitFrom.Vertices, out _, out _), Is.False, "direction velocity takes no normal");
     }
 
     /// <summary>The mesh emitter's triangle list is checked at load: only the submesh 0 range of the INDEX stream is used,

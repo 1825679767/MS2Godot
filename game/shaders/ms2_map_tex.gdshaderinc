@@ -81,15 +81,23 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
 }
 
 // The same read on a layer of a texture array (the flipbooks' frames, field_lit flip_tex, character_lit and field_glow
-// flip_base_tex / flip_glow_tex, all anisotropic): NiFlipController::UpdateValue (NiFlipController.cpp:167-210) only swaps
-// the map's texture, so the frame draws through the map's own clamp mode as the stored texture does.
+// flip_base_tex / flip_glow_tex, all anisotropic; fl as map_tex, 2 taken as 3): NiFlipController::UpdateValue
+// (NiFlipController.cpp:167-210) only swaps the map's texture, so the frame draws through the map's own clamp and filter
+// modes as the stored texture does.
 vec4 map_lod2_layer(sampler2DArray s, vec3 o, int cl, float l) {
 	float l0 = floor(l);
 	vec4 c = textureLod(s, vec3(map_hold(o.xy, cl, textureSize(s, int(l0)).xy), o.z), l0);
 	return l > l0 ? mix(c, textureLod(s, vec3(map_hold(o.xy, cl, textureSize(s, int(l0) + 1).xy), o.z), l0 + 1.0), l - l0) : c;
 }
 
-vec4 map_tex_layer(sampler2DArray s, vec3 o, int cl) {
+vec4 map_tex_layer(sampler2DArray s, vec3 o, int cl, int fl) {
+	if (fl == 0) {
+		vec2 n = vec2(max(textureSize(s, 0).xy, ivec2(1)));
+		return textureLod(s, vec3((floor(map_hold(o.xy, cl, textureSize(s, 0).xy) * n) + 0.5) / n, o.z), 0.0);
+	}
+	if (fl == 1) {
+		return textureLod(s, vec3(map_hold(o.xy, cl, textureSize(s, 0).xy), o.z), 0.0);
+	}
 	if (cl == 0) {
 		return texture(s, o);
 	}

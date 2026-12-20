@@ -465,7 +465,10 @@ public sealed class TexMap
     /// sets none, NiTexturingProperty::Map::Map, NiTexturingProperty.cpp:903-911): the renderer samples the map through
     /// it (NiDX9FragmentShader::SetupTextures, NiDX9FragmentShader.cpp:487; ms_akD3DFilterMapping, NiDX9Renderer.cpp:2197-2217):
     /// 0 NEAREST (point, no mip levels), 1 BILERP (linear, no mip levels), 2 TRILERP (linear between the mip levels).</summary>
-    public int Filter = 1;
+    public int Filter = FilterBilerp;
+    /// <summary>The <see cref="Filter"/> modes the data takes (NiTexturingProperty::FilterMode: FILTER_NEAREST, FILTER_BILERP,
+    /// FILTER_TRILERP).</summary>
+    public const int FilterNearest = 0, FilterBilerp = 1, FilterTrilerp = 2;
     public TexTransform Transform;
     public int ShaderIndex = -1;
     public bool ClampS => Clamp is 0 or 1;

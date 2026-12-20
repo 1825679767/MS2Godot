@@ -37,6 +37,8 @@ public sealed partial class NpcLayer
         /// <summary>Each loaded sequence's text keys by sequence id, the kf's and the kfm's companion xml's
         /// (<see cref="KfCompanionKeys"/>) in time order: the attack points a cast fires at.</summary>
         public readonly Dictionary<int, List<(double time, string text)>> Keys = new();
+        /// <summary>The sequence ids whose <see cref="Keys"/> hold an "effect_" or "ani_eff_" key (<see cref="StepNpcKeys"/>).</summary>
+        public readonly HashSet<int> EffectKeySeqs = new();
         /// <summary>Each loaded sequence's "loopstart" and "loopend" text keys (StateSkill's loop, below 0 none), by sequence id.</summary>
         public readonly Dictionary<int, (float Start, float End)> LoopKeys = new();
         /// <summary>Each loaded sequence's height off the ground (its "HeightFromGround_" text key, GameObject m_unk_108,
@@ -159,6 +161,7 @@ public sealed partial class NpcLayer
         public Ms2.Ui.FaceEmotion Face;           // PCBase's face emotion (m_spD10, m_sp638) on the body, null on a placeholder
         public readonly Ms2.Net.Replay.TextKeyReader FaceKeys = new(); // PCBase::TextKeyEvent emo_ cursor on the npc's active sequence
         public int FaceKeySeq = -1;               // sequence id FaceKeys is tracking (-1: none)
+        public Ms2.Net.Replay.PcEffectKeys EffectKeys; // PCBase::TextKeyEvent effect_ / ani_eff_ keys (m_vecD28), made by the first one
         public List<ShaderMaterial> BoostMaterials;                // the body's character-shader materials, gathered on the first boost
         public int[] AnchorBones;                 // the skeleton's bone per <nodeCollisions> row (-1: none), found on the first hit
         public Ms2.Ui.Skills.HitBox[] PartBoxes;  // the <nodeCollisions> rows' posed boxes for the area pick (CNpc m_arrE68)
@@ -547,6 +550,7 @@ public sealed partial class NpcLayer
         if (Gate() != null) m.Reach[seqId] = c.Reach;
         m.Ends[seqId] = c.Ends;
         m.Keys[seqId] = c.Keys;
+        if (HasEffectKey(c.Keys)) m.EffectKeySeqs.Add(seqId);
         m.LoopKeys[seqId] = c.LoopKeys;
         if (c.Lift != 0) m.Lift[seqId] = c.Lift;
         if (c.HoldsLast) m.HoldsLast.Add(seqId);
@@ -560,7 +564,7 @@ public sealed partial class NpcLayer
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
         // NotifyRemoveNpc, or a marker keyed by it outlives the npc
-        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
+        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); old.EffectKeys?.Clear(); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
         var row = table.Find(n.NpcId);
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
@@ -742,27 +746,69 @@ public sealed partial class NpcLayer
     /// <summary>The npc's face emotion, null when there is no npc of the id or it has no body (a check's view).</summary>
     public Ms2.Ui.FaceEmotion Face(int objectId) => inst.TryGetValue(objectId, out var i) ? i.Face : null;
 
-    struct NpcFaceKeySink : Ms2.Net.Replay.ITextKeySink
+    /// <summary>A key of the npc's pass: an effect key (<see cref="Ms2.Net.Replay.PcEffectKeys"/>), else the face's emo_ key.</summary>
+    struct NpcKeySink : Ms2.Net.Replay.ITextKeySink
     {
-        public Ms2.Ui.FaceEmotion Face;
+        public Ms2.Ui.FaceEmotion Face;           // null when the face takes no text keys
+        public Ms2.Net.Replay.PcEffectKeys Effects; // null when the sequence has no effect key
+        public string Sequence;
         public long NowMs;
         public bool Key(double time, string key)
         {
-            Face.TextKey(key, NowMs);
+            if (Effects != null && Effects.Key(key, Sequence)) return true;
+            Face?.TextKey(key, NowMs);
             return true;
         }
     }
 
-    /// <summary>PCBase::TextKeyEvent (@0x14166bf40, pcbase.cpp:1032-1039) on an npc body: steps emo_ text keys of the active sequence (0 B/frame).</summary>
-    void StepNpcFaceKeys(Inst i, long nowMs)
+    /// <summary>Whether a sequence's keys hold an "effect_" or "ani_eff_" key.</summary>
+    static bool HasEffectKey(List<(double time, string text)> keys)
     {
-        if (i.Face == null || !i.Face.TextKeys || i.Model == null || i.Sequence < 0) return;
-        if (!i.Model.Keys.TryGetValue(i.Sequence, out var keys) || keys == null || keys.Count == 0) return;
+        if (keys == null) return false;
+        foreach (var (_, text) in keys)
+            if (text != null && (text.StartsWith(Ms2.Net.Replay.PcEffectKeys.EffectPrefix, StringComparison.Ordinal)
+                || text.StartsWith(Ms2.Net.Replay.PcEffectKeys.KeptPrefix, StringComparison.Ordinal)))
+                return true;
+        return false;
+    }
+
+    /// <summary>The npc's effect keys, on the npc's body with its object kind (<see cref="CasterKind(Inst)"/>, CNpc::vfunc_58)
+    /// as PCBase::TextKeyEvent's insert (pcbase.cpp:1009-1018, SetActor of the npc) and kept spawn (:1019-1031).</summary>
+    Ms2.Net.Replay.PcEffectKeys NpcEffectKeys(Inst i) => new()
+    {
+        Insert = fx =>
+        {
+            var actor = EffectActor(i);
+            if (actor == null) return;
+            EffectPlayed?.Invoke(i.NpcId, fx);
+            InsertOn(fx, actor, CasterKind(i));
+        },
+        Spawn = fx => EffectActor(i) is { } actor ? SpawnKept(fx, actor, CasterKind(i)) : 0,
+        Remove = id => StopKept(id),
+    };
+
+    /// <summary>
+    /// PCBase::TextKeyEvent (@0x14166bf40, pcbase.cpp:997-1041) on an npc body (CNpc keeps PCBase's): the active sequence's
+    /// text keys passed this frame, 0 B/frame. An "effect_&lt;xml&gt;" key inserts that effect on the npc, an "ani_eff_&lt;xml&gt;"
+    /// key keeps one until another sequence starts (PCBase::AnimActivated, :988-995) or the npc goes (~PCBase, :831), an
+    /// emo_ key sets the face. 1100 of the 2304 anikeyinfo files carry 3564 effect keys (the griffon's Regen_A light pillar,
+    /// body and eye effects, wing and step sounds, dead effects); the 24 ani_eff_ keys are on PC bodies and one mount.
+    /// The "run*" / "walk*" keys' ground effects (:1001-1008) skip class id 0x6200028, CNpc, so an npc plays none. The
+    /// insert's m_bEmotion (state 0x35) stays open as in <see cref="Ms2.Net.Replay.PcEffectKeys"/>.
+    /// </summary>
+    void StepNpcKeys(Inst i, long nowMs)
+    {
+        if (i.Model == null || i.Sequence < 0) return;
         if (i.FaceKeySeq != i.Sequence)
         {
             i.FaceKeySeq = i.Sequence;
             i.FaceKeys.Restart();
+            i.EffectKeys?.Activated(i.Playing);      // PCBase::AnimActivated: another sequence removes the kept ones
         }
+        bool face = i.Face != null && i.Face.TextKeys;
+        bool effects = i.Model.EffectKeySeqs.Contains(i.Sequence);
+        if (!face && !effects) return;
+        if (!i.Model.Keys.TryGetValue(i.Sequence, out var keys) || keys == null || keys.Count == 0) return;
         double pos;
         if (i.Baked != null)
         {
@@ -775,8 +821,9 @@ public sealed partial class NpcLayer
             pos = i.Player.CurrentAnimationPosition;
         }
         else return;
+        if (effects) i.EffectKeys ??= NpcEffectKeys(i);
         bool wrap = i.PlayLoops && i.FaceKeys.Backwards(pos);
-        var sink = new NpcFaceKeySink { Face = i.Face, NowMs = nowMs };
+        var sink = new NpcKeySink { Face = face ? i.Face : null, Effects = effects ? i.EffectKeys : null, Sequence = i.Playing, NowMs = nowMs };
         i.FaceKeys.Advance(keys, pos, wrap, ref sink);
     }
 
@@ -929,6 +976,7 @@ public sealed partial class NpcLayer
             ReleaseTerrainBox(l);
             ReleaseOwnerEffect(l);                  // CNpc::~CNpc (:519-521), with the body gone
             StopKeepEffect(l);                      // CNpc::~CNpc (:518-519): m_nE54
+            l.EffectKeys?.Clear();                  // ~PCBase (pcbase.cpp:831): FUN_141679e90, the kept key effects
             StopCorpseEffect(l);                    // ~StateDeadNPC with the npc's states: m_nEffect
             if (GodotObject.IsInstanceValid(l.Root)) l.Root.QueueFree();
             break;
@@ -3783,7 +3831,7 @@ public sealed partial class NpcLayer
                 // something hung on a bone (an effect, a held node) follows the pose: the bake's, each frame while it is there
                 if (Hung(i)) BakedPlayer.Pose(i.Skel);
             }
-            StepNpcFaceKeys(i, nowMs);                        // PCBase::TextKeyEvent (pcbase.cpp:1032-1039): emo_ text keys
+            StepNpcKeys(i, nowMs);                            // PCBase::TextKeyEvent (pcbase.cpp:997-1041): effect_ / ani_eff_ / emo_ keys
             i.Face?.Tick(nowMs);                              // PCBase::vfunc_53 (pcbase.cpp:3729): the face first (FUN_14166f940)
             // CNpc::vfunc_53 (:2354-2359): a live boss's distance from the camera point (GameObject m_unk_c4,
             // Ms2.Audio.BossBgmTracker.MusicPoint) against its bossSoundDistance / bossSoundEndDistance, measured from the

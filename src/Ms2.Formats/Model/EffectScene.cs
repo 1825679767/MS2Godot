@@ -1,3 +1,4 @@
+using System.Numerics;
 using Ms2.Formats.Nif;
 
 namespace Ms2.Formats.Model;
@@ -488,10 +489,9 @@ public sealed class EmitterDef
     public double Speed, SpeedVar, SpeedFlipRatio, Declination, DeclinationVar, PlanarAngle, PlanarAngleVar, Size, SizeVar, Lifespan, LifespanVar;
     public double RotAngle, RotAngleVar, RotSpeed, RotSpeedVar; public Vec3 RotAxis; public bool RandomRotSpeedSign, RandomRotAxis;
     public double Width, Height, Depth, Radius;
-    public float[] MeshPositions;                // mesh emitter: vertices (xyz) in the mesh's own space
-    public float[] MeshNormals;                  // mesh emitter: vertex normals (xyz), or null
-    public int[] MeshTriangles;                  // mesh emitter: triangle list indices, or null
-    public int MeshNode = -1;                    // node the mesh hangs from
+    /// <summary>Mesh emitter: its usable mesh refs in file order (null when it has none). The client picks one of its refs at
+    /// random per particle (NiUnitRandom() * count, NiPSMeshEmitter.cpp:103-125); a null pick is <see cref="MeshNullShare"/>.</summary>
+    public MeshSource[] MeshSources;
     public MeshEmitFrom MeshEmission;            // NiPSMeshEmitter "Mesh Emission Type"
     public MeshVelocity MeshVelocityType;        // NiPSMeshEmitter "Initial Velocity Type"
     /// <summary>Mesh emitter: the share of its mesh refs that are null. The client picks one ref at random per particle
@@ -644,85 +644,6 @@ public sealed class EmitterDef
         return v;
     }
 
-    /// <summary>A mesh emitter's start point and, for <see cref="MeshVelocity.Normals"/>, its direction, both in the mesh's
-    /// own space: NiPSMeshEmitter::EmitFromVertex / EmitFromFace / EmitFromEdge (NiPSMeshEmitter.cpp:187-440).
-    /// - vertices: a random vertex and its normal;
-    /// - faces: a random non-degenerate triangle (ComputeIndices, NiPSMeshEmitter.cpp:706-760, at most 6 steps past
-    ///   degenerate ones) and the unit mean of its normals; face centre is the centroid, face surface the point
-    ///   v0 + sqrt(r1) (r2 (v2 - v0) - (v1 - v0)) + (v1 - v0);
-    /// - edges: one of the triangle's three edges (NiRand() % 3) and the unit mean of its two normals; edge centre is the
-    ///   midpoint, edge surface v0 + (v1 - v0) r.
-    /// A mesh without indices emits from vertices. The normal goes through ComputeDirection (NiPSMeshEmitter.inl:100-108):
-    /// x += declination var * s1, z += planar angle var * s2 (s in [-1, 1]), then made unit. Returns false when the
-    /// velocity type is not normals or the mesh has no normals (the client then uses the emitter direction,
-    /// NiPSMeshEmitter.cpp:230-238). Draws from <paramref name="rng"/> only; allocates nothing.</summary>
-    public bool SampleMesh(Random rng, out Vec3 pos, out Vec3 dir) => SampleMesh(rng, DeclinationVar, PlanarAngleVar, out pos, out dir);
-
-    /// <summary><see cref="SampleMesh(Random, out Vec3, out Vec3)"/> with the declination and planar angle variances of one time (<see cref="At"/>).</summary>
-    public bool SampleMesh(Random rng, double declinationVar, double planarAngleVar, out Vec3 pos, out Vec3 dir)
-    {
-        var p = MeshPositions; var nm = MeshNormals; var ix = MeshTriangles;
-        int a, b = -1, c = -1;
-        var from = MeshEmission;
-        if (ix == null || ix.Length < 3) from = MeshEmitFrom.Vertices;
-        if (from == MeshEmitFrom.Vertices)
-        {
-            int nv = p.Length / 3;
-            a = Math.Min((int)(rng.NextDouble() * nv), nv - 1);
-        }
-        else
-        {
-            int nt = ix.Length / 3, tri = Math.Min((int)(rng.NextDouble() * nt), nt - 1);
-            for (int scan = 0; scan < 6; scan++)
-            {
-                if (ix[tri * 3] != ix[tri * 3 + 1] && ix[tri * 3] != ix[tri * 3 + 2] && ix[tri * 3 + 1] != ix[tri * 3 + 2]) break;
-                if (++tri >= nt) tri = 0;
-            }
-            a = ix[tri * 3]; b = ix[tri * 3 + 1]; c = ix[tri * 3 + 2];
-            if (from is MeshEmitFrom.EdgeCenter or MeshEmitFrom.EdgeSurface)
-            {
-                switch (rng.Next(3))
-                {
-                    case 1: a = b; b = c; break;
-                    case 2: b = c; break;
-                }
-                c = -1;
-            }
-        }
-        Vec3 P(int k) => new(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]);
-        Vec3 v0 = P(a);
-        switch (from)
-        {
-            case MeshEmitFrom.Vertices: pos = v0; break;
-            case MeshEmitFrom.FaceCenter: pos = (v0 + P(b) + P(c)) * (1.0 / 3); break;
-            case MeshEmitFrom.FaceSurface:
-            {
-                Vec3 d1 = P(b) - v0, d2 = P(c) - v0;
-                double sq = Math.Sqrt(rng.NextDouble());
-                pos = v0 + (d2 * rng.NextDouble() - d1) * sq + d1;
-                break;
-            }
-            case MeshEmitFrom.EdgeCenter: pos = (v0 + P(b)) * 0.5; break;
-            default: pos = v0 + (P(b) - v0) * rng.NextDouble(); break;
-        }
-        dir = default;
-        if (MeshVelocityType != MeshVelocity.Normals || nm == null || nm.Length != p.Length) return false;
-        Vec3 N(int k) => new(nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]);
-        var n = N(a);
-        if (b >= 0) n += N(b);
-        if (c >= 0) n += N(c);
-        if (b >= 0) n = Unit(n);
-        n = new Vec3(n.X + declinationVar * (2 * rng.NextDouble() - 1), n.Y, n.Z + planarAngleVar * (2 * rng.NextDouble() - 1));
-        dir = Unit(n);
-        return true;
-    }
-
-    static Vec3 Unit(Vec3 v)
-    {
-        double l = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
-        return l > 0 ? v * (1 / l) : v;
-    }
-
     /// <summary>A triangle list of <paramref name="count"/> indices from <paramref name="start"/> of the INDEX stream, or null
     /// when the range is outside the stream, is not whole triangles or holds an index at or past
     /// <paramref name="vertexCount"/>; a null list makes the emitter emit from vertices.</summary>
@@ -747,7 +668,7 @@ public sealed class EmitterDef
     /// operator[] then returns its first two swapped (NiTPrimitiveRandomAccessIterator.h:79-93, 269-285). So triangle t is
     /// (s[t], s[t+1], s[t+2]) on even t and (s[t+1], s[t], s[t+2]) on odd t; the degenerate ones stay, since the pick counts
     /// them and then steps past them
-    /// (<see cref="SampleMesh"/>). Null as <see cref="Triangles"/>: a range outside the stream, under 3 indices, or an index
+    /// (<see cref="MeshSource.Pick"/>). Null as <see cref="Triangles"/>: a range outside the stream, under 3 indices, or an index
     /// at or past <paramref name="vertexCount"/>.</summary>
     public static int[] StripTriangles(double[] index, int start, int count, int vertexCount)
     {
@@ -777,6 +698,189 @@ public sealed class EmitterDef
         if (dec == 0) return new Vec3(0, 0, 1);
         double sd = Math.Sin(dec), cd = Math.Cos(dec), sp = Math.Sin(plan), cp = Math.Cos(plan);
         return preRpi ? new Vec3(sd * cp, sd * sp, cd) : new Vec3(cd * sp, -sd, cd * cp);
+    }
+}
+
+/// <summary>One submesh of a mesh emitter's mesh: its vertices, normals and triangles, counted from the submesh's own
+/// first vertex, and for a skinned mesh each vertex's four bone weights and bones.</summary>
+public sealed class MeshPart
+{
+    public float[] Positions;                    // xyz per vertex (a skinned mesh's bind pose, POSITION_BP)
+    public float[] Normals;                      // xyz per vertex (NORMAL_BP when skinned), or null
+    public int[] Triangles;                      // triangle list indices, or null: the part emits from vertices
+    /// <summary>Skinned: 4 weights per vertex: the stream's first three and the fourth as 1 - w0 - w1 - w2, unclamped, for
+    /// a stream of three or of four (NiSkinningMeshModifier::DeformVertexTemp, NiSkinningMeshModifier.cpp:1399-1403).</summary>
+    public float[] Weights;
+    /// <summary>Skinned: 4 bones per vertex, each an index into <see cref="MeshSource.BoneNodes"/>: the blend index read
+    /// through the submesh's BONE_PALETTE region when the mesh has one.</summary>
+    public int[] Bones;
+}
+
+/// <summary>
+/// One mesh ref of a NiPSMeshEmitter.
+/// - Unskinned: one part, submesh 0 of each stream (NiDataStreamElementLock with GetRegionForSubmesh(0);
+///   ComputeIndices(kIndicesLock, 0, ...), NiPSMeshEmitter.cpp:281/356). Its points are in the mesh's own space.
+/// - Skinned (the mesh has an NiSkinningMeshModifier): one part per submesh, one picked at random per particle
+///   (EmitFromSkinnedVertex / Face / Edge, NiPSMeshEmitter.cpp:446-605). Each vertex the pick uses is deformed by its bones
+///   (DeformVertex: sum of w_b * WorldToSkin * BoneWorld_b * SkinToBone_b applied to the bind position; the normal by the
+///   same blend without translation, made unit), with WorldToSkin = SkeletonTransform * World(skeleton root)^-1
+///   (NiSkinningMeshModifier.inl:58-65). The deformed points are again in the mesh's own space.
+/// The caller then maps mesh space into the system (TransformIntoCoordinateSpace: PSysWorld^-1 * MeshWorld,
+/// NiPSMeshEmitter.cpp:770-823).
+/// </summary>
+public sealed class MeshSource
+{
+    public int Node = -1;                        // the mesh's node
+    public MeshPart[] Parts;
+    public int[] BoneNodes;                      // skinned: the skin's "Bones" as scene nodes; null when unskinned
+    public Xform[] BoneBinds;                    // skinned: each bone's "Bone Transforms" entry (skin to bone)
+    public Xform SkinFrame = Xform.Identity;     // skinned: the skin's "Skeleton Transform" (root bone parent to skin)
+    public int SkinRoot = -1;                    // skinned: the skin's "Skeleton Root" node
+    public bool Skinned => BoneNodes != null;
+
+    /// <summary>Skinned: each bone's <see cref="BoneBinds"/> entry (skin to bone) and <see cref="SkinFrame"/> as row-vector
+    /// matrices (<see cref="Matrix"/>), made once by the reader so the per-frame bone matrices do not rebuild them.</summary>
+    public Matrix4x4[] SkinToBone;
+    public Matrix4x4 SkinFrameMatrix = Matrix4x4.Identity;
+
+    /// <summary>The bone matrices one deform reads (<see cref="Deform"/>): bone <c>b</c>'s
+    /// <see cref="BoneMatrix"/> this frame.</summary>
+    public interface IBoneMatrices { Matrix4x4 Bone(int b); }
+
+    /// <summary><paramref name="x"/> as a System.Numerics row-vector matrix: <c>Vector3.Transform(p, Matrix(x)) == x.Apply(p)</c>.</summary>
+    public static Matrix4x4 Matrix(Xform x)
+    {
+        var r = x.R; double s = x.S;
+        return new Matrix4x4((float)(r[0] * s), (float)(r[3] * s), (float)(r[6] * s), 0,
+                             (float)(r[1] * s), (float)(r[4] * s), (float)(r[7] * s), 0,
+                             (float)(r[2] * s), (float)(r[5] * s), (float)(r[8] * s), 0,
+                             (float)x.T.X, (float)x.T.Y, (float)x.T.Z, 1);
+    }
+
+    /// <summary>WorldToSkin from the skeleton root's world this frame: Skeleton Transform * World(skeleton root)^-1
+    /// (NiSkinningMeshModifier::GetWorldToSkinTransform, NiSkinningMeshModifier.inl:58-65).</summary>
+    public Matrix4x4 WorldToSkin(in Matrix4x4 rootWorld)
+    {
+        Matrix4x4.Invert(rootWorld, out var inv);
+        return inv * SkinFrameMatrix;
+    }
+
+    /// <summary>Bone <paramref name="b"/>'s matrix from its world this frame: WorldToSkin * BoneWorld * SkinToBone
+    /// (NiCalculateBoneMatricesKernel.cpp:43-50; row-vector order, so the skin-to-bone step is applied first).</summary>
+    public Matrix4x4 BoneMatrix(int b, in Matrix4x4 boneWorld, in Matrix4x4 worldToSkin) => SkinToBone[b] * boneWorld * worldToSkin;
+
+    /// <summary>
+    /// NiSkinningMeshModifier::DeformVertex (NiSkinningMeshModifier.cpp:1422-1434) on vertex <paramref name="k"/> of a skinned
+    /// part: the weighted sum of its four bones' matrices (<see cref="BoneMatrix"/>, read through <paramref name="bones"/>)
+    /// applied to the bind position, and to the bind normal without translation, made unit. The point is in the mesh's own
+    /// space. Allocates nothing.
+    /// </summary>
+    public static void Deform<T>(MeshPart part, int k, ref T bones, out Vector3 pos, out Vector3 normal) where T : struct, IBoneMatrices
+    {
+        var p = part.Positions; var nm = part.Normals;
+        var m = default(Matrix4x4);
+        for (int j = 0; j < 4; j++)
+        {
+            float w = part.Weights[k * 4 + j];
+            if (w == 0) continue;
+            m += bones.Bone(part.Bones[k * 4 + j]) * w;
+        }
+        pos = Vector3.Transform(new Vector3(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]), m);
+        normal = nm != null && nm.Length == p.Length ? Vector3.TransformNormal(new Vector3(nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]), m) : Vector3.Zero;
+        float l = normal.LengthSquared();
+        if (l > 0) normal /= MathF.Sqrt(l);
+    }
+
+    /// <summary>
+    /// The vertices and weights of one emission point: the point is <paramref name="la"/> v[a] + <paramref name="lb"/> v[b]
+    /// + <paramref name="lc"/> v[c] in the returned part (b and c are -1 when unused), the client's picks
+    /// (NiPSMeshEmitter.cpp:187-605):
+    /// - the part: one at random when there are several (a skinned mesh's submeshes);
+    /// - vertices: a random vertex;
+    /// - faces: a random non-degenerate triangle (ComputeIndices, NiPSMeshEmitter.cpp:706-760, at most 6 steps past
+    ///   degenerate ones); face centre is the centroid, face surface the point v0 + sqrt(r1) (r2 (v2 - v0) - (v1 - v0)) + (v1 - v0);
+    /// - edges: one of the triangle's three edges (NiRand() % 3); edge centre is the midpoint, edge surface v0 + (v1 - v0) r.
+    /// A part without indices emits from vertices. Draws from <paramref name="rng"/> only; allocates nothing.
+    /// </summary>
+    public MeshPart Pick(MeshEmitFrom from, Random rng, out int a, out int b, out int c, out double la, out double lb, out double lc)
+    {
+        var parts = Parts;
+        var part = parts.Length == 1 ? parts[0] : parts[Math.Min((int)(rng.NextDouble() * parts.Length), parts.Length - 1)];
+        var ix = part.Triangles;
+        b = c = -1; lb = lc = 0;
+        if (ix == null || ix.Length < 3) from = MeshEmitFrom.Vertices;
+        if (from == MeshEmitFrom.Vertices)
+        {
+            int nv = part.Positions.Length / 3;
+            a = Math.Min((int)(rng.NextDouble() * nv), nv - 1);
+            la = 1;
+            return part;
+        }
+        int nt = ix.Length / 3, tri = Math.Min((int)(rng.NextDouble() * nt), nt - 1);
+        for (int scan = 0; scan < 6; scan++)
+        {
+            if (ix[tri * 3] != ix[tri * 3 + 1] && ix[tri * 3] != ix[tri * 3 + 2] && ix[tri * 3 + 1] != ix[tri * 3 + 2]) break;
+            if (++tri >= nt) tri = 0;
+        }
+        a = ix[tri * 3]; b = ix[tri * 3 + 1]; c = ix[tri * 3 + 2];
+        switch (from)
+        {
+            case MeshEmitFrom.FaceCenter: la = lb = lc = 1.0 / 3; break;
+            case MeshEmitFrom.FaceSurface:
+            {
+                double sq = Math.Sqrt(rng.NextDouble()), r2 = rng.NextDouble();
+                lb = 1 - sq; lc = sq * r2; la = sq - lc;
+                break;
+            }
+            default:
+                switch (rng.Next(3))
+                {
+                    case 1: a = b; b = c; break;
+                    case 2: b = c; break;
+                }
+                c = -1;
+                if (from == MeshEmitFrom.EdgeCenter) la = lb = 0.5;
+                else { lb = rng.NextDouble(); la = 1 - lb; }
+                break;
+        }
+        return part;
+    }
+
+    /// <summary>An unskinned mesh's start point and, for <see cref="MeshVelocity.Normals"/>, its direction, both in the
+    /// mesh's own space (EmitFromVertex / EmitFromFace / EmitFromEdge, NiPSMeshEmitter.cpp:187-440): the point of
+    /// <see cref="Pick"/>, and the picked vertex's normal or the unit mean of the picked triangle's or edge's normals through
+    /// <see cref="NormalDirection"/>. Returns false when the velocity type is not normals or the part has no normals (the client
+    /// then uses the emitter direction, NiPSMeshEmitter.cpp:230-238). On a skinned mesh it gives the bind pose. Allocates nothing.</summary>
+    public bool Sample(MeshEmitFrom from, MeshVelocity velocity, Random rng, double declinationVar, double planarAngleVar, out Vec3 pos, out Vec3 dir)
+    {
+        var part = Pick(from, rng, out int a, out int b, out int c, out double la, out double lb, out double lc);
+        var p = part.Positions;
+        pos = At(p, a) * la;
+        if (b >= 0) pos += At(p, b) * lb;
+        if (c >= 0) pos += At(p, c) * lc;
+        dir = default;
+        var nm = part.Normals;
+        if (velocity != MeshVelocity.Normals || nm == null || nm.Length != p.Length) return false;
+        var n = At(nm, a);
+        if (b >= 0) n += At(nm, b);
+        if (c >= 0) n += At(nm, c);
+        if (b >= 0) n = Unit(n);
+        dir = NormalDirection(n, declinationVar, planarAngleVar, rng);
+        return true;
+    }
+
+    /// <summary>Element <paramref name="k"/> of an xyz array.</summary>
+    public static Vec3 At(float[] xyz, int k) => new(xyz[k * 3], xyz[k * 3 + 1], xyz[k * 3 + 2]);
+
+    /// <summary>NiPSMeshEmitter::ComputeDirection (NiPSMeshEmitter.inl:100-108) on a mesh normal: x += declination var * s1,
+    /// z += planar angle var * s2 (s in [-1, 1]), then made unit.</summary>
+    public static Vec3 NormalDirection(Vec3 n, double declinationVar, double planarAngleVar, Random rng) =>
+        Unit(new Vec3(n.X + declinationVar * (2 * rng.NextDouble() - 1), n.Y, n.Z + planarAngleVar * (2 * rng.NextDouble() - 1)));
+
+    public static Vec3 Unit(Vec3 v)
+    {
+        double l = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+        return l > 0 ? v * (1 / l) : v;
     }
 }
 
@@ -1031,6 +1135,122 @@ public sealed class EffectScene
     }
 
     static Vec3 V3(NifStruct s) => new(s.Float("x"), s.Float("y"), s.Float("z"));
+
+    /// <summary>A mesh emitter's mesh ref <paramref name="mb"/> as a <see cref="MeshSource"/>, or null when it has nothing to
+    /// emit from. The client takes the skinned path when the mesh has an NiSkinningMeshModifier
+    /// (NiPSMeshEmitter.cpp:131-170): its bind-pose streams per submesh, with the skin's bones; otherwise submesh 0 of the
+    /// plain streams.</summary>
+    MeshSource ReadMeshSource(NifFile n, int mb)
+    {
+        var B = n.Blocks;
+        var mm = ModelData.MeshStreams(n, mb);
+        long primitive = B[mb].IntOr("Primitive Type", 0);
+        mm.TryGetValue("INDEX", out var idx);
+        bool listed = idx.v != null && idx.n == 1 && (primitive == 0 || primitive == 1);
+        int[] Tris(int start, int count, int vertexCount) =>
+            !listed ? null : primitive == 0 ? EmitterDef.Triangles(idx.v, start, count, vertexCount) : EmitterDef.StripTriangles(idx.v, start, count, vertexCount);
+        float[] Slice(double[] v, int start, int count) => v.Skip(start * 3).Take(count * 3).Select(x => (float)x).ToArray();
+        var src = new MeshSource { Node = NodeOfBlock.GetValueOrDefault(mb, -1) };
+        int si = -1;
+        foreach (var m in B[mb].Ints("Modifiers"))
+            if (m >= 0 && m < B.Count && B[(int)m].Type == "NiSkinningMeshModifier") { si = (int)m; break; }
+        if (si < 0)
+        {
+            if (!mm.TryGetValue("POSITION", out var pos) || pos.n != 3) return null;
+            var (ps, pc) = Submesh0(n, mb, "POSITION", pos.v.Length / 3);
+            if (pc <= 0) return null;
+            var part = new MeshPart { Positions = Slice(pos.v, ps, pc) };
+            if (mm.TryGetValue("NORMAL", out var nrm) && nrm.n == 3)
+            {
+                var (ns, nc) = Submesh0(n, mb, "NORMAL", nrm.v.Length / 3);
+                if (nc == pc) part.Normals = Slice(nrm.v, ns, nc);
+            }
+            if (listed)
+            {
+                var (xs, xc) = Submesh0(n, mb, "INDEX", idx.v.Length);
+                part.Triangles = Tris(xs, xc, pc);
+            }
+            src.Parts = new[] { part };
+            return src;
+        }
+        // skinned: the skin's bones, their bone transforms, and its skeleton transform and root
+        var sk = B[si];
+        var skBones = sk.Ints("Bones");
+        var bts = sk.Structs("Bone Transforms");
+        if (skBones.Length == 0 || bts.Length < skBones.Length) return null;
+        src.BoneNodes = new int[skBones.Length];
+        src.BoneBinds = new Xform[skBones.Length];
+        for (int k = 0; k < skBones.Length; k++)
+        {
+            if (!NodeOfBlock.TryGetValue((int)skBones[k], out src.BoneNodes[k])) return null;
+            src.BoneBinds[k] = XformOf(bts[k]);
+        }
+        src.SkinFrame = XformOf(sk.Struct("Skeleton Transform"));
+        long root = sk.IntOr("Skeleton Root", -1);
+        src.SkinRoot = root >= 0 && NodeOfBlock.TryGetValue((int)root, out int rn) ? rn : -1;
+        src.SkinToBone = new Matrix4x4[skBones.Length];
+        for (int k = 0; k < skBones.Length; k++) src.SkinToBone[k] = MeshSource.Matrix(src.BoneBinds[k]);
+        src.SkinFrameMatrix = MeshSource.Matrix(src.SkinFrame);
+        if (!mm.TryGetValue("POSITION_BP", out var bp) || bp.n != 3) return null;
+        if (!mm.TryGetValue("BLENDWEIGHT", out var bw) || bw.n < 1 || !mm.TryGetValue("BLENDINDICES", out var bi) || bi.n < 1) return null;
+        mm.TryGetValue("NORMAL_BP", out var bn);
+        mm.TryGetValue("BONE_PALETTE", out var pal);
+        int nv = bp.v.Length / 3, palTotal = pal.v?.Length ?? 0;
+        int submeshes = Math.Max(1, (int)B[mb].IntOr("Num Submeshes", 1));
+        // each stream's region of submesh s (NiDataStreamRef::GetRegionForSubmesh); a stream without regions is one part
+        var vr = ModelData.SubmeshRegions(n, mb, "POSITION_BP", submeshes, nv);
+        if (vr == null) submeshes = 1;
+        (int Start, int Count)[] Regions(string semantic, int total) => submeshes == 1 && vr == null ? null : ModelData.SubmeshRegions(n, mb, semantic, submeshes, total);
+        var nr = bn.v != null && bn.n == 3 ? Regions("NORMAL_BP", bn.v.Length / 3) : null;
+        var wr = Regions("BLENDWEIGHT", bw.v.Length / bw.n);
+        var ir = Regions("BLENDINDICES", bi.v.Length / bi.n);
+        var pr = pal.v != null ? Regions("BONE_PALETTE", palTotal) : null;
+        var xr = listed ? Regions("INDEX", idx.v.Length) : null;
+        static (int, int) Of((int Start, int Count)[] r, int s, int total) => r == null ? (0, total) : r[s];
+        var parts = new List<MeshPart>();
+        for (int s = 0; s < submeshes; s++)
+        {
+            var (ps, pc) = Of(vr, s, nv);
+            var (ws, wc) = Of(wr, s, bw.v.Length / bw.n);
+            var (js, jc) = Of(ir, s, bi.v.Length / bi.n);
+            if (pc <= 0 || wc != pc || jc != pc) continue;
+            var (pls, plc) = pal.v != null ? Of(pr, s, palTotal) : (0, skBones.Length);
+            var part = new MeshPart { Positions = Slice(bp.v, ps, pc), Weights = new float[pc * 4], Bones = new int[pc * 4] };
+            if (bn.v != null && bn.n == 3)
+            {
+                var (ns, nc) = Of(nr, s, bn.v.Length / 3);
+                if (nc == pc) part.Normals = Slice(bn.v, ns, nc);
+            }
+            // the weights read: three of a stream of three or four, the fourth always 1 - w0 - w1 - w2 (DeformVertexTemp,
+            // NiSkinningMeshModifier.cpp:1399-1403, both stream widths)
+            int nw = Math.Min(bw.n, 3);
+            for (int v = 0; v < pc; v++)
+            {
+                double sum = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    double w;
+                    if (j < nw) sum += w = bw.v[(ws + v) * bw.n + j];
+                    else w = j == nw ? 1 - sum : 0;          // the implicit last weight
+                    int ix = j < bi.n ? (int)bi.v[(js + v) * bi.n + j] : 0;
+                    int bone = ix < 0 || ix >= plc ? -1 : pal.v != null ? (int)pal.v[pls + ix] : ix;
+                    if (bone < 0 || bone >= skBones.Length) { w = 0; bone = 0; }
+                    part.Weights[v * 4 + j] = (float)w;
+                    part.Bones[v * 4 + j] = bone;
+                }
+            }
+            if (listed)
+            {
+                var (xs, xc) = Of(xr, s, idx.v.Length);
+                part.Triangles = Tris(xs, xc, pc);
+            }
+            parts.Add(part);
+        }
+        if (parts.Count == 0) return null;
+        src.Parts = parts.ToArray();
+        return src;
+    }
+
 
     /// <summary>The first element and element count of submesh 0 in the NiMesh's stream holding
     /// <paramref name="semantic"/> (index 0): the stream ref's "Submesh To Region Map"[0] picks one of the stream's
@@ -1644,32 +1864,10 @@ public sealed class EffectScene
                     var refs = e.Ints("Mesh Emitters");
                     int nulls = refs.Count(r => r < 0 || r >= n.Blocks.Count);
                     ed.MeshNullShare = refs.Length == 0 ? 1 : (double)nulls / refs.Length;
+                    List<MeshSource> sources = null;
                     foreach (var mb in refs)
-                    {
-                        if (mb < 0 || mb >= n.Blocks.Count) continue;
-                        var mm = ModelData.MeshStreams(n, (int)mb);
-                        if (!mm.TryGetValue("POSITION", out var pos) || pos.n != 3) continue;
-                        // The client locks each stream's submesh 0 region only (NiDataStreamElementLock::begin/count,
-                        // GetRegionForSubmesh(0); ComputeIndices(kIndicesLock, 0, ...) NiPSMeshEmitter.cpp:281/356), and an
-                        // index counts from that region's first vertex.
-                        var (ps, pc) = Submesh0(n, (int)mb, "POSITION", pos.v.Length / 3);
-                        if (pc <= 0) continue;
-                        ed.MeshPositions = pos.v.Skip(ps * 3).Take(pc * 3).Select(x => (float)x).ToArray();
-                        if (mm.TryGetValue("NORMAL", out var nrm) && nrm.n == 3)
-                        {
-                            var (ns, nc) = Submesh0(n, (int)mb, "NORMAL", nrm.v.Length / 3);
-                            if (nc == pc) ed.MeshNormals = nrm.v.Skip(ns * 3).Take(nc * 3).Select(x => (float)x).ToArray();
-                        }
-                        // a triangle list, or a strip (Primitive Type 1) read as the client's index iterator reads it
-                        long primitive = n.Blocks[(int)mb].IntOr("Primitive Type", 0);
-                        if (mm.TryGetValue("INDEX", out var idx) && idx.n == 1 && (primitive == 0 || primitive == 1))
-                        {
-                            var (xs, xc) = Submesh0(n, (int)mb, "INDEX", idx.v.Length);
-                            ed.MeshTriangles = primitive == 0 ? EmitterDef.Triangles(idx.v, xs, xc, pc) : EmitterDef.StripTriangles(idx.v, xs, xc, pc);
-                        }
-                        ed.MeshNode = NodeOfBlock.GetValueOrDefault((int)mb, -1);
-                        break;
-                    }
+                        if (mb >= 0 && mb < n.Blocks.Count && ReadMeshSource(n, (int)mb) is { } src) (sources ??= new()).Add(src);
+                    ed.MeshSources = sources?.ToArray();
                     ed.MeshEmission = (MeshEmitFrom)e.IntOr("Mesh Emission Type", 0);
                     ed.MeshVelocityType = (MeshVelocity)e.IntOr("Initial Velocity Type", 0);
                     break;

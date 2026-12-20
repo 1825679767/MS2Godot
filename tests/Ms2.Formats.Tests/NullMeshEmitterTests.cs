@@ -25,15 +25,15 @@ public class NullMeshEmitterTests
         foreach (var e in mesh)
         {
             Assert.That(e.MeshNullShare, Is.EqualTo(1), e.Name);
-            Assert.That(e.MeshPositions, Is.Null, e.Name);
+            Assert.That(e.MeshSources, Is.Null, e.Name);
         }
         // the rest of the effect is read
         Assert.That(sc.Meshes, Is.Not.Empty);
     }
 
     /// <summary>Every model in both data sets with a mesh emitter loads; its emitters are counted by their refs (all null,
-    /// some null, several meshes) and by what the reader takes from the first usable one (positions, or none: a skinned
-    /// mesh has bind-pose streams only).</summary>
+    /// some null, several meshes) and by what the reader takes from them (plain positions, a skinned mesh's bind-pose
+    /// streams and bones, or no usable mesh).</summary>
     [Test, GameData]
     public void EveryMeshEmitterModelLoads()
     {
@@ -69,8 +69,8 @@ public class NullMeshEmitterTests
                 }
                 foreach (var e in sc.Systems.SelectMany(s => s.Emitters).Where(e => e.Kind == EmitterKind.Mesh))
                 {
-                    Add(e.MeshNullShare >= 1 ? "read: emits nothing" : e.MeshPositions != null ? "read: positions" : "read: no positions (skinned)");
-                    if (e.MeshNullShare >= 1 && e.MeshPositions != null) bad.Add($"{archive}:{entry} {e.Name}: no usable ref but positions");
+                    Add(e.MeshNullShare >= 1 ? "read: emits nothing" : e.MeshSources == null ? "read: no usable mesh" : e.MeshSources.Any(m => m.Skinned) ? "read: skinned" : "read: positions");
+                    if (e.MeshNullShare >= 1 && e.MeshSources != null) bad.Add($"{archive}:{entry} {e.Name}: no usable ref but positions");
                 }
             }
         foreach (var (k, c) in count) TestContext.Out.WriteLine($"{DataSets.Var}:   {k}: {c}");

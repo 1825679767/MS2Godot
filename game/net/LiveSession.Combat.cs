@@ -704,9 +704,9 @@ public partial class LiveSession
                 GD.Print($"live: combat {step}: time scale {Engine.TimeScale}");
                 continue;
             }
-            if (step.StartsWith("wait:"))      // wait:N: N seconds of frames (a trigger's timed states)
+            if (step.StartsWith("wait:"))      // wait:N: N seconds of frames (a trigger's timed states); N may be a fraction (wait:0.1, a shot burst)
             {
-                await frames(60 * int.Parse(step[5..]));
+                await frames((int)Math.Round(60 * double.Parse(step[5..], System.Globalization.CultureInfo.InvariantCulture)));
                 continue;
             }
             if (step.StartsWith("cinetalk:"))      // cinetalk:<secs>: each cinematic talk line a trigger sends within that time, how long it stays against its packet duration and its voice's length

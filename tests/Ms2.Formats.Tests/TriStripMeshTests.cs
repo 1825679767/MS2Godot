@@ -126,7 +126,7 @@ public class TriStripMeshTests
         var emitters = sc.Systems.SelectMany(s => s.Emitters).Where(e => e.Kind == EmitterKind.Mesh).ToList();
         Assert.That(emitters, Has.Count.EqualTo(2), "the effect's two mesh emitters");
         foreach (var e in emitters)
-            Assert.That(e.MeshTriangles, Is.EqualTo(expected), "the strip's triangles, as the emitter reads them");
+            Assert.That(e.MeshSources.Single().Parts.Single().Triangles, Is.EqualTo(expected), "the strip's triangles, as the emitter reads them");
     }
 
     /// <summary>Strip index regions without matching vertex regions: each region is still its own strip, counted from vertex 0,

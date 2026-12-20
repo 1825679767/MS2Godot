@@ -126,6 +126,15 @@ public sealed class EffectPart
     public float SoundStartDelayFor(int ownerJobCode) =>
         JobEvents != null && ownerJobCode != 0 && JobStartDelays != null && JobStartDelays.TryGetValue(ownerJobCode, out float d) ? d : StartDelay;
     /// <summary>
+    /// A nif part's start for its startDelay: the wait before it shows and the time its own timeline starts at. The client
+    /// sets the part's start time to now + startDelay (CEffect::vfunc_3, effectservice.cpp:365) and starts it once the game
+    /// time reaches that (CEffect::vfunc_9); the nif's controllers then take the time since that start as their phase
+    /// (CNifEffect::vfunc_4, nifeffectparam.cpp:867-884, through FUN_141851f90: APP_INIT, Start and SetPhase on every
+    /// controller, unit_141851fd0 @0x141852970). So a negative delay starts at once, that far into the nif, and the part
+    /// still ends at its start + duration: startDelay="-1.0" duration="3.0" shows the nif from 1 s to 3 s.
+    /// </summary>
+    public static (float Wait, float Skip) NifStart(float startDelay) => startDelay > 0 ? (startDelay, 0f) : (0f, startDelay < 0 ? -startDelay : 0f);
+    /// <summary>
     /// attachInfo, as CNifEffectParam::vfunc_1 reads it (nifeffectparam.cpp:388-401): attachType (text, e.g. "Mesh"),
     /// attachToNode="true" (attach type 1), applyNodeTransform (false when absent) and parentNode.
     /// </summary>

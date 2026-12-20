@@ -398,7 +398,7 @@ void fragment() {
 #endif
 		spec = clamp(texture(env_tex, euv).rgb, 0.0, 1.0);
 		if (has_gloss) {
-			spec *= clamp(texture(gloss_tex, UV).rgb, 0.0, 1.0);
+			spec *= clamp(filter_sample(gloss_tex, 6, UV).rgb, 0.0, 1.0);
 		}
 #ifdef LIT
 		if (!per_vertex()) {

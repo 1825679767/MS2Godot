@@ -86,7 +86,7 @@ public static class EffectNif
     /// The effect nif as a model (a skinned mesh driven by the nif's own transform controllers), placed in its parent's
     /// file-space frame by the effect xml's transform (translate, Euler XYZ degrees, scale): the "Effect Root" local
     /// transform (CNifEffect::vfunc_3, nifeffectparam.cpp:705-713). The particle systems wait <paramref name="particleDelay"/>
-    /// and, with <paramref name="offViewRadius"/> above 0, skip their simulation out of view (<see cref="AddParticles"/>).
+    /// (a negative one starts them, and the model's controllers, that far into the nif) and, with <paramref name="offViewRadius"/> above 0, skip their simulation out of view (<see cref="AddParticles"/>).
     /// </summary>
     public static Node3D Build(ModelBuilder builder, PackSet packs, Ms2.Formats.World.EffectPart part, float particleDelay, float offViewRadius = 0)
     {
@@ -106,6 +106,10 @@ public static class EffectNif
             var a = ClipCache.Build(kf, md);
             player.GetAnimationLibrary("").AddAnimation("fx", a);
             player.Play("fx");
+            // a negative start delay starts the nif that far into its timeline, its controllers as its particles
+            // (EffectPart.NifStart, EffectInstance.Delay; CNifEffect::vfunc_4 sets the phase, nifeffectparam.cpp:867-884)
+            var (_, skip) = Ms2.Formats.World.EffectPart.NifStart(particleDelay);
+            if (skip > 0) player.Seek(skip, true);
         }
         AddParticles(root, builder, packs, entry, nif, part, particleDelay, offViewRadius);
         // degrees to radians, then FromEulerAnglesXYZ (nifeffectparam.cpp:708): Gamebryo's clockwise rotations
