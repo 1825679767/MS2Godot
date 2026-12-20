@@ -178,6 +178,6 @@ Third-party code in the source tree:
   by Dominic Szablewski (MIT). The files keep its licence header.
 
 Third-party art in the game project:
-- `game/ui/pad_prompts`: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2 (ZL and ZR only), Steam Deck, Steam Controller and
-  Generic (stick) button glyphs of Kenney Input Prompts 1.5A by Kenney ([www.kenney.nl](https://www.kenney.nl), CC0), for the game pad prompt
+- `game/ui/pad_prompts`: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2 (ZL and ZR only), Steam Deck and Steam Controller
+  button glyphs of Kenney Input Prompts 1.5A by Kenney ([www.kenney.nl](https://www.kenney.nl), CC0), for the game pad prompt
   styles. Only the glyphs the prompts draw are included. Its `License.txt` sits beside them.

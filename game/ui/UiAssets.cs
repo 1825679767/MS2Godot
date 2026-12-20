@@ -606,11 +606,24 @@ public sealed class UiAssets
         return false;
     }
 
+    // an imported project texture by path (null = no such file): the file system is asked once per glyph, not per text layout
+    static readonly Dictionary<string, Texture2D> projectTextures = new();
+
+    static Texture2D ProjectTexture(string path)
+    {
+        lock (projectTextures)
+        {
+            if (!projectTextures.TryGetValue(path, out var tex))
+                projectTextures[path] = tex = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+            return tex;
+        }
+    }
+
     /// <summary>The DDS atlas next to a movie, e.g. "UILoginDialog_I1.dds" (<see cref="AtlasCache"/>). Null when missing.</summary>
     public Texture2D Atlas(string file)
     {
         if (string.IsNullOrEmpty(file)) return null;
-        if (file.StartsWith("res://", StringComparison.Ordinal)) return ResourceLoader.Exists(file) ? ResourceLoader.Load<Texture2D>(file) : null;   // an imported project texture (Kenney pad glyphs)
+        if (file.StartsWith("res://", StringComparison.Ordinal)) return ProjectTexture(file);   // an imported project texture (Kenney pad glyphs)
         var shared = SharedAtlases;
         lock (shared)
         {

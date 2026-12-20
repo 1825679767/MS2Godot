@@ -7,8 +7,8 @@ namespace Ms2.Ui;
 /// The button art a game pad prompt draws. <see cref="PadPromptStyle.Original"/> is the client's: it picks the icon set
 /// (export_icon_key_xbox_* or export_icon_key_dual_*) from the pad it found (MS2InputService::GetPadKindName, <see cref="PadKinds.KindName"/>).
 /// The two data sets draw their four face buttons as the same position-dot cluster, so a player never sees A/B/X/Y or cross/circle/square/triangle; every other
-/// style draws Kenney Input Prompts glyphs (CC0, kenney.nl, v1.5A: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2, Steam Deck, Steam Controller and
-/// Generic sets, game/ui/pad_prompts) instead, through the same text image path: an icon name of a <see cref="KenneyLayouts"/> layout is the glyph's file name, and
+/// style draws Kenney Input Prompts glyphs (CC0, kenney.nl, v1.5A: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2, Steam Deck and Steam Controller
+/// sets, game/ui/pad_prompts) instead, through the same text image path: an icon name of a <see cref="KenneyLayouts"/> layout is the glyph's file name, and
 /// <see cref="KenneyResource"/> is the file it is drawn from. <see cref="PadPromptStyle.Auto"/> picks the style from the connected pad (<see cref="PadModels"/>). A key the Kenney set has no
 /// glyph for keeps the original art (<see cref="Glyph"/>). The style changes only the art: the buttons that are read, the default key rows and the quick slot
 /// behaviour follow the pad. The key table names are the Xbox letters in both data sets' order (a / b / x / y), whose button differs per set: the Xbox
@@ -18,15 +18,15 @@ namespace Ms2.Ui;
 public static class PadPrompts
 {
     /// <summary>The icon layouts of the Kenney sets ("export_icon_key_&lt;layout&gt;_&lt;file name&gt;"): Xbox Series, PlayStation Series, Nintendo Switch, the Switch 2 glyphs that differ
-    /// from the Switch set (ZL, ZR), Steam Deck, Steam Controller, Generic.</summary>
+    /// from the Switch set (ZL, ZR), Steam Deck, Steam Controller.</summary>
     public const string KenneyXboxLayout = "kxbox", KenneyPlayStationLayout = "kps", KenneySwitchLayout = "ksw", KenneySwitch2Layout = "ksw2",
-        KenneySteamDeckLayout = "ksd", KenneySteamControllerLayout = "ksc", KenneyGenericLayout = "kgen";
+        KenneySteamDeckLayout = "ksd", KenneySteamControllerLayout = "ksc";
 
     /// <summary>Every Kenney layout with the folder of <see cref="KenneyDir"/> it is drawn from.</summary>
     public static readonly (string Layout, string Folder)[] KenneyLayouts =
     {
         (KenneyXboxLayout, "xbox"), (KenneyPlayStationLayout, "playstation"), (KenneySwitchLayout, "switch"), (KenneySwitch2Layout, "switch2"),
-        (KenneySteamDeckLayout, "steamdeck"), (KenneySteamControllerLayout, "steamcontroller"), (KenneyGenericLayout, "generic"),
+        (KenneySteamDeckLayout, "steamdeck"), (KenneySteamControllerLayout, "steamcontroller"),
     };
 
     /// <summary>The pixel size the Kenney glyphs are imported at (a square; the vector's 64 unit canvas scaled, game/ui/pad_prompts/*.svg.import).</summary>
@@ -46,12 +46,45 @@ public static class PadPrompts
     public const int ComboVSpace = -8;
 
     static readonly System.Text.RegularExpressions.Regex KenneyImg = new(
-        "(<Img Src='export_icon_key_k(?:xbox|ps|sw2|sw|sd|sc|gen)_[a-z0-9_]+')( vspace='-?[0-9]+')?",
+        "(<Img Src='export_icon_key_k(?:xbox|ps|sw2|sw|sd|sc)_[a-z0-9_]+')( vspace='-?[0-9]+')?",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /// <summary>The combine key's html with each Kenney glyph at the combo size, so both fit the key box.</summary>
+    /// <summary>The game's own pad glyph tags (<c>export_icon_key_xbox_lt</c>, <c>export_icon_key_dual_dleft</c>): a style that has no Kenney glyph for a button (Generic, the analog-axis names) draws these.</summary>
+    static readonly System.Text.RegularExpressions.Regex DataImg = new(
+        "<Img Src='export_icon_key_(xbox|dual)_([a-z0-9_]+)'",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    static readonly string KenneyComboSize = $"$1 width='{ComboGlyphSize}' height='{ComboGlyphSize}' vspace='{ComboVSpace}'";
+
+    static readonly System.Text.RegularExpressions.MatchEvaluator DataComboSize = m =>
+        $"{m.Value} width='{DataComboWidth(m.Groups[1].Value, m.Groups[2].Value)}' height='{ComboGlyphSize}'";
+
+    /// <summary>The height of the game's own pad glyphs in component_v1 (all of them are this tall; the widths differ, <see cref="DataGlyphWidth"/>).</summary>
+    public const int DataGlyphHeight = 30;
+
+    /// <summary>The width of the game's own glyph <c>export_icon_key_&lt;layout&gt;_&lt;name&gt;</c> (component_v1's image rect; the pill glyphs start, select, back are 49 wide).</summary>
+    public static int DataGlyphWidth(string layout, string name) => name switch
+    {
+        "start" or "select" or "back2" => 49,
+        "back" => layout == "dual" ? 49 : 25,
+        "lt" or "rt" => 32,
+        "lb" or "rb" => layout == "dual" ? 28 : 31,
+        "dup" or "ddown" or "dleft" or "dright" => 24,
+        "home" => layout == "dual" ? 26 : 25,
+        "fa" or "fb" => 27,
+        _ when name.StartsWith("ls", StringComparison.Ordinal) || name.StartsWith("rs", StringComparison.Ordinal) => 27,
+        _ => 25,
+    };
+
+    /// <summary>The width one of the game's glyphs gets in a combo: its own aspect at <see cref="ComboGlyphSize"/> tall (a square size would squash the wide ones).</summary>
+    public static int DataComboWidth(string layout, string name) => (DataGlyphWidth(layout, name) * ComboGlyphSize + DataGlyphHeight / 2) / DataGlyphHeight;
+
+    /// <summary>
+    /// The combine key's html with each glyph at the combo size, so both fit the key box: a Kenney glyph is a square of <see cref="ComboGlyphSize"/>, one of the game's own glyphs
+    /// keeps its aspect at the same height (its vertical space scales with it). Only for a style other than Original, whose combos keep the client's html.
+    /// </summary>
     public static string FitCombo(string html) =>
-        KenneyImg.Replace(html, $"$1 width='{ComboGlyphSize}' height='{ComboGlyphSize}' vspace='{ComboVSpace}'");
+        DataImg.Replace(KenneyImg.Replace(html, KenneyComboSize), DataComboSize);
 
     /// <summary>Where the glyph files are (res:// directory of the game project) and the folder per layout.</summary>
     public const string KenneyDir = "res://ui/pad_prompts/";
@@ -95,7 +128,7 @@ public static class PadPrompts
         string padLayout = PadKinds.KindName(padKind);
         if (style == PadPromptStyle.Original) return (padLayout, name);
         int button = FaceButtonOfIcon(padLayout, name);
-        string glyph = button >= 0 ? KenneyFace(style, button) : KenneyGlyph(style, name, model == PadModel.DualShock4);
+        string glyph = button >= 0 ? KenneyFace(style, button) : KenneyGlyph(style, name, model);
         return glyph == null ? (padLayout, name) : (KenneyLayout(style, name, button >= 0), glyph);
     }
 
@@ -108,7 +141,6 @@ public static class PadPrompts
         PadPromptStyle.NintendoSwitch2 => !face && (name == "lt" || name == "rt") ? KenneySwitch2Layout : KenneySwitchLayout,
         PadPromptStyle.SteamDeck => KenneySteamDeckLayout,
         PadPromptStyle.SteamController => KenneySteamControllerLayout,
-        PadPromptStyle.Generic => KenneyGenericLayout,
         _ => null,
     };
 
@@ -131,10 +163,11 @@ public static class PadPrompts
     /// <summary>
     /// The Kenney file name (without ".svg") of the pad key named <paramref name="name"/> (a key table name other than a face button) in <paramref name="style"/>: the d-pad, the shoulder
     /// buttons and triggers, the stick presses (fa / fb, the left and right stick buttons), the stick directions, start (Menu / Options / Plus) and back (View / Create / Share / Minus);
-    /// null for a name the set has no glyph for (the eight analog-axis names x1h0..x2v1, which the data lacks too; every button of Generic but the sticks).
-    /// <paramref name="dualShock4"/> gives the PlayStation Options / Share glyphs of that pad (the DualSense has Options / Create).
+    /// null for a name the set has no glyph for (the eight analog-axis names x1h0..x2v1, which the data lacks too; every button of Generic, which draws the game's own glyphs).
+    /// <paramref name="model"/> picks the pad's own Start / Back glyphs: the DualShock 3's Start / Select, the DualShock 4's Options / Share (the DualSense has Options / Create),
+    /// the Xbox 360's Start / Back (the newer pads have Menu / View).
     /// </summary>
-    public static string KenneyGlyph(PadPromptStyle style, string name, bool dualShock4 = false)
+    public static string KenneyGlyph(PadPromptStyle style, string name, PadModel model = PadModel.None)
     {
         switch (style)
         {
@@ -144,7 +177,8 @@ public static class PadPrompts
                     "dup" => "xbox_dpad_up", "ddown" => "xbox_dpad_down", "dleft" => "xbox_dpad_left", "dright" => "xbox_dpad_right",
                     "lb" => "xbox_lb", "rb" => "xbox_rb", "lt" => "xbox_lt", "rt" => "xbox_rt",
                     "fa" => "xbox_ls", "fb" => "xbox_rs",
-                    "start" => "xbox_button_menu", "back" => "xbox_button_view",
+                    "start" => model == PadModel.Xbox360 ? "xbox_button_start" : "xbox_button_menu",
+                    "back" => model == PadModel.Xbox360 ? "xbox_button_back" : "xbox_button_view",
                     "lsup" => "xbox_stick_l_up", "lsdown" => "xbox_stick_l_down", "lsleft" => "xbox_stick_l_left", "lsright" => "xbox_stick_l_right",
                     "rsup" => "xbox_stick_r_up", "rsdown" => "xbox_stick_r_down", "rsleft" => "xbox_stick_r_left", "rsright" => "xbox_stick_r_right",
                     _ => null,
@@ -155,8 +189,8 @@ public static class PadPrompts
                     "dup" => "playstation_dpad_up", "ddown" => "playstation_dpad_down", "dleft" => "playstation_dpad_left", "dright" => "playstation_dpad_right",
                     "lb" => "playstation_trigger_l1", "rb" => "playstation_trigger_r1", "lt" => "playstation_trigger_l2", "rt" => "playstation_trigger_r2",
                     "fa" => "playstation_button_l3", "fb" => "playstation_button_r3",
-                    "start" => dualShock4 ? "playstation4_button_options" : "playstation5_button_options",
-                    "back" => dualShock4 ? "playstation4_button_share" : "playstation5_button_create",
+                    "start" => model switch { PadModel.DualShock3 => "playstation3_button_start", PadModel.DualShock4 => "playstation4_button_options", _ => "playstation5_button_options" },
+                    "back" => model switch { PadModel.DualShock3 => "playstation3_button_select", PadModel.DualShock4 => "playstation4_button_share", _ => "playstation5_button_create" },
                     "lsup" => "playstation_stick_l_up", "lsdown" => "playstation_stick_l_down", "lsleft" => "playstation_stick_l_left", "lsright" => "playstation_stick_l_right",
                     "rsup" => "playstation_stick_r_up", "rsdown" => "playstation_stick_r_down", "rsleft" => "playstation_stick_r_left", "rsright" => "playstation_stick_r_right",
                     _ => null,
@@ -194,15 +228,6 @@ public static class PadPrompts
                     "start" => "steam_button_start_icon", "back" => "steam_button_back_icon",
                     "lsup" => "steam_stick_up", "lsdown" => "steam_stick_down", "lsleft" => "steam_stick_left", "lsright" => "steam_stick_right",
                     "rsup" => "steam_pad_up", "rsdown" => "steam_pad_down", "rsleft" => "steam_pad_left", "rsright" => "steam_pad_right",
-                    _ => null,
-                };
-            case PadPromptStyle.Generic:
-                // the set has the stick only (no left / right, no named buttons): both sticks and their presses
-                return name switch
-                {
-                    "fa" or "fb" => "generic_stick_press",
-                    "lsup" or "rsup" => "generic_stick_up", "lsdown" or "rsdown" => "generic_stick_down",
-                    "lsleft" or "rsleft" => "generic_stick_left", "lsright" or "rsright" => "generic_stick_right",
                     _ => null,
                 };
             default:

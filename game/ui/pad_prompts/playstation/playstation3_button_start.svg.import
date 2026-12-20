@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c762npy53t31i"
-path="res://.godot/imported/generic_stick_up.svg-45d3a46973b22b36c4f1a95b325fb755.ctex"
+uid="uid://mibqk5r7ngh8"
+path="res://.godot/imported/playstation3_button_start.svg-4654925daaa434faf7a7e62dff234a5f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/pad_prompts/generic/generic_stick_up.svg"
-dest_files=["res://.godot/imported/generic_stick_up.svg-45d3a46973b22b36c4f1a95b325fb755.ctex"]
+source_file="res://ui/pad_prompts/playstation/playstation3_button_start.svg"
+dest_files=["res://.godot/imported/playstation3_button_start.svg-4654925daaa434faf7a7e62dff234a5f.ctex"]
 
 [params]
 

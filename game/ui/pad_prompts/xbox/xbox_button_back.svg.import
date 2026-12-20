@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://camwgdpdcs7ys"
-path="res://.godot/imported/generic_stick_press.svg-e465adcb9d534172e04ce3f7e971db7c.ctex"
+uid="uid://nyx8mrpopx2v"
+path="res://.godot/imported/xbox_button_back.svg-a92fee131975f8f106ccc1c9ea0ef481.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/pad_prompts/generic/generic_stick_press.svg"
-dest_files=["res://.godot/imported/generic_stick_press.svg-e465adcb9d534172e04ce3f7e971db7c.ctex"]
+source_file="res://ui/pad_prompts/xbox/xbox_button_back.svg"
+dest_files=["res://.godot/imported/xbox_button_back.svg-a92fee131975f8f106ccc1c9ea0ef481.ctex"]
 
 [params]
 

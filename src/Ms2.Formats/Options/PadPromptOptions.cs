@@ -20,7 +20,7 @@ public enum PadPromptStyle
     SteamDeck = 6,
     /// <summary>The Kenney "Steam Controller" glyphs (the right stick is its right trackpad).</summary>
     SteamController = 7,
-    /// <summary>The Kenney "Generic" stick glyphs; every other button keeps the game's own art (the set has no named buttons).</summary>
+    /// <summary>The game's own glyphs of the pad's kind for every button (a pad no style knows has no named buttons to draw), with a combo key's glyphs fitted to the key box.</summary>
     Generic = 8,
 }
 
