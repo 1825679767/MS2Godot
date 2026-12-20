@@ -149,6 +149,8 @@ public partial class HudScene
                 SendNpcTalkEnd = live.EndTalkMode0,       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
                 Wearer = () => live.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
                 ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
+                PreviewHudOn = () => itemPreviewHudOn,    // ItemPreviewMgr::IsHudOn of OnClickBuy and OnRightClick
+                OpenPreview = item => OpenItemPreview(item, 0),
             };
             c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
             blackMarket = c;

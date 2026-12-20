@@ -13,8 +13,7 @@ namespace Ms2.Ui.Hud;
 /// (uiblackmarketpagemeso.cpp: 2 and 4 BlackMarketPageMesoSearch, 4 the one-unit page of feature 0xf4, 3
 /// BlackMarketPageMesoRegister) whose sends go through <see cref="MesoMarketBook"/>.
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
-/// STILL-OPEN: mode 6 is not ported; vfunc_45's OnRightClick
-/// with the preview HUD on (OpenPreview); the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
+/// STILL-OPEN: mode 6 is not ported; the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
 /// trade-count source (<see cref="TradeCount"/>); the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
@@ -55,6 +54,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Func<int, bool> FeatureEnabled = _ => false;
     /// <summary>The preview HUD test of OnClickBuy and OnRightClick (FUN_14199a750).</summary>
     public Func<bool> PreviewHudOn = () => false;
+    /// <summary>ItemPreviewMgr::OpenPreview(item, 0): OnRightClick's preview window of an item.</summary>
+    public Action<Item> OpenPreview = _ => { };
     /// <summary>Content shutdown of kind 7 (vfunc_73).</summary>
     public Func<bool> ContentShutdown = () => false;
     /// <summary>The local player is dead (vfunc_72 / vfunc_73).</summary>
@@ -289,7 +290,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// "OnSlotShiftClick" (:352), a row's Shift+click: "ItemGUID" (the register page's slot) links the bag item of that uid
     /// (FindItemByUid), "MarketSN" (a listed row) links the current page's product of that number (vfunc_6: the search page's
     /// FindSearchProduct, the register page's FindOwnProduct, none on the meso pages) by its number. "OnRightClick" (:326)
-    /// with the preview HUD off is <see cref="RightClick"/>.
+    /// is <see cref="RightClick"/>.
     /// </summary>
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
@@ -311,7 +312,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 if (PageProduct(sn) is { } e) LinkItemRef?.Invoke(sn, e.Item);
             }
         }
-        else if (name.Equals("OnRightClick", StringComparison.OrdinalIgnoreCase)) RightClick();
+        else if (name.Equals("OnRightClick", StringComparison.OrdinalIgnoreCase)) RightClick(Str(args, 0), Str(args, 1));
         return null;
     }
 
@@ -414,8 +415,18 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         register.SetRegisterItem(slot, item);
     }
 
-    /// <summary>OnRightClick with the preview HUD off: clearRegisterPageSlot.</summary>
-    public void RightClick() { if (!PreviewHudOn()) Host.Invoke("clearRegisterPageSlot"); }
+    /// <summary>vfunc_45 "OnRightClick" (uiblackmarketdialog.cpp:326-349): with the preview HUD on, the preview window
+    /// (OpenPreview(item, 0)) of the bag item of that uid ("ItemGUID", the register page's slot) or of the current page's
+    /// product of that number ("MarketSN", vfunc_6 as the Shift+click); an id that finds nothing opens nothing. With the HUD
+    /// off the movie's clearRegisterPageSlot.</summary>
+    public void RightClick(string kind = null, string id = null)
+    {
+        if (!PreviewHudOn()) { Host.Invoke("clearRegisterPageSlot"); return; }
+        Item item = kind == "ItemGUID" ? Book.FindItem(ParseInt64(id))
+            : kind == "MarketSN" ? PageProduct(ParseInt64(id))?.Item
+            : null;
+        if (item != null) OpenPreview(item);
+    }
 
     /// <summary>The register slot's item name field as the movie shows it (empty without a movie or an item); for scripted runs.</summary>
     public string RegisterSlotText()

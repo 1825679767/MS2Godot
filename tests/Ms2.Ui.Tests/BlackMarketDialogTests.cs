@@ -197,27 +197,43 @@ public class BlackMarketDialogTests
 
     [GameData]
     [Test]
-    public void ARightClickWithThePreviewHudOffClearsTheRegisterSlot()
+    public void ARightClickWithThePreviewHudOffClearsTheRegisterSlotAndOnOpensThePreview()
     {
-        // vfunc_45 OnRightClick (uiblackmarketdialog.cpp:326): the preview HUD off → clearRegisterPageSlot (the register
-        // page's clearSlot, which ends with OnClearSlot); on → OpenPreview (STILL-OPEN here), no clear; no current page →
-        // nothing
+        // vfunc_45 OnRightClick (uiblackmarketdialog.cpp:326-349): the preview HUD off → clearRegisterPageSlot (the
+        // register page's clearSlot, which ends with OnClearSlot); on → OpenPreview(item, 0) of the bag item of that uid
+        // ("ItemGUID") or of the current page's product of that number ("MarketSN"), no clear; an id that finds nothing
+        // opens nothing; no current page → nothing
         var r = new Rig();
         bool hud = false;
+        var previews = new List<Item>();
         r.C.PreviewHudOn = () => hud;
-        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        r.C.OpenPreview = previews.Add;
+        var bagItem = Item.Create(items, r.Data.Id, 1);
+        r.Book.FindItem = uid => uid == 500 ? bagItem : null;
+        r.Search(r.Product(4));
+        var product = r.Book.FindSearchProduct(4);
+        Assert.That(product?.Item, Is.Not.Null, "the search page's product 4");
         int Clears() => r.H.Calls.Count(c => c == "OnClearSlot");
         int before = Clears();
         Assert.That(r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" }), Is.Null, "no answer");
         Assert.That(Clears(), Is.EqualTo(before + 1));
+        Assert.That(previews, Is.Empty, "the preview HUD off: no preview");
         hud = true;
         r.C.GetUserData("OnRightClick", new object[] { "ItemGUID", "500" });
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
+        r.C.GetUserData("OnRightClick", new object[] { "ItemGUID", "501" });
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "9" });
+        r.C.GetUserData("OnRightClick", new object[] { "Other", "4" });
+        Assert.That(previews, Is.EqualTo(new[] { bagItem, product.Item }), "the bag item, then the product; unknown ids open nothing");
         Assert.That(Clears(), Is.EqualTo(before + 1), "the preview HUD on: no clear");
+        r.C.OnCallback("onChangeTab", new object[] { 2 });             // a meso page has no product lookup
+        r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
+        Assert.That(previews, Has.Count.EqualTo(2), "a meso page: no product preview");
         hud = false;
         r.C.Close();
         r.C.GetUserData("OnRightClick", new object[] { "MarketSN", "4" });
         Assert.That(Clears(), Is.EqualTo(before + 1), "no current page");
-        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Sent.OfType<BlackMarketBuyRequest>(), Is.Empty);
     }
 
     [GameData]
