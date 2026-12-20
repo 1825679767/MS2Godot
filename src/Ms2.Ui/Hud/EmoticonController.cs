@@ -107,7 +107,8 @@ public sealed class EmoticonController : UiController
     /// 0x6200041 (UISceneGameCinematicCutScene) and 0x620007f (UISceneGameCinematicPlay), and Entity::vfunc_8 adds 0x6200031
     /// (the NPC talk scene, <see cref="MovieLayers.InTalk"/> for the host): only the status kind is shown.
     /// The host gives the talk and the cut scene (<see cref="MovieLayers.InCutScene"/>).
-    /// STILL-OPEN: the cinematic play sub scene (0x620007f, uiscenegamecinematicplay.cpp:32) is not ported.
+    /// Not entered: nothing in the client calls SetSubScene(0x620007f) (uiscenegamecinematicplay.cpp:32), so the host has no
+    /// state for it.
     /// </summary>
     public Func<bool> SceneHidesEmoticons = () => false;
     /// <summary>

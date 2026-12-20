@@ -32,8 +32,9 @@ namespace Ms2.Ui.Hud;
 /// :151, :157, :164, :388-441) light the keys of a Razer Chroma keyboard through IChromaManager and draw nothing in the game.
 /// </para>
 /// <para>
-/// STILL-OPEN: the cinematic play sub scene (0x620007f, uiscenegamecinematicplay.cpp:32) is not ported, so
-/// <see cref="SceneBusy"/> covers the cut scene (0x6200041) only.
+/// Not entered: the cinematic play sub scene (0x620007f, uiscenegamecinematicplay.cpp:32) has no caller of
+/// GFxSceneService::SetSubScene in the client (only its constructor, layers and name tag, uiservice.cpp:851 and :906),
+/// so no game path reaches it and <see cref="SceneBusy"/> covers the cut scene (0x6200041), the only one the client enters.
 /// </para>
 /// </summary>
 public sealed class GuideEventController : UiController, IGuideEventPane
@@ -124,7 +125,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public const string ArrowSoundKey = "tutorial_Sound_arrow";
 
     /// <summary>GFxSceneService::FUN_1422b9ea0: a cinematic sub scene is up (0x6200041, the cut scene; 0x620007f, the
-    /// cinematic play, is not ported). The host wires the movie layers' cut scene state.</summary>
+    /// cinematic play, is never entered by the client). The host wires the movie layers' cut scene state.</summary>
     public Func<bool> SceneBusy = () => false;
     /// <summary>The game log (not in the client): a key cap drawn blank names its action and the table's binding count.</summary>
     public Action<string> Log = _ => { };
