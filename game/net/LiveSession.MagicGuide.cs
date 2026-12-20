@@ -15,8 +15,6 @@ public sealed partial class LiveSession
     /// <summary>The own guide's remove (mode 1): RemoveCasterModels(tag, 1, 1) on the own magics of that tag.</summary>
     public event Action<long> MagicCasterRemoved;
 
-    /// <summary>StatePcGuideObjectController's traffic limit (state.cpp:510-526): one GuideObjectSync each 100 ms at most.</summary>
-    const int GuideSyncIntervalMs = 100;
 
     readonly GuideObjectSyncOut guideSyncOut = new() { Kind = (short)GuideObjectMessage.TypeSkillMagic };
     readonly StateSync guideSyncRecord = new() { State = GuideControlState };
@@ -126,7 +124,7 @@ public sealed partial class LiveSession
         var moveInput = new System.Numerics.Vector3(-input.X, input.Y, 0f);   // MoveInputDir: the record's move input
         g.Step(player.SteerDirection(input), moveInput, (float)delta);
         ulong now = Time.GetTicksMsec();
-        if (now - guideSyncAtMs < GuideSyncIntervalMs) return;
+        if (now - guideSyncAtMs < (ulong)TrafficOptimizer.GuideLimit()) return;   // StatePcGuideObjectController's limit (IsRecordDue, state.cpp:411-423), 100 ms without the event
         if (guideSentId == g.GuideId && g.Position == guideSentPosition && moveInput == guideSentInput) return;
         guideSyncAtMs = now;
         guideSentId = g.GuideId;

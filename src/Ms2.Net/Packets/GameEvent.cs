@@ -388,6 +388,10 @@ public sealed record IgnoreConstructionLockEvent(int Id, IReadOnlyList<long> Acc
 /// sets as the game rule's lobby map.</summary>
 public sealed record LobbyMapEvent(int Id, int MapId);
 
+/// <summary>GameEventTrafficOptimizerCli (gameeventcli.cpp:665-695): the event's id and its m_values, the 7 parts of the
+/// CTrafficOptimizer map (0 guide object, 1-2 mount idle / moving, 3-4 pc field part, 5-6 pc idle / moving).</summary>
+public sealed record TrafficOptimizerEvent(int Id, IReadOnlyList<int> Values);
+
 /// <summary>
 /// CoupleDanceContext::Read (gameeventcontext.cpp:1486, @0x140401a80): the event id (m_eventId), the begin and end times, the daily
 /// reward items (item id, rarity, count per day; the event window's step rewards), the good end count, the rounds a game plays
@@ -724,10 +728,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
 
             // GameEventTrafficOptimizerCli::vfunc_4 (gameeventcli.cpp:690): id, 7 x i32
+            // (@0x140ce42b0); OnStart puts the 7 values in CTrafficOptimizer
             case "TrafficOptimizer":
-                r.ReadInt();
-                for (int i = 0; i < 7; i++) r.ReadInt();
+            {
+                int id = r.ReadInt();
+                var values = new int[7];
+                for (int i = 0; i < 7; i++) values[i] = r.ReadInt();
+                contexts?.Add(new TrafficOptimizerEvent(id, values));
                 return true;
+            }
 
             // id, 4 x W: DTReward (gameeventdtreward.cpp:82)
             case "DTReward":

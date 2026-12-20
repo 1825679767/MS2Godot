@@ -206,6 +206,8 @@ public partial class LiveSession : Node
     /// <summary>The lobby map (CGameRule m_lobbyMap and CSceneStateMulti m_nServerTime): the GameEvent packets of the login connection,
     /// fed like <see cref="LoginNotice"/>, and the SyncWorld time the lobby pump reads. The select and create scenes take its map.</summary>
     public readonly Ms2.Ui.LobbyMapEvents LobbyMap = new();
+    /// <summary>CTrafficOptimizer: the record limits a TrafficOptimizer game event sets (the own pc, mount and guide syncs).</summary>
+    public readonly Ms2.Ui.TrafficOptimizerEvents TrafficOptimizer = new();
     /// <summary>DAT_143ab2a30 (uicharacterlistdialog.cpp:900,1105,1113; storeslot.cpp:454,480): whether the account
     /// currently has character <paramref name="characterId"/> on the live character list. Returns true when the list is
     /// empty (offline or mid-return to character select) so a living alt is never falsely treated as deleted.</summary>
@@ -265,6 +267,7 @@ public partial class LiveSession : Node
         CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1094-1096)
         Party.BattleRecords = BattleRecords;
         WireCashMarket();
+        TrafficOptimizer.MapTypeOf = id => FieldData.FindById(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), id)?.MapType;   // CFieldData::FindField
         Wedding.FieldId = () => FieldId ?? 0;   // WeddingManager::OnInvitationTicket (weddingmanager.cpp:260): GetFieldId and FUN_14092f660
         Wedding.NoServerChannel = () => serverChannel == 0;
         Wedding.IsEnabled = WeddingFeature;                     // IsWeddingEnabled (weddingproxy.cpp:474)
@@ -2729,6 +2732,7 @@ public partial class LiveSession : Node
         EpicRestarts.Clear();
         ReactorRules.Clear();
         TreeWaterings.Clear();
+        TrafficOptimizer.Clear();
         Vip.Reset();
         PcBang.ResetSession();
         CashMarket.Reset();
@@ -5144,6 +5148,7 @@ public partial class LiveSession : Node
                 OnGameEvent(ge);
                 ReactorRules.Apply(ge);   // GameEventManagerCli's reactor context (CGameRule)
                 TreeWaterings.Apply(ge);  // and its tree watering context (GameEventTreeWatering)
+                TrafficOptimizer.Apply(ge);   // GameEventTrafficOptimizerCli::OnStart / vfunc_6
             }
             else if (game.Is(p, Inbound.GameEventUserValue)) UserValues.Apply(GameEventUserValueMessage.Read(p.Reader()));   // FUN_140930fe0 @0x140930fe0
             else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));

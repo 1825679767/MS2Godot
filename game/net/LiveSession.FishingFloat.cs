@@ -59,7 +59,7 @@ public sealed partial class LiveSession
             }
         }
         ulong now = Time.GetTicksMsec();
-        if (now - floatSyncAtMs < GuideSyncIntervalMs) return;
+        if (now - floatSyncAtMs < (ulong)TrafficOptimizer.GuideLimit()) return;   // the guide object limit (GetTrafficLimit, FUN_14087d500)
         var at = Fishing.FloatPosition ?? pos;
         if (floatSentId == g.GuideId && at == floatSentPosition && moveInput == floatSentInput) return;
         floatSyncAtMs = now;
