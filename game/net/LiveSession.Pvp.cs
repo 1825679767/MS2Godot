@@ -242,7 +242,7 @@ public partial class LiveSession
                 HideAndSeekResultReceived?.Invoke(r);
                 break;
             case Ms2.Net.Packets.HideAndSeekOther o:
-                ReadNotApplied("HideAndSeek", o.Mode);
+                ReadNotApplied("HideAndSeek", o.Mode);   // OnHideAndSeek (@0x14173e5b0, scenestategame.cpp:5208) has cases 0-8 and no default: nothing is read
                 break;
         }
     }

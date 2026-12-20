@@ -2796,7 +2796,7 @@ public partial class LiveSession : Node
         if (LogPackets) GD.Print($"live: Trigger in {Convert.ToHexString(body, 0, Math.Min(body.Length, 24))}{(body.Length > 24 ? ".." : "")}");
         if (Ms2.Ui.Guide.TriggerGuide.Apply(body, game.Profile, GuidePane, Movie, guide,
                 z => { if (player != null && IsInstanceValid(player)) player.TurnToRotZ(z); },
-                c => TriggerNotApplied(TriggerObjects.Ui, c.Sub),
+                c => TriggerNotApplied(TriggerObjects.Ui, c.Sub),   // every sub of CTriggerService::FUN_1418627c0 (triggerservice.cpp:633) is handled; only another sub gets here
                 player != null && IsInstanceValid(player) ? player.EnterTriggerEmotion : null, TriggerFace,
                 z => { if (player != null && IsInstanceValid(player)) player.FaceRotZ(z); },
                 (pt, immediate) => { if (player != null && IsInstanceValid(player)) player.LookAtPointMs2(pt, immediate); },
@@ -2857,12 +2857,18 @@ public partial class LiveSession : Node
     {
         if (m.Kind != Ms2.Net.Packets.PremiumClubKind.Time)
         {
-            if (!HandlePremiumClubDialog(m)) ReadNotApplied("PremiumClub", m.Mode);
+            if (!HandlePremiumClubDialog(m)) ReadNotApplied("PremiumClub", m.Mode);   // OnPremiumClub (scenestategame.cpp:8425) forwards it to UIVIPDialog::FUN_140fb87d0 (uivipdialog.cpp:234), which has cases for modes 1 and 2 only
             return;
         }
-        if (!m.HasPlayerId) { ReadNotApplied("PremiumClub", m.Mode); return; }
-        if (m.PlayerId == selfObject) { Me.PremiumTime = m.EndTime; RedressOwn(); }   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
+        if (!m.HasPlayerId) { ReadNotApplied("PremiumClub", m.Mode); return; }   // the 9-byte form: only the login session sends it (after the character list), never the game session
+        if (m.PlayerId == selfObject)
+        {
+            Me.PremiumTime = m.EndTime; RedressOwn();   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
+            QuickSlotGrayDirty?.Invoke();               // :8437-8438 MyPC::vfunc_108 -> FUN_1419f37f0(1): the quick slots' gray state (VIP items)
+        }
         else if (remote == null || !remote.SetPremiumTime(m.PlayerId, m.EndTime)) return;   // WorldService::FindPCById found no player: the client returns
+        // :8436 FUN_141a60f00 (uinametag.cpp:694) re-sets the PC's name tag; its data (FUN_141a5ff60) and symbol (CNametagSymbolTable::GetIcon,
+        // FUN_141663080 reads the TENCENTVIP grade) read no premium time, so nothing to redraw: not ported
         InventoryButtonsDirty?.Invoke();   // :8439-8441 the inventory dialog (0x4e2d)'s UpdateButtonState (bOpenBank reads IsVip)
     }
 
@@ -2884,7 +2890,7 @@ public partial class LiveSession : Node
     {
         if (!WeddingFeature()) return;
         var m = Ms2.Net.Packets.WeddingPacket.Read(p.Reader());
-        if (!Wedding.OnPacket(m)) ReadNotApplied("Wedding", m.Mode);
+        if (!Wedding.OnPacket(m)) ReadNotApplied("Wedding", m.Mode);   // WeddingManager::OnPacket (@0x141b83750, weddingmanager.cpp:198-235) handles all 22 modes and has no default
     }
 
     readonly HashSet<(string, int)> packetsNotApplied = new();
@@ -2964,10 +2970,13 @@ public partial class LiveSession : Node
     }
 
     /// <summary>
-    /// The Trigger types whose dialogs are not ported, read whole (CTriggerService::FUN_141861840, triggerservice.cpp:366):
+    /// The Trigger UI types, read whole (CTriggerService::FUN_141861840, triggerservice.cpp:366):
     /// Dialog 0xf (0x4e99/0x4e9a, 0x4ed3; kind 1's timer 0x4e95 and kinds 2/5's PvP observer 0x4e96 go to the HUD), the side popup talk 0x13
     /// (UISidePopupTalk 0x4f57, the HUD's when it listens), the set-visible list 0x14 (FindObjectByName, the object's state) and the npc duel bar
-    /// 0x15 (UINpcDuelHPBarDialog 0x4f62, the HUD's when it listens). Kind 4 opens the timer and the team PvP score dialog 0x4ed3 (the HUD's when it listens). STILL-OPEN: Dialog kind 3 and 0x14; each is logged once per type and kind.
+    /// 0x15 (UINpcDuelHPBarDialog 0x4f62, the HUD's when it listens). Kind 4 opens the timer and the team PvP score dialog 0x4ed3 (the HUD's when it listens).
+    /// STILL-OPEN: Dialog kind 3 (CTriggerService::FUN_141862110 @0x141862110, triggerservice.cpp:600-615: the timer, then dialogs 0x4e99 and 0x4e9a
+    /// open for a duration over 0, else close). No retail recording has it and the Maple2 server never sends it, so only its timer is set
+    /// and it is logged once; each other unhandled type and kind is logged once too.
     /// </summary>
     bool ReadUiTrigger(byte[] body)
     {
@@ -2992,7 +3001,7 @@ public partial class LiveSession : Node
                     if (d.Kind == TriggerDialogCommand.Timer) TriggerTimerReceived?.Invoke(d);
                     else if (d.Kind is TriggerDialogCommand.PvpObserver or TriggerDialogCommand.PvpDuel && PvpObserverReceived != null) PvpObserverReceived(d);
                     else if (d.Kind == TriggerDialogCommand.PvpTeam && PvpTeamTimerReceived != null) PvpTeamTimerReceived(d);
-                    else TriggerNotApplied(type, d.Kind);
+                    else TriggerNotApplied(type, d.Kind);   // kind 3 (triggerservice.cpp:600, dialogs 0x4e99/0x4e9a): no server sends it, see the summary
                     return true;
                 }
                 case TriggerObjects.SidePopup:
@@ -3409,6 +3418,10 @@ public partial class LiveSession : Node
     /// <summary>A raised level of any PC (OnLevelUp, scenestategame.cpp:9534): the inventory dialog, when it exists, runs
     /// UpdateButtonState.</summary>
     public Action InventoryButtonsDirty;
+
+    /// <summary>FUN_1419f37f0(1) (uimainplayerinfo.cpp:1527) for the own PC's premium club time (OnPremiumClub mode 0,
+    /// scenestategame.cpp:8436-8437): the quick slots' gray state is queued, so a VIP item on a slot follows the new IsVip.</summary>
+    public Action QuickSlotGrayDirty;
 
     /// <summary>The picked-up item's reward toast (UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> PickupRewardSink;
@@ -4689,14 +4702,14 @@ public partial class LiveSession : Node
                 if (Clubs.FeatureEnabled())                                    // CClubClientManager::OnClub (clubcli.cpp:792): nothing is read with feature 0x56 off
                 {
                     var m = Ms2.Net.Packets.ClubPacket.Read(p.Reader(), game.Profile);
-                    if (m == null || !Clubs.Apply(m)) ReadNotApplied("Club", m?.Mode ?? -1);
+                    if (m == null || !Clubs.Apply(m)) ReadNotApplied("Club", m?.Mode ?? -1);   // only a mode outside the client switch (clubcli.cpp:792: 0-0x1e less 3, 0xb, 0xe) gets here
                     if (LiveCheck) GD.Print($"live: club mode {m?.Mode.ToString() ?? "?"} ({Clubs.ClubCount} clubs, {Clubs.Clubs.Sum(x => x.MemberCount)} members, {Clubs.InviteCount} invites)");
                 }
             }
             else if (game.Is(p, Inbound.Guild))
             {
                 var m = GuildMessage.Read(p.Reader(), game.Profile);            // CGuildManager::FUN_1413b6370 (guildmanager.cpp:301)
-                if (!Guilds.Apply(m)) ReadNotApplied("Guild", m.Type);
+                if (!Guilds.Apply(m)) ReadNotApplied("Guild", m.Type);   // only a type outside the client switch (guildmanager.cpp:301-420) gets here
                 RaiseGuildVsGameResult(m);
                 if (LiveCheck) GD.Print($"live: guild type 0x{m.Type:x2} (guild {Guilds.GuildId}, {Guilds.MyRequests.Count} mine, {Guilds.RequestsForGuild.Count} for the guild, {Guilds.SearchResults.Count} results)");
             }
