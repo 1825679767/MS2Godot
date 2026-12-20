@@ -31,6 +31,8 @@ public partial class FieldCubesCheck : Node3D
     const string MapName = "62000000_UGC";
     // presets with generatePhysX (a 150 cube box) and a NIF asset without, in both data sets
     const int Preset = 50100101, Preset2 = 50100151, NifItem = 50200701;
+    // a door function cube with a generated box (generatePhysX): ZeroPhysics 1, FirstPhysics 0, SecondPhysics 1
+    const int Door = 50400081;
     // a nurturing nest (a function cube with a NIF preset) and an InstallNPC function cube (a fan with a preset), in both data sets
     const int Nest = 50400341, Maid = 50300007;
     // a placed item whose model has a shimmer mesh (the six sf monitors 50200346-50200351, in both data sets)
@@ -189,6 +191,20 @@ public partial class FieldCubesCheck : Node3D
         }));
         steps.Add(("function cubes remove", () => { cells.RemoveCube(nest, true); cells.RemoveCube(maid, true); }, () =>
             Expect(cubes?.NodeAt(nest) == null, "removed nest has no node")));
+        // a generated door's still state puts its box in group 9 or 5 (FUN_141227cd0, functioncubeobject.cpp:988-1001): closed
+        // (ZeroPhysics 1) collides, open (FirstPhysics 0) no query takes it; the made door keeps its own group
+        int door = Key(-11, -8, 1);
+        string doorId = $"4_{door}";
+        steps.Add(("generated door", () => cells.Place(door, Item(Door), Exists, 0), () =>
+        {
+            var body = cubes?.BodyAt(door);
+            Expect(body is { ShapeCount: > 0 } && body.CollisionLayer != 0, $"door box layer {body?.CollisionLayer}");
+        }));
+        steps.Add(("door opened", () => cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(doorId, 1, false)), () =>
+            Expect(cubes?.BodyAt(door)?.CollisionLayer == 0u, $"open door box layer {cubes?.BodyAt(door)?.CollisionLayer}")));
+        steps.Add(("door closed", () => cells.Functions.Apply(new Ms2.Net.Packets.FunctionCubeState(doorId, 0, false)), () =>
+            Expect(cubes?.BodyAt(door)?.CollisionLayer == 1u << 9, $"closed door box layer {cubes?.BodyAt(door)?.CollisionLayer}")));
+        steps.Add(("door remove", () => cells.RemoveCube(door, true), () => Expect(cubes?.BodyAt(door) == null, "removed door has no box")));
         // a placed cube's shimmer mesh draws as a field entity's: on the shimmer layer only, with its ShimmerWatch; its glow
         // map's mask joins the glow pass on the same copy (GitHub issue #191: the glow click walks the visible array,
         // SetUseMS2List(0), postprocessingservice.cpp:2834; the monitors' shimmer meshes have a glow map)
