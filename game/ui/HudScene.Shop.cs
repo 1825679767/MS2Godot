@@ -68,7 +68,7 @@ public partial class HudScene
             c.IsGms2 = live.GameProfile.IsGms2;
             c.ShopShutdownCheck = () => live.ContentShutdown.IsShutdown(10);   // uishopdialog.cpp:2080
             c.BindLiveState(
-                () => live.Guilds, () => live.Achieves, () => achieveTexts, () => live.Me,
+                () => live.Guilds, () => live.Achieves, () => AchieveTextsFor(live.Achieves), () => live.Me,
                 () => live.Items.All, PlayingScoreUid, hudModel.Tables.Items, itemUse.Error,
                 () => live.CharacterId, () => live.ServerTime, () => live.Fame, hudModel.Tables.Fame, hudModel.Tables.StringTableText, live.OwnItemUsePc);
             c.LevelCap = () => live.Factors.LevelCap;
