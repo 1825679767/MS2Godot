@@ -16,8 +16,8 @@ public partial class InventoryTests
         Packs();
         var model = NewModel();
         model.HasLocalPlayer = true;
-        int marks = 0;
-        model.ItemSlotSources = new ItemSlot.Sources { QuestMark = _ => { marks++; return 4; } };
+        int marks = 0, state = 4;
+        model.ItemSlotSources = new ItemSlot.Sources { QuestMark = _ => { marks++; return state; } };
         var (h, c, _) = Load(model);
         int material = c.Tabs.Select((t, i) => (t, i)).First(x => x.t.Name == "material").i;
         h.Set(h.Child("m_tab"), "selectedIndex", material);
@@ -27,6 +27,14 @@ public partial class InventoryTests
         model.Notify(StatusEvent.Hp);
         Assert.That(marks, Is.EqualTo(0), "an hp change leaves the marks alone");
         c.OnQuestChanged();
-        Assert.That(marks, Is.GreaterThan(0), "the quest change builds the shown slots' quest marks again");
+        int unchanged = marks;
+        Assert.That(unchanged, Is.GreaterThan(0), "the quest change looks at the shown items' quest state");
+        marks = 0;
+        state = 1;
+        c.OnQuestChanged();
+        Assert.That(marks, Is.GreaterThan(unchanged), "an item whose quest state changed has its slot built again");
+        marks = 0;
+        c.OnQuestChanged();
+        Assert.That(marks, Is.EqualTo(unchanged), "a quest change that leaves the state alone builds nothing");
     }
 }

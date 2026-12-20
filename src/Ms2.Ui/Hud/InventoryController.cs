@@ -189,7 +189,37 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>InvenSlot's UIQuestEventListener slots 1, 2 and 5 (vfunc_o178_1/2/5 @0x141405e20-e80, invenslot.cpp:735-751) call
     /// FUN_14140c100 (:1785): IsItemUsedByQuest answers 0 or 1, never 2, so the slot is always refreshed (vfunc_10); the quest
     /// mark of the item follows the quest state.</summary>
-    public void OnQuestChanged() => PushAllSlots();
+    public void OnQuestChanged()
+    {
+        if (Host?.Entity == null || Model == null) return;
+        for (int i = 0; i < slotCount; i++)
+        {
+            // the refresh only changes the quest mark of the slot, so a slot whose mark is as drawn is left alone
+            int mark = ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item ? ItemSlot.QuestMarkOf(item, Model, Model.ItemSlotSources) : NoMark;
+            if (i >= questMarks.Length || questMarks[i] != mark) Host.Push(SlotName(i));
+        }
+    }
+
+    void NoteQuestMark(int i, Item item)
+    {
+        SetQuestMark(i, ItemSlot.QuestMarkOf(item, Model, Model.ItemSlotSources));
+    }
+
+    void SetQuestMark(int i, int mark)
+    {
+        if (i >= questMarks.Length)
+        {
+            int old = questMarks.Length;
+            Array.Resize(ref questMarks, Math.Max(slotCount, i + 1));
+            Array.Fill(questMarks, Unbuilt, old, questMarks.Length - old);
+        }
+        questMarks[i] = mark;
+    }
+
+    const int Unbuilt = int.MinValue;
+
+    const int NoMark = -1;
+    int[] questMarks = Array.Empty<int>();    // the quest mark each slot was built with (GetBinding), NoMark for an empty cell
 
     void PushAllSlots()
     {
@@ -2089,11 +2119,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (!name.StartsWith(BagName + ".", StringComparison.Ordinal) || !int.TryParse(name.AsSpan(BagName.Length + 1), out int i))
             return base.GetBinding(name);
+        SetQuestMark(i, NoMark);
         if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         var slot = new List<(string, object)>();
         if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources)) return null;
+        NoteQuestMark(i, item);
         slot.Add(("updateIconSearchOn", SearchOn(item)));
         return Host.Obj(slot.ToArray());
     }
