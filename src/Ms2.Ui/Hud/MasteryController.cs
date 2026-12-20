@@ -23,9 +23,8 @@ namespace Ms2.Ui.Hud;
 /// (CFunctionCubeService::FUN_141232260, functioncubeobject.cpp:2925) and redoes the field's category 6 objects' state effects
 /// for the production types (<see cref="MasteryEvents.OnExpChanged"/>).
 /// The mode 1/2 item lists go to the reward notice (UIRewardNotify 0x4e5d, <see cref="RewardNotifyController.ShowMasteryItems"/>).
-/// Mode 0's fishing and instrument chat lines are <see cref="MasteryEvents.OnExpNotice"/>.
-/// STILL-OPEN: the pet taming line of mode 0 (it tells the event text while CGameRule's pet mastery rate is set, which
-/// the game events' "PetMastery" rows would fill; not kept yet). The client's OnMastery returns early without a
+/// Mode 0's fishing, instrument and pet taming chat lines are <see cref="MasteryEvents.OnExpNotice"/> (the pet taming
+/// line asks the "PetMastery" game event's rates, <see cref="GameRuleSales"/>). The client's OnMastery returns early without a
 /// local player; the live session raises these messages only with the own user block (LiveSession.MasteryReceived).
 /// </remarks>
 public sealed class MasteryController : UiController, IMessageBoxListener, ICastingEventListener

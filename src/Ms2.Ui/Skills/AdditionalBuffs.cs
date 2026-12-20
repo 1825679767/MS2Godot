@@ -536,8 +536,7 @@ public sealed class AdditionalBuffList
     /// it: its disabled effect stays in the sums until the next one (<see cref="AdditionalBuff.HeldInSums"/>). The
     /// battle-riding suspension (additionalcli_1.cpp:276-285) does not set it either, so the client's cached sums (this one,
     /// <see cref="ForceApplyTarget"/>, <see cref="IsHidden"/>) would keep a suspended effect until the next buff packet. That
-    /// stale sum is a client quirk, not a rule: this drops the effect at once (the retail-deviation rule for a bug), the
-    /// mount's own buff packet sets the dirty flag in the same moment anyway.
+    /// stale sum is a client quirk, not a rule: this drops the effect at once (the retail-deviation rule for a bug).
     /// </summary>
     public bool IsPvpOnOff
     {
