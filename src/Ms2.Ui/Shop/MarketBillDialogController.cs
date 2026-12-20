@@ -340,18 +340,22 @@ public sealed class MarketBillDialogController : ModalDialogController
         return false;
     }
 
-    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d, the own name 0xa6e;
-    /// outside the cash shop (dialog id 0x4ebc) a name the buddy list blocks is the box s_cashshop_err_fail_gift_block and the bill
-    /// stays open. Then the gift question (<see cref="AskGift"/>) when it applies, else m_dgGift once and the close.</summary>
+    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d; with a local player
+    /// (:896-914, none: both checks skipped) the own name is 0xa6e, and outside the cash shop (dialog id 0x4ebc) a name the buddy
+    /// list blocks is the box s_cashshop_err_fail_gift_block and the bill stays open. Then the gift question
+    /// (<see cref="AskGift"/>) when it applies, else m_dgGift once and the close.</summary>
     public void ClickGiftOk(string name, string message)
     {
         if (IsClosed || CloseAsked || Param == null) return;
         if (name.Length == 0) { Notice(TextId?.Invoke(0xa6d) ?? ""); return; }
-        if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { Notice(TextId?.Invoke(0xa6e) ?? ""); return; }
-        if (Param.DialogId != 0x4ebc && BlockedBuddy(name))                       // uimarketbilldialog.cpp:906-913
+        if (Host?.Model is { HasLocalPlayer: true })                               // GetLocalPlayer() (uimarketbilldialog.cpp:896)
         {
-            ShowBox(MessageBoxQueue.CreateWithCallback(T("s_cashshop_err_fail_gift_block"), 0, (_, _) => true));
-            return;
+            if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { Notice(TextId?.Invoke(0xa6e) ?? ""); return; }
+            if (Param.DialogId != 0x4ebc && BlockedBuddy(name))                   // uimarketbilldialog.cpp:906-913
+            {
+                ShowBox(MessageBoxQueue.CreateWithCallback(T("s_cashshop_err_fail_gift_block"), 0, (_, _) => true));
+                return;
+            }
         }
         if (AskGift(name, message)) return;                                        // bClose = false: the bill stays open
         var p = Param;

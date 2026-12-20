@@ -141,6 +141,27 @@ public class MarketBillDialogTests
         Assert.That((cash.Gifts, cash.Boxes.Count), Is.EqualTo((new List<string> { "Foe|hi" }, 0)));
     }
 
+    // OnClickGiftOk (uimarketbilldialog.cpp:896-914): the own-name and blocked-name checks run only with a local player
+    [GameData]
+    [Test]
+    public void WithoutALocalPlayerTheGiftSkipsTheOwnAndBlockedNameChecks()
+    {
+        var r = new Rig();
+        r.C.BlockedBuddy = n => n == "Foe";
+        r.Host.Model.HasLocalPlayer = false;
+        r.C.OnCallback("onClickGiftOk", new object[] { "Foe", "hi" });
+        Assert.That((r.Gifts, r.Boxes.Count, r.Notices.Count), Is.EqualTo((new List<string> { "Foe|hi" }, 0, 0)));
+
+        var me = new Rig();
+        me.Host.Model.HasLocalPlayer = false;
+        me.C.OnCallback("onClickGiftOk", new object[] { "Me", "hi" });
+        Assert.That((me.Gifts, me.Notices.Count), Is.EqualTo((new List<string> { "Me|hi" }, 0)));
+
+        var own = new Rig();
+        own.C.OnCallback("onClickGiftOk", new object[] { "me", "hi" });
+        Assert.That((own.Gifts.Count, own.Notices.Count, own.C.IsClosed), Is.EqualTo((0, 1, false)), "with a player the own name is refused");
+    }
+
     // FUN_140eab330 (uimarketbilldialog.cpp:1078): the merat market's gift asks first; no sends nothing, yes gifts once
     [GameData]
     [Test]
