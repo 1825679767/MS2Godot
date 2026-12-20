@@ -62,8 +62,7 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
-/// FUN_140eabdc0), the basket mode's rows,
+/// <para>STILL-OPEN: the basket mode's rows,
 /// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
@@ -101,12 +100,38 @@ public sealed class MarketBillDialogController : ModalDialogController
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
 
+    /// <summary>FUN_1406a6140 (the mask a blueprint bill spends its pay type 3 amount over): 7.</summary>
+    public const int BlueprintMask = 7;
+    /// <summary>m_bBlueprint (uimarketbilldialog.cpp:686): a pay type 3 row's item is a blueprint (CItemData::IsScoreItem).</summary>
+    public bool Blueprint { get; private set; }
+    /// <summary>The merat wallet kinds (AccountSessionState); unset = the local player's.</summary>
+    public Func<long[]> Wallet;
+    long[] Pool() => Wallet != null ? Wallet() : Pc.MeratWallet;
+
+    /// <summary>FUN_140eabc00 / FUN_140eabdc0 (uimarketbilldialog.cpp:143, :172) over the pool rows: FUN_140eabae0 gives each row the name of
+    /// FUN_1418fe5d0(kind) (common string 0x98a + kind, "" outside 0..3: the row is left out) and its amount in 0x987; one per line.</summary>
+    (string Names, string Amounts) PoolTexts(List<(int Kind, long Amount)> rows)
+    {
+        var names = new System.Text.StringBuilder(); var amounts = new System.Text.StringBuilder();
+        foreach (var (kind, money) in rows)
+        {
+            string name = kind is >= 0 and <= 3 ? TextId?.Invoke(0x98a + kind) ?? "" : "";
+            if (name.Length == 0) continue;
+            if (names.Length > 0) names.Append('\n');
+            names.Append(name);
+            if (amounts.Length > 0) amounts.Append('\n');
+            amounts.Append(ClientFormat.Format(TextId?.Invoke(0x987) ?? "", Thousands(money)));
+        }
+        return (names.ToString(), amounts.ToString());
+    }
+
     /// <summary>SetParam: a fixed price is the price map, the total and the payback map.</summary>
     public void SetParam(MarketBillParam p)
     {
         Param = p;
         Total = 0;
         Prices.Clear(); Paybacks.Clear(); RandomPaybacks.Clear();
+        Blueprint = false;
         if (p != null && p.Fixed)
         {
             Prices[p.Currency] = p.FixedPrice;
@@ -163,6 +188,7 @@ public sealed class MarketBillDialogController : ModalDialogController
                 AddPrice(r.PayType, r.Price);
                 AddRandomPayback(r.PayType, r.RandomPayback);
                 AddPayback(r.PaybackType, r.Payback);
+                if (r.PayType == 3 && Model?.Tables.Items.Get(r.ItemId) is { IsScoreItem: true }) Blueprint = true;
                 if (!r.Hidden) count++;
             }
             o.Add(("totalText", ClientFormat.Format(TextId?.Invoke(0xa40) ?? Model.Tables.Common(0xa40) ?? "", count)));
@@ -211,19 +237,39 @@ public sealed class MarketBillDialogController : ModalDialogController
         if (fee != null && feeText != null)
         {
             int oldHeight = HeightCeil(fee);
-            var names = new List<string>(); var amounts = new List<string>(); var totals = new List<string>();
-            foreach (var (type, value) in Prices)
+            var names = new System.Text.StringBuilder(); var amounts = new System.Text.StringBuilder(); var totals = new System.Text.StringBuilder();
+            int lines = 0;
+            void Line(int type, long value)
             {
-                names.Add(CurrencyName(type)); amounts.Add(PriceText(type, value)); totals.Add(PriceText(type, value));
+                if (type == 3)
+                {
+                    // uimarketbilldialog.cpp:508-520 / :540-549: the pool rows follow without a separator; a blueprint bill splits
+                    // (FUN_1406a6140() = 7, value) over the wallet (FUN_140eabdc0), else the pool of the amount (FUN_140eabc00).
+                    var (pn, pa) = PoolTexts(Blueprint ? CubeBillDialogController.MaskedRows(Pool(), new[] { (BlueprintMask, value) })
+                                                       : CubeBillDialogController.PoolRows(Pool(), value));
+                    names.Append(pn); amounts.Append(pa);
+                }
+                else
+                {
+                    if (names.Length > 0) names.Append('\n');
+                    names.Append(CurrencyName(type));
+                    if (amounts.Length > 0) amounts.Append('\n');
+                    amounts.Append(PriceText(type, value));
+                }
+                if (totals.Length > 0) totals.Append('\n');
+                totals.Append(PriceText(type, value));
+                lines++;
             }
-            if (totals.Count == 0)
+            foreach (var (type, value) in Prices) Line(type, value);
+            if (totals.Length == 0)
             {
                 int cur = Param?.Currency ?? 1;
-                names.Add(CurrencyName(cur)); amounts.Add(PriceText(cur, 0)); totals.Add(PriceText(cur, 0));
+                names.Append(CurrencyName(cur)); amounts.Append(PriceText(cur, 0)); totals.Append(PriceText(cur, 0));
+                lines++;
             }
-            string nameText = ClientFormat.Format(TextId?.Invoke(0x998) ?? "", string.Join("\n", names));
-            string amountText = ClientFormat.Format(TextId?.Invoke(0x999) ?? "", string.Join("\n", amounts), string.Join("\n", totals));
-            if (totals.Count > 1) nameText += new string('\n', totals.Count - 1);
+            string nameText = ClientFormat.Format(TextId?.Invoke(0x998) ?? "", names.ToString());
+            string amountText = ClientFormat.Format(TextId?.Invoke(0x999) ?? "", amounts.ToString(), totals.ToString());
+            if (lines > 1) nameText += new string('\n', lines - 1);
             var giveNames = new List<string>(); var giveAmounts = new List<string>();
             foreach (var (type, value) in Paybacks)
             {

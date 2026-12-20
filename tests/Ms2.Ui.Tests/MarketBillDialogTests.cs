@@ -38,7 +38,7 @@ public class MarketBillDialogTests
         public Runtime Rt;
         public void Settle() { for (int i = 0; i < 60; i++) P.Tick(); }
 
-        public Rig(int rows = 2, Action<MarketBillParam> configure = null)
+        public Rig(int rows = 2, Action<MarketBillParam> configure = null, Action<MarketBillDialogController> setup = null)
         {
             Packs();
             var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -52,6 +52,7 @@ public class MarketBillDialogTests
             C.Notice = Notices.Add;
             C.PlayerName = () => "Me";
             C.ShowBox = Boxes.Add;
+            setup?.Invoke(C);
             C.SetParam(Param);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -474,5 +475,49 @@ public class MarketBillDialogTests
             Assert.That(Rt.ToNumber(host.Get(feeText, "x")), Is.EqualTo(Rt.ToNumber(host.Get(fee, "x"))).Within(0.5));
             Assert.That(rt.Errors, Is.Empty);
         }
+    }
+
+    // The fee texts, with the common strings shown as their ids: names 0x998, amounts 0x999, a pool row's name 0x98a + kind, amount 0x987.
+    static string FeeId(int id) => id switch
+    {
+        0x998 => "N[{0}]", 0x999 => "A[{0}|{1}]", 0x987 => "{0}m", >= 0x98a and <= 0x98d => "pool" + (id - 0x98a), _ => "{0}",
+    };
+    static string Html(Rig r, string child) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace((string)r.Host.Get(r.Host.Child(child), "htmlText"), "</P>", "\n"), "<[^>]+>", "").TrimEnd('\n');
+
+    // FUN_140eabc00 (uimarketbilldialog.cpp:143): the pay type 3 line is the wallet's pool rows (kinds 3, 2, the rest on 1), one per line,
+    // and the total keeps the plain price.
+    [GameData]
+    [Test]
+    public void ThePayTypeThreeFeeLineListsThePoolRowsOfTheWallet()
+    {
+        var r = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        Assert.That(r.C.Blueprint, Is.False);
+        Assert.That(Html(r, "m_totalFeeText"), Does.Contain("N[pool3\npool2\npool1]"));
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("A[100m\n120m\n80m|300]"));
+    }
+
+    // m_bBlueprint (:686: CItemData::IsScoreItem, item type 0xc) + FillFeeTexts :500: a pay type 3 row whose item is such a score splits (7, value) over the wallet through
+    // FUN_140930750 - the cash-like kinds only (2, then the rest on 1), never kind 3 - and the rows come in kind order.
+    [GameData]
+    [Test]
+    public void ABlueprintBillSplitsThePayTypeThreeFeeOverTheMaskedWallet()
+    {
+        int blueprint = ItemOfType(0xc);
+        var r = new Rig(configure: p => p.Rows[1].ItemId = blueprint, setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 1000 }; });
+        Assert.That(r.C.Blueprint, Is.True);
+        Assert.That(Html(r, "m_totalFeeText"), Does.Contain("N[pool1\npool2]"));
+        Assert.That(Html(r, "m_totalFee"), Does.Contain("A[180m\n120m|300]"));
+        var plain = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 1000 }; });
+        Assert.That(Html(plain, "m_totalFeeText"), Does.Contain("N[pool3]"), "no blueprint row: the plain pool");
+    }
+
+    // FillFeeTexts :569: nLines counts every pay type once, so a pool of several rows adds no name-line padding of its own.
+    [GameData]
+    [Test]
+    public void APoolLineCountsOnceForThePaddingNewlines()
+    {
+        var r = new Rig(setup: c => { c.TextId = FeeId; c.Wallet = () => new long[] { 0, 0, 120, 100 }; });
+        Assert.That(Html(r, "m_totalFeeText"), Does.Not.Contain("\n\n"));
     }
 }
