@@ -113,6 +113,43 @@ public class QuestItemLinksTests
     }
 
     [Test]
+    public void QuestsBehindALockedQuestAreLeftOut()
+    {
+        // QuestDataTable::FUN_140750f30: 30 is locked; 31 requires it, 32 requires 31 (both behind it); 33 may only select
+        // locked quests (behind), 34 requires 33 (behind); 35 may also select the open quest 1 (not behind); 36 names 30
+        // only as a selectable quest of another, and 37 selects 38 (a higher id, behind only once pass 2 reaches 38 after it)
+        string cond = $@"type=""item_exist"" code=""{ItemId}""";
+        var t = new QuestTable("", null);
+        t.AddQuests(XDocument.Parse("<ms2>"
+            + Quest(1, cond)
+            + Quest(30, @"type=""npc"" code=""1""", @"locking=""1""")
+            + Quest(31, cond, "", @"quest=""30""")
+            + Quest(32, cond, "", @"quest=""31""")
+            + Quest(33, cond, "", @"selectableQuest=""30,32""")
+            + Quest(34, cond, "", @"quest=""33""")
+            + Quest(35, cond, "", @"selectableQuest=""30,1""")
+            + Quest(36, cond)
+            + Quest(37, cond, "", @"selectableQuest=""38""")
+            + Quest(38, cond, "", @"selectableQuest=""30""")
+            + "</ms2>"));
+        t.BuildIndexes();
+
+        Assert.That(new uint[] { 30, 31, 32, 33, 34, 38 }.Select(t.IsBehindLockedQuest), Is.All.True);
+        Assert.That(new uint[] { 1, 35, 36, 37, 99 }.Select(t.IsBehindLockedQuest), Is.All.False);
+        Assert.That(t.BehindLockedQuestCount, Is.EqualTo(6));
+
+        var c = new Ctx();
+        var item = Item.Create(new ItemData { Id = ItemId }, 1);
+        Assert.That(ItemTooltip.QuestItemLinks(t, c, item).Select(l => l.QuestId), Is.EqualTo(new[] { 1, 35, 36, 37 }));
+
+        // the direct state readers skip them too: only behind-lock quests are in progress, so no quest mark is in progress
+        c.Records[31] = new QuestRecord(31, 1, 0, 0, 0, false, false);
+        c.Records[34] = new QuestRecord(34, 1, 0, 0, 0, false, false);
+        Assert.That(ItemTooltip.QuestItemState(t, c, item), Is.EqualTo(0));
+        Assert.That(ItemTooltip.QuestItemState(t, id => c.Records.TryGetValue(id, out var r) ? r.State : null, _ => false, 10, item), Is.EqualTo(0));
+    }
+
+    [Test]
     public void DirectQuestItemStateMatchesLinksWithoutAllocating()
     {
         var t = Table();

@@ -49,6 +49,9 @@ public sealed class QuestData
     /// added once per list in quest id order.
     /// </summary>
     public readonly List<uint> Following = new();
+    /// <summary>m_require.m_requiredBy (FUN_1407503f0, questdata.cpp:2585-2587): the quests that require this one, each added
+    /// once, in quest id order.</summary>
+    public readonly List<uint> RequiredBy = new();
     /// <summary>&lt;summonPortal&gt; fieldID / portalID (m_318.m_0 / m_4): a progress talk on such a quest sends Quest mode 0x12.</summary>
     public int SummonPortalField, SummonPortalId;
     /// <summary>basic alliance (m_4c, Parse_14021a330): 0 none, 1 darkwind .. 5 greenhood, 6 .. 8 the expedition ones, 9 georg.</summary>
@@ -699,6 +702,53 @@ public sealed partial class QuestTable
         _ => 4,
     };
 
+    // m_2d0: the locked quests and every quest that requires one, directly or down the require chain
+    readonly HashSet<uint> lockedDependents = new();
+
+    /// <summary>
+    /// QuestDataTable::FUN_14074e510 (@0x14074e510, questdata.cpp:2290): the quest is in m_2d0, the set of locked quests and
+    /// the quests behind them. CQuestManager::GetQuestItemLinks (questmanager_2.cpp:1317) leaves such a quest out of an
+    /// item's quest links.
+    /// </summary>
+    public bool IsBehindLockedQuest(uint questId) => lockedDependents.Contains(questId);
+
+    /// <summary>Number of quests in m_2d0 (the whole-list counts).</summary>
+    public int BehindLockedQuestCount => lockedDependents.Count;
+
+    /// <summary>
+    /// QuestDataTable::FUN_140750f30 (@0x140750f30, questdata.cpp:2709), run by LoadQuestData after FUN_1407503f0 has built
+    /// m_requiredBy: in quest id order, every locked quest (m_30) and the quests that require it; then, again in id order,
+    /// every quest whose selectable quests are all in the set by then (the set grows during the pass) and the quests that
+    /// require it. CollectDependentQuests (@0x14074eac0, :2315) skips a quest with no data and one already in the set, adds
+    /// it, then walks its m_requiredBy; the result is a set, so the walk here uses a stack.
+    /// </summary>
+    void BuildLockedDependents()
+    {
+        lockedDependents.Clear();
+        var stack = new Stack<uint>();
+        foreach (var (id, d) in quests)
+            if (d.Locking) CollectDependents(id, stack);
+        foreach (var (id, d) in quests)
+        {
+            if (d.SelectableQuest.Length == 0) continue;
+            bool all = true;
+            foreach (uint s in d.SelectableQuest)
+                if (!lockedDependents.Contains(s)) all = false;
+            if (all) CollectDependents(id, stack);
+        }
+    }
+
+    void CollectDependents(uint first, Stack<uint> stack)
+    {
+        stack.Push(first);
+        while (stack.Count > 0)
+        {
+            uint id = stack.Pop();
+            if (!quests.TryGetValue(id, out var d) || !lockedDependents.Add(id)) continue;
+            for (int i = d.RequiredBy.Count - 1; i >= 0; i--) stack.Push(d.RequiredBy[i]);
+        }
+    }
+
     /// <summary>
     /// BuildIndexes then FUN_1407503f0: each quest, in id order, under its chapter (m_chapter, a CAtlMap) and under the
     /// item keys of its type 3 and 0xad conditions (m_148, questdata.cpp:2433); each quest's require and selectable
@@ -768,14 +818,20 @@ public sealed partial class QuestTable
         // once per list: this quest is the only one adding its own id in this pass, so only a quest named twice in its own
         // require (or selectable) list could add it twice; the first time it is named adds it. A second BuildIndexes (after
         // more AddQuests) builds the lists again from the start, in id order.
-        foreach (var d in quests.Values) d.Following.Clear();
+        foreach (var d in quests.Values) { d.Following.Clear(); d.RequiredBy.Clear(); }
         foreach (var (id, d) in quests)
         {
             for (int i = 0; i < d.RequireQuest.Length; i++)
-                if (Array.IndexOf(d.RequireQuest, d.RequireQuest[i]) == i && quests.TryGetValue(d.RequireQuest[i], out var other)) other.Following.Add(id);
+                if (Array.IndexOf(d.RequireQuest, d.RequireQuest[i]) == i && quests.TryGetValue(d.RequireQuest[i], out var other))
+                {
+                    other.RequiredBy.Add(id);
+                    other.Following.Add(id);
+                }
             for (int i = 0; i < d.SelectableQuest.Length; i++)
                 if (Array.IndexOf(d.SelectableQuest, d.SelectableQuest[i]) == i && quests.TryGetValue(d.SelectableQuest[i], out var other)) other.Following.Add(id);
         }
+
+        BuildLockedDependents();
 
         foreach (int chain in chapterOrder)
         {
