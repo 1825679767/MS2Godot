@@ -42,7 +42,11 @@ public interface IBeautyCustomize
 /// HasEnoughCurrency) and the "not enough" box (FUN_14134a2e0) belong to the shop host, so <see cref="FeePriceText"/>,
 /// <see cref="CanPay"/> and <see cref="NotEnough"/> are set by it and a path that needs one does nothing without it.
 /// The per-frame state (vfunc_15) is <see cref="Tick"/>, and the camera dialog 0x4ef2 is <see cref="CameraEditDialogController"/>.
-/// STILL-OPEN: the avatar drag of the item controller (Customize::IsDragging, UpdateEditItems), and debug shopId title suffix.</para>
+/// STILL-OPEN (a separate subsystem, not a small leftover): the avatar drag of the item controllers (Customize::IsDragging @0x140cd27f0,
+/// UpdateEditItems @0x140cd1bf0 -> EditItems::Update): the 3D pick and drag of a hair part, a face decal and a cap on the avatar
+/// (itemcustomizecontroller_1/_1b/_3, makeupcontroller, caprotationcontroller, about 2700 lines of the client). Until it is ported
+/// <see cref="IBeautyCustomize.IsDragging"/> is never true, so the camera dialog is always enabled. The "[debug] shopId" suffix of the
+/// title (uibeautyshopdialog.cpp:1661-1672) only shows while the client's debug mode is on, so it is not ported.</para>
 /// </summary>
 public sealed class BeautyShopDialogController : UiController
 {
