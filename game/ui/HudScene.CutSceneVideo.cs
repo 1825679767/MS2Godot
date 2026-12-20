@@ -58,7 +58,7 @@ public partial class HudScene
         if (subtitle != cutSceneSubtitle && cutSceneSwfPane?.Subtitle(subtitle) == true)
         {
             cutSceneSubtitle = subtitle;
-            if (Ms2Godot.Net.LiveSession.LiveCheck && CutSceneSubtitleScripted() is { } s) GD.Print($"live: cut scene subtitle {s.Cue} shows \"{s.Shown}\" at {s.Bounds}");
+            if (Ms2Godot.Net.LiveSession.LiveCheck && CutSceneSubtitleScripted() is { } s) GD.Print($"live: cut scene subtitle {s.Cue} text=\"{s.Text}\" drawn=\"{s.Drawn}\" at {s.Bounds}");
         }
         return true;
     }

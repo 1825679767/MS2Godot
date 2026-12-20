@@ -138,7 +138,9 @@ public class CutSceneMovieUsmPaneTests
     /// <summary>Whole list: every usm cue key of the data (the kr string folder's usmSubtitleText.xml, else the en one's) on each language folder the data has, put
     /// through the game's translator (UiAssets.Str: a key the table lacks comes back as the key, as the client's FontTranslator::Translate
     /// @0x1422f9d10 leaves it). Each cue shows its caption or nothing, never the key: a translator that answers a missing key with the
-    /// key itself still counts as a missing caption.</summary>
+    /// key itself still counts as a missing caption. The caption is checked where the view draws it too (FieldTextSource.Html): the
+    /// VideoPlayer sets the key as htmlText, and a key without the "$" of the korFlash keys was drawn as set, the raw key over the movie
+    /// while the field's text held the caption (GitHub issue #227).</summary>
     [Test]
     [GameData]
     public void EveryUsmCueShowsItsCaptionOrNothingOnEachLanguage()
@@ -163,18 +165,24 @@ public class CutSceneMovieUsmPaneTests
         {
             var table = Ms2.Formats.World.GameStrings.FlashTable(packs, language, locale);
             p.Translate = k => table.TryGetValue(k, out var t) ? t : k;
-            int shown = 0, blank = 0;
+            int shown = 0, blank = 0, drawnKey = 0;
             foreach (var key in cues)
             {
                 Assert.That(c.Subtitle(key), Is.True);
                 string text = field.text;
+                // what the view draws (FieldTextSource.Html, As3View): the caption's document, not the key the VideoPlayer set as htmlText
+                string drawn = FieldTextSource.Html(field) ?? text;
                 if (table.TryGetValue(key, out var want) && want.Trim().Length > 0 && want != key)
-                { if (text.Contains(want.Trim())) shown++; else bad.Add($"{language} {key}: [{text}] want [{want}]"); }
+                {
+                    if (!text.Contains(want.Trim())) bad.Add($"{language} {key}: [{text}] want [{want}]");
+                    else if (drawn.Contains(key, StringComparison.Ordinal)) { bad.Add($"{language} {key}: drawn from [{drawn}]"); drawnKey++; }
+                    else shown++;
+                }
                 else if (text.Length == 0) blank++;
                 else bad.Add($"{language} {key}: [{text}] for a cue the table lacks");
                 c.Subtitle("");
             }
-            TestContext.Out.WriteLine($"{language}: {cues.Count} cue keys, {shown} captions, {blank} without one");
+            TestContext.Out.WriteLine($"{language}: {cues.Count} cue keys, {shown} captions, {blank} without one, {drawnKey} drawn as the key");
         }
         TestContext.Out.WriteLine(string.Join("\n", bad.Take(20)));
         Assert.That(bad, Is.Empty);
