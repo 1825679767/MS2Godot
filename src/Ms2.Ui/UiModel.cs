@@ -344,6 +344,12 @@ public sealed class UiModel
     /// <summary>DAT_143ab291c, the own housing grade (<see cref="HousingState.Grade"/>) an install item's guide lines read;
     /// null reads 0.</summary>
     public Func<int> HousingGrade;
+    /// <summary>CGameRule::FUN_14047bc50 (<see cref="SaleHousings.SalePrice"/>): an install item's housing price after the
+    /// SaleHousing events (filter, money type, price) for its tooltip; null keeps the price.</summary>
+    public Func<int, int, long, long> HousingSalePrice;
+    /// <summary>FUN_141901d20 (<see cref="Hud.CubePaletteContext.OwnedCount"/>): a maid's owned count (item id, uid, UGC uid)
+    /// an install item's tooltip price reads; null reads 0.</summary>
+    public Func<int, long, long, int> CubeOwnedCount;
     /// <summary>CAchieveManager::IsGradeCleared (<see cref="AchieveBook.IsGradeCleared"/>) for an install item's trophy
     /// line; null clears nothing.</summary>
     public Func<int, int, bool> IsAchieveGradeCleared;

@@ -649,25 +649,69 @@ public sealed partial class ItemTooltip
     string CommonF(string key, params object[] args) => Ms2.Quest.ClientFormat.Format(Common(key), args);
 
     /// <summary>
-    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "itemSellPrice" part: a sellable item (shopSell, not
+    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772-1803), the "itemSellPrice" part. A sellable item (shopSell, not
     /// locked) shows "s_word_sellprice : " and its price as meso text (FUN_1418fec00(1, price, true): s_common_payment
-    /// with the grouped amount and the meso icon). Not ported: an install item's housing price, and an equipment item
-    /// without a price from level 57 (its rank's Client::Constants price, the array at m_a020, whose names are not
-    /// recovered); the member is left out there.
+    /// with the grouped amount and the meso icon). An install item needs a housing row: a sellable one shows its sell price
+    /// in the row's money type; else, when the row is priced and is not a maid already owned (ItemHousing::FUN_140549470),
+    /// common string 0x6f9 ("Price") and the row's price after the SaleHousing events (CGameRule::FUN_14047bc50,
+    /// <see cref="UiModel.HousingSalePrice"/>). Not ported: an equipment item without a price from level 57 (its rank's
+    /// Client::Constants price, the array at m_a020, whose names are not recovered); the member is left out there.
     /// </summary>
     public void SetSellPrice(Item item)
     {
         var d = item.Data;
-        if (d.IsInstallItem) return;
-        if (!(d.ShopSell && !IsLocked(item))) return;                                // CItemTransfer::IsSellable
-        // CItem::GetSellPrice (item.cpp:1235) = CItemData::GetSellPrice(rarity) (itemdata.cpp)
-        long price = d.PropertySellPrice(item.Rarity);
+        bool sellable = d.ShopSell && !IsLocked(item);                               // CItemTransfer::IsSellable
+        if (d.IsInstallItem)
+        {
+            if (Tables.Housing?.Get(d.Id) is not { } h) return;
+            if (sellable)
+            {
+                Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + PaymentText(h.MoneyType, SellPrice(item), true);
+                return;
+            }
+            if (!HousingPriced(h, item)) return;
+            long price = model.HousingSalePrice?.Invoke(h.Filter, h.MoneyType, h.Price) ?? h.Price;
+            Data["itemSellPrice"] = Tables.Common(0x6f9) + " : " + PaymentText(h.MoneyType, price, true);
+            return;
+        }
+        if (!sellable) return;
+        long sell = SellPrice(item);
         if (d.IsEquipItem)
         {
-            if (!d.HasSkinType && price == 0 && (ushort)d.LevelLimit >= 0x39) return;
-            price = (long)(price * Tables.EquipmentSellRate(item.Rarity));            // float math as the client
+            if (!d.HasSkinType && sell == 0 && (ushort)d.LevelLimit >= 0x39) return;
+            sell = (long)(sell * Tables.EquipmentSellRate(item.Rarity));              // float math as the client
         }
-        Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + MesoText(price);  // 0x587
+        Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + MesoText(sell);  // 0x587
+    }
+
+    /// <summary>CItem::GetSellPrice (item.cpp:1235) = CItemData::GetSellPrice(rarity) (itemdata.cpp).</summary>
+    static long SellPrice(Item item) => item.Data.PropertySellPrice(item.Rarity);
+
+    /// <summary>ItemHousing::FUN_140549470 (@0x140549470, itemdatastruct.cpp:1537): a priced row, and for a maid
+    /// (CItemData::HasMaidId) none owned yet (FUN_141901d20, <see cref="UiModel.CubeOwnedCount"/>).</summary>
+    bool HousingPriced(Ms2.Formats.World.HousingTable.Row h, Item item)
+    {
+        if (!h.HasPrice) return false;
+        if (item.Data.HasMaidId && (model.CubeOwnedCount?.Invoke(item.Data.Id, item.Uid, item.Record?.Ugc?.Uid ?? 0) ?? 0) > 0) return false;
+        return true;
+    }
+
+    /// <summary>FUN_1418fec00 (uicommon.cpp:926): pay type 3 with alt and feature 0x61 (RedMeratUGCDesign, with red merat)
+    /// is kind 10; then FUN_1418fec90 (:912): kind 2 is string 0x989 (the grouped amount, 0), else s_common_payment with
+    /// the grouped amount and the kind's icon and vspace (FUN_1418fe870), "" without an icon.</summary>
+    string PaymentText(int payType, long amount, bool alt)
+    {
+        bool red = model.IsFeatureEnabled(Feature.RedMerat);
+        int kind = payType == 3 && alt && red && model.IsFeatureEnabled(Hud.CubeBillDialogController.RedMeratUGCDesign) ? 10 : payType;
+        string grouped = AchieveTexts.Group(amount);
+        if (kind == 2) return Ms2.Quest.ClientFormat.Format(Tables.Common(0x989) ?? "", grouped, 0u);
+        var (icon, vspace) = kind switch
+        {
+            9 => (red ? "export_common_icon_redmerat" : "export_common_icon_merat", -4),
+            10 => (red ? "export_common_icon_rbmerat" : "export_common_icon_merat", -4),
+            _ => Shop.ShopController.CurrencyIcon(kind, 0, red),
+        };
+        return icon.Length > 0 ? CommonF("s_common_payment", grouped, icon, vspace) : "";
     }
 
     /// <summary>FUN_1418fec90(1, amount, 0) (uicommon.cpp:913): s_common_payment with the grouped amount
