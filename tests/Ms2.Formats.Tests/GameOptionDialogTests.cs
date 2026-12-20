@@ -2880,6 +2880,7 @@ public class GameOptionDialogTests
             [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
             [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
+            [PadPromptOptions.Key] = OwnOptionTab.Interface,
             ["original_reward_toasts"] = OwnOptionTab.Interface,
             ["talk_single_click"] = OwnOptionTab.Interface,
             ["talk_fast"] = OwnOptionTab.Interface,

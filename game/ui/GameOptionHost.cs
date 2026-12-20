@@ -339,7 +339,10 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     /// <summary><see cref="GetPadKind"/> without a host: <paramref name="padFeature"/> is feature 0xb5. Follows the single
     /// active joypad chosen by <see cref="Ms2Godot.Movement.PadPoll"/> so HUD icons and button reads always agree.</summary>
-    public static int DetectPadKind(bool padFeature) => Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
+    public static int DetectPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
+
+    /// <summary>A shot's pad (<c>--pad-shot</c>, a headless run has no pad): the pad kind every prompt reads, 0 = the connected pad.</summary>
+    public static int ShotPadKind;
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)
     {

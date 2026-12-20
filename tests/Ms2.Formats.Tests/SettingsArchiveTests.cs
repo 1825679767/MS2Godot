@@ -119,6 +119,27 @@ public sealed class SettingsArchiveTests
     }
 
     [Test]
+    public void ThePadPromptStyleTravelsWithTheOtherSettings()
+    {
+        string userRoot = Path.Combine(workDir, "user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=playstation\n[paths]\ndata=/somewhere\n");
+
+        string target = Path.Combine(workDir, "export", "style.zip");
+        SettingsArchive.Export(target, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, AccountId: 1001, CharacterId: 2002, Keybinds: SampleKeybinds()));
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=xbox\n");
+        SettingsArchive.Import(target, new SettingsImportOptions(
+            cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002, CurrentKeybinds: null));
+
+        string back = File.ReadAllText(cfgPath);
+        Assert.That(back, Does.Contain(PadPromptOptions.Key + "=playstation"));
+        Assert.That(PadPromptOptions.Parse("playstation", out _), Is.EqualTo(PadPromptStyle.PlayStation));
+    }
+
+    [Test]
     public void ImportOntoDifferentCharacterRemapsPerCharacterAndAccountFiles()
     {
         string userRoot = Path.Combine(workDir, "user");

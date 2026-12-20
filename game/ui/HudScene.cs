@@ -126,6 +126,8 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.StreamerMode = static () => Settings.StreamerMode;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         Settings.StreamerModeChanged += OnStreamerModeChanged;
+        Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
+        Settings.PadPromptStyleChanged += OnPadPromptStyleChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
         StreamerModeBadge.Ensure(this);
@@ -150,6 +152,12 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_DRAG) dragShot = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.WORLDMAP) worldMapShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_WINDOW) windowShot = Array.ConvertAll(args[i + 1].Split(';'), r => Array.ConvertAll(r.Split(','), int.Parse));
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.PAD_SHOT && int.TryParse(args[i + 1], out int shotPad))
+        {
+            GameOptionHost.ShotPadKind = shotPad;   // a shot has no pad: the kind its prompts read, with the pad option on
+            GameOptions.GamePad.Use = true;
+        }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.PAD_SHOT_MODEL && Enum.TryParse(args[i + 1], true, out Ms2.Ui.PadModel shotModel)) Ms2Godot.Movement.PadPoll.ShotModel = shotModel;
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_OPTIONS) optionShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_MSGBOX) msgboxShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_HOVER) hoverShot = args[i + 1];
@@ -305,6 +313,9 @@ public partial class HudScene : Node, IUiStageHost
         upperHudSide?.SetGamePadMode(use);
     }
 
+    /// <summary>The pad prompt style changed: the quick slot bar redraws its pad key captions (the other prompts read the style when they are shown).</summary>
+    void OnPadPromptStyleChanged() => playerInfo?.SetGamePadMode(GameOptions.GamePad.Use);
+
     void OnStreamerModeChanged(bool on)
     {
         ChatLog.RefreshStreamerMode();
@@ -319,6 +330,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _ExitTree()
     {
         MouseCursorLayer.ClearPlaying(playGate);
+        Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
@@ -4942,6 +4954,8 @@ public partial class HudScene : Node, IUiStageHost
             // GetKeyName's game pad icons: feature 0xb5 and GetPadKindName's pad kind
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
+            PadStyle = static () => Settings.PadPromptStyle,
+            PadModelOf = static () => Ms2Godot.Movement.PadPoll.Model,
             PadCheckLog = static line => GD.Print(line),
         };
         // GetKeyTable() and GetGamepadState(CGameOption)->m_bUse: the prompts outside a dialog name this table's keys, the
@@ -5162,7 +5176,7 @@ public partial class HudScene : Node, IUiStageHost
             CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // FUN_1422aeed0(2): a quick slot dropped on the world is emptied
             SlotWorld = RefreshSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
-            PadKind = () => optionHost?.GetPadKind() ?? 0,
+            PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
             TooltipPlayer = () => { QuickSlotWorld(); return SkillTooltipPlayer(slotJobs); },
             Send = packet =>

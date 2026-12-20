@@ -176,3 +176,8 @@ AGPL-3.0, see [LICENSE](LICENSE). The m2d archive reader is the NuGet package `M
 Third-party code in the source tree:
 - `src/Ms2.Video/Mpeg1`: a C# port of the MPEG-1 video decoder of [pl_mpeg](https://github.com/phoboslab/pl_mpeg)
   by Dominic Szablewski (MIT). The files keep its licence header.
+
+Third-party art in the game project:
+- `game/ui/pad_prompts`: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2 (ZL and ZR only), Steam Deck and Steam Controller
+  button glyphs of Kenney Input Prompts 1.5A by Kenney ([www.kenney.nl](https://www.kenney.nl), CC0), for the game pad prompt
+  styles. Only the glyphs the prompts draw are included. Its `License.txt` sits beside them.
