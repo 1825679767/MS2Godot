@@ -384,6 +384,10 @@ public sealed record MassiveConstructionEvent(int Id, IReadOnlyList<uint> FieldI
 /// (m_d0) OnStart (:4952-4958) adds to the game rule's ignored construction lock ids.</summary>
 public sealed record IgnoreConstructionLockEvent(int Id, IReadOnlyList<long> AccountIds);
 
+/// <summary>One GameEventLobbyMap (commonfiles/gameeventlobbymap.cpp:86): the event id and the map (m_mapId) OnStart (@0x14041c3a0)
+/// sets as the game rule's lobby map.</summary>
+public sealed record LobbyMapEvent(int Id, int MapId);
+
 /// <summary>
 /// CoupleDanceContext::Read (gameeventcontext.cpp:1486, @0x140401a80): the event id (m_eventId), the begin and end times, the daily
 /// reward items (item id, rarity, count per day; the event window's step rewards), the good end count, the rounds a game plays
@@ -818,7 +822,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new GuildExpEvent(id, rate));
                 return true;
             }
-            case "LobbyMap": case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
+            case "LobbyMap":   // GameEventLobbyMap::vfunc_4 (gameeventlobbymap.cpp:86): the id and the map OnStart puts in the game rule
+            {
+                int id = r.ReadInt(), map = r.ReadInt();
+                contexts?.Add(new LobbyMapEvent(id, map));
+                return true;
+            }
+            case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
             case "GuildFund":
             case "GuildCoin":
             case "PetBattleExp":

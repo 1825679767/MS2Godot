@@ -203,6 +203,9 @@ public partial class LiveSession : Node
     /// <summary>The lobby's login notice flag (CGameRule::IsLoginNoticeOn): the GameEvent packets of the login connection, the ones before
     /// the list's end (<see cref="LoginOutcome.GameEvents"/>) and the ones the lobby pump reads after it.</summary>
     public readonly Ms2.Ui.LoginNoticeEvents LoginNotice = new();
+    /// <summary>The lobby map (CGameRule m_lobbyMap and CSceneStateMulti m_nServerTime): the GameEvent packets of the login connection,
+    /// fed like <see cref="LoginNotice"/>, and the SyncWorld time the lobby pump reads. The select and create scenes take its map.</summary>
+    public readonly Ms2.Ui.LobbyMapEvents LobbyMap = new();
     /// <summary>DAT_143ab2a30 (uicharacterlistdialog.cpp:900,1105,1113; storeslot.cpp:454,480): whether the account
     /// currently has character <paramref name="characterId"/> on the live character list. Returns true when the list is
     /// empty (offline or mid-return to character select) so a living alt is never falsely treated as deleted.</summary>
@@ -2270,6 +2273,8 @@ public partial class LiveSession : Node
             LoginNotice.Clear();
             userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
+            LobbyMap.Clear();
+            foreach (var ge in o.GameEvents) LobbyMap.Apply(ge);
             ApplyLobbyBurning(o);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
@@ -5266,12 +5271,20 @@ public partial class LiveSession : Node
                 {
                     LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
                     BurningLevelups.Apply(ge);
+                    LobbyMap.Apply(ge);   // GameEventLobbyMap::OnStart / vfunc_6, then OnGameEventChanged
                 }
                 continue;
             }
             if (login.Is(p, Inbound.GameEventUserValue))
             {
                 if (LoginClient.ReadUserValue(p) is { } uv) UserValues.Apply(uv);   // scenestatemulti.cpp:454
+                continue;
+            }
+            if (login.Is(p, Inbound.SyncWorld))
+            {
+                // CSceneStateMulti::OnServerTimePacket (@0x14174fcc0, scenestatemulti.cpp:766): m_nServerTime, read by GetLobbyMap
+                try { LobbyMap.SyncTime = SyncWorldMessage.Read(p.Reader()).ServerTime; }
+                catch (Exception ex) { GD.PushWarning("live: lobby sync world: " + ex.Message); }
                 continue;
             }
             if (login.Is(p, Inbound.EventReward))
