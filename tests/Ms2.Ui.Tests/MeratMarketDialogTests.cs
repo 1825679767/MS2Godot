@@ -941,7 +941,9 @@ public partial class MeratMarketDialogTests
 
         var c4 = new MeratMarketDialogController { OpenTab = 5, EventTab = () => "limited" };
         Load(c4, model);
-        Assert.That(c4.Tab, Is.Not.EqualTo(7), "no limited product: the home tab");
+        var home = new MeratMarketDialogController { OpenTab = 0 };
+        Load(home, model);
+        Assert.That(c4.Tab, Is.EqualTo(home.Tab).And.Not.EqualTo(7), "no limited product: ResolveTab(0), the home tab");
     }
 
     /// <summary>An empty answer skips the refresh (OnAdProducts passes m_270.IsEmpty()), and an ad the buyer cannot take adds no tab.</summary>

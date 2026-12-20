@@ -386,7 +386,8 @@ public sealed class SmartPushManager
 
     /// <summary>CSmartPushManager::FUN_140dd87d0 (@0x140dd87d0, smartpushmanager.cpp:151): without the strip's entity nothing happens;
     /// else every push the field wants (vfunc_6 != 0) is added to the strip again, so a button's text and sale popup follow a change
-    /// of the auto fishing or auto instrument sale. A push's state is not touched.</summary>
+    /// of the auto fishing or auto instrument sale. A push's state is not touched. The Suppressed() skip is ours, not the client's (the
+    /// client re-adds without it): it matches the normal add path, so a refresh shows no buttons while the strip is hidden.</summary>
     public void RefreshStrip()
     {
         if (Strip == null || !Strip.Ready) return;

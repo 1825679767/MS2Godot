@@ -87,6 +87,9 @@ public class GameRuleSalesTests
         Assert.That(s.MasteryRewardRate(3, 100), Is.EqualTo(0), "the rate is under the event's mastery type");
         s.Apply(Events(0, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"25\"/></x>"), Reward(3, 0, "<x><v fieldID=\"100\" rate=\"1000\"/></x>"), Reward(4, 2, "not xml")));
         Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "GetRate sums the held events; type 0 and a broken xml add nothing");
+        s.Apply(Events(0, Reward(5, 6, "<x><v fieldID=\" 200 \" rate=\"\t8 \"/></x>")));
+        Assert.That(s.MasteryRewardRate(6, 200), Is.EqualTo(8), "white space around a number is accepted");
+        s.Apply(Removed(5));
         s.Apply(Events(1, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"999\"/></x>")));
         Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "an id already held is not loaded again");
         s.Apply(Removed(1));

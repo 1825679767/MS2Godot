@@ -298,7 +298,7 @@ public sealed class GameRuleSales
     }
 
     static uint UIntAttr(System.Xml.Linq.XElement e, string name) =>
-        uint.TryParse(e.Attribute(name)?.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out uint v) ? v : 0;
+        uint.TryParse(e.Attribute(name)?.Value, System.Globalization.NumberStyles.AllowLeadingWhite | System.Globalization.NumberStyles.AllowTrailingWhite, System.Globalization.CultureInfo.InvariantCulture, out uint v) ? v : 0;
 
     uint Get(GameRuleSaleKind kind, int itemClass)
     {

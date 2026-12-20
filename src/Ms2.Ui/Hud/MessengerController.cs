@@ -593,20 +593,14 @@ public sealed class MessengerController : UiController
 
     static uint Price(uint value, uint rate) => (uint)(value * (1.0 - rate / 10000.0) + 1e-06);    // FUN_140482050 (gamerule.cpp:360)
 
-    /// <summary>
-    /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
-    /// hidden, at most 8 rows shown, the saved target selected.
-    /// </summary>
-    void RebuildSubjectList()
+    /// <summary>The target list's rows ({frame, price, originPrice, label, color}) for the types not hidden; the world and channel rows show
+    /// the price the held SaleChat rates give, the constant as originPrice.</summary>
+    public List<(string Key, object Value)[]> SubjectRows()
     {
-        BuildSubjectList();
-        if (subject == null) return;
-        var dp = Host.Get(subject, "dataProvider") as AsObject;
-        if (dp != null) Host.Invoke(dp, "cleanUp");          // ClearItems -> ASDataProvider::CleanUp (asdataprovider.cpp:61)
-        Host.Set(subject, "enabled", 1);
         var t = Model.Tables;
         var c = t.ChatTextColors;
-        void Row(params (string, object)[] m) { if (dp != null) Host.Invoke(dp, "push", Host.Obj(m)); }
+        var rows = new List<(string Key, object Value)[]>();
+        void Row(params (string, object)[] m) => rows.Add(m);
         string L(string key) => Host.Player.Translate?.Invoke(key) ?? key;                      // GFxManager::Localize
         // the super chat row (feature 0x19): the icon of the selected super chat item (MyPC FUN_1416639e0) when the
         // inventory holds it (FUN_140a5e2e0), else of item 0 (FUN_14183ea40)
@@ -624,6 +618,22 @@ public sealed class MessengerController : UiController
         if (!IsTypeHidden(Guild)) Row(("label", L("$s_talkpanelsetting_guild")), ("color", c["chatTextGuild"]));
         if (!IsTypeHidden(GuildMegaphone))
             Row(("frame", "guildMegaphone"), ("label", L("$s_talkpanelsetting_guild_megaphone")), ("color", c["chatTextGuild"]));
+        return rows;
+    }
+
+    /// <summary>
+    /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
+    /// hidden, at most 8 rows shown, the saved target selected.
+    /// </summary>
+    void RebuildSubjectList()
+    {
+        BuildSubjectList();
+        if (subject == null) return;
+        var dp = Host.Get(subject, "dataProvider") as AsObject;
+        if (dp != null) Host.Invoke(dp, "cleanUp");          // ClearItems -> ASDataProvider::CleanUp (asdataprovider.cpp:61)
+        Host.Set(subject, "enabled", 1);
+        if (dp != null)
+            foreach (var m in SubjectRows()) Host.Invoke(dp, "push", Host.Obj(m));
         if (!subjectIndex.ContainsKey(targetSelectedIndex)) targetSelectedIndex = FirstSubjectIndex();
         int count = dp != null ? (int)Rt.ToNumber(Host.Get(dp, "length")) : 0;
         Host.Set(subject, "menuRowCount", (uint)Math.Min(count, 8));
