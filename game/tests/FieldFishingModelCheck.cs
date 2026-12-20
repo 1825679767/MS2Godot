@@ -353,6 +353,8 @@ public partial class FieldFishingModelCheck : Node3D
             if (lv.LinePointsOf(id)?.Count != 0) fails.Add($"line sync: guide {id} (no owner / grade 0) has control points");
         }
 
+        await CheckRemoteOwnerHide(layer, lv, state, at, () => { now += 16; Sync(); });
+
         // the guide removed: its line effect, its ribbon and its node go
         state.ApplyGuide(new GuideObjectMessage.Remove(10, 99), 99, out _);
         now += 16; Sync();
@@ -370,6 +372,48 @@ public partial class FieldFishingModelCheck : Node3D
         own.LeaveFishing();
         cam.QueueFree();
         field.QueueFree();
+    }
+
+    /// <summary>Another pc's float with its owner hidden by the optimizer (CFishingGuideObject::vfunc_24, cubecraft_1.cpp:1124-1160:
+    /// the owner's vfunc_25 copied only while COptimizer::FUN_140ddcc90() == 0): the optimizer's hide in mode 0 (PC::vfunc_24's
+    /// model part, <see cref="RemotePc.ApplyOptimal"/>) hides the float and empties its line through RemoteLayer.TryFishingPc and
+    /// <see cref="LiveFishingVisuals.Sync"/>; the mode that keeps the model leaves both, and the show brings both back.</summary>
+    async System.Threading.Tasks.Task CheckRemoteOwnerHide(RemoteLayer layer, LiveFishingVisuals lv, FishingState state,
+        System.Numerics.Vector3 at, Action sync)
+    {
+        int failsBefore = fails.Count;
+        const int ObjectId = 31;
+        const long CharacterId = 131, Guide = 13;
+        var add = new FieldAddUser { ObjectId = ObjectId, User = new UserBlock { Name = "f", CharacterId = CharacterId, Gender = 1 } };
+        add.Stats[0].Health = 100; add.Stats[2].Health = 100;
+        layer.Tracker.Events.Enqueue(new Ms2.Net.Replay.UserAddedEvent(0, add, false));
+        layer._Process(0);
+        await Frames(2);
+        if (!layer.TryFishingPc(CharacterId, out _, out _, out _, out _)) { fails.Add("owner hide: the remote owner is not in the field"); return; }
+        state.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, (int)Guide, CharacterId, at, System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        var world = (Ms2.Ui.Hud.PlayerOptimizer.IWorld)layer;
+        void Expect(string step, bool shown)
+        {
+            sync();
+            var node = GetNodeOrNull<Node3D>("FishingGuide_" + Guide);
+            int points = lv.LinePointsOf(Guide)?.Count ?? -1;
+            layer.TryFishingPc(CharacterId, out _, out _, out _, out bool hidden);
+            if (node == null) { fails.Add($"owner hide {step}: no node for the guide"); return; }
+            if (node.Visible != shown || points != (shown ? 4 : 0) || hidden == shown)
+                fails.Add($"owner hide {step}: float shown {node.Visible}, line points {points}, owner hidden {hidden} (want shown {shown})");
+        }
+        Expect("before", true);
+        world.Applied(ObjectId, true, true);      // mode 0: the hide reaches the model
+        Expect("hidden in mode 0", false);
+        world.Applied(ObjectId, true, false);     // the mode that keeps the model (COptimizer::FUN_140ddcc90() != 0)
+        Expect("hidden, model kept", true);
+        world.Applied(ObjectId, true, true);
+        Expect("hidden again", false);
+        world.Applied(ObjectId, false, true);     // the show
+        Expect("shown again", true);
+        if (fails.Count == failsBefore) GD.Print("owner hide: ok, the remote float follows its owner through 5 optimizer steps");
+        state.ApplyGuide(new GuideObjectMessage.Remove((int)Guide, CharacterId), 99, out _);
+        sync();
     }
 
     static RibbonEffect FindRibbon(Node3D guide)
