@@ -23,7 +23,7 @@ public class DialogTweenTests
         (typeof(AdventureLevelController), true, "UIAdventureLevelDialog ctor SetTweenEnabled(1) uiadventureleveldialog.cpp:175"),
         (typeof(AdventureLevelOldController), true, "UIAdventureLevelOldDialog ctor SetTweenEnabled(1) uiadventurelevelolddialog.cpp:197"),
         (typeof(AllianceQuestDialogController), false, "UIAllianceQuestDialog ctor unit_140bf60f0_uialliancequestdialog.cpp:246: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
-        (typeof(ApartmentDialogController), true, "UIRealEstateDialog ctor SetTweenEnabled(1) uirealestatedialog.cpp:157"),
+        (typeof(ApartmentDialogController), true, "UIApartmentDialog ctor @0x1418b57f0 SetTweenEnabled(1) uiapartmentdialog.cpp:85"),
         (typeof(ArcadeLifeBarController), true, "UIArcadeLifeBar ctor SetTweenEnabled(1) uiarcadelifebar.cpp:25"),
         (typeof(ArcadeMainDialogController), true, "UIArcadeMainDialog ctor SetTweenEnabled(1) uiarcademaindialog.cpp:219"),
         (typeof(ArcadeTextEffectDialogController), false, "UIArcadeTextEffectDialog ctor SetTweenEnabled(0) uiarcadetexteffectdialog.cpp:27"),
