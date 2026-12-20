@@ -118,14 +118,22 @@ public class StringTableRowOrderTests
             bool skipEmpty = name != "racename";
             var perLanguage = KeptRows(packs, strings, name, attr, false);   // the rows with no text too
             var table = strings.Table(name, attr);
+            // CStringTable::Load replaces the object words of every text it reads, so the table holds the expanded text
+            var words = strings.LoadsAttribute(name, attr) ? new ReservedWords(strings, null) : null;
+            // the English plural tables mark a plural ":s" (or hold Hangul): the load builds the plural from the singular name instead
+            // (the exact words are PluralNameTests'), so such a row only has to read as no marker
+            bool pluralFixed = name is "itemnameplural" or "npcnameplural" && attr == "name" && first is not ("kr" or "jp" or "cn");
             var allIds = perLanguage.SelectMany(l => l.Select(r => r.Id)).Distinct().ToList();
             if (allIds.Count == 0) continue;
             foreach (var id in allIds)
             {
                 var expected = Expected(perLanguage, id, skipEmpty, koreanGivesWay);
                 if (GameStrings.IsUntranslated(expected)) expected = null;   // a marker no language has a real text for is no text
+                if (expected != null && words != null && expected.Contains('$')) expected = words.ReplaceObjectWords(expected);
                 Assert.That(table.TryGetValue(id, out var got), Is.EqualTo(expected != null), $"{name} {id} has an entry only with a text");
-                if (expected != null) Assert.That(got, Is.EqualTo(expected), $"{name} {id}");
+                if (expected != null && pluralFixed && (expected.EndsWith(":s", StringComparison.Ordinal) || expected.Any(c => c >= '\uAC00' && c <= '\uD7A3')))
+                    Assert.That(got, Does.Not.EndWith(":s"), $"{name} {id} reads as a plural name");
+                else if (expected != null) Assert.That(got, Is.EqualTo(expected), $"{name} {id}");
                 else if (perLanguage.Any(l => l.Any(r => r.Id == id && !string.IsNullOrEmpty(r.Text)))) held++;
             }
             foreach (var rows in perLanguage)

@@ -72,6 +72,15 @@ public sealed class GameStrings
     /// </summary>
     public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id")
     {
+        var d = MergedRows(name, valueAttr, idAttr);
+        FixPlurals(name, valueAttr, d);
+        return ExpandObjectWords(name, valueAttr, d);
+    }
+
+    /// <summary>The rows of <see cref="Table"/> as the languages and parts merge, before the plural names are built and the object
+    /// words replaced (the raw winning text of every id).</summary>
+    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id")
+    {
         var set = sets.GetValue(packs, _ => new SetTables());
         lock (set.Reads) set.Reads[name] = set.Reads.GetValueOrDefault(name) + 1;   // its own lock: a shared table's read holds the gate of that table only
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -103,6 +112,81 @@ public sealed class GameStrings
                 if (d.TryGetValue(id, out string left) && IsBareKey(left)) d.Remove(id);
         // a marker no language has a real text for is no text: the id is "" for every surface, never the raw key
         foreach (var id in d.Where(kv => IsUntranslated(kv.Value)).Select(kv => kv.Key).ToList()) d.Remove(id);
+        return d;
+    }
+
+    /// <summary>
+    /// The plural name tables of an English client (the singular words never read them): a row that is only the data marker ":s",
+    /// ends in it ("Gem Box:s", the kr rows are "&lt;Korean name&gt;:s"), or holds Hangul is no plural name, and the client prints
+    /// the row as it is ("Gather &lt;Hangul&gt;:s (9/20)"). This client builds the plural from the singular English name
+    /// (<see cref="EnglishPlural"/>), the text before the marker when it is English. A row without the marker and without Hangul
+    /// stays as it is, and so does a name that is Hangul in the singular table too (no "s" after Korean). A marked row whose id
+    /// the singular table lacks reads empty, as the singular word does. The kr, jp and cn clients read no plural table.
+    /// </summary>
+    void FixPlurals(string name, string valueAttr, Dictionary<string, string> d)
+    {
+        string singular = name.ToLowerInvariant() switch { "itemnameplural" => "itemname", "npcnameplural" => "npcname", _ => null };
+        if (singular == null || valueAttr != "name" || d.Count == 0) return;
+        if ((Languages.FirstOrDefault() ?? "").ToLowerInvariant() is "kr" or "jp" or "cn") return;
+        IReadOnlyDictionary<string, string> names = null;
+        foreach (var (id, value) in d.ToList())
+        {
+            bool marked = value.EndsWith(":s", StringComparison.Ordinal);
+            if (!marked && !HasHangul(value)) continue;
+            string own = marked ? value[..^2].TrimEnd() : "";
+            string basis = own.Length != 0 && !HasHangul(own) ? own : (names ??= Shared(singular)).GetValueOrDefault(id, "");
+            if (basis.Length == 0) basis = own;
+            d[id] = HasHangul(basis) ? basis : EnglishPlural(basis);
+        }
+    }
+
+    /// <summary>Simple English plural of a name: consonant + y gives ies; ss, us, is, x, z, ch and sh give es; else s. A name already
+    /// plural (Knuckles, Boots) stays; a name that does not end in a letter stays, and one ending in a bracket ("Scroll (Top)")
+    /// takes the plural on the word before it ("Scrolls (Top)").</summary>
+    public static string EnglishPlural(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return name;
+        if (name[^1] == ')' && name.LastIndexOf(" (", StringComparison.Ordinal) is int p and > 0) return EnglishPlural(name[..p]) + name[p..];
+        if (!char.IsLetter(name[^1])) return name;
+        char c = char.ToLowerInvariant(name[^1]);
+        string lower = name.ToLowerInvariant();
+        if (c == 'y' && name.Length > 1 && "aeiou".IndexOf(lower[^2]) < 0 && char.IsLetter(name[^2])) return name[..^1] + "ies";
+        if (c == 's')
+            return lower.EndsWith("ss", StringComparison.Ordinal) || lower.EndsWith("us", StringComparison.Ordinal) || lower.EndsWith("is", StringComparison.Ordinal)
+                ? name + "es" : name;
+        if (c is 'x' or 'z' || lower.EndsWith("ch", StringComparison.Ordinal) || lower.EndsWith("sh", StringComparison.Ordinal)) return name + "es";
+        return name + "s";
+    }
+
+    [ThreadStatic] static HashSet<(string Table, string Attr)> expanding;
+
+    /// <summary>
+    /// CStringTable::Load (@0x141810f70, stringtable.cpp:631-647) loads every table of table/string.xml and then runs
+    /// CReservedWordTable::ReplaceObjectWords over each text that holds a "$", in place, so every reader of such a table gets the
+    /// names: the interact object actions' "$item:30001033$", the achievements' "$map:61000001$", the recommend contents'
+    /// "$dungeonTitle:N$" and the rest. Done here once per read for the rows a table's own client cache holds (<see cref="IsClientTable"/>,
+    /// the attribute its loader reads: "name", or the customValue's). A word whose table has words of its own reads replaced, as the
+    /// client's scan replaces inserted text again (FUN_1416fc320). A table (and attribute) read while its own words are being
+    /// expanded, which only a cycle of words could cause, is returned as it is, never expanded twice; the data has no such cycle
+    /// (a data test builds the word graph). $script and $quest read empty here (no script or quest table at this layer); no client
+    /// table holds either word in the KMS or GMS2 data.
+    /// </summary>
+    Dictionary<string, string> ExpandObjectWords(string name, string valueAttr, Dictionary<string, string> d)
+    {
+        if (!LoadsAttribute(name, valueAttr)) return d;
+        List<string> keys = null;
+        foreach (var (id, value) in d)
+            if (value != null && value.Contains('$')) (keys ??= new()).Add(id);
+        if (keys == null) return d;
+        expanding ??= new();
+        var key = (name.ToLowerInvariant(), valueAttr);
+        if (!expanding.Add(key)) return d;
+        try
+        {
+            var words = new ReservedWords(this, null);
+            foreach (var id in keys) d[id] = words.ReplaceObjectWords(d[id]);
+        }
+        finally { expanding.Remove(key); }
         return d;
     }
 
@@ -208,6 +292,15 @@ public sealed class GameStrings
     }
 
     HashSet<string> clientTables;
+    HashSet<(string Table, string Attr)> clientAttrs;
+
+    /// <summary>Whether the client's cache of the table reads <paramref name="attr"/> (CStringTable::FUN_141813c80: "name", or
+    /// the customValue parser's attribute, stringFieldEnterance's uiDescription).</summary>
+    public bool LoadsAttribute(string name, string attr)
+    {
+        if (!IsClientTable(name)) return false;
+        return clientAttrs.Contains((name.ToLowerInvariant(), attr));
+    }
 
     /// <summary>
     /// A table the client's CStringTable loads (the rows of table/string.xml that are available themselves: CStringTable::Load
@@ -223,9 +316,16 @@ public sealed class GameStrings
         if (clientTables == null)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var attrs = new HashSet<(string, string)>();
             if (TablePath.Resolve(packs, "string.xml") is { } path)
                 foreach (var k in Parse(packs.Read("Xml", path)).Root?.Elements("key") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n) set.Add(n);
+                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n)
+                    {
+                        set.Add(n);
+                        bool custom = string.Equals((string)k.Attribute("parser"), "customValue", StringComparison.Ordinal);
+                        attrs.Add((n.ToLowerInvariant(), custom ? (string)k.Attribute("parserValue") ?? "" : "name"));
+                    }
+            clientAttrs = attrs;
             clientTables = set;
         }
         return clientTables.Contains(name);
