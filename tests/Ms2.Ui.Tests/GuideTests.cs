@@ -542,6 +542,19 @@ public class GuideTests
         Assert.That(GuideDialogLookup.Resolve("GuideEvent", _ => null), Is.Null);
     }
 
+    /// <summary>The GMS clients' Mushking Royale windows (the game menu toggles them by UI id 0x4fc0 / 0x4fc1) are registered
+    /// from the start: a never-opened pass window meets the GMS2 guide event 600's isOpen 0 (the arrow at the menu entry).</summary>
+    [Test]
+    public void NeverOpenedSurvivalWindowsAreClosedDialogs()
+    {
+        foreach (var name in new[] { "MapleSurvivalDialog", "MapleSurvivalPassDialog" })
+        {
+            var d = GuideDialogLookup.Resolve(name, _ => null);
+            Assert.That(d, Is.Not.Null, name);
+            Assert.That(d.Hidden, Is.True, name);
+        }
+    }
+
     sealed class SlotWorld : GuideWorld
     {
         public bool Slotted;
