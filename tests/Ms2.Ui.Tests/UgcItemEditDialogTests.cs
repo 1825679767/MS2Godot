@@ -114,12 +114,14 @@ public class UgcItemEditDialogTests
             C.OnCallback("onChangeIndexImage", new object[] { 0 });
         }
 
-        /// <summary>The upload's picked file (ShowRenameBox needs one, uiugcitemeditdialog OnItemEditComplete).</summary>
-        public void PickFile()
+        /// <summary>The upload's picked file and, with <paramref name="prepared"/>, the chained icon upload PrepareUpload attaches when
+        /// the capture file is on disk (ShowRenameBox needs it, GetImage uiugcitemeditdialog.cpp:1998).</summary>
+        public void PickFile(bool prepared = true)
         {
             var up = M.Current;
             Assert.That(up, Is.Not.Null, "an upload after the image pick");
             Assert.That(up.Kind, Is.AnyOf(1, 2, 7));
+            if (prepared) up.ChainedImage ??= new UgcUploadCtrl { Kind = UgcManager.ItemIconKind };
             if (up.File != null) return;
             var f = new UgcUploadFile();
             f.Set("Ugc\\a.png", "a.png", 20, 20);
@@ -567,6 +569,28 @@ public class UgcItemEditDialogTests
         Assert.That(r.M.Current, Is.Not.SameAs(before), "a new upload");
         Assert.That(r.C.ItemId, Is.EqualTo(0), "the item cleared");
         Assert.That(r.C.IsClosed, Is.False);
+    }
+
+    /// <summary>ShowRenameBox (uiugcitemeditdialog.cpp:1998-2002): no box before the chained icon upload is attached; then the made
+    /// item's slot draws the captured icon (SetName of UGC_ICON_CAPTURE_FILE_FULL_PATH, CItem::GetIconPath item.cpp:2321) until the
+    /// box's button clears it (:2117).</summary>
+    [GameData]
+    [Test] public void TheRenameBoxItemShowsTheCapturedIconUntilItsButton() {
+        var r = new Rig();
+        r.Ready();
+        r.PickFile(prepared: false);
+        var made = r.MadeItem();
+        string designIcon = made.GetIconPath(r.C.Model.Tables);
+        r.C.ShowRenameBox(made);
+        Assert.That(r.Boxes, Is.Empty, "no chained icon upload yet");
+        r.PickFile();
+        r.C.ShowRenameBox(made);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That(r.M.CaptureFilePath, Is.Not.Empty.And.Not.EqualTo(designIcon));
+        Assert.That(r.Boxes[0].ItemEntry.Item.GetIconPath(r.C.Model.Tables), Is.EqualTo(r.M.CaptureFilePath));
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(made.Name, Is.Empty);
+        Assert.That(made.GetIconPath(r.C.Model.Tables), Is.EqualTo(designIcon));
     }
 
     [GameData]

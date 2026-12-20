@@ -898,17 +898,19 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     }
 
     /// <summary>
-    /// ShowRenameBox (@0x141b45180, uiugcitemeditdialog.cpp): only for an upload of kind 1, 2 or 7 with its image file (GetImage); the
-    /// made item's box (type 0x11, the cube text for kind 2) with the item entry under the name field's text; yes starts the next
-    /// upload (a failed start closes) and an edit closes, a new design starts again. STILL-OPEN: the made item's SetName of the common
-    /// resource's upload folder (the resource is not decoded).
+    /// ShowRenameBox (@0x141b45180, uiugcitemeditdialog.cpp:1990): only for an upload of kind 1, 2 or 7 with its chained icon upload
+    /// (GetImage, <see cref="UgcUploadCtrl.ChainedImage"/>); the made item takes the icon capture file as its name (SetName of the
+    /// common resource UGC_ICON_CAPTURE_FILE_FULL_PATH, :2001-2002), so its slot draws the captured icon; the box (type 0x11, the
+    /// cube text for kind 2) shows the item entry under the name field's text; yes clears the name (:2117), starts the next upload
+    /// (a failed start closes) and an edit closes, a new design starts again.
     /// </summary>
     public void ShowRenameBox(Ms2.Ui.Items.Item item)
     {
         if (item == null) return;
         var up = Manager.Current;
-        if (up == null || up.Kind is not (1 or 2 or 7) || up.File == null) return;
+        if (up == null || up.Kind is not (1 or 2 or 7) || up.ChainedImage == null) return;
         MadeItem = item;
+        item.Name = Manager.CaptureFilePath;
         string text = up.Kind == 2 ? ByKey("s_msg_ugc_item_edit_complete_cube") : Model.Tables.Common(0x2ee) ?? "";
         var box = MessageBoxQueue.CreateWithCallback(text, 0x11, OnRenameBox);
         box.SetItemEntry(item, ItemName(), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
@@ -918,6 +920,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     bool OnRenameBox(int button, MessageBoxData box)
     {
         if (button != 0) return true;
+        if (MadeItem != null) MadeItem.Name = "";
         MadeItem = null;
         if (!Manager.BeginUpload() || EditItemUid != 0) Close();
         else Restart();

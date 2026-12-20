@@ -37,6 +37,11 @@ public sealed class Item
     /// <summary>A worn item (the slot's itemEquip mark, LapenshardSlot::vfunc_8 lapenshardslot.cpp:348): set on items the
     /// owner builds from the worn lapenshards, not on bag items.</summary>
     public bool IsEquipped;
+    /// <summary>m_strName (CItem::SetName @0x140529fd0, item.cpp:969; "" from the constructor :709): the path
+    /// <see cref="GetIconPath(GameTables)"/> returns first. Its only writers are the UGC design dialogs: their result box sets the
+    /// upload's icon capture file (UGC_ICON_CAPTURE_FILE_FULL_PATH) on the made item and its button sets "" again
+    /// (uiugcitemeditdialog.cpp:2002, :2117; uiitemblueprintcreatedialog.cpp:5315, :5447).</summary>
+    public string Name = "";
 
     Item(ItemData data) { Data = data; }
 
@@ -71,7 +76,7 @@ public sealed class Item
     public string IconPath => Data.IconPath;
 
     /// <summary>
-    /// CItem::GetIconPath (@0x140528590, item.cpp:2319): when the item carries a gem whose vfunc_9 is non-zero
+    /// CItem::GetIconPath (@0x140528590, item.cpp:2319): a set <see cref="Name"/> first (:2321). Then, when the item carries a gem whose vfunc_9 is non-zero
     /// (CItemGem::FUN_1405a7c60, itemgem.cpp:1053) — among all 12 CGemBase subclasses in itemgem.h, only CGemPetSkin
     /// (type 11, @0x1405a9b20, itemgem.h:323) overrides it — returns CGemPetSkin::vfunc_10 (@0x1405a6c10,
     /// itemgem.cpp:895-905): CPetDataTable::Find(m_nPetId) -> GetItemId(1) -> CItemData::GetIconPath(), or "" when
@@ -80,9 +85,9 @@ public sealed class Item
     /// (item.cpp:2323-2328): the item data's icon when CUgcItemLook::FUN_1408934f0 (ugcdef.cpp:1570: uid 1 or state 1), else
     /// the look's local icon path, CUgcItemLook::GetLocalPath (@0x140892ec0, <see cref="UgcProductIcons.LocalPath"/>): the
     /// "./Custom/Download/Icon/" file of the design's itemicon PNG (or the blueprint icon).
-    /// STILL-OPEN: m_strName and GetMusicIconPath (score instrument icon) are not ported here.
+    /// STILL-OPEN: GetMusicIconPath (score instrument icon) is not ported here.
     /// </summary>
-    public string GetIconPath(GameTables tables) => GetIconPath(Record, Data, tables);
+    public string GetIconPath(GameTables tables) => Name is { Length: > 0 } name ? name : GetIconPath(Record, Data, tables);
 
     /// <summary>
     /// Ours: whether the downloaded icon of a UGC look is on disk; the game's answer also queues the download when it is not
