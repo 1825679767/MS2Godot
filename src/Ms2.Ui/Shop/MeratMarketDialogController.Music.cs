@@ -77,7 +77,9 @@ public sealed partial class MeratMarketDialogController
         if (musicSlider != null) Host.Set(musicSlider, "maximum", (double)Math.Max(1, seconds));
     }
 
-    /// <summary>OnModelCheck (@0x141306ed0): a selected play button starts the preview (then ApplyPreviewChanges), else stops it.</summary>
+    /// <summary>OnModelCheck (@0x141306ed0): a selected play button starts the preview (then ApplyPreviewChanges' music part,
+    /// ApplyMusicPose), else stops it. ApplyPreviewChanges' instrument branch re-applies the preview model, which ShowPreviewSlot has
+    /// already applied here.</summary>
     void OnModelCheck()
     {
         if (Host?.Entity == null || musicPlay == null) return;
@@ -102,6 +104,7 @@ public sealed partial class MeratMarketDialogController
     {
         if (Host?.Entity == null || musicSlider == null) return;
         StopMusicPreview(false);
+        shownMusicSecond = -1;   // the dragged slider may sit inside the shown second: SetModelTime re-aligns it (:6823-6828)
         SetModelTime((int)(float)(Rt.ToNumber(Host.Get(musicSlider, "value")) * 1000f));
     }
 
@@ -187,7 +190,8 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>SetModelTime (@0x141310e50): m_time "mm:ss" of <paramref name="ms"/> (FUN_141b706a0) and the slider at its
-    /// second when it is elsewhere. A second already shown is not written again.</summary>
+    /// second when it is elsewhere. A second already shown is not written again: only the tick calls it then, and the tick is the
+    /// one moving the slider; a drag (OnModelReset) forgets the shown second first.</summary>
     void SetModelTime(int ms)
     {
         if (musicTime == null) return;
