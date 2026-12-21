@@ -1188,7 +1188,7 @@ public sealed partial class EquipApplier
             copy.SetShaderParameter(ShaderParam.DecalColor[1], V(c.Secondary));
             copy.SetShaderParameter(ShaderParam.DecalColor[2], V(c.Tertiary));
         }
-        if (over == null) mesh.SetSurfaceOverrideMaterial(0, copy);
+        if (over == null) { mesh.SetSurfaceOverrideMaterial(0, copy); BoostMaterials.Swapped(); }   // a colour boost gathers the copy
         // a fade running on the mesh draws its blended copy of the surface's material: the decal goes on it too
         NodeFade.Resync(mesh);
     }
@@ -1343,7 +1343,7 @@ public sealed partial class EquipApplier
             }
             var copy = over ?? MaterialCopy.Of(sm);
             WriteDecal(copy, tex, null);
-            if (over == null) n.SetSurfaceOverrideMaterial(s, copy);
+            if (over == null) { n.SetSurfaceOverrideMaterial(s, copy); BoostMaterials.Swapped(); }
         }
         // a fade running on an opaque mesh draws its blended copy of the surface's material over every surface
         // (NodeFade.SwapOverride): the look goes on that copy too, so it shows at once. The client's fade (SetNodeAlpha
@@ -2044,7 +2044,7 @@ public sealed partial class EquipApplier
         if (c0 is { } a) copy.SetShaderParameter(ShaderParam.Color0, V(a));
         if (c1 is { } b) copy.SetShaderParameter(ShaderParam.Color1, V(b));
         if (c2 is { } c) copy.SetShaderParameter(ShaderParam.Color2, V(c));
-        if (over == null) n.SetSurfaceOverrideMaterial(0, copy);
+        if (over == null) { n.SetSurfaceOverrideMaterial(0, copy); BoostMaterials.Swapped(); }
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the colours
         // the surface shows go on it too (SetNodeAlpha leaves the dye as it is); those under a texture override do not show
         NodeFade.Resync(n);

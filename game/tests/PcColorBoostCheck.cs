@@ -6,6 +6,7 @@ using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui.Skills;
+using Ms2Godot.Look;
 using Ms2Godot.Net;
 
 namespace Ms2Godot.Tests;
@@ -18,6 +19,9 @@ namespace Ms2Godot.Tests;
 ///   no freed material, the material put back shows the running scale, and the boost's end leaves every drawn material at 1;
 /// - a hit, then the override's start before the boost's end and its end after it: the override's copies show the running
 ///   scale, the boost's end leaves them at 1, and the material put back at the override's end is at 1 too;
+/// - a mesh put in the INSTANCE_PARAMS form during the boost (ModelBuilder.UseInstanceParams: a fade or a chaos layer going
+///   on), and a face frame's layer put on and taken off during it (FaceTexture), are written from the next tick and left at 1
+///   at the end (a copy made mid-boost carries the boost's value at the copy);
 /// - a tick with no swap allocates nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -37,6 +41,16 @@ public partial class PcColorBoostCheck : Node3D
                 for (var p = mi.GetActiveMaterial(s) as ShaderMaterial; p != null; p = p.NextPass as ShaderMaterial)
                     if (ModelBuilder.IsCharacterShader(p.Shader)) into.Add(($"{mi.Name}/{s}", p));
         for (int c = 0; c < n.GetChildCount(); c++) Drawn(n.GetChild(c), into);
+    }
+
+    /// <summary>The meshes under <paramref name="n"/> that draw a character material on their first surface.</summary>
+    static List<MeshInstance3D> Meshes(Node n, List<MeshInstance3D> into = null)
+    {
+        into ??= new List<MeshInstance3D>();
+        if (n is MeshInstance3D mi && mi.Mesh != null && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+            && mi.GetActiveMaterial(0) is ShaderMaterial sm && ModelBuilder.IsCharacterShader(sm.Shader)) into.Add(mi);
+        for (int c = 0; c < n.GetChildCount(); c++) Meshes(n.GetChild(c), into);
+        return into;
     }
 
     static float BoostOf(ShaderMaterial m)
@@ -133,6 +147,45 @@ public partial class PcColorBoostCheck : Node3D
             actor.RemoveChild(fx);
             fx.Free();
             AllAt(actor, 1f, "2 override off");
+        }
+
+        // 4. the meshes take the INSTANCE_PARAMS form during the boost: the copies are written, and left at 1
+        {
+            var boost = new PcColorBoost();
+            boost.Hit(30, actor, null);
+            Tick(boost, 30 + mid * 0.5, "4 first");
+            int calls = 0;
+            foreach (var mi in Meshes(actor)) { ModelBuilder.UseInstanceParams(mi); calls++; }
+            Check(calls > 0, "4: no mesh");
+            Tick(boost, 30 + mid, "4 instance form on");
+            Check(boost.Scale != 1f, "4: the boost is not running");
+            AllAt(actor, boost.Scale, "4 instance form on");
+            Tick(boost, 30 + end, "4 end");
+            AllAt(actor, 1f, "4 end");
+        }
+
+        // 5. a face frame's layer goes on and comes off during the boost
+        {
+            MeshInstance3D face = null;
+            foreach (var mi in Meshes(actor)) { face = mi; break; }
+            face.SetMeta("mesh", "boost_face");
+            var frame = new FaceTexture(actor, builder);
+            var boost = new PcColorBoost();
+            boost.Hit(40, actor, null);
+            Tick(boost, 40 + mid * 0.5, "5 first");
+            Check(frame.Show("boost_face", "", ""), "5: the frame did not show");
+            Tick(boost, 40 + mid, "5 frame on");
+            Check(boost.Scale != 1f, "5: the boost is not running");
+            AllAt(actor, boost.Scale, "5 frame on");
+            frame.Stop();
+            Tick(boost, 40 + late, "5 frame off");
+            AllAt(actor, boost.Scale, "5 frame off");
+            Check(frame.Show("boost_face", "", ""), "5: the frame did not show again");
+            Tick(boost, 40 + end, "5 end");
+            AllAt(actor, 1f, "5 end, frame on");
+            frame.Stop();
+            AllAt(actor, 1f, "5 end, frame off");
+            face.RemoveMeta("mesh");
         }
 
         // 3. a running boost's tick with no swap allocates nothing
