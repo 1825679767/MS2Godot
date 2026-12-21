@@ -187,6 +187,23 @@ public class MicrogameManagerTests
         Assert.That(e.Boxes.Last().Seconds, Is.EqualTo(20));
     }
 
+    [TestCase(MicrogameManager.RpsRequestTag, 20, 0)]
+    [TestCase(MicrogameManager.RpsWaitingTag, 20, 0x20)]
+    [TestCase(MicrogameManager.DanceRequestTag, 20, 0)]
+    [TestCase(MicrogameManager.DanceWaitingTag, 20, 0x20)]
+    [TestCase(MicrogameManager.BannerCloseTag, 0, 0)]
+    public void NoMicrogameBoxIsAnsweredByEnter(string tag, int seconds, int label)
+    {
+        var got = new List<int>();
+        var box = new MicrogameBox(tag, "text", "", 0, 4, seconds, label).Create(got.Add, "label");
+        Assert.That(box.EnterAllowed, Is.False);
+        Assert.That((box.Type, box.Msg, box.Extra, box.Modaless, box.NoInputBlock), Is.EqualTo((1, "text", tag, true, true)));
+        Assert.That(box.HasTimer, Is.EqualTo(seconds > 0));
+        Assert.That(box.Btn0 == "label", Is.EqualTo(label != 0));
+        Assert.That(box.InvokeCallback(1, null), Is.True);
+        Assert.That(got, Is.EqualTo(new[] { 1 }), "the button goes to the owner");
+    }
+
     [Test]
     public void APlayerNotInTheFieldIsIgnored()
     {

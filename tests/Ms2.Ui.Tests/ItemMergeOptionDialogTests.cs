@@ -59,7 +59,7 @@ public class ItemMergeOptionDialogTests
             C.Notice = Notices.Add;
             C.MissingBox = Missing.Add;
             C.ChatLine = Chat.Add;
-            C.ShowData = Boxes.Add;
+            C.ShowData = b => { Boxes.Add(b); Assert.That(b.EnterAllowed, Is.False, "Enter answers box " + b.Type + ": " + b.Msg); };   // FUN_141a024a0(0)
             C.Text = k => k;
             C.ItemName = id => "item" + id;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);

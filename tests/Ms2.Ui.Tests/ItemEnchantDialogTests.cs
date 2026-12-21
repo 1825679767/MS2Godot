@@ -50,7 +50,7 @@ public class ItemEnchantDialogTests
             Book.CanEnchantItem = i => true;
             C = new ItemEnchantDialogController
             {
-                Book = Book, ShowData = Boxes.Add,
+                Book = Book, ShowData = b => { Boxes.Add(b); Assert.That(b.EnterAllowed, Is.False, "Enter answers box " + b.Type + ": " + b.Msg); },   // every box of this window: FUN_141a024a0(0)
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
             C.NoticeText += Notices.Add;

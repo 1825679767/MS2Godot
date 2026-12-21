@@ -96,14 +96,7 @@ public partial class HudScene
         book.InviteNameCheck = name => ClubBook.CheckInviteName(name, book.LocalName(), CommunityChecker());   // CheckName @0x141276c80
         void Notice(string text) => SystemNoticeText(text);
         void Chat(string text, int channel) => ChatLog.AddSystemLine(text, channel);       // the channel is the log kind: 0xf is the notice "club" switch, 0x14 SystemNotice
-        void Box(string text, Action<int> answer)
-        {
-            var box = MessageBoxQueue.CreateWithCallback(text, 1, (button, _) => { answer(button); return true; });
-            box.SetTimer(Ms2.Ui.ClubBook.BoxSeconds, 1, MessageBoxData.Common(0x2b8));
-            box.NoInputBlock = true;
-            box.Modaless = true;
-            MessageBoxQueue.Show(box);
-        }
+        void Box(string text, Action<int> answer) => MessageBoxQueue.Show(ClubAnswerBox.Create(text, answer));
         Action refresh = () => { if (ClubOpen) club.RefreshData(); };
         book.Refresh += refresh;
         book.Notice += Notice;
