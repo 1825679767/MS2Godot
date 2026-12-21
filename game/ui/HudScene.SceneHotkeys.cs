@@ -62,7 +62,7 @@ public partial class HudScene
             var shot = NewScreenshot();
             var img = GetViewport()?.GetTexture()?.GetImage();
             if (img == null || img.IsEmpty()) { img?.Dispose(); return ""; }
-            System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img));
+            SaveScreenshotInBackground(shot, img);
             return shot.File;
         }
         catch (Exception ex)
@@ -85,7 +85,7 @@ public partial class HudScene
             var shot = NewScreenshot();
             var img = await CharacterListScene.CaptureField(this);
             if (img == null || img.IsEmpty() || !IsInstanceValid(this) || !IsInsideTree()) { img?.Dispose(); return; }
-            System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img));
+            SaveScreenshotInBackground(shot, img);
         }
         catch (Exception ex)
         {
@@ -116,6 +116,10 @@ public partial class HudScene
         int channel = Ms2Godot.Net.LiveSession.Instance != null ? LiveChannel() : 0;
         return new ScreenshotPlace(inField ? MapName() : "", inField ? XblockFieldId() : 0, channel, time);
     }
+
+    /// <summary>Saves <paramref name="img"/> on a pool thread (<see cref="SaveScreenshotOffThread"/>), which disposes it.</summary>
+    void SaveScreenshotInBackground(PendingScreenshot shot, Image img) =>
+        System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img));
 
     void SaveScreenshotOffThread(PendingScreenshot shot, Image img)
     {
