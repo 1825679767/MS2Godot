@@ -108,7 +108,13 @@ public sealed class UiModel
 {
     public readonly PlayerState Player;
     public readonly FieldState Field = new();
-    public readonly GameTables Tables;
+    /// <summary>The tables the model reads. Fixed for a model made per window; a session layer's model (message box, tooltip)
+    /// takes the new language's tables at our language switch (<see cref="UseTables"/>).</summary>
+    public GameTables Tables { get; private set; }
+
+    /// <summary>Ours (the client applies a language change at the next start): the model reads <paramref name="tables"/>
+    /// from now on. Main thread.</summary>
+    public void UseTables(GameTables tables) => Tables = tables ?? GameTables.Empty;
     /// <summary>CKeyTable: the keys and their bound actions (key captions on the quick slots).</summary>
     public KeyTable Keys { get => keys ??= KeyTable.CreateEmpty(); set => keys = value; }
     KeyTable keys;     // made on the first read: most models are given their own table

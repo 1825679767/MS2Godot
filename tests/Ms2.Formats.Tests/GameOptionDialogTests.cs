@@ -131,6 +131,9 @@ public class GameOptionDialogTests
         public readonly HashSet<string> Files = new();
         public bool FileExists(string path) => Files.Contains(path);
         public void TextNotice(string text) => Log.Add("text " + text);
+        public LanguageSwitch Switch = LanguageSwitch.Restart;
+        public readonly List<int> Switched = new();
+        public LanguageSwitch SwitchLanguage(int language) { Switched.Add(language); return Switch; }
         public void NextMessageBox() => Log.Add("next box");
         public int PadKind;
         public int GetPadKind() => PadKind;
@@ -276,7 +279,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth" or "responsive_rope" or "void_fall_fade"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
@@ -650,6 +653,37 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ScreenshotsSectionHasDetailsMapNameAndShiftRows()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        // off: the file and its name as before; Shift+screenshot hides the UI unless turned off
+        Assert.That(iface.Value("screenshot_details"), Is.False);
+        Assert.That(iface.Value("screenshot_map_name"), Is.False);
+        Assert.That(iface.Value("screenshot_shift_no_ui"), Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("screenshot_shift_no_ui"), Is.True);
+        // the rows sit under the Screenshots header, after the PNG row (each with its note row below it)
+        var names = iface.Rows.Where(r => r.Kind != OwnRowKind.Note).Select(r => r.Kind == OwnRowKind.Header ? "#" + r.Text : r.Name).ToList();
+        int at = names.IndexOf("#Screenshots");
+        Assert.That(names.GetRange(at, 5), Is.EqualTo(new[] { "#Screenshots", "m_screenshotPng", "m_screenshotDetails", "m_screenshotMapName", "m_screenshotShiftNoUi" }));
+        h.T.Selected["m_screenshotDetails"] = true;
+        h.T.Selected["m_screenshotMapName"] = true;
+        h.T.Selected["m_screenshotShiftNoUi"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "screenshot_details=True", "screenshot_map_name=True", "screenshot_shift_no_ui=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "screenshot_details=False", "screenshot_map_name=False", "screenshot_shift_no_ui=True" }));
+        // the options search finds them by what they do
+        foreach (var o in ExperimentalOptionPage.Options)
+            if (o.Key is "screenshot_details") Assert.That(o.Note, Does.Contain("map").And.Contain("channel"));
     }
 
     [TestCase("talk_single_click", "m_talkSingleClick")]
@@ -1142,6 +1176,66 @@ public class GameOptionDialogTests
         p.Save();
         Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"));
         Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6));
+    }
+
+    [Test]
+    public void LanguageChangeGoesToTheHostAfterTheStore()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 2;   // PT
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.EqualTo(new[] { 6 }), "one switch, to the chosen language");
+        Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6), "stored");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty, "switched at once: no restart notice");
+    }
+
+    [Test]
+    public void LanguageSwitchAtTheNextSceneSaysSo()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.NextScene };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 1;   // DE
+        p.ReadControls();
+        p.Save();
+        Assert.That(Ms2.Formats.World.GameStrings.OwnFlashText.ContainsKey(LanguageOptionPage.LanguageNextSceneKey),
+            "the notice is one of our own keys (translation file, docs/translations.md)");
+        string own = ((IGameOptionDialogHost)h).OwnText(LanguageOptionPage.LanguageNextSceneKey);
+        Assert.That(own, Is.Not.EqualTo(LanguageOptionPage.LanguageNextSceneKey).And.Not.Empty, "our English for the notice");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.EqualTo(new[] { "text " + own }), "one notice, ours");
+        Assert.That(h.Log, Does.Not.Contain("text s_gameoption_voice_select_restart"));
+    }
+
+    [Test]
+    public void AVoiceChangeStillAsksForARestartWhenTheLanguageSwitches()
+    {
+        var h = new FakeHost { Region = 3, LocaleData = CnRow, RunningVoice = 3, Switch = LanguageSwitch.Now };
+        h.Opt.LanguageOption.LanguageIndex = 3;
+        h.Opt.LanguageOption.VoiceIndex = 3;
+        h.Files.UnionWith(LanguageOptionPage.KorVoiceFiles);
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_voiceSelect"] = 1;   // kr, its sound files there
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty, "the language did not change");
+        Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"), "the voice needs the restart");
+        Assert.That(h.Opt.LanguageOption.VoiceIndex, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AnUnchangedLanguageIsNotSwitched()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty);
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty);
     }
 
     [Test]
@@ -2918,6 +3012,9 @@ public class GameOptionDialogTests
             ["system_cursor"] = OwnOptionTab.Interface,
             ["tooltip_delay"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
+            ["screenshot_details"] = OwnOptionTab.Interface,
+            ["screenshot_map_name"] = OwnOptionTab.Interface,
+            ["screenshot_shift_no_ui"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
             ["tts_chat"] = OwnOptionTab.Interface,

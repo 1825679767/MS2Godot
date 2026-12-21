@@ -12,11 +12,12 @@ namespace Ms2Godot.Ui;
 /// UISceneGame::vfunc_13 (@0x141ac7650, uiscenegame.cpp:249-275), UISceneGame::vfunc_14 (@0x141ac7830,
 /// uiscenegame.cpp:279-287), and UISceneGameScreenShot (@0x141acd290, uiscenegame.cpp:1689-1765):
 /// Left Ctrl+T (UI hide 0x6200020), Left Ctrl+U (step UI visibility 0..3), Left Ctrl+Alt+U (cursor toggle),
-/// and action 0x493ef (JPEG screenshot into user://screenshot).
+/// and action 0x493ef (JPEG screenshot into user://screenshot; ours: Shift with it, the scene without UI, and the map,
+/// channel and time in the file or its name, <see cref="ScreenshotDetails"/>).
 /// </summary>
 public partial class HudScene
 {
-    static int screenshotCounter;
+    static readonly ScreenshotTurns screenshotTurns = new();
     bool cursorHiddenByHotkey;
 
     /// <summary>UISceneGame::vfunc_13 player hotkeys; returns true when consumed.</summary>
@@ -33,10 +34,12 @@ public partial class HudScene
         return SceneGameHotkeys.TryHandle(
             dik, leftCtrl, leftAlt, Ms2.Ui.InputBlock.Active,
             region, gmLevel, hudModel?.Keys != null ? hudModel.Keys.IsKeyBoundToAction : null, MovieLayerHost.Layers,
-            ToggleCursorVisible, TakeGameScreenshotAction, TogglePhotoModeAction, IsPhotoModeActive);
+            ToggleCursorVisible, TakeGameScreenshotAction, TogglePhotoModeAction, IsPhotoModeActive,
+            k.ShiftPressed, Settings.ScreenshotShiftNoUi ? TakeSceneScreenshotAction : null);
     }
 
     void TakeGameScreenshotAction() => TakeGameScreenshot();
+    void TakeSceneScreenshotAction() => TakeSceneScreenshot();
     void TogglePhotoModeAction() => TogglePhotoMode();
 
     /// <summary>FUN_141b91b20 (@0x141b91b20, windowservice.cpp:416-422): toggles the mouse cursor visibility.</summary>
@@ -56,14 +59,11 @@ public partial class HudScene
     {
         try
         {
-            bool png = Settings.ScreenshotPng;
-            string dir = ProjectSettings.GlobalizePath("user://screenshot");
-            int n = System.Threading.Interlocked.Increment(ref screenshotCounter) - 1;
-            string file = Path.Combine(dir, SceneGameHotkeys.FormatScreenshotFileName(DateTime.Now, n, png));
             var img = GetViewport()?.GetTexture()?.GetImage();
             if (img == null || img.IsEmpty()) { img?.Dispose(); return ""; }
-            System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(dir, file, img, png));
-            return file;
+            var shot = NewScreenshot();
+            SaveScreenshotInBackground(shot, img);
+            return shot.File;
         }
         catch (Exception ex)
         {
@@ -72,20 +72,100 @@ public partial class HudScene
         }
     }
 
-    void SaveScreenshotOffThread(string dir, string file, Image img, bool png)
+    /// <summary>
+    /// Ours (Shift with the screenshot key, <see cref="Settings.ScreenshotShiftNoUi"/>): the 3D scene without any UI, drawn
+    /// once more through a copy of the camera (<see cref="CharacterListScene.CaptureField"/>, as the loading screen's
+    /// GetScreenshotBuffer(1) shot), so no UI layer blinks; saved and announced like <see cref="TakeGameScreenshot"/>.
+    /// The file's name and details are those of the key press. One runs at a time (<see cref="ScreenshotTurns"/>): a press
+    /// while one is busy is dropped.
+    /// </summary>
+    internal async void TakeSceneScreenshot()
     {
-        string warn = null;
+        if (!screenshotTurns.TryBeginCapture()) return;
+        PendingScreenshot shot = default;
+        bool saving = false;
         try
         {
-            Directory.CreateDirectory(dir);
+            shot = NewScreenshot();
+            var img = await CharacterListScene.CaptureField(this);
+            if (img == null || img.IsEmpty() || !IsInstanceValid(this) || !IsInsideTree()) { img?.Dispose(); screenshotTurns.GiveBack(shot.N); return; }
+            SaveScreenshotInBackground(shot, img, screenshotTurns.EndCapture);
+            saving = true;
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning("screenshot: " + ex.Message);
+        }
+        finally
+        {
+            if (!saving) screenshotTurns.EndCapture();
+        }
+    }
+
+    /// <summary>One shot's file and, with <see cref="Settings.ScreenshotDetails"/>, the details written into it.</summary>
+    readonly record struct PendingScreenshot(string Dir, string File, bool Png, ScreenshotPlace? Details, int N);
+
+    PendingScreenshot NewScreenshot()
+    {
+        bool png = Settings.ScreenshotPng, details = Settings.ScreenshotDetails, mapName = Settings.ScreenshotMapName;
+        string dir = ProjectSettings.GlobalizePath("user://screenshot");
+        int n = screenshotTurns.Take();
+        var now = DateTimeOffset.Now;
+        ScreenshotPlace place = details || mapName ? ScreenshotPlaceNow(now) : default;
+        string name = mapName
+            ? ScreenshotDetails.FileName(now.DateTime, n, png, place.MapName)
+            : SceneGameHotkeys.FormatScreenshotFileName(now.DateTime, n, png);
+        return new PendingScreenshot(dir, Path.Combine(dir, name), png, details ? place : null, n);
+    }
+
+    /// <summary>The field's map name and id and the live channel (0 offline) at <paramref name="time"/>; no map outside a field.</summary>
+    ScreenshotPlace ScreenshotPlaceNow(DateTimeOffset time)
+    {
+        bool inField = !string.IsNullOrEmpty(xblock);
+        int channel = Ms2Godot.Net.LiveSession.Instance != null ? LiveChannel() : 0;
+        return new ScreenshotPlace(inField ? MapName() : "", inField ? XblockFieldId() : 0, channel, time);
+    }
+
+    /// <summary>Saves <paramref name="img"/> on a pool thread (<see cref="SaveScreenshotOffThread"/>), which disposes it;
+    /// <paramref name="done"/> runs there once the save ended, saved or not.</summary>
+    void SaveScreenshotInBackground(PendingScreenshot shot, Image img, Action done = null) =>
+        System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img, done));
+
+    /// <summary>A save that writes no file gives its number back (<see cref="ScreenshotTurns.GiveBack"/>).</summary>
+    void SaveScreenshotOffThread(PendingScreenshot shot, Image img, Action done)
+    {
+        try { SaveScreenshotOffThread(shot, img); }
+        finally { done?.Invoke(); }
+    }
+
+    void SaveScreenshotOffThread(PendingScreenshot shot, Image img)
+    {
+        string warn = null;
+        bool saved = false;
+        try
+        {
+            Directory.CreateDirectory(shot.Dir);
+            byte[] bytes = null;
             lock (EngineCalls.Gate)
             {
                 if (EngineCalls.Closed) return;
-                var err = png ? img.SavePng(file) : img.SaveJpg(file);
+                Error err = Error.Ok;
+                if (shot.Details == null) err = shot.Png ? img.SavePng(shot.File) : img.SaveJpg(shot.File);
+                else bytes = shot.Png ? img.SavePngToBuffer() : img.SaveJpgToBuffer();   // SaveJpg's default quality 0.75
                 img.Dispose();
                 img = null;
-                if (err == Error.Ok)
-                    Callable.From(() => OnScreenshotSaved(file)).CallDeferred();
+                if (err != Error.Ok) return;
+            }
+            if (bytes != null)
+            {
+                if (bytes.Length == 0) return;
+                File.WriteAllBytes(shot.File, ScreenshotDetails.WithDetails(bytes, shot.Png, shot.Details.Value));
+            }
+            saved = true;
+            lock (EngineCalls.Gate)
+            {
+                if (!EngineCalls.Closed)
+                    Callable.From(() => OnScreenshotSaved(shot.File)).CallDeferred();
             }
         }
         catch (Exception ex)
@@ -96,6 +176,7 @@ public partial class HudScene
                 if (!EngineCalls.Closed) { img?.Dispose(); img = null; }
             }
         }
+        if (!saved) screenshotTurns.GiveBack(shot.N);
         if (warn != null) EngineCalls.Warn("screenshot: " + warn);
     }
 

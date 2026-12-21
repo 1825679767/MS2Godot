@@ -15,7 +15,9 @@ namespace Ms2Godot.Ui;
 public sealed class GameOptionHost : IGameOptionDialogHost
 {
     readonly PackSet packs;
-    readonly Func<string, string> common;
+    /// <summary>The common strings; a switch at once (<see cref="SwitchLanguage"/>) takes the new language's, so the notice
+    /// shown after it (the voice restart) is in the new language. The box lives on the session layer and stays over the reload.</summary>
+    Func<string, string> common;
     readonly GraphicOptionTable table;
     XDocument defaults;
     bool defaultsRead;
@@ -129,6 +131,27 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// <summary>GFxSceneService::GetSceneId: 0 in a field (none of the simple-mode scenes); the login scene (0x6200009) and
     /// character select (0x620000d) set theirs (<see cref="FrontEndOptions"/>).</summary>
     public int SceneId { get; init; }
+
+    /// <summary>Ours: the scene's own reload for a language switch (login and character select build their UI again, run
+    /// deferred after the save); null where the UI cannot be built again in the session (the field's HUD).</summary>
+    public Action ReloadForLanguage { get; set; }
+
+    /// <summary>Ours: a scene with <see cref="ReloadForLanguage"/> switches at once and builds its UI again; the field keeps
+    /// the language for the next scene change (<see cref="GameOptions.SwitchLanguageLater"/>); a language the data does not
+    /// offer keeps the client's restart.</summary>
+    public LanguageSwitch SwitchLanguage(int language)
+    {
+        if (SceneId != 0 && ReloadForLanguage is { } reload && GameOptions.SwitchLanguageNow(language))
+        {
+            common = new GameStrings(packs, GameOptions.StringLanguage).Common();
+            Callable.From(reload).CallDeferred();
+            return LanguageSwitch.Now;
+        }
+        return GameOptions.SwitchLanguageLater(language) ? LanguageSwitch.NextScene : LanguageSwitch.Restart;
+    }
+
+    /// <summary>Ours: one of our own keys in the language in use (the Flash table with our translation file and English).</summary>
+    public string OwnText(string key) => new UiAssets(packs).Str(key);
 
     /// <summary>CGuideManager::IsRestricted (@0x14138c900): a running guide event holds the limit; none offline (no guide).</summary>
     public bool GuideRestricted(int n) => n >= 0 && n < Ms2.Ui.Guide.GuideManager.LimitCount

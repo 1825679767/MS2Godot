@@ -16,6 +16,8 @@ namespace Ms2.Ui.Hud;
 /// (UISceneGameScreenShot, uiscenegame.cpp:1689-1765).</item>
 /// <item>Action 0x493ef (screenShot) without Left Ctrl: take a JPEG screenshot (TakeScreenshotJpg @0x141850100,
 /// textureutil.cpp:1025-1068).</item>
+/// <item>Ours, not the client's: Shift with the screenshot key saves the scene without the UI (the option's handler,
+/// <c>takeScreenshotWithoutUi</c>; without one Shift changes nothing, as before).</item>
 /// </list>
 /// </summary>
 public static class SceneGameHotkeys
@@ -52,7 +54,9 @@ public static class SceneGameHotkeys
         Action toggleCursor,
         Action takeScreenshot,
         Action togglePhotoMode = null,
-        Func<bool> isPhotoModeActive = null)
+        Func<bool> isPhotoModeActive = null,
+        bool shiftDown = false,
+        Action takeScreenshotWithoutUi = null)
     {
         if (inputBlocked) return false;
         if (leftCtrlDown)
@@ -83,7 +87,9 @@ public static class SceneGameHotkeys
         }
         if (isKeyBoundToAction != null && isKeyBoundToAction(key, ScreenshotAction))
         {
-            takeScreenshot?.Invoke();
+            // ours: Shift with the screenshot key saves the scene without the UI when the option gives a handler
+            if (shiftDown && takeScreenshotWithoutUi != null) takeScreenshotWithoutUi();
+            else takeScreenshot?.Invoke();
             return true;
         }
         if (togglePhotoMode != null && isKeyBoundToAction != null && isKeyBoundToAction(key, KeyTable.PhotoModeAction))

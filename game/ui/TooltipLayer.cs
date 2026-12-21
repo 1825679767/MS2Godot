@@ -18,6 +18,8 @@ public partial class TooltipLayer : CanvasLayer
 
     TooltipController controller;
     MovieDialog movie;
+    UiAssets layerAssets;
+    UiModel layerModel;   // the movie's model, whose tables follow our language switch
     As3View view;
     Viewport sizeSource;
 
@@ -44,7 +46,9 @@ public partial class TooltipLayer : CanvasLayer
         UiCode.Load(Settings.DataDir);
         controller = new TooltipController();
         TooltipDelay.Mode = Settings.TooltipDelay;
-        movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
+        layerAssets = assets;
+        layerModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
+        movie = new MovieDialog(assets, controller, layerModel, root.Size) { OwnMovie = true };
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys; the mouse comes through _Input
         AddChild(movie);
@@ -59,6 +63,8 @@ public partial class TooltipLayer : CanvasLayer
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
         MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
+        GameOptions.LanguageSwitched += FollowLanguage;
+        FollowLanguage();   // a switch between Build and the deferred add
         Visible = !MovieLayerHost.Layers.MoviesHidden;
         Relayout();
     }
@@ -68,8 +74,17 @@ public partial class TooltipLayer : CanvasLayer
     /// the movie's own, apart from the tooltip's shown state.</summary>
     void MoviesHiddenChanged(bool hidden) => Visible = !hidden;
 
+    /// <summary>Ours: after our language switch the tooltips read the new language's tables (item, skill and buff text), as
+    /// the message box layer does (<see cref="MessageBoxLayer"/>); the movie's own text reads the shared assets' language.</summary>
+    void FollowLanguage()
+    {
+        if (layerAssets != null && layerModel != null && layerModel.Tables != GameTables.Shared(layerAssets.Packs, layerAssets.Language))
+            layerModel.UseTables(GameTables.Shared(layerAssets.Packs, layerAssets.Language));
+    }
+
     public override void _ExitTree()
     {
+        GameOptions.LanguageSwitched -= FollowLanguage;
         MovieLayerHost.Layers.MoviesHiddenChanged -= MoviesHiddenChanged;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         if (UiHost.Tooltips == controller) UiHost.Tooltips = null;

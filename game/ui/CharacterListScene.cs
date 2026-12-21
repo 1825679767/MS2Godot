@@ -403,7 +403,11 @@ public partial class CharacterListScene : LobbyFieldScene
     /// uicharacterlistdialog.cpp:2211): OpenDialog(0x4ef3), simple in this scene (0x620000d).</summary>
     void OpenGameOption()
     {
-        if (options == null) AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Lobby)));
+        if (options == null)
+        {
+            AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Lobby)));
+            options.Host.ReloadForLanguage = ReloadForLanguage;
+        }
         options.Open();
     }
 
@@ -602,6 +606,13 @@ public partial class CharacterListScene : LobbyFieldScene
         var image = drawn && IsInstanceValid(sub) && sub.IsInsideTree() ? sub.GetTexture().GetImage() : null;
         if (IsInstanceValid(sub)) sub.QueueFree();
         return image;
+    }
+
+    /// <summary>Ours: a language switch from the options builds the scene again in the new language, the selection kept and
+    /// faded over as on a map change.</summary>
+    void ReloadForLanguage()
+    {
+        if (IsInstanceValid(this) && IsInsideTree()) CrossfadeReload();
     }
 
     void Reload()

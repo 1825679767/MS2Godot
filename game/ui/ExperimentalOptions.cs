@@ -143,6 +143,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "stair_smooth" => Settings.StairSmooth,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
+        "screenshot_details" => Settings.ScreenshotDetails,
+        "screenshot_map_name" => Settings.ScreenshotMapName,
+        "screenshot_shift_no_ui" => Settings.ScreenshotShiftNoUi,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
         "meso_pickup_sum" => Settings.MesoPickupSum,
@@ -273,6 +276,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "stair_smooth": Settings.StairSmooth = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case "screenshot_details": Settings.ScreenshotDetails = on; break;
+            case "screenshot_map_name": Settings.ScreenshotMapName = on; break;
+            case "screenshot_shift_no_ui": Settings.ScreenshotShiftNoUi = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
             case "meso_pickup_sum": Settings.MesoPickupSum = on; break;
