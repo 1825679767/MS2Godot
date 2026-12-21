@@ -345,11 +345,11 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public bool MouseCameraMode => Field.Active?.MouseMode ?? false;
 
     public void PageMessageBox(int stringId, string tag, OptionPage listener) =>
-        MessageBoxQueue.ShowMessageBox(Common(stringId), 1, new Listener(listener.OnMessage, false), tag);
+        MessageBoxQueue.ShowMessageBox(Common(stringId), 1, new Listener(listener.Answer, false), tag);
 
     /// <summary>ShowMessageBox(text, type, page, tag) for the key edit's questions and notices. The listener is made per box.</summary>
     public void PageTextBox(string text, int type, string tag, OptionPage listener) =>
-        MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.OnMessage, false), tag);
+        MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.Answer, false), tag);
 
     public long NowMs => System.Environment.TickCount64;
 

@@ -634,6 +634,79 @@ public sealed class OwnOptionSlice
         }
     }
 
+    /// <summary>Resets the row of control <paramref name="control"/> (a check box, slider, dropdown or a dropdown's custom
+    /// input) to its default, as Reset does for the whole tab: a pending change that OK or Apply keeps. False when the
+    /// tab has no shown row of that control or the row is greyed.</summary>
+    public bool ResetRow(string control)
+    {
+        if (string.IsNullOrEmpty(control)) return false;
+        Load();
+        for (int i = 0; i < bools.Length; i++)
+        {
+            if (bools[i].Control != control) continue;
+            if (!shown[i] || locks[i] != null) return false;
+            values[i] = store.DefaultOf(bools[i].Key);
+            return true;
+        }
+        for (int i = 0; i < sliders.Length; i++)
+        {
+            if (sliders[i].Control != control) continue;
+            if (!sliderShown[i] || sliderLocks[i] != null) return false;
+            sliderValues[i] = sliders[i].Default;
+            return true;
+        }
+        for (int i = 0; i < ints.Length; i++)
+        {
+            if (ints[i].Control != control && ints[i].CustomControl != control) continue;
+            if (!intShown[i] || intLocks[i] != null) return false;
+            intValues[i] = ints[i].Default;
+            return true;
+        }
+        for (int i = 0; i < choices.Length; i++)
+        {
+            if (choices[i].Control != control) continue;
+            if (!choiceShown[i] || choiceLocks[i] != null) return false;
+            var c = choices[i];
+            if (c.IsDynamicString)
+            {
+                choiceStringValues[i] = c.DefaultStringValue;
+                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], c.DefaultStringValue);
+            }
+            else choiceValues[i] = c.DefaultValue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Resets every row under section header <paramref name="header"/> of this tab's layout (up to the next
+    /// header) to its default; greyed rows keep their value. Returns the number of rows reset.</summary>
+    public int ResetSection(string header)
+    {
+        var rows = Rows;
+        int count = 0;
+        bool inSection = false;
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            if (row.Kind == OwnRowKind.Header) { inSection = row.Text == header; continue; }
+            if (inSection && IsValueRow(row.Kind) && ResetRow(row.Name)) count++;
+        }
+        return count;
+    }
+
+    /// <summary>True when the section under <paramref name="headerRow"/> of <paramref name="rows"/> holds a row with a
+    /// value (a check box, slider or dropdown), so a section reset has something to do.</summary>
+    public static bool SectionHasValues(IReadOnlyList<OwnRow> rows, int headerRow)
+    {
+        for (int r = headerRow + 1; r < rows.Count && rows[r].Kind != OwnRowKind.Header; r++)
+            if (IsValueRow(rows[r].Kind)) return true;
+        return false;
+    }
+
+    /// <summary>A row the player sets: a check box, slider or dropdown.</summary>
+    public static bool IsValueRow(OwnRowKind kind) =>
+        kind == OwnRowKind.Check || kind == OwnRowKind.Slider || kind == OwnRowKind.Choice;
+
     /// <summary>Handles clicks on action buttons placed on this tab (<c>OnOwnAction</c>).</summary>
     public int OnMovieCall(string method, object[] args)
     {

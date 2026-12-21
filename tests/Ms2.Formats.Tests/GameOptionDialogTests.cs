@@ -3495,4 +3495,160 @@ public class GameOptionDialogTests
         Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
         Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.True);
     }
+
+    /// <summary>A port-added row's reset (right-click or Delete) puts only that row back to its default as a pending
+    /// change: the page's other edits stay, Apply lights, OK saves it and Close drops it. Greyed rows and rows the page
+    /// does not have are left alone.</summary>
+    [Test]
+    public void OwnRowResetIsAPendingChangeOfThatRowOnly()
+    {
+        bool fontDefault = ExperimentalOptionPage.DefaultOf("readable_font");
+        bool ttsDefault = ExperimentalOptionPage.DefaultOf("tts_notices");
+        var store = new Store { Values = { ["readable_font"] = !fontDefault }, Locks = { ["tts"] = "No voices." } };
+        var (d, h, _, _, _) = OpenWithBoth(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Selected["m_readableFont"], Is.EqualTo(!fontDefault));
+        t.Selected["m_ttsNotices"] = !ttsDefault;   // an edit not yet applied
+        h.Log.Clear();
+
+        Assert.That(d.Call("OnOwnRowReset", "m_readableFont"), Is.True);
+        Assert.That(t.Selected["m_readableFont"], Is.EqualTo(fontDefault));
+        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!ttsDefault), "the other edit stays");
+        Assert.That(h.Log, Does.Contain("apply True"));
+        Assert.That(store.Saves, Is.Empty, "nothing saved before OK");
+        Assert.That(d.Call("OnOwnRowReset", "m_tts"), Is.False, "a greyed row keeps its value");
+        Assert.That(d.Call("OnOwnRowReset", "m_noSuchRow"), Is.False);
+
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { $"readable_font={fontDefault}", $"tts_notices={!ttsDefault}" }));
+
+        // Close drops a reset like any other edit
+        var store2 = new Store { Values = { ["readable_font"] = !fontDefault } };
+        var (d2, h2, _, _, _) = OpenWithBoth(13, store2);
+        d2.Call("OnOpenTab", 13);
+        d2.Call("OnTabInit", 13);
+        d2.Call("OnOwnRowReset", "m_readableFont");
+        d2.Call("OnCloseTab");
+        d2.DropAllChanges();
+        Assert.That(store2.Saves, Is.Empty);
+        Assert.That(d2.ExtrasOf(OwnOptionTab.Accessibility).Value("readable_font"), Is.EqualTo(!fontDefault));
+    }
+
+    /// <summary>A section's reset asks first; "no" changes nothing, "yes" puts every row of that section (and only that
+    /// section) back to its default as a pending change. Rows of other sections and greyed rows keep their values.</summary>
+    [Test]
+    public void OwnSectionResetAsksThenResetsThatSectionOnly()
+    {
+        bool fontDefault = ExperimentalOptionPage.DefaultOf("readable_font");
+        bool notices = ExperimentalOptionPage.DefaultOf("tts_notices");
+        bool chat = ExperimentalOptionPage.DefaultOf("tts_chat");
+        var store = new Store
+        {
+            Values = { ["readable_font"] = !fontDefault, ["tts_notices"] = !notices, ["tts_chat"] = !chat, ["tts"] = true },
+            Locks = { ["tts_chat"] = "Locked." },
+        };
+        var (d, h, acc, _, _) = OpenWithBoth(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+
+        Assert.That(d.Call("OnOwnSectionReset", "Text-to-speech"), Is.True);
+        Assert.That(h.TextBoxes, Has.Count.EqualTo(1));
+        var box = h.TextBoxes[0];
+        Assert.That(box.Type, Is.EqualTo(1), "a yes/no box");
+        Assert.That(box.Text, Does.Contain("Text-to-speech"));
+        Assert.That(box.Listener, Is.SameAs(acc));
+        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!notices), "nothing changes before the answer");
+
+        h.Log.Clear();
+        acc.Answer(box.Tag, 1);   // no
+        Assert.That(h.Log, Does.Contain("next box"));
+        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!notices));
+        Assert.That(h.Log, Does.Not.Contain("apply True"));
+
+        acc.Answer(box.Tag, 0);   // yes
+        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(notices));
+        Assert.That(t.Selected["m_tts"], Is.EqualTo(ExperimentalOptionPage.DefaultOf("tts")));
+        Assert.That(t.Selected["m_ttsChat"], Is.EqualTo(!chat), "a greyed row keeps its value");
+        Assert.That(t.Selected["m_readableFont"], Is.EqualTo(!fontDefault), "another section keeps its value");
+        Assert.That(h.Log, Does.Contain("apply True"));
+        Assert.That(store.Saves, Is.Empty);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Does.Contain($"tts_notices={notices}"));
+        Assert.That(store.Saves, Does.Not.Contain($"readable_font={fontDefault}"));
+    }
+
+    /// <summary>The client's own boxes still answer through the page's OnMessage when they come back via Answer.</summary>
+    [Test]
+    public void PageAnswerPassesClientTagsToOnMessage()
+    {
+        var page = new RecordingPage();
+        page.Answer("resetSwfLayout", 0);
+        page.Answer(null, 2);
+        Assert.That(page.Messages, Is.EqualTo(new[] { ("resetSwfLayout", 0), ((string)null, 2) }));
+    }
+
+    sealed class RecordingPage : OptionPage
+    {
+        public readonly List<(string, int)> Messages = new();
+        public RecordingPage() : base(99, 99) { }
+        public override void OnMessage(string tag, int answer) => Messages.Add((tag, answer));
+    }
+
+    /// <summary>Every section with a check box, slider or dropdown offers a reset; button-only sections do not.</summary>
+    [Test]
+    public void SectionResetOnlyWhereTheSectionHasValues()
+    {
+        var rows = new List<OwnRow>
+        {
+            new(OwnRowKind.Header, null, "A"), new(OwnRowKind.Check, "m_a", "a"), new(OwnRowKind.Note, "m_aNote", "n"),
+            new(OwnRowKind.Line, null, null),
+            new(OwnRowKind.Header, null, "B"), new(OwnRowKind.Button, "m_b", "b"),
+            new(OwnRowKind.Header, null, "C"), new(OwnRowKind.Slider, "m_c", "c"),
+        };
+        Assert.That(OwnOptionSlice.SectionHasValues(rows, 0), Is.True);
+        Assert.That(OwnOptionSlice.SectionHasValues(rows, 4), Is.False);
+        Assert.That(OwnOptionSlice.SectionHasValues(rows, 6), Is.True);
+    }
+
+    /// <summary>The search needs every word somewhere in the label, the note or the section name, ignoring case.</summary>
+    [Test]
+    public void OptionSearchMatchesEveryWord()
+    {
+        Assert.That(OptionSearch.Matches("readable", "Readable UI font", null), Is.True);
+        Assert.That(OptionSearch.Matches("FONT  readable", "Readable UI font", null), Is.True);
+        Assert.That(OptionSearch.Matches("fira", "Readable UI font", "Uses Fira Sans for UI text."), Is.True);
+        Assert.That(OptionSearch.Matches("speech notices", "Read system notices", null, "Text-to-speech"), Is.True);
+        Assert.That(OptionSearch.Matches("font chat", "Readable UI font", null), Is.False);
+        Assert.That(OptionSearch.Matches("", "Readable UI font", null), Is.False);
+        Assert.That(OptionSearch.Matches("   ", "Readable UI font", null), Is.False);
+    }
+
+    /// <summary>Search lists the open page's rows first, then every other page's port-added rows with the page name, the
+    /// section and the control to jump to.</summary>
+    [Test]
+    public void OptionSearchFindsRowsOnEveryPageOpenPageFirst()
+    {
+        var (d, _, _, _, _) = OpenWithBoth(13);
+        d.Call("OnOpenTab", 13);
+        var hits = OptionSearch.Find(d, "readable font");
+        Assert.That(hits, Has.Count.EqualTo(1));
+        Assert.That(hits[0], Is.EqualTo(new OptionSearchHit(13, "Accessibility", "Text", "Readable UI font", "m_readableFont")));
+
+        var speech = OptionSearch.Find(d, "speech");
+        Assert.That(speech.Select(x => x.Control), Does.Contain("m_ttsNotices"), "the section name counts");
+
+        var frame = OptionSearch.Find(d, "frame rate");
+        Assert.That(frame, Is.Not.Empty);
+        Assert.That(frame.All(x => x.TabIndex == 6 && x.Page == "Graphics"), Is.True);
+
+        d.Call("OnOpenTab", 6);
+        var open = OptionSearch.Find(d, "a");
+        Assert.That(open[0].TabIndex, Is.EqualTo(6), "the open page first");
+        Assert.That(open.Select(x => x.TabIndex).Distinct().Count(), Is.GreaterThan(2));
+        Assert.That(OptionSearch.Find(d, "zzqqxx"), Is.Empty);
+        Assert.That(OptionSearch.Find(d, ""), Is.Empty);
+    }
 }

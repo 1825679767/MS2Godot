@@ -33,6 +33,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             BuildOwnTab(opening);   // its OnTabInit runs the fill OpenTab left pending
         else if (builtExtraTabs.Contains(Dialog.Tab) && !tightenedTabs.Contains(Dialog.Tab))
             TightenTabHeightAfterConfig(Dialog.Tab);
+        EnsureSearchBar();
     }
 
     /// <summary>vfunc_67 @0x141942a10: every page deactivates, UIDialog's close (through the host's CloseDialog, which
@@ -52,6 +53,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         cachedTemplates = null;
         ownSliderDirty = false;
         initMovieTab = 0;
+        ForgetSearch();
         base.Close();
     }
 
@@ -90,8 +92,11 @@ public sealed class GameOptionController : UiController, IOptionTab
                 BuildOwnTab(opening);
             else if (builtExtraTabs.Contains(tabIdx) && !tightenedTabs.Contains(tabIdx))
                 TightenTabHeightAfterConfig(tabIdx);
+            bool opened = Dialog.Call(name, args);
+            DimSearchRows(tabIdx);
+            return opened;
         }
-        else if (args.Length > 0 && string.Equals(name, "OnTabInit", StringComparison.OrdinalIgnoreCase))
+        if (args.Length > 0 && string.Equals(name, "OnTabInit", StringComparison.OrdinalIgnoreCase))
         {
             int tabIdx = Rt.ToInt32(args[0]);
             initMovieTab = tabIdx;
@@ -104,6 +109,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             finally
             {
                 initMovieTab = 0;
+                DimSearchRows(tabIdx);
             }
         }
         return Dialog.Call(name, args);
@@ -204,6 +210,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         ownEntries.Clear(); ownChildrenByTab.Clear(); builtExtraTabs.Clear(); tightenedTabs.Clear(); hookedDropdowns.Clear();
         cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
+        ForgetSearch();
     }
 
     OwnEntry OwnEntryAt(int index)
@@ -619,7 +626,9 @@ public sealed class GameOptionController : UiController, IOptionTab
                     break;
                 case OwnRowKind.Header:
                     AlignSectionDropdowns();
-                    Text(null, row.Text, y);
+                    Text(HeaderName(r), row.Text, y);
+                    if (OwnOptionSlice.SectionHasValues(rowArr, r))
+                        AddSectionReset(tab, children, r, row.Text, y, tpl.GraphicWidth);
                     y += HeaderToCheck;
                     break;
                 case OwnRowKind.Check:
@@ -632,6 +641,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(c, "scaleX", Rt.ToNumber(Host.Get(check, "scaleX")));
                         Host.Set(c, "scaleY", Rt.ToNumber(Host.Get(check, "scaleY")));
                         Host.Set(c, "label", row.Text);
+                        HookRowReset(c);
                         Host.Invoke(tab, "addChild", c);
                     }
                     y += CheckToNote;
@@ -663,6 +673,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         sliderChanged ??= _ => { ownSliderDirty = true; return null; };
                         Host.Invoke(s, "addEventListener", "valueChange", sliderChanged, false, 0, false);
                         Host.Invoke(s, "addEventListener", "change", sliderChanged, false, 0, false);
+                        HookRowReset(s);
                         Host.Invoke(tab, "addChild", s);
                     }
                     y += SliderToNote;
@@ -734,6 +745,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                             Host.Set(dd, "dataProvider", dp);
                         }
                         Host.Set(dd, "selectedIndex", 0);
+                        HookRowReset(dd);
                         Host.Invoke(tab, "addChild", dd);
                     }
                     if (hasSecondary && input != null && NewMovieControl(input.Class.Name) is { } ti)
@@ -881,6 +893,362 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == own.Group
             && Host.Get(e, "m_container") is { } container && Rt.ToInt32(Host.Get(container, "numChildren")) == 0)
             Host.Invoke(container, "addChild", tab);
+    }
+
+    // ---- row and section resets, the search bar (ours, not the client's) --------------------------------------------
+
+    const double SectionResetW = 64, SectionResetH = 22, SearchBarH = 26, SearchGap = 6, DimmedAlpha = 0.35;
+    const uint DeleteKey = 46, EnterKey = 13;
+    const string SearchInputName = "m_optionSearch", SearchHitsName = "m_optionSearchHits";
+
+    Func<object[], object> rowResetClick, rowResetKey, searchChanged, searchKey, searchPicked, searchFrame;
+    AsObject searchInput, searchHits;
+    readonly List<OptionSearchHit> searchResults = new();
+    string searchQuery = "";
+    bool suppressSearchEvent;
+    int pendingJumpTab;
+    string pendingJumpControl;
+
+    static string HeaderName(int row) => "m_ownHeader" + row;
+
+    /// <summary>Right-click (the pad cursor's second button too) or Delete on a port-added row's control puts that row back
+    /// to its default as a pending change (<see cref="OptionPage.ResetOwnRow"/>).</summary>
+    void HookRowReset(AsObject control)
+    {
+        rowResetClick ??= OnRowResetClick;
+        rowResetKey ??= OnRowResetKey;
+        Host.Invoke(control, "addEventListener", "rightClick", rowResetClick, false, 0, false);
+        Host.Invoke(control, "addEventListener", "keyDown", rowResetKey, false, 0, false);
+    }
+
+    object OnRowResetClick(object[] args)
+    {
+        ResetRowOf(args);
+        return null;
+    }
+
+    object OnRowResetKey(object[] args)
+    {
+        if (args is { Length: > 0 } && !Rt.IsNullish(args[0]) && (uint)Rt.ToNumber(Host.Get(args[0], "keyCode")) == DeleteKey)
+            ResetRowOf(args);
+        return null;
+    }
+
+    void ResetRowOf(object[] args)
+    {
+        if (Dialog == null || args is not { Length: > 0 } || Rt.IsNullish(args[0])) return;
+        var target = Host.Get(args[0], "currentTarget");
+        if (Rt.IsNullish(target) || !Rt.ToBoolean(Host.Get(target, "enabled"))) return;
+        string name = Rt.ToString(Host.Get(target, "name"));
+        Host.RT.Guard("options row reset", () => Dialog.Call("OnOwnRowReset", name));
+        ownSliderDirty = true;   // the page re-reads what depends on the row (Update -> TakeOwnSliderChanged)
+    }
+
+    /// <summary>A small "Reset" button at the right end of a port-added section's header: asks, then resets that section
+    /// (<see cref="OptionPage.SectionResetQuestion"/>).</summary>
+    void AddSectionReset(AsObject tab, Dictionary<string, object> children, int row, string header, double y, double tabWidth)
+    {
+        if (NewMovieControl("gameoption_btn_input") is not { } b) return;
+        string name = "m_sectionReset" + row;
+        ExcludeFromApply(name);
+        Host.Set(b, "name", name);
+        children[name] = b;
+        Host.Set(b, "x", tabWidth - SectionResetW - 16);
+        Host.Set(b, "y", y - 2);
+        Host.Set(b, "width", SectionResetW);
+        Host.Set(b, "height", SectionResetH);
+        Host.Set(b, "label", "Reset");
+        Host.Set(b, "tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"),
+            ("id", "Reset this section to its defaults. Right-click a setting (or press Delete on it) to reset only that one."),
+            ("align", "topLeft")));
+        Host.Invoke(b, "addEventListener", "click",
+            (Func<object[], object>)(_ => { Host.RT.Guard("options section reset", () => Dialog?.Call("OnOwnSectionReset", header)); return null; }),
+            false, 0, false);
+        Host.Invoke(tab, "addChild", b);
+        Host.Invoke(b, "validateNow");
+    }
+
+    /// <summary>The search bar between the dialog's Defaults (m_init) and Apply buttons: a text input, and a dropdown that lists the
+    /// port-added rows matching it on every page ("Page: Label"); picking one opens that page and scrolls to the row.
+    /// Enter in the input jumps to the first. Rows of the open page that do not match are dimmed.</summary>
+    void EnsureSearchBar()
+    {
+        if (Host?.Entity == null || Dialog == null || searchInput != null) return;
+        var e = Host.Entity;
+        if (Host.Invoke(e, "getChildByName", SearchInputName) is AsObject built)
+        {
+            // the same movie again (AddOwnTab saw a page twice): the bar and its listeners are still there
+            searchInput = built;
+            searchHits = Host.Invoke(e, "getChildByName", SearchHitsName) as AsObject;
+            searchQuery = (Rt.ToString(Host.Get(built, "text")) ?? "").Trim();
+            FillSearchHits();
+            return;
+        }
+        var reset = Host.Child("m_init");
+        var apply = Host.Child("m_apply");
+        if (reset == null || apply == null || !TryGetTemplates(out var tpl) || tpl.Dropdown == null) return;
+        double left = Rt.ToNumber(Host.Get(reset, "x")) + Rt.ToNumber(Host.Get(reset, "width")) + 10;
+        double right = Rt.ToNumber(Host.Get(apply, "x")) - 10;
+        double applyY = Rt.ToNumber(Host.Get(apply, "y")), applyH = Rt.ToNumber(Host.Get(apply, "height"));
+        if (double.IsNaN(left) || double.IsNaN(right) || right - left < 150) return;
+        double y = applyY + Math.Max(0, (applyH - SearchBarH) / 2);
+        double inputW = Math.Floor((right - left - SearchGap) * 0.5);
+        double ddW = right - left - SearchGap - inputW;
+
+        if (NewMovieControl("gameoption_input") is not { } input) return;
+        Host.Set(input, "name", SearchInputName);
+        Host.Set(input, "x", left);
+        Host.Set(input, "y", y);
+        Host.Set(input, "width", inputW);
+        Host.Set(input, "height", SearchBarH);
+        Host.Set(input, "defaultText", "Search settings...");
+        Host.Invoke(e, "addChild", input);
+        Host.Invoke(input, "validateNow");
+        Host.Invoke(input, "addEventListener", "change", searchChanged ??= OnSearchChanged, false, 0, false);
+        Host.Invoke(input, "addEventListener", "keyDown", searchKey ??= OnSearchKey, false, 0, false);
+        searchInput = input;
+
+        if (NewMovieControl(tpl.Dropdown.Class.Name) is { } dd)
+        {
+            Host.Set(dd, "name", SearchHitsName);
+            Host.Set(dd, "x", left + inputW + SearchGap);
+            Host.Set(dd, "y", y);
+            Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(tpl.Dropdown, "scaleX")));
+            Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(tpl.Dropdown, "scaleY")));
+            Host.Set(dd, "autoSize", "none");
+            for (int p = 0; p < DropdownTemplateProps.Length; p++)
+            {
+                var val = Host.Get(tpl.Dropdown, DropdownTemplateProps[p]);
+                if (!Rt.IsNullish(val)) Host.Set(dd, DropdownTemplateProps[p], val);
+            }
+            if (Host.Get(tpl.Dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
+                Host.Set(dd, "dropdownAni", ani.Class.Name);
+            Host.Set(dd, "menuDirection", DropdownMenuDirection(y)); // the bottom bar: opens up
+            Host.Set(dd, "menuMargin", 1);
+            Host.Set(dd, "width", ddW);
+            Host.Set(dd, "menuWidth", Math.Max(ddW, 320));
+            Host.Set(dd, "enabled", true);
+            Host.Set(dd, "visible", true);
+            var dpTpl = Host.Get(tpl.Dropdown, "dataProvider") as AsObject;
+            if (NewMovieControl(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp) Host.Set(dd, "dataProvider", dp);
+            Host.Invoke(e, "addChild", dd);
+            Host.Invoke(dd, "validateNow");
+            Host.Invoke(dd, "addEventListener", "change", searchPicked ??= OnSearchPicked, false, 0, false);
+            HookDropdownRaise(dd, own: false);
+            searchHits = dd;
+            FillSearchHits();
+        }
+    }
+
+    void ForgetSearch()
+    {
+        searchInput = null;
+        searchHits = null;
+        searchResults.Clear();
+        searchQuery = "";
+        pendingJumpTab = 0;
+        pendingJumpControl = null;
+    }
+
+    object OnSearchChanged(object[] _)
+    {
+        if (suppressSearchEvent || searchInput == null) return null;
+        Host.RT.Guard("options search", () =>
+        {
+            searchQuery = (Rt.ToString(Host.Get(searchInput, "text")) ?? "").Trim();
+            FillSearchHits();
+            DimSearchRows(Dialog?.Tab ?? 0);
+        });
+        return null;
+    }
+
+    object OnSearchKey(object[] args)
+    {
+        if (args is { Length: > 0 } && !Rt.IsNullish(args[0]) && (uint)Rt.ToNumber(Host.Get(args[0], "keyCode")) == EnterKey
+            && searchResults.Count > 0)
+            Host.RT.Guard("options search jump", () => JumpTo(searchResults[0]));
+        return null;
+    }
+
+    object OnSearchPicked(object[] _)
+    {
+        if (suppressSearchEvent || searchHits == null) return null;
+        int idx = Rt.ToInt32(Host.Get(searchHits, "selectedIndex"));
+        if (idx <= 0 || idx > searchResults.Count) return null;
+        var hit = searchResults[idx - 1];
+        Host.RT.Guard("options search pick", () =>
+        {
+            SetSearchIndex(0);
+            JumpTo(hit);
+        });
+        return null;
+    }
+
+    void SetSearchIndex(int index)
+    {
+        suppressSearchEvent = true;
+        try { Host.Set(searchHits, "selectedIndex", index); }
+        finally { suppressSearchEvent = false; }
+    }
+
+    /// <summary>The hit list: a count line, then "Page: Label" for each row found on a page the page list can open.</summary>
+    void FillSearchHits()
+    {
+        searchResults.Clear();
+        if (searchHits == null || Dialog == null) return;
+        if (searchQuery.Length > 0)
+        {
+            var found = OptionSearch.Find(Dialog, searchQuery);
+            for (int i = 0; i < found.Count; i++)
+                if (TabReachable(found[i].TabIndex)) searchResults.Add(found[i]);
+        }
+        var dp = Host.Get(searchHits, "dataProvider");
+        if (Rt.IsNullish(dp)) return;
+        Host.Invoke(dp, "cleanUp");
+        string head = searchQuery.Length == 0 ? "Search results"
+            : searchResults.Count == 0 ? "No matches"
+            : searchResults.Count == 1 ? "1 match" : searchResults.Count + " matches";
+        Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = head, ["index"] = 0 });
+        for (int i = 0; i < searchResults.Count; i++)
+            Host.Invoke(dp, "push", new Dictionary<string, object>
+            {
+                ["label"] = searchResults[i].Page + ": " + searchResults[i].Label, ["index"] = i + 1,
+            });
+        Host.Set(searchHits, "menuRowCount", (uint)Math.Clamp(searchResults.Count + 1, 1, 10));
+        if (searchResults.Count + 1 > 10) Host.Set(searchHits, "scrollBar", "export_scroll");
+        Host.Invoke(searchHits, "invalidate");
+        Host.Invoke(searchHits, "validateNow");
+        SetSearchIndex(0);
+    }
+
+    /// <summary>Dims the port-added rows of tab <paramref name="tabIndex"/> that do not match the search (a header with them
+    /// when none of its section's rows match); an empty search shows them all.</summary>
+    void DimSearchRows(int tabIndex)
+    {
+        if (Host?.Entity == null || Dialog == null || tabIndex <= 0) return;
+        if (!ownChildrenByTab.TryGetValue(tabIndex, out var children) || Dialog.GetPageByIndex(tabIndex)?.Extras is not { } extras) return;
+        var rows = extras.Rows;
+        bool all = searchQuery.Length == 0;
+        int headerRow = -1;
+        bool sectionHit = false;
+        string section = "";
+        for (int r = 0; r <= rows.Count; r++)
+        {
+            if (r == rows.Count || rows[r].Kind == OwnRowKind.Header)
+            {
+                if (headerRow >= 0 && children.TryGetValue(HeaderName(headerRow), out var h)) Host.Set(h, "alpha", sectionHit ? 1.0 : DimmedAlpha);
+                if (r == rows.Count) break;
+                headerRow = r;
+                section = rows[r].Text ?? "";
+                sectionHit = all;
+                continue;
+            }
+            var row = rows[r];
+            if (!OwnOptionSlice.IsValueRow(row.Kind) && row.Kind != OwnRowKind.Button) continue;
+            string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : null;
+            bool hit = all || OptionSearch.Matches(searchQuery, row.Text, note, section);
+            sectionHit |= hit;
+            double alpha = hit ? 1.0 : DimmedAlpha;
+            SetAlpha(children, row.Name, alpha);
+            SetAlpha(children, ExperimentalOptionPage.LabelName(row.Name), alpha);
+            SetAlpha(children, ExperimentalOptionPage.ValueName(row.Name), alpha);
+            if (!string.IsNullOrEmpty(row.SecondaryName)) SetAlpha(children, row.SecondaryName, alpha);
+            if (note != null) SetAlpha(children, rows[r + 1].Name, alpha);
+        }
+    }
+
+    void SetAlpha(Dictionary<string, object> children, string name, double alpha)
+    {
+        if (name != null && children.TryGetValue(name, out var o)) Host.Set(o, "alpha", alpha);
+    }
+
+    /// <summary>The page list button (group) and category of movie tab <paramref name="tabIndex"/>: the movie counts every
+    /// tab of every group of m_tabInstance from 1.</summary>
+    bool MovieNav(int tabIndex, out int group, out int category)
+    {
+        group = category = -1;
+        if (Host?.Entity == null || Host.Get(Host.Entity, "m_tabInstance") is not AsArray tabs) return false;
+        int start = 1;
+        for (int g = 0; g < tabs.Items.Count; g++)
+        {
+            int n = (tabs.Items[g] as AsArray)?.Items.Count ?? 0;
+            if (tabIndex < start + n) { group = g; category = tabIndex - start; return true; }
+            start += n;
+        }
+        return false;
+    }
+
+    /// <summary>Whether the page list can open tab <paramref name="tabIndex"/>: its button exists and is enabled.</summary>
+    bool TabReachable(int tabIndex)
+    {
+        if (tabIndex == Dialog?.Tab) return true;
+        if (!MovieNav(tabIndex, out int group, out _)) return false;
+        var option = Host.Get(Host.Entity, "m_option");
+        int buttons = Rt.ToInt32(Host.Get(Host.Get(option, "dataProvider"), "length"));
+        if (group >= buttons) return false;
+        var b = Host.Invoke(option, "getButtonAt", group);
+        return !Rt.IsNullish(b) && Rt.ToBoolean(Host.Get(b, "enabled"));
+    }
+
+    /// <summary>Opens the hit's page as a click on its page list entry and category does (onOption / onCategory), then
+    /// scrolls its row into view and gives it the focus; the scroll runs again on the next frame, once the new tab has
+    /// sized its scroll bar.</summary>
+    void JumpTo(OptionSearchHit hit)
+    {
+        if (Host?.Entity == null || Dialog == null) return;
+        var e = Host.Entity;
+        if (hit.TabIndex != Dialog.Tab)
+        {
+            if (!MovieNav(hit.TabIndex, out int group, out int category)) return;
+            Host.Set(Host.Get(e, "m_option"), "selectedIndex", group);
+            Host.Invoke(e, "onOption", (object)null);
+            var catBar = Host.Get(e, "m_category");
+            if (category > 0 && !Rt.IsNullish(catBar) && Rt.ToInt32(Host.Get(catBar, "selectedIndex")) != category)
+            {
+                Host.Set(catBar, "selectedIndex", category);
+                Host.Invoke(e, "onCategory", (object)null);
+            }
+        }
+        ScrollToRow(hit.TabIndex, hit.Control);
+        if (pendingJumpControl == null)
+            Host.Invoke(e, "addEventListener", "enterFrame", searchFrame ??= OnSearchFrame, false, 0, false);
+        pendingJumpTab = hit.TabIndex;
+        pendingJumpControl = hit.Control;
+    }
+
+    object OnSearchFrame(object[] _)
+    {
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "removeEventListener", "enterFrame", searchFrame, false);
+        string control = pendingJumpControl;
+        int tab = pendingJumpTab;
+        pendingJumpControl = null;
+        pendingJumpTab = 0;
+        if (control != null && tab == Dialog?.Tab) Host.RT.Guard("options search scroll", () => ScrollToRow(tab, control));
+        return null;
+    }
+
+    /// <summary>Scrolls the open tab so the row of <paramref name="control"/> sits near the top of the 524 px view (the
+    /// scroll position runs 0 to its maximum over the tab's height past the view), and focuses the control.</summary>
+    void ScrollToRow(int tabIndex, string control)
+    {
+        if (tabIndex != Dialog?.Tab || !ownChildrenByTab.TryGetValue(tabIndex, out var children)
+            || !children.TryGetValue(control, out var ctrl)) return;
+        var e = Host.Entity;
+        double rowY = Rt.ToNumber(Host.Get(ctrl, "y"));
+        double tabH = Rt.ToNumber(Host.Get(Host.Invoke(e, "getTabComponent", tabIndex), "height"));
+        var sb = Host.Get(e, "m_scrollBar");
+        if (!Rt.IsNullish(sb) && tabH > 524 && !double.IsNaN(rowY))
+        {
+            double max = Rt.ToNumber(Host.Get(sb, "maxPosition"));
+            if (double.IsNaN(max) || max <= 0)
+            {
+                Host.Set(sb, "position", 10000.0);
+                max = Rt.ToNumber(Host.Get(sb, "position"));
+            }
+            if (max > 0) Host.Set(sb, "position", max * Math.Clamp((rowY - 70) / (tabH - 524), 0, 1));
+        }
+        var stage = Host.Get(e, "stage");
+        if (!Rt.IsNullish(stage) && Rt.ToBoolean(Host.Get(ctrl, "focusable"))) Host.Set(stage, "focus", ctrl);
     }
 
     // ---- the root's calls ------------------------------------------------------------------------------------------

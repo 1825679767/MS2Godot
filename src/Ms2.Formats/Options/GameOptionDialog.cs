@@ -344,10 +344,12 @@ public interface IGameOptionDialogHost
     string OwnText(string key) => Ms2.Formats.World.GameStrings.OwnFlashText.TryGetValue(key, out var text) ? text : key;
     /// <summary>CMouseController::HasMode: the mouse camera is on (GetCameraFovStep / SetCameraFovStep pick its fov step).</summary>
     bool MouseCameraMode { get; }
-    /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's OnMessage.</summary>
+    /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's
+    /// <see cref="OptionPage.Answer"/> (its OnMessage for the client's tags).</summary>
     void PageMessageBox(int stringId, string tag, OptionPage listener);
 
-    /// <summary>ShowMessageBox(text, type, page, tag): a box with the given text whose answer goes to the page's OnMessage.</summary>
+    /// <summary>ShowMessageBox(text, type, page, tag): a box with the given text whose answer goes to the page's
+    /// <see cref="OptionPage.Answer"/> (its OnMessage for the client's tags).</summary>
     void PageTextBox(string text, int type, string tag, OptionPage listener) { }
 
     /// <summary>The page timer's clock, in milliseconds (the client's Timer reads its own).</summary>
@@ -483,8 +485,68 @@ public class OptionPage
         else ReadControls();
     }
 
-    /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.</summary>
-    public virtual int OnMovieCall(string method, object[] args) => Extras?.OnMovieCall(method, args) ?? 0;
+    /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.
+    /// The port-added rows' calls (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default,
+    /// <c>OnOwnSectionReset</c>(header) asks first, then puts the section's rows back.</summary>
+    public virtual int OnMovieCall(string method, object[] args)
+    {
+        if (Extras != null && args is { Length: > 0 })
+        {
+            if (string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
+                return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
+            if (string.Equals(method, "OnOwnSectionReset", StringComparison.OrdinalIgnoreCase))
+            {
+                string header = args[0]?.ToString() ?? "";
+                Host.PageTextBox(SectionResetQuestion(header), 1, SectionResetTag + header, this);
+                return 1;
+            }
+        }
+        return Extras?.OnMovieCall(method, args) ?? 0;
+    }
+
+    /// <summary>The tag of the section reset question (its header follows).</summary>
+    public const string SectionResetTag = "ownSectionReset:";
+
+    /// <summary>The section reset question for section <paramref name="header"/>.</summary>
+    public static string SectionResetQuestion(string header) =>
+        $"Reset the \"{header}\" settings on this page to their defaults?";
+
+    /// <summary>A box this page opened was answered: the section reset question is ours, the rest go to
+    /// <see cref="OnMessage"/>. The host's listener calls this.</summary>
+    public void Answer(string tag, int answer)
+    {
+        if (tag != null && tag.StartsWith(SectionResetTag, StringComparison.Ordinal))
+        {
+            Host.NextMessageBox();
+            if (answer == 0) ResetOwnSection(tag.Substring(SectionResetTag.Length));
+            return;
+        }
+        OnMessage(tag, answer);
+    }
+
+    /// <summary>Puts the port-added row of <paramref name="control"/> back to its default as a pending change (OK or
+    /// Apply keep it, Close drops it). The page's other edits are read first and stay.</summary>
+    public bool ResetOwnRow(string control)
+    {
+        if (Extras == null || !Active) return false;
+        ReadControls();
+        if (!Extras.ResetRow(control)) return false;
+        Extras.FillControls(Tab);
+        Host.SetApplyEnabled(true);
+        return true;
+    }
+
+    /// <summary>Puts the port-added rows under <paramref name="header"/> back to their defaults as pending changes.</summary>
+    public int ResetOwnSection(string header)
+    {
+        if (Extras == null || !Active) return 0;
+        ReadControls();
+        int n = Extras.ResetSection(header);
+        if (n == 0) return 0;
+        Extras.FillControls(Tab);
+        Host.SetApplyEnabled(true);
+        return n;
+    }
     /// <summary>CBaseOption::vfunc_6 (baseoption.cpp:70): fill the controls from the page state.</summary>
     public virtual void FillControls() { }
     /// <summary>CBaseOption::vfunc_7 (baseoption.cpp:75): read the controls into the page state.</summary>

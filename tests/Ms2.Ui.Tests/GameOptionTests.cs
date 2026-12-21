@@ -103,6 +103,7 @@ public class GameOptionTests
         public void TextNotice(string text) => Log.Add("text " + text);
         public void NextMessageBox() => Log.Add("next box");
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
+        public void PageTextBox(string text, int type, string tag, OptionPage listener) => Log.Add($"pagetextbox {type} {tag}");
         public void ApplyCamera(GameOption.Camera c) => Log.Add("camera");
         public int ShakeStrength = CameraOptions.DefaultVibrateStrength;
         public string ShakeStrengthLock;
@@ -777,6 +778,105 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(Child("m_textSize"), Is.Not.Null, "reopening keeps the built page");
         Assert.That(h.RT.Errors, Is.Empty, "opening our pages must produce no AS3 runtime errors");
+    }
+
+    /// <summary>The search bar sits between Defaults and Apply; it lists the matching rows of every page, dims the open
+    /// page's other rows and opens a picked row's page. Right-click or Delete on a row resets that row; a section's Reset
+    /// asks first.</summary>
+    [Test]
+    [GameData]
+    public void SearchBarAndRowAndSectionResets()
+    {
+        var store = new Store();
+        AccessibilityOptionPage acc = null;
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Dialog.AddOwnPage(acc = new AccessibilityOptionPage(store));
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        });
+        var c = host.Movie;
+        var option = h.Get(h.Entity, "m_option");
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        void Select(int o)
+        {
+            h.Set(option, "selectedIndex", o);
+            h.Invoke(h.Entity, "onOption", (object)null);
+            Tick();
+        }
+        object Child(string name) => h.Invoke(h.Entity, "getTabChild", name, -1);
+        double N(object o, string p) => Rt.ToNumber(h.Get(o, p));
+        var evCls = h.RT.GetClass("flash.events.Event");
+        void Type(object input, string text)
+        {
+            h.Set(input, "text", text);
+            h.Invoke(input, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+            Tick(2);
+        }
+
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var hits = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+        Assert.That(Rt.IsNullish(input) || Rt.IsNullish(hits), Is.False, "the search bar is built with the dialog");
+        var reset = h.Child("m_init");
+        var apply = h.Child("m_apply");
+        Assert.That(N(input, "x"), Is.GreaterThanOrEqualTo(N(reset, "x") + N(reset, "width")), "right of Defaults");
+        Assert.That(N(hits, "x") + N(hits, "width"), Is.LessThanOrEqualTo(N(apply, "x")), "left of Apply");
+        var dp = h.Get(hits, "dataProvider");
+        Assert.That(Rt.ToInt32(h.Get(dp, "length")), Is.EqualTo(1), "only the count line before a search");
+
+        Select(5);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(13));
+        Type(input, "readable font");
+        Assert.That(Rt.ToInt32(h.Get(dp, "length")), Is.EqualTo(2));
+        Assert.That(Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", 1), "label")), Is.EqualTo("Accessibility: Readable UI font"));
+        Assert.That(N(Child("m_readableFont"), "alpha"), Is.EqualTo(1.0));
+        Assert.That(N(Child("m_ttsChat"), "alpha"), Is.LessThan(1.0), "a row that does not match is dimmed");
+        Assert.That(host.Log, Has.None.EqualTo("apply True"), "searching does not enable Apply");
+
+        // a hit on another page: picking it opens that page; the list goes back to its count line
+        Type(input, "frame rate");
+        Assert.That(Rt.ToInt32(h.Get(dp, "length")), Is.GreaterThan(1));
+        Assert.That(Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", 1), "label")), Does.StartWith("Graphics: "));
+        h.Set(hits, "selectedIndex", 1);
+        h.Invoke(hits, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+        Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(6), "the Graphics page opened");
+        Assert.That(Rt.ToInt32(h.Get(hits, "selectedIndex")), Is.EqualTo(0));
+
+        // cleared search: nothing dimmed
+        Select(5);
+        Type(input, "");
+        Assert.That(N(Child("m_ttsChat"), "alpha"), Is.EqualTo(1.0));
+
+        // row reset: right-click, then Delete on the focused control
+        c.SetSelected("m_readableFont", true);
+        host.Log.Clear();
+        h.Invoke(Child("m_readableFont"), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "rightClick", true }));
+        Tick(2);
+        Assert.That(c.IsSelected("m_readableFont"), Is.False, "right-click put the row back to its default");
+        Assert.That(host.Log, Does.Contain("apply True"), "a reset row is a pending change");
+        c.SetSelected("m_readableFont", true);
+        h.Invoke(Child("m_readableFont"), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.KeyboardEvent"), new object[] { "keyDown", true, false, 0, 46 }));
+        Tick(2);
+        Assert.That(c.IsSelected("m_readableFont"), Is.False, "Delete put the row back to its default");
+
+        // section reset: a button on headers with values only; it asks first
+        var rows = acc.Rows;
+        int tts = -1, buttons = 0;
+        for (int r = 0; r < rows.Count; r++)
+        {
+            if (rows[r].Kind != OwnRowKind.Header) continue;
+            bool has = !Rt.IsNullish(Child("m_sectionReset" + r));
+            Assert.That(has, Is.EqualTo(OwnOptionSlice.SectionHasValues(rows, r)), rows[r].Text);
+            if (has) buttons++;
+            if (rows[r].Text == "Text-to-speech") tts = r;
+        }
+        Assert.That(buttons, Is.GreaterThan(0));
+        Assert.That(tts, Is.GreaterThanOrEqualTo(0));
+        host.Log.Clear();
+        h.Invoke(Child("m_sectionReset" + tts), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        Tick(2);
+        Assert.That(host.Log, Does.Contain("pagetextbox 1 " + OptionPage.SectionResetTag + "Text-to-speech"));
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>At login and character select both of our pages stay usable beside the client's lobby buttons.</summary>

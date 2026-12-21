@@ -790,6 +790,31 @@ public partial class ExperimentalOptionsDriver : Node
                 else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
             }
         }
+        // the search bar: hits from every page, the open page's other rows dimmed, the list opens upward inside the dialog
+        {
+            var search = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+            var hitList = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+            if (Ms2.Avm2.Rt.IsNullish(search) || Ms2.Avm2.Rt.IsNullish(hitList)) Fail("search: the search bar is missing");
+            else
+            {
+                var (accOpt, accCat, _) = NavOf(OwnOptionTab.Accessibility);
+                await Select(o, accOpt, accCat);
+                h.Set(search, "text", "text");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
+                int hitCount = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(hitList, "dataProvider"), "length")) - 1;
+                GD.Print($"experimental options: search 'text' hits {hitCount}");
+                if (hitCount < 2) Fail($"search: 'text' found {hitCount} rows");
+                Shot("search_dimmed.png");
+                h.Invoke(hitList, "open");
+                await Frames(10);
+                Shot("search_hits.png");
+                h.Invoke(hitList, "close");
+                h.Set(search, "text", "");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
+            }
+        }
         if (c.OwnTab == null || !page.Active) { Done($"Experimental tab did not open (built {c.OwnTab != null}, active {page.Active})"); return; }
         if (shotsOnly)
         {
