@@ -517,5 +517,154 @@ class PackageCheckTest(unittest.TestCase):
         self.assert_fails(self.run_check(zp, "windows", package=True), "Data/Xml.m2h")
 
 
+PRESETS = """[preset.0]
+
+name="Linux"
+platform="Linux"
+include_filter="fonts/FiraSans-Regular.ttf, fonts/OFL.txt, ui/pad_prompts/License.txt"
+exclude_filter="local.cfg, *.example.cfg, tests/*, audio_probe.tscn, icon.png, branding/src/*"
+
+[preset.0.options]
+
+include_filter="not/a/preset/filter.txt"
+
+[preset.1]
+
+name="Windows"
+platform="Windows Desktop"
+include_filter="fonts/FiraSans-Regular.ttf, fonts/OFL.txt, ui/pad_prompts/License.txt"
+exclude_filter="local.cfg, *.example.cfg, tests/*, audio_probe.tscn, icon.png, branding/src/*"
+"""
+PROJECT = b'config/icon="res://icon.svg"\nboot_splash/image="res://branding/ms2-cover.png"\nrun/main_scene="res://main.tscn"\n'
+GLYPHS = ["ui/pad_prompts/License.txt", "ui/pad_prompts/switch/zl.svg", "ui/pad_prompts/switch/zl.svg.import",
+          "ui/pad_prompts/switch2/zl.svg", "ui/pad_prompts/switch2/zl.svg.import"]
+
+
+def texture_import(path):
+    """The .import of an image: the texture it names carries the md5 of the image's res:// path."""
+    name, h = path.rsplit("/", 1)[-1], hashlib.md5(("res://" + path).encode()).hexdigest()
+    return f'[remap]\n\nimporter="texture"\ndest_files=["res://.godot/imported/{name}-{h}.ctex"]\n'.encode()
+
+
+# game/ files of a small project: the tracked set and what each holds
+FILES = {
+    "project.godot": PROJECT, "export_presets.cfg": PRESETS.encode(), "MS2Godot.csproj": b"<Project/>",
+    "main.tscn": b"[gd_scene]\n", "default_bus_layout.tres": b"[gd_resource]\n", "scripts/Main.cs": b"class Main {}\n",
+    "scripts/Main.cs.uid": b"uid://x\n", "shaders/a.gdshader": b"shader_type spatial;\n",
+    "shaders/a.gdshaderinc": b"// inc\n", "icon.svg": b"<svg/>", "icon.png": b"\x89PNG", "settings.example.cfg": b"[x]\n",
+    "icon.svg.import": texture_import("icon.svg"),
+    "branding/ms2-cover.png": b"\x89PNG", "branding/src/.gdignore": b"", "branding/src/ms2-cover.svg": b"<svg/>",
+    "fonts/FiraSans-Regular.ttf": b"\x00\x01\x00\x00 font", "fonts/FiraSans-Regular.ttf.import": b'[remap]\nimporter="keep"\n',
+    "fonts/OFL.txt": b"OFL\n", "tests/T.tscn": b"[gd_scene]\n", "tests/T.cs": b"class T {}\n", "audio_probe.tscn": b"[gd_scene]\n",
+    "ui/pad_prompts/License.txt": b"CC0\n",
+    **{g: (b"<svg/>" if g.endswith(".svg") or g.endswith(".txt") else texture_import(g[:-len(".import")]))
+       for g in GLYPHS[1:]},
+}
+
+
+class PredictTest(unittest.TestCase):
+    """--predict: the pack a release export makes, from the tracked game/ files alone."""
+
+    def predict(self, files=None, platform="linux"):
+        files = dict(FILES if files is None else files)
+        bad, names = [], []
+        for name, head, body in pc.predict_pack(set(files), files["export_presets.cfg"].decode(), platform, files.__getitem__):
+            names.append(name)
+            why = pc.pack_entry_finding(name, head, lambda body=body: body, set(files))
+            if why:
+                bad.append(f"{name}: {why}")
+        return bad, names
+
+    def test_a_small_project_predicts_and_passes(self):
+        for platform in ("linux", "windows"):
+            bad, names = self.predict(platform=platform)
+            self.assertEqual([], bad)
+            self.assertIn("main.tscn.remap", names)
+            self.assertTrue(any(n.startswith(".godot/exported/") and n.endswith("-main.scn") for n in names))
+            self.assertIn("default_bus_layout.tres.remap", names)
+            self.assertIn("scripts/Main.cs", names)
+            self.assertIn("shaders/a.gdshader", names)
+            self.assertIn("project.binary", names)
+        # the icon and the boot splash are stored as they are next to their import; a font that is not imported is
+        # stored as it is (the include filter); the licence and the glyph imports go in, the glyph SVGs do not
+        _, names = self.predict()
+        for n in ("icon.svg", "icon.svg.import", "branding/ms2-cover.png", "branding/ms2-cover.png.import",
+                  "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt", "ui/pad_prompts/License.txt",
+                  "ui/pad_prompts/switch/zl.svg.import", "ui/pad_prompts/switch2/zl.svg.import"):
+            self.assertIn(n, names)
+        for n in ("ui/pad_prompts/switch/zl.svg", "icon.png", "MS2Godot.csproj", "scripts/Main.cs.uid", "project.godot",
+                  "export_presets.cfg", "settings.example.cfg", "fonts/FiraSans-Regular.ttf.import", "tests/T.cs",
+                  "tests/T.tscn.remap", "audio_probe.tscn.remap", "branding/src/ms2-cover.svg"):
+            self.assertNotIn(n, names)
+        # an imported file's texture name carries the md5 of its res:// path (two sets can share a file name)
+        h1 = hashlib.md5(b"res://ui/pad_prompts/switch/zl.svg").hexdigest()
+        h2 = hashlib.md5(b"res://ui/pad_prompts/switch2/zl.svg").hexdigest()
+        self.assertIn(f".godot/imported/zl.svg-{h1}.ctex", names)
+        self.assertIn(f".godot/imported/zl.svg-{h2}.ctex", names)
+
+    def test_the_pad_glyphs_fail_on_the_list_from_before_they_were_allowed(self):
+        old_pck, old_tex = pc.PCK, pc.pad_prompt_texture
+        try:
+            pc.PCK = [p for p in pc.PCK if p not in pc.PAD_PROMPT_PCK]   # the pack allow-list without the glyph entries
+            pc.pad_prompt_texture = lambda name, tracked: False
+            bad, _ = self.predict()
+        finally:
+            pc.PCK, pc.pad_prompt_texture = old_pck, old_tex
+        self.assertEqual(5, len(bad), bad)   # the licence, 2 imports, 2 textures
+        self.assertTrue(all("ui/pad_prompts/" in b or "zl.svg-" in b for b in bad), bad)
+        self.assertTrue(any("zl.svg.import: not on the pack allow-list" in b for b in bad), bad)
+        self.assertEqual([], self.predict()[0])
+
+    def test_a_new_file_kind_in_the_pack_fails(self):
+        # an imported sound and an image without a committed .import are imported by the export: not on the list
+        bad, names = self.predict({**FILES, "audio/click.wav": b"RIFF....", "ui/skin.png": b"\x89PNG"})
+        self.assertIn("audio/click.wav.import", names)
+        self.assertTrue(any(n.startswith(".godot/imported/click.wav-") and n.endswith(".sample") for n in names))
+        for n in ("audio/click.wav.import", "ui/skin.png.import"):
+            self.assertTrue(any(b.startswith(n + ": not on the pack allow-list") for b in bad), bad)
+        # a new resource kind through the include filter, and a new script folder entry
+        files = {**FILES, "export_presets.cfg": PRESETS.replace("ui/pad_prompts/License.txt", "ui/pad_prompts/License.txt, data/*.json").encode(),
+                 "data/table.json": b"{}"}
+        self.assertTrue(any(b.startswith("data/table.json: ") for b in self.predict(files)[0]))
+
+    def test_the_presets_exclude_filter_is_followed(self):
+        files = {**FILES, "export_presets.cfg": PRESETS.replace("tests/*, ", "").encode()}
+        bad, _ = self.predict(files)
+        self.assertTrue(any(b.startswith("tests/T.tscn.remap: a test or probe scene") or "tests/T.cs" in b for b in bad), bad)
+
+    def test_a_game_file_or_generated_script_in_game_fails(self):
+        files = {**FILES, "scripts/X.cs": b"// <ms2-generated>\n", "movies/hud.swf": b"FWS", "export_presets.cfg": PRESETS.replace(
+            "ui/pad_prompts/License.txt", "ui/pad_prompts/License.txt, movies/*").encode()}
+        bad, _ = self.predict(files)
+        self.assertTrue(any(b.startswith("scripts/X.cs: generated UI code") for b in bad), bad)
+        self.assertTrue(any(b.startswith("movies/hud.swf: a .swf file") for b in bad), bad)
+
+    def test_the_preset_must_exist(self):
+        with self.assertRaises(SystemExit):
+            pc.preset_filters(PRESETS.replace('name="Windows"', 'name="Other"'), "windows")
+        # the preset's own filters, not those of its [preset.N.options] section
+        include, exclude = pc.preset_filters(PRESETS, "linux")
+        self.assertEqual(["fonts/FiraSans-Regular.ttf", "fonts/OFL.txt", "ui/pad_prompts/License.txt"], include)
+        self.assertIn("tests/*", exclude)
+
+    def test_this_repository_predicts_a_pack_that_passes(self):
+        bad, n, tracked = pc.predict_check(REPO, "linux")
+        self.assertEqual([], bad)
+        self.assertGreater(n, 100)
+        self.assertGreater(tracked, n)
+
+    def test_the_command_line_mode(self):
+        out = io.StringIO()
+        argv = sys.argv
+        try:
+            sys.argv = ["package-check.py", "--platform", "windows", "--predict", "--repo", REPO]
+            with redirect_stdout(out):
+                self.assertEqual(0, pc.main())
+        finally:
+            sys.argv = argv
+        self.assertIn("predicted pack of", out.getvalue())
+        self.assertIn(", OK", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

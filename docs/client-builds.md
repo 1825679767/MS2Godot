@@ -88,5 +88,14 @@ It reads the file list of `MS2Godot.pck` too. With `--repo .`, every entry outsi
 in `game/`. Script entries must not be generated code. Programs and libraries must have the right format for the
 platform (PE or ELF). With `--package`, the licence files must be there.
 
+`python3 tools/release/package-check.py --platform linux --predict --repo .` needs no engine and no export. It works out
+from the files tracked in `game/` which entries the release export puts in `MS2Godot.pck` (the preset's include and
+exclude filters; `.remap` and exported scenes and resources; each imported file's `.import` and imported texture, named
+by the md5 of its `res://` path; scripts and shaders as they are; the files the project settings name) and checks that
+list against the same pack allow-list and game-file rules. It takes about a second, so CI and the local gate run it on
+every push. It cannot see what only a real export decides: the folder name under `.godot/exported/`, the
+importers' default settings for a file with no committed `.import`, and anything the C# build adds. Its entry list was
+compared with a real export's: 1186 entries each, no difference.
+
 To ship a new kind of file, add it to the allow-list in `package-check.py`, with a test in
 `tools/release/test_package_check.py`, in the same commit. CI runs those tests.

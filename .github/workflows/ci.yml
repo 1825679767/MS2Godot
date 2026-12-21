@@ -29,6 +29,12 @@ jobs:
           python3 -I tools/hooks/check-test-hooks.py
       - name: Client package check self-test
         run: python3 -I tools/release/test_package_check.py
+      # the pack the release export would make from the tracked game/ files, against the pack allow-list (no engine, no export):
+      # a new project file the list does not allow fails here, not only in the client workflow's export
+      - name: Client pack allow-list (predicted pack)
+        run: |
+          python3 -I tools/release/package-check.py --platform linux --predict --repo .
+          python3 -I tools/release/package-check.py --platform windows --predict --repo .
       # optional path tracing denoiser plugin: interface header in step with the engine patch, mock plugin load and callback
       - name: Denoiser plugin interface self-test
         run: python3 -I engine/denoiser/test_denoiser_plugin.py

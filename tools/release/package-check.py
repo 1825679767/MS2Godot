@@ -2,6 +2,7 @@
 """Checks that a client build holds only what we ship, and nothing of the game.
 
     python3 -I tools/release/package-check.py --platform linux|windows [--package] [--repo DIR] PATH...
+    python3 -I tools/release/package-check.py --platform linux|windows --predict [--repo DIR]
 
 PATH is an export folder (tools/release/export.sh), a package folder or a package archive (.tar.xz, .tar.gz, .zip).
 An archive whose entries all sit in one top folder is read from inside that folder.
@@ -23,6 +24,10 @@ allows:
     pages' Chromium Embedded Framework is fetched by webview/setup-webview.sh on the player's machine, never shipped;
   - archive entries are plain files with relative paths (no links, no absolute or ../ paths);
   - with --repo, every pack entry that is a project file comes from a file tracked in that repository's game/ folder.
+--predict needs no export and no engine: it works out from the files tracked in DIR/game (default: this repository) which
+entries the export puts in MS2Godot.pck (the preset's filters, and what Godot writes for scenes, resources and imported
+files) and runs them through the same pack allow-list and game-file rules, so a new project file that the release pack
+would carry but the list does not allow fails before the export does.
 --package also asks for the licence files the release archive carries. Exit code 0 when every path passes, 1 when one
 does not (each finding is printed), 2 on a usage error.
 """
@@ -32,6 +37,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -462,6 +468,30 @@ def pad_prompt_texture(name, tracked):
     return base.endswith(".svg") and any(p.startswith(PAD_PROMPTS) and p.rsplit("/", 1)[-1] == base for p in tracked)
 
 
+def pack_entry_finding(name, head, body, tracked):
+    """Why one pack entry fails the pack allow-list and the game-file rules, else None. body() is the entry's contents
+    (read only for a script, to look for the generated-code marker)."""
+    if name in SHIPPED_FONTS:
+        why = None
+    elif name in SHIPPED_BRANDING:
+        why = game_like(name, head, allow_ext=(".png",))
+    else:
+        why = game_like(name, head)
+    if why:
+        return why
+    if match(name, DEV_SCENES):
+        return "a test or probe scene (the export presets leave these out)"
+    if not match(name, PCK) and not pad_prompt_texture(name, tracked):
+        return "not on the pack allow-list (tools/release/package-check.py)"
+    if name.endswith(".cs") and GENERATED_MARK in body():
+        return "generated UI code"
+    if tracked is not None and not name.startswith(".godot/") and name != "project.binary":
+        src = name[:-len(".remap")] if name.endswith(".remap") else name[:-len(".import")] if name.endswith(".import") else name
+        if src not in tracked:
+            return "not a file tracked in game/"
+    return None
+
+
 def check_pck(e, tracked):
     data = e.data()
     try:
@@ -472,29 +502,132 @@ def check_pck(e, tracked):
     has_font = False
     for name, off, size in files:
         head = data[off:off + min(size, 64)]
-        where = f"{e.path}:{name}"
         if name == "fonts/FiraSans-Regular.ttf":
             has_font = True
-        if name in SHIPPED_FONTS:
-            why = None
-        elif name in SHIPPED_BRANDING:
-            why = game_like(name, head, allow_ext=(".png",))
-        else:
-            why = game_like(name, head)
+        why = pack_entry_finding(name, head, lambda off=off, size=size: data[off:off + size], tracked)
         if why:
-            bad.append(f"{where}: {why}")
-        elif match(name, DEV_SCENES):
-            bad.append(f"{where}: a test or probe scene (the export presets leave these out)")
-        elif not match(name, PCK) and not pad_prompt_texture(name, tracked):
-            bad.append(f"{where}: not on the pack allow-list (tools/release/package-check.py)")
-        elif name.endswith(".cs") and GENERATED_MARK in data[off:off + size]:
-            bad.append(f"{where}: generated UI code")
-        elif tracked is not None and not name.startswith(".godot/") and name != "project.binary":
-            src = name[:-len(".remap")] if name.endswith(".remap") else name[:-len(".import")] if name.endswith(".import") else name
-            if src not in tracked:
-                bad.append(f"{where}: not a file tracked in game/")
+            bad.append(f"{e.path}:{name}: {why}")
     print(f"  {e.path}: {len(files)} entries")
     return bad, has_font
+
+
+# --- the pack a release export would make, from the repository alone -------------------------------------------------
+PRESET = {"linux": "Linux", "windows": "Windows"}
+IMPORT_EXT = {  # source extension -> the extension of the file Godot imports it to
+    ".png": ".ctex", ".jpg": ".ctex", ".jpeg": ".ctex", ".webp": ".ctex", ".bmp": ".ctex", ".tga": ".ctex",
+    ".svg": ".ctex", ".exr": ".ctex", ".hdr": ".ctex", ".dds": ".ctex", ".wav": ".sample", ".ogg": ".oggvorbisstr",
+    ".mp3": ".mp3str", ".ttf": ".fontdata", ".otf": ".fontdata", ".woff": ".fontdata", ".woff2": ".fontdata",
+    ".glb": ".scn", ".gltf": ".scn", ".obj": ".mesh",
+}
+SCENE_EXT = {".tscn": ".scn", ".scn": ".scn", ".tres": ".res", ".res": ".res"}   # exported as a binary resource, plus a .remap
+RAW_RESOURCE_EXT = (".gdshader", ".gdshaderinc", ".cs", ".gd")                   # stored as they are
+NO_PACK_FILES = ("project.godot", "export_presets.cfg", ".gdignore")             # settings Godot rewrites or never exports
+EXPORT_DIR_HASH = "0"   # the folder name under .godot/exported/ depends on the export; only the pattern is checked
+
+
+def preset_filters(presets_text, platform):
+    """(include filters, exclude filters) of the platform's export preset."""
+    block, cur = {}, None
+    for line in presets_text.splitlines():
+        line = line.strip()
+        if line.startswith("[preset.") and "." not in line[len("[preset."):-1]:
+            cur = {}
+        elif line.startswith("["):
+            cur = None
+        elif cur is not None and "=" in line:
+            k, v = line.split("=", 1)
+            cur[k.strip()] = v.strip().strip('"')
+            if k.strip() == "name":
+                block[v.strip().strip('"')] = cur
+    p = block.get(PRESET[platform])
+    if p is None:
+        raise SystemExit(f"package-check: no {PRESET[platform]} export preset in game/export_presets.cfg")
+    split = lambda t: [f.strip() for f in t.split(",") if f.strip()]
+    return split(p.get("include_filter", "")), split(p.get("exclude_filter", ""))
+
+
+def filter_match(path, filters):
+    """Godot's export filters: a glob over the project path (a * crosses folders), case-insensitive."""
+    low = path.lower()
+    return any(fnmatch.fnmatchcase(low, f.lower()) or fnmatch.fnmatchcase("res://" + low, f.lower()) or
+               fnmatch.fnmatchcase("res://" + low, "res://" + f.lower()) for f in filters)
+
+
+def import_dests(import_text):
+    """(importer, dest_files without the res:// prefix) of a .import file."""
+    importer, dests = None, []
+    for line in import_text.splitlines():
+        if line.startswith("importer="):
+            importer = line.split("=", 1)[1].strip().strip('"')
+        elif line.startswith("dest_files="):
+            dests = [d.strip().strip('"')[len("res://"):] for d in line.split("=", 1)[1].strip().strip("[]").split(",")
+                     if d.strip().strip('"').startswith("res://")]
+    return importer, dests
+
+
+def predict_pack(tracked, presets_text, platform, read):
+    """[(pack entry name, head bytes, body bytes)] of the pack the export of <platform> makes from the files tracked in
+    game/ (paths relative to game/); read(path) returns the contents of a tracked file. Scenes and resources become
+    <path>.remap plus .godot/exported/<hash>/export-<md5 of the res:// path>-<name>.scn|res; an imported file becomes its
+    .import and the dest files the .import (or, without a tracked one, the importer's default) names, and the source only
+    when the project settings name it; scripts and shaders are stored as they are; the include filter adds files that
+    are not resources. Test and probe scenes, and what the preset excludes, are left out."""
+    include, exclude = preset_filters(presets_text, platform)
+    ignored = [p[:-len(".gdignore")] for p in tracked if p.endswith(".gdignore")]
+    proj = read("project.godot").decode("utf-8", "replace") if "project.godot" in tracked else ""
+    named = {m for m in (x.group(1) for x in re.finditer(r'res://([^"\\]+)', proj)) if m in tracked}
+    out = {}
+
+    def add(name, head=b"", body=None):
+        out[name] = (head, body if body is not None else head)
+
+    add("project.binary", b"ECFG")
+    add(".godot/global_script_class_cache.cfg", b"[]")
+    add(".godot/uid_cache.bin", b"\0\0\0\0")
+    for path in sorted(tracked):
+        if path.split("/")[-1] in NO_PACK_FILES or any(path.startswith(d) for d in ignored) or path.endswith(".import"):
+            continue
+        ext = os.path.splitext(path)[1].lower()
+        raw = filter_match(path, include) or path in named
+        if filter_match(path, exclude):
+            continue
+        h = hashlib.md5(("res://" + path).encode()).hexdigest()
+        stem = os.path.splitext(path.rsplit("/", 1)[-1])[0]
+        if ext in SCENE_EXT:
+            add(path + ".remap", b"[remap]\n")
+            add(f".godot/exported/{EXPORT_DIR_HASH}/export-{h}-{stem}{SCENE_EXT[ext]}", b"RSCC")
+        elif ext in RAW_RESOURCE_EXT or (raw and ext not in IMPORT_EXT):
+            body = read(path)
+            add(path, body[:64], body)
+        elif ext in IMPORT_EXT:
+            imp = path + ".import"
+            importer, dests = import_dests(read(imp).decode("utf-8", "replace")) if imp in tracked else (None, [])
+            if importer in ("keep", "skip"):
+                pass
+            else:
+                add(imp, read(imp)[:64] if imp in tracked else b"[remap]\n")
+                for d in dests or [f".godot/imported/{path.rsplit('/', 1)[-1]}-{h}{IMPORT_EXT[ext]}"]:
+                    add(d, b"GST2")
+            if raw:
+                add(path, read(path)[:64])
+    return [(n, h, b) for n, (h, b) in sorted(out.items())]
+
+
+def predict_check(repo, platform):
+    """(findings, number of predicted pack entries, number of tracked game files) of the pack the repository would make."""
+    ls = subprocess.run(["git", "-C", repo, "ls-files", "-z", "--", "game"], capture_output=True, check=True)
+    tracked = {p[len("game/"):] for p in ls.stdout.decode("utf-8").split("\0") if p}
+
+    def read(p):
+        with open(os.path.join(repo, "game", p), "rb") as fh:
+            return fh.read()
+    pack = predict_pack(tracked, read("export_presets.cfg").decode("utf-8"), platform, read)
+    bad = []
+    for name, head, body in pack:
+        why = pack_entry_finding(name, head, lambda body=body: body, tracked)
+        if why:
+            bad.append(f"MS2Godot.pck (predicted):{name}: {why}")
+    return bad, len(pack), len(tracked)
 
 
 def main():
@@ -502,8 +635,20 @@ def main():
     ap.add_argument("--platform", required=True, choices=["linux", "windows"])
     ap.add_argument("--package", action="store_true", help="a release package: the licence files must be there")
     ap.add_argument("--repo", help="the repository the build was made from: pack entries must be tracked in its game/")
-    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--predict", action="store_true",
+                    help="no export: predict the pack from the tracked game/ files and check that")
+    ap.add_argument("paths", nargs="*")
     a = ap.parse_args()
+    if a.predict:
+        if a.paths or a.package:
+            ap.error("--predict takes no PATH and no --package")
+        bad, n, tracked = predict_check(a.repo or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."), a.platform)
+        for b in bad:
+            print(f"FAIL {b}")
+        print(f"package-check: predicted pack of {tracked} tracked game/ files: {n} entries, {'FAIL ' + str(len(bad)) if bad else 'OK'}")
+        return 1 if bad else 0
+    if not a.paths:
+        ap.error("PATH required (or --predict)")
     tracked = None
     if a.repo:
         ls = subprocess.run(["git", "-C", a.repo, "ls-files", "-z", "--", "game"], capture_output=True, check=True)
