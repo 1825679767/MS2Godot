@@ -51,6 +51,9 @@ public sealed partial class MeratMarketDialogController
     public Action<string> SendChatCommand = _ => { };
     /// <summary>Bring this dialog to front (SetTopMostLayer, uichatemoticondialog.cpp:151).</summary>
     public Action BringDialogToFront = () => { };
+    /// <summary>CUIService::OpenDialog(0x4ec1) from RunQuery on a closed dialog (:5228): opens the market and gives back the
+    /// open one (null when it cannot open).</summary>
+    public Func<MeratMarketDialogController> OpenDialog = () => null;
 
     // ---- query state (SearchByCategory / SearchByText / BuildQuery / RunQuery) -----------------------------------------
     bool queryActive;
@@ -232,7 +235,6 @@ public sealed partial class MeratMarketDialogController
         queryTab = tab;
         queryCategory = category;
         queryOpened = true;
-        OpenTab = tab;
         RunQuery();
     }
 
@@ -275,7 +277,9 @@ public sealed partial class MeratMarketDialogController
     /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5216-5242): when the movie is loaded, clears pending
     /// searches and invokes searchFromItemLink with BuildQueryObject() so Flash highlights selectedCategoryIndex. The query stays
     /// held (it clears only when BuildQuery fails, which it never does) until the result page: ShowSearchPage reads it for the
-    /// item-link flag and the empty-result notice, then clears it.</summary>
+    /// item-link flag and the empty-result notice, then clears it. A closed dialog (vfunc_55, @0x1419247d0: m_68 and m_c0 == 2)
+    /// or one whose movie has not loaded keeps the query's tab as the tab to open on (m_250, which DefaultTab reads at the load)
+    /// and, when closed, opens the market (CUIService::OpenDialog(0x4ec1), :5224-5230), which takes the held query.</summary>
     void RunQuery()
     {
         if (queryText.Length > 0)
@@ -285,12 +289,34 @@ public sealed partial class MeratMarketDialogController
             queryCategory = 1;
             queryActive = queryOpened = true;
         }
-        if (IsClosed || !loadDone || Host?.Entity == null) return;
+        if (IsClosed || !loadDone || Host?.Entity == null)
+        {
+            OpenTab = queryTab;   // m_250 = m_query.m_44 (:5226)
+            if (IsClosed) OpenDialog()?.TakeQuery(this);
+            return;
+        }
         SendPending = SearchPending = false;
         var obj = BuildQueryObject();
         Host.Invoke(Host.Entity, "searchFromItemLink", obj);
         // no ClearQuery here: BuildQuery (@0x14130b8a0) never fails, so the client keeps m_query until ShowSearchPage ends with
         // m_query.Clear() (:6101); clearing it now made every result page see queryActive false (no item-link flag, no 0xa11/0xa12 notice)
+    }
+
+    /// <summary>The market a closed dialog's RunQuery opens takes its query: one not loaded yet holds it for its load (the
+    /// tab to open on and LoadTab's searchItemLinkData), a loaded one runs it. In the client the reopened dialog is the same one,
+    /// so the query it held carries over.</summary>
+    internal void TakeQuery(MeratMarketDialogController from)
+    {
+        if (from == this) return;
+        queryActive = from.queryActive;
+        queryKind = from.queryKind;
+        queryTab = from.queryTab;
+        queryCategory = from.queryCategory;
+        queryText = from.queryText;
+        queryMarketSn = from.queryMarketSn;
+        queryIsUgc = from.queryIsUgc;
+        queryOpened = from.queryOpened;
+        RunQuery();
     }
 
     /// <summary>OnSearchItemLink (@0x1412ff230, uimeratmarketdialog.cpp:3702): text search, comma-separated product id
