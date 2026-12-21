@@ -217,3 +217,26 @@ public static class ScreenshotDetails
     public static byte[] WithDetails(byte[] encoded, bool png, ScreenshotPlace place) =>
         png ? AddPngText(encoded, Entries(place)) : AddJpegComment(encoded, CommentText(place));
 }
+
+/// <summary>
+/// Ours: the screenshot file numbers (the NN after the time) and the scene-only (Shift) capture in flight. A number goes
+/// back when its save fails and no later shot took one, so a failed save leaves no gap in the names. A scene-only capture
+/// draws the field once more into its own viewport and holds a full-size image until the save ends, so only one runs at
+/// a time: presses while one is busy are dropped.
+/// </summary>
+public sealed class ScreenshotTurns
+{
+    int next, capturing;
+
+    /// <summary>The next file number (any thread).</summary>
+    public int Take() => System.Threading.Interlocked.Increment(ref next) - 1;
+
+    /// <summary>A failed save gives <paramref name="n"/> back; a no-op once a later shot took a number (any thread).</summary>
+    public void GiveBack(int n) => System.Threading.Interlocked.CompareExchange(ref next, n, n + 1);
+
+    /// <summary>True when no scene-only capture runs; the caller then owns it until <see cref="EndCapture"/>.</summary>
+    public bool TryBeginCapture() => System.Threading.Interlocked.CompareExchange(ref capturing, 1, 0) == 0;
+
+    /// <summary>The scene-only capture ended (saved, failed or dropped).</summary>
+    public void EndCapture() => System.Threading.Volatile.Write(ref capturing, 0);
+}

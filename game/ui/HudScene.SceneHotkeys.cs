@@ -17,7 +17,7 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public partial class HudScene
 {
-    static int screenshotCounter;
+    static readonly ScreenshotTurns screenshotTurns = new();
     bool cursorHiddenByHotkey;
 
     /// <summary>UISceneGame::vfunc_13 player hotkeys; returns true when consumed.</summary>
@@ -59,9 +59,9 @@ public partial class HudScene
     {
         try
         {
-            var shot = NewScreenshot();
             var img = GetViewport()?.GetTexture()?.GetImage();
             if (img == null || img.IsEmpty()) { img?.Dispose(); return ""; }
+            var shot = NewScreenshot();
             SaveScreenshotInBackground(shot, img);
             return shot.File;
         }
@@ -76,37 +76,46 @@ public partial class HudScene
     /// Ours (Shift with the screenshot key, <see cref="Settings.ScreenshotShiftNoUi"/>): the 3D scene without any UI, drawn
     /// once more through a copy of the camera (<see cref="CharacterListScene.CaptureField"/>, as the loading screen's
     /// GetScreenshotBuffer(1) shot), so no UI layer blinks; saved and announced like <see cref="TakeGameScreenshot"/>.
-    /// The file's name and details are those of the key press.
+    /// The file's name and details are those of the key press. One runs at a time (<see cref="ScreenshotTurns"/>): a press
+    /// while one is busy is dropped.
     /// </summary>
     internal async void TakeSceneScreenshot()
     {
+        if (!screenshotTurns.TryBeginCapture()) return;
+        PendingScreenshot shot = default;
+        bool saving = false;
         try
         {
-            var shot = NewScreenshot();
+            shot = NewScreenshot();
             var img = await CharacterListScene.CaptureField(this);
-            if (img == null || img.IsEmpty() || !IsInstanceValid(this) || !IsInsideTree()) { img?.Dispose(); return; }
-            SaveScreenshotInBackground(shot, img);
+            if (img == null || img.IsEmpty() || !IsInstanceValid(this) || !IsInsideTree()) { img?.Dispose(); screenshotTurns.GiveBack(shot.N); return; }
+            SaveScreenshotInBackground(shot, img, screenshotTurns.EndCapture);
+            saving = true;
         }
         catch (Exception ex)
         {
             GD.PushWarning("screenshot: " + ex.Message);
         }
+        finally
+        {
+            if (!saving) screenshotTurns.EndCapture();
+        }
     }
 
     /// <summary>One shot's file and, with <see cref="Settings.ScreenshotDetails"/>, the details written into it.</summary>
-    readonly record struct PendingScreenshot(string Dir, string File, bool Png, ScreenshotPlace? Details);
+    readonly record struct PendingScreenshot(string Dir, string File, bool Png, ScreenshotPlace? Details, int N);
 
     PendingScreenshot NewScreenshot()
     {
         bool png = Settings.ScreenshotPng, details = Settings.ScreenshotDetails, mapName = Settings.ScreenshotMapName;
         string dir = ProjectSettings.GlobalizePath("user://screenshot");
-        int n = System.Threading.Interlocked.Increment(ref screenshotCounter) - 1;
+        int n = screenshotTurns.Take();
         var now = DateTimeOffset.Now;
         ScreenshotPlace place = details || mapName ? ScreenshotPlaceNow(now) : default;
         string name = mapName
             ? ScreenshotDetails.FileName(now.DateTime, n, png, place.MapName)
             : SceneGameHotkeys.FormatScreenshotFileName(now.DateTime, n, png);
-        return new PendingScreenshot(dir, Path.Combine(dir, name), png, details ? place : null);
+        return new PendingScreenshot(dir, Path.Combine(dir, name), png, details ? place : null, n);
     }
 
     /// <summary>The field's map name and id and the live channel (0 offline) at <paramref name="time"/>; no map outside a field.</summary>
@@ -117,13 +126,22 @@ public partial class HudScene
         return new ScreenshotPlace(inField ? MapName() : "", inField ? XblockFieldId() : 0, channel, time);
     }
 
-    /// <summary>Saves <paramref name="img"/> on a pool thread (<see cref="SaveScreenshotOffThread"/>), which disposes it.</summary>
-    void SaveScreenshotInBackground(PendingScreenshot shot, Image img) =>
-        System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img));
+    /// <summary>Saves <paramref name="img"/> on a pool thread (<see cref="SaveScreenshotOffThread"/>), which disposes it;
+    /// <paramref name="done"/> runs there once the save ended, saved or not.</summary>
+    void SaveScreenshotInBackground(PendingScreenshot shot, Image img, Action done = null) =>
+        System.Threading.Tasks.Task.Run(() => SaveScreenshotOffThread(shot, img, done));
+
+    /// <summary>A save that writes no file gives its number back (<see cref="ScreenshotTurns.GiveBack"/>).</summary>
+    void SaveScreenshotOffThread(PendingScreenshot shot, Image img, Action done)
+    {
+        try { SaveScreenshotOffThread(shot, img); }
+        finally { done?.Invoke(); }
+    }
 
     void SaveScreenshotOffThread(PendingScreenshot shot, Image img)
     {
         string warn = null;
+        bool saved = false;
         try
         {
             Directory.CreateDirectory(shot.Dir);
@@ -143,6 +161,7 @@ public partial class HudScene
                 if (bytes.Length == 0) return;
                 File.WriteAllBytes(shot.File, ScreenshotDetails.WithDetails(bytes, shot.Png, shot.Details.Value));
             }
+            saved = true;
             lock (EngineCalls.Gate)
             {
                 if (!EngineCalls.Closed)
@@ -157,6 +176,7 @@ public partial class HudScene
                 if (!EngineCalls.Closed) { img?.Dispose(); img = null; }
             }
         }
+        if (!saved) screenshotTurns.GiveBack(shot.N);
         if (warn != null) EngineCalls.Warn("screenshot: " + warn);
     }
 

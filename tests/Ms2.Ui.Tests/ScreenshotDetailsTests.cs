@@ -216,4 +216,34 @@ public sealed class ScreenshotDetailsTests
         Assert.That(Chunks(last).Count(c => c.Type == "iTXt"), Is.EqualTo(6));
         Assert.That(perShot, Is.LessThan(2L * png.Length + 64 * 1024), "the output file and the stream's buffer, nothing per byte");
     }
+
+    [Test]
+    public void AFailedSaveGivesItsNumberBack()
+    {
+        var t = new ScreenshotTurns();
+        Assert.That(t.Take(), Is.EqualTo(0));
+        int failed = t.Take();
+        t.GiveBack(failed);
+        Assert.That(t.Take(), Is.EqualTo(failed), "the next shot reuses the failed shot's number: no gap in the names");
+    }
+
+    [Test]
+    public void ANumberALaterShotPassedStaysTaken()
+    {
+        var t = new ScreenshotTurns();
+        int failed = t.Take();
+        int later = t.Take();
+        t.GiveBack(failed);
+        Assert.That(t.Take(), Is.EqualTo(later + 1), "a later shot holds a higher number, so the failed one is not reused");
+    }
+
+    [Test]
+    public void OneSceneCaptureRunsAtATime()
+    {
+        var t = new ScreenshotTurns();
+        Assert.That(t.TryBeginCapture(), Is.True);
+        Assert.That(t.TryBeginCapture(), Is.False, "a second press while the first capture runs is dropped");
+        t.EndCapture();
+        Assert.That(t.TryBeginCapture(), Is.True, "the next press after the end captures again");
+    }
 }
