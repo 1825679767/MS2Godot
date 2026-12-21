@@ -570,6 +570,29 @@ public class BlackMarketDialogTests
         Assert.That(off.Sent.Concat(on.Sent), Is.Empty);
     }
 
+    /// <summary>OnClickCancelSell (uiblackmarketpage.cpp:1318-1342): the hidden (5), expired (3) and on-sale texts are each
+    /// formatted with the remaining price grouped.</summary>
+    [GameData]
+    [Test]
+    public void TheStopSaleTextsShowTheRemainingPrice()
+    {
+        var r = new Rig(commonKey: k => k + " {0}");
+        var hidden = r.Product(4, count: 3, seller: 77);
+        hidden.StateB = 1;
+        var expired = r.Product(5, count: 3, seller: 77, expire: 10);
+        var onSale = r.Product(6, count: 3, seller: 77);
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnList(new[] { hidden, expired, onSale }));
+        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        foreach (string id in new[] { "4", "5", "6" }) r.C.OnCallback("OnClickCancelSell", new object[] { id });
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[]
+        {
+            "s_msg_blackmarket_ask_stopsale_hide 3,000",
+            "s_msg_blackmarket_ask_stopsale_expired 3,000",
+            "s_msg_blackmarket_ask_stopsale 3,000",
+        }));
+        Assert.That(r.Sent, Is.Empty, "the confirms send nothing before a yes");
+    }
+
     [GameData]
     [Test]
     public void ASlotDropAsksForItsReferencePriceOnce()

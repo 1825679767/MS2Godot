@@ -1853,7 +1853,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return true;
         }
 
-        /// <summary>OnClickCancelSell: the stop-sale confirm (0x11) of the own product; the request kept as action 3.</summary>
+        /// <summary>OnClickCancelSell (uiblackmarketpage.cpp:1318-1342): the stop-sale confirm (0x11) of the own product, its
+        /// text by state (5 hidden, 3 expired, else on sale) each formatted with the remaining price grouped; the request
+        /// kept as action 3.</summary>
         void OnClickCancelSell(long id)
         {
             if (d.Book.FindOwnProduct(id) is not { Item: not null } e) return;
@@ -1861,8 +1863,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             long price = e.Product.PriceFor(e.Remain);
             string msg = e.GetState(true, d.ServerTime()) switch
             {
-                5 => d.CommonKey("s_msg_blackmarket_ask_stopsale_hide"),
-                3 => d.CommonKey("s_msg_blackmarket_ask_stopsale_expired"),
+                5 => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale_hide"), Grp(price)),
+                3 => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale_expired"), Grp(price)),
                 _ => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale"), Grp(price)),
             };
             var box = new MessageBoxData(0x11) { Msg = msg };
