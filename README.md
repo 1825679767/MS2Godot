@@ -27,30 +27,31 @@ client source files MS2Godot follows. A movie is done when MS2Godot's code answe
 received opcode is done when MS2Godot dispatches on it, a sent one when MS2Godot sends it; a source file is followed
 when MS2Godot's code cites one of its functions. The headline counts playable features and their share of the
 client's code. The session and the UI framework are infrastructure, not features, and are left out of the counts.
-The picture is redrawn after each merge.
+The picture is redrawn from time to time; its footer names the commit it was drawn from.
 
 ## What works today
 
-Checked by playing against a server (the evidence for each feature is in the feature list the picture is drawn from):
+All 60 features in the picture are playable: each was checked against a server, and the feature list the picture is
+drawn from names the evidence.
 
-- **Account:** login, server list, character list, select and create; entering a field with a portal or a server move.
-- **Field:** the field's models, lighting, shadows, water, sound and effects; other players and NPCs; walking, jumping,
-  ladders, ropes and swimming, kept in step with the server.
-- **Combat:** skills, hits and damage numbers, death and revival, loot drops, the skill book and job change.
-- **Quests and NPCs:** NPC talk, quests, guides and tutorials, cutscenes and story movies.
-- **Dungeons:** dungeon entry and matchmaking.
-- **Items:** inventory, equipment, storage, item enhancement, boxes, pets and trade.
-- **Social:** chat, group chat, party, guild, mail.
-- **Interface:** the HUD, quick slots, minimap and world map, the Black Market, and an options dialog (sound,
-  antialiasing, vsync, screen mode and resolution).
+- **Start:** login and the server list, the character list, character creation.
+- **Field:** entering fields by portal or server move; walking, jumping, ladders, ropes and swimming in step with the server;
+  other players and NPCs; the minimap and world map; taxis, boats and teleport scrolls; mounts; objects, breakables and
+  interactions; field scripts and timers.
+- **Combat:** skills, hits and damage, death and revival, loot, the skill book and job change.
+- **Character:** stats, level, exp and prestige; inventory, equipment and storage; item enhancement; boxes, gacha and
+  treasure maps; the beauty shop and fitting; pets; emotes and stickers; titles and insignia.
+- **NPCs and quests:** NPC talk, quests, achievements and fame, guides and tutorials, cutscenes and story movies.
+- **Social:** chat and group chat, party, friends, guild, clubs, mentoring, mail, profile pictures and reports, wedding
+  and birthday cards.
+- **Economy:** trade, NPC shops, the Black Market, the Meso and Meret markets, the cash shop.
+- **HUD and system:** the HUD, quick slots and currencies, the system menu and options, notices and banners.
+- **Dungeons and PvP:** dungeons and matchmaking, PvP and arenas, Dark Stream.
+- **Housing and design:** housing and furnishing, item design, music and instruments, the Design Lab.
+- **Life skills and events:** fishing, mastery and crafting, events and attendance, minigames.
 
-Several of these are partial: the picture marks them orange, and the feature list says what is open.
-
-## Not yet
-
-Features nobody has played through yet (dark or blue in the picture): the beauty shop, titles and insignia, friends and
-community, clubs, mentoring, wedding and birthday cards, the Meso and Meret markets, the cash shop, Dark Stream, housing
-and furnishing, item design, music and instruments, fishing, crafting and mastery, and minigames.
+Playable does not mean every detail matches the original client. Bugs and gaps that are still open are on
+[Issues](https://github.com/riyukuro/MS2Godot/issues).
 
 ## Supported data and servers
 
@@ -62,12 +63,24 @@ MS2Godot reads a client you own. It does not ship game data.
 | GMS2 (global) | upstream Maple2 |
 
 The client picks the protocol from the version in the server's hello: 2525 is KMS2, 12 is GMS2. Any other version is
-refused. The client data and the server must match.
+refused. The client data and the server must match. Other Maple2-based servers that speak one of these protocols work
+the same way.
+
+The client and the KMS2 fork can agree on features the original client never had. Two are in use: the channel load
+(quiet, normal, busy) in the channel lists, and the HTTPS ticket login below. A server that does not offer them gets
+exactly the original client's packets. See [docs/server-extensions.md](docs/server-extensions.md).
 
 ## Download
 
 Test builds for Linux and Windows are on [Releases](https://github.com/riyukuro/MS2Godot/releases) as pre-releases
-named `client-<commit>`. They need your own KMS2 or GMS2 game install. See [docs/client-builds.md](docs/client-builds.md).
+named `client-<commit>`; the newest 5 are kept. They need your own KMS2 or GMS2 game install. The builds run on the
+patched engine and on the Satori garbage collector ([docs/satori-gc.md](docs/satori-gc.md)). See
+[docs/client-builds.md](docs/client-builds.md).
+
+Two optional parts are set up on your own machine, never shipped: NVIDIA DLSS Ray Reconstruction for the path tracer
+([docs/dlss-ray-reconstruction.md](docs/dlss-ray-reconstruction.md)), and on Linux the in-game web pages
+(`engine/webhost/setup-webview.sh`). Without them, the Ray Reconstruction choices do not show and web pages open in
+your browser.
 
 ## Build and run
 
@@ -75,7 +88,7 @@ You need:
 
 - [Godot 4.8 .NET edition](https://godotengine.org/download/archive/4.8-stable/) (the ".NET" download, not the standard
   one; the game builds against its C# packages, `Godot.NET.Sdk` 4.8.0).
-- The .NET SDK 10 (the game project) and .NET SDK 8 (the libraries and tests also target net8.0).
+- The .NET SDK 10 (the game project) and .NET SDK 8 (the libraries and tests target net8.0).
 - Your own MapleStory 2 client: the `Data` folder that holds `Xml.m2d` and `Resource/Model/*.m2d`.
 - niftools `nif.xml` ([nifxml](https://github.com/niftools/nifxml), GPL-3.0). It is a git submodule at `external/nifxml`.
   Without it, the first-run screen can download the same pinned commit.
@@ -91,9 +104,11 @@ godot-mono --path .
 `godot-mono` is the name of the Godot .NET binary on some distributions; use whatever your install calls it, or open
 `game/project.godot` in the editor and press Play.
 
-Stock Godot 4.8 runs the game with its default render thread model. Our patched 4.8 build (Releases, tag
-`engine-4.8-stable-msN`) fixes the engine bugs in the separate render thread and runs the game on it: main-thread time per
-frame drops from about 21-23 ms to 1-2.5 ms in our measurements. See [docs/render-thread.md](docs/render-thread.md).
+Stock Godot 4.8 runs the game, with rendering on the main thread. Our patched 4.8 build (Releases, the newest tag
+`engine-4.8-stable-msN`, made from `engine/patches`) fixes the engine bugs in the separate render thread and runs the
+game on it: the main thread is then busy for about 1 to 2.5 ms a frame instead of the whole frame
+([docs/render-thread.md](docs/render-thread.md)). It also adds the NVIDIA path tracer and headphone spatial audio
+([docs/headphone-spatial-audio.md](docs/headphone-spatial-audio.md)). On stock Godot these options are locked.
 
 On the first run the game shows a setup screen. Choose the client's `Data` folder (release builds bundle `nif.xml`, and
 a recursive clone has it in `external/nifxml`; only a source checkout without the submodule asks for `nif.xml`). Paths
@@ -108,6 +123,9 @@ The game opens on a launcher.
 
 - **Servers:** add a server as `host:port`, then *Connect*. The login dialog follows; the id and password typed there are
   the live login. The list is kept in `user://servers.json`.
+- **HTTPS ticket login:** when the server offers it, the password goes to the server's https address, and only a one-use
+  ticket goes into the game connection. A server that does not offer it gets the original password login. The KMS2 fork
+  offers it only when its operator sets a ticket address.
 - **Single player:** an offline sandbox with a stub character list. No server is contacted.
 - **Command line:** `--ip=<host> --port=<n>` together with `--ticket=<token>`, or with the environment variable
   `MS2_LIVE_ACCOUNT=user:password`, skips the launcher and connects. An address alone does nothing.
@@ -116,6 +134,16 @@ The game opens on a launcher.
     turn on the developer features too.
 
 Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
+
+## Options
+
+The options dialog has the original client's pages: camera, interface, battle, community,
+graphics, sound, key bindings, the game pad and language. MS2Godot adds its own rows to them and an Accessibility page.
+Among them: frame limits, FSR 1 upscaling, view distance, HDR output, UI scale and sharp UI at screen resolution,
+ray traced shadows and ambient occlusion, path tracing (NVIDIA RTX), the audio output device and volume mix, camera
+and pad tuning, chat timestamps and chat log, tab-out alerts, a trade summary, streamer mode, Discord Rich Presence,
+text-to-speech, a screen reader, colour-blind modes and settings export and import.
+See [Settings and options](https://github.com/riyukuro/MS2Godot/wiki/Settings-and-Options).
 
 ## Controls
 
@@ -128,11 +156,13 @@ Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
 | climb | up at a ladder or rope | up at a ladder or rope |
 
 The input-mode button at the top of the HUD switches between the two key sets (the client's `DefaultKey.xml` and
-`DefaultMouseControlKey.xml`); movement follows whatever the key table binds.
+`DefaultMouseControlKey.xml`). Skills, quick slots and dialogs use the keys the client's own key table gives them. Keys
+are rebound on the key binding pages, which also take the mouse's middle and side buttons and, as our addition,
+Ctrl, Shift or Alt with the wheel. The key table is saved on the server.
 
-Click to move (`--mouse-move`) and gamepad are off by default. Turn the gamepad on with the gamepad option in the game
-options; `--gamepad` is a test switch of development builds only. Skills, quick slots and dialogs use the keys the
-client's own key table gives them. See [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
+The game pad is off by default, as in the original client; turn it on on the game pad page of the options. It has a
+radial menu and button prompts for several pad styles. Through Steam Input any controller Steam knows works:
+[Steam Input](https://github.com/riyukuro/MS2Godot/wiki/Steam-Input). See also [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
 
 ## Tests
 
@@ -151,22 +181,29 @@ them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suite
 | `src/Ms2.Swf`, `src/Ms2.Avm2`, `src/Ms2.UiGen` | the UI movie reader, the ActionScript runtime and the C# generator |
 | `src/Ms2.Ui` | dialog controllers and the launch flow |
 | `src/Ms2.Net` | packets and the KMS2 and GMS2 protocol profiles |
+| `src/Ms2.Quest` | quest conditions, quest marks and field missions |
+| `src/Ms2.Audio` | sound banks, music and sound decoding |
 | `src/Ms2.Video` | USM movie and MPEG-1 decoding |
+| `src/Ms2.Navigation`, `src/DotRecast.Recast` | the field navigation mesh |
+| `src/Ms2.Devtools` | the in-game debug endpoint |
 | `game/` | the Godot project: flow, field, player, UI drawing |
+| `engine/` | the patched engine build, the denoiser plugin, the web page host, the Satori GC pins |
 | `tests/` | NUnit suites |
 | `tools/` | command line tools and checks |
-| `docs/` | notes such as the debug endpoint |
+| `docs/` | notes such as the debug endpoint and the server extensions |
 
 ## Wiki
 
 Deeper subjects are on the [wiki](https://github.com/riyukuro/MS2Godot/wiki): [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher), [Settings and options](https://github.com/riyukuro/MS2Godot/wiki/Settings-and-Options),
-[Testing](https://github.com/riyukuro/MS2Godot/wiki/Testing), [UI runtime](https://github.com/riyukuro/MS2Godot/wiki/UI-Runtime), [GfxLayout](https://github.com/riyukuro/MS2Godot/wiki/GfxLayout), [Field rendering](https://github.com/riyukuro/MS2Godot/wiki/Field-Rendering),
+[Steam Input](https://github.com/riyukuro/MS2Godot/wiki/Steam-Input), [House layout files](https://github.com/riyukuro/MS2Godot/wiki/House-Layout-Files), [Testing](https://github.com/riyukuro/MS2Godot/wiki/Testing),
+[UI runtime](https://github.com/riyukuro/MS2Godot/wiki/UI-Runtime), [GfxLayout](https://github.com/riyukuro/MS2Godot/wiki/GfxLayout), [Field rendering](https://github.com/riyukuro/MS2Godot/wiki/Field-Rendering),
 [Character look](https://github.com/riyukuro/MS2Godot/wiki/Character-Look), [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement), [Video](https://github.com/riyukuro/MS2Godot/wiki/Video), [Offline sandbox](https://github.com/riyukuro/MS2Godot/wiki/Offline-Sandbox).
 
 ## Reporting bugs
 
-In the game press F12 (or type `/debuginfo` in the chat): the build, your data set, the map and your position, and the last log lines are copied to the clipboard, with passwords, tokens and the server address left out.
-Paste the text into the issue next to your screenshot and a sentence on what went wrong.
+In the game press F12, type `/debuginfo` in the chat, or use *Copy info for a bug report* in the options: the build,
+your data set, the map and your position, and the last log lines are copied to the clipboard, with passwords, tokens and
+the server address left out. Paste the text into the issue next to your screenshot and a sentence on what went wrong.
 
 ## Licence
 
@@ -176,6 +213,8 @@ AGPL-3.0, see [LICENSE](LICENSE). The m2d archive reader is the NuGet package `M
 Third-party code in the source tree:
 - `src/Ms2.Video/Mpeg1`: a C# port of the MPEG-1 video decoder of [pl_mpeg](https://github.com/phoboslab/pl_mpeg)
   by Dominic Szablewski (MIT). The files keep its licence header.
+- `src/DotRecast.Recast`: Recast from [DotRecast](https://github.com/ikpil/DotRecast) 2024.2.3 (zlib). Its
+  `LICENSE.txt` sits beside it.
 
 Third-party art in the game project:
 - `game/ui/pad_prompts`: the Xbox Series, PlayStation Series, Nintendo Switch, Nintendo Switch 2 (ZL and ZR only), Steam Deck and Steam Controller
