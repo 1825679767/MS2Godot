@@ -51,10 +51,13 @@ public sealed partial class MeratMarketDialogController
     public Action<string> SendChatCommand = _ => { };
     /// <summary>Bring this dialog to front (SetTopMostLayer, uichatemoticondialog.cpp:151).</summary>
     public Action BringDialogToFront = () => { };
+    /// <summary>CUIService::OpenDialog(0x4ec1) from RunQuery on a closed dialog (:5228): opens the market and gives back the
+    /// open one (null when it cannot open).</summary>
+    public Func<MeratMarketDialogController> OpenDialog = () => null;
 
     // ---- query state (SearchByCategory / SearchByText / BuildQuery / RunQuery) -----------------------------------------
     bool queryActive;
-    int queryKind;          // m_nCategory: 1 text, 2 seller, 3 category, 4 product
+    int queryKind;          // m_nCategory: 3 tab and category, 4 text (sent as searchText), 5 serial search
     int queryTab;           // m_44: target tab
     int queryCategory;      // m_30: category id
     string queryText = "";  // m_strText
@@ -232,7 +235,6 @@ public sealed partial class MeratMarketDialogController
         queryTab = tab;
         queryCategory = category;
         queryOpened = true;
-        OpenTab = tab;
         RunQuery();
     }
 
@@ -246,7 +248,7 @@ public sealed partial class MeratMarketDialogController
         int listId = tab switch { 1 => 100000, 2 => 100001, 3 => 110000, _ => 0 };
         if (listId != 0)
         {
-            if (category <= 0) return 0;
+            if (!IsListedCategory(category)) return 0;   // BuildQuery: FUN_1406a5060, else index 0
             if (Categories == null) return -1;
             var entries = Categories.StaticTabsWithDepth(listId);
             for (int i = 0; i < entries.Count; i++)
@@ -275,15 +277,46 @@ public sealed partial class MeratMarketDialogController
     /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5216-5242): when the movie is loaded, clears pending
     /// searches and invokes searchFromItemLink with BuildQueryObject() so Flash highlights selectedCategoryIndex. The query stays
     /// held (it clears only when BuildQuery fails, which it never does) until the result page: ShowSearchPage reads it for the
-    /// item-link flag and the empty-result notice, then clears it.</summary>
+    /// item-link flag and the empty-result notice, then clears it. A closed dialog (vfunc_55, @0x1419247d0: m_68 and m_c0 == 2)
+    /// or one whose movie has not loaded keeps the query's tab as the tab to open on (m_250, which DefaultTab reads at the load)
+    /// and, when closed, opens the market (CUIService::OpenDialog(0x4ec1), :5224-5230), which takes the held query.</summary>
     void RunQuery()
     {
-        if (IsClosed || !loadDone || Host?.Entity == null) return;
+        if (queryText.Length > 0)
+        {
+            // a text query is a search-tab query on value 1 (:5218-5223)
+            queryTab = 8;
+            queryCategory = 1;
+            queryActive = queryOpened = true;
+        }
+        if (IsClosed || !loadDone || Host?.Entity == null)
+        {
+            OpenTab = queryTab;   // m_250 = m_query.m_44 (:5226)
+            if (IsClosed) OpenDialog()?.TakeQuery(this);
+            return;
+        }
         SendPending = SearchPending = false;
         var obj = BuildQueryObject();
         Host.Invoke(Host.Entity, "searchFromItemLink", obj);
         // no ClearQuery here: BuildQuery (@0x14130b8a0) never fails, so the client keeps m_query until ShowSearchPage ends with
         // m_query.Clear() (:6101); clearing it now made every result page see queryActive false (no item-link flag, no 0xa11/0xa12 notice)
+    }
+
+    /// <summary>The market a closed dialog's RunQuery opens takes its query: one not loaded yet holds it for its load (the
+    /// tab to open on and LoadTab's searchItemLinkData), a loaded one runs it. In the client the reopened dialog is the same one,
+    /// so the query it held carries over.</summary>
+    internal void TakeQuery(MeratMarketDialogController from)
+    {
+        if (from == this) return;
+        queryActive = from.queryActive;
+        queryKind = from.queryKind;
+        queryTab = from.queryTab;
+        queryCategory = from.queryCategory;
+        queryText = from.queryText;
+        queryMarketSn = from.queryMarketSn;
+        queryIsUgc = from.queryIsUgc;
+        queryOpened = from.queryOpened;
+        RunQuery();
     }
 
     /// <summary>OnSearchItemLink (@0x1412ff230, uimeratmarketdialog.cpp:3702): text search, comma-separated product id
@@ -359,11 +392,13 @@ public sealed partial class MeratMarketDialogController
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables) { Gender = PlayerGender, Job = PlayerJob, Now = Buyer.ServerTime };
         if (!DeferRenderTargetLoad && Host?.Entity != null) Host.Invoke(Host.Entity, "loadRenderTarget");
+        HookMusicControl();   // :2671-2682
     }
 
     void ResetPreviewState()
     {
         ModelIndex = 0;
+        ResetPreviewSlot();
         PreviewColoring = false;
         SelectedProduct = null;
         PreviewEquip.Clear();
@@ -414,7 +449,9 @@ public sealed partial class MeratMarketDialogController
     void OnChangeModel(object[] args)
     {
         if (args.Length > 0) ModelIndex = (int)Rt.ToNumber(args[0]);
-        PreviewChanged?.Invoke();
+        // The movie answers our own changeModel with OnChangeModel (twice: the radio's change event, then processChangeModel);
+        // the selection that called ChangeModel raises PreviewChanged once itself, so the avatar is dressed once per selection.
+        if (!changingModel) PreviewChanged?.Invoke();
     }
 
     void OnCheckPreviewColoring(object[] args)
@@ -443,7 +480,12 @@ public sealed partial class MeratMarketDialogController
         if (args.Length == 0) return;
         int slot = (int)Rt.ToNumber(args[0]);
         if (PreviewEquip.Remove(slot, out var entry) && entry.Item != null)
+        {
             AvatarPreview?.Unequip(entry.Item.Uid);
+            // :3646-3659: the previewed score or instrument's icon winds a playing preview back
+            if (MusicPlaying && previewItemData is { } d && (d.IsScoreItem || d.Type == 0x17) && entry.Item.ItemId == d.Id) RefreshMusic(false);
+        }
+        ChangeModelAfterUnequip();
         PreviewChanged?.Invoke();
     }
 
@@ -500,6 +542,7 @@ public sealed partial class MeratMarketDialogController
         if (first.Count == 0 && second.Count == 0) return;
         ItemData pick;
         Item shown = null;
+        int index = 0;   // FindPreview of the dressed avatar: the player's own (others) is index 1
         if (first.Count != 0)
         {
             var equip = new List<ItemData>();
@@ -507,6 +550,7 @@ public sealed partial class MeratMarketDialogController
             SplitEquipItems(first, equip, other);
             if (equip.Count == 0 && other.Count == 0) return;
             bool main = equip.Count != 0;
+            if (!main) index = 1;
             var items = main ? equip : other;
             bool dressed = false;
             foreach (var d in items)
@@ -530,6 +574,7 @@ public sealed partial class MeratMarketDialogController
         }
         SelectedProduct = product;
         PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (shown, product, 0);
+        ShowPreviewSlot(index, SlotKindOf(index, pick), product, pick);
         PreviewChanged?.Invoke();
 
         Item TryOn(ItemData d) => AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn) ? worn : null;
@@ -550,6 +595,7 @@ public sealed partial class MeratMarketDialogController
             AvatarPreview?.TryOnItem(item);
             var worn = AvatarPreview?.Items.LastOrDefault() ?? item;
             PreviewEquip[slot] = (worn, product, CurrentSearchId());
+            if (OpenProductSlot(data) is { } at) ShowPreviewSlot(at.Index, at.Kind, product, data);
         }
         PreviewChanged?.Invoke();
     }
@@ -1134,15 +1180,91 @@ public sealed partial class MeratMarketDialogController
         OpenMaidRecipe?.Invoke(data.MaidId, dx + 90f, dy + 240f);
     }
 
+    /// <summary>OnClickBanner (@0x141302490, uimeratmarketdialog.cpp:4127): the clicked banner opens by its link kind and its
+    /// target text (OpenBanner(m_nKind, m_strName3)); the banner's product is not previewed.</summary>
     void OnClickBanner(object[] args)
     {
         if (args.Length == 0) return;
-        string name = Rt.ToString(args[0]) ?? "";
-        if (FindBanner(name) is not { } b) return;
-        if (b.Key.PremiumId != 0 || b.Key.UgcId != 0)
+        if (FindBanner(Rt.ToString(args[0]) ?? "") is not { } b) return;
+        OpenBanner(b.Kind, b.Name3);
+    }
+
+    /// <summary>OpenBanner (@0x141310d30, uimeratmarketdialog.cpp:6772): before the movie is loaded the kind and the target are
+    /// held (m_4f8 / m_500) for the load's end; else 1 opens the address (ShopBanner::OpenBannerLink @0x141348160), 3 the tab and
+    /// category, 4 a text search, 5 a serial search. Kind 2 ("product") and 0 do nothing.</summary>
+    public void OpenBanner(int kind, string target)
+    {
+        target ??= "";
+        if (!loadDone)
         {
-            if (Held.FindProduct(b.Key) is { } p) PreviewProduct(p);
+            pendingBannerKind = kind;
+            pendingBannerTarget = target;
+            return;
         }
+        switch (kind)
+        {
+            case 1: OpenUrl(target); break;
+            case 3: OpenBannerProduct(target); break;
+            case 4: OpenBannerSeller(target); break;
+            case 5: OpenBannerSearch(target); break;
+        }
+    }
+
+    /// <summary>FUN_14025a680 (@0x14025a680, commonstringtable.cpp:1044) with ",": CString::Tokenize, so empty tokens are skipped.</summary>
+    static string[] BannerTokens(string target) => target.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>OpenBannerProduct (@0x1412ee920, uimeratmarketdialog.cpp:1489), the "changeTab" banner: "tab[,category]" as a
+    /// category query (m_nCategory 3) on that tab.</summary>
+    void OpenBannerProduct(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length == 0) return;
+        int tab = TabFromName(tokens[0]);
+        if (tab == 9) return;
+        int category = tokens.Length >= 2 ? Ms2.Formats.Options.GraphicOptionPage.Wtoi(tokens[1]) : 0;   // FUN_1407181a0, _wtoi
+        ClearQuery();
+        queryCategory = category;
+        queryKind = 3;
+        queryTab = tab;
+        queryActive = category != 0;   // SearchQuery::IsActive (@0x141315f60): m_30 != 0
+        queryOpened = true;
+        RunQuery();
+    }
+
+    /// <summary>OpenBannerSeller (@0x1412eeaa0, uimeratmarketdialog.cpp:1510), the "searchByStr" banner: the first token, trimmed,
+    /// as a text query (m_nCategory 4), which RunQuery moves to the search tab.</summary>
+    void OpenBannerSeller(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length < 1) return;
+        ClearQuery();
+        queryText = tokens[0].Trim();
+        queryKind = 4;
+        queryOpened = true;
+        RunQuery();
+    }
+
+    /// <summary>OpenBannerSearch (@0x1412eebe0, uimeratmarketdialog.cpp:1526), the "searchBySN" banner: "tab,category,text,sn[,sn..]"
+    /// with at least four tokens; a category of -1 or a listed one (<see cref="IsListedCategory"/>); the serials go to the movie
+    /// as marketSN, the designers' tab marks them UGC (m_48).</summary>
+    void OpenBannerSearch(string target)
+    {
+        var tokens = BannerTokens(target);
+        if (tokens.Length < 4) return;
+        int tab = TabFromName(tokens[0]);
+        if (tab == 9) return;
+        int category = Ms2.Formats.Options.GraphicOptionPage.Wtoi(tokens[1]);
+        if (category != -1 && !IsListedCategory(category)) return;
+        ClearQuery();
+        queryMarketSn = string.Join(",", tokens, 3, tokens.Length - 3);
+        queryText = tokens[2].Trim();
+        queryCategory = category;
+        queryKind = 5;
+        queryTab = tab;
+        queryIsUgc = tab == 3;
+        queryActive = category != 0;
+        queryOpened = true;
+        RunQuery();
     }
 
     void OnClickExtraButton(object[] args)

@@ -73,7 +73,10 @@ public class GameOptionLocaleTests
         Assert.That(row, Is.Not.Null);
         bool Has(int l) => packs.Exists("Xml", "string/" + GameOptionLocale.StringDirectory(l) + "/korflash.xml");
 
-        int otherRegion = region == 0 ? 2 : 0;   // EN (2) on KMS, KR (0) on GMS2
+        // EN (2) on KMS, KR (0) on GMS2; the later GMS2 build's NA row offers KR, EN, JP, CN, DE and PT, so the first index the row lacks
+        var offered = row.Languages.Select(c => GameOptionLocale.LanguageByCode(c, -1)).ToList();
+        int otherRegion = region == 0 ? 2 : 0;
+        if (offered.Contains(otherRegion)) otherRegion = Enumerable.Range(0, 8).First(l => l != region && !offered.Contains(l));
         Assert.That(GameOptionLocale.LanguageWithStrings(otherRegion, region, row, Has), Is.EqualTo(region),
             $"{DataSets.Name}: cross-region saved language {otherRegion} must reset to {region}");
         foreach (var code in row.Languages)

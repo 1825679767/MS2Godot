@@ -1,0 +1,103 @@
+# Translating MS2Godot's own text
+
+Almost all text the client shows comes from the game data's string tables, so it already follows the language picked
+under Options > Language. A few features are ours and not the original client's: their text has no row in any data set.
+This page describes the file that translates that text and how a patch package carries it.
+
+## The file
+
+One file per string folder: `Xml/string/<folder>/ms2godot.xml` in the data. The folder is the language's string folder:
+
+| Language   | Folder |
+|------------|--------|
+| Korean     | `kr`   |
+| Japanese   | `jp`   |
+| English    | `en`   |
+| Chinese    | `cn`   |
+| French     | `fr`   |
+| German     | `de`   |
+| Portuguese | `pt`   |
+| Spanish    | `es`   |
+
+The rows use the same format as the data's `korflash.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<ms2>
+  <key id="$s_ms2godot_language_next_scene" value="Die neue Sprache gilt ab dem nächsten Wechsel zur Charakterauswahl."/>
+  <key id="$s_unlimited_enchant_dialog_retry" value="Erneut versuchen"/>
+</ms2>
+```
+
+- `id` is the key, `value` the text. The file is UTF-8.
+- `\n` in a value is a line break. Values may hold the same `<FONT ...>` markup the data's rows use (escaped as `&lt;`
+  and `&gt;` inside the attribute, like `korflash.xml`).
+- A row may carry `locale="..."`: it is then read only for that locale. A row without one is read for every locale.
+- A row with no value, an empty value, or the key itself as its value is skipped, so the next text in the order below
+  shows instead of the key.
+- Later rows with the same key replace earlier ones.
+
+## Which text wins
+
+For each key the client takes the first of:
+
+1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
+2. this folder's `ms2godot.xml`;
+3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
+4. the built-in English text below.
+
+So the data's own text always wins: the file only fills keys the data lacks. A data set that carries a row for one of
+these keys (the KMS data has the Limit Break rows, for example) keeps its own text.
+
+## The keys
+
+| Key | English |
+|-----|---------|
+| `$s_inventory_unlimited_enchant` | Limit Break (bag button) |
+| `$s_inventory_unlimited_enchant_tooltip` | Limit Break bag button tooltip |
+| `$s_inventory_unlimited_enchant_disable_tooltip` | Limit Break bag button tooltip, button off |
+| `$s_unlimited_enchant_dialog_title` | Limit Break dialog title |
+| `$s_unlimited_enchant_dialog_notice` | Limit Break dialog notice line |
+| `$s_unlimited_enchant_dialog_desc` | Limit Break dialog description |
+| `$s_unlimited_enchant_dialog_enchant` | Limit Break dialog button |
+| `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
+| `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
+
+The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`). A test checks that every
+key there is listed in this table.
+
+## Shipping a translation in a patch package
+
+The bring-your-own-data patch tool (`m2d patch`) builds the file from a patch file. A German example:
+
+```
+patch ms2godot-de
+made-for KMS2 KR Live client Data/Xml.m2d
+file Xml/string/de/ms2godot.xml new
+row key[id=$s_ms2godot_language_next_scene] <key id="$s_ms2godot_language_next_scene" value="Die neue Sprache gilt ab dem nächsten Wechsel zur Charakterauswahl."/>
+row key[id=$s_unlimited_enchant_dialog_retry] <key id="$s_unlimited_enchant_dialog_retry" value="Erneut versuchen"/>
+```
+
+The lines are the patch tool's own ops:
+
+- `file <path> new` starts the file with an empty `<ms2>` root. The tool stops if the player's data already has a file
+  at that path.
+- `row <selector> <element>` puts the element in the file: it replaces the one row the selector matches, or adds it when
+  none does. `key[id=...]` matches the `key` row with that `id`.
+
+Run the tool with `--repack` so the file goes into the patched `Xml.m2d`: MS2Godot reads string files from the packs
+only, not from loose files.
+
+## Rules for contributed text
+
+- Only text you wrote yourself goes into a patch file.
+- Text from an official client (another region's data) is never pasted into a patch. Take it with the tool's copy ops
+  (`copy-row`, `copy-attr`, `copy-text`), which read it from the player's own data at build time, so the package holds
+  no official text.
+- Keep the meaning of the English row; keep markup and `\n` breaks where the English has them.
+
+## When a language change shows
+
+Options > Language switches the client's text without a restart on the login screen and at character select: the
+screen rebuilds in the new language. In the field the new language applies from the next visit to character select or
+the login screen, and the client says so. A voice language change still needs a restart.

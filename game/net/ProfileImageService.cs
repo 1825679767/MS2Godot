@@ -181,8 +181,11 @@ public sealed partial class ProfileImageService : Node
         return pi;
     }
 
-    static string ProductIconDir(int kind) => kind == UgcProductIcons.BlueprintIconKind ? BlueprintIconDir : IconDir;
-    static LruCache<string, ImageTexture> ProductIconCache(int kind) => kind == UgcProductIcons.BlueprintIconKind ? blueprintIconTextures : iconTextures;
+    /// <summary>The download folder of a product icon kind: the blueprint folder for a blueprint icon (0xd1) and a blueprint's image
+    /// (9, GetDownloadFilePath ugcimagepath.cpp:358), else the item icon folder.</summary>
+    static bool InBlueprintDir(int kind) => kind is UgcProductIcons.BlueprintIconKind or UgcProductIcons.BlueprintImageKind;
+    static string ProductIconDir(int kind) => InBlueprintDir(kind) ? BlueprintIconDir : IconDir;
+    static LruCache<string, ImageTexture> ProductIconCache(int kind) => InBlueprintDir(kind) ? blueprintIconTextures : iconTextures;
 
     /// <summary>The field banners' default picture (commonresource DEFAULT_BLIND_BANNER_PATH, CUgcManager's default texture), "" when the
     /// data has none.</summary>

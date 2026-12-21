@@ -150,13 +150,15 @@ public class EffectFlipSlotCensusTests
             "item/specialskin/darkfantasy/eff_darkfantasy_walk.nif SuperSpray002 2x2 flips detail",
         }), "systems with a sub-UV atlas and a flipbook");
         Assert.That(count.GetValueOrDefault("system sub-uv"), Is.GreaterThan(0), "sub-UV systems are counted");
-        // pinned: the inactive flips by kind and map (the restore data has 2 inactive system base flips, the GMS2 data 10); the
+        // pinned: the inactive flips by kind and map (the restore data has 2 inactive system base flips, the 2021 GMS2 data 10, the later build 8); the
         // data set is told by its locale, not by the variable that named it (a run may point MS2_DATA at the GMS2 data)
         bool gms2 = Ms2.Ui.LobbyFeatures.LocaleOf(packs) == "NA";
+        // the later GMS2 build (Steam depot) is the GMS2 set with 15205 effect xmls (14780 in the 2021 set); it has 8 inactive system base flips
+        bool laterBuild = DataSets.IsLaterGms2Build(packs);
         var inactive = new Dictionary<string, int>
         {
             ["inactive mesh base"] = 18, ["inactive mesh detail"] = 1, ["inactive mesh glow"] = 8,
-            ["inactive system base"] = gms2 ? 10 : 2,
+            ["inactive system base"] = gms2 ? (laterBuild ? 8 : 10) : 2,
         };
         Assert.That(count.Where(kv => kv.Key.StartsWith("inactive ", StringComparison.Ordinal)).ToDictionary(kv => kv.Key, kv => kv.Value), Is.EqualTo(inactive), "inactive flips");
         // pinned: the flips whose static map file is missing while a frame is there (both on a standard mesh's detail map)

@@ -2039,6 +2039,7 @@ public partial class LiveSession : Node
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
+        Ms2Godot.World.HouseLayout.Clear();   // the loaded house layout plan is the session's (a logout or an account switch drops it)
         game?.Dispose(); login?.Dispose();
         if (Instance == this) Instance = null;
         if (WorldIdleTimer.Current == idleTimer) WorldIdleTimer.Current = null;

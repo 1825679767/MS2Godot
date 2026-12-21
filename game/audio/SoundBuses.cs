@@ -58,6 +58,7 @@ public static class SoundBuses
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
         NightMode.Apply();
+        ApplySpatialAudio();
     }
 
     /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume and background volume scale) on the buses when it
@@ -122,6 +123,25 @@ public static class SoundBuses
     {
         SoundMix.Shared.SetCombatVolume(Settings.CombatVolume);
         Sync();
+    }
+
+    /// <summary>The engine setting <see cref="Settings.HeadphoneSpatialAudio"/> drives (our engine patch 0039).</summary>
+    public const string SpatialAudioSetting = "audio/general/headphone_spatial_audio";
+
+    static readonly bool spatialAudioSupported = OS.HasFeature("headphone_spatial_audio");
+    /// <summary>Whether this engine build applies <see cref="SpatialAudioSetting"/>: patch 0039 adds the feature tag. A
+    /// stock engine would take the key without error and do nothing, so the option row is locked with a note there.</summary>
+    public static bool SpatialAudioSupported => spatialAudioSupported;
+
+    /// <summary>Puts <see cref="Settings.HeadphoneSpatialAudio"/> on the engine: the 3D players pick it up on their next
+    /// update, and the cues ramp in or out over one mix block. Main thread only. Does nothing on an engine without the
+    /// setting.</summary>
+    public static void ApplySpatialAudio()
+    {
+        if (!spatialAudioSupported) return;
+        bool on = Settings.HeadphoneSpatialAudio;
+        if (ProjectSettings.GetSetting(SpatialAudioSetting, false).AsBool() == on) return;
+        ProjectSettings.SetSetting(SpatialAudioSetting, on);
     }
 
     /// <summary>The gain a bus applies now (0 when muted): for the live check's log.</summary>

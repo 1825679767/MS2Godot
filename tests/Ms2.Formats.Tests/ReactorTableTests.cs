@@ -82,7 +82,9 @@ public class ReactorTableTests
     {
         var data = DataSets.Dir();
         using var packs = new PackSet(data);
-        var t = new ReactorTable(packs, e => (string)e.Attribute("locale") is null or "KR");
+        // the flower pot's rows are KR's and CN's in the 2021 GMS2 data, NA's and CN's in the later build: take the data's own locale too
+        string own = LobbyFeatures.LocaleOf(packs);
+        var t = new ReactorTable(packs, e => (string)e.Attribute("locale") is null or "KR" || (string)e.Attribute("locale") == own);
         var r = t.Get(10000000);
         Assert.That(r, Is.Not.Null);
         Assert.That(r.States.Select(s => s.Id), Is.EqualTo(new[] { 100, 101, 102, 103 }));
@@ -112,6 +114,17 @@ public class ReactorTableTests
             Assert.That(table.Get(10000003), Is.Null, "CN row excluded on KR");
             Assert.That(table.Get(10000004), Is.Null, "CN row excluded on KR");
             Assert.That(table.Get(10000005), Is.Null, "CN/NA row excluded on KR");
+        }
+        else if (locale == "NA" && DataSets.IsLaterGms2Build(packs))
+        {
+            // the later GMS2 build gives the flower pot rows (10000000, 10000001) the NA locale too
+            Assert.That(table.Count, Is.EqualTo(4), "only NA rows 10000000, 10000001, 10000002 and 10000005");
+            Assert.That(table.Get(10000000)?.GameEventId, Is.EqualTo(900051u));
+            Assert.That(table.Get(10000001)?.GameEventId, Is.EqualTo(900051u));
+            Assert.That(table.Get(10000002)?.GameEventId, Is.EqualTo(900070u));
+            Assert.That(table.Get(10000005)?.GameEventId, Is.EqualTo(900071u));
+            Assert.That(table.Get(10000003), Is.Null, "CN row excluded on NA");
+            Assert.That(table.Get(10000004), Is.Null, "CN row excluded on NA");
         }
         else if (locale == "NA")
         {

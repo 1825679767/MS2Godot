@@ -10,6 +10,9 @@ public static class EffectNif
 {
     public const string EffectArchive = "Resource/Model/Effect";
 
+    /// <summary>The "Model" child ModelBuilder.Build puts under a built model's root.</summary>
+    static readonly NodePath ModelPath = "Model";
+
     /// <summary>The turn from Gamebryo's Z-up file space to Godot's Y-up that a built model's root carries.</summary>
     public static readonly Transform3D ZUp = new(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero);
 
@@ -20,25 +23,96 @@ public static class EffectNif
     /// EffectInstance's recheck reads as scene.Duration). Nothing un-hides:
     /// the walk only sets the cull flag. No per-frame work. lodSkipLevel is the caller's (a part above the step is not made).
     /// </summary>
-    static void AddLodCull(Node3D root, NifFile nif, ModelData md, Ms2.Formats.World.EffectPart part)
+    static void AddLodCull(Node3D root, Parts model, Ms2.Formats.World.EffectPart part)
     {
-        var tags = ModelData.MeshEffLod(nif, md);
-        if (!tags.Any(t => t > 0)) return;
-        var model = root.GetNode<Node3D>("Model");
+        var tags = model.LodTags;
+        if (tags == null) return;
+        var md = model.Md;
+        var parent = root.GetNode<Node3D>(ModelPath);
         var list = new List<(int Lod, Node3D[] Nodes)>();
         for (int i = 0; i < tags.Length; i++)
         {
             if (tags[i] <= 0) continue;
-            var mi = model.GetNodeOrNull<Node3D>(ModelBuilder.MeshNodePath(md, md.Meshes[i]));
+            var mi = parent.GetNodeOrNull<Node3D>(ModelBuilder.MeshNodePath(md, md.Meshes[i]));
             if (mi == null) continue;
             // the glow pass twin is a sibling; the shadow caster twin is a child, hidden with it
             var twin = mi.GetParent().GetNodeOrNull<Node3D>(mi.Name + ModelBuilder.GlowSuffix);
             list.Add((tags[i], twin == null ? new[] { mi } : new[] { mi, twin }));
         }
         if (list.Count == 0) return;
-        var cull = new EffectLodCull(list.ToArray(), part.Duration <= 0 && EffectScene.ControllerTime(nif) <= 1e-6) { Name = "EffectLodCull" };
+        var cull = new EffectLodCull(list.ToArray(), part.Duration <= 0 && !model.Timed) { Name = "EffectLodCull" };
         root.AddChild(cull);
         cull.Apply();
+    }
+
+    /// <summary>
+    /// The parts of one effect nif entry that every instance shares and nothing writes after they are made: the parsed
+    /// model, the nif's transform controllers and the clip built from them on that model, the meshes' Eff_LOD tags and
+    /// whether the nif's controllers have a time. Each instance builds its own nodes from them. Kept in the process's model
+    /// cache (<see cref="NifCache"/>, the client's CNifLoadingService, which hands the same loaded nif to every CNifEffect
+    /// of the entry) under <see cref="ModelKey"/> at class 5 (DependTime): its minute sweep drops an entry unused for the
+    /// lifetime and a field load drops one unused since the field before, so a run of field changes does not grow it. The
+    /// clip is shared by every instance's player (as <see cref="ClipCache"/>'s clips are shared by every body): nothing
+    /// writes it after it is built.
+    /// </summary>
+    sealed class Parts
+    {
+        public NifSpec Spec;
+        public ModelData Md;
+        public Animation Clip;
+        /// <summary>Per mesh the highest Eff_LOD tag on it or above it (<see cref="ModelData.MeshEffLod"/>); null when none is above 0.</summary>
+        public int[] LodTags;
+        /// <summary>The nif's controllers of any kind have a time (<see cref="EffectScene.ControllerTime"/> above 0).</summary>
+        public bool Timed;
+        /// <summary>The meshes built from <see cref="Md"/> per builder (<see cref="MeshesFor"/>).</summary>
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelBuilder, MeshTable> Meshes = new();
+    }
+
+    /// <summary>
+    /// One builder's meshes of an entry, shared by every instance it builds (as <see cref="Net.EffectObjectModel"/>'s and the
+    /// field npcs' tables): a mesh and its materials are built once, and a node that changes one (a fade, a texture override)
+    /// copies it first (MaterialCopy). A mesh's materials take the builder's texture archives and day-night flag, so a table
+    /// built under others is not reused (<see cref="MeshesFor"/>).
+    /// </summary>
+    sealed class MeshTable
+    {
+        public string[] Archives;
+        public bool DayNight;
+        public readonly Dictionary<ModelMesh, ArrayMesh> Meshes = new();
+    }
+
+    /// <summary>The shared mesh table of <paramref name="model"/> for <paramref name="builder"/>; a new one when the builder's
+    /// texture archives (a new array: every change assigns one) or its day-night flag differ from the ones it was built under.</summary>
+    static Dictionary<ModelMesh, ArrayMesh> MeshesFor(Parts model, ModelBuilder builder)
+    {
+        if (!model.Meshes.TryGetValue(builder, out var t) || t.Archives != builder.TextureArchives || t.DayNight != builder.DayNight)
+        {
+            t = new MeshTable { Archives = builder.TextureArchives, DayNight = builder.DayNight };
+            model.Meshes.AddOrUpdate(builder, t);
+        }
+        return t.Meshes;
+    }
+
+    /// <summary>The <see cref="NifCache"/> key of an effect nif entry's shared model parts (<see cref="Parts"/>; its own prefix,
+    /// as <see cref="ParticlesKey"/>).</summary>
+    static string ModelKey(string entry) => "nifmodel:" + EffectArchive.ToLowerInvariant() + "/" + entry;
+
+    /// <summary>Effect nif models read since start (a cache miss of <see cref="Build"/>); read by the checks.</summary>
+    public static int ModelsRead;
+
+    static Parts Read(NifSpec spec, string entry, NifFile nif)
+    {
+        ModelsRead++;
+        var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry);
+        var kf = KfAnimation.FromControllers(nif);
+        var tags = ModelData.MeshEffLod(nif, md);
+        return new Parts
+        {
+            Spec = spec, Md = md,
+            Clip = kf == null ? null : ClipCache.Build(kf, md),
+            LodTags = tags.Any(t => t > 0) ? tags : null,
+            Timed = EffectScene.ControllerTime(nif) > 1e-6,
+        };
     }
 
     /// <summary>The emitting particle systems of one effect nif entry (<see cref="Scene"/> null: none), kept in the process's
@@ -68,11 +142,11 @@ public static class EffectNif
     /// (<see cref="Net.EffectInstance.OffViewRadius"/>). The root's owner frees it with the root. None when the nif has no
     /// emitting system.
     /// </summary>
-    static void AddParticles(Node3D root, ModelBuilder builder, PackSet packs, string entry, NifFile nif, Ms2.Formats.World.EffectPart part,
+    static void AddParticles(Node3D root, ModelBuilder builder, PackSet packs, string entry, Func<NifFile> nif, Ms2.Formats.World.EffectPart part,
         float delay, float offViewRadius)
     {
         var ps = NifCache.Model(packs, ParticlesKey(entry), NifCache.CacheClass.DependTime, null,
-            () => new ParticleScene { Scene = EffectScene.LoadParticlesOnly(nif) }).Scene;
+            () => new ParticleScene { Scene = EffectScene.LoadParticlesOnly(nif()) }).Scene;
         if (ps == null) return;
         var fx = new Net.EffectInstance(ps, builder, 1e7f, ++particleSeed, part.UseLighting, true, part.Duration <= 0)
         {
@@ -94,24 +168,27 @@ public static class EffectNif
         // name already found in an earlier archive resolves as before
         if (!builder.TextureArchives.Contains(EffectArchive)) builder.TextureArchives = builder.TextureArchives.Append(EffectArchive).ToArray();
         string entry = part.FilePath.Replace('\\', '/').ToLowerInvariant();
-        var nif = GlowWeights.Load(builder.Spec, packs, EffectArchive, entry);
-        var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry);
+        // the nif is parsed once per entry (Parts); a miss of either cache below reads it, at most once per build
+        NifFile nif = null;
+        NifFile Nif() => nif ??= GlowWeights.Load(builder.Spec, packs, EffectArchive, entry);
+        var model = NifCache.Model(packs, ModelKey(entry), NifCache.CacheClass.DependTime, null, () => Read(builder.Spec, entry, Nif()));
+        // a builder of another nif spec reads its own (none in the game: every builder takes ModelBuilder.SharedSpec)
+        if (model.Spec != builder.Spec) model = Read(builder.Spec, entry, Nif());
+        var md = model.Md;
         // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
-        var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry);
-        var kf = KfAnimation.FromControllers(nif);
-        AddLodCull(root, nif, md, part);
-        if (kf != null)
+        var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, MeshesFor(model, builder));
+        AddLodCull(root, model, part);
+        if (model.Clip != null)
         {
             var player = root.GetNode<AnimationPlayer>("Model/AnimationPlayer");
-            var a = ClipCache.Build(kf, md);
-            player.GetAnimationLibrary("").AddAnimation("fx", a);
+            player.GetAnimationLibrary("").AddAnimation("fx", model.Clip);
             player.Play("fx");
             // a negative start delay starts the nif that far into its timeline, its controllers as its particles
             // (EffectPart.NifStart, EffectInstance.Delay; CNifEffect::vfunc_4 sets the phase, nifeffectparam.cpp:867-884)
             var (_, skip) = Ms2.Formats.World.EffectPart.NifStart(particleDelay);
             if (skip > 0) player.Seek(skip, true);
         }
-        AddParticles(root, builder, packs, entry, nif, part, particleDelay, offViewRadius);
+        AddParticles(root, builder, packs, entry, Nif, part, particleDelay, offViewRadius);
         // degrees to radians, then FromEulerAnglesXYZ (nifeffectparam.cpp:708): Gamebryo's clockwise rotations
         var r = part.Rotation; var t = part.Translate;
         var xml = ModelBuilder.ToGodot(new Xform(new Vec3(t[0], t[1], t[2]), DummyWorld.EulerXyz(r[0], r[1], r[2]), part.Scale));

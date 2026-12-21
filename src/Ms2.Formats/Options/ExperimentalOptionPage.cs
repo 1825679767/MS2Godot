@@ -137,7 +137,7 @@ public sealed class OwnOptionSlice
 
     ExperimentalOptionPage.ActionItem[] ActiveActions =>
         Tab == OwnOptionTab.Interface ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
-        : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.Actions : actions)
+        : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.BackupActions : actions)
         : actions;
 
     /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
@@ -745,7 +745,19 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ActionItem("import_settings", "m_importSettings", "Import settings...",
                 "Restore backup after saving a copy of current files."),
         }),
+        (OwnOptionTab.Interface, "Housing", new[]
+        {
+            new ActionItem("export_house_layout", "m_exportHouseLayout", "Export house layout...",
+                "Save the cubes of the house you are in to a file."),
+            new ActionItem("import_house_layout", "m_importHouseLayout", "Import house layout...",
+                "Show a saved layout as a plan in your house."),
+            new ActionItem("clear_house_layout", "m_clearHouseLayout", "Clear house layout plan",
+                "Remove the plan's guide cubes."),
+        }),
     };
+
+    /// <summary>The settings backup buttons (the "Client" section): the ones lobby Simple Mode moves to Experimental.</summary>
+    public static readonly ActionItem[] BackupActions = ActionSections[0].Items;
 
     /// <summary>Every action button across all tabs.</summary>
     public static readonly ActionItem[] Actions = FlattenActions();
@@ -865,6 +877,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
         }),
+        (OwnOptionTab.Sound, "Headphones", new[]
+        {
+            B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
+                "3D direction cues (HRTF). Applies at once."),
+        }),
 
         // ---- Camera (CameraOptionPage) ----
         (OwnOptionTab.Camera, "Camera", new[]
@@ -963,6 +980,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
                 "Saves PNG instead of JPEG. Applies at once."),
+            B("screenshot_details", "m_screenshotDetails", "Map and channel in screenshots",
+                "Saves map, channel and time in the file. Applies at once."),
+            B("screenshot_map_name", "m_screenshotMapName", "Map name in screenshot file names",
+                "Adds the map name to the file name. Applies at once."),
+            B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
+                "Scene only; noisier with path tracing. Applies at once.", def: true),
         }),
         (OwnOptionTab.Interface, "Accessibility", new[]
         {
@@ -982,6 +1005,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("update_check", "m_updateCheck", "Check for client updates",
                 "Fetches release list once a day. Applies after a restart.", def: false),
         }),
+        (OwnOptionTab.Interface, "Housing", NoItems),
 
         // ---- Battle (BattleOptionPage) ----
         (OwnOptionTab.Battle, "Combat", new[]
@@ -1451,13 +1475,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
                 }
         }
-        if (lobbyBackupOnExperimental && Actions.Length > 0)
+        if (lobbyBackupOnExperimental && BackupActions.Length > 0)
         {
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
             rows.Add(new OwnRow(OwnRowKind.Header, null, "Settings backup"));
-            for (int j = 0; j < Actions.Length; j++)
+            for (int j = 0; j < BackupActions.Length; j++)
             {
-                var a = Actions[j];
+                var a = BackupActions[j];
                 rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
                 rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
             }

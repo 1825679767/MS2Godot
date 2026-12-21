@@ -29,8 +29,8 @@ namespace Ms2.Ui.Shop;
 /// state, random sale picks, queries (<see cref="SearchByCategory"/>) and tooltips (vfunc_49) are in
 /// <c>MeratMarketDialogController.Commands.cs</c>.</item>
 /// </list>
-/// STILL-OPEN: the banner link kind (GetBannerLinkKind, no recovered body; the movie is not given it), UGC terms box (region 1 only),
-/// refresh button cooldown gate (platform vfunc_43), and big-data log.
+/// STILL-OPEN: OnChangeTab's "dialog_open" merat_* logs (:3503-3525):
+/// they go to CBigDataLogSystem, a log system this client does not have (the enchant and cut scene logs wait on it too).
 /// </summary>
 public sealed partial class MeratMarketDialogController : UiController
 {
@@ -88,10 +88,31 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<string, string> BanText = _ => null;
     /// <summary>The default tab (DefaultTab @0x14130a... with the game event's open tab, the opener's query), -1 for none.</summary>
     public int OpenTab = -1;
-    /// <summary>The host's handling of the buttons that open other windows (STILL-OPEN, see the class text): buy meret, the refresh buttons,
-    /// the star shop.</summary>
+    /// <summary>CGameEventValueMeratMarketOpenTab::GetTab (@0x140424020): the tab name of the running MeratMarketOpenTab game event, "" for none.</summary>
+    public Func<string> EventTab = () => "";
+    /// <summary>The host's handling of the buttons that open other windows: buy meret, the star shop.</summary>
     public Action BuyMerat = () => { }, StarShop = () => { };
-    public Action<int> RefreshMerat = _ => { };
+    /// <summary>
+    /// IClientPlatform::vfunc_43(kind, on, delay): the platform's balance check, true when it ran. Kind 2 is the blue merat, 8 the
+    /// red one and 0xe both. This client's platform is CClientPlatformNexonKorea (CreateClientPlatform @0x140d86270, country 0;
+    /// country 3 makes the Tencent one), which keeps CClientPlatformBase's vfunc_43 (@0x140c75d10): false, nothing asked. The
+    /// Tencent one (@0x140c7d9b0) runs its throttled query (FUN_140c7e3d0).
+    /// </summary>
+    public Func<int, bool, int, bool> CheckBalance = (_, _, _) => false;
+    /// <summary>The refresh buttons' delay (uimeratmarketdialog.cpp:2784, :2794): 300000 ms, the notice's 5 minutes.</summary>
+    public const int BalanceCheckDelay = 300000, BalanceCheckDelayMinutes = 5;
+
+    /// <summary>OnClickRefreshBlueMerat (@0x1412f97d0) and OnClickRefreshRedMerat (@0x1412f98b0): the platform's balance check
+    /// (<see cref="CheckBalance"/>, kind 2 or 8, delay 300000); a check that ran gives the chat line 0x9e5, else 0x9f3 with the 5
+    /// minutes (FUN_1412751b0 kind 20). The buttons show only in the CN region (useMeratRefreshButton, IsRegionCN).</summary>
+    void OnClickRefreshMerat(int kind)
+    {
+        string text = CheckBalance(kind, true, BalanceCheckDelay)
+            ? CommonKey("s_meratmarket_complete_check_balance_success")
+            : CommonKey("s_meratmarket_error_result_check_balance_delay_time", BalanceCheckDelayMinutes);
+        ChatNotice(text);
+    }
+
     /// <summary>OnClickReport (uimeratmarketdialog.cpp:813, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
     /// sellerName); the key is the row's productOID (args[0], ParseOid). Own-seller rows show notice 0x8ae instead.</summary>
     public Action<MeratKey, long, string, string> Report;
@@ -152,6 +173,12 @@ public sealed partial class MeratMarketDialogController : UiController
     }
     /// <summary>m_2f3: the dialog was opened on a query (<see cref="SearchByCategory"/>, <see cref="SearchByText"/>).</summary>
     bool queryOpened;
+    /// <summary>m_4f8 / m_500: a banner opened before the movie loaded (<see cref="OpenBanner"/>), opened at the load's end (:682).</summary>
+    int pendingBannerKind;
+    string pendingBannerTarget = "";
+    /// <summary>FUN_1418fe1c0 (uicommon.cpp:705) from ShopBanner::OpenBannerLink (@0x141348160): a "link" banner's address in the
+    /// external browser.</summary>
+    public Action<string> OpenUrl = _ => { };
     /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): text search on tab 8, held while the movie is not loaded (once it is, the query is sent and kept only until its result page).</summary>
     public string PendingSearchText => queryActive && queryKind == 4 && !loadDone ? queryText : null;
     /// <summary>OnClickPreview (@0x141301710): GetInteriorPreviewDialog(0x4ee3)->FUN_140f4cd90(item id).</summary>
@@ -191,6 +218,10 @@ public sealed partial class MeratMarketDialogController : UiController
     /// <summary>IsShopTab (@0x1406a5040, meratmarketbasketinfo.cpp:2336): the shop lists 10..12; every other category
     /// (100-300, 40300, 40600 in meratmarketcategory.xml) is a search.</summary>
     public static bool IsShopCategory(int category) => category is >= 10 and <= 12;
+    /// <summary>FUN_1406a5060 (@0x1406a5060, meratmarketbasketinfo.cpp:2345): a shop list (10..12) or a category in 100..10000
+    /// (FUN_1406a4fe0) or 40000..50000 (FUN_1406a5010).</summary>
+    public static bool IsListedCategory(int category) =>
+        IsShopCategory(category) || category is >= 100 and <= 10000 or >= 40000 and <= 50000;
 
     string Text(string key) => key;
 
@@ -204,6 +235,7 @@ public sealed partial class MeratMarketDialogController : UiController
         base.OnLoadComplete();
         ApplyBanners(MeratBanners());   // OnLoadInit (@0x1412e91a0)
         layerPage = Host.Child("m_layerPage");
+        HookModelHouseButton();
         var tabs = new List<object>();
         BuildTabs(tabs);
         Tab = DefaultTab();
@@ -233,6 +265,9 @@ public sealed partial class MeratMarketDialogController : UiController
         InitAvatars();
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
         loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
+        if (pendingBannerKind != 0) OpenBanner(pendingBannerKind, pendingBannerTarget);   // :682-683
+        CheckBalance(0xe, false, 1000);   // :683
+        LoadSampleScore();   // :684
     }
 
     /// <summary>UIMeratMarketDialog::vfunc_oa0_14 (@0x1412ecf10, blue merat) and vfunc_oa0_15 (@0x1412ecfc0, red merat)
@@ -250,6 +285,8 @@ public sealed partial class MeratMarketDialogController : UiController
     /// tab from an earlier answer. A GMS2 connection sends 0x16 only (<see cref="Gms2"/>).</summary>
     public void Open()
     {
+        pendingBannerKind = 0;                                 // m_4f8 / m_500 cleared
+        pendingBannerTarget = "";
         if (!Gms2) Send(new MeretMarketModeRequest(0x6b));     // SendMeretMarketMode107
         Send(new MeretMarketModeRequest(0x16));                // SendMeretMarketMode22
         eventTabAdded = false;
@@ -261,12 +298,16 @@ public sealed partial class MeratMarketDialogController : UiController
         if (!Gms2) Send(Held.RequestAds(2));
     }
 
-    /// <summary>The close (uimeratmarketdialog.cpp:1198-1210): ClearTabCounts, m_2f1, m_2f2 and m_2f3 cleared.</summary>
+    /// <summary>The close (uimeratmarketdialog.cpp:1198-1222): ClearTabCounts, m_2f1, m_2f2 and m_2f3 cleared; the music
+    /// preview wound back, the sample cleared and the instrument manager's flag 2 dropped.</summary>
     public override void Close()
     {
+        ResetPreviewSlot();   // ResetPreview (:1193) before Refresh7710 (:1208): kind 7, no pose
+        CloseMusic();
         base.Close();
         UnsubscribeImages();
         pendingIcons.Clear();
+        pendingBlueprintImages.Clear();
         layerPage = null;
         Array.Clear(loaded);
         SendPending = SearchPending = false;
@@ -290,7 +331,6 @@ public sealed partial class MeratMarketDialogController : UiController
         queryCategory = 1;
         queryText = text ?? "";
         queryOpened = true;
-        OpenTab = 8;
         RunQuery();
     }
 
@@ -311,7 +351,6 @@ public sealed partial class MeratMarketDialogController : UiController
         queryIsUgc = exact;
         if (queryText.Length > 0) { queryTab = 8; queryCategory = 1; queryOpened = true; }
         queryActive = queryCategory != 0;
-        OpenTab = 8;
         RunQuery();
     }
 
@@ -338,13 +377,34 @@ public sealed partial class MeratMarketDialogController : UiController
         return box;
     }
 
-    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): the asked tab (the client's MeratMarketOpenTab game event),
-    /// the limited tab only with a limited product on sale (HasLimitedTab). The query branch (m_query active) is not held.</summary>
+    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5465): the tab of a MeratMarketOpenTab event's name or a banner
+    /// link's first token (:1495, :1532), compared without case; 9 for a name it does not know.</summary>
+    public static int TabFromName(string name)
+    {
+        string n = name ?? "";
+        if (n.Equals("designers", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (n.Equals("blue", StringComparison.OrdinalIgnoreCase) || n.Equals("premium", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (n.Equals("red", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (n.Equals("limited", StringComparison.OrdinalIgnoreCase)) return 7;
+        if (n.Equals("myShop", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (n.Equals("bookmark", StringComparison.OrdinalIgnoreCase)) return 5;
+        if (n.Equals("home", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (n.Equals("search", StringComparison.OrdinalIgnoreCase)) return 8;
+        return 9;
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): with no query open, the tab the running MeratMarketOpenTab game
+    /// event names (TabFromName; a name it does not know is no tab; its limited tab needs a limited product on sale, :5611-5613);
+    /// else the asked tab (m_250, :5609-5610). A held query opens on its own tab whatever it is (:5605-5608). The port's
+    /// opener-given tab 7 falls back to 0 without a limited product (HasLimitedTab): the client has no opener tab, its m_250 is 0
+    /// or the last picked tab here.</summary>
     int DefaultTab()
     {
-        if (OpenTab < 0 || OpenTab >= TabCount) return ResolveTab(Tab);
-        if (OpenTab == 7 && !HasLimitedTab()) return ResolveTab(0);
-        return ResolveTab(OpenTab);
+        int asked = OpenTab < 0 || OpenTab >= TabCount ? Tab : OpenTab;
+        if (queryActive) return ResolveTab(asked);   // a held query opens on its tab, the limited one too (:5605-5608)
+        int eventTab = TabFromName(EventTab());
+        if (eventTab >= TabCount) return OpenTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(asked);
+        return eventTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(eventTab);
     }
 
     /// <summary>HasEventTab (@0x14130b490, uimeratmarketdialog.cpp:5748-5771): an ad product that is available (loosely); with none
@@ -510,8 +570,8 @@ public sealed partial class MeratMarketDialogController : UiController
     /// <summary>ApplyBanners (@0x1412ee610, uimeratmarketdialog.cpp:1457): the banners again, typed by their type name (0xcf for
     /// "limited_", 0xd2 for "homeproduct_" with feature 0x108, else 0xcc); a loaded home tab rebuilds them at the next frame.
     /// FUN_141347c30 (@0x141347c30) keeps the type name, the two texts, the type and the image: FUN_14102a0b0 of the type and the
-    /// url in the banner's last string (<see cref="BannerImage"/>). STILL-OPEN: the link kind (GetBannerLinkKind of the first text,
-    /// no recovered body) is not kept; the movie is not given it (vfunc_1 writes imgpath and name).</summary>
+    /// url in the banner's last string (<see cref="BannerImage"/>), and the link kind of the first text (GetBannerLinkKind
+    /// @0x141349e30, :136) that <see cref="OpenBanner"/> reads on a click; the movie is not given it (vfunc_1 writes imgpath and name).</summary>
     void ApplyBanners(IReadOnlyList<AdBannerData> list)
     {
         banners.Clear();
@@ -523,7 +583,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 string name = b.TypeName ?? "";
                 int type = name.StartsWith("limited_", StringComparison.Ordinal) ? 0xcf
                     : home && name.StartsWith("homeproduct_", StringComparison.Ordinal) ? 0xd2 : 0xcc;
-                var mb = new MeratBanner { Name = name, Name2 = b.Str30 ?? "", Name3 = b.Str38 ?? "", Type = type, Url = b.Str40 ?? "" };
+                var mb = new MeratBanner { Name = name, Name2 = b.Str30 ?? "", Name3 = b.Str38 ?? "", Type = type, Url = b.Str40 ?? "", Kind = MeratBanner.LinkKind(b.Str30) };
                 mb.ImgPath = BannerImage(type, mb.Url);
                 banners[name] = mb;
             }
@@ -686,20 +746,17 @@ public sealed partial class MeratMarketDialogController : UiController
     /// path when already on disk, or starts a bounded icon download (<see cref="UgcProductIcons"/>), sets <c>iconPath</c> to
     /// <see cref="UgcProductIcons.DefaultIconPath"/> while loading, and records the callback target for
     /// <see cref="OnProductIconReady"/> (<c>vfunc_ugc_3</c>).
+    /// A product with a blueprint first gets its calculate and model house functions (<see cref="ApplyBlueprintFunctions"/>).
     /// </summary>
     void ApplyProductIcon(MeratProduct p, Dictionary<string, object> row)
     {
+        ApplyBlueprintFunctions(p, row);
         if (row == null || ProductIcons == null || p is not { Kind: 1, Ugc: { Look: { } look } u }) return;
         if (MeratHeldProducts.IsMusicType(u)) return;
         bool isBlueprint = Model?.Tables.Items.Get(u.ItemId)?.IsType16 == true
             || (!string.IsNullOrEmpty(look.Url) && look.Url.Contains("blueprint/", StringComparison.Ordinal));
         int kind = isBlueprint ? UgcProductIcons.BlueprintIconKind : UgcProductIcons.ItemIconKind;
-        if (productIconsSubscribed != ProductIcons)
-        {
-            if (productIconsSubscribed != null) productIconsSubscribed.Ready -= OnProductIconReady;
-            productIconsSubscribed = ProductIcons;
-            ProductIcons.Ready += OnProductIconReady;
-        }
+        SubscribeProductIcons();
         bool pending = ProductIcons.Request(look, kind, out string iconPath, out string iconKey);
         if (pending)
         {
@@ -717,6 +774,15 @@ public sealed partial class MeratMarketDialogController : UiController
         }
     }
 
+    /// <summary>Hooks <see cref="OnProductIconReady"/> to the current <see cref="ProductIcons"/> once.</summary>
+    void SubscribeProductIcons()
+    {
+        if (productIconsSubscribed == ProductIcons) return;
+        if (productIconsSubscribed != null) productIconsSubscribed.Ready -= OnProductIconReady;
+        productIconsSubscribed = ProductIcons;
+        ProductIcons.Ready += OnProductIconReady;
+    }
+
     /// <summary>
     /// UIMeratMarketDialog::vfunc_ugc_3 (@0x1412ed650, uimeratmarketdialog.cpp:1319-1343): refreshes every market row
     /// waiting on the downloaded product icon via <c>updateProductIcon</c> with <c>{ productOID, iconPath }</c>.
@@ -724,6 +790,11 @@ public sealed partial class MeratMarketDialogController : UiController
     void OnProductIconReady(int kind, string iconKey, string moviePath)
     {
         if (IsClosed || Host?.Entity == null || string.IsNullOrEmpty(iconKey)) return;
+        if (kind == UgcProductIcons.BlueprintImageKind)
+        {
+            OnBlueprintImageReady(iconKey, moviePath);
+            return;
+        }
         if (!pendingIcons.Remove((kind, iconKey), out var waiters)) return;
         var currentQuery = CurrentSearchKey();
         for (int i = 0; i < waiters.Count; i++)
@@ -751,9 +822,8 @@ public sealed partial class MeratMarketDialogController : UiController
 
     /// <summary>FillProductRow (@0x1412ef330, uimeratmarketdialog.cpp:1612) of a My Shop user-designed product
     /// (OnRegisterItem :6265 and OnUpdateItem :6316 pass Unk_MmViewScope::Set with m_bDebug=true at :7189 so sellCount and
-    /// period are populated): its row, null without a local player or for a premium product. STILL-OPEN: the blueprint's
-    /// calculate / model house functions are not set.</summary>
-    Dictionary<string, object> ProductRow(MeratProduct p)
+    /// period are populated): its row, null without a local player or for a premium product.</summary>
+    internal Dictionary<string, object> ProductRow(MeratProduct p)
     {
         if (!Buyer.HasPlayer()) return null;
         var row = MeratMarketRows.Ugc(p, Model, myShop: true, isBlind: IsBlindProduct);
@@ -763,53 +833,112 @@ public sealed partial class MeratMarketDialogController : UiController
 
     /// <summary>OnProductStateChanged (@0x14130deb0, uimeratmarketdialog.cpp:6217), from 0x15 (OnProductSaleStateChanged,
     /// meratmarketman.cpp:2379): my shop's page gets changeState with {saleState, period}, the product key and the preview model's
-    /// index when it shows the product (the preview model m_model is not ported: -1). STILL-OPEN: the item log (0xa32, my shop's
-    /// tab with state 3 and sale kind 1).</summary>
+    /// index (m_model.IndexOf: the client never fills m_model, so it is always -1 there too); then on my shop's tab a product
+    /// that went to state 3 with sale kind 1 shows its item with common 0xa32 (:6238-6257).</summary>
     public void OnProductStateChanged(MeratProduct p)
     {
         if (Host?.Entity == null || p?.Ugc is not { } u) return;
         if (Page(4) is { } page)
             Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd))),
                 MeratMarketRows.Key(p.Key), -1);
+        if (Tab == 4 && u.State == 3 && u.SellKind == 1) ShowProductItemMessage(p, 0xa32);
     }
 
     /// <summary>OnRegisterItem (@0x14130e2e0, uimeratmarketdialog.cpp:6262), from 0x0d: on my shop's tab registerItemComplete with
-    /// the row, then RefreshMyShop. STILL-OPEN: the item log (FUN_141349ae0 0xa33).</summary>
+    /// the row, the product's item with common 0xa33, then RefreshMyShop.</summary>
     public void OnRegisterItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Tab == 4 && Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "registerItemComplete", Host.ToAs(row));
+        ShowProductItemMessage(p, 0xa33, DesignUploadSound);   // :6281
         RefreshMyShop();
     }
 
     /// <summary>OnRemoveItem (@0x14130e560, uimeratmarketdialog.cpp:6287), from 0x0e: removeItemComplete with the listing id as
-    /// text and the preview model's index when it shows the product (the preview model m_model is not ported: -1), then
-    /// RefreshMyShop. STILL-OPEN: the item log (0xa34).</summary>
+    /// text and the preview model's index (m_model's key never matches: -1, as in the client), the product's item with common
+    /// 0xa34, then RefreshMyShop.</summary>
     public void OnRemoveItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Page(4) is { } page)
             Host.Invoke(page, "removeItemComplete", (p.Ugc?.Uid ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture), -1);
+        ShowProductItemMessage(p, 0xa34);
         RefreshMyShop();
     }
 
-    /// <summary>OnUpdateItem (@0x14130e790, uimeratmarketdialog.cpp:6311), from 0x12 / 0x13: updateItemData with the row, then the
-    /// register dialog closed when the product has an item (CreateProductItem @0x140ebc070). STILL-OPEN: the item log (0xa35).</summary>
+    /// <summary>OnUpdateItem (@0x14130e790, uimeratmarketdialog.cpp:6311), from 0x12 / 0x13: updateItemData with the row, then when
+    /// the product has an item (CreateProductItem @0x140ebc070) the register dialog closed and the item shown with common 0xa35.</summary>
     public void OnUpdateItem(MeratProduct p)
     {
         if (Host?.Entity == null || p == null) return;
         if (Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "updateItemData", Host.ToAs(row));
-        if (HasProductItem(p)) CloseRegisterDialog();
+        if (CreateProductItem(p) is not { } item) return;
+        CloseRegisterDialog();
+        ShowItemMessageBox(item, Common(0xa35), DesignUploadSound);   // :6330
     }
 
-    /// <summary>CreateProductItem (@0x140ebc070) is not null: the item of the product (a music score's item of the constants for
-    /// a music product, category 400..499).</summary>
-    bool HasProductItem(MeratProduct p) => p.Kind switch
+    /// <summary>DAT_143ad76a8 (uimeratmarketdialog.cpp:213): the sound the register (0xa33) and update (0xa35) item boxes play.</summary>
+    public const string DesignUploadSound = "design_Upload";
+
+    /// <summary>FUN_141349ae0 (unit_141347b10.cpp:504): the product's item (CreateProductItem) in an item box with common
+    /// <paramref name="stringId"/> and <paramref name="sound"/>; nothing when the product has no item.</summary>
+    void ShowProductItemMessage(MeratProduct p, int stringId, string sound = "")
     {
-        1 => p.Ugc != null && (p.Ugc.CategoryId is >= 400 and <= 499 || Model.Tables.Items.Get(p.Ugc.ItemId) != null),
-        0 => p.Premium != null && Model.Tables.Items.Get(p.Premium.ItemId) != null,
-        _ => false,
-    };
+        if (CreateProductItem(p) is { } item) ShowItemMessageBox(item, Common(stringId), sound);
+    }
+
+    /// <summary>ShowItemMessageBox (@0x141349ba0, unit_141347b10.cpp:518): a type 0x11 box with the text, a callback that only
+    /// closes it, the sound when one is given (SetSound; 0xa33 and 0xa35 pass "design_Upload", 0xa32 and 0xa34 an empty one,
+    /// which keeps the box's own) and the item entry (its name coloured by rarity, count 0, max -1, price -1, unit count 1).</summary>
+    void ShowItemMessageBox(Item item, string text, string sound = "")
+    {
+        var box = MessageBoxQueue.Create(0x11, text, null, "");
+        box.Callback = (_, _) => true;   // FUN_141349e10
+        if (sound.Length > 0) box.Sound = sound;
+        box.SetItemEntry(item, new ItemTooltip(Model, 0).Name(item), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
+        ShowData(box);
+    }
+
+    /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
+    /// a music product is made of.</summary>
+    public int MusicScoreItemId = 35100001;
+
+    /// <summary>CreateProductItem (@0x140ebc070, uimeratmarketcommon.cpp:254): a UGC product's item (the score item of the
+    /// constants for music, category 400..499) at the item's grade (m_n1f8 = GetItemGrade, ugcdef.cpp:2091), with the score
+    /// copied in (SetFromScoreInfo, itemsocketsystemutil.cpp:1816) and, when the item has a UGC block, the look and (a type 0x16
+    /// item) the blueprint; a premium product's item at its grade; null for an unknown item.</summary>
+    public Item CreateProductItem(MeratProduct p)
+    {
+        if (Host?.Model is not { } model || p == null) return null;
+        var items = model.Tables.Items;
+        if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
+        if (p.Kind != 1 || p.Ugc is not { } u) return null;
+        bool music = MeratHeldProducts.IsMusicType(u);
+        var data = items.Get(music ? MusicScoreItemId : u.ItemId);
+        if (data == null) return null;
+        var item = Item.Create(data, items.Get(u.ItemId)?.Rank ?? 0);
+        var rec = new Ms2.Net.Packets.EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };
+        if (music && u.Music is { } m)
+        {
+            rec.HasMusic = true;
+            rec.MusicDuration = m.Length; rec.MusicCategory = m.Instrument;      // m_n18 = info.m_n20, m_n1c = info.m_n24
+            rec.MusicTitle = m.Text30 ?? ""; rec.MusicWriter = m.Text28 ?? "";   // m_str28 = info.m_str30, m_str20 = info.m_str28
+            rec.MusicState = 1;                                                  // m_n38 = 1
+        }
+        if (data.HasCubeTextureMesh || data.IsUgcType)
+        {
+            rec.HasUgc = true;
+            rec.Ugc = u.Look;
+            if (data.IsUgcType && u.Blueprint is { } b)                          // CItem::FUN_140526010: GetType() == 0x16
+                rec.Blueprint = new Ms2.Net.Packets.UgcBlueprint
+                {
+                    Uid = b.Uid, Length = b.Length, Width = b.Width, Height = b.Height, CreationTime = b.CreationTime, Type = b.Type,
+                    AccountId = b.AccountId, CharacterId = b.CharacterId, CharacterName = b.Name ?? "",
+                };
+        }
+        item.Record = rec;
+        return item;
+    }
 
     /// <summary>GetPage (@0x14130a410, uimeratmarketdialog.cpp:5500): the layer's child named the tab's name and "Page" (the
     /// movie's createPage adds it with addChild, so it is a child, not a member).</summary>
@@ -905,6 +1034,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (Host?.Entity == null || tab < 0 || tab >= TabCount) return;
         int prev = Tab;
         Tab = tab;
+        ShowUgcTerms(prev, tab);
         bool fresh = !loaded[tab];
         if (fresh) LoadTab(tab);
         if (prev == 7 && !HasEventTab())
@@ -920,6 +1050,36 @@ public sealed partial class MeratMarketDialogController : UiController
             if (Held.SetSellerState(0)) { Held.ResetSettledTotal(); SetCollectState(0, 0); }
             RefreshMyShop();
         }
+    }
+
+    /// <summary>GetRegion (localepath.cpp:394, the data's region: KR 0, JP 1, NA 2, CN 3); the UGC terms box shows at 1 only.</summary>
+    public Func<int> Region = () => 0;
+    /// <summary>FUN_141900c80 (uicommon.cpp:1416), which the terms box's answer runs first: buttons 2 and 3 open the story book and
+    /// the web page and keep the box.</summary>
+    public Func<UgcTermsGuide> TermsGuide = () => new UgcTermsGuide();
+    /// <summary>m_638: the designers' terms were agreed while the dialog lives (OnUgcTermsConfirm button 0); ResetUgcTermsAgreed clears it.</summary>
+    public bool UgcTermsAgreed { get; private set; }
+
+    /// <summary>ResetUgcTermsAgreed (@0x141310fe0): the terms box shows again on the next designers' tab.</summary>
+    public void ResetUgcTermsAgreed() => UgcTermsAgreed = false;
+
+    /// <summary>ShowUgcTerms (@0x1412ee460, uimeratmarketdialog.cpp:1436), from OnChangeTab with the tab left and the tab opened:
+    /// on the designers' tab (3) at region 1 until agreed, the terms box (type 0x1e, "$s_msgbox_ugc_shop_terms_content" titled
+    /// "$s_msgbox_ugc_shop_terms_title"; the movie resolves the keys) carrying the tab left as its int argument. Its answer,
+    /// OnUgcTermsConfirm (@0x141306850): FUN_141900c80, then button 0 marks the terms agreed and button 1 changes back to that tab.</summary>
+    void ShowUgcTerms(int prevTab, int tab)
+    {
+        if (tab != 3 || Region() != 1 || UgcTermsAgreed) return;
+        var box = MessageBoxQueue.CreateWithCallback("$s_msgbox_ugc_shop_terms_content", 0x1e, (button, b) =>
+        {
+            bool close = TermsGuide().Answer(button);
+            if (button == 0) UgcTermsAgreed = true;
+            else if (button == 1 && !IsClosed && Host?.Entity is { } root) Host.Invoke(root, "changeTab", b.ArgInt(0, 0));
+            return close;
+        });
+        box.Title = "$s_msgbox_ugc_shop_terms_title";
+        box.Append(prevTab);
+        ShowData(box);
     }
 
     /// <summary>LoadTab (@0x1412f3b00): the page's data, once.</summary>
@@ -1114,6 +1274,7 @@ public sealed partial class MeratMarketDialogController : UiController
             starShopDirty = false;
             Host.Invoke(Host.Entity, "updateStarShop", Pc.StarPointEvent);
         }
+        if (MusicPlaying && Host?.Entity != null) TickMusic();   // :964-970
         if (!SendPending || Host?.Entity == null) return;
         SendPending = false;
         if (!SearchPending && IsShopCategory(SearchCategory)) { Send(new MeretMarketTabRequest((byte)ShopKindOf(Tab), (byte)SearchCategory)); return; }
@@ -1196,8 +1357,8 @@ public sealed partial class MeratMarketDialogController : UiController
                 else ChangeList(args, true);
                 return true;
             case "onclickbuymerat": BuyMerat(); return true;
-            case "onclickrefreshbluemerat": RefreshMerat(1); return true;
-            case "onclickrefreshredmerat": RefreshMerat(2); return true;
+            case "onclickrefreshbluemerat": OnClickRefreshMerat(2); return true;
+            case "onclickrefreshredmerat": OnClickRefreshMerat(8); return true;
             case "onclickstarshop": StarShop(); return true;
             case "onclicksearchall":
                 SearchAll(args.Length > 0 ? args[0] : null);

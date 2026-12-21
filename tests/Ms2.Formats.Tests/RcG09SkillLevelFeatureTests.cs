@@ -44,7 +44,11 @@ public class RcG09SkillLevelFeatureTests
         using var packs = new PackSet(DataSets.Dir());
         var t = new SkillTable(packs);
         Assert.That(t.Levels(11000031).Select(r => r.Level), Is.EqualTo(Enumerable.Range(1, 12)));
-        Assert.That(t.Motion(11000031, 1, 0).TagEffects["e0"], Is.EqualTo("CH/Skill_Feature_CharacterBalance_02/Striker/Eff_Striker_RisingKick_Cast_01.xml"));
+        // the later GMS2 build adds a LithBalance_01 row after these (enabled there, its tag effect the plain path), which wins instead
+        string want = DataSets.IsLaterGms2Build(packs)
+            ? "CH/Skill/Striker/Eff_Striker_RisingKick_Cast_01.xml"
+            : "CH/Skill_Feature_CharacterBalance_02/Striker/Eff_Striker_RisingKick_Cast_01.xml";
+        Assert.That(t.Motion(11000031, 1, 0).TagEffects["e0"], Is.EqualTo(want));
     }
 
     [Test]

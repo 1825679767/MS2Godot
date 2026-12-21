@@ -22,6 +22,7 @@ public partial class QuitFinalizers : Node
     {
         EngineCalls.Open();
         Ms2.Net.Packets.GuildMessage.Warning = EngineCalls.Warn;
+        Ms2.Formats.World.GameStrings.Warning = EngineCalls.Warn;   // a translation file left out (any thread)
         ProcessMode = ProcessModeEnum.Always;   // a paused tree still writes the workers' lines
     }
 

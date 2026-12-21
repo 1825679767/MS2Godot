@@ -47,6 +47,7 @@ public partial class OptionStoreCheck : Node
             System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "no-discord.sock"));
 
         CheckRealExperimentalOptions();
+        CheckHeadphoneSpatialAudioNotes();
         CheckSettingsReloadByReflection();
 
         GD.Print($"option store: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
@@ -108,6 +109,32 @@ public partial class OptionStoreCheck : Node
             }
         }
         GD.Print($"option store: checked {keysChecked} option keys across {tabsChecked} tabs on real ExperimentalOptions");
+    }
+
+    /// <summary>The headphone row locks with a note on an engine without patch 0039 and on surround output, and stays
+    /// open on a patched engine with stereo output (unless the environment or local.cfg sets it).</summary>
+    void CheckHeadphoneSpatialAudioNotes()
+    {
+        const string key = "headphone_spatial_audio";
+        string Note(bool supported, bool stereo) =>
+            new ExperimentalOptions { SpatialAudioSupported = () => supported, StereoOutput = () => stereo }.Lock(key);
+        if (Settings.SourceOfHeadphoneSpatialAudio() != Settings.Source.Player)
+        {
+            GD.Print($"option store: headphone notes skipped (row set by {Settings.SourceOfHeadphoneSpatialAudio()})");
+            return;
+        }
+        void Expect(bool supported, bool stereo, string want)
+        {
+            string got = Note(supported, stereo);
+            if (got != want) Fail($"{key} Lock(supported {supported}, stereo {stereo}) = \"{got}\", want \"{want}\"");
+        }
+        Expect(false, true, ExperimentalOptions.SpatialAudioUnsupportedNote);
+        Expect(false, false, ExperimentalOptions.SpatialAudioUnsupportedNote);
+        Expect(true, false, ExperimentalOptions.SpatialAudioStereoOnlyNote);
+        Expect(true, true, null);
+        if (SoundBuses.SpatialAudioSupported != OS.HasFeature("headphone_spatial_audio"))
+            Fail("SoundBuses.SpatialAudioSupported does not follow the engine's headphone_spatial_audio feature tag");
+        GD.Print($"option store: headphone notes checked (this engine: supported {SoundBuses.SpatialAudioSupported})");
     }
 
     void CheckKey(OwnOptionTab tab, string kind, string key, OwnOptionSlice slice, ExperimentalOptions store,

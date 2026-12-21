@@ -25,6 +25,10 @@ public sealed class UgcProductIcons
     /// <summary>CUgcManager::FUN_141885d20 download kind for UGC blueprint icons.</summary>
     public const int BlueprintIconKind = 0xd1;
 
+    /// <summary>CUgcManager::FUN_1418859f0 (ugcmanager_4.cpp:1933) download kind for a blueprint's image: the look url itself,
+    /// in the blueprint folder (GetDownloadFilePath(9), ugcimagepath.cpp:358).</summary>
+    public const int BlueprintImageKind = 9;
+
     /// <summary>FUN_141027d30(0xc9) movie-facing folder (<c>ugcimagepath.cpp:280</c>).</summary>
     public const string ItemIconFolder = "./Custom/Download/Icon";
 
@@ -105,11 +109,12 @@ public sealed class UgcProductIcons
         return lookUrl.Replace(".png", "_icon.png", StringComparison.Ordinal);
     }
 
-    /// <summary>Maps a look URL to its remote icon key for <paramref name="kind"/> (<c>0xc9</c> or <c>0xd1</c>).</summary>
+    /// <summary>Maps a look URL to its remote key for <paramref name="kind"/> (<c>0xc9</c>, <c>0xd1</c>, or <c>9</c>: the url itself).</summary>
     public static string IconKey(int kind, string lookUrl) => kind switch
     {
         ItemIconKind => ItemIconKey(lookUrl),
         BlueprintIconKind => BlueprintIconKey(lookUrl),
+        BlueprintImageKind => lookUrl ?? "",
         _ => "",
     };
 
@@ -127,7 +132,7 @@ public sealed class UgcProductIcons
         string folder = kind switch
         {
             ItemIconKind => ItemIconFolder,
-            BlueprintIconKind => BlueprintIconFolder,
+            BlueprintIconKind or BlueprintImageKind => BlueprintIconFolder,
             _ => "",
         };
         return folder.Length == 0 ? "" : folder + "/" + fileName;
@@ -241,8 +246,20 @@ public sealed class UgcProductIcons
     {
         iconPath = "";
         iconKey = "";
-        if (look == null || look.Flag30 != 1 || string.IsNullOrEmpty(look.Url)) return false;
-        iconKey = IconKey(kind, look.Url);
+        if (look == null || look.Flag30 != 1) return false;
+        return Request(kind, look.Url, out iconPath, out iconKey);
+    }
+
+    /// <summary>
+    /// <see cref="Request(UgcLook, int, out string, out string)"/> on a bare url, without the look's icon flag: the kind 9
+    /// blueprint image download (CUgcManager::FUN_1418859f0, ugcmanager_4.cpp:1933) only needs the url.
+    /// </summary>
+    public bool Request(int kind, string url, out string iconPath, out string iconKey)
+    {
+        iconPath = "";
+        iconKey = "";
+        if (string.IsNullOrEmpty(url)) return false;
+        iconKey = IconKey(kind, url);
         if (iconKey.Length == 0) return false;
         string fileName = ProfileImages.FileName(iconKey);
         if (fileName.Length == 0) { iconKey = ""; return false; }

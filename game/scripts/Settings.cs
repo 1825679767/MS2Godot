@@ -414,6 +414,36 @@ public static class Settings
     static bool? screenshotPng;
 
     /// <summary>
+    /// Ours: the map, channel and time of a screenshot written into the file (PNG text chunks, a JPEG comment;
+    /// <see cref="Ms2.Ui.Hud.ScreenshotDetails"/>). Off by default (the file as before); MS2_SCREENSHOT_DETAILS=1, or
+    /// [render] screenshot_details=true in res://local.cfg or user://settings.cfg. Applies at once.
+    /// </summary>
+    public static bool ScreenshotDetails
+    {
+        get => screenshotDetails ??= RenderFlag("screenshot_details", false);
+        set => screenshotDetails = value;
+    }
+    static bool? screenshotDetails;
+
+    /// <summary>Ours: the map name added to screenshot file names (YYYYMMDD_HHMMSS_NN_map.jpg). Off by default;
+    /// MS2_SCREENSHOT_MAP_NAME=1, or [render] screenshot_map_name=true. Applies at once.</summary>
+    public static bool ScreenshotMapName
+    {
+        get => screenshotMapName ??= RenderFlag("screenshot_map_name", false);
+        set => screenshotMapName = value;
+    }
+    static bool? screenshotMapName;
+
+    /// <summary>Ours: Shift with the screenshot key saves the 3D scene without the UI. On by default (off, Shift changes
+    /// nothing, as before); MS2_SCREENSHOT_SHIFT_NO_UI=0, or [render] screenshot_shift_no_ui=false. Applies at once.</summary>
+    public static bool ScreenshotShiftNoUi
+    {
+        get => screenshotShiftNoUi ??= RenderFlag("screenshot_shift_no_ui", true);
+        set => screenshotShiftNoUi = value;
+    }
+    static bool? screenshotShiftNoUi;
+
+    /// <summary>
     /// Maximum distance (MS2 units / cm) the client-side Photo Mode free camera may travel from the own character:
     /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..1450, default 1450 = retail
     /// standard 1100 + 200 max zoom + 150 cm margin, further tightened on fields with closer normal camera distance;
@@ -996,6 +1026,26 @@ public static class Settings
     }
 
     /// <summary>
+    /// Headphone spatial audio: positional sounds get an interaural time delay and a far-ear head shadow from a spherical
+    /// head model, on stereo output only (the engine's <c>audio/general/headphone_spatial_audio</c>). Off by default; off
+    /// leaves the mix as it was. <c>MS2_HEADPHONE_SPATIAL_AUDIO=1</c>, or <c>[sound] headphone_spatial_audio=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool HeadphoneSpatialAudio
+    {
+        get => headphoneSpatialAudio ??= Flag("MS2_HEADPHONE_SPATIAL_AUDIO", "sound", "headphone_spatial_audio", false);
+        set => headphoneSpatialAudio = value;
+    }
+    static bool? headphoneSpatialAudio;
+
+    /// <summary>Where <see cref="HeadphoneSpatialAudio"/> comes from: MS2_HEADPHONE_SPATIAL_AUDIO env, res://local.cfg [sound], or player.</summary>
+    public static Source SourceOfHeadphoneSpatialAudio()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_HEADPHONE_SPATIAL_AUDIO"))) return Source.Environment;
+        return SourceOfCfgFlag("sound", "headphone_spatial_audio");
+    }
+
+    /// <summary>
     /// Window open/close animation speed preset: Classic (240 ms / 100 ms, default), Snappy (120 ms / 50 ms), or Instant (0 ms).
     /// <c>MS2_WINDOW_ANIMATION</c> or <c>[ui] window_animation</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
     /// </summary>
@@ -1566,6 +1616,9 @@ public static class Settings
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
         "screenshot_png" => "MS2_SCREENSHOT_PNG",
+        "screenshot_details" => "MS2_SCREENSHOT_DETAILS",
+        "screenshot_map_name" => "MS2_SCREENSHOT_MAP_NAME",
+        "screenshot_shift_no_ui" => "MS2_SCREENSHOT_SHIFT_NO_UI",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
         "frame_limit" => "MS2_FRAME_LIMIT",
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
@@ -1742,6 +1795,7 @@ public static class Settings
         bgVolume = null;
         combatVolume = null;
         nightMode = null;
+        headphoneSpatialAudio = null;
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
@@ -1788,6 +1842,9 @@ public static class Settings
         ReloadCombatOptions();
         ReloadMovementOptions();
         screenshotPng = null;
+        screenshotDetails = null;
+        screenshotMapName = null;
+        screenshotShiftNoUi = null;
         photoModeRadius = null;
         damageTextScale = null;
         colourBlind = -1;
@@ -1821,6 +1878,7 @@ public static class Settings
         global::Ms2Godot.NightMode.Apply();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
+        SoundBuses.ApplySpatialAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();

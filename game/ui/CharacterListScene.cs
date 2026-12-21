@@ -403,7 +403,11 @@ public partial class CharacterListScene : LobbyFieldScene
     /// uicharacterlistdialog.cpp:2211): OpenDialog(0x4ef3), simple in this scene (0x620000d).</summary>
     void OpenGameOption()
     {
-        if (options == null) AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Lobby)));
+        if (options == null)
+        {
+            AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Lobby)));
+            options.Host.ReloadForLanguage = ReloadForLanguage;
+        }
         options.Open();
     }
 
@@ -604,6 +608,13 @@ public partial class CharacterListScene : LobbyFieldScene
         return image;
     }
 
+    /// <summary>Ours: a language switch from the options builds the scene again in the new language, the selection kept and
+    /// faded over as on a map change.</summary>
+    void ReloadForLanguage()
+    {
+        if (IsInstanceValid(this) && IsInsideTree()) CrossfadeReload();
+    }
+
     void Reload()
     {
         GetTree().ReloadCurrentScene();
@@ -634,19 +645,20 @@ public partial class CharacterListScene : LobbyFieldScene
     /// <summary>
     /// The popup and the crossfade start once the new scene has been drawn: the frame that builds the field takes long,
     /// and its time would otherwise be taken off the start of both.
-    /// The scene's fade-in ends with the crossfade (or at once without one): UISceneLobbySelect::vfunc_58 -> the dialog's
-    /// FUN_1418f1fd0 turns its input on.
+    /// The dialog's input comes on as the crossfade starts (or at once without one): the client's comes at the end of the
+    /// scene's fade-in (UISceneLobbySelect::vfunc_58 -> the dialog's FUN_1418f1fd0); ours does not wait for the fade, which
+    /// only shows the new map under the list.
     /// </summary>
     async void StartAfterFirstFrame(bool popup, TextureRect fade)
     {
         await DrawnFrame.Next(GetTree());   // a frame of this scene (the next post-draw signal can be the old scene's)
         if (!IsInstanceValid(this) || !IsInsideTree()) return;   // freed or left during the wait
         if (popup) BuildList(false, true);
-        if (fade == null) { controller.FadeInComplete(); return; }
+        controller.FadeInComplete();
+        if (fade == null) return;
         var tween = CreateTween();
         tween.TweenProperty(fade, "modulate:a", 0f, CrossfadeSeconds);
         tween.TweenCallback(Callable.From(fade.GetParent().QueueFree));
-        tween.TweenCallback(Callable.From(() => controller?.FadeInComplete()));
         fadeStart = Time.GetTicksMsec() / 1000.0;
     }
 

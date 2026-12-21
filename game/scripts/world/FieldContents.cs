@@ -368,7 +368,7 @@ public partial class FieldContents : Node3D
             // the field is loaded: the loading screen shows 100%, then fades once the new field has drawn. A portal move's
             // cover was started before the move and is still up; a move without one (first entry) starts it here.
             if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip, hasLocalPlayer: false);
-            // entered under the loading screen: no input until it has faded (OnLoadingClosed); with none, at once
+            // entered under the loading screen: no input until it stops (StopProgress, as its fade starts); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
             loading?.Progress(Ms2.Ui.LoadingProgressController.ProgressScaleTotal, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
             settleFrames = 3;
@@ -616,7 +616,10 @@ public partial class FieldContents : Node3D
     void OnLoadingClosed()
     {
         GD.Print($"loading screen closed (process frame {Engine.GetProcessFrames()})");
-        Ms2.Ui.FieldMoveCover.Lower();      // NotifyFadeInComplete: the field takes input
+        // the field takes input during the fade, so a move can start before it ends: that move owns the cover and its own screen
+        // fades later; this fade's end neither lowers the cover nor runs the field entry's notifies on the field being left
+        if (moving) return;
+        Ms2.Ui.FieldMoveCover.Lower();      // the field takes input since StopProgress; a stop without the fade comes here at once
         (GetTree()?.CurrentScene as HudScene)?.QuestFieldFadeIn();   // UISceneGamePlay::vfunc_58's FUN_1416ca670: the dungeon clear mark cleared, before the notify
         talk?.OnFadeInComplete();       // UIPopupNpcTalkDialog's NotifyFadeInComplete
         (GetTree()?.CurrentScene as HudScene)?.FameNotify?.OnFadeInComplete();   // UIFameContentsNotify's
@@ -762,7 +765,7 @@ public partial class FieldContents : Node3D
             // a move to another server given up (the session went back to the login scene): nothing more loads here
             if (moveAbandoned != null && moveAbandoned()) { moveReady = null; moveAbandoned = null; nextMove = null; return; }
             // a move to another server: the loading screen stays up until the new server's field entry came
-            if (moveReady != null && !moveReady()) { TreeTimers.After(GetTree(), 0.05, Fire, ignoreTimeScale: true); return; }
+            if (moveReady != null && !moveReady()) { TreeTimers.NextFrame(GetTree(), Fire); return; }
             moveReady = null;
             moveAbandoned = null;
             if (shotDir != null) Shot("loading.png");
@@ -834,6 +837,24 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
+    /// The wait of <see cref="ServerMove"/> for the next server's field entry: each frame it asks only whether the move was given
+    /// up, the entry is there, or a field came up to take the move, and runs the whole move again once one holds. One closure
+    /// for the whole wait; the move's setup (cover, packs, the move's builder) is not redone each frame.
+    /// </summary>
+    static void WaitForEntry(SceneTree tree, int map, Func<bool> ready, Func<bool> abandoned)
+    {
+        Action poll = null;
+        poll = () =>
+        {
+            if (abandoned != null && abandoned()) return;   // the session went back to the login scene
+            if (ready() || tree.GetFirstNodeInGroup(Group) is FieldContents { started: true, player: not null } here && here.IsInsideTree())
+                ServerMove(tree, map, ready, abandoned);
+            else TreeTimers.NextFrame(tree, poll);
+        };
+        TreeTimers.NextFrame(tree, poll);
+    }
+
+    /// <summary>
     /// The server's field entry in game (LiveSession, RequestFieldEnter error 0): the same move a portal walk takes, to the
     /// entry's map, arriving where the entry says (LiveSession.Decorate), no portal of ours. The login entry builds its
     /// field through the same scene and Travel.Pending (GameFlow.BeginLoading). A map the data does not have loads the
@@ -860,7 +881,7 @@ public partial class FieldContents : Node3D
         }
         if (ready != null && !ready())
         {
-            TreeTimers.After(tree, 0.05, () => ServerMove(tree, map, ready, abandoned), ignoreTimeScale: true);
+            WaitForEntry(tree, map, ready, abandoned);
             return;
         }
         Travel.LoadingImage = null;

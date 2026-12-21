@@ -89,8 +89,16 @@ public sealed class LoadingProgressController : UiController
         ("filePath", s.FilePath ?? ""), ("maskPath", s.MaskPath ?? ""), ("tip", s.Tip ?? ""), ("useFadeOut", s.UseFadeOut),
         ("showGuide", s.ShowGuide), ("showGuideType", s.ShowGuideType ?? ""), ("showMove", s.ShowMove), ("showFrame", s.ShowFrame)));
 
-    /// <summary>StopProgress (uiloadingprogress.cpp:115-122): stopProgress(GetFadeOutFlag).</summary>
-    public void StopProgress(int useFadeOut) => Host.Invoke("stopProgress", useFadeOut);
+    /// <summary>
+    /// StopProgress (uiloadingprogress.cpp:115-122): SetModifier1(0), the key handler's loading lock that StartProgress set,
+    /// then stopProgress(GetFadeOutFlag). The field takes input from here, as the fade starts, not when it has ended
+    /// (<see cref="FieldMoveCover"/>); the 500 ms fade only shows the field.
+    /// </summary>
+    public void StopProgress(int useFadeOut)
+    {
+        FieldMoveCover.Lower();
+        Host.Invoke("stopProgress", useFadeOut);
+    }
 
     /// <summary>SetProgress (uiloadingprogress.cpp:140-146): progress(message, count, total).</summary>
     public void SetProgress(string message, int count, int total) => Host.Invoke(Host.Entity, "progress", message ?? "", count, total);

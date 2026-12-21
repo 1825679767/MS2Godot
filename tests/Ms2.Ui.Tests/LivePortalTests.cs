@@ -790,6 +790,7 @@ public class LivePortalTests
     [TestCase(3)]
     [TestCase(4)]
     [TestCase(5)]
+    [TestCase(6)]
     public void TheHomeMoveModesSendTheirMode(int mode)
     {
         var (host, action, _) = Field();
@@ -808,12 +809,13 @@ public class LivePortalTests
         Assert.That(host.Notices, Has.Count.EqualTo(1));
     }
 
-    [Test]
-    public void TheReturnMoveIgnoresTheTutorialLimits()
+    [TestCase(3)]
+    [TestCase(6)]
+    public void TheReturnAndModelHouseMovesIgnoreTheTutorialLimits(int mode)
     {
         var (host, action, _) = Field();
         host.Limits.Add(0x17); host.Limits.Add(0x18);
-        Assert.That(action.SendMoveFieldHomeMode(3), Is.True);
+        Assert.That(action.SendMoveFieldHomeMode(mode), Is.True);
     }
 
     [Test]

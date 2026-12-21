@@ -1878,7 +1878,7 @@ public partial class MaskShape : Node2D
 
     readonly Rid target;
 
-    readonly List<Vector2[]> scratch = new(), spare = new();
+    readonly List<Vector2[]> scratch = new(), spare = new(), ownPolys = new();
 
     /// <summary>The scale-9 contexts the mask's shapes are mapped through, one per object of the mask and of the grid sprites
     /// above it, kept while their values hold: a refresh with the same grids makes none.</summary>
@@ -1894,10 +1894,14 @@ public partial class MaskShape : Node2D
         Collect(mask, toSpace, scratch, true, spare, NineAbove(mask, nines), nines);
         if (!Same(scratch))
         {
-            spare.AddRange(polys);          // the replaced polygons' arrays are the next frame's scratch
-            var p = new List<Vector2[]>(scratch);
+            // the replaced polygons' arrays are the next frame's scratch, only when they are the mask's own: the arrays of a
+            // list given to Set stay the caller's (neither that list nor its arrays are written to)
+            if (polys == ownPolys) spare.AddRange(polys);
+            // into the mask's own list: a moving mask allocates no list
+            ownPolys.Clear();
+            ownPolys.AddRange(scratch);
             scratch.Clear();
-            return Apply(p);
+            return Apply(ownPolys);
         }
         spare.AddRange(scratch);
         scratch.Clear();
@@ -2476,6 +2480,9 @@ public partial class FieldText : Node2D
     /// <summary>The text node the field is drawn with, null until it is built.</summary>
     public TextNode Node => node;
 
+    /// <summary>The field the text is drawn for.</summary>
+    internal AsTextField Field => tf;
+
     /// <summary>The field's nodes: itself and its text node's (<see cref="TextNode.NodeCount"/>).</summary>
     internal int NodeCount() => 1 + (node != null && IsInstanceValid(node) && node.GetParent() == this ? node.NodeCount() : 0);
 
@@ -2530,8 +2537,8 @@ public partial class FieldText : Node2D
         if (policyShrink) scale = Math.Clamp(scale, 1f / built.TextScale, 1f);
         var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
         node.Scale = new Vector2(scale, scale);
-        node.RecenterScaled(scale);
-        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+        node.RecenterScaled(scale, nativeAuto);
+        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale, autoMode != null ? node.FlashMetrics() : null) - (tf.Box.Y + 2)));
     }
 
     public FieldText(AsTextField tf, UiScope scope, Pool pool = null)

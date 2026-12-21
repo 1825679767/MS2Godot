@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Shop;
 
@@ -61,9 +62,10 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30), the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
-/// FUN_140eabdc0), the basket mode's rows,
-/// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
+/// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
+/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4) and the per-row tooltip
+/// callbacks (m_dgTooltip) of the other callers: the cash shop, the merat market (:5035), the blueprint market, the ad-push limited
+/// dialog and the payback bill. VipGoodsShop and MailList already wire theirs.</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {
@@ -100,12 +102,38 @@ public sealed class MarketBillDialogController : ModalDialogController
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
 
+    /// <summary>FUN_1406a6140 (the mask a blueprint bill spends its pay type 3 amount over): 7.</summary>
+    public const int BlueprintMask = 7;
+    /// <summary>m_bBlueprint (uimarketbilldialog.cpp:686): a pay type 3 row's item is a blueprint (CItemData::IsScoreItem).</summary>
+    public bool Blueprint { get; private set; }
+    /// <summary>The merat wallet kinds (AccountSessionState); unset = the local player's.</summary>
+    public Func<long[]> Wallet;
+    long[] Pool() => Wallet != null ? Wallet() : Pc.MeratWallet;
+
+    /// <summary>FUN_140eabc00 / FUN_140eabdc0 (uimarketbilldialog.cpp:143, :172) over the pool rows: FUN_140eabae0 gives each row the name of
+    /// FUN_1418fe5d0(kind) (common string 0x98a + kind, "" outside 0..3: the row is left out) and its amount in 0x987; one per line.</summary>
+    (string Names, string Amounts) PoolTexts(List<(int Kind, long Amount)> rows)
+    {
+        var names = new System.Text.StringBuilder(); var amounts = new System.Text.StringBuilder();
+        foreach (var (kind, money) in rows)
+        {
+            string name = kind is >= 0 and <= 3 ? TextId?.Invoke(0x98a + kind) ?? "" : "";
+            if (name.Length == 0) continue;
+            if (names.Length > 0) names.Append('\n');
+            names.Append(name);
+            if (amounts.Length > 0) amounts.Append('\n');
+            amounts.Append(ClientFormat.Format(TextId?.Invoke(0x987) ?? "", Thousands(money)));
+        }
+        return (names.ToString(), amounts.ToString());
+    }
+
     /// <summary>SetParam: a fixed price is the price map, the total and the payback map.</summary>
     public void SetParam(MarketBillParam p)
     {
         Param = p;
         Total = 0;
         Prices.Clear(); Paybacks.Clear(); RandomPaybacks.Clear();
+        Blueprint = false;
         if (p != null && p.Fixed)
         {
             Prices[p.Currency] = p.FixedPrice;
@@ -162,6 +190,7 @@ public sealed class MarketBillDialogController : ModalDialogController
                 AddPrice(r.PayType, r.Price);
                 AddRandomPayback(r.PayType, r.RandomPayback);
                 AddPayback(r.PaybackType, r.Payback);
+                if (r.PayType == 3 && Model?.Tables.Items.Get(r.ItemId) is { IsScoreItem: true }) Blueprint = true;
                 if (!r.Hidden) count++;
             }
             o.Add(("totalText", ClientFormat.Format(TextId?.Invoke(0xa40) ?? Model.Tables.Common(0xa40) ?? "", count)));
@@ -210,21 +239,41 @@ public sealed class MarketBillDialogController : ModalDialogController
         if (fee != null && feeText != null)
         {
             int oldHeight = HeightCeil(fee);
-            var names = new List<string>(); var amounts = new List<string>(); var totals = new List<string>();
-            foreach (var (type, value) in Prices)
+            var names = new System.Text.StringBuilder(); var amounts = new System.Text.StringBuilder(); var totals = new System.Text.StringBuilder();
+            int lines = 0;
+            void Line(int type, long value)
             {
-                names.Add(CurrencyName(type)); amounts.Add(PriceText(type, value)); totals.Add(PriceText(type, value));
+                if (type == 3)
+                {
+                    // uimarketbilldialog.cpp:508-520 / :540-549: the pool rows follow without a separator; a blueprint bill splits
+                    // (FUN_1406a6140() = 7, value) over the wallet (FUN_140eabdc0), else the pool of the amount (FUN_140eabc00).
+                    var (pn, pa) = PoolTexts(Blueprint ? CubeBillDialogController.MaskedRows(Pool(), new[] { (BlueprintMask, value) })
+                                                       : CubeBillDialogController.PoolRows(Pool(), value));
+                    names.Append(pn); amounts.Append(pa);
+                }
+                else
+                {
+                    if (names.Length > 0) names.Append('\n');
+                    names.Append(CurrencyName(type));
+                    if (amounts.Length > 0) amounts.Append('\n');
+                    amounts.Append(PriceText(type, value));
+                }
+                if (totals.Length > 0) totals.Append('\n');
+                totals.Append(PriceText(type, value));
+                lines++;
             }
-            if (totals.Count == 0)
+            foreach (var (type, value) in AtlOrder(Prices)) Line(type, value);
+            if (totals.Length == 0)
             {
                 int cur = Param?.Currency ?? 1;
-                names.Add(CurrencyName(cur)); amounts.Add(PriceText(cur, 0)); totals.Add(PriceText(cur, 0));
+                names.Append(CurrencyName(cur)); amounts.Append(PriceText(cur, 0)); totals.Append(PriceText(cur, 0));
+                lines++;
             }
-            string nameText = ClientFormat.Format(TextId?.Invoke(0x998) ?? "", string.Join("\n", names));
-            string amountText = ClientFormat.Format(TextId?.Invoke(0x999) ?? "", string.Join("\n", amounts), string.Join("\n", totals));
-            if (totals.Count > 1) nameText += new string('\n', totals.Count - 1);
+            string nameText = ClientFormat.Format(TextId?.Invoke(0x998) ?? "", names.ToString());
+            string amountText = ClientFormat.Format(TextId?.Invoke(0x999) ?? "", amounts.ToString(), totals.ToString());
+            if (lines > 1) nameText += new string('\n', lines - 1);
             var giveNames = new List<string>(); var giveAmounts = new List<string>();
-            foreach (var (type, value) in Paybacks)
+            foreach (var (type, value) in AtlOrder(Paybacks))
             {
                 if (value <= 0) continue;
                 giveNames.Add(CurrencyName(type)); giveAmounts.Add(PriceText(type, value));
@@ -251,7 +300,7 @@ public sealed class MarketBillDialogController : ModalDialogController
             {
                 int oldPaybackHeight = HeightCeil(payback);
                 var pn = new List<string>(); var pa = new List<string>();
-                foreach (var (type, value) in RandomPaybacks)
+                foreach (var (type, value) in AtlOrder(RandomPaybacks))
                 {
                     pn.Add(ClientFormat.Format(T("s_meratmarket_random_payback"), CurrencyName(type))); pa.Add(PriceText(type, value));
                 }
@@ -269,6 +318,11 @@ public sealed class MarketBillDialogController : ModalDialogController
         }
         Dirty = false;
     }
+
+    /// <summary>The walk order of a CAtlMap&lt;int, ...&gt; (the client's price and payback maps): 17 bins from bin 0 (key % 17), the newest
+    /// entry first within a bin. The sums list the pay types in this order, so pay types under 17 come in ascending key order.</summary>
+    public static IEnumerable<KeyValuePair<int, long>> AtlOrder(Dictionary<int, long> map) =>
+        map.Select((kv, i) => (kv, i)).OrderBy(t => (uint)t.kv.Key % 17).ThenByDescending(t => t.i).Select(t => t.kv);
 
     int HeightCeil(object target) => (int)Math.Ceiling(Rt.ToNumber(Host.Get(target, "height")));
 
@@ -307,10 +361,94 @@ public sealed class MarketBillDialogController : ModalDialogController
         if (IsClosed || CloseAsked || Param == null) return;
         if (Mode == 4) { Cancel(); return; }
         if (BuyBlocked()) return;
+        if (AskBuy(out bool close))                 // FUN_140eaad30: a warning box took the buy
+        {
+            if (close) Close();
+            return;
+        }
         var p = Param;
         Param = null;
         p.Buy?.Invoke(p, Prices);
         Close();
+    }
+
+    /// <summary>FUN_1418ffba0's hooks for the locked package check (the shop's: <see cref="ShopController.UgcHomeState"/> and the package
+    /// indoor size); unset = the agreement is asked (never a silent buy).</summary>
+    public Func<ShopController.UgcHomeState> UgcHome;
+    public Func<ItemData, string> PackageIndoorSize;
+    /// <summary>MyPC::HasNoHome (uimarketbilldialog.cpp:1038); unset = the <see cref="UgcHome"/> state's.</summary>
+    public Func<bool> HasNoHome;
+
+    bool NoHome() => HasNoHome != null ? HasNoHome() : UgcHome?.Invoke().HasNoHome ?? false;
+
+    /// <summary>A row's item (vfunc_1, 0 skipped) satisfies the test (the loops of HasItemType, HasUgcMapPackage and FUN_140ea9df0).</summary>
+    bool AnyItem(Func<ItemData, bool> test)
+    {
+        if (Param == null) return false;
+        foreach (var r in Param.Rows)
+            if (r.ItemId != 0 && Model?.Tables.Items.Get(r.ItemId) is { } d && test(d)) return true;
+        return false;
+    }
+
+    /// <summary>FUN_140eaad30 (@0x140eaad30, uimarketbilldialog.cpp:1025): ask before the buy. A blueprint row (item type 0x16) with feature
+    /// 0xec: the yes/no box s_meratmarket_buy_notice_blueprint and the bill stays open (bClose false). Else, with a local player: no home
+    /// and a UGCMapPackage row -> the 0x1f box with common string 0x6eb; a home and a row FUN_1418ffba0 refuses (the package does not fit the
+    /// plot) -> the same box with 0x6ec; the bill closes as OnClickBuy does with bClose true. The yes of the blueprint box (FUN_140eab6b0 @0x140eab6b0,
+    /// :1100) calls m_dgBuy once and also closes the bill (the client leaves it to CMeratMarketMan::FinishPendingPurchases).
+    /// DELIBERATE DEVIATION (retail bug, kept as a fix): on the UGC boxes the client leaves bClose true (:1041-1053), so OnClickBuy closes the
+    /// bill at once and CloseDialog's vfunc_67 nulls m_spParam (:300-310); the later yes then finds no parameter (:1104-1112) and buys nothing.
+    /// We keep the buy: the answer holds the parameter and the sums itself, so the yes of the UGC box buys once.
+    /// True when a box was opened; <paramref name="close"/> is OnClickBuy's bClose.</summary>
+    bool AskBuy(out bool close)
+    {
+        close = true;
+        if (Feature(0xec) && AnyItem(d => d.Type == 0x16))
+        {
+            var yesNo = MessageBoxQueue.CreateWithCallback(T("s_meratmarket_buy_notice_blueprint"), 1, BuyAnswer(true));
+            ShowBox(yesNo);
+            close = false;
+            return true;
+        }
+        if (Host?.Model is not { HasLocalPlayer: true }) return false;                      // GetLocalPlayer() null (:1035)
+        int id;
+        if (NoHome()) { if (!AnyItem(d => d.FunctionName == "UGCMapPackage")) return false; id = 0x6eb; }
+        else { if (!AnyItem(d => d.FunctionName == "UGCMapPackage" && ShopController.NeedsUgcAgreement(d, null, UgcHome, PackageIndoorSize))) return false; id = 0x6ec; }
+        var box = MessageBoxQueue.CreateWithCallback(TextId?.Invoke(id) ?? Model?.Tables.Common(id) ?? "", 0x1f, BuyAnswer(false));
+        box.SetButtonPreset(2);
+        box.SetCheckbox0(TextId?.Invoke(0x9d1) ?? Model?.Tables.Common(0x9d1) ?? "", false);
+        box.SetAgreement(false);
+        box.SetSize(0x1c0, 400);
+        ShowBox(box);
+        return true;
+    }
+
+    /// <summary>FUN_140eab6b0: the yes (button 0) with the parameter still held calls m_dgBuy once. The UGC boxes outlive the bill (it closed
+    /// at once); there the client's yes is a no-op (m_spParam was nulled, see AskBuy), and this port buys anyway: the answer holds the
+    /// parameter and the sums itself (deliberate deviation from a retail bug).</summary>
+    Func<int, MessageBoxData, bool> BuyAnswer(bool closeBill)
+    {
+        var p = Param;
+        var prices = new Dictionary<int, long>(Prices);
+        bool taken = false;
+        return (button, _) =>
+        {
+            if (button == 0 && !taken && p != null && (!closeBill || (!IsClosed && !CloseAsked && Param == p)))
+            {
+                taken = true;
+                if (closeBill) Param = null;
+                p.Buy?.Invoke(p, prices);
+                if (closeBill) Close();
+            }
+            return true;
+        };
+    }
+
+    /// <summary>vfunc_13 (@0x140ea7270, uimarketbilldialog.cpp:331): Tab (DIK 0xf), while the movie is loaded, invokes "onTabKey" and takes the key.</summary>
+    public bool TabKey()
+    {
+        if (IsClosed || CloseAsked || Host?.Entity is not { } e) return false;
+        Host.Invoke(e, "onTabKey");
+        return true;
     }
 
     /// <summary>Cancel (the basket's onClickBuy): m_dgCancel once, then the close.</summary>
@@ -333,13 +471,7 @@ public sealed class MarketBillDialogController : ModalDialogController
     bool Feature(int id) => FeatureOn != null ? FeatureOn(id) : Model?.IsFeatureEnabled(id) ?? false;
 
     /// <summary>HasItemType (@0x140ea9c30, uimarketbilldialog.cpp:811): a row's item (vfunc_1, 0 skipped) is of the type.</summary>
-    public bool HasItemType(int type)
-    {
-        if (Param == null) return false;
-        foreach (var r in Param.Rows)
-            if (r.ItemId != 0 && Model?.Tables.Items.Get(r.ItemId) is { } d && d.Type == type) return true;
-        return false;
-    }
+    public bool HasItemType(int type) => AnyItem(d => d.Type == type);
 
     /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d; with a local player
     /// (:896-914, none: both checks skipped) the own name is 0xa6e, and outside the cash shop (dialog id 0x4ebc) a name the buddy

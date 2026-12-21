@@ -312,6 +312,13 @@ public sealed class UiAssets
     /// </summary>
     public static UiAssets Shared(PackSet packs) => sharedAssets.GetValue(packs, static p => new UiAssets(p));
 
+    /// <summary>The session layers' UiAssets of <paramref name="packs"/>, when made, reads <see cref="GameOptions.StringLanguage"/>
+    /// from now on (our language switch, <see cref="GameOptions.SwitchLanguageNow"/>).</summary>
+    public static void FollowLanguage(PackSet packs)
+    {
+        if (packs != null && sharedAssets.TryGetValue(packs, out var shared)) shared.Language = GameOptions.StringLanguage;
+    }
+
     readonly Dictionary<string, UiMovie> movies = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A movie loaded once and shared (library movies such as commonresource).</summary>

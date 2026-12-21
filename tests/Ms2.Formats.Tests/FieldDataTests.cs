@@ -14,11 +14,12 @@ public class FieldDataTests
     {
         var data = DataSets.Dir();
         var packs = new PackSet(data);
-        var a = FieldData.FindByXBlock(packs, "02000001_tw_tria");
+        string tria = FieldData.XBlockOf(packs, 2000001);   // Tria's block follows the data set (the later GMS2 build names the holiday one)
+        var a = FieldData.FindByXBlock(packs, tria.ToLowerInvariant());
         Assert.That(a, Is.Not.Null);
         a.Camera.Distance += 123f; a.CheckClimb = !a.CheckClimb;
-        var b = FieldData.FindByXBlock(packs, "02000001_TW_TRIA");
-        var c = FieldData.FindByXBlock(packs, "02000001_tw_tria");
+        var b = FieldData.FindByXBlock(packs, tria.ToUpperInvariant());
+        var c = FieldData.FindByXBlock(packs, tria.ToLowerInvariant());
         Assert.That(b, Is.Not.SameAs(a));
         Assert.That(b.Camera.Distance, Is.EqualTo(c.Camera.Distance));
         Assert.That(b.Camera.Distance, Is.Not.EqualTo(a.Camera.Distance));
@@ -42,7 +43,7 @@ public class FieldDataTests
         var got = FieldData.FindByXBlock(packs, xb);
         Assert.That(got.TutorialType, Is.EqualTo(type));
         Assert.That(got.HasTutorialType, Is.True);
-        Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria").HasTutorialType, Is.False);
+        Assert.That(FieldData.FindById(packs, 2000001).HasTutorialType, Is.False);
     }
     /// <summary>capacity (fielddata.cpp:667) is the property's int, 0 when absent (:558).</summary>
     [Test]
@@ -271,6 +272,8 @@ public class FieldDataTests
         }
         TestContext.WriteLine($"{DataSets.Var}: {rows} fields; cameraExtraDistance {string.Join(", ", extra.Select(e => $"{e.Key}={e.Value}"))}; "
             + $"useFileSetting {string.Join(", ", fileSetting)}");
+        // the later GMS2 build (Steam depot, 1204 fields) has none of the test/event fields; 2000207, 2000426 and 9090001 read the camera file
+        if (DataSets.IsLaterGms2Build(packs)) (extraRows, extraSum, fileSettings) = (1, 1000f, "2000207,2000426,9090001");
         Assert.That(extra[62000000], Is.EqualTo(1000f));                       // the house field
         Assert.That(extra.Count, Is.EqualTo(extraRows));
         Assert.That(extra.Values.Sum(), Is.EqualTo(extraSum));
@@ -331,6 +334,6 @@ public class FieldDataTests
         TestContext.WriteLine($"{DataSets.Var}: fieldName shown {shown}, hidden {hidden}");
         Assert.That(shown, Is.GreaterThan(0));
         Assert.That(hidden, Is.GreaterThan(0));
-        Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria")?.FieldNameId, Is.Not.EqualTo(0));
+        Assert.That(FieldData.FindById(packs, 2000001)?.FieldNameId, Is.Not.EqualTo(0));
     }
 }

@@ -79,8 +79,16 @@ public partial class LoadingEndDriver : Node
         await Frames(30);
         UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
         var open = System.Diagnostics.Stopwatch.StartNew();
-        if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 6000)) { Done("character select never took input"); return; }
-        GD.Print($"loading end: character select took input {open.ElapsedMilliseconds} ms after the login, {Time.GetTicksMsec()} ms after the start");
+        // the list takes input as the scene's crossfade starts, not at its end: the fade only shows the map under the list
+        bool sawFade = false, readyUnderFade = false;
+        if (!await Until(() =>
+            {
+                var cs = GetTree().CurrentScene as CharacterListScene;
+                if (cs?.GetNodeOrNull("Crossfade") != null) { sawFade = true; readyUnderFade |= cs.ListReady; }
+                return cs is { ListReady: true };
+            }, 6000)) { Done("character select never took input"); return; }
+        GD.Print($"loading end: character select took input {open.ElapsedMilliseconds} ms after the login, {Time.GetTicksMsec()} ms after the start (crossfade seen {sawFade}, input under it {readyUnderFade})");
+        if (sawFade && !readyUnderFade) Fail("character select took input only after its crossfade");
         await Frames(30);
         var list = (CharacterListScene)GetTree().CurrentScene;
         int chosen = list.ListIndex;
@@ -150,18 +158,22 @@ public partial class LoadingEndDriver : Node
         if (Flow.Current != GameFlow.State.Game) { Done("the game state was never reached"); return; }
         // StopProgress after the field's settle frames, then the movie's 500 ms fade answers OnFadeInComplete. The field is
         // seen through the fade: the npc bakes' covered budgets (NpcBakes.Covered) must not run on those frames
-        int fadeFrames = 0, coveredFade = 0;
+        // The field takes input from StopProgress on (its SetModifier1(0)), not from the fade's end: only the drawn frame the
+        // stop waits for before it starts the fade may still hold the input
+        int fadeFrames = 0, coveredFade = 0, inputOffFade = 0;
         for (int f = 0; f < 600 && CoversUp().Count > 0; f++)
         {
             if (World.FieldContents.CoverUp && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents settled && settled.SettleDone)
             {
                 fadeFrames++;
                 if (NpcBakes.Covered()) coveredFade++;
+                if (Ms2.Ui.FieldMoveCover.Up) inputOffFade++;
             }
             await Frames(1);
         }
-        GD.Print($"loading end: {fadeFrames} frames of the loading screen's fade-out, {coveredFade} of them counted as covered");
+        GD.Print($"loading end: {fadeFrames} frames of the loading screen's fade-out, {coveredFade} of them counted as covered, {inputOffFade} with the field's input off");
         if (coveredFade > 0) Fail($"the npc bakes ran their covered budgets on {coveredFade} of the {fadeFrames} frames the loading screen faded out over the seen field");
+        if (inputOffFade > 2) Fail($"the field's input stayed off on {inputOffFade} of the {fadeFrames} frames of the loading screen's fade");
         await Frames(10);
         Shot("03_game.png");
         if (mode == "resize")

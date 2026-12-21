@@ -131,6 +131,9 @@ public class GameOptionDialogTests
         public readonly HashSet<string> Files = new();
         public bool FileExists(string path) => Files.Contains(path);
         public void TextNotice(string text) => Log.Add("text " + text);
+        public LanguageSwitch Switch = LanguageSwitch.Restart;
+        public readonly List<int> Switched = new();
+        public LanguageSwitch SwitchLanguage(int language) { Switched.Add(language); return Switch; }
         public void NextMessageBox() => Log.Add("next box");
         public int PadKind;
         public int GetPadKind() => PadKind;
@@ -273,9 +276,10 @@ public class GameOptionDialogTests
                 "path_tracing" or "update_check" => "Applies after a restart.",
                 "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
                     or "bg_frame_limit_on" or "night_mode"
+                    or "headphone_spatial_audio"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth" or "responsive_rope" or "void_fall_fade"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
@@ -651,6 +655,37 @@ public class GameOptionDialogTests
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
     }
 
+    [Test]
+    public void ScreenshotsSectionHasDetailsMapNameAndShiftRows()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        // off: the file and its name as before; Shift+screenshot hides the UI unless turned off
+        Assert.That(iface.Value("screenshot_details"), Is.False);
+        Assert.That(iface.Value("screenshot_map_name"), Is.False);
+        Assert.That(iface.Value("screenshot_shift_no_ui"), Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("screenshot_shift_no_ui"), Is.True);
+        // the rows sit under the Screenshots header, after the PNG row (each with its note row below it)
+        var names = iface.Rows.Where(r => r.Kind != OwnRowKind.Note).Select(r => r.Kind == OwnRowKind.Header ? "#" + r.Text : r.Name).ToList();
+        int at = names.IndexOf("#Screenshots");
+        Assert.That(names.GetRange(at, 5), Is.EqualTo(new[] { "#Screenshots", "m_screenshotPng", "m_screenshotDetails", "m_screenshotMapName", "m_screenshotShiftNoUi" }));
+        h.T.Selected["m_screenshotDetails"] = true;
+        h.T.Selected["m_screenshotMapName"] = true;
+        h.T.Selected["m_screenshotShiftNoUi"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "screenshot_details=True", "screenshot_map_name=True", "screenshot_shift_no_ui=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "screenshot_details=False", "screenshot_map_name=False", "screenshot_shift_no_ui=True" }));
+        // the options search finds them by what they do
+        foreach (var o in ExperimentalOptionPage.Options)
+            if (o.Key is "screenshot_details") Assert.That(o.Note, Does.Contain("map").And.Contain("channel"));
+    }
+
     [TestCase("talk_single_click", "m_talkSingleClick")]
     [TestCase("talk_fast", "m_talkFast")]
     public void InterfaceTabNpcTalkOptionDefaultOffSavesAndResets(string key, string slot)
@@ -906,6 +941,30 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void SoundTabHeadphoneSpatialAudioDefaultsOffAndSaves()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var sound = d.ExtrasOf(OwnOptionTab.Sound);
+        d.Call("OnOpenTab", 7);
+        d.Call("OnTabInit", 7);
+
+        Assert.That(ExperimentalOptionPage.TabOf("headphone_spatial_audio"), Is.EqualTo(OwnOptionTab.Sound));
+        Assert.That(page.Has("headphone_spatial_audio"), Is.False, "headphone_spatial_audio belongs on the Sound tab, not Experimental");
+        Assert.That(sound.Has("headphone_spatial_audio"), Is.True);
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
+        Assert.That(h.T.Selected["m_headphoneSpatialAudio"], Is.False);
+
+        h.T.Selected["m_headphoneSpatialAudio"] = true;
+        d.Call("OnSave");
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.True);
+
+        d.ResetPages(0);
+        d.Call("OnSave");
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
+    }
+
+    [Test]
     public void InterfaceTabIncludesMovementOptionsDefaultOff()
     {
         var store = new Store();
@@ -1117,6 +1176,66 @@ public class GameOptionDialogTests
         p.Save();
         Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"));
         Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6));
+    }
+
+    [Test]
+    public void LanguageChangeGoesToTheHostAfterTheStore()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 2;   // PT
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.EqualTo(new[] { 6 }), "one switch, to the chosen language");
+        Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6), "stored");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty, "switched at once: no restart notice");
+    }
+
+    [Test]
+    public void LanguageSwitchAtTheNextSceneSaysSo()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.NextScene };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 1;   // DE
+        p.ReadControls();
+        p.Save();
+        Assert.That(Ms2.Formats.World.GameStrings.OwnFlashText.ContainsKey(LanguageOptionPage.LanguageNextSceneKey),
+            "the notice is one of our own keys (translation file, docs/translations.md)");
+        string own = ((IGameOptionDialogHost)h).OwnText(LanguageOptionPage.LanguageNextSceneKey);
+        Assert.That(own, Is.Not.EqualTo(LanguageOptionPage.LanguageNextSceneKey).And.Not.Empty, "our English for the notice");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.EqualTo(new[] { "text " + own }), "one notice, ours");
+        Assert.That(h.Log, Does.Not.Contain("text s_gameoption_voice_select_restart"));
+    }
+
+    [Test]
+    public void AVoiceChangeStillAsksForARestartWhenTheLanguageSwitches()
+    {
+        var h = new FakeHost { Region = 3, LocaleData = CnRow, RunningVoice = 3, Switch = LanguageSwitch.Now };
+        h.Opt.LanguageOption.LanguageIndex = 3;
+        h.Opt.LanguageOption.VoiceIndex = 3;
+        h.Files.UnionWith(LanguageOptionPage.KorVoiceFiles);
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_voiceSelect"] = 1;   // kr, its sound files there
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty, "the language did not change");
+        Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"), "the voice needs the restart");
+        Assert.That(h.Opt.LanguageOption.VoiceIndex, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AnUnchangedLanguageIsNotSwitched()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty);
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty);
     }
 
     [Test]
@@ -2733,6 +2852,8 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
         Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
         Assert.That(reloadBody, Does.Contain("windowEdgeSnap = null;"), "ReloadFromDisk clears cached window_edge_snap");
+        Assert.That(reloadBody, Does.Contain("headphoneSpatialAudio = null;"), "ReloadFromDisk clears cached headphone_spatial_audio");
+        Assert.That(reloadBody, Does.Contain("SoundBuses.ApplySpatialAudio();"), "ReloadFromDisk re-applies headphone_spatial_audio live");
         Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
         Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
         Assert.That(reloadBody, Does.Contain("worldMapZoomGlide = null;"), "ReloadFromDisk clears cached world_map_zoom_glide");
@@ -2853,6 +2974,7 @@ public class GameOptionDialogTests
             ["bg_volume"] = OwnOptionTab.Sound,
             ["combat_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
+            ["headphone_spatial_audio"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
@@ -2892,6 +3014,9 @@ public class GameOptionDialogTests
             ["system_cursor"] = OwnOptionTab.Interface,
             ["tooltip_delay"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
+            ["screenshot_details"] = OwnOptionTab.Interface,
+            ["screenshot_map_name"] = OwnOptionTab.Interface,
+            ["screenshot_shift_no_ui"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
             ["tts_chat"] = OwnOptionTab.Interface,
@@ -2903,6 +3028,9 @@ public class GameOptionDialogTests
             ["update_check"] = OwnOptionTab.Interface,
             ["export_settings"] = OwnOptionTab.Interface,
             ["import_settings"] = OwnOptionTab.Interface,
+            ["export_house_layout"] = OwnOptionTab.Interface,
+            ["import_house_layout"] = OwnOptionTab.Interface,
+            ["clear_house_layout"] = OwnOptionTab.Interface,
             // Battle
             ["original_hit_shake"] = OwnOptionTab.Battle,
             ["instant_hit_feedback"] = OwnOptionTab.Battle,
@@ -2969,9 +3097,9 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Volume mix" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Volume mix", "Headphones" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client", "Housing" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
@@ -3125,5 +3253,40 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+    }
+
+    /// <summary>The house layout buttons sit under Interface -> Housing in game and dispatch their keys; lobby Simple Mode
+    /// (no house to stand in) shows them on no tab, and its Experimental settings backup section keeps only the backup
+    /// buttons.</summary>
+    [Test]
+    public void HouseLayoutButtonsShowInGameInterfaceOnly()
+    {
+        var store = new FullTabStore();
+        var dlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0 });
+        var exp = new ExperimentalOptionPage(store);
+        dlg.AddOwnPage(exp);
+        dlg.OnLoadComplete();
+        var iface = dlg.ExtrasOf(OwnOptionTab.Interface);
+        var rows = iface.Rows.ToList();
+        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Housing");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "Interface has a Housing section");
+        foreach (var (key, control) in new[] { ("export_house_layout", "m_exportHouseLayout"), ("import_house_layout", "m_importHouseLayout"), ("clear_house_layout", "m_clearHouseLayout") })
+        {
+            Assert.That(iface.Has(key), Is.True, key);
+            Assert.That(exp.Has(key), Is.False, key + " not on Experimental");
+            Assert.That(rows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == control), Is.GreaterThan(header), control);
+        }
+        Assert.That(iface.OnMovieCall("OnOwnAction", new object[] { "m_importHouseLayout" }), Is.EqualTo(1));
+        Assert.That(store.Actions, Is.EqualTo(new[] { "import_house_layout" }));
+
+        var lobbyDlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0x6200009 });
+        var lobbyExp = new ExperimentalOptionPage(new FullTabStore());
+        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.OnLoadComplete();
+        var lobbyIface = lobbyDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(lobbyIface.Has("import_house_layout"), Is.False);
+        Assert.That(lobbyExp.Has("import_house_layout"), Is.False);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.True);
     }
 }

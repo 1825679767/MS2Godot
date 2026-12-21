@@ -52,12 +52,14 @@ public class ShadowCasterTests
     {
         var data = DataSets.Dir();
         using var packs = new Ms2.Formats.Pack.PackSet(data);
-        var map = FieldMap.Load(packs, new FlatLibrary(packs), "02000001_tw_tria");
+        var map = FieldMap.Load(packs, new FlatLibrary(packs), FieldData.XBlockOf(packs, 2000001));   // Tria's block follows the data set (the later GMS2 build names the holiday one)
         var off = map.Entities.Where(e => !e.CastsShadow).ToList();
         // KMS xblock/02000001_tw_tria.xblock has 15186 entities (254 non-Mesh/non-Actor: 2 MS2RegionSpawn, 0 SpawnPointNPC -> 1235 off);
         // GMS2 xblock/02000001_tw_tria.xblock has 15185 entities (253 non-Mesh/non-Actor: 0 MS2RegionSpawn, 1 SpawnPointNPC -> 1234 off).
-        Assert.That(off.Count, Is.EqualTo(RcGap.IsKr(packs) ? 1235 : 1234));
-        Assert.That(off.Count(e => e.HasMixin("Mesh")), Is.EqualTo(981));
+        // the later GMS2 build's Tria (its holiday block) has 15175 entities: 1200 off, 972 of them Mesh, 228 non-Mesh/non-Actor
+        bool laterBuild = DataSets.IsLaterGms2Build(packs);
+        Assert.That(off.Count, Is.EqualTo(laterBuild ? 1200 : RcGap.IsKr(packs) ? 1235 : 1234));
+        Assert.That(off.Count(e => e.HasMixin("Mesh")), Is.EqualTo(laterBuild ? 972 : 981));
         Assert.That(off.Where(e => !e.HasMixin("Mesh") && !e.HasMixin("Actor")).All(e => e.Get("NifAsset") == null), Is.True);
         foreach (var name in new[] { "co_fluid_water_B02_", "he_fi_nature_grass_A01_", "he_fi_prop_fence_C02_" })
             Assert.That(map.Entities.Where(e => e.ModelName == name).All(e => !e.CastsShadow), Is.True, name);

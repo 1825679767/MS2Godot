@@ -57,7 +57,8 @@ public class BlackMarketDialogTests
 
         public readonly MesoMarketBook Meso;
 
-        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null)
+        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null,
+            Action<BlackMarketBook> book = null)
         {
             if (packs == null)
             {
@@ -76,6 +77,7 @@ public class BlackMarketDialogTests
             Book.ItemName = id => $"item{id}";
             Book.ItemData = items;
             Book.Mesos = () => Mesos;
+            book?.Invoke(Book);
             if (meso)
             {
                 Meso = new MesoMarketBook
@@ -501,6 +503,116 @@ public class BlackMarketDialogTests
         r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
         r.Answer(0, 0);
         Assert.That(r.Boxes[1].Msg.EndsWith(" 3%"), Is.True, "a whole percent has no fraction");
+    }
+
+    /// <summary>OnClickRegister (uiblackmarketpage.cpp:1597-1606): the terms text 0x9d9 takes the sale days, the deposit percent,
+    /// the deposit max grouped, FormatPercent of the cost rate, the mail expiry days and CMesoMarketMan's limits (sale days, tax
+    /// and range percents, daily register and monthly buy limits), which stay zero before the limits packet.</summary>
+    [GameData]
+    [Test]
+    public void TheTermsTextCarriesTheSaleTermsAndTheMesoLimits()
+    {
+        foreach (bool limits in new[] { true, false })
+        {
+            var r = new Rig(meso: limits);
+            // distinct values (6 sale days, 2 a day, 4 a month), so a swapped limit argument shows
+            if (limits) r.Meso.OnMesoMarket(new MesoMarketMessage.Limits(new MesoMarketLimits(0.1f, 0.2f, 500, 3, 2, 4, 6, 50, 100, 1000)));
+            var item = Item.Create(items, r.Data.Id, 1);
+            item.Uid = 500;
+            item.Count = 4;
+            r.Book.FindItem = uid => uid == 500 ? item : null;
+            r.Book.Common = id => id switch
+            {
+                0x9d8 => "title {0}",
+                0x9d9 => "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}",
+                _ => $"#{id:x}",
+            };
+            var terms = new List<(int Bit, string Title, string Text)>();
+            r.C.ShowTerms = (bit, title, text, cb) =>
+            {
+                terms.Add((bit, title, text));
+                r.Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb });
+            };
+            r.C.OnCallback("onChangeTab", new object[] { 1 });
+            r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
+            int mail = tables.MailExpiryDays;
+            Assert.That(terms, Has.Count.EqualTo(1));
+            Assert.That(terms[0].Bit, Is.EqualTo(6));
+            Assert.That(terms[0].Text, Is.EqualTo(limits ? $"7|1|100,000|5|{mail}|6|10|20|2|4" : $"7|1|100,000|5|{mail}|0|0|0|0|0"),
+                limits ? "with the limits packet" : "before any limits packet");
+            Assert.That(r.Sent, Is.Empty, "the terms box sends nothing");
+        }
+    }
+
+    /// <summary>FUN_140f14900 (uiblackmarketpage.cpp:1643-1654): the fee notice 0x92a shows the cost rate through FormatPercent
+    /// (2.5% as "2.50") and the deposit max grouped, or with feature 0xc5 as its number words.</summary>
+    [GameData]
+    [Test]
+    public void TheFeeNoticeUsesTheClientsPercentAndNumberTexts()
+    {
+        void Discount(BlackMarketBook b)
+        {
+            b.FeeDiscountRate = () => 250;
+            b.Common = id => id == 0x92a ? "{0}|{1}|{2}|{3}" : $"#{id:x}";
+        }
+        string Notice(Rig r)
+        {
+            var page = r.H.Child("m_registerPage");
+            var fee = r.H.Child("m_noticeFee", r.H.Child("m_registerControl", page));   // the page's setNoticeFee target
+            Assert.That(fee, Is.Not.Null);
+            return Rt.ToString(r.H.Get(fee, "text"));
+        }
+        var off = new Rig(features: _ => false, book: Discount);
+        Assert.That(Notice(off), Is.EqualTo("7|2.50|1|100,000"));
+        // GetNumberText of 100000 (language 2, groups of three): the pattern key of its nonzero groups, s_number_string_0010.
+        var on = new Rig(features: id => id == 0xc5, book: Discount,
+            commonKey: k => k == "s_number_string_0010" ? "[{2}m {1}k {0}]" : NumberKey(k));
+        Assert.That(Notice(on), Is.EqualTo("7|2.50|1|[0m 100k 0]"));
+        Assert.That(off.Sent.Concat(on.Sent), Is.Empty);
+    }
+
+    /// <summary>OnClickCancelSell (uiblackmarketpage.cpp:1318-1342): the hidden (5), expired (3) and on-sale texts are each
+    /// formatted with the remaining price grouped.</summary>
+    [GameData]
+    [Test]
+    public void TheStopSaleTextsShowTheRemainingPrice()
+    {
+        var r = new Rig(commonKey: k => k + " {0}");
+        var hidden = r.Product(4, count: 3, seller: 77);
+        hidden.StateB = 1;
+        var expired = r.Product(5, count: 3, seller: 77, expire: 10);
+        var onSale = r.Product(6, count: 3, seller: 77);
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnList(new[] { hidden, expired, onSale }));
+        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        foreach (string id in new[] { "4", "5", "6" }) r.C.OnCallback("OnClickCancelSell", new object[] { id });
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[]
+        {
+            "s_msg_blackmarket_ask_stopsale_hide 3,000",
+            "s_msg_blackmarket_ask_stopsale_expired 3,000",
+            "s_msg_blackmarket_ask_stopsale 3,000",
+        }));
+        Assert.That(r.Sent, Is.Empty, "the confirms send nothing before a yes");
+    }
+
+    /// <summary>FUN_140f12d40 (uiblackmarketpage.cpp:1380-1396): a new own product plays the ready sound even when its row data
+    /// does not build (no item), and shows the item message 0x943 only with an item.</summary>
+    [GameData]
+    [Test]
+    public void ANewOwnProductPlaysTheReadySoundEvenWithoutItsRow()
+    {
+        var r = new Rig();
+        var sounds = new List<string>();
+        var messages = new List<string>();
+        r.C.Sound = sounds.Add;
+        r.C.ItemMessage = (_, m) => messages.Add(m);
+        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        var bare = r.Product(4, seller: 77);
+        bare.Item = null;
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnAdded(bare));
+        Assert.That((sounds.ToArray(), messages.Count), Is.EqualTo((new[] { "BlackMarket_Ready" }, 0)), "no row, no item: the sound only");
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnAdded(r.Product(5, seller: 77)));
+        Assert.That((sounds.Count, messages.ToArray()), Is.EqualTo((2, new[] { "#943" })));
+        Assert.That(r.Sent, Is.Empty);
     }
 
     [GameData]

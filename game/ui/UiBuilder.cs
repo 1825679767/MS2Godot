@@ -842,6 +842,7 @@ public partial class TextNode : Node2D
         // it (a label's children go first): the dialog is no longer drawn, so the label lays out nothing
         if ((face != null && !GodotObject.IsInstanceValid(face)) || (selection != null && !GodotObject.IsInstanceValid(selection))) return;
         float dx = 0;
+        alignedScale = ViewScale;
         var align = Label.HorizontalAlignment;
         var ls = Label.LabelSettings;
         bool exact = align == HorizontalAlignment.Center || align == HorizontalAlignment.Right;
@@ -901,13 +902,55 @@ public partial class TextNode : Node2D
         int end = visible && Label.VisibleCharacters >= 0 ? Math.Min(line.End, Label.VisibleCharacters) : line.End;
         // an IMG char is a space code point but not a space (ParagraphFormatter: isSpace false, NumOfTrailingSpaces = 0,
         // sfr_render_03b.cpp:2128 / :2155): the trailing spaces end at it
-        while (end > line.Start && ImageAt(end - 1) == null && CodePointAt(end - 1) is ' ' or '\t' or '\n' or '\r') end--;
+        end = TrimTrailingSpaces(line.Start, end);
         if (end <= line.Start) return null;
-        // the same shown chars of a line (a kept line keeps its text and formats) at the same alignment, width and scale
-        if (line.ClientXLength == end - line.Start && line.ClientXAlign == align && line.ClientXWidth == Label.Size.X && line.ClientXScale == Label.Scale.X)
-            return line.ClientX;
+        // the same shown chars of a line (a kept line keeps its text and formats) at the same label scale: shaped once
+        double sum;
+        if (line.ClientXLength == end - line.Start && line.ClientXScale == Label.Scale.X) sum = line.ClientXSum;
+        else
+        {
+            sum = LineSum(line.Start, end);
+            (line.ClientXLength, line.ClientXScale, line.ClientXSum) = (end - line.Start, Label.Scale.X, sum);
+        }
+        bool centre = align == HorizontalAlignment.Center;
+        if (Recentre)
+        {
+            // placed again in the whole text rect after the text auto size (DocView::Format, NeedRecenterLines,
+            // sfr_render_03b.cpp:2556-2571), in twips: the line's width holds the right margin (:1656-1660), LineBuffer::Scale
+            // truncates it scaled (sfr_render_04d.cpp:394), and the left margin is not counted: Max(0, IRound(W / 2) - w / 2)
+            // or Max(0, IRound(W) - w) from the text rect's left, which the node's scale pivots on
+            float s = ViewScale, sc = Label.Scale.X;
+            double rect = (Bounds.Size.X - 4) * 20.0;
+            long w0 = (long)Math.Round(sum * sc * 20) + (long)Math.Round(MarginRight * 20), w = s == 1 ? w0 : (long)(w0 * (double)s);
+            long at = Math.Max(0, centre ? (long)Math.Floor(rect / 2 + 0.5) - w / 2 : (long)Math.Floor(rect + 0.5) - w);
+            return (at / 20f / s - (Label.Position.X - (Bounds.Position.X + 2))) / sc;
+        }
+        float twip = 1 / (20 * Label.Scale.X);          // a twip of the field in label pixels
+        float room = Label.Size.X - (float)sum;
+        return Math.Max(0, MathF.Round((centre ? room / 2 : room) / twip) * twip);
+    }
+
+    /// <summary>A line's width less its trailing spaces in label pixels (LineWidthWithoutTrailingSpaces, what
+    /// <see cref="ClientLineX"/> places), 0 for an empty line.</summary>
+    internal double ClientLineWidth(LayoutLine line)
+    {
+        int end = TrimTrailingSpaces(line.Start, line.End);
+        return end <= line.Start ? 0 : LineSum(line.Start, end);
+    }
+
+    /// <summary>The end of chars <paramref name="start"/> to <paramref name="end"/> less their trailing spaces.</summary>
+    int TrimTrailingSpaces(int start, int end)
+    {
+        while (end > start && ImageAt(end - 1) == null && CodePointAt(end - 1) is ' ' or '\t' or '\n' or '\r') end--;
+        return end;
+    }
+
+    /// <summary>The width of the label's chars <paramref name="start"/> to <paramref name="end"/> in label pixels, each run
+    /// shaped at its own size (LineWidthWithoutTrailingSpaces).</summary>
+    double LineSum(int start, int end)
+    {
         double sum = 0;
-        foreach (var (a, b) in Runs(line.Start, end))
+        foreach (var (a, b) in Runs(start, end))
         {
             // an IMG char: its advance, or its width when it is the line's last (LineWidthWithoutTrailingSpaces = NewLineWidth + AdjLineWidth)
             if (ImageAt(a) is ImageBox img) { sum += (b == end ? img.W : img.Advance) / Label.Scale.X; continue; }
@@ -920,11 +963,7 @@ public partial class TextNode : Node2D
             tl.Dispose();
             sum += run * (LabelSize(size) / ShapeSize(size));
         }
-        float twip = 1 / (20 * Label.Scale.X);          // a twip of the field in label pixels
-        float room = Label.Size.X - (float)sum;
-        float x = Math.Max(0, MathF.Round((align == HorizontalAlignment.Center ? room / 2 : room) / twip) * twip);
-        (line.ClientXLength, line.ClientXAlign, line.ClientXWidth, line.ClientXScale, line.ClientX) = (end - line.Start, align, Label.Size.X, Label.Scale.X, x);
-        return x;
+        return sum;
     }
 
     bool perLineDx, exactLines;
@@ -1278,7 +1317,15 @@ public partial class TextNode : Node2D
     {
         get
         {
-            if (Label.AutowrapMode == TextServer.AutowrapMode.Off) return Math.Max(1, LabelText.Split('\n').Length);
+            if (Label.AutowrapMode == TextServer.AutowrapMode.Off)
+            {
+                // a field's own text keeps its paragraphs apart with CR (AsTextField.Text), html with LF: the label breaks at both
+                string t = LabelText;
+                int lines = 1;
+                for (int i = 0; i < t.Length; i++)
+                    if (t[i] == '\n' || (t[i] == '\r' && (i + 1 == t.Length || t[i + 1] != '\n'))) lines++;
+                return lines;
+            }
             if (Label.IsInsideTree() || HasSizedRuns || HasImages) return Math.Max(1, Layout().Count);   // the lines as drawn (the label's own wrap at the field's size)
             var ls = Label.LabelSettings;
             using var p = new TextParagraph { Width = Label.Size.X, BreakFlags = TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive };
@@ -1313,6 +1360,14 @@ public partial class TextNode : Node2D
         var (_, advance) = LineMetrics();
         var ls = Label.LabelSettings;
         ls.LineSpacing = Ms2.Ui.LabelLines.Spacing(advance, Label.Scale.Y, ls.Font.GetHeight(ls.FontSize));
+    }
+
+    /// <summary>AS3 textHeight and the line height and leading it is made of, unscaled (<see cref="LineMetrics"/>): what
+    /// the text auto size's scale is taken from, for the vertical alignment (AsTextField.FirstLineTop).</summary>
+    internal (double TextH, double Line, double Lead) FlashMetrics()
+    {
+        var (height, advance) = LineMetrics();
+        return (height + (NumLines - 1) * advance + SizedHeightMove(), height, advance - height);
     }
 
     /// <summary>Sets the label's line spacing to the Scaleform line advance and returns AS3 textHeight.</summary>
@@ -1352,36 +1407,60 @@ public partial class TextNode : Node2D
 
     /// <summary>
     /// The text auto size scale (<paramref name="tas"/> = TextFieldEx's "shrink" or "fit") of the text as laid out: its widest
-    /// line and Scaleform text height in field units, in the field less its 2 px gutters (AsTextField.TextAutoSizeScale).
+    /// line with its margins and Scaleform text height in field units, in the field less its 2 px gutters
+    /// (AsTextField.TextAutoSizeScale). The width is ParaWidth's (sfr_render_03b.cpp:1710, :1741): a line starts at the left
+    /// margin and a centred or right-aligned line's width holds the right margin (:1656-1660); the view it is scaled into
+    /// is the text rect, margins and all (maxTextRect, :2453-2462).
     /// </summary>
     public float TextAutoSizeScale(string tas)
     {
         float textH = FlashTextHeight(), textW = 0;
         foreach (var line in Layout()) textW = Math.Max(textW, line.Width.Width * Label.Scale.X);
         if (Label.AutowrapMode == TextServer.AutowrapMode.Off) textW = Math.Max(textW, TextWidth);
-        return (float)Ms2.Avm2.Flash.AsTextField.TextAutoSizeScale(tas, textW, textH, Bounds.Size.X - 4 - MarginLeft - MarginRight, Bounds.Size.Y - 4,
+        if (textW > 0) textW += MarginLeft + (Label.HorizontalAlignment == HorizontalAlignment.Left ? 0 : MarginRight);
+        return (float)Ms2.Avm2.Flash.AsTextField.TextAutoSizeScale(tas, textW, textH, Bounds.Size.X - 4, Bounds.Size.Y - 4,
             LineMetrics().Height);
     }
 
     /// <summary>
-    /// After a text auto size scale, centred and right-aligned lines are placed again in the whole view (DocView::Format,
-    /// NeedRecenterLines, sfr_render_03b.cpp:1720-1731, :2558): the label of an unwrapped field is widened by 1 / scale so it
-    /// spans the field once scaled. A word-wrapped label keeps its width (a wider one would break its lines elsewhere).
+    /// After a text auto size (<paramref name="textAutoSize"/>, TextFieldEx's shrink or fit, even at scale 1) or a scale,
+    /// centred and right-aligned lines are placed again in the whole text rect (DocView::Format, NeedRecenterLines,
+    /// sfr_render_03b.cpp:1720-1731, :2556-2571; <see cref="ClientLineX"/>): the label of an unwrapped field is sized so its
+    /// own centre or right end is there once scaled. The left margin no longer counts and the right one is part of the
+    /// line's width, so a centred line's centre is the rect's less half the scaled right margin and a right line ends the
+    /// scaled right margin in. A word-wrapped label keeps its width (a wider one would break its lines elsewhere).
     /// </summary>
-    public void RecenterScaled(float scale)
+    public void RecenterScaled(float scale, bool textAutoSize = false)
     {
         if (scaledFrom is { } w0) PlaceSize(new Vector2(w0, placedSize.Y));
         scaledFrom = null;
-        if (scale == 1 || Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment == HorizontalAlignment.Left) return;
-        scaledFrom = placedSize.X;
-        // a centred unwrapped label spans the whole field (no gutters) and the scale pivots on the gutter: its width puts
-        // the centre back at the view's; a right-aligned one starts on the gutter
+        // the lines that fit and their x follow the scale (VisibleRoom, ClientLineX): laid out again at the next draw
+        if (alignedScale != ViewScale || recentredAuto != textAutoSize) Label.QueueRedraw();
+        recentredAuto = textAutoSize;
+        if (!(textAutoSize || scale != 1) || Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment == HorizontalAlignment.Left) return;
+        // a centred unwrapped label starts at the left margin with no gutter and a right-aligned one 2 px further (Place);
+        // the scale pivots on the gutter, the text rect's left
         bool centre = Label.HorizontalAlignment == HorizontalAlignment.Center;
-        float margins = MarginLeft + MarginRight;
-        float field = Math.Max(1, Bounds.Size.X - margins - (centre ? 0 : 4)), w = (Bounds.Size.X - 4 - margins) / scale + (centre ? 4 : 0);
+        float lm = MarginLeft, rm = MarginRight, rect = Bounds.Size.X - 4;
+        float field = Math.Max(1, Bounds.Size.X - lm - rm - (centre ? 0 : 4));
+        float w = Math.Max(1, centre ? rect / scale + 4 - rm - 2 * lm : rect / scale - rm - lm);
+        if (w == field) return;
+        scaledFrom = placedSize.X;
         PlaceSize(new Vector2(placedSize.X * w / field, placedSize.Y));       // label units per field unit as built
     }
     float? scaledFrom;
+    bool recentredAuto;
+
+    /// <summary>Centred and right-aligned lines are placed in the whole text rect (<see cref="RecenterScaled"/>).</summary>
+    bool Recentre => recentredAuto || ViewScale != 1;
+
+    /// <summary>The text auto size scale a script field's node is drawn at (FieldText.ApplyTextScale sets it as the node's
+    /// scale), 1 for any other node.</summary>
+    float ViewScale => PlacedInField ? Math.Max(0.001f, Math.Abs(Scale.Y)) : 1;
+
+    /// <summary>The view scale <see cref="AlignLine"/> last placed the lines at.</summary>
+    float alignedScale = 1;
+
 
     /// <summary>Scaleform TEXTAUTOSZ_SHRINK: lowers the font size until the text fits the field width (2 px gutters).</summary>
     public void ShrinkToFit()

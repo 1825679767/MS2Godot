@@ -35,6 +35,123 @@ public class GameRuleSalesTests
         Assert.That(s.UgcDesignRate, Is.EqualTo(0u));
     }
 
+    static GameRuleSaleEvent AutoFish(int id, int sale, string name) => new(GameRuleSaleKind.AutoFishing, id, sale, Name: name);
+    static GameRuleSaleEvent AutoPlay(int id, int sale, string name) => new(GameRuleSaleKind.AutoPlayInstrument, id, sale, Name: name);
+
+    /// <summary>GameEventSaleAutoFishing / SaleAutoPlayInstrument (gameevent.cpp:1589-1606, :1648-1665): OnStart sets the rule's sale and
+    /// package name (one value each, the last start wins), vfunc_6 sets 0 and ""; the getters give the default name when it is empty.
+    /// The Cli classes refresh the push strip on each start and stop (gameeventcli.cpp:361-392).</summary>
+    [Test]
+    public void AutoFishingAndInstrumentEventsSetTheSaleAndPackageName()
+    {
+        var s = new GameRuleSales();
+        int changed = 0;
+        s.AutoActionChanged += () => changed++;
+        Assert.That((s.AutoFishingSale, s.AutoFishingName, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName),
+            Is.EqualTo((0u, "AutoFishing", 0u, "AutoPlayInstrument")), "no event: the default names");
+        s.Apply(Events(0, AutoFish(1, 2000, "FishEvent"), AutoPlay(2, 500, "")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName),
+            Is.EqualTo((2000u, "FishEvent", 500u, "AutoPlayInstrument")), "an empty name reads as the default");
+        Assert.That(changed, Is.EqualTo(2));
+        s.Apply(Events(1, AutoFish(1, 9000, "Other")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((2000u, "FishEvent")), "an id already held is not started again");
+        s.Apply(Events(0, AutoFish(3, 1000, "Second")));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((1000u, "Second")), "the last start wins, not the largest sale");
+        s.Apply(Removed(1));
+        Assert.That((s.AutoFishingSale, s.AutoFishingName), Is.EqualTo((0u, "AutoFishing")), "any stop clears the rule's value");
+        s.Apply(Events(3, AutoPlay(2, 300, "Renamed")));
+        Assert.That((s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName), Is.EqualTo((300u, "Renamed")), "an update stops, then starts");
+        changed = 0;
+        s.Clear();
+        Assert.That((s.AutoFishingSale, s.AutoPlayInstrumentSale, s.AutoPlayInstrumentName), Is.EqualTo((0u, 0u, "AutoPlayInstrument")));
+        Assert.That(changed, Is.EqualTo(1), "Clear refreshes the strip");
+        changed = 0;
+        s.Clear();
+        Assert.That(changed, Is.EqualTo(0), "nothing was running");
+    }
+
+    static GameRuleSaleEvent Reward(int id, int type, string xml) => new(GameRuleSaleKind.MasteryReward, id, type, Name: xml);
+    static GameRuleSaleEvent OpenTab(int id, string tab) => new(GameRuleSaleKind.MeratMarketOpenTab, id, 0, Name: tab);
+
+    /// <summary>GameEventMasteryReward OnStart (@0x1403c7ca0) skips a type of 0, else CGameEventValueMasteryReward::Load (@0x140423b10) keeps the
+    /// "v" children of the xml root (any name) with a fieldID and a rate, the first of a repeated field, under the event id, unless that id is
+    /// held; GetRate (@0x1404239c0) sums the events; vfunc_6 Remove drops the id.</summary>
+    [Test]
+    public void MasteryRewardEventsKeepTheirFieldRatesUnderTheEventId()
+    {
+        var s = new GameRuleSales();
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(0), "no event");
+        s.Apply(Events(0, Reward(1, 2, "<any><v fieldID=\"100\" rate=\"50\"/><v fieldID=\"100\" rate=\"90\"/><v fieldID=\"0\" rate=\"7\"/><v fieldID=\"101\" rate=\"0\"/><w fieldID=\"102\" rate=\"4\"/></any>")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(50), "the first of a repeated field wins");
+        Assert.That(s.MasteryRewardRate(2, 0) + s.MasteryRewardRate(2, 101) + s.MasteryRewardRate(2, 102), Is.EqualTo(0), "zero ids and rates and other children are skipped");
+        Assert.That(s.MasteryRewardRate(3, 100), Is.EqualTo(0), "the rate is under the event's mastery type");
+        s.Apply(Events(0, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"25\"/></x>"), Reward(3, 0, "<x><v fieldID=\"100\" rate=\"1000\"/></x>"), Reward(4, 2, "not xml")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "GetRate sums the held events; type 0 and a broken xml add nothing");
+        s.Apply(Events(0, Reward(5, 6, "<x><v fieldID=\" 200 \" rate=\"\t8 \"/></x>")));
+        Assert.That(s.MasteryRewardRate(6, 200), Is.EqualTo(8), "white space around a number is accepted");
+        s.Apply(Removed(5));
+        s.Apply(Events(1, Reward(2, 2, "<x><v fieldID=\"100\" rate=\"999\"/></x>")));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(75), "an id already held is not loaded again");
+        s.Apply(Removed(1));
+        Assert.That(s.MasteryRewardRate(2, 100), Is.EqualTo(25), "vfunc_6 removes that event's rates");
+        s.Apply(Events(3, Reward(2, 4, "<x><v fieldID=\"7\" rate=\"3\"/></x>")));
+        Assert.That((s.MasteryRewardRate(2, 100), s.MasteryRewardRate(4, 7)), Is.EqualTo((0, 3)), "an update removes, then loads");
+        s.Clear();
+        Assert.That(s.MasteryRewardRate(4, 7), Is.EqualTo(0));
+    }
+
+    /// <summary>GameEventMeratMarketOpenTab OnStart (@0x1403c80f0) SetTab(name); vfunc_6 (@0x1403c8140) SetTab(""): one value, the last start wins,
+    /// any stop clears it.</summary>
+    [Test]
+    public void MeratMarketOpenTabEventSetsTheTabNameUntilAnyStop()
+    {
+        var s = new GameRuleSales();
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""));
+        s.Apply(Events(0, OpenTab(1, "red")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("red"));
+        s.Apply(Events(1, OpenTab(1, "blue")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("red"), "an id already held is not started again");
+        s.Apply(Events(0, OpenTab(2, "limited")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("limited"), "the last start wins");
+        s.Apply(Removed(1));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""), "a stop of any of the events clears the name");
+        s.Apply(Events(3, OpenTab(2, "home")));
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo("home"), "an update stops, then starts");
+        s.Clear();
+        Assert.That(s.MeratMarketOpenTab, Is.EqualTo(""));
+    }
+
+    static GameRuleSaleEvent Chat(int id, int world, int channel) =>
+        new(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: channel);
+
+    /// <summary>GameEventSaleChat (gameevent.cpp:579-642): OnStart SetChatMeratRates puts m_d0 (10000), m_d4 and m_d8 on the super, world
+    /// and channel maps under one event id; each map keeps its largest running rate; vfunc_6 RemoveChatMeratRates removes all three.</summary>
+    [Test]
+    public void ASaleChatEventSetsTheSuperWorldAndChannelRates()
+    {
+        var s = new GameRuleSales();
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((0u, 0u, 0u)), "no event");
+        s.Apply(Events(0, Chat(1, 2500, 4000), Chat(2, 1000, 9000), Gem(3, 700)));
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((10000u, 2500u, 9000u)), "the largest rate of each map");
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(700u), "the other maps are apart");
+        s.Apply(Events(1, Chat(1, 8000, 8000)));
+        Assert.That(s.WorldChatRate, Is.EqualTo(2500u), "an id already held is not started again");
+        s.Apply(Removed(1));
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((10000u, 1000u, 9000u)));
+        s.Apply(Events(3, Chat(2, 300, 0)));
+        Assert.That((s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((300u, 0u)), "an update replaces the held event's rates");
+        s.Clear();
+        Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((0u, 0u, 0u)), "Clear runs every vfunc_6");
+    }
+
+    /// <summary>CGameRule::GetWorldChatMeratCost (@0x140477210) = FUN_140482050(constant, rate) (gamerule.cpp:360).</summary>
+    [TestCase(5u, 0u, 5u)]
+    [TestCase(5u, 2000u, 4u)]
+    [TestCase(5u, 10000u, 0u)]
+    [TestCase(2u, 5000u, 1u)]
+    public void TheChatPriceIsTheConstantCutByTheRate(uint value, uint rate, uint price) =>
+        Assert.That(GameRuleSales.ApplyRate(value, rate), Is.EqualTo(price));
+
     /// <summary>FUN_14088df20 (@0x14088df20): rate 0 keeps the value, the whole gives 0, else value * (total - rate) / total, the
     /// product in 64 bits and the division signed (toward zero); a rate past the whole wraps total - rate as unsigned 32 bits.</summary>
     [Test]

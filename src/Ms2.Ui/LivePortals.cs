@@ -654,11 +654,13 @@ public sealed class PortalAction
     /// designer (5): mode 4 and 5 stop at the guide's limit 0x17 / 0x18 with the tutorial notice (s_tutorial_designHome_limit /
     /// s_tutorial_blueprint_limit); then the lock of (0, 0, 0, 0) (FUN_141529ae0, <see cref="CheckLock"/>); then u8 mode.
     /// The mode 5 feature 0xe9 test is the home menu's (<see cref="IHomeMenuHost.BlueprintAvailable"/>). Returns whether it sent.
+    /// MyPC::SendRequestMoveFieldMode6 (mypc.cpp:4964, @0x141529fb0), the merat market's model house (6): no guide limit, the
+    /// same lock, then u8 6; its feature 0xe9 test is the caller's.
     /// </summary>
     public bool SendMoveFieldHomeMode(int mode)
     {
-        if (mode is not (3 or 4 or 5)) return false;
-        if (mode != 3 && host.IsRestricted(mode == 4 ? 0x17 : 0x18))
+        if (mode is not (3 or 4 or 5 or 6)) return false;
+        if (mode is 4 or 5 && host.IsRestricted(mode == 4 ? 0x17 : 0x18))
         {
             host.SystemNotice(MessageBoxData.CommonByKey(mode == 4 ? "s_tutorial_designHome_limit" : "s_tutorial_blueprint_limit") ?? "");
             return false;

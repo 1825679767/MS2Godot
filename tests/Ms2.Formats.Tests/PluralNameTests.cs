@@ -34,7 +34,7 @@ public class PluralNameTests
     {
         using var packs = new PackSet(DataSets.Dir());
         var text = new GameStrings(packs, "en");
-        int fixedRows = 0;
+        int fixedRows = 0, keptKorean = 0;
         foreach (var (plural, singular) in Tables)
         {
             var rows = text.Table(plural, "name");
@@ -49,7 +49,10 @@ public class PluralNameTests
             foreach (var (id, value) in rows)
             {
                 Assert.That(value, Does.Not.EndWith(":s"), $"{plural} {id}");
-                if (!GameStrings.HasHangul(names.GetValueOrDefault(id, ""))) Assert.That(GameStrings.HasHangul(value), Is.False, $"{plural} {id}: {value}");
+                // an id the singular table has no row for (the later GMS2 build's kr-only plural of a Level60Item earring) has no English
+                // name to build the plural from: the Korean text stays, as the singular's own fallback would
+                if (!names.ContainsKey(id)) { if (GameStrings.HasHangul(value)) keptKorean++; }
+                else if (!GameStrings.HasHangul(names[id])) Assert.That(GameStrings.HasHangul(value), Is.False, $"{plural} {id}: {value}");
             }
             foreach (var id in marked)
             {
@@ -65,6 +68,9 @@ public class PluralNameTests
             TestContext.Out.WriteLine($"{DataSets.Name}: {plural} {rows.Count} rows, {marked.Count} with the marker or Hangul, {rows.Count(kv => !marked.Contains(kv.Key) && kv.Value.EndsWith("eses", StringComparison.Ordinal))} plain data rows ending eses (kept)");
         }
         Assert.That(fixedRows, Is.GreaterThan(0));
+        // Korean rows kept for want of a singular row: 61 on the later GMS2 build, none on the other data sets
+        TestContext.Out.WriteLine($"{DataSets.Name}: {keptKorean} Korean plural rows with no singular row (kept)");
+        Assert.That(keptKorean, Is.LessThanOrEqualTo(DataSets.IsLaterGms2Build(packs) ? 61 : 0), "Korean plural rows kept because the singular table has no row");
     }
 
     /// <summary>A row without the marker and without Hangul stays as the data has it.</summary>

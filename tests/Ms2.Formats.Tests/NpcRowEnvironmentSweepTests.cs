@@ -92,6 +92,8 @@ public class NpcRowEnvironmentSweepTests
             var (_, n) = Npcs(packs).Last(t => t.Id == id);
             var own = n.Elements("environment").FirstOrDefault(e => string.Equals((string)e.Attribute("locale") ?? "", locale, StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty((string)e.Attribute("locale")));
             if (own == null) continue; // only other locales' environments: the sweep above covers what the client falls back to
+            // no environment of the client's locale and features is available (a later build gates it off): CNpcData::Load returns false, no row
+            if (Ms2.Ui.FeatureElements.SelectEnvironment(packs, n) == null) { Assert.That(table.Find(id), Is.Null, $"{id} has no available environment"); continue; }
             Assert.That(table.Find(id)!.Kfm, Is.EqualTo((string)own.Element("model")?.Attribute("kfm")), $"{id} reads the environment of the client's locale");
         }
     }

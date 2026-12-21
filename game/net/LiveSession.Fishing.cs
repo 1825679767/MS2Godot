@@ -110,11 +110,14 @@ public partial class LiveSession
         }
     }
 
+    /// <summary>CFishingManager::SendFishingMode9 (@0x140cdb1e0, fishingmanager.cpp:857): mode 9 with the float's cell key.</summary>
+    public void SendFishingMode9() => Send(FishingRequest.Start(Fishing.FloatCell));
+
     /// <summary>FishingAction::vfunc_2 (@0x14095cfb0 → SendFishingMode9 @0x140cdb1e0): mode 9 with the float's cell key.</summary>
     public void UseFishingCast()
     {
         if (!PollFishingCast()) return;
-        Send(FishingRequest.Start(Fishing.FloatCell));
+        SendFishingMode9();
     }
 
     /// <summary>The float's cell changed: the wait timer starts again (Unk_FishLine :292, :361).</summary>

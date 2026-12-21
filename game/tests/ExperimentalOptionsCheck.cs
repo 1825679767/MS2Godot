@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -145,6 +145,8 @@ public partial class ExperimentalOptionsDriver : Node
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "screenshot_png" => Settings.ScreenshotPng,
+        "screenshot_details" => Settings.ScreenshotDetails,
+        "screenshot_map_name" => Settings.ScreenshotMapName,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "night_mode" => Settings.NightMode,
         "discord_presence" => Settings.DiscordPresence,
@@ -343,6 +345,73 @@ public partial class ExperimentalOptionsDriver : Node
         }
         await Frames(30);
         return o;
+    }
+
+    /// <summary>--eo-lang-shots &lt;code&gt;: the login scene's own options (its OnGameOption), the Languages tab set to the
+    /// language <paramref name="code"/> and applied; the login screen builds again in it. Saves login_before, lang_tab_&lt;code&gt;
+    /// and login_after_&lt;code&gt; (with --eo-shots).</summary>
+    async System.Threading.Tasks.Task LanguageShots(string code)
+    {
+        var login = (LoginScene)GetTree().CurrentScene;
+        await Frames(150);
+        Shot("login_before.png");
+        login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
+        FrontEndOptions o = null;
+        if (!await Until(() => (o = login.GetChildren().OfType<FrontEndOptions>().FirstOrDefault()) is { IsOpen: true, Movie: not null }
+            && o.Host.Movie?.Host?.Entity != null, 600)) { Done("the login scene's options did not open"); return; }
+        await Frames(30);
+        await Select(o, 4);
+        var page = o.Dialog.Pages.OfType<LanguageOptionPage>().FirstOrDefault();
+        int row = System.Array.FindIndex(o.Host.LocaleData?.Languages ?? System.Array.Empty<string>(), c => string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
+        if (page == null || row < 0) { Done($"no Languages page or no '{code}' row (offered {string.Join(",", o.Host.LocaleData?.Languages ?? System.Array.Empty<string>())})"); return; }
+        o.Host.Tab.SetSelectedIndex("m_languageSelect", row);
+        await Frames(10);
+        Shot($"lang_tab_{code}.png");
+        var optionHost = o.Host;
+        o.Dialog.OnSave();
+        // a voice change saved with it shows the restart notice here, before the deferred reload: the text is the new
+        // language's and the box stays over the reload (the message box layer outlives the scene)
+        string restartText = optionHost.CommonByKey("s_gameoption_voice_select_restart");
+        optionHost.TextNotice(restartText);
+        if (!await Until(() => GetTree().CurrentScene is LoginScene s && s != login && s.Controller.Host?.Entity != null, 1200)) { Done("the login screen was not built again"); return; }
+        await Frames(90);
+        string wantRestart = new Ms2.Formats.World.GameStrings(PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Common()("s_gameoption_voice_select_restart");
+        if (restartText != wantRestart) Fail($"the notice after the switch is '{restartText}', not the {code} '{wantRestart}'");
+        if (MessageBoxLayer.Instance?.Shown != true || Ms2.Ui.Hud.MessageBoxQueue.Current()?.Msg != restartText)
+            Fail($"the notice did not stay over the reload (shown {MessageBoxLayer.Instance?.Shown}, box '{Ms2.Ui.Hud.MessageBoxQueue.Current()?.Msg}')");
+        Shot($"notice_after_reload_{code}.png");
+        Ms2.Ui.Hud.MessageBoxQueue.Clear(0);
+        await Frames(10);
+        Shot($"login_after_{code}.png");
+        if (!string.Equals(GameOptions.StringLanguage, code, System.StringComparison.OrdinalIgnoreCase)) Fail($"language in use {GameOptions.StringLanguage}, not {code}");
+        GD.Print($"experimental options: language switched to {GameOptions.StringLanguage} without a restart");
+        // the layers that outlive scenes follow it: the boxes' common strings (FrontEndBoxes too) and the box and tooltip
+        // models' tables are the new language's, not the start's
+        var packs = PackSet.Shared(Settings.DataDir);
+        var common = new Ms2.Formats.World.GameStrings(packs, GameOptions.StringLanguage).Common();
+        foreach (var k in new[] { "s_gameoption_voice_select_restart", "s_common_month_day" })
+            if (Ms2.Ui.Hud.MessageBoxData.CommonByKey(k) is var got && got != common(k)) Fail($"message box common {k} is '{got}', not the {code} '{common(k)}'");
+        var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        if (MessageBoxLayer.LayerMovie?.Host?.Model is { } boxModel && boxModel.Tables != tables) Fail("the message box layer's model still reads the start language's tables");
+        if (TooltipLayer.LayerMovie?.Host?.Model is { } tipModel && tipModel.Tables != tables) Fail("the tooltip layer's model still reads the start language's tables");
+        GD.Print($"experimental options: message box common text after the switch: '{Ms2.Ui.Hud.MessageBoxData.CommonByKey("s_gameoption_voice_select_restart")}'");
+
+        // the field's dialog (no scene reload): the language waits for the next scene, and our notice says so
+        int inUse = GameOptions.Language;
+        assets = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
+        var f = await OpenDialog("field language");
+        if (f == null) { Done(null); return; }
+        await Select(f, 4);
+        string back = System.Array.Find(f.Host.LocaleData.Languages, c => !string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
+        f.Host.Tab.SetSelectedIndex("m_languageSelect", System.Array.IndexOf(f.Host.LocaleData.Languages, back));
+        await Frames(5);
+        f.Dialog.OnSave();
+        await Frames(30);
+        Shot($"notice_next_scene_{code}.png");
+        if (GameOptions.Language != inUse || GameOptions.PendingLanguage < 0) Fail($"field: language {GameOptions.Language} (was {inUse}), pending {GameOptions.PendingLanguage}");
+        if (MessageBoxLayer.Instance?.Shown != true) Fail("field: no notice for the language that waits");
+        GD.Print($"experimental options: field change to {back} waits (pending {GameOptions.PendingLanguage})");
+        Done(null);
     }
 
     async System.Threading.Tasks.Task Close(string where, FrontEndOptions o)
@@ -563,6 +632,13 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         if (!await Until(() => Flow?.Current == GameFlow.State.Login && GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 3000)) { Done("no login scene"); return; }
+        int langAt = System.Array.IndexOf(args, "--eo-lang-shots");
+        if (langAt >= 0 && langAt + 1 < args.Length)
+        {
+            try { await LanguageShots(args[langAt + 1]); }
+            catch (System.Exception e) { Done("language shots: " + e); }
+            return;
+        }
         if (optScaleOverride.HasValue) UiScale.SetOptionScale(optScaleOverride.Value);
         if (extraScaleOverride.HasValue) UiScale.SetExtraScale(extraScaleOverride.Value);
         if (!shotsOnly)
@@ -644,6 +720,17 @@ public partial class ExperimentalOptionsDriver : Node
                     h.Set(sb, "position", at);
                     await Frames(5);
                     Shot("tab_interface_tooltip_delay.png");
+                }
+                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("screenshot_details"))
+                {
+                    // the Screenshots rows in view, scrolled the same way as the tooltip delay rows
+                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_screenshotDetails", -1), "y"));
+                    h.Set(sb, "position", 10000.0);
+                    await Frames(3);
+                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    h.Set(sb, "position", bottom * System.Math.Clamp((rowY - 200) / (tabH - 524), 0, 1));
+                    await Frames(5);
+                    Shot("tab_interface_screenshots.png");
                 }
                 h.Set(sb, "position", 0.0);
                 await Frames(3);

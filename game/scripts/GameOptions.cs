@@ -246,6 +246,7 @@ public static class GameOptions
         }
         characterDoc = null;
         accountDoc = null;
+        pendingLanguage = -1;   // the imported file's language is the one read back
         loadedHas = false;
         loadedAccount = 0;
         loadedCharacter = 0;
@@ -279,6 +280,54 @@ public static class GameOptions
     /// </summary>
     public static int Language { get { EnsureLoaded(); return language; } }
     static int language;
+
+    // ---- our language switch without a restart (the client applies a language change at the next start) ----------------
+
+    /// <summary>The language the options' Language tab chose in the field, put to use at the next scene change
+    /// (<see cref="ApplyPendingLanguage"/>); -1 when none waits.</summary>
+    public static int PendingLanguage => pendingLanguage;
+    static int pendingLanguage = -1;
+
+    /// <summary>Raised on the main thread after <see cref="Language"/> changed in the session (<see cref="SwitchLanguageNow"/>,
+    /// <see cref="ApplyPendingLanguage"/>).</summary>
+    public static event Action LanguageSwitched;
+
+    /// <summary>Whether <paramref name="index"/> can be switched to in the session: the pick is made and the data offers it.</summary>
+    public static bool CanSwitchLanguage(int index)
+    {
+        EnsureLoaded();
+        return !askLanguage && Array.IndexOf(offered, index) >= 0;
+    }
+
+    /// <summary>Uses <paramref name="index"/> from now on (UI made after this reads its strings); false (and nothing changes)
+    /// when it cannot be switched to (<see cref="CanSwitchLanguage"/>). The voice stays the one of the start.</summary>
+    public static bool SwitchLanguageNow(int index)
+    {
+        if (!CanSwitchLanguage(index)) return false;
+        pendingLanguage = -1;
+        if (language == index) return true;
+        language = index;
+        if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null) Ui.UiAssets.FollowLanguage(PackSet.Shared(data));
+        LanguageSwitched?.Invoke();
+        return true;
+    }
+
+    /// <summary>Keeps <paramref name="index"/> for the next scene change (the field's UI is built once per session, so a
+    /// language change in it waits); choosing the language in use drops a waiting one. False when it cannot be switched to.</summary>
+    public static bool SwitchLanguageLater(int index)
+    {
+        if (!CanSwitchLanguage(index)) return false;
+        pendingLanguage = index == language ? -1 : index;
+        return true;
+    }
+
+    /// <summary>Puts a waiting language (<see cref="SwitchLanguageLater"/>) to use; true when the language changed.</summary>
+    public static bool ApplyPendingLanguage()
+    {
+        if (pendingLanguage < 0) return false;
+        int next = pendingLanguage;
+        return SwitchLanguageNow(next) && language == next;
+    }
 
     /// <summary>The string folder of <see cref="Language"/> in Xml.m2d (string/&lt;folder&gt;/*.xml, g_strLocaleDir2;
     /// GameOptionLocale.StringDirectory). Every string table reads from it.</summary>
