@@ -18,6 +18,11 @@ public interface IFaceTexture
     bool Show(string target, string baseEntry, string controlEntry);
     /// <summary>Removes the layer (Stop, :326-341): the target's own textures again.</summary>
     void Stop();
+    /// <summary>CTextureAnimationData::AreAllFramesLoaded (@0x141847fe0, :239-250): whether the textures of every frame of
+    /// the animation in that folder are loaded; asking starts the background load of those that are not
+    /// (CTextureAnimation::FUN_141849210, :477-482, PreloadTextures of each frame). Null when this face does not track its
+    /// loads: the actor's record of the frames it waited for answers then.</summary>
+    bool? FramesLoaded(EmotionTextureAnimation t, string dir) => null;
 }
 
 /// <summary>
@@ -209,8 +214,8 @@ public sealed class FaceEmotion
         frame = -1;
         if (!face.Has(t.Target)) { state = 0; return; }
         // the own pc shows its first frame at once (its textures load as it asks for them); another actor shows it at once
-        // when the frames are loaded (AreAllFramesLoaded, :303-309), here those it waited for before, else it waits
-        if (own || loaded?.Contains((t, dir)) == true) { ShowFrame(0); state = 2; }
+        // when the frames are loaded (AreAllFramesLoaded, :303-309), else it waits while they load (FUN_141849210)
+        if (own || (face.FramesLoaded(t, dir) ?? loaded?.Contains((t, dir)) == true)) { ShowFrame(0); state = 2; }
         else { waited = 0; state = 1; }
     }
 
@@ -219,8 +224,13 @@ public sealed class FaceEmotion
     {
         if (state == 0) return false;
         // waiting: m_nTime adds the time since the start at each update (so about ten updates at 60 fps, not a second) and
-        // then checks that every frame is loaded; the port reads them as it shows them, so they are
-        if (state == 1 && (waited += timeMs) >= 1000) { waited = 0; (loaded ??= new()).Add((anim, dir)); ShowFrame(0); state = 2; }
+        // then checks that every frame is loaded, else waits as long again (a face that does not track its loads reads
+        // them as it shows them, so they are)
+        if (state == 1 && (waited += timeMs) >= 1000)
+        {
+            waited = 0;
+            if (face.FramesLoaded(anim, dir) != false) { (loaded ??= new()).Add((anim, dir)); ShowFrame(0); state = 2; }
+        }
         int n = anim.FrameAt(timeMs);
         if (n >= anim.Frames.Count) { StopTexture(); return false; }
         if (!layer || n == frame) return true;

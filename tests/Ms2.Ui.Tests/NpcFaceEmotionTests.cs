@@ -172,6 +172,67 @@ public class NpcFaceEmotionTests
         Assert.That(face.Shows, Is.Not.Empty, "the frames already waited for did not show at once");
     }
 
+    /// <summary>A face that tracks its loads: the frames are loaded from the <see cref="LoadedAt"/>th ask on.</summary>
+    sealed class LoadingFace : IFaceTexture
+    {
+        public readonly List<string> Shows = new();
+        public int Asks, LoadedAt;
+        public bool Has(string target) => true;
+        public bool Show(string target, string baseEntry, string controlEntry) { Shows.Add(baseEntry); return true; }
+        public void Stop() { }
+        public bool? FramesLoaded(EmotionTextureAnimation t, string dir) => ++Asks >= LoadedAt;
+    }
+
+    /// <summary>
+    /// CTextureAnimation::FUN_1418484a0 and Update (textureanimationdata.cpp:303-321, :344-357): an actor that is no MyPC asks
+    /// at the start whether the frames are loaded (the ask starts their background load) and waits when not; each time its
+    /// m_nTime reaches 1000 it asks again and shows frame 0 only once they are, else it waits as long again. Frames already
+    /// loaded show at once, and the own pc never asks.
+    /// </summary>
+    static void WaitsUntilTheFramesAreLoaded(string variable)
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var row = new NpcTable(packs).Find(11003364);
+        Assume.That(row, Is.Not.Null, "npc 11003364 not in this data");
+        var group = new EmotionTable(packs, EmotionTable.Npc).Group((uint)row!.EmotionGroupId);
+        var anim = group?.Find("Angry")?.Texture;
+        Assume.That(anim, Is.Not.Null, "no Angry texture emotion here");
+        Assume.That(anim!.LoopFrame >= 0 || anim.Frames.Sum(f => f.Delay) > 2200, "the Angry animation ends before the waits");
+        var face = new LoadingFace { LoadedAt = int.MaxValue };
+        var fe = new FaceEmotion(face, own: false);
+        fe.UseGroup(group);
+        face.Shows.Clear();
+        int a0 = face.Asks;
+        fe.Trigger("Angry", 0);
+        Assert.That((face.Asks - a0, face.Shows.Count), Is.EqualTo((1, 0)), "the start asks once and waits");
+        face.LoadedAt = a0 + 3;
+        fe.Tick(400);
+        fe.Tick(600);
+        Assert.That((face.Asks - a0, face.Shows.Count), Is.EqualTo((2, 0)), "a frame shown while the frames were not loaded");
+        fe.Tick(450);
+        Assert.That(face.Asks - a0, Is.EqualTo(2), "asked before m_nTime reached 1000 again");
+        fe.Tick(550);
+        Assert.That(face.Asks - a0, Is.EqualTo(3));
+        Assert.That(face.Shows, Is.Not.Empty, "no frame once the frames were loaded");
+        Assert.That(face.Shows[0], Is.EqualTo(anim.Frames[0].BaseEntry(group!.ItemCode)), "the first frame shown is not frame 0");
+        fe.Trigger("", 700);
+        face.Shows.Clear();
+        int a1 = face.Asks;
+        fe.Trigger("Angry", 800);
+        Assert.That(face.Asks - a1, Is.EqualTo(1));
+        Assert.That(face.Shows, Is.Not.Empty, "loaded frames did not show at once");
+
+        var own = new LoadingFace { LoadedAt = int.MaxValue };
+        var ownFe = new FaceEmotion(own, own: true);
+        ownFe.UseGroup(group);
+        ownFe.Trigger("Angry", 0);
+        Assert.That(own.Asks, Is.Zero, "the own pc asked");
+        Assert.That(own.Shows, Is.Not.Empty, "the own pc waited");
+    }
+
+    [Test] [GameData("kms")] public void KmsWaitsUntilTheFramesAreLoaded() => WaitsUntilTheFramesAreLoaded("MS2_DATA");
+    [Test] [GameData("gms2")] public void Gms2WaitsUntilTheFramesAreLoaded() => WaitsUntilTheFramesAreLoaded("MS2_GMS2_DATA");
+
     [Test] [GameData("kms")] public void KmsRepeatShowsAtOnce() => RepeatShowsAtOnce("MS2_DATA");
     [Test] [GameData("gms2")] public void Gms2RepeatShowsAtOnce() => RepeatShowsAtOnce("MS2_GMS2_DATA");
 
