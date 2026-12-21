@@ -54,7 +54,11 @@ public class TextImageLayoutAllocTests
         var (tf, _) = Log(120);
         int max = tf.maxScrollV;
         const int n = 100;
-        long bytes = Alloc.Least(() => { for (int i = 0; i < n; i++) max = tf.maxScrollV + tf.numLines + (int)tf.textHeight; }) / n;
+        // the loop once outside the count: on a loaded 2-core run its compile (and the getters' tier-up) landed in two of the
+        // five windows, which Alloc.Least reads as growth (66 B an ask in 1 of 3 runs, 0 otherwise)
+        Action asks = () => { for (int i = 0; i < n; i++) max = tf.maxScrollV + tf.numLines + (int)tf.textHeight; };
+        asks();
+        long bytes = Alloc.Least(asks) / n;
         TestContext.WriteLine($"maxScrollV + numLines + textHeight of a 120 line log with images: {bytes} B an ask");
         Assert.That(max, Is.GreaterThan(0));
         Assert.That(bytes, Is.LessThan(MaxAskBytes));
