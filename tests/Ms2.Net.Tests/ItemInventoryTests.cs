@@ -200,4 +200,36 @@ public class ItemInventoryTests {
         book.Apply(m);
         Assert.That((book.Get(11).Amount, book.Get(11).IsNew), Is.EqualTo((9, true)));
     }
+
+    // OnItemInventory modes 0, 2 and 7 skip the item event hub's call while MyPC m_n15e4 holds (scenestategame.cpp:2828-2833,
+    // :2847-2852, :2903-2907), set and cleared by OnResponseCube 0x20 / 0x21 (:10378-10393); the book still changes
+    [Test]
+    public void ACubeBuildHoldsTheBagsItemNotices() {
+        var hold = new CubeNoticeHold();
+        var book = new ItemBook { MaxStackOf = id => 100, Hold = hold };
+        var seen = new List<string>();
+        book.Added += i => seen.Add("add " + i.Uid);
+        book.Updated += i => seen.Add("upd " + i.Uid);
+        book.NotifiedNew += (uid, _) => seen.Add("new " + uid);
+        var changed = new List<long>(); book.Changed += changed.Add;
+
+        Assert.That(hold.Apply(CubeNoticeHold.ModeHold, ownPc: false), Is.False, "no local player: 0x20 does nothing");
+        Assert.That(hold.Held, Is.False);
+        Assert.That(hold.Apply(CubeNoticeHold.ModeHold, ownPc: true), Is.True, "0x20 closes the inventory dialog");
+        book.Apply(new ItemMessage.Add(new EquipItem { Id = 20000001, Uid = 11, Amount = 1 }));
+        book.Apply(new ItemMessage.Amount(11, 4));
+        book.Apply(new ItemMessage.NotifyNew(11, 1, ""));
+        Assert.That(seen, Is.Empty, "held: no hub event");
+        Assert.That((book.Get(11)?.Amount, book.Get(11)?.IsNew, changed.Count), Is.EqualTo(((int?)4, (bool?)true, 3)), "the book still changes");
+
+        Assert.That(hold.Apply(CubeNoticeHold.ModeRelease, ownPc: true), Is.False);
+        book.Apply(new ItemMessage.Add(new EquipItem { Id = 20000001, Uid = 12, Amount = 1 }));
+        book.Apply(new ItemMessage.Amount(11, 5));
+        book.Apply(new ItemMessage.NotifyNew(11, 1, ""));
+        Assert.That(seen, Is.EqualTo(new[] { "add 12", "upd 11", "new 11", "upd 11" }));
+
+        hold.Apply(CubeNoticeHold.ModeHold, ownPc: true);
+        hold.DropOwnPc();
+        Assert.That(hold.Held, Is.False, "a new MyPC starts with m_n15e4 0");
+    }
 }

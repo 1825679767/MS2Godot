@@ -41,4 +41,27 @@ public class FurnishingNoticeTests
         stock.Apply(new FurnishingStorage(5, 0, 0, 0x55, 0, 0, null, 1));
         Assert.That(log.Logs.Count(), Is.EqualTo(before + 1), "unwatched");
     }
+
+    /// <summary>A bulk build (a model house, an interior package) sends ResponseCube 0x20, one mode 5 per cube, then 0x21: MyPC
+    /// m_n15e4 (scenestategame.cpp:10378-10393) holds every line of the build (:2777-2783); a single buy after it writes one.</summary>
+    [Test, GameData]
+    public void ACubeBuildWritesNoTakeItemLineUntilItEnds()
+    {
+        var m = HudTests.Model();
+        var log = new MessengerBrowser(m);
+        var hold = new CubeNoticeHold();
+        var stock = new FurnishingStock { Hold = hold };
+        var unwatch = log.WatchFurnishing(stock);
+        const int id = 50100001;
+        stock.Apply(new FurnishingStorage(3, 1, id, 0x55, 1, 0, new EquipItem { Id = id, Uid = 0x55, Rarity = 1, Amount = 40 }, 0));
+        int before = log.Logs.Count();
+
+        Assert.That(hold.Apply(CubeNoticeHold.ModeHold, ownPc: true), Is.True);
+        for (int i = 0; i < 40; i++) stock.Apply(new FurnishingStorage(5, 0, 0, 0x55, 0, 0, null, 1));
+        Assert.That(log.Logs.Count(), Is.EqualTo(before), "held: no line during the build");
+        hold.Apply(CubeNoticeHold.ModeRelease, ownPc: true);
+        stock.Apply(new FurnishingStorage(5, 0, 0, 0x55, 0, 0, null, 1));
+        Assert.That(log.Logs.Count(), Is.EqualTo(before + 1), "a single buy after the build: one line");
+        unwatch();
+    }
 }

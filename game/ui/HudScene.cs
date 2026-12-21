@@ -2863,8 +2863,9 @@ public partial class HudScene : Node, IUiStageHost
     /// s_msg_chatting_welcome_pubtest2 while the public test game event runs; game events are not modelled, so the plain
     /// one), the system notices' copies (<see cref="SystemNotice"/>) and the new items of a live session (ItemInventory mode
     /// 7 -> the item event dispatcher's vfunc_4, uiitemenchantdialog.cpp:2146 -> UIMessengerBrowser::vfunc_5). Of mode 7
-    /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
-    /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
+    /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) is left out; MyPC's cube gate
+    /// (FUN_141527eb0: m_n15e4, the cube responses 0x20 / 0x21) holds the line back inside the item book
+    /// (<see cref="Ms2.Net.Packets.ItemBook.Hold"/>).
     /// </summary>
     void ApplyCombatOptions()
     {

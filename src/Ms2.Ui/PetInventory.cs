@@ -26,6 +26,8 @@ public sealed class PetInventory
     public event Action<EquipItem> ItemRemoved;
     /// <summary>The hub's vfunc_7: OnPetInventory 3 for each moved item and 2 for a new count.</summary>
     public event Action<EquipItem> ItemChanged;
+    /// <summary>MyPC m_n15e4 (<see cref="CubeNoticeHold"/>): while held, mode 2 raises no <see cref="ItemChanged"/>. Null = never held.</summary>
+    public CubeNoticeHold Hold { get; set; }
     /// <summary>ResetSlots ran (the slot count may have changed).</summary>
     public event Action SlotsReset;
 
@@ -145,7 +147,7 @@ public sealed class PetInventory
     /// ItemRemoved for the slot's item (it stays), else the held item is removed and gets the slot; then both added, then
     /// ItemChanged for both; 2 a held item's count set (clamped) and ItemChanged. The record's new mark of mode 4 is cleared by
     /// the client (SetNew(0)), and a record is never new here. The caller checks the local player.
-    /// STILL-OPEN: mode 2 skips ItemChanged while MyPC::FUN_141527eb0 holds (not known, taken as false).
+    /// Mode 2 skips ItemChanged while MyPC m_n15e4 holds the notices (<see cref="Hold"/>, :2718-2722).
     /// </summary>
     public void Apply(PetInventoryMessage m, Func<int> slotCount, Action<bool> setHasItems)
     {
@@ -203,7 +205,7 @@ public sealed class PetInventory
                 var it = ItemByUid(u.Uid);
                 if (it == null) break;
                 it.Amount = Clamp(it.Id, u.Amount);
-                ItemChanged?.Invoke(it);
+                if (Hold?.Held != true) ItemChanged?.Invoke(it);
                 break;
             }
         }

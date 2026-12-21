@@ -57,6 +57,9 @@ public sealed class FurnishingStock
     /// <summary>The item hub's vfunc_16 (:2783), a listener's slot 17: the obtained notice of a stored stack (mode 5) with
     /// the count the packet gives (UIMessengerBrowser::vfunc_17 writes its chat line, <see cref="MessengerBrowser.WatchFurnishing"/>).</summary>
     public event Action<Stored, int> Notice;
+    /// <summary>MyPC m_n15e4 (<see cref="CubeNoticeHold"/>): while held, mode 5 raises no <see cref="Notice"/> (:2777-2783).
+    /// Null = never held.</summary>
+    public CubeNoticeHold Hold { get; set; }
 
     public IEnumerable<Stored> StorageItems => storage.Values;
     public IEnumerable<Stocked> StockItems => stock.Values;
@@ -83,9 +86,8 @@ public sealed class FurnishingStock
                 if (storage.Remove(m.Uid)) Removed?.Invoke(m.Uid);
                 break;
             case 5:
-                // :2771-2785: only for a stack the storage holds (FindItemByUid). STILL-OPEN: MyPC m_n15e4 (FUN_141527eb0, set by
-                // the cube responses 0x20 / 0x21, not ported) also holds the notice back; taken as 0, as ItemInventory mode 0 does
-                if (storage.TryGetValue(m.Uid, out var got)) Notice?.Invoke(got, m.Amount);
+                // :2771-2785: only for a stack the storage holds (FindItemByUid), and not while MyPC m_n15e4 holds the notices
+                if (storage.TryGetValue(m.Uid, out var got) && Hold?.Held != true) Notice?.Invoke(got, m.Amount);
                 break;
             case 7:
                 if (storage.TryGetValue(m.Uid, out var st) && st.Item != null) { st.Item.Amount = m.Amount; Changed?.Invoke(m.Uid); }
