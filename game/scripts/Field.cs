@@ -554,6 +554,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // (before Restore and CompactUnderCover) so the loading screen stays responsive and advances from 70% to 99%.
         AddChild(contents);
         contents.Animations.Sun = sunLight;
+        contents.Animations.Focus = () => CameraTarget;   // the far gate's focus (WorldService::Update, worldservice_1.cpp:9677-9698)
+        contents.Animations.InCutScene = () => Ui.MovieLayerHost.Layers.InCutScene;
         bool offlineContents = SpawnsLocalPlayer && !Net.LiveSession.Active;
         await contents.PrepareAsync(map, fieldName, player, offlineContents, staged ? Budget : null,
             (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.ContentsProgress(c, t)));

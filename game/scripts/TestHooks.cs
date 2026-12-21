@@ -359,6 +359,7 @@ public static class Flag
 {
 #if MS2_TESTHOOKS
     public const string ANIMATE_OFFSCREEN = "--animate-offscreen";
+    public const string UPDATE_FAR_EVERY_FRAME = "--update-far-every-frame";
     public const string BATTLE = "--battle";
     public const string CHANNEL_LOAD_FIXTURE = "--channel-load-fixture";
     public const string CHATEMOTICON_FIXTURE = "--chatemoticon-fixture";
@@ -444,6 +445,7 @@ public static class Flag
     public const string WORLDMAP = "--worldmap";
 #else
     public const string ANIMATE_OFFSCREEN = null;
+    public const string UPDATE_FAR_EVERY_FRAME = null;
     public const string BATTLE = null;
     public const string CHANNEL_LOAD_FIXTURE = null;
     public const string CHATEMOTICON_FIXTURE = null;

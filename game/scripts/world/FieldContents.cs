@@ -89,6 +89,7 @@ public partial class FieldContents : Node3D
 
     // proof run
     string shotDir;
+    bool far = true;   // the far gate (Flag.UPDATE_FAR_EVERY_FRAME clears it)
     int shotPortal = 20;
     readonly Queue<(string what, float secs, Func<Vector3> dir, string shot)> steps = new();
     float stepTime;
@@ -146,6 +147,7 @@ public partial class FieldContents : Node3D
             if (args[i] == Flag.SANDBOX_PORTAL && i + 1 < args.Length) int.TryParse(args[i + 1], out shotPortal);
             if (args[i] == Flag.NO_NPCS) npcs = false;
             if (args[i] == Flag.ANIMATE_OFFSCREEN) Animations.Enabled = false;   // A/B proofs of OffscreenAnimation
+            if (args[i] == Flag.UPDATE_FAR_EVERY_FRAME) far = false;              // A/B proofs of its far gate
             if (args[i] == Flag.SANDBOX_QUEST_SENDS) liveQuestSends = true;
             if (args[i] == Flag.SANDBOX_NPC && i + 1 < args.Length)
             {
@@ -161,10 +163,27 @@ public partial class FieldContents : Node3D
         return npcs;
     }
 
+    /// <summary>The field's id, and the far gate's constants and field switch (GameObject's ctor reads SkipFrameGameObject and
+    /// SkipFrameDistanceGameObject, gameobject.cpp:202-206; the field's isNoSkipFrame turns the gates off,
+    /// WorldService::FUN_141bbc4e0, worldservice_1.cpp:625-631).</summary>
+    void FarGate(string fieldName)
+    {
+        FieldData fd = null;
+        try { fd = FieldData.FindByXBlock(packs, fieldName); } catch { }
+        fieldId = fd?.Id ?? 0;
+        if (fd?.NoSkipFrame == true || !far) Animations.SkipFar = false;
+        try
+        {
+            var c = Constants(packs);
+            Animations.SkipFrom(c.Float("SkipFrameGameObject", 5f), c.Float("SkipFrameDistanceGameObject", 2000f));
+        }
+        catch (Exception ex) { GD.PushWarning("far gate constants: " + ex.Message); }
+    }
+
     void PrepareSync(FieldMap map, string fieldName, Player player, bool offline)
     {
         bool npcs = ParseStartArgs();
-        try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
+        FarGate(fieldName);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Props.Gate = Animations;
         AddChild(Props.Build());
@@ -221,7 +240,7 @@ public partial class FieldContents : Node3D
     {
         if (budget == null) { PrepareSync(map, fieldName, player, offline); return; }
         bool npcs = ParseStartArgs();
-        try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
+        FarGate(fieldName);
         int total = EstimatePrepareSteps(map, offline, npcs), done = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Props.Gate = Animations;
@@ -355,7 +374,8 @@ public partial class FieldContents : Node3D
         GD.Print($"field contents {fieldName} ({fieldId}): {Props.Built} animated props ({Props.Animated} playing, {Props.Frozen} static held at their add pose) in {tProps} ms; " +
                  $"{fnpcs.Actors} actors, {fnpcs.Npcs} npcs ({fnpcs.Masked} quest-masked), {fnpcs.Mobs} mobs, {fnpcs.Missing} without a model, {fnpcs.KfRereads} kf rereads in {tNpcs - tProps} ms ({Ms2.Formats.World.PerFileTable.Rereads} per-file table rereads); " +
                  $"{portals.All.Count} portals ({portals.Masked} quest-masked, {portals.Hidden} hidden){presence}; " +
-                 $"{Animations.Count} players that stop while unseen{(Animations.Enabled ? "" : $" (off: {Flag.ANIMATE_OFFSCREEN})")}");
+                 $"{Animations.Count} players that stop while unseen{(Animations.Enabled ? "" : $" (off: {Flag.ANIMATE_OFFSCREEN})")}, " +
+                 $"far from {Animations.SkipDistance:0} updated every {Animations.SkipInterval:0.###} s{(Animations.SkipFar ? "" : " (off)")}");
         var closed = portals.All.Where(x => !x.Enabled).Select(x => x.Id).OrderBy(x => x).ToList();
         if (closed.Count > 0) GD.Print($"closed portals: {string.Join(" ", closed)}");
 

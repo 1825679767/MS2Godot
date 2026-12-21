@@ -277,7 +277,8 @@ public sealed class CutSceneCinematic
         KeyInput.Move(!on, KeyLayer);
         // WorldService::FUN_141bd3c00(false/true) (uiscenegame.cpp:780,793 -> worldservice_1.cpp:7169-7178 ->
         // GameObject::vfunc_47 gameobject.cpp:966-972) toggles CMeshUpdateGate frame-skipping (/EnableSkipFrame,
-        // usercommandcli.cpp:1164-1168); MS2Godot does not throttle actor mesh updates via CMeshUpdateGate.
+        // usercommandcli.cpp:1164-1168); the field's far gate (OffscreenAnimation) reads MovieLayers.InCutScene, which
+        // Layers.EnterCutScene / LeaveCutScene below set.
         if (on) Layers?.EnterCutScene(); else Layers?.LeaveCutScene();   // GitHub issue #61: the HUD hides in the sub scene
         KeyModeChanged?.Invoke(on);
     }

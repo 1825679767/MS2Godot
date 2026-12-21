@@ -280,6 +280,38 @@ public class FieldDataTests
         Assert.That(string.Join(",", fileSetting), Is.EqualTo(fileSettings));
     }
 
+    /// <summary>&lt;ui isNoSkipFrame&gt; (fielddatacli.cpp:72 and :236, a bool, default false: the field's objects update their
+    /// pose every frame however far they are, WorldService::FUN_141bbc4e0, worldservice_1.cpp:625-631) on every field of the
+    /// data, and the fields that set it.</summary>
+    // KMS 200 fields, GMS2 207 (2000386, 2000527-528 KMS only; 2000499, 2000532-533 GMS2 only): among them Zakum's 2000207 and
+    // the KMS boss dungeon 2200001 (not set on GMS2); no town (Tria 2000001 updates its far objects at the interval)
+    [DataCase("MS2_DATA", 200, 2200001)]
+    [DataCase("MS2_GMS2_DATA", 207, 2000055)]
+    [GameData]
+    public void NoSkipFrameFollowsEveryRow(string set, int count, int alsoSet)
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var set1 = new SortedSet<int>();
+        int rows = 0;
+        foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
+        {
+            var env = FieldData.SelectedEnvironment(packs, fd);
+            if (env?.Element("xblock")?.Attribute("name") == null) continue;
+            var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
+            if (f == null || f.Id != (int)fd.Attribute("id")) continue;
+            rows++;
+            var raw = ((string)env.Element("ui")?.Attribute("isNoSkipFrame"))?.ToLowerInvariant();
+            // QueryBoolAttribute's words; any other value would keep the default and must be looked at, not read as false here
+            Assert.That(raw, Is.Null.Or.AnyOf("true", "yes", "1", "false", "no", "0"), "field " + f.Id + " isNoSkipFrame");
+            bool want = raw is "true" or "yes" or "1";
+            Assert.That(f.NoSkipFrame, Is.EqualTo(want), "field " + f.Id);
+            if (want) set1.Add(f.Id);
+        }
+        TestContext.WriteLine($"{DataSets.Var}: {rows} fields; isNoSkipFrame {set1.Count}: {string.Join(",", set1)}");
+        if (!DataSets.IsLaterGms2Build(packs)) Assert.That(set1.Count, Is.EqualTo(count));
+        Assert.That(set1, Does.Contain(2000207).And.Contain(alsoSet).And.Not.Contain(2000001));
+    }
+
     /// <summary>
     /// CFieldData::LoadFieldData (fielddata.cpp:583) builds each field from FUN_14028f8d0's environment: the KMS frontier
     /// fields list a Season3 environment first and a BattleField51to55 one after, and the later feature's xblock (_BF_02, where
