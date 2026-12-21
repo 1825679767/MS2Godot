@@ -955,6 +955,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
                 "Saves PNG instead of JPEG. Applies at once."),
+            B("screenshot_details", "m_screenshotDetails", "Map and channel in screenshots",
+                "Saves map, channel and time in the file. Applies at once."),
+            B("screenshot_map_name", "m_screenshotMapName", "Map name in screenshot file names",
+                "Adds the map name to the file name. Applies at once."),
+            B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
+                "Shift with the key saves the scene only. Applies at once.", def: true),
         }),
         (OwnOptionTab.Interface, "Accessibility", new[]
         {
