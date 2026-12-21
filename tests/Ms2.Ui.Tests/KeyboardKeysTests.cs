@@ -60,8 +60,9 @@ public class KeyboardKeysTests
     public void MouseAndGamepadIdsAreNoKeyboardKeys(string variable)
     {
         // every id above the keyboard the data names is a mouse button or a game pad key as the client sorts them
-        // (CKeyTable::IsMouseButtonKey 0xc8 < id < 0xd0, IsGamepadKey 0x91 < id < 0xb3; keytable.cpp:2527, :2536)
-        // and has no keyboard key; and no default binding sits on such an id
+        // (CKeyTable::IsMouseButtonKey 0xc8 < id < 0xd0, IsGamepadKey 0x91 < id < 0xb3; keytable.cpp:2527, :2536), or one of
+        // our own wheel keys in the unnamed ids between the two (WheelKeys, 0xb3..0xb8), and has no keyboard key; and no default
+        // binding sits on such an id
         var table = Table(variable);
         var wrong = new List<string>();
         int named = 0;
@@ -69,7 +70,7 @@ public class KeyboardKeysTests
         {
             if (string.IsNullOrEmpty(table.GetKeyName(id))) continue;
             named++;
-            if (id is not (> 0xc8 and < 0xd0 or > 0x91 and < 0xb3)) wrong.Add($"id 0x{id:x} \"{table.GetKeyName(id)}\" is neither a mouse nor a pad id");
+            if (id is not (> 0xc8 and < 0xd0 or > 0x91 and < 0xb3) && !Ms2.Formats.Options.WheelKeys.IsWheelKey(id)) wrong.Add($"id 0x{id:x} \"{table.GetKeyName(id)}\" is neither a mouse nor a pad id");
             if (KeyboardKeys.PhysicalKeyName(id) != null || KeyboardKeys.NiName(id) != null) wrong.Add($"id 0x{id:x} has a keyboard key");
         }
         foreach (var b in table.SnapshotBindings())
