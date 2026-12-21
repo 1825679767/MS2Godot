@@ -102,8 +102,9 @@ public partial class HudScene
         uiRoot.AddChild(marketBillMovie);
     }
 
-    /// <summary>UIMarketBillDialog::vfunc_13's Tab: the movie's onTabKey moves the text focus (uimarketbilldialog.cpp:331).</summary>
-    bool MarketBillKeys(InputEventKey k)
+    /// <summary>UIMarketBillDialog::vfunc_13's Tab: the movie's onTabKey moves the text focus (uimarketbilldialog.cpp:331).
+    /// Tab only: Esc closes the bill through the dialog walk (DialogGates.EscapeKey), never here.</summary>
+    bool MarketBillTabKey(InputEventKey k)
     {
         if (!MarketBillOpen || !ViewShown(marketBillMovie) || k.Keycode != Key.Tab) return false;
         return marketBill.TabKey();
