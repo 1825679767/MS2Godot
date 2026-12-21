@@ -21,10 +21,38 @@ public static class UiScrollPolicy
     {
         if (player == null || sign == 0) return 0;
         int dir = sign > 0 ? 1 : -1;
-        int steps = linesPerNotch <= 1 ? 1 : EffectiveSteps(player, linesPerNotch);
+        int steps = IsOptionsPageTarget(player.MouseTarget(player.MouseX, player.MouseY))
+            ? Math.Max(OptionsPageSteps, linesPerNotch)
+            : linesPerNotch <= 1 ? 1 : EffectiveSteps(player, linesPerNotch);
         for (int i = 0; i < steps; i++)
             player.Wheel(dir);
         return steps;
+    }
+
+    /// <summary>
+    /// Wheel steps per notch over a page of the options dialog. The movie's own GameOptionTab.handleScroll moves its
+    /// scroll bar by one position per notch and one position is 10 px of the page (tab y = -10 * position), so a notch
+    /// moves a third of one row and a long page needs dozens of notches. A page row is about 30 px, so 9 positions
+    /// (90 px) is about 3 rows per notch (riyukuro/MS2Godot#243). Retail deviation, options pages only: other lists keep
+    /// the client's one row per notch.
+    /// </summary>
+    public const int OptionsPageSteps = 9;
+
+    /// <summary>
+    /// True when <paramref name="target"/> sits on an options dialog page (GameOptionTab) and no scrollable control of
+    /// its own (a list, scroll bar or text field) lies between it and the page, so the wheel scrolls the page. A slider
+    /// has no wheel handler in the options movie, so the page scrolls over it as well (the wheel never changes its value).
+    /// </summary>
+    public static bool IsOptionsPageTarget(AsDisplayObject target)
+    {
+        for (AsDisplayObject cur = target; cur != null; cur = cur.Parent)
+        {
+            // a label has the wheel enabled but nothing to scroll: only a text field that scrolls keeps the wheel
+            if (cur is AsTextField tf ? tf.mouseWheelEnabled && tf.maxScrollV > 1 : IsScrollableControl(cur)) return false;
+            for (var k = cur.Class; k != null; k = k.Super)
+                if (ShortClassName(k.Name).SequenceEqual("GameOptionTab")) return true;
+        }
+        return false;
     }
 
     /// <summary>

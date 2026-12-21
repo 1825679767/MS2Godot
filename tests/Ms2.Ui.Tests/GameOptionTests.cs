@@ -601,6 +601,84 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The first child of an options page whose centre lies in the dialog's visible page area at scroll position 0.</summary>
+    static AsDisplayObject FirstRowInView(UiHost h, AsDisplayObject tab)
+    {
+        for (int i = 0; i < Rt.ToInt32(h.Get(tab, "numChildren")); i++)
+        {
+            if (h.Invoke(tab, "getChildAt", i) is not AsDisplayObject c) continue;
+            var b = c.GetBounds(null);
+            if (b.W > 20 && b.H > 10 && b.Y + b.H * 0.5 is > 200 and < 450) return c;
+        }
+        Assert.Fail("no row in view");
+        return null;
+    }
+
+    /// <summary>GameOptionTab.handleScroll moves the page by one scroll bar position (10 px) per notch, a third of a row.
+    /// A notch over a page row, a slider or the page's empty space moves it about 3 rows (UiScrollPolicy.OptionsPageSteps
+    /// positions) at the default Classic scroll speed; the bar's position stays in step with the page (riyukuro/MS2Godot#243).</summary>
+    [Test]
+    [GameData]
+    public void WheelOverAnOptionsPageMovesAboutThreeRows()
+    {
+        var store = new Store();
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
+        var option = h.Get(h.Entity, "m_option");
+        var category = h.Get(h.Entity, "m_category");
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        void Select(int opt, int cat)
+        {
+            h.Set(option, "selectedIndex", opt);
+            h.Invoke(h.Entity, "onOption", (object)null);
+            if (cat > 0)
+            {
+                h.Set(category, "selectedIndex", cat);
+                h.Invoke(h.Entity, "onCategory", (object)null);
+            }
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+        }
+        void Hover(object control)
+        {
+            var b = ((AsDisplayObject)control).GetBounds(null);
+            h.Player.MouseMove(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        }
+
+        // Interface page, over a check box row: Classic (1 line) speed, 5 notches
+        Select(0, 1);
+        var tab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", 2);
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Interface");
+        h.Set(sb, "position", 0.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Hover(FirstRowInView(h, tab));
+        double y0 = Rt.ToNumber(h.Get(tab, "y"));
+        Assert.That(UiScrollPolicy.DispatchWheel(h.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps));
+        double perNotch = y0 - Rt.ToNumber(h.Get(tab, "y"));
+        Assert.That(perNotch, Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "one notch = about 3 rows of the page");
+        Assert.That(Rt.ToNumber(h.Get(sb, "position")), Is.EqualTo(UiScrollPolicy.OptionsPageSteps).Within(0.01), "bar follows the page");
+        for (int i = 0; i < 4; i++) UiScrollPolicy.DispatchWheel(h.Player, -1, 1);
+        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(5 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "5 notches");
+        UiScrollPolicy.DispatchWheel(h.Player, 1, 1);
+        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(4 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "wheel up goes back");
+
+        // a higher chosen speed is never cut down
+        Assert.That(UiScrollPolicy.DispatchWheel(h.Player, 1, 20), Is.EqualTo(20));
+
+        // Sound page, over a slider: the page scrolls (the options movie gives sliders no wheel handler), the value stays
+        Select(2, 0);
+        var soundTab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", 7);
+        h.Set(sb, "position", 0.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var slider = h.Invoke(h.Entity, "getTabChild", "m_mainSoundStep", -1);
+        Assert.That(((AsDisplayObject)slider).GetBounds(null).Y, Is.InRange(0, 700), "the slider is in view at the top of the page");
+        double sliderValue = Rt.ToNumber(h.Get(slider, "value"));
+        Hover(slider);
+        double s0 = Rt.ToNumber(h.Get(soundTab, "y"));
+        UiScrollPolicy.DispatchWheel(h.Player, -1, 1);
+        Assert.That(s0 - Rt.ToNumber(h.Get(soundTab, "y")), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "page scrolls over a slider");
+        Assert.That(Rt.ToNumber(h.Get(slider, "value")), Is.EqualTo(sliderValue), "the wheel does not change the slider");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void ExperimentalCombatOptionNotesFitOnOneLine()
