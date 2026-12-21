@@ -2892,8 +2892,9 @@ public partial class HudScene : Node, IUiStageHost
     /// s_msg_chatting_welcome_pubtest2 while the public test game event runs; game events are not modelled, so the plain
     /// one), the system notices' copies (<see cref="SystemNotice"/>) and the new items of a live session (ItemInventory mode
     /// 7 -> the item event dispatcher's vfunc_4, uiitemenchantdialog.cpp:2146 -> UIMessengerBrowser::vfunc_5). Of mode 7
-    /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
-    /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
+    /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) is left out; MyPC's cube gate
+    /// (FUN_141527eb0: m_n15e4, the cube responses 0x20 / 0x21) holds the line back inside the item book
+    /// (<see cref="Ms2.Net.Packets.ItemBook.Hold"/>).
     /// </summary>
     void ApplyCombatOptions()
     {
@@ -2967,6 +2968,8 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
+                var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
                 // (m_spViewer->vfunc_12), then an open item design dialog shows its rename box (or blueprint dialog its result box)
                 Action<byte, Ms2.Net.Packets.EquipItem> onItemLook = (mode, e) =>
@@ -2998,6 +3001,7 @@ public partial class HudScene : Node, IUiStageHost
                 unwatchNewItems = () =>
                 {
                     unwatchAutoEquip();
+                    unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;

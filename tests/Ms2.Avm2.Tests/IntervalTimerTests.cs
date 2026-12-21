@@ -60,6 +60,32 @@ public class IntervalTimerTests
     }
 
     [Test]
+    public void AnAdvanceThreeFramesBehindRendersOnceAfterItsLastFrame()
+    {
+        // MovieImpl::Advance (sfr_gfx_01i.cpp:4069-4123): the catch-up loop runs every frame the time reached with no render
+        // events between them, then MovieRoot::AdvanceFrame runs the render chain once (:4108, :4120) before the one draw
+        // (:4123). A timer and every catch-up frame invalidate the stage; a host call invalidates it between game frames.
+        var (rt, p) = Movie();
+        var order = new List<string>();
+        void Invalidate() => p.Call(p.Stage, "invalidate", Array.Empty<object>());
+        p.Root.addEventListener("enterFrame", Fn(rt, () => { order.Add("frame"); Invalidate(); }));
+        p.Root.addEventListener("render", Fn(rt, () => order.Add("render")));
+        var t = NewTimer(rt, 10, 0);
+        t.addEventListener("timer", Fn(rt, () => { order.Add("timer"); Invalidate(); }));
+        t.start();
+        p.Advance(100, 3);
+        Assert.That(order, Is.EqualTo(new[] { "timer", "frame", "frame", "frame", "render" }), "3 frames behind: one render, after the last frame");
+        order.Clear();
+        Invalidate();
+        p.Advance(10, 0);
+        Assert.That(order, Is.EqualTo(new[] { "timer", "render" }), "no new frame: the host call and the timer fold into one render");
+        order.Clear();
+        p.Advance(100, 2, tweenStep: true);
+        Assert.That(order, Is.EqualTo(new[] { "timer", "frame", "frame", "frame", "render" }), "the tween step is in the same Advance");
+        Assert.That(p.RenderInvalidated, Is.False);
+    }
+
+    [Test]
     public void TimersFireBeforeTheFramesEnterFrame()
     {
         var (rt, p) = Movie();

@@ -60,6 +60,7 @@ public partial class HudScene
         if (id == WorldMapController.UiId) { if (WorldMapOpen) worldMapSide.Close(); return; }
         if (id is BlueMarbleGameDialogController.UiId or CardReverseGameDialogController.UiId or GameMakerMainDialogController.UiId) { CloseMinigameDialog(id); return; }
         if (id == WeddingBillboardDialogController.UiId) { if (WeddingBillboardOpen) weddingBillboard.Close(); return; }
+        if (id == InventoryController.UiId) { CloseInventoryScripted(); return; }   // OnResponseCube 0x20 (scenestategame.cpp:10383)
         if (!InteractDialogClosed(id)) itemBreak.Close();
     }
 

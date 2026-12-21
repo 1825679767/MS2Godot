@@ -290,9 +290,8 @@ public sealed class ItemBook {
     public event Action<long, int> NotifiedNew;
     /// <summary>The item event hub's vfunc_1 (UIItemEventListener vfunc_2) after an item came into the bag: mode 0 Add
     /// (scenestategame.cpp:2833), each item of mode 6 (:2880) and of mode 8 (FUN_141715860, :3060), whether or not AddItem took it.
-    /// STILL-OPEN: on mode 0 the client raises it only while MyPC's m_n15e4 (FUN_141527eb0) is 0 and only for an item whose data
-    /// loads (inside FUN_140523c40); m_n15e4 comes from ResponseCube 0x20/0x21, not read yet, so mode 0 raises it always. The
-    /// only listener is the highlight menu's gem check: at most one extra check per add.
+    /// On mode 0 the client raises it only while MyPC's m_n15e4 is 0 (<see cref="Hold"/>, :2828-2833).
+    /// STILL-OPEN: mode 0 raises it only for an item whose data loads (inside FUN_140523c40); here every read item raises it.
     /// STILL-OPEN: mode 1 (:2884) also raises the hub's vfunc_21 (put off) for a removed item that is worn (FUN_140526b90() >= 0);
     /// here put off is raised only by the equip packet. Its listener (the highlight menu's vfunc_22) sets the gem bit only while
     /// the socket bit is set, and while that is set the menu checks every tick anyway, so nothing shown differs. The game
@@ -306,6 +305,11 @@ public sealed class ItemBook {
     /// <summary>The item event hub's vfunc_3/4 (UIItemEventListener vfunc_4/5, guideentity_1b.cpp:1022-1042) for an
     /// existing item whose amount, slot, data, or new-flag changed (Amount, Move, Update, NotifyNew; not Add or Remove).</summary>
     public event Action<EquipItem> Updated;
+    /// <summary>MyPC m_n15e4 (<see cref="CubeNoticeHold"/>): while held, mode 0 skips <see cref="Added"/> (:2830), mode 2 skips
+    /// <see cref="Updated"/> (vfunc_3, :2906) and mode 7 skips <see cref="NotifiedNew"/> and <see cref="Updated"/> (vfunc_4, :2851);
+    /// the book itself changes as always. Null = never held.</summary>
+    public CubeNoticeHold Hold { get; set; }
+    bool Held => Hold?.Held == true;
     /// <summary>Mode 0xa: the expand done (OnItemInventory's FUN_140d73bc0(0x2a2), <see cref="ItemInventoryAnswer.ExpandDone"/>).</summary>
     public event Action ExpandCompleted;
     /// <summary>Mode 0xc after SetExtraSlots, with the client tab: the open inventory dialog plays its expand effect.</summary>
@@ -313,11 +317,11 @@ public sealed class ItemBook {
 
     public void Apply(ItemMessage m) {
         switch (m) {
-            case ItemMessage.Add x: if (x.Item != null) { bool added = TryAdd(x.Item) == 0; if (added) Changed?.Invoke(x.Item.Uid); Added?.Invoke(x.Item); } break;
+            case ItemMessage.Add x: if (x.Item != null) { bool added = TryAdd(x.Item) == 0; if (added) Changed?.Invoke(x.Item.Uid); if (!Held) Added?.Invoke(x.Item); } break;
             case ItemMessage.Load x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
             case ItemMessage.LoadTab x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
             case ItemMessage.Remove x: if (items.Remove(x.Uid, out var gone)) { Changed?.Invoke(x.Uid); Removed?.Invoke(gone, false); } break;
-            case ItemMessage.Amount x: if (items.TryGetValue(x.Uid, out var a)) { a.Amount = Clamp(a.Id, x.Count); Changed?.Invoke(x.Uid); Updated?.Invoke(a); } break;
+            case ItemMessage.Amount x: if (items.TryGetValue(x.Uid, out var a)) { a.Amount = Clamp(a.Id, x.Count); Changed?.Invoke(x.Uid); if (!Held) Updated?.Invoke(a); } break;
             case ItemMessage.Move x: {
                 // scenestategame.cpp:2913-2935: entry by entry, an uid of 0 raises Removed(true) for the item at that slot of the
                 // inventory dialog's tab, else the item leaves the bag and takes its new slot; then both come back
@@ -337,7 +341,7 @@ public sealed class ItemBook {
                 Changed?.Invoke(0); break;
             case ItemMessage.ExpandCount x: SetExtraSlots(x.Tab, x.Count); Changed?.Invoke(0); ExtraSlotsSet?.Invoke(x.Tab); break;
             case ItemMessage.ExpandComplete: ExpandCompleted?.Invoke(); break;
-            case ItemMessage.NotifyNew x: if (items.TryGetValue(x.Uid, out var nw)) { nw.IsNew = true; if (!string.IsNullOrEmpty(x.Name)) nw.NotifiedName = x.Name; NotifiedNew?.Invoke(x.Uid, x.Arg); Changed?.Invoke(x.Uid); Updated?.Invoke(nw); } break;
+            case ItemMessage.NotifyNew x: if (items.TryGetValue(x.Uid, out var nw)) { nw.IsNew = true; if (!string.IsNullOrEmpty(x.Name)) nw.NotifiedName = x.Name; bool held = Held; if (!held) NotifiedNew?.Invoke(x.Uid, x.Arg); Changed?.Invoke(x.Uid); if (!held) Updated?.Invoke(nw); } break;
             case ItemMessage.Error x: ErrorReceived?.Invoke(x.Code, x.ItemId, x.Value); break;
         }
     }

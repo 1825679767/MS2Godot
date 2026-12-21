@@ -115,6 +115,7 @@ public partial class LiveSession
 
         // 5. Inventory, items, key table, skills, quests, progression, housing, pets, and dungeons
         r.Register(nameof(Items), () => Items.Clear());
+        r.Register(nameof(CubeNotices), CubeNotices.DropOwnPc);   // a held bulk build's notices go with the left session's MyPC
         r.Register(nameof(Storage), () => Storage.ResetAll());
         r.Register(nameof(LockBook), () => LockBook.Clear());
         r.Register(nameof(BreakManager), () => BreakManager.ResetBreakMode());

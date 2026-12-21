@@ -511,8 +511,9 @@ public partial class LiveSession
     /// Modes 9 / 0x18 / 0x28 / 0x29 show their error's build notice; 0x16 is the plot sale state (<see cref="Ms2.Ui.CubePlots.SetSaleState"/>);
     /// 0x1a is the visitor kick-out box (<see cref="Ms2.Ui.HomeReturn.KickOutBox"/>); 0x3d the decorating exp notice; 0x47 the home
     /// summon's system notice.
-    /// STILL-OPEN: modes 0x20 / 0x21 (CloseDialog(0x4e2d) and MyPC m_n15e4) and 0x45 (SendRequestCubeMode68), which neither
-    /// server sends.</summary>
+    /// Modes 0x20 / 0x21 hold and release the item notices of a bulk build (<see cref="CubeNotices"/>, MyPC m_n15e4); 0x20 also
+    /// closes the inventory dialog (CloseDialog(0x4e2d)).
+    /// STILL-OPEN: mode 0x45 (SendRequestCubeMode68), which neither server sends.</summary>
     void OnResponseCube(Ms2.Net.Wire.RawPacket p)
     {
         var r = p.Reader();
@@ -521,6 +522,11 @@ public partial class LiveSession
         {
             case ResponseCubeCraft.ModeSetMode:
             case ResponseCubeCraft.ModeSetItem: OnResponseCubeCraft(ResponseCubeCraft.Read(p.Reader())); return;
+            case CubeNoticeHold.ModeHold:
+            case CubeNoticeHold.ModeRelease:
+                if (CubeNotices.Apply(mode, player != null && IsInstanceValid(player))) InteractUiDialogClose?.Invoke(Ms2.Ui.Hud.InventoryController.UiId);
+                if (LiveCheck) GD.Print($"live: ResponseCube 0x{mode:x}: item notices held {CubeNotices.Held}");
+                return;
             case ResponseCubeHousingGrade.Mode:
                 if (ResponseCubeHousingGrade.Read(r, accountId) is { Mine: true } grade) { Housing.Apply(grade); HousingGradeChanged?.Invoke(); }
                 return;
@@ -988,6 +994,9 @@ public partial class LiveSession
     /// <summary>The furnishing storage (DAT_143ab2e20) and the cube stock (OnFurnishingInventory) the build palette lists; its
     /// events are the item hub's calls the palette listens to.</summary>
     public readonly Ms2.Ui.Hud.FurnishingStock Furnishing = new();
+
+    /// <summary>MyPC m_n15e4: OnResponseCube 0x20 / 0x21 hold the bag, storage and pet bag item notices of a bulk build.</summary>
+    public readonly CubeNoticeHold CubeNotices = new();
 
     /// <summary>ResponseCube 0x32: the uid the palette selects (UIUGCCubePaletteDialog::SelectCubeByUid).</summary>
     public Action<long> PaletteSelectUid;

@@ -121,4 +121,21 @@ public class PetInventoryTests
         Assert.That(Ms2.Ui.Hud.PetSystemDialogController.Wtoi("99999999999"), Is.EqualTo(int.MaxValue));
         Assert.That(Ms2.Ui.Hud.PetSystemDialogController.Wtoi("-99999999999"), Is.EqualTo(int.MinValue));
     }
+
+    [Test]
+    public void ACubeBuildHoldsModeTwosItemChanged()
+    {
+        // OnPetInventory mode 2 (scenestategame.cpp:2711-2725): the count is set, vfunc_7 only while MyPC m_n15e4 is 0
+        var hold = new CubeNoticeHold();
+        var b = Bag(4); b.Hold = hold;
+        var log = new List<long>();
+        b.ItemChanged += e => log.Add(e.Amount);
+        b.Apply(new PetInventoryMessage.Add(It(1, Potion, 0, 10)), null, null);
+        hold.Apply(CubeNoticeHold.ModeHold, ownPc: true);
+        b.Apply(new PetInventoryMessage.Update(1, 20), null, null);
+        Assert.That((b.ItemByUid(1).Amount, log.Count), Is.EqualTo((20, 0)), "held: the count changes, no ItemChanged");
+        hold.Apply(CubeNoticeHold.ModeRelease, ownPc: true);
+        b.Apply(new PetInventoryMessage.Update(1, 30), null, null);
+        Assert.That(log, Is.EqualTo(new long[] { 30 }));
+    }
 }

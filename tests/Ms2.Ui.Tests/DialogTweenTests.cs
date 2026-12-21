@@ -40,7 +40,6 @@ public class DialogTweenTests
         (typeof(BlueMarbleGameDialogController), true, "UIBlueMarbleGameDialog ctor SetTweenEnabled(1) uibluemarblegamedialog.cpp:140"),
         (typeof(BlueprintMarketDialogController), false, "UIBlueprintMarketDialog ctor uiblueprintmarketdialog.cpp:179: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(BossRewardPreviewDialogController), false, "UIBossRewardPreviewDialog ctor uibossrewardpreviewdialog.cpp:178: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
-        (typeof(BuildBtnGuideController), false, "UIBuildBtnGuide is a UIHeadUpDisplay (uibuildbtnguide.h:7), not a UIDialog: no m_c4"),
         (typeof(BurningEventWidgetController), false, "UIBurningEventWidgetDialog ctor uileveluppackagewidgetdialog.cpp:441: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(CameraEditDialogController), false, "UICameraEditDialog ctor uicameraeditdialog.cpp:217: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(CameraModeHelpDialogController), true, "UICameraModeHelpDialog ctor SetTweenEnabled(1) uicameramodehelpdialog.cpp:23"),

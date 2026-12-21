@@ -463,6 +463,27 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>
+    /// UIMessengerBrowser::vfunc_17 (@0x141a25e60, uimessenger.cpp:3534), the item event dispatcher's vfunc_16: the furnishing
+    /// storage's obtained notice (FurnishingStorage mode 5, CSceneStateGame::OnFurnishingStorage, scenestategame.cpp:2771-2785,
+    /// furnishing given through the bag): FUN_1412750f0(item, count, 0x2ba, 0x2b9) with the packet's count, the same line as
+    /// the bag's new item (<see cref="AddTakeItemLine"/>, no UGC-type skip).
+    /// </summary>
+    public void AddFurnishingLine(FurnishingStock.Stored stored, int count)
+    {
+        if (stored?.Item == null) return;
+        AddTakeItemLine(InventoryController.ToItem(stored.Item, Tables.Items), (uint)count);
+    }
+
+    /// <summary>The browser as a listener of the furnishing storage's notice (<see cref="AddFurnishingLine"/>); returns the
+    /// unsubscribe.</summary>
+    public Action WatchFurnishing(FurnishingStock stock)
+    {
+        Action<FurnishingStock.Stored, int> on = AddFurnishingLine;
+        stock.Notice += on;
+        return () => stock.Notice -= on;
+    }
+
+    /// <summary>
     /// vfunc_15 (:3095), each frame: with pending lines, the windows redraw their tab when there are 10 or more or the
     /// shown and pending lines pass 600 (FUN_141a27bf0 :3891), else they append them (FlushPendingLogs :3904). The
     /// browser's own gates are UIDialog's m_68 (closed) and m_4c (the movie is loaded, as UIMessenger::vfunc_4 reads it): the

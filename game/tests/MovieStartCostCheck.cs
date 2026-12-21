@@ -102,6 +102,10 @@ public partial class MovieStartCostCheck : Node
         player.Stop();
         Check(!player.Playing && player.Video == null, "Stop left the movie playing");
         Check(!player.Play(packs, "Common/no_such_movie_here.usm", false) && !player.Playing, "a missing movie returned true or plays");
+        Check(player.LastWarning != null, "a missing movie was not reported");
+        // an empty name (a kind 1 side popup without a movie): the client's open of the bare movie folder fails without a log
+        Check(!player.Play(packs, "", false) && !player.Playing, "an empty movie name returned true or plays");
+        Check(player.LastWarning == null, $"an empty movie name warned: {player.LastWarning}");
         AddChild(stopped = new VideoPlayerNode());
         stopped.Play(packs, url, false);
         stopped.Stop();

@@ -135,6 +135,15 @@ public sealed class UiHost
         Model.AlignWidgets?.Add(Controller);                        // UISwfEntityManager's loaded entities
         Controller.LayoutAndClear(Player.StageW, Player.StageH);
         RT.Guard("OnLoadComplete " + Id, Controller.OnLoadComplete);
+        // the client runs OnLoadComplete inside the Advance whose actions ran the movie's loadComplete, and that Advance ends
+        // with the render events of a stage the load invalidated (MovieRoot::AdvanceFrame, sfr_gfx_01i.cpp:4108) before its
+        // draw (:4123): a CLIK component the load changed (UIPhotoStudioMenuDialog's setState("other"),
+        // uiphotostudiomenudialog.cpp:71) is redrawn and re-aligned before its first frame shows, not on the next movie frame.
+        // Cost kept on purpose: a dialog whose list fills after the load (UIShopDialog: products after the header) renders
+        // twice, the header here and the filled list on the next movie frame's Advance (2 sends, 15 + 72 render handlers, in
+        // every shop open of the offline perf sessions; the open's own tick has no render listener yet and dispatches none),
+        // about 1.6 MB more allocated per shop open than with no send here; nodes, objects, wrappers and the open's ms unchanged
+        Player.SendRender();
         Model.Changed += OnStatus;
         Model.ItemSlotUnregistered += ClearBinding;
         Mark?.Invoke("controller-init");

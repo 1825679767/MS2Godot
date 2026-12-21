@@ -132,12 +132,13 @@ public partial class AlphaRenderCheck : Node
     /// (true) or the shimmer option off (false).</summary>
     bool? shimmerView;
     bool shimmerOccluded;   // the views made now run the fastshimmer mode 0 (ShimmerPass.Occlude)
+    Viewport.Msaa viewMsaa = Viewport.Msaa.Disabled;   // the views made now multisample (the antialiasing option's 3D msaa)
     readonly List<SubViewport> shimmerViews = new();
 
     SubViewport View(uint mask)
     {
         int size = shimmerView == null ? Size : ShimmerSize;
-        var vp = new SubViewport { Size = new Vector2I(size, size), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Disabled };
+        var vp = new SubViewport { Size = new Vector2I(size, size), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = viewMsaa };
         vp.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black } });
         AddChild(vp);
         var cam = new Camera3D { Name = "Cam", CullMask = mask, Current = true, Fov = 40, Compositor = Ms2Bloom.GammaOut() };   // the game's gamma conversion for views without bloom
@@ -782,19 +783,26 @@ public partial class AlphaRenderCheck : Node
     /// quad in front of the haze keeps its own 0.5.</summary>
     async System.Threading.Tasks.Task ShimmerOccluded()
     {
-        foreach (var vp in shimmerViews) vp.QueueFree();
-        shimmerViews.Clear();
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        RenderingServer.GlobalShaderParameterSet("ms2_shimmer", new Vector4(0, 600, 450, 0));
-        int from = cases.Count;
-        shimmerView = true;
-        shimmerOccluded = true;
-        Field("field_shimmer_occluded", 1u, Grey(0.5f, "field: the scene in front of the haze is not bent"),
-            LeftHalf(Quad("bg", 0, 4)), Haze(Quad("h", 0.5f, 4), 0, 1), RightHalf(Emit(Quad("o", 1f, 4), 0.5f, 0.5f, 0.5f)));
-        shimmerView = null;
-        shimmerOccluded = false;
-        for (int i = 0; i < 6; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        CheckCases(from);
+        // without and with multisampling, one at a time (mode 0's depth texture is one for the process): with it the depth the
+        // occluder pass reads is only filled by Godot's resolve, which the view's Ms2Bloom asks for (Ms2Bloom.SyncDepth)
+        foreach (var (msaa, name) in new[] { (Viewport.Msaa.Disabled, "field_shimmer_occluded"), (Viewport.Msaa.Msaa4X, "field_shimmer_occluded_msaa4x") })
+        {
+            foreach (var vp in shimmerViews) vp.QueueFree();
+            shimmerViews.Clear();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            RenderingServer.GlobalShaderParameterSet("ms2_shimmer", new Vector4(0, 600, 450, 0));
+            int from = cases.Count;
+            shimmerView = true;
+            shimmerOccluded = true;
+            viewMsaa = msaa;
+            Field(name, 1u, Grey(0.5f, "field: the scene in front of the haze is not bent"),
+                LeftHalf(Quad("bg", 0, 4)), Haze(Quad("h", 0.5f, 4), 0, 1), RightHalf(Emit(Quad("o", 1f, 4), 0.5f, 0.5f, 0.5f)));
+            shimmerView = null;
+            shimmerOccluded = false;
+            viewMsaa = Viewport.Msaa.Disabled;
+            for (int i = 0; i < 6; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            CheckCases(from);
+        }
     }
 
     static ModelMesh Mesh(ModelMesh m, int alphaFlags, int zFlags = 15) { m.AlphaFlags = alphaFlags; m.ZFlags = zFlags; return m; }

@@ -12,7 +12,7 @@ namespace Ms2.Net.Packets;
 /// (<see cref="ItemReader.ReadItem(ByteReader, int, int, ProtocolProfile)"/>). An id the item data does not know reads no body
 /// (CItem::FUN_140523c40 fails, :2749), so <see cref="Item"/> is null.</item>
 /// <item>4: remove. i64 uid.</item>
-/// <item>5: purchase notice. i64 uid, i32 value (the client shows it as an item event; no stock change).</item>
+/// <item>5: obtained notice. i64 uid, i32 count (a stored stack's item event, the chat's take-item line; no stock change).</item>
 /// <item>7: update. i64 uid, i32 amount.</item>
 /// <item>8: end of list. The GMS2 server sends it; the client has no case for it and ignores it. No body.</item>
 /// </list>

@@ -299,6 +299,7 @@ public partial class LiveSession : Node
         WireGuideItemListeners();
         Items.Added += RequestUgcItemIcon;
         Items.Updated += RequestUgcItemIcon;
+        Items.Hold = Furnishing.Hold = Pets.Inventory.Hold = CubeNotices;
     }
 
     /// <summary>
@@ -2434,6 +2435,8 @@ public partial class LiveSession : Node
             bool check = LiveCheck || LogPackets;      // the skipped body's check runs in live checks only
             if (check && m is ItemMessage.Remove rm) lastRemovedItem = Items.Get(rm.Uid);
             Items.Apply(m);
+            // CItem::ReadFromStream starts a UGC look's downloads before the held notice (scenestategame.cpp:2826-2833)
+            if (m is ItemMessage.Add { Item: { } heldAdd } && CubeNotices.Held) RequestUgcItemIcon(heldAdd);
             if (m is ItemMessage.Update { Item: null, Uid: not 0 } u && r.Available != 0) { if (check) CheckSkippedUpdate(r, u.Uid); }
             else if (r.Available != 0) GD.PushWarning($"live: item {Describe(m)} !! {r.Available} bytes left");
             else if (LogPackets) GD.Print("live: item " + Describe(m));
@@ -3343,6 +3346,7 @@ public partial class LiveSession : Node
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
         EndOwnStateRecords();
         DropTreeWatering();     // the watering facts are the field's
+        CubeNotices.DropOwnPc();   // a new MyPC starts with m_n15e4 0 (mypc.cpp:879)
         if (player != null && IsInstanceValid(player))
         {
             player.SwimEffectsFree();

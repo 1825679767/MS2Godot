@@ -295,6 +295,22 @@ public class HudSystemBundleTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    // UIBuildBtnGuide is a UIHeadUpDisplay (uibuildbtnguide.h:7): m_2c = 8 (uiheadupdisplay.cpp:33), no UIDialog paths
+    [Test]
+    [GameData]
+    public void BuildBtnGuideIsAHeadUpDisplayNotADialog()
+    {
+        var c = new BuildBtnGuideController();
+        var h = HudTests.Load(c, HudTests.Model());
+        Assert.That(h.RT.Errors, Is.Empty);
+        Assert.That(c.IsDialogEntity, Is.False, "no dialog close-all, Esc walk, drag bar or tween");
+        Assert.That(c.LoadLayer, Is.EqualTo(CommonDepth.Damage));
+        Assert.That(h.Player.HostLayer, Is.EqualTo(CommonDepth.Damage), "its movie is hosted in the head-up layer");
+        var list = new UiController[] { c };
+        Assert.That(DialogGates.AnyDialogShown(list), Is.False, "no open dialog for the HUD gates");
+        Assert.That(DialogGates.AnyClosable(list), Is.False, "close-all does not count it");
+    }
+
     // UILoginNotice::OnLoadComplete (@0x140ea61d0) ends with SendNoticeDialog (@0x140ea64e0); OnClickCreateButton (@0x140ea6540) opens 0x4eea and closes
     [Test]
     [GameData]
