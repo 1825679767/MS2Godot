@@ -139,10 +139,12 @@ public class OptionDividerTests
     }
 
     /// <summary>A slider row's tooltip is on a hover area over its label (the client's slider keeps its tooltip for its
-    /// value bubble): the mouse at the label's centre reaches the area, which carries the row's tip.</summary>
-    [Test]
+    /// value bubble), and a dropdown row's label shows the tip too, as the client's do: the mouse at the label's text
+    /// reaches the area, which carries the row's tip; a dropdown's area ends before the dropdown.</summary>
+    [TestCase(OwnRowKind.Slider)]
+    [TestCase(OwnRowKind.Choice)]
     [GameData]
-    public void SliderLabelHoverReachesTheTipArea()
+    public void LabelHoverReachesTheTipArea(OwnRowKind kind)
     {
         var store = new GameOptionTests.Store();
         var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(store));
@@ -153,7 +155,7 @@ public class OptionDividerTests
         foreach (var (index, at) in map)
         {
             if (d.GetPageByIndex(index) is not OwnOptionPage page) continue;
-            var row = page.Rows.FirstOrDefault(r => r.Kind == OwnRowKind.Slider && !string.IsNullOrEmpty(r.Tip));
+            var row = page.Rows.FirstOrDefault(r => r.Kind == kind && !string.IsNullOrEmpty(r.Tip));
             if (row.Name == null) continue;
             GameOptionTests.SelectAt(h, at.Opt, at.Cat);
             var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
@@ -163,7 +165,14 @@ public class OptionDividerTests
             Assert.That(area, Is.Not.Null, $"{row.Name} has a hover area");
             if (Num(h, label, "y") > 400) continue;   // under the pane's mask without a scroll
             var r = p.Call(label, "getBounds", p.Stage);
-            double x = Num(h, r, "x") + Num(h, r, "width") / 2, y = Num(h, r, "y") + Num(h, r, "height") / 2;
+            double x = Num(h, r, "x") + Num(h, r, "width") / 2;
+            if (kind == OwnRowKind.Choice)
+            {
+                x = Num(h, r, "x") + 8;
+                var dd = h.Invoke(tab, "getChildByName", row.Name);
+                Assert.That(Num(h, area, "x") + Num(h, area, "width"), Is.LessThanOrEqualTo(Num(h, dd, "x")), $"{row.Name}: ends before the dropdown");
+            }
+            double y = Num(h, r, "y") + Num(h, r, "height") / 2;
             bool reached = false;
             for (AsDisplayObject t = p.MouseTarget(x, y); t != null; t = t.Parent) reached |= t == area;
             Assert.That(reached, Is.True, $"{row.Name}: the mouse at its label ({x:F0},{y:F0}) reaches the hover area");

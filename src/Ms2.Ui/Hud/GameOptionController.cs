@@ -92,6 +92,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 BuildOwnTab(opening);
             bool opened = Dialog.Call(name, args);
             AdjustTabAfterConfig(tabIdx);
+            clientRowsStale = true;
             DimSearchRows(tabIdx);
             return opened;
         }
@@ -108,6 +109,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             finally
             {
                 initMovieTab = 0;
+                clientRowsStale = true;
                 DimSearchRows(tabIdx);
             }
         }
@@ -149,11 +151,6 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     static readonly string[] SliderTemplateProps = { "offsetLeft", "offsetRight", "snapping" };
 
-    /// <summary>Our own page list entry: one more button after the movie's own, with one category, whose tab is built from
-    /// the Graphics tab's parts only when it is first opened (<see cref="BuildOwnTab"/>). The movie's own entries, groups
-    /// and tab instances are left as they are; the entry's group goes in at the button's position, so the groups after it
-    /// (the account group, which has no button) keep following their buttons. Returns the movie index of the tab (the
-    /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     /// <summary>The bar (export_buttonbar, a CLIK ButtonBar with a fixed buttonWidth) draws only the buttons that fit its
     /// width (ButtonBar.drawLayout): with our entries added, a data set with wider buttons (98 px on a 630 px bar) would
     /// lose the last one. Narrows buttonWidth
@@ -170,6 +167,12 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Set(option, "buttonWidth", Math.Ceiling(width / count - sp) - 1);
     }
 
+    /// <summary>Our own page list entry: one more button after the movie's own, with one category (or one more entry of a
+    /// client button's side list: <see cref="AddListEntry"/>), whose tab is built from the Graphics tab's parts only when it
+    /// is first opened (<see cref="BuildOwnTab"/>). The movie's own entries, groups
+    /// and tab instances are left as they are; the entry's group goes in at the button's position, so the groups after it
+    /// (the account group, which has no button) keep following their buttons. Returns the movie index of the tab (the
+    /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     public int AddOwnTab(IOwnOptionTab tab)
     {
         // the same page again is a new load that did not pass through OnLoadComplete
@@ -291,8 +294,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         LabelToSlider = 23, SliderToLine = 23, LineToDropdown = 12, DropdownToLabel = 6, DropdownPitch = 35,
         DropdownToLine = 42, DropdownLabelGap = 12, GroupLabelToRow = 29, RowToNote = 27, NoteToRow = 29, NoteToLine = 31,
         NoteX = 46, ControlRightX = 185, CustomInputX = 395, SplitBelowInstrument = 83, SplitToNextRow = 7;
-    /// <summary>The client's grey one-line text (a lock's reason under its row).</summary>
-    const uint NoteColor = 0x8c8c8c;
+    /// <summary>A lock's reason under its row: the grey the client gives text that is not available (the offline members
+    /// of the guild and club lists: GuildMemberRenderer, ClubMemberRenderer).</summary>
+    const uint NoteColor = 0x707070;
 
     static readonly string[] DropdownTemplateProps =
     {
@@ -751,11 +755,13 @@ public sealed class GameOptionController : UiController, IOptionTab
                 case OwnRowKind.Choice:
                     double dy = RowY(LineToDropdown);
                     bool hasSecondary = !string.IsNullOrEmpty(row.SecondaryName);
-                    if (Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, dy + DropdownToLabel, labelX) is { } lbl && !hasSecondary)
+                    var lbl = Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, dy + DropdownToLabel, labelX);
+                    if (lbl != null && !hasSecondary)
                     {
                         double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
                         if (!double.IsNaN(tw) && tw > runLabelW) runLabelW = tw;
                     }
+                    if (lbl != null) AddTipArea(lbl, row, children, Add, textOnly: true);   // the label shows the tip too
                     if (dropdown != null && NewMovieControl(dropdown.Class.Name) is AsDisplayObject dd)
                     {
                         Host.Set(dd, "name", row.Name);
@@ -838,18 +844,21 @@ public sealed class GameOptionController : UiController, IOptionTab
         return end;
     }
 
-    /// <summary>The name of the hover area over a slider row's label (it carries the row's tooltip).</summary>
+    /// <summary>The name of the hover area over a slider or dropdown row's label (it carries the row's tooltip).</summary>
     public static string TipAreaName(string control) => control + "TipArea";
 
     /// <summary>A transparent client component the size of <paramref name="label"/>, over it, carrying the row's tooltip
-    /// (the TooltipManager registers any UIComponent with tooltipData when it reaches the stage).</summary>
-    void AddTipArea(AsTextField label, in OwnRow row, Dictionary<string, object> children, Action<AsDisplayObject> add)
+    /// (the TooltipManager registers any UIComponent with tooltipData when it reaches the stage); with
+    /// <paramref name="textOnly"/> only as wide as the text, not the field (a dropdown sits right of it).</summary>
+    void AddTipArea(AsTextField label, in OwnRow row, Dictionary<string, object> children, Action<AsDisplayObject> add,
+        bool textOnly = false)
     {
         if (string.IsNullOrEmpty(row.Tip) || NewMovieControl("scaleform.clik.core.UIComponent") is not AsDisplayObject area) return;
         string name = TipAreaName(row.Name);
         Host.Set(area, "name", name);
         children[name] = area;
         double w = Rt.ToNumber(Host.Get(label, "width")), h = Rt.ToNumber(Host.Get(label, "height"));
+        if (textOnly && Rt.ToNumber(Host.Get(label, "textWidth")) + 4 is var tw && tw < w) w = tw;   // 4: the field's gutters
         if (Host.Get(area, "graphics") is { } g && !Rt.IsNullish(g))
         {
             Host.Invoke(g, "beginFill", 0.0, 0.0);
@@ -1103,9 +1112,10 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     // ---- row and section resets, the search bar (ours, not the client's) --------------------------------------------
 
-    const double SearchBarH = 26, SearchGap = 6, DimmedAlpha = 0.35;
+    const double SearchBarH = 26, SearchGap = 6, SearchButtonInset = 2, DimmedAlpha = 0.35;
     const uint DeleteKey = 46, EnterKey = 13;
-    const string SearchInputName = "m_optionSearch", SearchHitsName = "m_optionSearchHits";
+    const string SearchInputName = "m_optionSearch", SearchHitsName = "m_optionSearchHits",
+        SearchButtonName = "m_optionSearchGo";
     /// <summary>The search field's placeholder: the client's common search field text, as the inventory's
     /// search field shows it.</summary>
     internal const string SearchPlaceholderKey = "$s_common_input_search_default";
@@ -1114,7 +1124,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <paramref name="height"/> (never above it).</summary>
     internal static double CentredOn(double y, double height, double h) => y + Math.Max(0, (height - h) / 2);
 
-    Func<object[], object> rowResetClick, rowResetKey, searchChanged, searchKey, searchPicked, searchFrame;
+    Func<object[], object> rowResetClick, rowResetKey, searchChanged, searchKey, searchPicked, searchFrame, searchFocus, searchGo;
     AsObject searchInput, searchHits;
     readonly List<OptionSearchHit> searchResults = new();
     /// <summary>How many of the current search hits are the client tabs' own rows (the options check reads it).</summary>
@@ -1124,6 +1134,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     }
     string searchQuery = "";
     bool suppressSearchEvent;
+    /// <summary>The client rows are read again at the next search: a tab was shown since (it fills its dropdowns, the client
+    /// shows and hides rows) or the player came back to the field. Typing on reads no movie again.</summary>
+    bool clientRowsStale = true;
+    /// <summary>How often the client tabs were read into rows (tests).</summary>
+    internal int ClientRowReads { get; private set; }
     int pendingJumpTab;
     string pendingJumpControl;
 
@@ -1184,7 +1199,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             FillSearchHits();
             return;
         }
-        BuildClientRows();
+        BuildClientRows();   // the client rows' resets work without a search
         var reset = Host.Child("m_init");
         var apply = Host.Child("m_apply");
         if (reset == null || apply == null || !TryGetTemplates(out var tpl) || tpl.Dropdown == null) return;
@@ -1211,6 +1226,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Invoke(input, "validateNow");
         Host.Invoke(input, "addEventListener", "change", searchChanged ??= OnSearchChanged, false, 0, false);
         Host.Invoke(input, "addEventListener", "keyDown", searchKey ??= OnSearchKey, false, 0, false);
+        Host.Invoke(input, "addEventListener", "focusIn", searchFocus ??= _ => { clientRowsStale = true; return null; }, false, 0, false);
         searchInput = input;
 
         if (NewMovieControl(tpl.Dropdown.Class.Name) is { } dd)
@@ -1247,6 +1263,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 Host.Set(input, "width", ddW);
                 Host.Set(input, "height", ddH);
                 Host.Invoke(input, "validateNow");
+                AddSearchButton(e, input, left + ddW, y, ddH);
             }
             Host.Set(dd, "menuDirection", DropdownMenuDirection(y)); // the bottom bar: opens up
             Host.Invoke(dd, "addEventListener", "change", searchPicked ??= OnSearchPicked, false, 0, false);
@@ -1256,8 +1273,50 @@ public sealed class GameOptionController : UiController, IOptionTab
         }
     }
 
+    /// <summary>The search field's button, inside its right end as the inventory's search field has it: the options movie's
+    /// own small button (the movie has no search symbol) with a magnifier drawn in its label's colour. A click opens the
+    /// first hit, as Enter does.</summary>
+    void AddSearchButton(AsObject dialog, AsObject input, double right, double y, double size)
+    {
+        if (NewMovieControl("gameoption_btn_input") is not { } go) return;
+        Host.Set(go, "name", SearchButtonName);
+        double field = Rt.ToNumber(Host.Get(input, "width"));
+        size -= 2 * SearchButtonInset;   // inside the field's border, as the dropdown's arrow button
+        double width = Math.Round(size * 0.77);   // narrower than high: the prompt fits beside it
+        Host.Set(go, "x", right - SearchButtonInset - width);
+        Host.Set(go, "y", y + SearchButtonInset);
+        Host.Set(go, "width", width);
+        Host.Set(go, "height", size);
+        Host.Set(go, "focusable", false);
+        Host.Set(go, "label", "");
+        Host.Set(go, "tooltipData", Host.Obj(
+            ("className", "export_common_tooltip_tooltipText"), ("id", "Go to the first match"), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
+        Host.Invoke(dialog, "addChild", go);
+        Host.Invoke(go, "validateNow");
+        Host.Invoke(go, "addEventListener", "click", searchGo ??= OnSearchGo, false, 0, false);
+        double sx = Rt.ToNumber(Host.Get(go, "scaleX")), sy = Rt.ToNumber(Host.Get(go, "scaleY"));
+        if (sx > 0 && sy > 0 && NewMovieControl("flash.display.Shape") is { } glass && Host.Get(glass, "graphics") is AsObject g)
+        {
+            // drawn in screen units: the button's own scale is taken out again
+            Host.Set(glass, "scaleX", 1 / sx);
+            Host.Set(glass, "scaleY", 1 / sy);
+            var color = Host.Get(Host.Get(go, "textField"), "textColor");
+            Host.Invoke(g, "lineStyle", 2.0, Rt.IsNullish(color) ? 0xffffff : Rt.ToNumber(color), 1.0);
+            double left = (width - size) / 2;
+            Host.Invoke(g, "drawCircle", left + size * 0.44, size * 0.44, size * 0.18);
+            Host.Invoke(g, "moveTo", left + size * 0.57, size * 0.57);
+            Host.Invoke(g, "lineTo", left + size * 0.73, size * 0.73);
+            Host.Invoke(go, "addChild", glass);
+        }
+        // the typed text ends at the button, not under it (a text field's width is set in its own pixels, its scale not counted)
+        if (Host.Get(input, "textField") is AsTextField text && Rt.ToNumber(Host.Get(input, "scaleX")) is > 0 and var scale
+            && Rt.ToNumber(Host.Get(text, "scaleX")) is > 0 and var own)
+            Host.Set(text, "width", Math.Max(0, ((field - width - SearchButtonInset) / scale - Rt.ToNumber(Host.Get(text, "x"))) / own));
+    }
+
     void ForgetSearch()
     {
+        clientRowsStale = true;
         clientRows.Clear();
         clientRowData.Clear();
         clientResetNames.Clear();
@@ -1276,6 +1335,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (suppressSearchEvent || searchInput == null) return null;
         Host.RT.Guard("options search", () =>
         {
+            if (searchQuery.Length == 0) clientRowsStale = true;   // a new search
             searchQuery = (Rt.ToString(Host.Get(searchInput, "text")) ?? "").Trim();
             FillSearchHits();
             DimSearchRows(Dialog?.Tab ?? 0);
@@ -1287,9 +1347,17 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         if (args is { Length: > 0 } && !Rt.IsNullish(args[0]) && (uint)Rt.ToNumber(Host.Get(args[0], "keyCode")) == EnterKey
             && searchResults.Count > 0)
-            Host.RT.Guard("options search jump", () => JumpTo(searchResults[0]));
+            JumpToFirstHit();
         return null;
     }
+
+    object OnSearchGo(object[] _)
+    {
+        if (searchResults.Count > 0) JumpToFirstHit();
+        return null;
+    }
+
+    void JumpToFirstHit() => Host.RT.Guard("options search jump", () => JumpTo(searchResults[0]));
 
     object OnSearchPicked(object[] _)
     {
@@ -1319,7 +1387,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (searchHits == null || Dialog == null) return;
         if (searchQuery.Length > 0)
         {
-            BuildClientRows();   // a tab shown since fills its dropdowns, the client shows and hides rows
+            if (clientRowsStale) BuildClientRows();
             var found = OptionSearch.Find(Dialog, searchQuery, clientRowData);
             for (int i = 0; i < found.Count; i++)
                 if (TabReachable(found[i].TabIndex)) searchResults.Add(found[i]);
@@ -1424,6 +1492,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// (<see cref="OptionPage.ResetClientRow"/>); buttons only jump.</summary>
     void BuildClientRows()
     {
+        clientRowsStale = false;
+        ClientRowReads++;
         clientRows.Clear();
         clientRowData.Clear();
         clientResetNames.Clear();

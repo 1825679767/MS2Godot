@@ -1096,6 +1096,84 @@ public class GameOptionTests
         Assert.That(Rt.ToString(h.Get(fmt, "align")), Is.EqualTo("left"), "the placeholder starts at the left edge");
     }
 
+    /// <summary>The search field has a button inside its right end, as the inventory's search field: the mouse reaches it
+    /// there, the typed text ends before it, and a click opens the first hit's page as Enter does (nothing without a hit).</summary>
+    [TestCase(1282, 722)]
+    [TestCase(1920, 1080)]
+    [GameData]
+    public void SearchButtonOpensTheFirstHit(int stageW, int stageH)
+    {
+        var store = new Store();
+        var (h, host) = Load(0, stageW, stageH, setup: x => x.Dialog.AddOwnPages(store));
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        double N(object o, string p) => Rt.ToNumber(h.Get(o, p));
+        Tick();
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var go = h.Invoke(h.Entity, "getChildByName", "m_optionSearchGo") as AsDisplayObject;
+        Assert.That(go, Is.Not.Null, "the search field has its button");
+        Assert.That(N(go, "x") + N(go, "width"), Is.EqualTo(N(input, "x") + N(input, "width") - 2).Within(0.5), "at the field's right end, inside its border");
+        Assert.That(N(go, "y"), Is.EqualTo(N(input, "y") + 2).Within(0.5));
+        Assert.That(N(go, "height"), Is.EqualTo(N(input, "height") - 4).Within(0.5));
+        void Type(string text)
+        {
+            h.Set(input, "text", text);
+            h.Invoke(input, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+            Tick(2);
+        }
+        void Click()
+        {
+            h.Invoke(go, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click", true }));
+            Tick();
+        }
+        var p = h.Player;
+        AsObject Rect(object o) => (AsObject)p.Call((AsObject)o, "getBounds", p.Stage);
+        var r = Rect(go);
+        bool reached = false;
+        for (AsDisplayObject t = p.MouseTarget(N(r, "x") + N(r, "width") / 2, N(r, "y") + N(r, "height") / 2); t != null; t = t.Parent) reached |= t == go;
+        Assert.That(reached, Is.True, "the mouse at its centre reaches the button, not the field under it");
+
+        int first = host.Dialog.Tab;
+        Click();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(first), "nothing searched: the button does nothing");
+        Type("readable font");
+        var text = Rect(h.Get(input, "textField"));
+        Assert.That(N(text, "x") + N(text, "width"), Is.LessThanOrEqualTo(N(r, "x") + 1), "the typed text ends at the button");
+        Assert.That(N(text, "x") + N(text, "width"), Is.EqualTo(N(r, "x")).Within(4), "and has all the room up to it");
+        Click();
+        Assert.That(host.Dialog.GetPageByIndex(host.Dialog.Tab), Is.SameAs(host.Dialog.PageOf(OwnOptionTab.Accessibility)));
+        Assert.That(host.Log, Has.None.EqualTo("apply True"), "the button does not enable Apply");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>Typing on in the search reads the client tabs once, at the search's first letter: the rows found stay the
+    /// same objects until a tab is opened.</summary>
+    [Test]
+    [GameData]
+    public void TypingOnDoesNotReadTheClientTabsAgain()
+    {
+        var store = new Store();
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPages(store));
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        void Type(string text)
+        {
+            h.Set(input, "text", text);
+            h.Invoke(input, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+        }
+        Tick();
+        int start = host.Movie.ClientRowReads;
+        Type("s");
+        Assert.That(host.Movie.ClientRowReads, Is.EqualTo(start + 1), "a new search reads the tabs");
+        Type("so");
+        Type("sou");
+        Assert.That(host.Movie.ClientRowReads, Is.EqualTo(start + 1), "typing on does not");
+        Assert.That(host.Movie.ShowTab(host.Dialog.MovieIndex(7)), Is.True);
+        Tick();
+        Type("soun");
+        Assert.That(host.Movie.ClientRowReads, Is.EqualTo(start + 2), "a tab opened since is read");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The search bar sits between Defaults and Apply; it lists the matching rows of every page, dims the open
     /// page's other rows and opens a picked row's page. Right-click or Delete on a row resets that row.</summary>
     [Test]
