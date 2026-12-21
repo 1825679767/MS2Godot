@@ -977,7 +977,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("screenshot_map_name", "m_screenshotMapName", "Map name in screenshot file names",
                 "Adds the map name to the file name. Applies at once."),
             B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
-                "Shift with the key saves the scene only. With path tracing that shot is noisier. Applies at once.", def: true),
+                "Scene only; noisier with path tracing. Applies at once.", def: true),
         }),
         (OwnOptionTab.Interface, "Accessibility", new[]
         {
