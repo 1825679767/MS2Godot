@@ -86,8 +86,8 @@ public class ServerExtensionTests {
         var w = new ByteWriter();
         answer.Write(w, ProtocolProfile.Kms2525);
         var bytes = w.ToArray();
-        Assert.That(bytes.Length, Is.EqualTo(17));
-        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 1, 0x01)));
+        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad and WebLogin, two bit bytes");
+        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x01, 0x01)));
         Assert.That(ResponseVersion.Read(new ByteReader(bytes), ProtocolProfile.Kms2525), Is.EqualTo(answer));
         var garbage = bytes.Concat(new byte[] { 0 }).ToArray();
         Assert.Throws<InvalidDataException>(() => ResponseVersion.Read(new ByteReader(garbage), ProtocolProfile.Kms2525));
@@ -172,7 +172,7 @@ public class ServerExtensionTests {
     [Test] public async Task AnOfferingServersLoadComesWithTheList() {
         var srv = new FakeServer(1, 2, offer: ExtensionSet.Of(ServerExtension.ChannelLoad));
         var (answer, version, _, agreed) = await ServerListFrom(srv, s => s.Write(LoadFrame(srv)));
-        Assert.That(version.Length, Is.EqualTo(17), "ResponseVersion and the request block");
+        Assert.That(version.Length, Is.EqualTo(18), "ResponseVersion and the request block (two bit bytes: ChannelLoad and WebLogin)");
         Assert.That(agreed.Has(ServerExtension.ChannelLoad), Is.True);
         Assert.That(answer.ChannelLoad, Is.EqualTo(new Dictionary<int, int> { [1] = 80, [2] = 5 }));
     }
@@ -188,7 +188,7 @@ public class ServerExtensionTests {
     [Test] public async Task AnOfferOfOnlyUnknownBitsAgreesOnNothing() {
         var srv = new FakeServer(1, 2, offer: new ExtensionSet(1UL << 40));
         var (answer, version, _, agreed) = await ServerListFrom(srv, s => s.Write(LoadFrame(srv)));
-        Assert.That(version.Length, Is.EqualTo(17), "the client still says what it has");
+        Assert.That(version.Length, Is.EqualTo(18), "the client still says what it has");
         Assert.That(agreed.IsEmpty);
         Assert.That(answer.ChannelLoad, Is.Null);
     }

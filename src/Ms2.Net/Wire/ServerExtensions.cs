@@ -9,6 +9,9 @@ namespace Ms2.Net.Wire;
 public enum ServerExtension {
     /// <summary>Per-channel load in the channel lists (extension command ChannelLoad).</summary>
     ChannelLoad = 0,
+    /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
+    /// there, never into a game packet (Ms2.Net.WebLogin).</summary>
+    WebLogin = 8,
 }
 
 /// <summary>A set of extension bits. Bits past 63 are dropped: none is defined, and a reader ignores bits it does not know.</summary>
@@ -16,7 +19,7 @@ public readonly record struct ExtensionSet(ulong Bits) {
     public static readonly ExtensionSet Empty = new(0);
 
     /// <summary>The extensions this client build has: what it asks a server that offers extensions for.</summary>
-    public static readonly ExtensionSet Implemented = Of(ServerExtension.ChannelLoad);
+    public static readonly ExtensionSet Implemented = Of(ServerExtension.ChannelLoad, ServerExtension.WebLogin);
 
     public bool IsEmpty => Bits == 0;
 

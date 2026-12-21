@@ -134,6 +134,10 @@ public sealed class LoginClient {
     public Action OnVersionResult { get; init; }
     /// <summary>CSceneStateMulti::OnWaitingTicketUpdate @0x14174f8d0 (scenestatemulti.cpp:733-763): called with the queue position on RecvOp::WaitingTicketUpdate.</summary>
     public Action<int> OnWaitingTicketUpdate { get; init; }
+    /// <summary>The HTTP client of the web login (<see cref="WebLogin.FetchAsync"/>); null is the process's, with the system's trust.</summary>
+    public System.Net.Http.HttpClient WebLoginHttp { get; init; }
+    /// <summary>The https address the login server offered for the web login (extension command WebLogin) on this connection.</summary>
+    string webLoginUrl;
     public LoginClient(TcpTransport transport) { this.transport = transport; }
 
     /// <summary>
@@ -166,9 +170,15 @@ public sealed class LoginClient {
                     deadline = Environment.TickCount64 + timeoutMs;
                     break;
                 }
-                case Inbound.RequestLogin:
-                    await transport.SendAsync(BuildLogin(ServerListType, user, password, machineId), ct);
+                case Inbound.Extension:
+                    TakeWebLoginOffer(p);
                     break;
+                case Inbound.RequestLogin: {
+                    var (login, refusal) = await LoginPacketAsync(ServerListType, user, password, machineId, ct);
+                    if (refusal != null) return new ServerListAnswer(null, refusal);
+                    await transport.SendAsync(login, ct);
+                    break;
+                }
                 case Inbound.LoginResult:
                     var result = LoginResult.Read(p.Reader());
                     if (!result.Success) return new ServerListAnswer(null, result);
@@ -220,6 +230,29 @@ public sealed class LoginClient {
     /// type follows the command as in all 14 recorded logins (command 2 carries 1, command 1 carries 0), the language is "EN", the local IPv4 is the connected
     /// socket's, the nonce is random per login and the trailer is 2 (the newer recorded series).
     /// </summary>
+    bool WebLoginAgreed => (transport.Session?.Extensions ?? ExtensionSet.Empty).Has(ServerExtension.WebLogin);
+
+    /// <summary>Keeps the web login address of an Extension packet, on a connection that agreed on WebLogin only.</summary>
+    void TakeWebLoginOffer(RawPacket p) {
+        if (WebLoginAgreed && WebLogin.ReadOffer(p) is { } url) webLoginUrl = url;
+    }
+
+    /// <summary>
+    /// The answer to RequestLogin. A connection that agreed on WebLogin (and has no GMS2 launcher ticket, which is sent as before) gets a ticket from the offered
+    /// https address and sends the ticket form; the password is never sent on it, and a ticket that cannot be had is the refusal
+    /// returned. Any other connection sends <see cref="BuildLogin"/> as before.
+    /// </summary>
+    async Task<(IOutPacket login, LoginResult refusal)> LoginPacketAsync(byte type, string user, string password, byte[] machineId, CancellationToken ct) {
+        if ((Ticket != null && transport.Profile.IsGms2) || !WebLoginAgreed) return (BuildLogin(type, user, password, machineId), null);
+        var answer = await WebLogin.FetchAsync(webLoginUrl, user, password, WebLoginHttp, ct);
+        if (!answer.Ok) return (null, answer.Refusal);
+        if (!transport.Profile.IsGms2) return (WebLogin.TicketForm(type, answer.Ticket, type == ServerListType ? (short) 0 : Channel, machineId), null);
+        return (new ResponseLogin(type, user, "", (short) (type == CharacterListType ? 1 : 0), machineId, 0, 0, "EN") {
+            Ticket = answer.Ticket, AccountId = answer.AccountId, LocalIp = transport.LocalIPv4,
+            Nonce = System.Security.Cryptography.RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue), Trailer = 2,
+        }, null);
+    }
+
     ResponseLogin BuildLogin(byte type, string user, string password, byte[] machineId) {
         if (Ticket == null || !transport.Profile.IsGms2) return new ResponseLogin(type, user, password, type == ServerListType ? (short) 0 : Channel, machineId, 0, 0, "en");
         return new ResponseLogin(type, user, password, (short) (type == CharacterListType ? 1 : 0), machineId, 0, 0, "EN") {
@@ -266,9 +299,15 @@ public sealed class LoginClient {
                     deadline = Environment.TickCount64 + timeoutMs;
                     break;
                 }
-                case Inbound.RequestLogin:
-                    await transport.SendAsync(BuildLogin(CharacterListType, user, password, machineId), ct);
+                case Inbound.Extension:
+                    TakeWebLoginOffer(p);
                     break;
+                case Inbound.RequestLogin: {
+                    var (login, refusal) = await LoginPacketAsync(CharacterListType, user, password, machineId, ct);
+                    if (refusal != null) return new LoginOutcome(refusal, list);
+                    await transport.SendAsync(login, ct);
+                    break;
+                }
                 case Inbound.LoginResult:
                     result = LoginResult.Read(p.Reader());
                     if (!result.Success) return new LoginOutcome(result, list);

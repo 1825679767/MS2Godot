@@ -57,20 +57,44 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 5 | Session resume (~60 s hold, rejoin into the field) | Fork holds the session; client rejoins with a resume token | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
 | 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
-| 8 | Modern login: TLS, tokens, password never in a game packet, optional 2FA | Fork (login server); client | Retail ResponseLogin |
+| 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
 
 Notes for the later items:
 
-- **Login (bit 8).** The bits are agreed before any login packet. Once bit 8 is agreed on the login connection, the next bytes on
-  the socket are a TLS client hello from our client, and the fork answers in TLS; the password then goes in an extension command
-  inside TLS, never in ResponseLogin. A server without bit 8 gets the retail login. A token from the TLS login replaces the
-  password on later connections.
 - **Session resume (bit 5)** sits beside the retail reconnect (ReconnectionOptions, which the server can already turn on). The
   extension carries the resume token; without it the retail path stays.
 - **Compression (bit 6)** must be agreed before the first compressed packet: the fork only compresses after it has read the
   request block, which comes before any game packet.
 - **Balance tables (bit 9).** The client checks a table version so a stock server or an older fork leaves the client's data alone.
+
+## Login by HTTPS ticket (bit 8)
+
+The game socket stays plain: there is no TLS on it. The password goes over HTTPS to the server's web endpoint, which gives back a
+one-use ticket, and only the ticket goes into the login packet.
+
+- Offer: the login server offers bit 8 on login connections only, and only when it has an https address for tickets
+  (fork: `LOGIN_TICKET_URL`). Game connections never offer it.
+- Server to client: extension command 2, `unicode string url`, sent right after ResponseVersion and before RequestLogin, only on a
+  connection that agreed on bit 8. The client takes it only then, and only an `https:` address.
+- The client answers RequestLogin by posting `{"id": <the login id as it would go into ResponseLogin>, "password": ...}` (JSON)
+  to the address, with .NET's HttpClient: the system's certificate store and its default checks, nothing overridden. The answer
+  is `{"code": 0, "ticket": ..., "account": ...}`, or `{"code": n, "message": ...}` with the login server's own refusal code (3
+  for a wrong password or an id that cannot log in, the same answer either way).
+- The ticket goes into the retail ticket form of ResponseLogin (WriteLoginB, classobject.cpp:147): `u8 type, unicode ticket` in
+  the id's place, `unicode ""` in the hardware id's (the password's) place, `i16 login type, i32 0, 16 bytes machine id, i32
+  machine value, i32 client value`, no language. On a GMS2 profile it goes into the launcher ticket form with the account. Each
+  login connection (the server list one and the character list one) gets its own ticket.
+- Tickets on the fork: `m2t.` and 32 random bytes in base64url, bound to the account, good for one login within 60 s. Failed
+  tries are limited per id and per address (HTTP 429). A bad, used or expired ticket gets LoginResult 16 (the passport notice).
+  `PASSWORD_LOGIN=false` refuses the password form, so only tickets log in; it is on by default for the original client.
+- Failures are refused logins with the existing notices, and the password is never sent in their place: a refusal code from the
+  endpoint is that LoginResult; an HTTP error, a TLS failure, a timeout, an answer without a ticket, a non-https address or an
+  offer without an address is LoginResult 16 with the HTTP status (0 for none) as its error number; a connection the network
+  refuses is the login's connect error box with its socket error.
+- A server without bit 8 (every stock server) gets the retail password form, byte for byte. The launcher ticket (`--ticket`) is
+  unchanged.
+- Not in this step: two-factor codes, TLS on the game socket, a launcher web page.
 
 ## Logout (bit 1, reserved)
 
