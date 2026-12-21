@@ -113,6 +113,16 @@ public sealed class OwnOptionSlice
     public readonly OwnOptionTab Tab;
     readonly IExperimentalStore store;
     readonly ExperimentalOptionPage.Option[] bools;
+    ExperimentalOptionPage.OptionApplies savedApplies;
+
+    /// <summary>The latest a change stored since the last call takes effect (<see cref="ExperimentalOptionPage.OptionApplies.Now"/>
+    /// when none waits for a map or a restart); the next call starts over.</summary>
+    public ExperimentalOptionPage.OptionApplies TakeSavedApplies()
+    {
+        var a = savedApplies;
+        savedApplies = ExperimentalOptionPage.OptionApplies.Now;
+        return a;
+    }
     readonly ExperimentalOptionPage.IntOption[] ints;
     readonly ExperimentalOptionPage.SliderOption[] sliders;
     readonly ExperimentalOptionPage.ChoiceOption[] choices;
@@ -769,14 +779,18 @@ public sealed class OwnOptionSlice
         return 0;
     }
 
-    /// <summary>OK / Apply: stores only changed unlocked rows of this tab; unchanged ones are never written.</summary>
+    /// <summary>OK / Apply: stores only changed unlocked rows of this tab; unchanged ones are never written. The latest
+    /// a stored change takes effect is kept for <see cref="TakeSavedApplies"/>.</summary>
     public void Save()
     {
         if (!loaded) return;
         List<KeyValuePair<string, bool>> changed = null;
         for (int i = 0; i < bools.Length; i++)
             if (shown[i] && locks[i] == null && values[i] != stored[i])
+            {
                 (changed ??= new()).Add(new(bools[i].Key, values[i]));
+                if (bools[i].Applies > savedApplies) savedApplies = bools[i].Applies;
+            }
         List<KeyValuePair<string, int>> changedInts = null;
         for (int i = 0; i < ints.Length; i++)
             if (intShown[i] && intLocks[i] == null && intValues[i] != intStored[i])
@@ -874,8 +888,14 @@ public static class ExperimentalOptionPage
         OwnOptionTab.Lighting,
     };
 
-    /// <summary>A check-box choice: its settings key, check box control name, label, note, and Reset default.</summary>
-    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false);
+    /// <summary>When a saved change takes effect: at once, on the next map (the field reads it when it builds), or after a
+    /// restart (read once at start). OK / Apply says so for the last two (<see cref="GameOptionDialog.SaveAll"/>).</summary>
+    public enum OptionApplies { Now, NextMap, Restart }
+
+    /// <summary>A check-box choice: its settings key, check box control name, label, note, Reset default and when a change
+    /// takes effect.</summary>
+    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false,
+        OptionApplies Applies = OptionApplies.Now);
 
     /// <summary>An action button (invokes <see cref="IExperimentalStore.InvokeAction"/> when clicked).</summary>
     public readonly record struct ActionItem(string Key, string Control, string Label, string Note);
@@ -974,8 +994,9 @@ public static class ExperimentalOptionPage
     /// <summary>One entry inside a section: either a boolean check box or an integer control.</summary>
     public readonly record struct SectionItem(Option? Bool, IntOption? Int);
 
-    static SectionItem B(string key, string control, string label, string note, bool def = false) =>
-        new(new Option(key, control, label, note, def), null);
+    static SectionItem B(string key, string control, string label, string note, bool def = false,
+        OptionApplies applies = OptionApplies.Now) =>
+        new(new Option(key, control, label, note, def, applies), null);
     static SectionItem Drop(string key, string control, string label, string note, int def, string[] choices, int[] values, string customControl = null) =>
         new(null, new IntOption(key, control, label, note, IntKind.Dropdown, def, choices, values, customControl));
     static SectionItem Slide(string key, string control, string label, string note, int def, int min, int max, int step, string unit = "") =>
@@ -1054,22 +1075,22 @@ public static class ExperimentalOptionPage
         (OwnOptionTab.Lighting, "Lighting", new[]
         {
             B("day_night", "m_dayNight", "Day and night cycle",
-                "Time of day on towns and fields. Applies on the next map."),
+                "Time of day on towns and fields. Applies on the next map.", applies: OptionApplies.NextMap),
             B("rt_shadows", "m_rtShadows", "Ray traced shadows",
-                "Traced sun shadows. Applies on the next map."),
+                "Traced sun shadows. Applies on the next map.", applies: OptionApplies.NextMap),
             B("rt_ao", "m_rtAo", "Ray traced ambient occlusion",
-                "Traced shade in corners. Applies on the next map."),
+                "Traced shade in corners. Applies on the next map.", applies: OptionApplies.NextMap),
         }),
         (OwnOptionTab.Lighting, "Path Tracing", new[]
         {
             B("path_tracing", "m_pathTracing", "Path tracing",
-                "Traced light, shadows and bounces. Applies after a restart."),
+                "Traced light, shadows and bounces. Applies after a restart.", applies: OptionApplies.Restart),
             B("pt_ray_reconstruction", "m_ptRayReconstruction", "DLSS Ray Reconstruction",
-                "Your plugin denoises the trace. Applies on the next map."),
+                "Your plugin denoises the trace. Applies on the next map.", applies: OptionApplies.NextMap),
             B("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
-                "Needs Ray Reconstruction on. Applies on the next map."),
+                "Needs Ray Reconstruction on. Applies on the next map.", applies: OptionApplies.NextMap),
             B("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
-                "Skill glows light the scene. Applies on the next map."),
+                "Skill glows light the scene. Applies on the next map.", applies: OptionApplies.NextMap),
         }),
         // ---- Sound: Basic Settings (SoundOptionPage) and Output ----
         (OwnOptionTab.SoundOutput, "Output", new[]
@@ -1281,7 +1302,8 @@ public static class ExperimentalOptionPage
         (OwnOptionTab.Backup, "Backup & Support", new[]
         {
             B("update_check", "m_updateCheck", "Check for client updates",
-                "Fetches release list once a day. Applies after a restart.", def: false),
+                "Fetches release list once a day. Applies after a restart.", def: false,
+                applies: OptionApplies.Restart),
         }),
         // ---- Controls: Gamepad Settings (GamePadOptionPage, or our entry without the pad feature) ----
         (OwnOptionTab.GamePad, "Gamepad", new[]

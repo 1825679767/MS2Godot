@@ -1022,14 +1022,27 @@ public sealed class GameOptionDialog
         else SaveAll();
     }
 
-    /// <summary>UIGameOptionDialog::FUN_141943ec0 (@0x141943ec0): every page saves, the option file is written, then every page's vfunc_11.</summary>
+    /// <summary>UIGameOptionDialog::FUN_141943ec0 (@0x141943ec0): every page saves, the option file is written, then every page's vfunc_11.
+    /// Ours: a stored row of ours that takes effect only after a restart raises the client's restart notice (0x84e
+    /// s_gameoption_restart_warning, which the client raises on Apply for its own restart rows, gameoption.cpp:1344); one
+    /// that takes effect on the next map, and none needing a restart, raises <see cref="NextMapNoticeKey"/> in the same
+    /// notice box. A row that applies at once says nothing, as the client's rows do.</summary>
     public void SaveAll()
     {
         foreach (var p in pages.Values.ToList()) p.Save();
         Host.SaveGameSettings();
         foreach (var p in pages.Values.ToList()) p.AfterSave();
+        var applies = ExperimentalOptionPage.OptionApplies.Now;
+        foreach (var p in pages.Values)
+            if (p.Extras?.TakeSavedApplies() is { } a && a > applies) applies = a;
+        if (applies == ExperimentalOptionPage.OptionApplies.Restart) Host.Notice(0x84e);
+        else if (applies == ExperimentalOptionPage.OptionApplies.NextMap) Host.TextNotice(Host.OwnText(NextMapNoticeKey));
         Host.SendBuddyMode20();
     }
+
+    /// <summary>Our notice when a stored row of ours takes effect on the next map (the client has no such notice: its
+    /// shadow level change took effect on the next field without a word).</summary>
+    public const string NextMapNoticeKey = "$s_ms2godot_options_next_map";
 
     /// <summary>UIGameOptionDialog::FUN_141943d80 (@0x141943d80): every page drops its changes.</summary>
     public void DropAllChanges()

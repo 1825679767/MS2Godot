@@ -369,6 +369,63 @@ public class GameOptionDialogTests
         Assert.That(t.Selected["m_rtShadows"], Is.True);
     }
 
+    /// <summary>OK / Apply tells when stored rows of ours take effect, in the client's notice box: a row read only at start
+    /// raises the client's restart notice (0x84e), a row the next map reads raises one next-map notice, both together only
+    /// the restart notice, a row that applies at once and an Apply with nothing changed say nothing.</summary>
+    [Test]
+    public void ApplyRaisesTheRestartOrNextMapNoticeOnce()
+    {
+        var (d, h, _, store) = OpenWithOwn(13, new Store());
+        var t = h.T;
+        string nextMap = "text " + Ms2.Formats.World.GameStrings.OwnFlashText[GameOptionDialog.NextMapNoticeKey];
+        List<string> Notices() => h.Log.Where(l => l.StartsWith("notice ", StringComparison.Ordinal) || l.StartsWith("text ", StringComparison.Ordinal)).ToList();
+        void Apply() { h.Log.Clear(); d.Call("OnSave"); }
+
+        Show(d, OwnOptionTab.Lighting);
+        t.Selected["m_dayNight"] = true;
+        t.Selected["m_rtAo"] = true;
+        Apply();
+        Assert.That(Notices(), Is.EqualTo(new[] { nextMap }), "two next-map rows: one notice");
+        Apply();
+        Assert.That(Notices(), Is.Empty, "nothing changed");
+
+        Reopen(d, OwnOptionTab.Lighting);
+        t.Selected["m_pathTracing"] = true;
+        t.Selected["m_rtShadows"] = true;
+        Apply();
+        Assert.That(Notices(), Is.EqualTo(new[] { "notice 84e" }), "a restart row wins over a next-map row");
+
+        Show(d, OwnOptionTab.Camera);
+        t.Selected["m_quickPropFade"] = !t.Selected["m_quickPropFade"];
+        Apply();
+        Assert.That(store.Saves, Does.Contain("quick_prop_fade=" + t.Selected["m_quickPropFade"]));
+        Assert.That(Notices(), Is.Empty, "a row that applies at once");
+
+        Show(d, OwnOptionTab.Backup);
+        t.Selected["m_updateCheck"] = true;
+        Apply();
+        Assert.That(Notices(), Is.EqualTo(new[] { "notice 84e" }), "the update check is read at start");
+    }
+
+    /// <summary>Each check box's apply kind agrees with its tooltip's caveat line: "after a restart" only on the rows that
+    /// raise the restart notice, "on the next map" only on the next-map rows, so the notice and the text cannot drift.</summary>
+    [Test]
+    public void AppliesAgreesWithTheTooltip()
+    {
+        int restart = 0, nextMap = 0;
+        foreach (var (tab, header, items) in ExperimentalOptionPage.PageSections)
+            foreach (var it in items)
+            {
+                if (it.Bool is not { } o) continue;
+                string tip = OptionTooltips.Of(o.Key) ?? "";
+                Assert.That(tip.Contains("after a restart"), Is.EqualTo(o.Applies == ExperimentalOptionPage.OptionApplies.Restart), $"{o.Key} restart");
+                Assert.That(tip.Contains("on the next map"), Is.EqualTo(o.Applies == ExperimentalOptionPage.OptionApplies.NextMap), $"{o.Key} next map");
+                if (o.Applies == ExperimentalOptionPage.OptionApplies.Restart) restart++;
+                if (o.Applies == ExperimentalOptionPage.OptionApplies.NextMap) nextMap++;
+            }
+        Assert.That((restart, nextMap), Is.EqualTo((2, 6)));
+    }
+
     /// <summary>A choice the store does not show (Ray Reconstruction without the denoiser plugin) has no row: the layout
     /// leaves its check box and note out, the rest keep their order, and its value is never read, filled, reset or stored.</summary>
     [Test]
