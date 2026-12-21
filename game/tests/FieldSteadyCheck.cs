@@ -131,10 +131,26 @@ public partial class FieldSteadyCheck : Node
     /// monologues' first-line window when the field has npcs with balloons on the monologue timers.</summary>
     static double WarmUp(Field f)
     {
+        WarmBores(f);
         if (f.FindChild("NpcEmoticons", true, false) is not NpcEmoticons e || e.Monologue is not { } m || e.MonologueNpcs == 0) return MinWarm;
         double s = Math.Max(MinWarm, ((double)m.IntervalMs + m.RandomMs + m.ShowTimeMs) / 1000 + 1);
         GD.Print($"field steady: {e.MonologueNpcs} npcs with balloons, monologue warm-up {s:0.#} s");
         return s;
+    }
+
+    /// <summary>
+    /// The own pc's bore clips are built at their first play (ActionAnims.Played, cached per weapon prefix and name) when the
+    /// bore timer (20 s) picks one at random: the run's floor would count each one the first time it plays. Every entry of the
+    /// BORE list is built here, so the run counts only what grows again (a 14000 frame run with no warm-up built bore_a, bore_b
+    /// and bore_c once each, +3 objects, and nothing more).
+    /// </summary>
+    static void WarmBores(Field f)
+    {
+        if (FindPlayer(f) is not Player p || p.Anims == null) return;
+        int n = p.Anims.Count(Ms2Godot.Movement.ActionAnims.Act.Bore), built = 0;
+        for (int i = 0; i < n; i++)
+            if (p.Anims.Played(p.Anims.EntryName(Ms2Godot.Movement.ActionAnims.Act.Bore, i), p.WeaponPrefix) != null) built++;
+        GD.Print($"field steady: {built} of {n} bore clips built before the run");
     }
 
     /// <summary>Nodes in the tree by class, script and parent name, and the live tracked wrappers by type.</summary>
