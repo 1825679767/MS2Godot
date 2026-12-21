@@ -206,6 +206,38 @@ public class OptionDividerTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The reason line under a locked row starts below the row's control, a dropdown's too (its text touched the
+    /// box's lower edge, at the 27 a check box takes).</summary>
+    [Test]
+    [GameData]
+    public void LockReasonClearsItsRow()
+    {
+        var store = new GameOptionTests.Store();
+        foreach (var ch in ExperimentalOptionPage.Choices) store.Locks[ch.Key] = "Not available here.";
+        foreach (var o in ExperimentalOptionPage.Options) store.Locks[o.Key] = "Not available here.";
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(store));
+        int dropdowns = 0, checks = 0;
+        foreach (var (index, at) in GameOptionTests.MapTabs(h, host))
+        {
+            GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+            if (host.Dialog.GetPageByIndex(index)?.Extras?.Rows is not { Count: > 0 } rows) continue;
+            var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+            foreach (var r in rows)
+            {
+                if (r.Kind is not (OwnRowKind.Choice or OwnRowKind.Check)
+                    || h.Invoke(tab, "getChildByName", ExperimentalOptionPage.NoteName(r.Name)) is not AsDisplayObject note
+                    || h.Invoke(tab, "getChildByName", r.Name) is not AsDisplayObject row) continue;
+                double step = Num(h, note, "y") - Num(h, row, "y");
+                if (r.Kind == OwnRowKind.Check) { checks++; Assert.That(step, Is.EqualTo(27).Within(0.01), r.Name); continue; }
+                dropdowns++;
+                Assert.That(step, Is.GreaterThanOrEqualTo(Num(h, row, "height")), $"{r.Name}: its reason starts under the box");
+            }
+        }
+        Assert.That(dropdowns, Is.GreaterThan(5));
+        Assert.That(checks, Is.GreaterThan(5));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>With the instrument row shown (feature 10), the non-KR configUI hides the Sound page's m_splitJobSound and
     /// the character volume had no line above it: the line comes back at the instrument row's y + 83 (its KR place) and the
     /// character volume label 7 under it, as the KR page draws them (a build that keeps the line and has no character

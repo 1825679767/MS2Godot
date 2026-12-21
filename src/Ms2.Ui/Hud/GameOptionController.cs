@@ -289,13 +289,13 @@ public sealed class GameOptionController : UiController, IOptionTab
     // label 7 lower (the slider 23 under its label, the next line 23 under the slider); a dropdown 12 under its line
     // (its label 6 lower, the next 35 lower, the next line 42 under the last: the Graphics tab's m_optimalHide and the
     // Language tab's rows); a group label as a slider's label, its first row 29 under it. A page of ours starts as the
-    // Sound tab does (its first check box at 14). A lock's note sits 27 under its row. A client tab whose own sliders sit
-    // wider keeps its own two slider steps (PageSliderSteps: Camera and Interface, label 15 under the line, line 33 under
-    // the slider).
+    // Sound tab does (its first check box at 14). A lock's note sits 27 under its row, 32 under a
+    // dropdown (a taller box, whose edge the text touched at 27). A client tab whose own sliders sit wider keeps its own
+    // two slider steps (PageSliderSteps: Camera and Interface, label 15 under the line, line 33 under the slider).
     const double FirstLineY = 3, LineToCheck = 11, CheckPitch = 32, CheckToLine = 34, CheckH = 31, LineToLabel = 7,
         LabelToSlider = 23, SliderToLine = 23, LineToDropdown = 12, DropdownToLabel = 6, DropdownPitch = 35,
-        DropdownToLine = 42, DropdownLabelGap = 12, GroupLabelToRow = 29, RowToNote = 27, NoteToRow = 29, NoteToLine = 31,
-        NoteX = 46, DropdownWidth = 210, SplitBelowInstrument = 83, SplitToNextRow = 7;
+        DropdownToLine = 42, DropdownLabelGap = 12, GroupLabelToRow = 29, RowToNote = 27, DropdownToNote = 32,
+        NoteToRow = 29, NoteToLine = 31, NoteX = 46, DropdownWidth = 210, SplitBelowInstrument = 83, SplitToNextRow = 7;
     /// <summary>A lock's reason under its row: the grey the client gives text that is not available (the offline members
     /// of the guild and club lists: GuildMemberRenderer, ClubMemberRenderer).</summary>
     const uint NoteColor = 0x707070;
@@ -821,7 +821,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     break;
                 case OwnRowKind.Note:
                     // a lock's reason: one line of the client's grey text under the greyed row
-                    double ny = lastY + RowToNote;
+                    double ny = lastY + (lastKind == OwnRowKind.Choice ? DropdownToNote : RowToNote);
                     if (Text(row.Name, row.Text, ny, lastKind == OwnRowKind.Check ? NoteX : labelX) is { } note)
                     {
                         Host.Set(note, "textColor", NoteColor);
