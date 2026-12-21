@@ -230,12 +230,28 @@ public class AsDisplayObject : AsEventDispatcher
     [As] public double scaleX
     {
         get { var s = Math.Sqrt(Matrix.A * Matrix.A + Matrix.B * Matrix.B); return Matrix.A * Matrix.D - Matrix.B * Matrix.C < 0 && Matrix.A < 0 ? -s : s; }
-        set { if (double.IsNaN(value)) return; double cur = Math.Sqrt(Matrix.A * Matrix.A + Matrix.B * Matrix.B); double rot = cur == 0 ? 0 : Math.Atan2(Matrix.B, Matrix.A); var m = Matrix; m.A = value * Math.Cos(rot); m.B = value * Math.Sin(rot); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
+        set { if (double.IsNaN(value)) return; var m = Matrix; (m.A, m.B) = ScaleColumn(m.A, m.B, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
     }
     [As] public double scaleY
     {
         get => Math.Sqrt(Matrix.C * Matrix.C + Matrix.D * Matrix.D);
-        set { if (double.IsNaN(value)) return; double cur = Math.Sqrt(Matrix.C * Matrix.C + Matrix.D * Matrix.D); double rot = cur == 0 ? 0 : Math.Atan2(-Matrix.C, Matrix.D); var m = Matrix; m.C = -value * Math.Sin(rot); m.D = value * Math.Cos(rot); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
+        set { if (double.IsNaN(value)) return; var m = Matrix; (m.D, m.C) = ScaleColumn(m.D, m.C, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
+    }
+    /// <summary>
+    /// A column of the 2x2 (<paramref name="along"/> on the diagonal, <paramref name="across"/> off it) set to length
+    /// <paramref name="value"/> with its direction kept: the scale setters' cos/sin of the held rotation, as the direction's
+    /// own ratios. DisplayObjectBase::SetXScale / SetYScale (@0x1425f6760, sfr_gfx_06.cpp:1238) scale the stored matrix
+    /// through ASCharacter_MatrixScaleAndRotate2x2 (:144) by the rotation's delta (0 for a scale set), so a mirrored column
+    /// (along &lt; 0, across 0) keeps across exactly 0; cos/sin of atan2(0, -1) = pi left scale x 1.2e-16 there (a mask set
+    /// billions of pixels wide was then no longer axis-aligned). A zero column takes the rotation 0; a length past the
+    /// double range takes the trigonometric form.
+    /// </summary>
+    static (double Along, double Across) ScaleColumn(double along, double across, double value)
+    {
+        double cur = Math.Sqrt(along * along + across * across);
+        if (cur == 0) return (value, 0);
+        if (!double.IsFinite(cur)) { double rot = Math.Atan2(across, along); return (value * Math.Cos(rot), value * Math.Sin(rot)); }
+        return (value * (along / cur), value * (across / cur));
     }
     [As] public double scaleZ { get => rare?.ScaleZ ?? 1; set { var r = Rare; r.ScaleZ = value; r.Held3x3 = null; r.Is3D = true; } }
     [As] public double rotation
