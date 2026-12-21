@@ -28,6 +28,20 @@ public static class NightModeOptions
     /// changes the gain smoothly instead of clicking.</summary>
     public const float RampSeconds = 0.1f;
 
+    /// <summary>The longest frame one ramp step counts (1/60 s): a long frame right after a toggle (the options dialog's
+    /// own save and close) would otherwise take most of the ramp in one step and click, so a ramp is always at least
+    /// RampSeconds * 60 = 6 frames, and longer in time below 60 fps.</summary>
+    public const float MaxRampStepSeconds = 1f / 60f;
+
+    /// <summary>The compressor's Mix one frame of <paramref name="deltaSeconds"/> later on its way from
+    /// <paramref name="mix"/> to <paramref name="target"/>: moves at most 1 / RampSeconds per second of the frame, the frame
+    /// clamped to <see cref="MaxRampStepSeconds"/>, and never past the target.</summary>
+    public static float RampStep(float mix, float target, double deltaSeconds)
+    {
+        float step = (float)Math.Clamp(deltaSeconds, 0.0, MaxRampStepSeconds) / RampSeconds;
+        return mix < target ? MathF.Min(target, mix + step) : MathF.Max(target, mix - step);
+    }
+
     /// <summary>The lowest threshold <see cref="ThresholdFor"/> gives (the main volume at 0 or near it).</summary>
     public const float MinThresholdDb = -60f;
 

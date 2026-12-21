@@ -79,4 +79,34 @@ public class NightModeOptionsTests
         Assert.That(NightModeOptions.AttackUs, Is.InRange(20f, 200f), "engine minimum 20 us");
         Assert.That(NightModeOptions.RampSeconds, Is.InRange(0.05f, 0.2f), "a toggle fades, short enough to feel at once");
     }
+
+    [Test]
+    public void ALongFrameMovesTheFadeOneShortStepOnly()
+    {
+        // the options OK frame runs 30-70 ms; a fade driven by the raw frame time jumped most of the way in one frame
+        float most = NightModeOptions.MaxRampStepSeconds / NightModeOptions.RampSeconds;
+        Assert.That(most, Is.EqualTo(1f / 6f).Within(1e-6f), "at most 1/6 of the fade per frame");
+        Assert.That(NightModeOptions.RampStep(0f, 1f, 0.5), Is.LessThanOrEqualTo(1f / 6f + 1e-6f), "half a second frame, fading in");
+        Assert.That(NightModeOptions.RampStep(1f, 0f, 0.07), Is.GreaterThanOrEqualTo(5f / 6f - 1e-6f), "70 ms frame, fading out");
+        Assert.That(NightModeOptions.RampStep(0f, 1f, 1.0 / 120), Is.EqualTo(1f / 12f).Within(1e-6f), "a short frame steps by its own time");
+        Assert.That(NightModeOptions.RampStep(0.5f, 1f, -1.0), Is.EqualTo(0.5f), "no step back in time");
+    }
+
+    [Test]
+    public void TheFadeTakesAtLeastSixFramesAndNeverOvershoots()
+    {
+        foreach (double frame in new[] { 1.0 / 240, 1.0 / 60, 0.035, 0.07, 1.0 })
+        {
+            float mix = 0f; int frames = 0;
+            while (mix < 1f && frames < 1000) { mix = NightModeOptions.RampStep(mix, 1f, frame); frames++; }
+            Assert.That(mix, Is.EqualTo(1f), $"in, {frame * 1000:0.#} ms frames");
+            Assert.That(frames, Is.GreaterThanOrEqualTo(6), $"in, {frame * 1000:0.#} ms frames");
+            frames = 0;
+            while (mix > 0f && frames < 1000) { mix = NightModeOptions.RampStep(mix, 0f, frame); frames++; }
+            Assert.That(mix, Is.EqualTo(0f), $"out, {frame * 1000:0.#} ms frames");
+            Assert.That(frames, Is.GreaterThanOrEqualTo(6), $"out, {frame * 1000:0.#} ms frames");
+        }
+        Assert.That(NightModeOptions.RampStep(0.95f, 1f, 1.0 / 60), Is.EqualTo(1f), "lands on the target");
+        Assert.That(NightModeOptions.RampStep(0.05f, 0f, 1.0 / 60), Is.EqualTo(0f), "lands on the target");
+    }
 }

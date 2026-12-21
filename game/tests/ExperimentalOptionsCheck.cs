@@ -399,6 +399,12 @@ public partial class ExperimentalOptionsDriver : Node
         SoundMix.Shared.Apply(v);
         SoundBuses.Sync();
         if (System.MathF.Abs(NightMode.Threshold - NightModeOptions.ThresholdFor(v.MainVolume)) > 0.01f) Fail($"main back: night mode threshold {NightMode.Threshold}");
+        // a long frame right after a toggle (the options OK saves, closes and re-lays out) moves the fade by one short step
+        // only: two frames after a toggle, each 150 ms long, it is at most 2/6 of the way, never at the end
+        await HitchedToggle(false);
+        await NightModeOnMaster("hitched toggle off", false);
+        await HitchedToggle(true);
+        await NightModeOnMaster("hitched toggle on", true);
         // force a non-unity effect gain (the default mix may leave it at 1, where own-gain-only reads the same), then a mute
         int effectBus = AudioServer.GetBusIndex(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect));
         float effectDb = AudioServer.GetBusVolumeDb(effectBus);
@@ -406,6 +412,10 @@ public partial class ExperimentalOptionsDriver : Node
         AudioServer.SetBusVolumeDb(effectBus, effectDb - 6f);
         float effect = SoundBuses.ChainGain(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect)), combat = SoundBuses.ChainGain(SoundBuses.Combat);
         float effectOwn = SoundBuses.BusGain(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect)), wantCombat = SoundBuses.BusGain(SoundBuses.Combat) * effect;
+        // a leaving ambient voice starts its fade on Master at its level through its own chain
+        StringName envBus = SoundBuses.Of(SoundFades.EnvironmentCategory);
+        float fadeCombat = AmbientSounds.FadeStartLinear(-6f, SoundBuses.Combat), fadeEnv = AmbientSounds.FadeStartLinear(-6f, envBus);
+        float wantFadeCombat = Mathf.DbToLinear(-6f) * SoundBuses.BusGain(SoundBuses.Combat) * effectOwn, wantFadeEnv = Mathf.DbToLinear(-6f) * SoundBuses.BusGain(envBus);
         AudioServer.SetBusMute(effectBus, true);
         float combatMuted = SoundBuses.ChainGain(SoundBuses.Combat);
         AudioServer.SetBusVolumeDb(effectBus, effectDb);
@@ -413,6 +423,25 @@ public partial class ExperimentalOptionsDriver : Node
         if (System.MathF.Abs(effect - effectOwn) > 0.001f) Fail($"effect chain gain {effect}, want its own gain (it sends to Master)");
         if (System.MathF.Abs(combat - wantCombat) > 0.001f || combat >= SoundBuses.BusGain(SoundBuses.Combat) * 0.6f) Fail($"combat chain gain {combat} with the effect bus 6 dB down, want combat {SoundBuses.BusGain(SoundBuses.Combat)} x effect {effect} = {wantCombat}");
         if (combatMuted != 0f) Fail($"combat chain gain {combatMuted} with the effect bus muted, want 0");
+        if (System.MathF.Abs(fadeCombat - wantFadeCombat) > 0.001f) Fail($"ambient fade start on the combat bus {fadeCombat} with the effect bus 6 dB down, want -6 dB x combat x effect = {wantFadeCombat}");
+        if (System.MathF.Abs(fadeEnv - wantFadeEnv) > 0.001f) Fail($"ambient fade start on the environment bus {fadeEnv}, want -6 dB x environment = {wantFadeEnv}");
+    }
+
+    async System.Threading.Tasks.Task HitchedToggle(bool on)
+    {
+        string where = on ? "hitched toggle on" : "hitched toggle off";
+        Settings.NightMode = on;
+        NightMode.Apply();
+        OS.DelayMsec(150);
+        await Frames(1);
+        float first = NightMode.Mix;
+        OS.DelayMsec(150);
+        await Frames(1);
+        float second = NightMode.Mix;
+        float most = 1f / 6f + 0.01f;
+        float done1 = on ? first : 1f - first, done2 = on ? second : 1f - second;
+        if (done1 > most || done2 > 2f * most || done2 <= 0f || done2 >= 1f || !NightMode.On)
+            Fail($"{where}: Mix {first} then {second} after two 150 ms frames, want at most 1/6 of the fade per frame");
     }
 
     void CheckStoredInts(string where, bool changed)

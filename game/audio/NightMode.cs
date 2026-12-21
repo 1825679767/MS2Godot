@@ -8,23 +8,28 @@ namespace Ms2Godot;
 /// Master bus while <see cref="Settings.NightMode"/> is on, none while off (the sound before the option). Our effect is
 /// found by reference, so other Master effects keep their places. A toggle never clicks: the compressor goes on at
 /// Mix 0 (its output is then exactly its input) and fades in over <see cref="NightModeOptions.RampSeconds"/>; turning off
-/// fades it out and takes it off the bus at Mix 0. The threshold follows the main volume
+/// fades it out and takes it off the bus at Mix 0. The fade steps once per frame with the frame's real time clamped to
+/// <see cref="NightModeOptions.MaxRampStepSeconds"/> (<see cref="NightModeOptions.RampStep"/>), so the long frame of the
+/// options dialog's OK cannot take it in one jump. The threshold follows the main volume
 /// (<see cref="NightModeOptions.ThresholdFor"/>), which the category buses carry before Master. Set when the option or the
-/// volumes change and by a tween during a ramp, never per frame otherwise; the compressor runs on the audio thread only.
+/// volumes change and per frame during a fade only; the compressor runs on the audio thread only.
 /// </summary>
 public static class NightMode
 {
     static AudioEffectCompressor compressor;
-    static Tween ramp;
     static float appliedThreshold = float.NaN;
+    static float rampTarget;
+    static SceneTree stepping;
+    static ulong lastStepUsec;
 
-    /// <summary>Starts the compressor's fade in or out for <see cref="Settings.NightMode"/>. Main thread only.</summary>
+    /// <summary>Starts the compressor's fade in or out for <see cref="Settings.NightMode"/>; a toggle during a fade turns
+    /// it around from where it is. Main thread only.</summary>
     public static void Apply()
     {
         bool on = Settings.NightMode;
-        int at = Index();
-        if (on && at < 0)
+        if (Index() < 0)
         {
+            if (!on) { StopStepping(); return; }
             compressor ??= new AudioEffectCompressor
             {
                 Ratio = NightModeOptions.Ratio,
@@ -32,43 +37,48 @@ public static class NightMode
                 AttackUs = NightModeOptions.AttackUs,
                 ReleaseMs = NightModeOptions.ReleaseMs,
             };
+            StopStepping();
             compressor.Mix = 0f;
             appliedThreshold = float.NaN;
             SyncThreshold();
             AudioServer.AddBusEffect(0, compressor, 0);
         }
-        else if (!on && at < 0) { StopRamp(); return; }
-        float target = on ? 1f : 0f;
-        if (ramp != null && ramp.IsValid() && ramp.IsRunning() && rampTarget == target) return;
-        StopRamp();
-        if (compressor.Mix == target) { if (!on) Remove(); return; }
+        rampTarget = on ? 1f : 0f;
+        if (compressor.Mix == rampTarget) { StopStepping(); if (!on) Remove(); return; }
+        if (stepping != null) return;
         if (Engine.GetMainLoop() is not SceneTree tree)
         {
-            compressor.Mix = target;
+            compressor.Mix = rampTarget;
             if (!on) Remove();
             return;
         }
-        rampTarget = target;
-        float seconds = NightModeOptions.RampSeconds * System.MathF.Abs(target - compressor.Mix);
-        ramp = tree.CreateTween();
-        ramp.SetPauseMode(Tween.TweenPauseMode.Process);
-        ramp.SetIgnoreTimeScale(true);
-        ramp.TweenProperty(compressor, MixProperty, target, seconds);
-        if (!on) ramp.TweenCallback(Callable.From(Remove));
+        stepping = tree;
+        lastStepUsec = Time.GetTicksUsec();
+        tree.ProcessFrame += Step;
     }
 
-    static readonly NodePath MixProperty = "mix";
-    static float rampTarget;
-
-    static void StopRamp()
+    /// <summary>One fade step per frame, hooked to the tree's process frame only while a fade runs.</summary>
+    static void Step()
     {
-        if (ramp != null && ramp.IsValid()) ramp.Kill();
-        ramp = null;
+        ulong now = Time.GetTicksUsec();
+        double delta = (now - lastStepUsec) / 1e6;
+        lastStepUsec = now;
+        if (compressor == null) { StopStepping(); return; }
+        compressor.Mix = NightModeOptions.RampStep(compressor.Mix, rampTarget, delta);
+        if (compressor.Mix != rampTarget) return;
+        StopStepping();
+        if (rampTarget == 0f) Remove();
+    }
+
+    static void StopStepping()
+    {
+        if (stepping == null) return;
+        if (GodotObject.IsInstanceValid(stepping)) stepping.ProcessFrame -= Step;
+        stepping = null;
     }
 
     static void Remove()
     {
-        ramp = null;
         int at = Index();
         if (at >= 0) AudioServer.RemoveBusEffect(0, at);
     }
@@ -89,7 +99,7 @@ public static class NightMode
     public static bool On => Index() >= 0;
 
     /// <summary>True while a fade in or out runs.</summary>
-    public static bool Ramping => ramp != null && ramp.IsValid() && ramp.IsRunning();
+    public static bool Ramping => stepping != null;
 
     /// <summary>The compressor's Mix now (0 when there is none).</summary>
     public static float Mix => compressor?.Mix ?? 0f;

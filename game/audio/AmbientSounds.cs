@@ -342,6 +342,11 @@ public partial class AmbientSounds : Node3D
         decoded.Clear();
     }
 
+    /// <summary>The level a leaving ambient voice starts its fade at on Master: its own volume times its bus chain
+    /// (environment, or combat then effect for an effect-slot combat sound). Master's background scale goes on applying
+    /// after the move to Master, so it is not counted here.</summary>
+    public static float FadeStartLinear(float volumeDb, StringName bus) => Mathf.DbToLinear(volumeDb) * SoundBuses.ChainGain(bus);
+
     void FadeOutOnLeave()
     {
         if (GetTree()?.Root is not { } root || !root.IsInsideTree()) return;
@@ -352,9 +357,7 @@ public partial class AmbientSounds : Node3D
             var p = s.Player;
             if (p == null || !IsInstanceValid(p) || p.Stream == null || !s.On || Past(s)) continue;
             if (!p.Playing && !p.StreamPaused) continue;
-            // the level it had on its own bus chain (environment, or combat then effect for an effect-slot combat sound);
-            // Master's background scale goes on applying after the move to Master
-            float startLinear = Mathf.DbToLinear(p.VolumeDb) * SoundBuses.ChainGain(p.Bus);
+            float startLinear = FadeStartLinear(p.VolumeDb, p.Bus);
             if (startLinear <= 1e-6f) continue;
             host ??= EnsureFadeOutHost(root);
             if (host == null) return;
