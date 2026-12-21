@@ -163,9 +163,11 @@ public sealed class EnchantScrollBook
         CloseRequested?.Invoke();
     }
 
-    /// <summary>Clears cached scroll state and slot registration without raising CloseRequested (full session reset on return to login).</summary>
+    /// <summary>Clears cached scroll state, slot registration and the open window's flag without raising CloseRequested (the
+    /// session's or the character's leave).</summary>
     public void Clear()
     {
+        IsOpen = false;
         Reset();
         SlotRegistered = false;
         SlotOwner = 0;

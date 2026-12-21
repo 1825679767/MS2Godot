@@ -122,7 +122,7 @@ public partial class LiveSession
         r.Register(nameof(CubeNotices), CubeNotices.DropOwnPc);   // a held bulk build's notices go with the left session's MyPC
         r.Register(nameof(Storage), () => Storage.ResetAll());
         r.Register(nameof(LockBook), () => LockBook.Clear());
-        r.Register(nameof(BreakManager), () => BreakManager.ResetBreakMode());
+        r.Register(nameof(BreakManager), () => BreakManager.Clear());
         r.Register(nameof(EnchantBook), () => EnchantBook.Clear());
         r.Register(nameof(ScrollBook), () => ScrollBook.Clear());
         r.Register(nameof(Inventory), () => Inventory = null);

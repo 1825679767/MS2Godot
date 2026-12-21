@@ -157,6 +157,31 @@ public class SessionResetTests
         Assert.That(ran, Is.EqualTo(new[] { "alpha", "beta" }));
     }
 
+    /// <summary>The books' clears end an open dialog without its close: no flag stays for the next character, nothing is sent.</summary>
+    [Test]
+    public void DialogBooksClearTheirOpenFlagsAndSendNothing()
+    {
+        int sent = 0;
+        var breaks = new ItemBreakManager { Send = _ => sent++, DialogOpen = true, BreakInProgress = true, CanSendOptions = true };
+        var enchant = new ItemEnchantBook { Send = _ => sent++, IsOpen = true };
+        var scroll = new EnchantScrollBook { Send = _ => sent++, IsOpen = true };
+        var locks = new ItemLockBook { Send = _ => sent++, DialogOpen = true, Mode = 1 };
+
+        breaks.Clear();
+        enchant.Clear();
+        scroll.Clear();
+        locks.Clear();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(breaks.DialogOpen || breaks.BreakInProgress || breaks.CanSendOptions, Is.False, "item break");
+            Assert.That(enchant.IsOpen, Is.False, "enchant");
+            Assert.That(scroll.IsOpen, Is.False, "enchant scroll");
+            Assert.That(locks.DialogOpen, Is.False, "item lock");
+            Assert.That(sent, Is.Zero, "packets of a session that is gone");
+        });
+    }
+
     [Test]
     public void AllSessionCachesClearCleanlyAcrossTwoCycles()
     {

@@ -214,6 +214,18 @@ public sealed class ItemBreakManager
     /// <summary>ResetBreakMode: Mode0(0).</summary>
     public void ResetBreakMode() => SendMode0(0);
 
+    /// <summary>The state of a left session: type 0, no items, no dialog and no break in progress, with nothing sent (the server's
+    /// break state went with the session). The dialog's close clears the three flags only when the dialog is closed itself; a HUD
+    /// that goes with the dialog open does not.</summary>
+    public void Clear()
+    {
+        Type = 0;
+        pending.Clear();
+        Array.Clear(uids);
+        Array.Clear(counts);
+        DialogOpen = BreakInProgress = CanSendOptions = false;
+    }
+
     /// <summary>SendItemDismantleMode3: the start of the break.</summary>
     public bool SendMode3() { Send?.Invoke(ItemDismantleRequest.Start()); return true; }
 
