@@ -1018,6 +1018,10 @@ namespace Ms2.Avm2.Flash
         {
             AdvanceTime(ms);
             for (int i = 0; i < frames; i++) Frame();
+            // a game frame that reaches no movie frame still ends with MovieRoot::AdvanceFrame(false) (sfr_gfx_01i.cpp:4120),
+            // so a stage.invalidate() from its timers or from a host call since the last frame gets its render events before
+            // the draw (UpdateAllRenderNodes, :4123)
+            if (frames == 0) SendRender();
         }
 
         /// <summary>
@@ -1058,10 +1062,18 @@ namespace Ms2.Avm2.Flash
                 var fs = scrollWatch.ToArray(); scrollWatch.Clear();
                 foreach (var f in fs) RT.Guard("scroll", null, f, static t => t.CheckScroll());
             }
-            // MovieRoot::AdvanceFrame (@0x1424eb2f0, sfr_as3_16z.cpp:607-611), at the end of every MovieImpl::Advance
-            // (sfr_gfx_01i.cpp:3869): with StageInvalidated (+0x6e0, set only by Stage::invalidate) the render event chain
-            // is queued and run, and the flag is cleared after it, so a stage.invalidate() inside a render handler is
-            // dropped. Nothing set: one bool test, no dispatch.
+            SendRender();
+        }
+
+        /// <summary>
+        /// MovieRoot::AdvanceFrame (@0x1424eb2f0, sfr_as3_16z.cpp:607-611), at the end of every MovieImpl::Advance, with or
+        /// without a new frame (sfr_gfx_01i.cpp:4108, :4120), before the movie is drawn (UpdateAllRenderNodes, :4123): with
+        /// StageInvalidated (+0x6e0, set only by Stage::invalidate) the render event chain is queued and run, and the flag is
+        /// cleared after it, so a stage.invalidate() inside a render handler is dropped. Nothing set: one bool test, no dispatch.
+        /// Also for a host step the client runs inside an Advance (a dialog's OnLoadComplete, from the movie's loadComplete).
+        /// </summary>
+        public void SendRender()
+        {
             if (RenderInvalidated) { SendBroadcast("render"); RenderInvalidated = false; }
         }
 

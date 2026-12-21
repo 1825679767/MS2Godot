@@ -50,13 +50,14 @@ public partial class HudTests
         return m;
     }
 
-    internal static UiHost Load(UiController c, UiModel m)
+    /// <summary>Loads <paramref name="c"/>'s movie on a 1920x1080 stage and runs <paramref name="ticks"/> movie frames after the load.</summary>
+    internal static UiHost Load(UiController c, UiModel m, int ticks = 30)
     {
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, m);
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
-        for (int i = 0; i < 30; i++) p.Tick();
+        for (int i = 0; i < ticks; i++) p.Tick();
         TestContext.WriteLine($"{c.Movie}: calls [{string.Join(", ", h.Calls)}] unhandled [{string.Join(", ", h.Unhandled)}]");
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
         foreach (var (k, n) in rt.Missing) TestContext.WriteLine($"  missing: {k} x{n}");

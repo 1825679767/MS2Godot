@@ -114,6 +114,24 @@ public class FieldPropertyWeatherPhotoTests
         Assert.That(freeChanges, Is.EqualTo(new[] { false }));
     }
 
+    /// <summary>
+    /// OnLoadComplete's setState("other") (uiphotostudiomenudialog.cpp:71) narrows the menu bar and invalidates the stage; the
+    /// client's Advance that ran the load ends with the render events (MovieRoot::AdvanceFrame, sfr_gfx_01i.cpp:4108) before
+    /// its draw, so the bar is re-aligned to its narrow width before it first shows, not one movie frame later.
+    /// </summary>
+    [Test, GameData]
+    public void PhotoStudioMenuIsAlignedBeforeItsFirstFrame()
+    {
+        var c = new PhotoStudioMenuDialogController();
+        var h = HudTests.Load(c, HudTests.Model(), ticks: 0);
+        Assert.That(h.RT.Errors, Is.Empty);
+        var e = (Ms2.Avm2.Flash.AsDisplayObject)h.Entity;
+        double first = e.x, w = Ms2.Avm2.Rt.ToNumber(h.Get(e, "width"));
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(first, Is.EqualTo(e.x).Within(0.01), "the first drawn place is the settled one");
+        Assert.That(first, Is.EqualTo((1920 - w) / 2).Within(1), "centred by the narrow \"other\" width");
+    }
+
     /// <summary>Every weather type 1..7 maps to a CommonResource key whose XML exists and holds a weather part on both data sets.</summary>
     [Test, GameData]
     public void EveryWeatherTypeResolvesToAnEffectXmlWithWeatherPart()
