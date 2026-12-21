@@ -58,6 +58,7 @@ public static class SoundBuses
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
         NightMode.Apply();
+        AudioOutput.Apply();   // the Output rows: the saved device and the mono downmix
         ApplySpatialAudio();
     }
 
@@ -101,6 +102,7 @@ public static class SoundBuses
     /// <see cref="Settings.BgVolume"/> optionally attenuates Master volume while unfocused.</summary>
     public static void AppFocus(bool active)
     {
+        if (active) AudioOutput.OnWindowFocus();   // a chosen output device that came back or went away
         var mix = SoundMix.Shared;
         if (active == mix.AppActive) return;
         mix.SetBackgroundVolume(Settings.BgVolume);

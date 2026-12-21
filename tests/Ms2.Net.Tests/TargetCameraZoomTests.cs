@@ -130,6 +130,24 @@ public class TargetCameraZoomTests
     }
 
     [Test]
+    public void TheCameraSpeedOptionsScaleTheWheelAndTheHeldPush()
+    {
+        // the camera speed options (CameraSensitivity): the mouse's scales a wheel notch, the pad's a held zoom; 1 is the plain push
+        var plain = new TargetCameraZoom { Setting = new FieldCamera() };
+        plain.Reset();
+        plain.Update(Vector3.Zero, Yaw, Dt, 0, new View(), 1);
+        Assert.That(plain.Velocity, Is.EqualTo(2000f / 60).Within(0.01f), "the default is the push as before");
+        var wheel = new TargetCameraZoom { Setting = new FieldCamera(), WheelScale = 2f };
+        wheel.Reset();
+        wheel.Update(Vector3.Zero, Yaw, Dt, 0, new View(), 1);
+        Assert.That(wheel.Velocity, Is.EqualTo(2 * 2000f / 60).Within(0.01f), "a notch at 200 %");
+        var held = new TargetCameraZoom { Setting = new FieldCamera(), HeldScale = 0.5f, WheelScale = 3f };
+        held.Reset();
+        held.Update(Vector3.Zero, Yaw, Dt, -1, new View());
+        Assert.That(held.Velocity, Is.EqualTo(-0.5f * 2000f / 60).Within(0.01f), "a held zoom at 50 %; the wheel scale stays off it");
+    }
+
+    [Test]
     public void NotchesInOneFrameEachPush()
     {
         // at a low frame rate a fast turn lands several notches in one frame: each pushes, as over several 60 fps frames

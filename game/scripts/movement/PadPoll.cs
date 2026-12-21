@@ -136,6 +136,7 @@ public static class PadPoll
         r.FeatureEnabled = vibrationFeature == 1;
         r.PadEnabled = Enabled;
         r.VibrationEnabled = GameOptions.GamePad.Vibration;
+        r.Strength = Ms2.Formats.Options.PadOptions.RumbleOf(Settings.PadRumbleStrength);   // 1 by default, 0 = off
         r.AppActive = MoveInput.IsAppActive;
     }
 
@@ -165,6 +166,7 @@ public static class PadPoll
     {
         var pad = PadInput.Shared;
         if (keys != null) pad.Keys = keys;
+        PadInput.DeadZone = Ms2.Formats.Options.PadOptions.DeadZoneOf(Settings.PadDeadZone);   // the option, live (0.2 by default)
         // the option off: nothing read, the state cleared once (the cursor mode with it, also one a pulled pad kept)
         if (!Enabled)
         {

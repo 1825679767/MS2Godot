@@ -92,6 +92,7 @@ public partial class GameFlow : Node
         Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         Ui.FirstRunScaleBanner.Ensure(this); // one-time banner only when a fresh 1440p/4K install picked a readable UI scale
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
+        CrashReport.ShowIfCrashed();       // port extension: the box when the previous run ended without a clean quit
         Session.GameScene = GameScene;
         UiBridge.ToHost += OnHost;
         CharacterCreateScene.CharacterCreated += OnCreated;

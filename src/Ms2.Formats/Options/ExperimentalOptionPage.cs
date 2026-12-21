@@ -108,14 +108,19 @@ public sealed class OwnOptionSlice
     bool[] choiceShown;
     string[] choiceLocks;
     IReadOnlyList<(string Label, int Index)>[] choiceLists;
+    bool[] actionShown;
+    readonly Func<string, bool> actionAvailable;
     OwnRow[] layout;
     bool loaded;
     bool simpleMode;
 
-    public OwnOptionSlice(OwnOptionTab tab, IExperimentalStore store)
+    /// <param name="actionAvailable">Whether an action button of this tab has anything to do on this host (null: all do). A button
+    /// that is not available gets no row and no click; it is asked once, as the tab is first laid out.</param>
+    public OwnOptionSlice(OwnOptionTab tab, IExperimentalStore store, Func<string, bool> actionAvailable = null)
     {
         Tab = tab;
         this.store = store;
+        this.actionAvailable = actionAvailable;
         var meta = ExperimentalOptionPage.TabMetaOf(tab);
         bools = meta.Bools;
         ints = meta.Ints;
@@ -161,6 +166,8 @@ public sealed class OwnOptionSlice
         choiceLocks = new string[choices.Length];
         choiceLists = new IReadOnlyList<(string Label, int Index)>[choices.Length];
         bool isDefault = true;
+        actionShown = new bool[actions.Length];
+        for (int i = 0; i < actions.Length; i++) isDefault &= actionShown[i] = actionAvailable?.Invoke(actions[i].Key) ?? true;
         for (int i = 0; i < bools.Length; i++) isDefault &= shown[i] = store.Shown(bools[i].Key);
         for (int i = 0; i < ints.Length; i++) isDefault &= intShown[i] = store.Shown(ints[i].Key);
         for (int i = 0; i < sliders.Length; i++) isDefault &= sliderShown[i] = store.Shown(sliders[i].Key);
@@ -183,7 +190,7 @@ public sealed class OwnOptionSlice
         bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental);
         layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
-            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown,
+            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown, actionShown,
                 includeActions: !(simpleMode && Tab == OwnOptionTab.Interface),
                 lobbyBackupOnExperimental: simpleMode && Tab == OwnOptionTab.Experimental);
     }
@@ -205,8 +212,16 @@ public sealed class OwnOptionSlice
         if (ci >= 0) return choiceShown[ci];
         var activeActions = ActiveActions;
         for (int i = 0; i < activeActions.Length; i++)
-            if (activeActions[i].Key == key) return true;
+            if (activeActions[i].Key == key) return ActionAvailable(key);
         return false;
+    }
+
+    /// <summary>Whether action <paramref name="key"/> of this tab is shown (see the constructor's <c>actionAvailable</c>).</summary>
+    bool ActionAvailable(string key)
+    {
+        EnsureLayout();
+        for (int i = 0; i < actions.Length; i++) if (actions[i].Key == key) return actionShown[i];
+        return true;
     }
 
     /// <summary>Whether this tab has a shown dropdown row for choice <paramref name="key"/>.</summary>
@@ -631,6 +646,7 @@ public sealed class OwnOptionSlice
                 if (string.Equals(activeActions[i].Control, name, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(activeActions[i].Key, name, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!ActionAvailable(activeActions[i].Key)) return 0;
                     store.InvokeAction(activeActions[i].Key);
                     return 1;
                 }
@@ -754,13 +770,25 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ActionItem("clear_house_layout", "m_clearHouseLayout", "Clear house layout plan",
                 "Remove the plan's guide cubes."),
         }),
+        (OwnOptionTab.Camera, "Controller", new[]
+        {
+            new ActionItem(PadKeysAction, PadKeysControl, "Pad buttons...",
+                "Opens the game pad's key settings."),
+        }),
     };
 
     /// <summary>The settings backup buttons (the "Client" section): the ones lobby Simple Mode moves to Experimental.</summary>
     public static readonly ActionItem[] BackupActions = ActionSections[0].Items;
 
-    /// <summary>Every action button across all tabs.</summary>
+    /// <summary>The settings backup buttons (Export/Import, Interface "Client"): lobby Simple Mode moves these, and only these,
+    /// to a section of their own. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
     public static readonly ActionItem[] Actions = FlattenActions();
+
+    /// <summary>Every action button across all tabs (the key lookups).</summary>
+    static readonly ActionItem[] AllActionItems = FlattenActions(backupOnly: false);
+
+    /// <summary>The Controller section's button that opens the game pad key page (<see cref="CameraOptionPage"/>).</summary>
+    public const string PadKeysAction = "pad_keys", PadKeysControl = "m_padKeys";
 
     /// <summary>A float slider choice: its settings key, slider control, label, note, range, snap step, default and unit.</summary>
     public readonly record struct SliderOption(string Key, string Control, string Label, string Note,
@@ -865,6 +893,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         }),
 
         // ---- Sound (SoundOptionPage) ----
+        (OwnOptionTab.Sound, "Output", new[]
+        {
+            B("audio_mono", "m_audioMono", "Mono audio",
+                "Plays both channels in each ear. Applies at once."),
+        }),
         (OwnOptionTab.Sound, "Background audio", new[]
         {
             Slide("bg_volume", "m_bgVolume", "Background volume",
@@ -910,6 +943,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Follows at an even pace, no jumps. Applies at once."),
             B("camera_zoom_no_stop", "m_cameraZoomNoStop", "Zoom out in one go",
                 "No stop before the last zoom step. Applies at once."),
+            Slide("camera_mouse_sensitivity", "m_cameraMouseSensitivity", "Mouse camera speed",
+                "Wheel zoom and free camera look. Applies at once.",
+                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
+            B("camera_mouse_invert_y", "m_cameraMouseInvertY", "Invert mouse Y",
+                "Free and photo camera look up and down. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
@@ -919,6 +957,20 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "A jump under a ceiling falls at once. Applies at once.", false),
             B("stair_smooth", "m_stairSmooth", "Smooth stair steps",
                 "Model and camera glide over steps. Applies at once.", true),
+        }),
+        (OwnOptionTab.Camera, "Controller", new[]
+        {
+            Slide("camera_pad_sensitivity", "m_cameraPadSensitivity", "Pad camera speed",
+                "Right stick zoom. Applies at once.",
+                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
+            B("camera_pad_invert_y", "m_cameraPadInvertY", "Invert pad Y",
+                "Right stick up and down swap. Applies at once."),
+            Slide("pad_dead_zone", "m_padDeadZone", "Stick dead zone",
+                "Stick push that still reads as centred. Applies at once.",
+                PadOptions.DeadZoneDefaultPercent, PadOptions.DeadZoneMinPercent, PadOptions.DeadZoneMaxPercent, PadOptions.DeadZoneStepPercent, "%"),
+            Slide("pad_rumble_strength", "m_padRumbleStrength", "Rumble strength",
+                "Pad vibration strength; 0 % is off. Applies at once.",
+                PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----
@@ -956,6 +1008,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Buttons show [Enter] or [Esc]. Applies at once."),
             B("system_cursor", "m_systemCursor", "System cursor",
                 "OS draws the game cursor (no lag). Applies at once."),
+            Drop("cursor_size", "m_cursorSize", "Cursor size",
+                "Game and system cursor size. Applies at once.",
+                CursorSizeOptions.DefaultPercent, CursorSizeOptions.Labels, CursorSizeOptions.Percents),
             Drop("tooltip_delay", "m_tooltipDelay", "Tooltip delay",
                 "How long tooltips wait to show. Applies at once.",
                 0, new[] { "Classic", "Instant", "Smooth" }, new[] { 0, 1, 2 }),
@@ -1141,6 +1196,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
+        (OwnOptionTab.Sound, "Output", new[]
+        {
+            ChoiceOption.First("audio_device", "m_audioDevice", "Output device",
+                "Speakers or headphones to play on. Applies at once.", AudioOutputOptions.DefaultDevice),
+        }),
         (OwnOptionTab.Graphics, "Display", new[]
         {
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
@@ -1275,14 +1335,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return arr;
     }
 
-    static ActionItem[] FlattenActions()
+    static bool IsBackupSection(int i) => ActionSections[i].Tab == OwnOptionTab.Interface && ActionSections[i].Header == "Client";
+
+    static ActionItem[] FlattenActions(bool backupOnly = true)
     {
         int n = 0;
-        for (int i = 0; i < ActionSections.Length; i++) n += ActionSections[i].Items.Length;
+        for (int i = 0; i < ActionSections.Length; i++) if (!backupOnly || IsBackupSection(i)) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         n = 0;
         for (int i = 0; i < ActionSections.Length; i++)
-            for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
+            if (!backupOnly || IsBackupSection(i))
+                for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
         return all;
     }
 
@@ -1355,7 +1418,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) keys.Add(AllInts[i].Key);
         for (int i = 0; i < AllSliders.Length; i++) keys.Add(AllSliders[i].Key);
         for (int i = 0; i < AllChoices.Length; i++) keys.Add(AllChoices[i].Key);
-        for (int i = 0; i < Actions.Length; i++) keys.Add(Actions[i].Key);
+        for (int i = 0; i < ActionSections.Length; i++)
+            for (int j = 0; j < ActionSections[i].Items.Length; j++) keys.Add(ActionSections[i].Items[j].Key);
         return keys.ToArray();
     }
 
@@ -1386,6 +1450,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return -1;
     }
 
+    static int TabActionIndexOf(ActionItem[] tabActions, string key)
+    {
+        for (int i = 0; i < tabActions.Length; i++) if (tabActions[i].Key == key) return i;
+        return -1;
+    }
+
     static int TabChoiceIndexOf(ChoiceOption[] tabChoices, string key)
     {
         for (int i = 0; i < tabChoices.Length; i++) if (tabChoices[i].Key == key) return i;
@@ -1395,7 +1465,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
     /// omitted; a section line precedes every section after the first.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
-        bool[] sliderShown = null, bool[] choiceShown = null, bool includeActions = true, bool lobbyBackupOnExperimental = false)
+        bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
+        bool lobbyBackupOnExperimental = false)
     {
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
@@ -1430,7 +1501,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 if (choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) count++;
             }
             var acts = includeActions ? ActionsForSection(tab, header) : null;
-            if (acts != null) count += acts.Length;
+            if (acts != null)
+                for (int j = 0; j < acts.Length; j++)
+                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) count++;
             if (count == 0) continue;
 
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
@@ -1482,6 +1555,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 for (int j = 0; j < acts.Length; j++)
                 {
                     var a = acts[j];
+                    if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
                     rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
                 }
@@ -1589,7 +1663,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Control;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Control;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Control;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Control;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Control;
         throw new ArgumentException("no option key " + key);
     }
 
@@ -1600,7 +1674,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Label;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Label;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Label;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Label;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Label;
         throw new ArgumentException("no option key " + key);
     }
 
@@ -1611,7 +1685,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Note;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Note;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Note;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Note;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Note;
         throw new ArgumentException("no option key " + key);
     }
 

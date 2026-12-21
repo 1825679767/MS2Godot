@@ -42,6 +42,10 @@ public sealed class PadRumble
     /// <summary>Application window has focus (g_bAppActive).</summary>
     public bool AppActive = true;
 
+    /// <summary>Port extension: the rumble strength option's motor magnitude (0..1, <see cref="Ms2.Formats.Options.PadOptions.RumbleOf"/>);
+    /// 1 is the client's weak and strong 1.0f, 0 starts no rumble.</summary>
+    public float Strength = 1f;
+
     /// <summary>Rumble timer active (m_nRumbleActive).</summary>
     public bool Active { get; private set; }
 
@@ -92,7 +96,7 @@ public sealed class PadRumble
     /// </summary>
     public bool StartRumbleFor(double seconds)
     {
-        if (!FeatureEnabled || !PadEnabled || !VibrationEnabled || !AppActive || !(seconds > 0.0)) return false;
+        if (!FeatureEnabled || !PadEnabled || !VibrationEnabled || !AppActive || !(seconds > 0.0) || !(Strength > 0f)) return false;
         int dev = ActiveDevice?.Invoke() ?? -1;
         if (dev < 0) return false;
         if (Rumbling && RumblingDevice >= 0 && RumblingDevice != dev)
@@ -104,7 +108,7 @@ public sealed class PadRumble
         EndTime = finite ? now + seconds : double.PositiveInfinity;
         Rumbling = true;
         RumblingDevice = dev;
-        StartSink?.Invoke(dev, 1.0f, 1.0f, dur);
+        StartSink?.Invoke(dev, Strength, Strength, dur);   // 1.0f, 1.0f at full strength
         return true;
     }
 
@@ -131,7 +135,7 @@ public sealed class PadRumble
     public void Update(double now)
     {
         if (!Active && !Rumbling) return;
-        if (!FeatureEnabled || !PadEnabled || !VibrationEnabled || !AppActive || (ActiveDevice?.Invoke() ?? -1) < 0 || now >= EndTime)
+        if (!FeatureEnabled || !PadEnabled || !VibrationEnabled || !AppActive || !(Strength > 0f) || (ActiveDevice?.Invoke() ?? -1) < 0 || now >= EndTime)
             StopRumble();
     }
 }

@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -69,11 +69,16 @@ public partial class ExperimentalOptionsDriver : Node
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
         ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
+        ("camera_mouse_sensitivity", 150, CameraSensitivity.DefaultPercent),
+        ("camera_pad_sensitivity", 50, CameraSensitivity.DefaultPercent),
+        ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
+        ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
         ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
         ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
         ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
+        ("cursor_size", 200, CursorSizeOptions.DefaultPercent),
     };
     string shotDir;
     int failures;
@@ -141,6 +146,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
         "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
+        "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
+        "camera_pad_invert_y" => Settings.CameraPadInvertY,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
@@ -151,6 +158,7 @@ public partial class ExperimentalOptionsDriver : Node
         "night_mode" => Settings.NightMode,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
+        "audio_mono" => AudioOutput.MonoOn,   // the downmix on Master, not only the stored flag
         _ => Settings.RtAo,
     };
 
@@ -164,11 +172,16 @@ public partial class ExperimentalOptionsDriver : Node
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
+        "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
+        "pad_dead_zone" => Settings.PadDeadZone,
+        "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
+        "cursor_size" => MouseCursorLayer.Cursor is not { } mc || mc.Scale == CursorSizeOptions.Factor(Settings.CursorSize) ? Settings.CursorSize : -1,
         _ => 0,
     };
 
@@ -555,10 +568,15 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 0);   // Camera
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
+        c.SetValue(Control("camera_mouse_sensitivity"), 150f);
+        c.SetValue(Control("camera_pad_sensitivity"), 50f);
+        c.SetValue(Control("pad_dead_zone"), 30f);
+        c.SetValue(Control("pad_rumble_strength"), 40f);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
+        c.SetSelectedIndex(Control("cursor_size"), 2);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -579,10 +597,15 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 0);   // Camera
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
+        Eq("camera_mouse_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_mouse_sensitivity")) ?? -1f), changed ? 150 : CameraSensitivity.DefaultPercent);
+        Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
+        Eq("pad_dead_zone", (int?)System.MathF.Round(c.GetValue(Control("pad_dead_zone")) ?? -1f), changed ? 30 : PadOptions.DeadZoneDefaultPercent);
+        Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
+        Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
@@ -709,17 +732,22 @@ public partial class ExperimentalOptionsDriver : Node
                     double visY = scrolledY + rawY;
                     if (visY < 0 || visY > 515) Fail($"{nav.Tab}: scrolling did not bring {lastCtrl.Name} into view (y={visY:F1})");
                 }
-                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("tooltip_delay"))
+                // mid-page rows in view (the system cursor and tooltip delay rows; the Controller rows); the scroll position
+                // runs 0 to the bottom one (just set) over the tab's height past the 524 px view
+                double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                foreach (var (key, control, file) in new[]
                 {
-                    // the system cursor and tooltip delay rows in view; the scroll position runs 0 to the bottom one
-                    // (just set) over the tab's height past the 524 px view
-                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_tooltipDelay", -1), "y"));
-                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    ("tooltip_delay", "m_tooltipDelay", "tab_interface_tooltip_delay.png"),
+                    ("pad_dead_zone", "m_padDeadZone", "tab_camera_controller.png"),
+                })
+                {
+                    if (shotDir == null || nav.Tab != ExperimentalOptionPage.TabOf(key) || !slice.Has(key)) continue;
+                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", control, -1), "y"));
                     double at = bottom * System.Math.Clamp((rowY - 300) / (tabH - 524), 0, 1);
-                    GD.Print($"experimental options: tooltip delay row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
+                    GD.Print($"experimental options: {key} row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
                     h.Set(sb, "position", at);
                     await Frames(5);
-                    Shot("tab_interface_tooltip_delay.png");
+                    Shot(file);
                 }
                 if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("screenshot_details"))
                 {
@@ -727,8 +755,8 @@ public partial class ExperimentalOptionsDriver : Node
                     double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_screenshotDetails", -1), "y"));
                     h.Set(sb, "position", 10000.0);
                     await Frames(3);
-                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
-                    h.Set(sb, "position", bottom * System.Math.Clamp((rowY - 200) / (tabH - 524), 0, 1));
+                    double scrollEnd = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    h.Set(sb, "position", scrollEnd * System.Math.Clamp((rowY - 200) / (tabH - 524), 0, 1));
                     await Frames(5);
                     Shot("tab_interface_screenshots.png");
                 }
@@ -935,6 +963,12 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_collision", true);
             cfg.SetValue("game", "camera_smooth_follow", true);
             cfg.SetValue("game", "camera_zoom_no_stop", true);
+            cfg.SetValue("game", "camera_mouse_sensitivity", 200);
+            cfg.SetValue("game", "camera_pad_invert_y", true);
+            cfg.SetValue("game", "pad_rumble_strength", 0);
+            cfg.SetValue("ui", "cursor_size", 150);
+            cfg.SetValue("sound", "audio_mono", true);
+            cfg.SetValue("sound", "audio_device", "No such device");
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("accessibility", "screen_reader", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
@@ -954,6 +988,14 @@ public partial class ExperimentalOptionsDriver : Node
             if (!Settings.CameraSmoothCollision) Fail("reload: CameraSmoothCollision stayed false");
             if (!Settings.CameraSmoothFollow) Fail("reload: CameraSmoothFollow stayed false");
             if (!Settings.CameraZoomNoStop) Fail("reload: CameraZoomNoStop stayed false");
+            if (Settings.CameraMouseSensitivity != 200) Fail($"reload: CameraMouseSensitivity is {Settings.CameraMouseSensitivity}, want 200");
+            if (!Settings.CameraPadInvertY) Fail("reload: CameraPadInvertY stayed false");
+            if (Settings.PadRumbleStrength != 0) Fail($"reload: PadRumbleStrength is {Settings.PadRumbleStrength}, want 0");
+            if (Settings.CursorSize != 150) Fail($"reload: CursorSize is {Settings.CursorSize}, want 150");
+            if (MouseCursorLayer.Cursor is { } rc && rc.Scale != 1.5f) Fail($"reload: the cursor clip's scale is {rc.Scale}, want 1.5");
+            if (!Settings.AudioMono || !AudioOutput.MonoOn) Fail($"reload: AudioMono {Settings.AudioMono}, the downmix on Master {AudioOutput.MonoOn}");
+            if (Settings.AudioDevice != "No such device") Fail($"reload: AudioDevice is '{Settings.AudioDevice}'");
+            if (AudioOutput.Device != AudioOutputOptions.DefaultDevice) Fail($"reload: a gone device plays on '{AudioOutput.Device}', not the system default");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
             if (ScreenReaderLayer.Instance == null) Fail("reload: the screen reader layer did not come with the option");
 
@@ -970,6 +1012,12 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_collision", false);
             cfg.SetValue("game", "camera_smooth_follow", false);
             cfg.SetValue("game", "camera_zoom_no_stop", false);
+            cfg.SetValue("game", "camera_mouse_sensitivity", CameraSensitivity.DefaultPercent);
+            cfg.SetValue("game", "camera_pad_invert_y", false);
+            cfg.SetValue("game", "pad_rumble_strength", PadOptions.RumbleDefaultPercent);
+            cfg.SetValue("ui", "cursor_size", CursorSizeOptions.DefaultPercent);
+            cfg.SetValue("sound", "audio_mono", false);
+            cfg.SetValue("sound", "audio_device", AudioOutputOptions.DefaultDevice);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("accessibility", "screen_reader", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
@@ -984,6 +1032,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
             if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
             if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
+            if (Settings.AudioMono || AudioOutput.MonoOn) Fail($"reload restore: AudioMono {Settings.AudioMono}, the downmix on Master {AudioOutput.MonoOn}");
+            if (AudioServer.GetBusEffectCount(0) != 0) Fail($"reload restore: Master keeps {AudioServer.GetBusEffectCount(0)} effects");
             if (ScreenReaderLayer.Instance != null) Fail("reload restore: the screen reader layer stayed with the option off");
         }
 

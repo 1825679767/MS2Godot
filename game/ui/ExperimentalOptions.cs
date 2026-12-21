@@ -94,6 +94,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
         "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
+        "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
+        "camera_pad_invert_y" => Settings.CameraPadInvertY,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
@@ -127,6 +129,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "talk_fast" => Settings.TalkFast,
         "talk_single_click" => Settings.TalkSingleClick,
         "system_cursor" => Settings.SystemCursor,
+        "audio_mono" => Settings.AudioMono,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -184,6 +187,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
+        "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
+        "pad_dead_zone" => Settings.PadDeadZone,
+        "cursor_size" => Settings.CursorSize,
+        "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
@@ -208,6 +216,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_smooth_collision": Settings.CameraSmoothCollision = on; break;
             case "camera_smooth_follow": Settings.CameraSmoothFollow = on; break;
             case "camera_zoom_no_stop": Settings.CameraZoomNoStop = on; break;
+            case "camera_mouse_invert_y": Settings.CameraMouseInvertY = on; break;
+            case "camera_pad_invert_y": Settings.CameraPadInvertY = on; break;
             case "hdr_output":
                 Settings.HdrOutput = on;
                 HdrOutput.Apply();
@@ -269,6 +279,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "talk_fast": Settings.TalkFast = on; break;
             case "talk_single_click": Settings.TalkSingleClick = on; break;
             case "system_cursor": Settings.SystemCursor = on; MouseCursorLayer.Instance?.ApplySystemCursor(); break;
+            case "audio_mono": Settings.AudioMono = on; AudioOutput.ApplyMono(); break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -360,6 +371,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.CameraZoomMax = value;
                 Field.Active?.ApplyExperimentalCamera();
                 break;
+            case "camera_mouse_sensitivity": Settings.CameraMouseSensitivity = value; break;   // read each frame
+            case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
+            case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
+            case "pad_dead_zone": Settings.PadDeadZone = value; break;            // PadPoll.Poll reads it each frame
+            case "pad_rumble_strength": Settings.PadRumbleStrength = value; break; // and the rumble gates before each start/update
             case "fsr_sharpness":
                 Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
                 RendererSettings.ApplyFsr();
@@ -863,6 +879,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public string GetChoiceValue(string key) => key switch
     {
         "tts_voice" => Settings.TtsVoice,
+        "audio_device" => Settings.AudioDevice,
         "tts_rate" => Settings.TtsRate,
         "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "fsr" => FsrScaling.Name(Settings.Fsr),   // a named level, or the custom number the settings file holds
@@ -872,6 +889,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
     {
         "tts_voice" => GameTts.VoiceChoices(),
+        "audio_device" => AudioOutput.Choices(),
         "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
         "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
         "fsr" => FsrScaling.ChoiceRows(Settings.Fsr),   // the five levels, plus "Custom (NN%)" while the file holds another scale
@@ -884,12 +902,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
         cfg.Load(Settings.UserConfig);
         foreach (var (key, val) in values)
         {
-            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
+            string section = IsAccessibilityKey(key) ? "accessibility" : Settings.SectionOfKey(key);
             cfg.SetValue(section, key, val ?? "");
             switch (key)
             {
                 case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
                 case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+                case "audio_device": Settings.AudioDevice = val; AudioOutput.ApplyDevice(); break;
                 case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
                 case "fsr":   // live: the viewport reallocates at the next frame
                     Settings.Fsr = FsrScaling.Parse(val, out _);

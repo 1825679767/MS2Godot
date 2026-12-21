@@ -199,6 +199,10 @@ public sealed class TargetCameraZoom
     /// notches (+ in, - out), which take the place of the axis when not 0 (<see cref="HomeCameraMode.WheelImpulse"/>).
     /// Returns the number of passes.
     /// </summary>
+    /// <summary>The camera sensitivity options' zoom push scales (<see cref="CameraZoomInput.Push"/>): the wheel's, and the
+    /// held zoom keys'. 1 is the plain push.</summary>
+    public float WheelScale = 1f, HeldScale = 1f;
+
     public int Update(Vector3 target, float yaw, float dt, int zoom, ITargetCameraView view, int wheel = 0)
     {
         Vector3? prevLook = Look, prevEye = PlacedEye;
@@ -278,7 +282,7 @@ public sealed class TargetCameraZoom
             // does (HomeCameraMode.WheelImpulse), so one notch zooms as far at any frame rate.
             if (i == 0 && (wheel != 0 || zoom != 0))
             {
-                float push = wheel != 0 ? HomeCameraMode.WheelImpulse(wheel) : HomeCameraMode.ZoomImpulse(zoom, dt);
+                float push = CameraZoomInput.Push(zoom, wheel, dt, WheelScale, HeldScale);
                 Velocity = Math.Clamp(Velocity + push, -150f, 150f);
                 coastLeft = CoastFrames(Velocity);
                 coastDist = Distance;

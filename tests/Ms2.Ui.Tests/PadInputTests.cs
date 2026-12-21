@@ -42,6 +42,14 @@ public class PadInputTests
         Assert.That(PadInput.AxisValue(godot), Is.EqualTo(expect));
 
     [Test]
+    public void CameraPadInvertNamesTheRightStickUpAndDown()
+    {
+        // the Camera page's pad invert swaps these two key ids (Ms2.Formats.Options.CameraSensitivity.PadKey)
+        Assert.That(Ms2.Formats.Options.CameraSensitivity.RightStickUp, Is.EqualTo(PadInput.RightStickUp));
+        Assert.That(Ms2.Formats.Options.CameraSensitivity.RightStickDown, Is.EqualTo(PadInput.RightStickDown));
+    }
+
+    [Test]
     public void StickKeyPressNeedsTheStickCentredTheFrameBefore()
     {
         var p = Pad();

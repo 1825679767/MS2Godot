@@ -1,0 +1,115 @@
+using System;
+using System.Linq;
+using Godot;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot;
+
+/// <summary>
+/// Port extension, the crash report on the next launch (<see cref="CrashMarker"/>). The game's own start (the first autoload,
+/// <see cref="QuitFinalizers"/>) marks the run in <c>user://</c> and the clean quit (its exit) removes the mark. When the previous run left its mark, this start keeps that run's log as <c>last-crash.log</c> beside the normal
+/// one and the front end shows a box: "The game closed unexpectedly last time", with Log Folder and Dismiss. A test
+/// scene started on its own (a .tscn on the command line) marks nothing, so a check that is stopped is not a crash.
+/// </summary>
+public static class CrashReport
+{
+    public const string Text = "The game closed unexpectedly last time. Its log is kept in the log folder as last-crash.log.", OpenLabel = "Log Folder", DismissLabel = "Dismiss";
+    public const string BoxTag = "crashReport";
+
+    static string markerDir;
+    static int markerPid;
+
+    /// <summary>Whether the previous run ended without the clean quit (set by <see cref="Begin()"/>).</summary>
+    public static bool LastRunCrashed { get; private set; }
+
+    /// <summary>The copy of the crashed run's log, or null.</summary>
+    public static string KeptLog { get; private set; }
+
+    /// <summary>The engine's log file (<c>debug/file_logging/log_path</c>), as a path on disk.</summary>
+    public static string LogPath =>
+        ProjectSettings.GlobalizePath((string)ProjectSettings.GetSetting("debug/file_logging/log_path", "user://logs/godot.log"));
+
+    /// <summary>The folder Log Folder opens.</summary>
+    public static string LogFolder => System.IO.Path.GetDirectoryName(LogPath);
+
+    /// <summary>A scene other than the main one named on the command line: a check run (none in the release export, which
+    /// ships no check scene).</summary>
+    static bool CheckRun
+    {
+        get
+        {
+#if MS2_TESTHOOKS
+            string main = (string)ProjectSettings.GetSetting("application/run/main_scene", "");
+            return OS.GetCmdlineArgs().Any(a => a.EndsWith(".tscn", StringComparison.Ordinal) && a != main);
+#else
+            return false;
+#endif
+        }
+    }
+
+    /// <summary>The game's own start: marks the run in <c>user://</c> and reads whether the previous one crashed.</summary>
+    public static void Begin()
+    {
+        if (markerDir != null || CheckRun) return;
+        Begin(ProjectSettings.GlobalizePath("user://"), LogPath);
+    }
+
+    /// <summary>Marks the run in <paramref name="dir"/>; when the previous run crashed, keeps its log (the rotated
+    /// copy of <paramref name="logPath"/> that holds its run token). Returns whether the previous run crashed.</summary>
+    public static bool Begin(string dir, string logPath)
+    {
+        markerDir = dir;
+        markerPid = OS.GetProcessId();
+        System.Collections.Generic.List<CrashMarker.CrashedRun> crashedRuns = null;
+        try
+        {
+            long ticks = CrashMarker.OwnStartTicks();
+            GD.Print(CrashMarker.RunToken(markerPid, ticks));   // the next start finds this run's log by it
+            LastRunCrashed = CrashMarker.Begin(dir, markerPid, ticks, CrashMarker.ProcessAlive, out crashedRuns);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"crash report: cannot mark the run ({e.Message})");
+            markerDir = null;
+            LastRunCrashed = false;
+        }
+        KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns) : null;
+        if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; its log kept as {KeptLog ?? "(none)"}");
+        return LastRunCrashed;
+    }
+
+    /// <summary>The clean quit: removes the run's mark (<see cref="QuitFinalizers"/>).</summary>
+    public static void CleanExit()
+    {
+        if (markerDir == null) return;
+        CrashMarker.End(markerDir, markerPid);
+        markerDir = null;
+    }
+
+    /// <summary>Opens a folder in the system's file manager (replaced by checks).</summary>
+    public static Action<string> OpenFolder = path => OS.ShellOpen(path);
+
+    /// <summary>The box, when the previous run crashed (the front end, after the message box layer is up). Once.</summary>
+    public static MessageBoxData ShowIfCrashed()
+    {
+        if (!LastRunCrashed) return null;
+        LastRunCrashed = false;
+        return Show();
+    }
+
+    /// <summary>The box: Log Folder opens <see cref="LogFolder"/>, Dismiss (and Escape) closes it.</summary>
+    public static MessageBoxData Show()
+    {
+        var box = MessageBoxQueue.Create(1, Text, null, BoxTag);
+        box.SetButtonLabels(OpenLabel, DismissLabel, "");
+        box.EnterAllowed = false;   // Enter does not open a file manager; Escape is Dismiss
+        box.Callback = (button, _) =>
+        {
+            if (button == 0) OpenFolder(LogFolder);
+            return true;
+        };
+        MessageBoxQueue.Show(box);
+        return box;
+    }
+}

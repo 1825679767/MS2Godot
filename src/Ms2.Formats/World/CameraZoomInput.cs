@@ -20,4 +20,11 @@ public static class CameraZoomInput
     /// Each notch pushes the zoom on its own (<see cref="HomeCameraMode.WheelImpulse"/>).</summary>
     public static int Notches(int wheel, int notchesIn, int notchesOut, bool zoomInHeld = false)
         => wheel > 0 ? Math.Max(notchesIn, 1) : wheel < 0 && !zoomInHeld ? -Math.Max(notchesOut, 1) : 0;
+
+    /// <summary>The frame's zoom push: the wheel's notches (<see cref="HomeCameraMode.WheelImpulse"/>) times
+    /// <paramref name="wheelScale"/>, else the held axis (<see cref="HomeCameraMode.ZoomImpulse"/>) times
+    /// <paramref name="heldScale"/>. The scales are the camera sensitivity options' (<see cref="Options.CameraSensitivity"/>);
+    /// at 1 this is the plain push.</summary>
+    public static float Push(int zoom, int wheel, float dt, float wheelScale = 1f, float heldScale = 1f)
+        => wheel != 0 ? HomeCameraMode.WheelImpulse(wheel) * wheelScale : HomeCameraMode.ZoomImpulse(zoom, dt) * heldScale;
 }

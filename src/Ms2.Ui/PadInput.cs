@@ -24,8 +24,12 @@ public sealed class PadInput
     public const long LeftClickSetting = 0xc3506, RightClickSetting = 0xc3505, CursorModeSetting = 0xc3507;
 
     /// <summary>A Godot stick value inside this radius on its axis reads 0. NiInputGamePad keeps its dead zone in the engine
-    /// (not in the client's code); this keeps a resting stick from reading as a direction.</summary>
-    public const float DeadZone = 0.2f;
+    /// (not in the client's code); this keeps a resting stick from reading as a direction. The pad dead zone option sets it
+    /// (<see cref="Ms2.Formats.Options.PadOptions.DeadZoneOf"/>); <see cref="DefaultDeadZone"/> without it.</summary>
+    public static float DeadZone = DefaultDeadZone;
+
+    /// <summary>The dead zone before the option.</summary>
+    public const float DefaultDeadZone = Ms2.Formats.Options.PadOptions.DefaultDeadZone;
 
     /// <summary>
     /// Right-stick Y scroll cadence in cursor mode (intentional improvement over MS2InputService::OnTick @0x140d8a880,

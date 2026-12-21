@@ -887,6 +887,41 @@ public static class Settings
     }
     static bool? systemCursor;
 
+    /// <summary>The cursor size option in percent (100 default, 150 or 200; <see cref="Ms2.Formats.Options.CursorSizeOptions"/>):
+    /// the game's cursor clip and the system cursor's shapes. <c>MS2_CURSOR_SIZE</c>, or <c>[ui] cursor_size</c>. Live
+    /// (<see cref="Ui.MouseCursorLayer.ApplyCursorSize"/>).</summary>
+    public static int CursorSize
+    {
+        get => cursorSize ??= Text("MS2_CURSOR_SIZE", "ui", "cursor_size") is { Length: > 0 } v ? ParseCursorSize(v) : Ms2.Formats.Options.CursorSizeOptions.DefaultPercent;
+        set => cursorSize = Ms2.Formats.Options.CursorSizeOptions.Snap(value);
+    }
+    static int? cursorSize;
+
+    static int ParseCursorSize(string v)
+    {
+        int pct = Ms2.Formats.Options.CursorSizeOptions.Parse(v, out bool known);
+        return known ? pct : Unknown("ui", "cursor_size", v, "100, 150 or 200 (or 1x, 1.5x, 2x)", Ms2.Formats.Options.CursorSizeOptions.DefaultPercent, pct);
+    }
+
+    /// <summary>Port extension, the Sound tab's output device (<see cref="Ms2.Formats.Options.AudioOutputOptions"/>): the engine's
+    /// device name, <c>Default</c> for the system default (the sound before the option). <c>MS2_AUDIO_DEVICE</c>, or
+    /// <c>[sound] audio_device</c>. A device that is gone plays on the system default (<see cref="AudioOutput.ApplyDevice"/>).</summary>
+    public static string AudioDevice
+    {
+        get => audioDevice ??= Text("MS2_AUDIO_DEVICE", "sound", "audio_device") is { Length: > 0 } v ? v : Ms2.Formats.Options.AudioOutputOptions.DefaultDevice;
+        set => audioDevice = string.IsNullOrWhiteSpace(value) ? Ms2.Formats.Options.AudioOutputOptions.DefaultDevice : value;
+    }
+    static string audioDevice;
+
+    /// <summary>Port extension, the Sound tab's mono downmix on the Master bus (<see cref="AudioOutput.ApplyMono"/>); off is the
+    /// stereo sound before the option. <c>MS2_AUDIO_MONO=1</c>, or <c>[sound] audio_mono=true</c>.</summary>
+    public static bool AudioMono
+    {
+        get => audioMono ??= Flag("MS2_AUDIO_MONO", "sound", "audio_mono", false);
+        set => audioMono = value;
+    }
+    static bool? audioMono;
+
     /// <summary>Where <see cref="SystemCursor"/> comes from: MS2_SYSTEM_CURSOR env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfSystemCursor()
     {
@@ -1591,6 +1626,81 @@ public static class Settings
     static bool? cameraZoomNoStop;
 
     /// <summary>
+    /// The mouse's camera sensitivity in percent (25..300, default 100): the wheel's zoom push and the free and photo cameras'
+    /// mouse look (<see cref="Ms2.Formats.Options.CameraSensitivity"/>). [game] camera_mouse_sensitivity in res://local.cfg or
+    /// user://settings.cfg, MS2_CAMERA_MOUSE_SENSITIVITY overrides. Live.
+    /// </summary>
+    public static int CameraMouseSensitivity
+    {
+        get => cameraMouseSensitivity ??= Text("MS2_CAMERA_MOUSE_SENSITIVITY", "game", "camera_mouse_sensitivity") is { Length: > 0 } v
+            ? ParseCameraSensitivity("camera_mouse_sensitivity", v) : Ms2.Formats.Options.CameraSensitivity.DefaultPercent;
+        set => cameraMouseSensitivity = Ms2.Formats.Options.CameraSensitivity.ClampPercent(value);
+    }
+    static int? cameraMouseSensitivity;
+
+    /// <summary>The pad's camera sensitivity in percent (25..300, default 100): the zoom push of the pad keys bound to the zoom
+    /// actions. [game] camera_pad_sensitivity, MS2_CAMERA_PAD_SENSITIVITY overrides. Live.</summary>
+    public static int CameraPadSensitivity
+    {
+        get => cameraPadSensitivity ??= Text("MS2_CAMERA_PAD_SENSITIVITY", "game", "camera_pad_sensitivity") is { Length: > 0 } v
+            ? ParseCameraSensitivity("camera_pad_sensitivity", v) : Ms2.Formats.Options.CameraSensitivity.DefaultPercent;
+        set => cameraPadSensitivity = Ms2.Formats.Options.CameraSensitivity.ClampPercent(value);
+    }
+    static int? cameraPadSensitivity;
+
+    static int ParseCameraSensitivity(string key, string v)
+    {
+        int pct = Ms2.Formats.Options.CameraSensitivity.ParsePercent(v, out bool known);
+        return known ? pct : Unknown(key, v, "25..300", Ms2.Formats.Options.CameraSensitivity.DefaultPercent, pct);
+    }
+
+    /// <summary>Invert the free and photo cameras' vertical mouse look (default off). [game] camera_mouse_invert_y,
+    /// MS2_CAMERA_MOUSE_INVERT_Y overrides. Live.</summary>
+    public static bool CameraMouseInvertY
+    {
+        get => cameraMouseInvertY ??= Flag("MS2_CAMERA_MOUSE_INVERT_Y", "game", "camera_mouse_invert_y", false);
+        set => cameraMouseInvertY = value;
+    }
+    static bool? cameraMouseInvertY;
+
+    /// <summary>Swap the pad's right stick up and down for the camera (the zoom keys; default off). [game]
+    /// camera_pad_invert_y, MS2_CAMERA_PAD_INVERT_Y overrides. Live.</summary>
+    public static bool CameraPadInvertY
+    {
+        get => cameraPadInvertY ??= Flag("MS2_CAMERA_PAD_INVERT_Y", "game", "camera_pad_invert_y", false);
+        set => cameraPadInvertY = value;
+    }
+    static bool? cameraPadInvertY;
+
+    /// <summary>The pad sticks' dead zone in percent of full push (5..50, default 20 = the 0.2 used before the option,
+    /// <see cref="Ms2.Formats.Options.PadOptions"/>). [game] pad_dead_zone, MS2_PAD_DEAD_ZONE overrides. Live (PadPoll.Poll).</summary>
+    public static int PadDeadZone
+    {
+        get => padDeadZone ??= Text("MS2_PAD_DEAD_ZONE", "game", "pad_dead_zone") is { Length: > 0 } v
+            ? ParsePadPercent("pad_dead_zone", v, Ms2.Formats.Options.PadOptions.DeadZoneMinPercent, Ms2.Formats.Options.PadOptions.DeadZoneMaxPercent, Ms2.Formats.Options.PadOptions.DeadZoneDefaultPercent)
+            : Ms2.Formats.Options.PadOptions.DeadZoneDefaultPercent;
+        set => padDeadZone = Ms2.Formats.Options.PadOptions.ClampDeadZone(value);
+    }
+    static int? padDeadZone;
+
+    /// <summary>The pad's rumble strength in percent (0..100, default 100 = the client's full strength; 0 = no rumble).
+    /// [game] pad_rumble_strength, MS2_PAD_RUMBLE_STRENGTH overrides. Live (PadPoll's rumble gates).</summary>
+    public static int PadRumbleStrength
+    {
+        get => padRumbleStrength ??= Text("MS2_PAD_RUMBLE_STRENGTH", "game", "pad_rumble_strength") is { Length: > 0 } v
+            ? ParsePadPercent("pad_rumble_strength", v, Ms2.Formats.Options.PadOptions.RumbleMinPercent, Ms2.Formats.Options.PadOptions.RumbleMaxPercent, Ms2.Formats.Options.PadOptions.RumbleDefaultPercent)
+            : Ms2.Formats.Options.PadOptions.RumbleDefaultPercent;
+        set => padRumbleStrength = Ms2.Formats.Options.PadOptions.ClampRumble(value);
+    }
+    static int? padRumbleStrength;
+
+    static int ParsePadPercent(string key, string v, int min, int max, int def)
+    {
+        int pct = Ms2.Formats.Options.PadOptions.ParsePercent(v, min, max, def, out bool known);
+        return known ? pct : Unknown(key, v, $"{min}..{max}", def, pct);
+    }
+
+    /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
     /// </summary>
@@ -1658,6 +1768,15 @@ public static class Settings
         "camera_smooth_collision" => "MS2_CAMERA_SMOOTH_COLLISION",
         "camera_smooth_follow" => "MS2_CAMERA_SMOOTH_FOLLOW",
         "camera_zoom_no_stop" => "MS2_CAMERA_ZOOM_NO_STOP",
+        "camera_mouse_sensitivity" => "MS2_CAMERA_MOUSE_SENSITIVITY",
+        "camera_mouse_invert_y" => "MS2_CAMERA_MOUSE_INVERT_Y",
+        "camera_pad_sensitivity" => "MS2_CAMERA_PAD_SENSITIVITY",
+        "camera_pad_invert_y" => "MS2_CAMERA_PAD_INVERT_Y",
+        "pad_dead_zone" => "MS2_PAD_DEAD_ZONE",
+        "cursor_size" => "MS2_CURSOR_SIZE",
+        "audio_device" => "MS2_AUDIO_DEVICE",
+        "audio_mono" => "MS2_AUDIO_MONO",
+        "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1666,8 +1785,11 @@ public static class Settings
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
     public static string SectionOfKey(string key) => key switch
     {
-        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect" => "game",
-        "tooltip_delay" => "ui",
+        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect"
+            or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y"
+            or "pad_dead_zone" or "pad_rumble_strength" => "game",
+        "tooltip_delay" or "cursor_size" => "ui",
+        "audio_device" or "audio_mono" => "sound",
         _ => "render",
     };
 
@@ -1833,6 +1955,11 @@ public static class Settings
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
+        cameraMouseSensitivity = null;
+        cameraPadSensitivity = null;
+        cameraMouseInvertY = null;
+        cameraPadInvertY = null;
+        padDeadZone = null; padRumbleStrength = null;
         cameraSmoothCollision = null; cameraSmoothFollow = null; cameraZoomNoStop = null;
         quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;
@@ -1861,6 +1988,9 @@ public static class Settings
         talkFast = null;
         talkSingleClick = null;
         systemCursor = null;
+        audioDevice = null;
+        audioMono = null;
+        cursorSize = null;
         tooltipDelay = null;
         tts = null;
         ttsNotices = null;
@@ -1917,10 +2047,12 @@ public static class Settings
         global::Ms2Godot.NightMode.Apply();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
+        AudioOutput.Apply();
         SoundBuses.ApplySpatialAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
+        Ui.MouseCursorLayer.Instance?.ApplyCursorSize();
         Ms2.Ui.TooltipDelay.Mode = TooltipDelay;
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();

@@ -293,6 +293,38 @@ public class PadKindTests
         AssertFace(k, kind, layout, Jump, Cancel, Interact, Triangle300033);
     }
 
+    // The pad key rebinding of the options' input pages (the third key column, CGameOptionInputDefault's FUN_141252700 through
+    // BindEdited): a pad key the player moved goes to the server with the page's save (SendKeysToServer) and comes back with the
+    // next login's KeyTable packet; the scene's pad check keeps it with either pad kind
+    [TestCase(PadKinds.XInput)]
+    [TestCase(PadKinds.Dual)]
+    [GameData]
+    public void APadKeyRebindIsSavedAndKeptAtTheNextLogin(int padAtNextLogin)
+    {
+        var k = Keys();
+        k.Apply(UiFixture.NewCharacterKeyTable(), () => PadKinds.XInput);
+        int old = k.FindKeyByActionAndPriority(Jump, 2);
+        Assert.That(old, Is.EqualTo(GamePadKeys.South), "the Xbox file: jump on the south button");
+        int type = k.SnapshotBindings().First(b => b.Key == old).Type;
+        Assert.That(k.BindEdited(GamePadKeys.DpadUp, type, Jump, 2, old), Is.True);
+        System.Collections.Generic.IReadOnlyList<Ms2.Net.Packets.KeyBinding> sent = null;
+        k.KeysSentToServer += b => sent = b;
+        Assert.That(k.SendKeysToServer(), Is.True, "the page's save sends the changed table");
+        Assert.That(sent, Is.Not.Null);
+        Assert.That(sent.Single(b => b.Key == GamePadKeys.DpadUp), Is.EqualTo(new Ms2.Net.Packets.KeyBinding(GamePadKeys.DpadUp, type, Jump, 0, 2)));
+
+        var saved = new Ms2.Net.Packets.ServerKeyTable();
+        saved.Apply(new Maple2.PacketLib.Tools.ByteReader(Ms2.Net.Packets.ServerKeyTable.Write(0, false, sent, 0,
+            System.Array.Empty<System.Collections.Generic.IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
+        var next = Keys();
+        next.Apply(saved, () => padAtNextLogin);
+        next.LoadDefaultPadKeysIfUnset(padAtNextLogin);
+        Assert.That(next.GetKeyAction(GamePadKeys.DpadUp), Is.EqualTo(Jump), "the moved key is read back");
+        if (padAtNextLogin == PadKinds.XInput)
+            Assert.That(next.SnapshotBindings().Where(b => KeyTable.IsGamepadKey(b.Key)).OrderBy(b => b.Key),
+                Is.EqualTo(sent.Where(b => KeyTable.IsGamepadKey(b.Key)).OrderBy(b => b.Key)), "every pad row as saved");
+    }
+
     static void AssertFace(KeyTable k, int kind, string layout, long south, long east, long west, long north)
     {
         var want = new[] { south, east, west, north };

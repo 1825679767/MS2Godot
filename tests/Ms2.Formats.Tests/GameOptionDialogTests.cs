@@ -89,6 +89,8 @@ public class GameOptionDialogTests
         public GameOption.GamePad GamePad { get; } = new();
         public PersonalInfoAgreement Agreement { get; } = new();
         public void SetGamepadEnabled(GameOption.GamePad stored, bool use, bool notify) { stored.Use = use; Log.Add($"gamepad {use} {notify}"); }
+        public readonly List<int> ShownTabs = new();
+        public bool ShowTab(int index) { ShownTabs.Add(index); return true; }
         public void ResetPadCursorIfCursorMode() => Log.Add("pad cursor reset");
         public void SendAgreement(int group) => Log.Add($"agreement {group} {Agreement.Flags}");
         public void RefreshAgreementReminders() => Log.Add("reminders");
@@ -274,13 +276,13 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "audio_mono" or "audio_device" or "tooltip_delay" or "streamer_mode"
                     or "bg_frame_limit_on" or "night_mode"
                     or "headphone_spatial_audio"
                     or "frame_rate_loss"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" or "screen_reader"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y" or "pad_dead_zone" or "pad_rumble_strength" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth" or "responsive_rope" or "void_fall_fade"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
@@ -3005,6 +3007,7 @@ public class GameOptionDialogTests
         public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
         {
             "tts_voice" => new[] { ("auto", "Auto"), ("v1", "Voice 1") },
+            "audio_device" => new[] { ("Default", "System default"), ("Headphones", "Headphones") },
             "tts_rate" => new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
             "text_size" => new[] { ("100", "100%"), ("125", "125%") },
             _ => Array.Empty<(string, string)>(),
@@ -3024,6 +3027,7 @@ public class GameOptionDialogTests
     {
         var store = new FullTabStore();
         var h = new FakeHost { OwnTabIndex = 13 };
+        h.Features.Add(0xb5);   // the pad buttons entry shows only with the pad feature
         var d = new GameOptionDialog(h);
         d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
@@ -3052,6 +3056,8 @@ public class GameOptionDialogTests
             ["combat_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
             ["headphone_spatial_audio"] = OwnOptionTab.Sound,
+            ["audio_mono"] = OwnOptionTab.Sound,
+            ["audio_device"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
@@ -3062,6 +3068,13 @@ public class GameOptionDialogTests
             ["camera_smooth_collision"] = OwnOptionTab.Camera,
             ["camera_smooth_follow"] = OwnOptionTab.Camera,
             ["camera_zoom_no_stop"] = OwnOptionTab.Camera,
+            ["camera_mouse_sensitivity"] = OwnOptionTab.Camera,
+            ["camera_mouse_invert_y"] = OwnOptionTab.Camera,
+            ["camera_pad_sensitivity"] = OwnOptionTab.Camera,
+            ["camera_pad_invert_y"] = OwnOptionTab.Camera,
+            ["pad_dead_zone"] = OwnOptionTab.Camera,
+            ["pad_rumble_strength"] = OwnOptionTab.Camera,
+            ["pad_keys"] = OwnOptionTab.Camera,
             ["ground_snap"] = OwnOptionTab.Camera,
             ["ceiling_bump"] = OwnOptionTab.Camera,
             ["stair_smooth"] = OwnOptionTab.Camera,
@@ -3090,6 +3103,7 @@ public class GameOptionDialogTests
             ["msgbox_key_hints"] = OwnOptionTab.Interface,
             ["system_cursor"] = OwnOptionTab.Interface,
             ["tooltip_delay"] = OwnOptionTab.Interface,
+            ["cursor_size"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["screenshot_details"] = OwnOptionTab.Interface,
             ["screenshot_map_name"] = OwnOptionTab.Interface,
@@ -3177,8 +3191,8 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Volume mix", "Headphones" }));
-        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Output", "Background audio", "Volume mix", "Headphones" }));
+        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client", "Housing" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
@@ -3335,6 +3349,56 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+    }
+
+    /// <summary>The Camera tab's Controller section holds the pad rows and a "Pad buttons..." entry that opens the game pad key
+    /// page (12, there with the pad feature 0xb5) on its tab; without that page it opens nothing. The entry is no settings
+    /// backup button, so the lobby's Experimental tab does not list it.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PadButtonsEntryOpensTheGamePadKeyPage(bool padFeature)
+    {
+        var h = new FakeHost { OwnTabIndex = 13 };
+        if (padFeature) h.Features.Add(0xb5);
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(new FullTabStore()));
+        d.OnLoadComplete();
+
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        var rows = cam.Rows.ToList();
+        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Controller");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Camera tab has a Controller section");
+        var controller = rows.Skip(header + 1).TakeWhile(r => r.Kind != OwnRowKind.Header).Select(r => r.Name).ToList();
+        Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength" }),
+            "the pad rows sit in the Controller section with or without the pad feature");
+        Assert.That(controller.Contains(ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature), "the pad buttons entry needs the pad key page");
+        Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature));
+        Assert.That(rows.Any(r => r.Name == ExperimentalOptionPage.NoteName(ExperimentalOptionPage.PadKeysControl)), Is.EqualTo(padFeature), "no orphan note either");
+        Assert.That(cam.Has(ExperimentalOptionPage.PadKeysAction), Is.EqualTo(padFeature));
+        Assert.That(ExperimentalOptionPage.Actions.Select(a => a.Key), Has.No.Member(ExperimentalOptionPage.PadKeysAction), "no settings backup button");
+
+        Assert.That(d.Page(12) != null, Is.EqualTo(padFeature));
+        int camIndex = 1;
+        while (d.GetPageByIndex(camIndex) is { } p && !ReferenceEquals(p, d.Page((int)OwnOptionTab.Camera))) camIndex++;
+        d.Call("OnOpenTab", camIndex);
+        d.Call("OnTabInit", camIndex);
+        bool took = d.Call("OnOwnAction", ExperimentalOptionPage.PadKeysControl);
+        Assert.That(took, Is.EqualTo(padFeature));
+        if (padFeature)
+        {
+            Assert.That(h.ShownTabs, Has.Count.EqualTo(1));
+            Assert.That(d.GetPageByIndex(h.ShownTabs[0]), Is.SameAs(d.Page(12)), "the movie index of the pad key page");
+        }
+        else Assert.That(h.ShownTabs, Is.Empty);
+
+        // lobby simple mode: the backup buttons on Experimental, never the pad buttons entry
+        var lh = new FakeHost { OwnTabIndex = 13, Scene = 0x620000d };
+        var ld = new GameOptionDialog(lh);
+        var lexp = new ExperimentalOptionPage(new FullTabStore());
+        ld.AddOwnPage(lexp);
+        ld.OnLoadComplete();
+        Assert.That(ld.Simple, Is.True);
+        Assert.That(lexp.Rows.Any(r => r.Name == ExperimentalOptionPage.PadKeysControl), Is.False, "lobby: Experimental has no pad buttons entry");
     }
 
     /// <summary>The house layout buttons sit under Interface -> Housing in game and dispatch their keys; lobby Simple Mode
