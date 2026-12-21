@@ -4011,5 +4011,9 @@ public class GameOptionDialogTests
         Assert.That(OptionSearch.RowMatches("text readable", rows, 0, "Other"), Is.True, "the row's own section");
         Assert.That(OptionSearch.RowMatches("other", rows, 0, "Other"), Is.False, "the row's section wins over the last label above");
         Assert.That(OptionSearch.RowMatches("locked", rows, 0), Is.True, "the lock text under the row");
+        OptionSearch.RowMatches("nothing here", rows, 0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) OptionSearch.RowMatches("nothing here", rows, 0);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "a tooltip is read out of its markup once, not per typed letter");
     }
 }

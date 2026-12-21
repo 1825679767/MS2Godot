@@ -32,7 +32,7 @@ public static class OptionSearch
     {
         var row = rows[r];
         string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : null;
-        return Matches(query, row.Text, note, row.Section ?? header, PlainText(row.Tip));
+        return Matches(query, row.Text, note, row.Section ?? header, TipText(row.Tip));
     }
 
     /// <summary>True when every space-separated word of <paramref name="query"/> is in one of
@@ -56,6 +56,12 @@ public static class OptionSearch
         }
         return any;
     }
+
+    // the tooltips are fixed texts, one per row: each is read out of its markup once, not per row and typed letter
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> tipTexts = new();
+    static readonly Func<string, string> plainText = PlainText;
+
+    static string TipText(string tip) => string.IsNullOrEmpty(tip) ? tip : tipTexts.GetOrAdd(tip, plainText);
 
     /// <summary>A tooltip's text without its markup (FONT tags, the entities <c>&amp;lt;</c> <c>&amp;gt;</c>
     /// <c>&amp;amp;</c> <c>&amp;quot;</c> <c>&amp;apos;</c>), so a search for "font" or "color" does not hit every tooltip.</summary>
