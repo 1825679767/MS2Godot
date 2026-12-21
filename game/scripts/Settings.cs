@@ -847,6 +847,25 @@ public static class Settings
         return known ? pct : Unknown("ui", "cursor_size", v, "100, 150 or 200 (or 1x, 1.5x, 2x)", Ms2.Formats.Options.CursorSizeOptions.DefaultPercent, pct);
     }
 
+    /// <summary>Port extension, the Sound tab's output device (<see cref="Ms2.Formats.Options.AudioOutputOptions"/>): the engine's
+    /// device name, <c>Default</c> for the system default (the sound before the option). <c>MS2_AUDIO_DEVICE</c>, or
+    /// <c>[sound] audio_device</c>. A device that is gone plays on the system default (<see cref="AudioOutput.ApplyDevice"/>).</summary>
+    public static string AudioDevice
+    {
+        get => audioDevice ??= Text("MS2_AUDIO_DEVICE", "sound", "audio_device") is { Length: > 0 } v ? v : Ms2.Formats.Options.AudioOutputOptions.DefaultDevice;
+        set => audioDevice = string.IsNullOrWhiteSpace(value) ? Ms2.Formats.Options.AudioOutputOptions.DefaultDevice : value;
+    }
+    static string audioDevice;
+
+    /// <summary>Port extension, the Sound tab's mono downmix on the Master bus (<see cref="AudioOutput.ApplyMono"/>); off is the
+    /// stereo sound before the option. <c>MS2_AUDIO_MONO=1</c>, or <c>[sound] audio_mono=true</c>.</summary>
+    public static bool AudioMono
+    {
+        get => audioMono ??= Flag("MS2_AUDIO_MONO", "sound", "audio_mono", false);
+        set => audioMono = value;
+    }
+    static bool? audioMono;
+
     /// <summary>Where <see cref="SystemCursor"/> comes from: MS2_SYSTEM_CURSOR env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfSystemCursor()
     {
@@ -1649,6 +1668,8 @@ public static class Settings
         "camera_pad_invert_y" => "MS2_CAMERA_PAD_INVERT_Y",
         "pad_dead_zone" => "MS2_PAD_DEAD_ZONE",
         "cursor_size" => "MS2_CURSOR_SIZE",
+        "audio_device" => "MS2_AUDIO_DEVICE",
+        "audio_mono" => "MS2_AUDIO_MONO",
         "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
@@ -1662,6 +1683,7 @@ public static class Settings
             or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y"
             or "pad_dead_zone" or "pad_rumble_strength" => "game",
         "tooltip_delay" or "cursor_size" => "ui",
+        "audio_device" or "audio_mono" => "sound",
         _ => "render",
     };
 
@@ -1848,6 +1870,8 @@ public static class Settings
         talkFast = null;
         talkSingleClick = null;
         systemCursor = null;
+        audioDevice = null;
+        audioMono = null;
         cursorSize = null;
         tooltipDelay = null;
         tts = null;
@@ -1896,6 +1920,7 @@ public static class Settings
         global::Ms2Godot.HdrOutput.Apply();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
+        AudioOutput.Apply();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();

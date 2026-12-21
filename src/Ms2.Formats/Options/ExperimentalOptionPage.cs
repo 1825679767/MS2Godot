@@ -851,6 +851,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         }),
 
         // ---- Sound (SoundOptionPage) ----
+        (OwnOptionTab.Sound, "Output", new[]
+        {
+            B("audio_mono", "m_audioMono", "Mono audio",
+                "Plays both channels in each ear. Applies at once."),
+        }),
         (OwnOptionTab.Sound, "Background audio", new[]
         {
             Slide("bg_volume", "m_bgVolume", "Background volume",
@@ -1122,6 +1127,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
+        }),
+        (OwnOptionTab.Sound, "Output", new[]
+        {
+            ChoiceOption.First("audio_device", "m_audioDevice", "Output device",
+                "Speakers or headphones to play on. Applies at once.", AudioOutputOptions.DefaultDevice),
         }),
         (OwnOptionTab.Graphics, "Display", new[]
         {

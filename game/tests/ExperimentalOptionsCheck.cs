@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "camera_mouse_invert_y", "camera_pad_invert_y" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -154,6 +154,7 @@ public partial class ExperimentalOptionsDriver : Node
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
+        "audio_mono" => AudioOutput.MonoOn,   // the downmix on Master, not only the stored flag
         _ => Settings.RtAo,
     };
 
@@ -782,6 +783,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_pad_invert_y", true);
             cfg.SetValue("game", "pad_rumble_strength", 0);
             cfg.SetValue("ui", "cursor_size", 150);
+            cfg.SetValue("sound", "audio_mono", true);
+            cfg.SetValue("sound", "audio_device", "No such device");
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -801,6 +804,9 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.PadRumbleStrength != 0) Fail($"reload: PadRumbleStrength is {Settings.PadRumbleStrength}, want 0");
             if (Settings.CursorSize != 150) Fail($"reload: CursorSize is {Settings.CursorSize}, want 150");
             if (MouseCursorLayer.Cursor is { } rc && rc.Scale != 1.5f) Fail($"reload: the cursor clip's scale is {rc.Scale}, want 1.5");
+            if (!Settings.AudioMono || !AudioOutput.MonoOn) Fail($"reload: AudioMono {Settings.AudioMono}, the downmix on Master {AudioOutput.MonoOn}");
+            if (Settings.AudioDevice != "No such device") Fail($"reload: AudioDevice is '{Settings.AudioDevice}'");
+            if (AudioOutput.Device != AudioOutputOptions.DefaultDevice) Fail($"reload: a gone device plays on '{AudioOutput.Device}', not the system default");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -818,6 +824,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_pad_invert_y", false);
             cfg.SetValue("game", "pad_rumble_strength", PadOptions.RumbleDefaultPercent);
             cfg.SetValue("ui", "cursor_size", CursorSizeOptions.DefaultPercent);
+            cfg.SetValue("sound", "audio_mono", false);
+            cfg.SetValue("sound", "audio_device", AudioOutputOptions.DefaultDevice);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);
@@ -829,6 +837,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
             if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
             if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
+            if (Settings.AudioMono || AudioOutput.MonoOn) Fail($"reload restore: AudioMono {Settings.AudioMono}, the downmix on Master {AudioOutput.MonoOn}");
+            if (AudioServer.GetBusEffectCount(0) != 0) Fail($"reload restore: Master keeps {AudioServer.GetBusEffectCount(0)} effects");
         }
 
         await FsrLevels();

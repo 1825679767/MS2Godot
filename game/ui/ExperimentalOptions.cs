@@ -116,6 +116,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "talk_fast" => Settings.TalkFast,
         "talk_single_click" => Settings.TalkSingleClick,
         "system_cursor" => Settings.SystemCursor,
+        "audio_mono" => Settings.AudioMono,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -249,6 +250,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "talk_fast": Settings.TalkFast = on; break;
             case "talk_single_click": Settings.TalkSingleClick = on; break;
             case "system_cursor": Settings.SystemCursor = on; MouseCursorLayer.Instance?.ApplySystemCursor(); break;
+            case "audio_mono": Settings.AudioMono = on; AudioOutput.ApplyMono(); break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -810,6 +812,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public string GetChoiceValue(string key) => key switch
     {
         "tts_voice" => Settings.TtsVoice,
+        "audio_device" => Settings.AudioDevice,
         "tts_rate" => Settings.TtsRate,
         "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "fsr" => FsrScaling.Name(Settings.Fsr),   // a named level, or the custom number the settings file holds
@@ -819,6 +822,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
     {
         "tts_voice" => GameTts.VoiceChoices(),
+        "audio_device" => AudioOutput.Choices(),
         "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
         "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
         "fsr" => FsrScaling.ChoiceRows(Settings.Fsr),   // the five levels, plus "Custom (NN%)" while the file holds another scale
@@ -831,12 +835,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
         cfg.Load(Settings.UserConfig);
         foreach (var (key, val) in values)
         {
-            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
+            string section = IsAccessibilityKey(key) ? "accessibility" : Settings.SectionOfKey(key);
             cfg.SetValue(section, key, val ?? "");
             switch (key)
             {
                 case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
                 case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+                case "audio_device": Settings.AudioDevice = val; AudioOutput.ApplyDevice(); break;
                 case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
                 case "fsr":   // live: the viewport reallocates at the next frame
                     Settings.Fsr = FsrScaling.Parse(val, out _);

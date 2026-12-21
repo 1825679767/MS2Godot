@@ -271,7 +271,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "tooltip_delay" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "audio_mono" or "audio_device" or "tooltip_delay" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -2808,6 +2808,7 @@ public class GameOptionDialogTests
         public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
         {
             "tts_voice" => new[] { ("auto", "Auto"), ("v1", "Voice 1") },
+            "audio_device" => new[] { ("Default", "System default"), ("Headphones", "Headphones") },
             "tts_rate" => new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
             "text_size" => new[] { ("100", "100%"), ("125", "125%") },
             _ => Array.Empty<(string, string)>(),
@@ -2851,6 +2852,8 @@ public class GameOptionDialogTests
             ["rt_ao"] = OwnOptionTab.Graphics,
             // Sound
             ["bg_volume"] = OwnOptionTab.Sound,
+            ["audio_mono"] = OwnOptionTab.Sound,
+            ["audio_device"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
@@ -2974,7 +2977,7 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Output", "Background audio" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Camera control", "Movement" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Gamepad", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));

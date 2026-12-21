@@ -43,6 +43,7 @@ public static class SoundBuses
         mix.SetBackgroundVolume(Settings.BgVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
+        AudioOutput.Apply();   // the Output rows: the saved device and the mono downmix
     }
 
     /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume and background volume scale) on the buses when it
