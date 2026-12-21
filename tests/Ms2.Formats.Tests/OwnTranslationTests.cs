@@ -51,10 +51,7 @@ public class OwnTranslationTests
     static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
     {
         var warnings = new System.Collections.Generic.List<string>();
-        var keep = GameStrings.Warning;
-        GameStrings.Warning = warnings.Add;
-        try { return (GameStrings.OwnTranslationOrEmpty(xml, "", "string/de/ms2godot.xml"), warnings); }
-        finally { GameStrings.Warning = keep; }
+        return (GameStrings.OwnTranslationOrEmpty(xml, "", "string/de/ms2godot.xml", warnings.Add), warnings);
     }
 
     [Test]

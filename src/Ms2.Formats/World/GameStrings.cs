@@ -525,18 +525,18 @@ public sealed class GameStrings
     public static Dictionary<string, string> OwnTranslation(PackSet packs, string language, string locale)
     {
         return FindXml(packs, $"string/{language}/{OwnTranslationFile}") is { } entry
-            ? OwnTranslationOrEmpty(packs.Read("Xml", entry), locale, entry)
+            ? OwnTranslationOrEmpty(packs.Read("Xml", entry), locale, entry, Warning)
             : new Dictionary<string, string>();
     }
 
     /// <summary>The rows of the translation file <paramref name="name"/> (<see cref="OwnTranslationRows"/>), or none, with one
-    /// <see cref="Warning"/>, when it is too large or does not read.</summary>
-    public static Dictionary<string, string> OwnTranslationOrEmpty(byte[] xml, string locale, string name)
+    /// line to <paramref name="warn"/>, when it is too large or does not read.</summary>
+    public static Dictionary<string, string> OwnTranslationOrEmpty(byte[] xml, string locale, string name, Action<string> warn)
     {
         try { return OwnTranslationRows(xml, locale); }
         catch (Exception e) when (e is InvalidDataException or System.Xml.XmlException)
         {
-            Warning?.Invoke($"{name}: left out, {e.Message}");
+            warn?.Invoke($"{name}: left out, {e.Message}");
             return new Dictionary<string, string>();
         }
     }
