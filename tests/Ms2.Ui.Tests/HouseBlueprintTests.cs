@@ -1,0 +1,279 @@
+using System.Text;
+using Ms2.Net.Packets;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The house layout file (our feature, <see cref="HouseBlueprint"/>) and its plan over a house
+/// (<see cref="HouseBlueprintPlan"/>): export from the cube map, the reader's checks of an untrusted file, the cell states
+/// that follow the map's changes and the items still needed.</summary>
+public class HouseBlueprintTests
+{
+    static readonly Func<int, bool> Any = _ => true;
+    const int Chair = 50200001, Wall = 50100002, Lamp = 50300003;
+    static bool Housing(int id) => id is Chair or Wall or Lamp;
+
+    // a 10 x 10 house floor at cells (3..12, -4..5, 2) with area 6 (box x 7..12, y 0..5, z 2..2), height 5
+    static CubeCellMap House(int area = 6, int height = 5)
+    {
+        var map = new CubeCellMap();
+        for (int x = 3; x < 13; x++)
+            for (int y = -4; y < 6; y++)
+                map.AddMapCube((x, y, 2), new System.Numerics.Vector3(x * 150f, y * 150f, 300f));
+        map.SetHome(owner: 77, area: area, height: height, hasInfo: true);
+        return map;
+    }
+
+    static CubeItemInfo Item(int id, long lookUid = 0) =>
+        new() { ItemId = id, Count = 1, Look = lookUid == 0 ? null : new UgcLook { Uid = lookUid } };
+
+    static BlueprintReadResult Read(string json) => HouseBlueprint.Read(json, Housing);
+
+    static string File(string cubes, string header = "\"area\": 6, \"height\": 5") =>
+        "{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, " + header + ", \"cubes\": [" + cubes + "] }";
+
+    [Test]
+    public void ExportListsPlacedCubesRelativeToTheAreaCorner()
+    {
+        var map = House();
+        Assert.That(map.Place(CubeCell.Key(7, 0, 3), Item(Wall), Any, rotation: 90), Is.True);
+        Assert.That(map.Place(CubeCell.Key(9, 2, 3), Item(Chair, lookUid: 5), Any, rotation: -90), Is.True);
+        Assert.That(map.Place(CubeCell.Key(8, 0, 4), Item(Lamp), Any, house: CubeCell.Key(7, 0, 3)), Is.True);
+        Assert.That(map.Place(CubeCell.Key(3, 0, 3), Item(Chair), Any), Is.True);   // outside the area box (x 7..12)
+
+        var bp = HouseBlueprint.FromCells(map, "My \u0001house", out int skipped);
+        Assert.That(skipped, Is.EqualTo(1));
+        Assert.That(bp.Name, Is.EqualTo("My house"));
+        Assert.That((bp.Area, bp.Height), Is.EqualTo((6, 5)));
+        Assert.That(bp.Cubes, Is.EqualTo(new[]
+        {
+            new BlueprintCube(Wall, 0, 0, 1, 90),
+            new BlueprintCube(Chair, 2, 2, 1, 270, CustomLook: true),
+            new BlueprintCube(Lamp, 1, 0, 2, 0, Attached: true, OnX: 0, OnY: 0, OnZ: 1),
+        }));
+    }
+
+    [Test]
+    public void NoHouseNoExport()
+    {
+        Assert.That(HouseBlueprint.FromCells(new CubeCellMap(), "x", out _), Is.Null);
+        Assert.That(HouseBlueprint.FromCells(null, "x", out _), Is.Null);
+    }
+
+    [Test]
+    public void TheFileReadsBackTheSame()
+    {
+        var bp = new HouseBlueprint("Tea \"room\"", 6, 5, new[]
+        {
+            new BlueprintCube(Wall, 0, 0, 1, 90),
+            new BlueprintCube(Lamp, 1, 0, 2, 180, Attached: true, OnX: 0, OnY: 0, OnZ: 1, CustomLook: true),
+        });
+        var r = HouseBlueprint.Read(bp.ToBytes(), Housing);
+        Assert.That(r.Error, Is.Null);
+        Assert.That(r.Rejected, Is.Empty);
+        Assert.That(r.Blueprint.Name, Is.EqualTo("Tea \"room\""));
+        Assert.That((r.Blueprint.Area, r.Blueprint.Height), Is.EqualTo((6, 5)));
+        Assert.That(r.Blueprint.Cubes, Is.EqualTo(bp.Cubes));
+        Assert.That(bp.ToJson(), Does.StartWith("{\n  \"format\": \"ms2godot-house-blueprint\",\n  \"version\": 1,"));
+    }
+
+    [Test]
+    public void AnEmptyLayoutRoundTrips()
+    {
+        var r = HouseBlueprint.Read(new HouseBlueprint("", 4, 3, Array.Empty<BlueprintCube>()).ToJson(), Housing);
+        Assert.That(r.Error, Is.Null);
+        Assert.That(r.Blueprint.Cubes, Is.Empty);
+    }
+
+    [TestCase("", "the file is empty")]
+    [TestCase("[1, 2]", "the file is not a house layout")]
+    [TestCase("{ \"format\": \"other\", \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": [] }", "the file is not a house layout")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"area\": 6, \"height\": 5, \"cubes\": [] }", "the file has no version")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 2, \"area\": 6, \"height\": 5, \"cubes\": [] }", "made by a newer client")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 0, \"area\": 6, \"height\": 5, \"cubes\": [] }", "the version is not valid")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": \"1\", \"area\": 6, \"height\": 5, \"cubes\": [] }", "the version is not a whole number")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 0, \"height\": 5, \"cubes\": [] }", "the area is not between")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 65, \"height\": 5, \"cubes\": [] }", "the area is not between")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 6, \"height\": 99999999999, \"cubes\": [] }", "the height is not a whole number")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 6, \"height\": 5 }", "the file has no cube list")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": {} }", "the cube list is not a list")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": [] }", "twice")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": [], }", "not valid JSON")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\" /* c */, \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": [] }", "not valid JSON")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"area\": 6, \"height\": 5, \"cubes\": [[[[[[[1]]]]]]] }", "not valid JSON")]
+    [TestCase("{ \"format\": \"ms2godot-house-blueprint\", \"version\": 1, \"name\": 5, \"area\": 6, \"height\": 5, \"cubes\": [] }", "the name is not text")]
+    public void ABadHeaderRefusesTheFile(string json, string why)
+    {
+        var r = Read(json);
+        Assert.That(r.Blueprint, Is.Null);
+        Assert.That(r.Error, Does.Contain(why));
+    }
+
+    [Test]
+    public void TooBigAFileOrTooManyCubesIsRefused()
+    {
+        var big = new byte[HouseBlueprint.MaxFileBytes + 1];
+        Assert.That(HouseBlueprint.Read(big, Housing).Error, Does.Contain("larger than"));
+        var sb = new StringBuilder();
+        for (int i = 0; i <= HouseBlueprint.MaxCubes; i++) sb.Append(i == 0 ? "1" : ",1");
+        Assert.That(Read(File(sb.ToString())).Error, Does.Contain("more than"));
+    }
+
+    [Test]
+    public void EachBadCubeIsLeftOutWithItsReason()
+    {
+        var r = Read(File(string.Join(",",
+            "{ \"item\": 50100002, \"x\": 0, \"y\": 0, \"z\": 1, \"rot\": 90 }",          // 0 good
+            "{ \"item\": 123, \"x\": 1, \"y\": 0, \"z\": 1 }",                              // 1 not housing
+            "{ \"item\": -5, \"x\": 1, \"y\": 0, \"z\": 1 }",                               // 2 not valid
+            "{ \"item\": 50100002, \"x\": 6, \"y\": 0, \"z\": 1 }",                         // 3 outside the area
+            "{ \"item\": 50100002, \"x\": 0, \"y\": -1, \"z\": 1 }",                        // 4 outside
+            "{ \"item\": 50100002, \"x\": 1, \"y\": 1, \"z\": 128 }",                       // 5 outside (z)
+            "{ \"item\": 50100002, \"x\": 1, \"y\": 1, \"z\": 1, \"rot\": 45 }",            // 6 rotation
+            "{ \"item\": 50100002, \"x\": 0, \"y\": 0, \"z\": 1 }",                         // 7 same cell as 0
+            "{ \"item\": 50100002, \"x\": 1.5, \"y\": 0, \"z\": 1 }",                       // 8 not whole
+            "{ \"item\": 50100002, \"x\": \"1\", \"y\": 0, \"z\": 1 }",                     // 9 not a number
+            "{ \"item\": 50100002, \"y\": 0, \"z\": 1 }",                                   // 10 no cell
+            "{ \"x\": 2, \"y\": 0, \"z\": 1 }",                                             // 11 no item
+            "7",                                                                            // 12 not an entry
+            "{ \"item\": 50200001, \"x\": 2, \"y\": 2, \"z\": 1, \"look\": 1 }",            // 13 look not bool
+            "{ \"item\": 50200001, \"item\": 50200001, \"x\": 2, \"y\": 2, \"z\": 1 }",     // 14 twice
+            "{ \"item\": 50300003, \"x\": 3, \"y\": 3, \"z\": 1, \"on\": [3, 3] }",         // 15 on not a cell
+            "{ \"item\": 50300003, \"x\": 3, \"y\": 3, \"z\": 1, \"on\": [3, 3, 1] }",      // 16 on own cell
+            "{ \"item\": 50300003, \"x\": 3, \"y\": 3, \"z\": 1, \"on\": [9, 3, 1] }",      // 17 on outside
+            "{ \"item\": 50200001, \"x\": 4, \"y\": 4, \"z\": 1, \"rot\": -90, \"extra\": [1] }", // 18 good, rot 270
+            "{ \"item\": 50300003, \"x\": 5, \"y\": 5, \"z\": 2, \"on\": [4, 4, 1] }",      // 19 good, on 18
+            "{ \"item\": 50300003, \"x\": 5, \"y\": 4, \"z\": 2, \"on\": [1, 1, 1] }")));   // 20 support left out (6)
+        Assert.That(r.Error, Is.Null);
+        Assert.That(r.Blueprint.Cubes, Is.EqualTo(new[]
+        {
+            new BlueprintCube(Wall, 0, 0, 1, 90),
+            new BlueprintCube(Chair, 4, 4, 1, 270),
+            new BlueprintCube(Lamp, 5, 5, 2, 0, Attached: true, OnX: 4, OnY: 4, OnZ: 1),
+        }));
+        var why = r.Rejected.ToDictionary(i => i.Index, i => i.Reason);
+        Assert.That(why.Keys, Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20 }));
+        Assert.That(why[1], Does.Contain("not a housing item"));
+        Assert.That(why[2], Does.Contain("not a valid item"));
+        Assert.That(why[3], Does.Contain("outside the area"));
+        Assert.That(why[5], Does.Contain("outside the area"));
+        Assert.That(why[6], Does.Contain("multiple of 90"));
+        Assert.That(why[7], Does.Contain("same cell"));
+        Assert.That(why[8], Does.Contain("not a whole number"));
+        Assert.That(why[10], Does.Contain("no cell"));
+        Assert.That(why[11], Does.Contain("no item"));
+        Assert.That(why[13], Does.Contain("look"));
+        Assert.That(why[14], Does.Contain("twice"));
+        Assert.That(why[16], Does.Contain("own cell"));
+        Assert.That(why[17], Does.Contain("outside the area"));
+        Assert.That(why[20], Does.Contain("does not have"));
+    }
+
+    [Test]
+    public void ANameIsCleanedAndCut()
+    {
+        Assert.That(HouseBlueprint.CleanName("  a\tb\u0000c  "), Is.EqualTo("abc"));
+        Assert.That(HouseBlueprint.CleanName(new string('x', 200)), Has.Length.EqualTo(HouseBlueprint.MaxNameLength));
+        Assert.That(HouseBlueprint.CleanName("a\uD800b"), Is.EqualTo("ab"));
+        var r = Read(File("", "\"name\": \"" + new string('n', 100) + "\", \"area\": 6, \"height\": 5"));
+        Assert.That(r.Blueprint.Name, Has.Length.EqualTo(HouseBlueprint.MaxNameLength));
+    }
+
+    [TestCase(0f, 0)]
+    [TestCase(90f, 90)]
+    [TestCase(-90f, 270)]
+    [TestCase(450f, 90)]
+    [TestCase(179.6f, 180)]
+    [TestCase(float.NaN, 0)]
+    public void RotationsSnapToQuarterTurns(float degrees, int expected) =>
+        Assert.That(HouseBlueprint.SnapRotation(degrees), Is.EqualTo(expected));
+
+    static HouseBlueprint Plan3() => new("p", 6, 5, new[]
+    {
+        new BlueprintCube(Wall, 0, 0, 1, 0),
+        new BlueprintCube(Wall, 1, 0, 1, 90),
+        new BlueprintCube(Chair, 2, 2, 1, 0),
+        new BlueprintCube(Lamp, 5, 5, 0, 0),      // the floor's own cell: a map cube there is still pending
+        new BlueprintCube(Chair, 5, 5, 9, 0),     // above the walls' top (z 2 + 5 + 1 = 8)
+    });
+
+    [Test]
+    public void ThePlanFollowsTheHousesCubes()
+    {
+        var map = House();
+        Assert.That(map.Place(CubeCell.Key(8, 0, 3), Item(Wall), Any, rotation: 0), Is.True);   // the wrong turn
+        Assert.That(map.Place(CubeCell.Key(9, 2, 3), Item(Lamp), Any), Is.True);               // another item
+        var plan = new HouseBlueprintPlan(Plan3());
+        int raised = 0;
+        plan.Changed += () => raised++;
+        plan.Bind(map);
+        Assert.That(raised, Is.EqualTo(1));
+        Assert.That(Enumerable.Range(0, plan.Count).Select(plan.StateAt), Is.EqualTo(new[]
+        {
+            BlueprintCellState.Pending, BlueprintCellState.WrongRotation, BlueprintCellState.Occupied,
+            BlueprintCellState.Pending, BlueprintCellState.Outside,
+        }));
+        Assert.That(plan.KeyAt(0), Is.EqualTo(CubeCell.Key(7, 0, 3)));
+        Assert.That(plan.KeyAt(3), Is.EqualTo(CubeCell.Key(12, 5, 2)));
+
+        int v = plan.Version;
+        Assert.That(map.Place(CubeCell.Key(7, 0, 3), Item(Wall), Any), Is.True);
+        Assert.That(plan.StateAt(0), Is.EqualTo(BlueprintCellState.Built));
+        Assert.That(map.Rotate(CubeCell.Key(8, 0, 3), 90f), Is.True);
+        Assert.That(plan.StateAt(1), Is.EqualTo(BlueprintCellState.Built));
+        Assert.That(map.RemoveCube(CubeCell.Key(9, 2, 3), keep: false), Is.True);
+        Assert.That(plan.StateAt(2), Is.EqualTo(BlueprintCellState.Pending));
+        Assert.That(plan.Version, Is.EqualTo(v + 3));
+        Assert.That(raised, Is.EqualTo(4));
+
+        // a cube away from the plan's cells changes nothing
+        Assert.That(map.Place(CubeCell.Key(11, 1, 3), Item(Chair), Any), Is.True);
+        Assert.That(plan.Version, Is.EqualTo(v + 3));
+        Assert.That(plan.Counts(), Is.EqualTo((2, 2, 0, 0, 1)));
+
+        plan.Unbind();
+        Assert.That(map.Place(CubeCell.Key(9, 2, 3), Item(Chair), Any), Is.True);
+        Assert.That(plan.StateAt(2), Is.EqualTo(BlueprintCellState.Pending));
+        Assert.That(raised, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void ASmallerHouseLeavesTheFarCellsOutsideAndAResizeBringsThemIn()
+    {
+        var map = House(area: 2);   // box x 11..12, y 4..5
+        var plan = new HouseBlueprintPlan(Plan3());
+        plan.Bind(map);
+        Assert.That(plan.Counts().Outside, Is.EqualTo(3));   // only (0,0) and (1,0) fit
+        Assert.That(plan.KeyAt(0), Is.EqualTo(CubeCell.Key(11, 4, 3)));
+        Assert.That(map.Apply(new ResponseCubeResize(0x25, 0, 6, null)), Is.True);
+        Assert.That(plan.Counts().Outside, Is.EqualTo(1));
+        Assert.That(plan.KeyAt(0), Is.EqualTo(CubeCell.Key(7, 0, 3)));
+    }
+
+    [Test]
+    public void NoHouseLeavesEveryCellOutside()
+    {
+        var plan = new HouseBlueprintPlan(Plan3());
+        plan.Bind(new CubeCellMap());
+        Assert.That(plan.Counts().Outside, Is.EqualTo(5));
+        Assert.That(plan.Needs(_ => 0), Is.Empty);
+    }
+
+    [Test]
+    public void NeedsCountTheCellsNotBuiltAgainstTheStorage()
+    {
+        var map = House();
+        Assert.That(map.Place(CubeCell.Key(8, 0, 3), Item(Wall), Any, rotation: 0), Is.True);   // only needs a turn
+        Assert.That(map.Place(CubeCell.Key(9, 2, 3), Item(Lamp), Any), Is.True);               // taken by another item
+        var plan = new HouseBlueprintPlan(Plan3());
+        plan.Bind(map);
+        var needs = plan.Needs(id => id switch { Wall => 3, Chair => 0, _ => -2 });
+        Assert.That(needs, Is.EqualTo(new[]
+        {
+            new BlueprintNeed(Wall, 1, 3),
+            new BlueprintNeed(Chair, 1, 0),
+            new BlueprintNeed(Lamp, 1, 0),
+        }));
+        Assert.That(needs.Select(n => n.Missing), Is.EqualTo(new[] { 0, 1, 1 }));
+    }
+}
