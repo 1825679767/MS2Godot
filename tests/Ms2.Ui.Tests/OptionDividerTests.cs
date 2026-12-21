@@ -108,6 +108,44 @@ public class OptionDividerTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>Our slider rows on a client page keep that page's own slider steps (line to slider, slider to next line):
+    /// the Camera and Interface pages 38 and 33, the Sound page 30 and 23; the line of ours under a client slider too.
+    /// Before, ours used the Sound page's on every page, tighter than the client's rows above them.</summary>
+    [TestCase(1, 38, 33)]
+    [TestCase(2, 38, 33)]
+    [TestCase(7, 30, 23)]
+    [GameData]
+    public void SlidersKeepThePagesSteps(int pageId, double lineToSlider, double sliderToLine)
+    {
+        var store = new GameOptionTests.Store();
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(store));
+        int index = host.Dialog.MovieIndex(pageId);
+        var at = GameOptionTests.MapTabs(h, host)[index];
+        GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+        var page = host.Dialog.GetPageByIndex(index);
+        var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+        var own = new HashSet<AsDisplayObject>();
+        foreach (var r in page.Extras.Rows)
+            if (!string.IsNullOrEmpty(r.Name) && h.Invoke(tab, "getChildByName", r.Name) is AsDisplayObject o) own.Add(o);
+        string sliderClass = own.Select(o => o.Class?.Name).First(n => n == "export_slider_gauge");
+        var items = VisibleChildren(h, tab, own, null);
+        var lines = items.Where(i => i.Line).Select(i => i.Y).ToList();
+        int client = 0, ours = 0;
+        foreach (var it in items.Where(i => i.Obj.Class?.Name == sliderClass))
+        {
+            // the lines right above and right below it (none under the page's last row)
+            double above = lines.Where(y => y < it.Y).DefaultIfEmpty(double.NaN).Max();
+            double below = lines.Where(y => y > it.Y).DefaultIfEmpty(double.NaN).Min();
+            string what = $"{(it.Own ? "our" : "the client's")} {Rt.ToString(h.Get(it.Obj, "name"))} at y {it.Y}";
+            Assert.That(it.Y - above, Is.EqualTo(lineToSlider).Within(0.6), $"{what}: from the line above");
+            if (!double.IsNaN(below)) Assert.That(below - it.Y, Is.EqualTo(sliderToLine).Within(0.6), $"{what}: to the line below");
+            if (it.Own) ours++; else client++;
+        }
+        Assert.That(client, Is.GreaterThanOrEqualTo(2), "sliders of the client's");
+        Assert.That(ours, Is.GreaterThanOrEqualTo(1), "sliders of ours");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>With the instrument row shown (feature 10), the non-KR configUI hides the Sound page's m_splitJobSound and
     /// the character volume had no line above it: the line comes back at the instrument row's y + 83 (its KR place) and the
     /// character volume label 7 under it, as the KR page draws them (a build that keeps the line and has no character

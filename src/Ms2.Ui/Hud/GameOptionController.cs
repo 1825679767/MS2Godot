@@ -289,7 +289,9 @@ public sealed class GameOptionController : UiController, IOptionTab
     // label 7 lower (the slider 23 under its label, the next line 23 under the slider); a dropdown 12 under its line
     // (its label 6 lower, the next 35 lower, the next line 42 under the last: the Graphics tab's m_optimalHide and the
     // Language tab's rows); a group label as a slider's label, its first row 29 under it. A page of ours starts as the
-    // Sound tab does (its first check box at 14). A lock's note sits 27 under its row.
+    // Sound tab does (its first check box at 14). A lock's note sits 27 under its row. A client tab whose own sliders sit
+    // wider keeps its own two slider steps (PageSliderSteps: Camera and Interface, label 15 under the line, line 33 under
+    // the slider).
     const double FirstLineY = 3, LineToCheck = 11, CheckPitch = 32, CheckToLine = 34, CheckH = 31, LineToLabel = 7,
         LabelToSlider = 23, SliderToLine = 23, LineToDropdown = 12, DropdownToLabel = 6, DropdownPitch = 35,
         DropdownToLine = 42, DropdownLabelGap = 12, GroupLabelToRow = 29, RowToNote = 27, NoteToRow = 29, NoteToLine = 31,
@@ -598,7 +600,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// added goes into <paramref name="placed"/>. Returns where the next line would go (the content's end).</summary>
     double PopulateOwnRows(AsObject tab, Dictionary<string, object> children, List<AsDisplayObject> placed,
         IReadOnlyList<OwnRow> rows, in TabTemplates tpl, double lineY, bool excludeButtonsFromApply,
-        AsDisplayObject pageLine = null, double pageCheckX = double.NaN)
+        AsDisplayObject pageLine = null, double pageCheckX = double.NaN,
+        double lineToLabel = LineToLabel, double sliderToLine = SliderToLine)
     {
         var header = tpl.Header;
         var line = pageLine ?? tpl.Line;
@@ -667,7 +670,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     break;
                 case OwnRowKind.Header:
                     AlignRunDropdowns();
-                    double hy = RowY(LineToLabel);
+                    double hy = RowY(lineToLabel);
                     Text(HeaderName(r), row.Text, hy, labelX);
                     next = hy + GroupLabelToRow;
                     end = next + CheckToLine;
@@ -692,7 +695,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     lastY = cy;
                     break;
                 case OwnRowKind.Slider:
-                    double ly = RowY(LineToLabel);
+                    double ly = RowY(lineToLabel);
                     // the label carries the value ("Label: 100%", set by the page) and, on a hover area over it, the row's
                     // tip: the client's SliderEx keeps tooltipData for its live value bubble (useTooltip, text replaced on
                     // every change), so a tip set on the slider never shows
@@ -726,7 +729,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Add(s);
                     }
                     next = sy + CheckPitch;
-                    end = sy + SliderToLine;
+                    end = sy + sliderToLine;
                     lastY = sy;
                     break;
                 case OwnRowKind.Button:
@@ -904,7 +907,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!TryGetTemplates(out var tpl)) return;
 
         var lay = new OwnLayout();
-        double lineY = ClientLineY(tab, lay.Objects, out bool endsWithLine);
+        PageSliderSteps(tab, out double lineToLabel, out lay.SliderToLine);
+        double lineY = ClientLineY(tab, lay.Objects, lay.SliderToLine, out bool endsWithLine);
         PageParts(tab, tpl, out lay.Line, out double pageCheckX);
         if (!endsWithLine && NewMovieControl(tpl.Line.Class.Name) is AsDisplayObject sep)
         {
@@ -916,7 +920,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!ownChildrenByTab.TryGetValue(tabIndex, out var children))
             ownChildrenByTab[tabIndex] = children = new Dictionary<string, object>();
         double endY = PopulateOwnRows(tab, children, lay.Objects, rows, tpl, lineY, excludeButtonsFromApply: true,
-            lay.Line, pageCheckX);
+            lay.Line, pageCheckX, lineToLabel, lay.SliderToLine);
         lay.Rows = rows;
         lay.Anchor = lay.Objects.Count > (lay.Separator != null ? 1 : 0) ? lay.Objects[lay.Separator != null ? 1 : 0] : null;
         lay.AnchorOffset = lay.Anchor != null ? Rt.ToNumber(Host.Get(lay.Anchor, "y")) - lineY : 0;
@@ -941,6 +945,39 @@ public sealed class GameOptionController : UiController, IOptionTab
         line = CommonLine(tab) ?? tpl.Line;
     }
 
+    /// <summary>The page's own slider steps, from its first slider with a line right above and right below it: from the
+    /// line to the slider's label and from the slider to the next line (Camera and Interface 15 and 33, Sound 7 and 23);
+    /// the Sound tab's where the page has no such slider (Graphics). Call before rows of ours are on the tab.</summary>
+    void PageSliderSteps(AsDisplayObject tab, out double lineToLabel, out double sliderToLine)
+    {
+        const double near = 45;   // under a row's height past the widest step (38 from line to slider)
+        lineToLabel = LineToLabel;
+        sliderToLine = SliderToLine;
+        if (cachedTemplates?.Slider?.Class?.Name is not { } sliderClass) return;
+        var lines = new List<double>();
+        var sliders = new List<double>();
+        for (int i = 0, n = Rt.ToInt32(Host.Get(tab, "numChildren")); i < n; i++)
+        {
+            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c) continue;
+            if (c.Class?.Name == "bg_inven_line") lines.Add(Rt.ToNumber(Host.Get(c, "y")));
+            else if (c.Class?.Name == sliderClass) sliders.Add(Rt.ToNumber(Host.Get(c, "y")));
+        }
+        for (int s = 0; s < sliders.Count; s++)
+        {
+            double above = double.NaN, below = double.NaN;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                double d = lines[i] - sliders[s];
+                if (d < 0 && d > -near && !(-d >= above)) above = -d;
+                if (d > 0 && d < near && !(d >= below)) below = d;
+            }
+            if (double.IsNaN(above) || double.IsNaN(below) || above <= LabelToSlider) continue;
+            lineToLabel = above - LabelToSlider;
+            sliderToLine = below;
+            return;
+        }
+    }
+
     /// <summary>The page's section line at the x most of its lines share: a page's odd lines (the Sound page's
     /// m_splitJobSound at 0, the Graphics page's 0 and 10.65 among its 1.3) are not its row lines.</summary>
     AsDisplayObject CommonLine(AsDisplayObject tab)
@@ -960,8 +997,9 @@ public sealed class GameOptionController : UiController, IOptionTab
     }
 
     /// <summary>Where the line above our rows goes on a client tab: its last line when the tab ends with one, else one
-    /// row step under its last row (a check box's 34, a slider's 23). <paramref name="own"/> are not the client's.</summary>
-    double ClientLineY(AsDisplayObject tab, List<AsDisplayObject> own, out bool endsWithLine)
+    /// row step under its last row (a check box's 34, a slider's <paramref name="sliderToLine"/>).
+    /// <paramref name="own"/> are not the client's.</summary>
+    double ClientLineY(AsDisplayObject tab, List<AsDisplayObject> own, double sliderToLine, out bool endsWithLine)
     {
         double lastLine = -1, lastTop = -1, lastRowEnd = 0;
         string ddAniClass = cachedTemplates?.DropdownAniClass, sliderClass = cachedTemplates?.Slider?.Class?.Name;
@@ -977,7 +1015,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             if (cy > lastTop) lastTop = cy;
             double ch = Rt.ToNumber(Host.Get(c, "height"));
             if (double.IsNaN(ch) || ch <= 0) ch = CheckH;
-            double rowEnd = c.Class?.Name == sliderClass ? cy + SliderToLine : cy + ch + (CheckToLine - CheckH);
+            double rowEnd = c.Class?.Name == sliderClass ? cy + sliderToLine : cy + ch + (CheckToLine - CheckH);
             if (rowEnd > lastRowEnd) lastRowEnd = rowEnd;
         }
         endsWithLine = lastLine >= 0 && lastLine >= lastTop;
@@ -999,7 +1037,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is not AsDisplayObject tab || !TryGetTemplates(out var tpl)) return;
         adjustedTabs.Add(tabIndex);
         RestoreSoundSplitLine(tab);
-        double lineY = ClientLineY(tab, lay.Objects, out bool endsWithLine);
+        double lineY = ClientLineY(tab, lay.Objects, lay.SliderToLine, out bool endsWithLine);
         double cur = lay.Anchor != null ? Rt.ToNumber(Host.Get(lay.Anchor, "y")) - lay.AnchorOffset : lineY;
         double d = double.IsNaN(cur) ? 0 : lineY - cur;
         if (d != 0)
@@ -1054,12 +1092,13 @@ public sealed class GameOptionController : UiController, IOptionTab
     }
 
     /// <summary>Our rows on a client tab: every object placed (the separator first when we added one), the first row's
-    /// object and its offset from the line above our rows, and where our rows end below that line.</summary>
+    /// object and its offset from the line above our rows, where our rows end below that line, and the page's step from a
+    /// slider to the next line.</summary>
     sealed class OwnLayout
     {
         public readonly List<AsDisplayObject> Objects = new();
         public AsDisplayObject Separator, Anchor, Line;
-        public double AnchorOffset, End;
+        public double AnchorOffset, End, SliderToLine;
         public OwnRow[] Rows;
     }
     readonly Dictionary<int, OwnLayout> ownLayouts = new();
