@@ -15,8 +15,8 @@ namespace Ms2Godot.Tests;
 /// - the held press opens it (the quick slots past the pad's first bar, then the own emotes; the offline field has no bag), the open
 ///   menu takes the right stick, the d-pad sides and the press from the gated reads (the camera rests), the right stick picks the
 ///   sector it leans into and the d-pad right turns the page;
-/// - the cancel button closes it without a use; a let-go press closes it; a teleport closes it; the option off and a player's
-///   own binding of the press keep it shut;
+/// - the cancel button closes it without a use; a let-go press closes it; a teleport closes it (a long hitch while running does
+///   not); the option off and a player's own binding of the press keep it shut;
 /// - its frame costs: the closed menu's tick (no press) and the open, still menu's tick allocate 0 B (the view redraws only on a
 ///   change).
 /// With <c>--shot-dir DIR</c> on a display (not headless) it saves the open menu at each group's first page as
@@ -89,13 +89,14 @@ public partial class PadRadialDriver : Node
     /// <summary>Bytes allocated by <paramref name="n"/> ticks of the menu over the shared pad as it stands, and their mean ms.</summary>
     (long Bytes, double Ms) Measure(int n)
     {
-        var tick = (System.Action<PadInput>)System.Delegate.CreateDelegate(typeof(System.Action<PadInput>), hud,
+        var tick = (System.Action<PadInput, double>)System.Delegate.CreateDelegate(typeof(System.Action<PadInput, double>), hud,
             typeof(HudScene).GetMethod("TickPadRadial", Private)!);
         var pad = PadInput.Shared;
-        tick(pad);
+        const double frame = 1.0 / 60.0;
+        tick(pad, frame);
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();   // a timestamp, not a Stopwatch object: the measure allocates nothing
         long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < n; i++) tick(pad);
+        for (int i = 0; i < n; i++) tick(pad, frame);
         long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
         return (bytes, System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds / n);
     }
@@ -250,7 +251,16 @@ public partial class PadRadialDriver : Node
             case 7:
             {
                 Check(radial.IsOpen, "the second press opened no menu");
-                if (GetTree().GetFirstNodeInGroup(Player.Group) is Player me) me.GlobalPosition += new Vector3(2000f, 0f, 0f);
+                if (GetTree().GetFirstNodeInGroup(Player.Group) is Player me)
+                {
+                    // a long hitch while running (a 1 s frame, 1500 units) is no teleport; the same move in a 60 fps frame is
+                    var changed = typeof(HudScene).GetMethod("PadRadialContextChanged", Private)!;
+                    me.GlobalPosition += new Vector3(1500f, 0f, 0f);
+                    Check(!(bool)changed.Invoke(hud, new object[] { 1.0 })!, "a 1500 unit move over a 1 s frame read as a teleport");
+                    me.GlobalPosition += new Vector3(1500f, 0f, 0f);
+                    Check((bool)changed.Invoke(hud, new object[] { 1.0 / 60.0 })!, "a 1500 unit move in a 60 fps frame read as no teleport");
+                    me.GlobalPosition += new Vector3(2000f, 0f, 0f);
+                }
                 break;
             }
             case 8:

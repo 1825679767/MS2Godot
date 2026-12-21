@@ -19,6 +19,9 @@ public sealed partial class PadRadialView : Node2D
     const int TitleSize = 13, NameSize = 15, PageSize = 12, LetterSize = 20;
 
     static readonly Color Disc = new(0.03f, 0.04f, 0.07f, 0.72f);
+    /// <summary>The ring under the entries, over the disc, from the hub out past the entry boxes: what is behind the menu (a name
+    /// plate, a bright effect) stays faint where the icons and the hub sit, while the disc's rim keeps the field visible.</summary>
+    static readonly Color EntryRing = new(0.03f, 0.04f, 0.07f, 0.55f);
     static readonly Color DiscRim = new(0.62f, 0.55f, 0.40f, 0.85f);
     static readonly Color Hub = new(0.07f, 0.08f, 0.12f, 0.92f);
     static readonly Color BoxBack = new(0.10f, 0.11f, 0.15f, 0.95f);
@@ -86,6 +89,9 @@ public sealed partial class PadRadialView : Node2D
         var c = drawnSize * 0.5f;
         DrawCircle(c, DiscRadius * u, Disc);
         DrawArc(c, DiscRadius * u, 0f, Mathf.Tau, 64, DiscRim, Mathf.Max(1f, 1.5f * u), true);
+        // from the hub out past the entry boxes: the band where the hub's text and the entries sit
+        float ringOuter = RingRadius + (Box + 14f) * 0.5f;
+        DrawArc(c, (HubRadius + ringOuter) * 0.5f * u, 0f, Mathf.Tau, 64, EntryRing, (ringOuter - HubRadius) * u, true);
         int n = radial.PageEntryCount;
         for (int i = 0; i < n; i++)
         {

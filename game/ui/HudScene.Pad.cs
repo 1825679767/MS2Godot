@@ -47,7 +47,7 @@ public partial class HudScene
         }
         bool cursor = pad.Present && pad.CursorMode && !photoBlocked;
         if (cursor != padCursorShown) ShowPadCursor(cursor);
-        TickPadRadial(pad);   // before the pressed keys go out: the menu's keys reach nothing else
+        TickPadRadial(pad, delta);   // before the pressed keys go out: the menu's keys reach nothing else
         if (pad.Present && !FieldMoveCover.Up && hudModel?.Keys != null)
         {
             pad.PressedKeys(padPressed);

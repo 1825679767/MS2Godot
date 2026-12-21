@@ -32,8 +32,11 @@ public partial class HudScene
     readonly List<int> padRadialKeys = new();
     readonly bool[] padRadialPadSlot = new bool[KeyTable.QuickSlotActionCount];
 
-    /// <summary>A move over this many units in one frame is a teleport (a run covers a small part of it even at a low frame rate).</summary>
+    /// <summary>A move over this many units in one frame is a teleport (a run covers a small part of it even at a low frame rate)...</summary>
     const float PadRadialTeleportJump = 600f;
+    /// <summary>... or over this many units per second of the frame's time, whichever is more: a long hitch while running or riding
+    /// (a frame of a second or more) is no teleport.</summary>
+    const float PadRadialTeleportSpeed = 3000f;
 
     /// <summary>The quick slot actions the radial lists (slots 22 .. 24 follow the jump, the pickup and the attack keys).</summary>
     const int PadRadialQuickSlots = 22;
@@ -42,7 +45,7 @@ public partial class HudScene
 
     /// <summary>One frame of the radial menu, before the pad's pressed keys go out (so the open press and the menu's keys
     /// reach nothing else). Closed, with the option off or no press, it reads one button and allocates nothing.</summary>
-    void TickPadRadial(PadInput pad)
+    void TickPadRadial(PadInput pad, double delta)
     {
         if (!padRadial.IsOpen)
         {
@@ -52,7 +55,7 @@ public partial class HudScene
             OpenPadRadial(pad);
             return;
         }
-        if (!Settings.PadRadial || !pad.Present || !PadRadialAllowed(pad) || PadRadialContextChanged())
+        if (!Settings.PadRadial || !pad.Present || !PadRadialAllowed(pad) || PadRadialContextChanged(delta))
         {
             ClosePadRadial();
             return;
@@ -83,7 +86,7 @@ public partial class HudScene
         && GetTree().GetFirstNodeInGroup(Player.Group) is Player;
 
     /// <summary>A teleport, a field change, death or revival, a ride change, a camera mode change or a relog since the open.</summary>
-    bool PadRadialContextChanged()
+    bool PadRadialContextChanged(double delta)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me || me != padRadialPlayer) return true;
         var live = Net.LiveSession.Instance;
@@ -91,7 +94,8 @@ public partial class HudScene
         if (me.IsDead != padRadialDead || (me.Mount != null) != padRadialRiding) return true;
         if ((Field.Active?.CameraModeType ?? 0) != padRadialCamera) return true;
         var at = me.GlobalPosition;
-        if (at.DistanceSquaredTo(padRadialAt) > PadRadialTeleportJump * PadRadialTeleportJump) return true;
+        float jump = Mathf.Max(PadRadialTeleportJump, PadRadialTeleportSpeed * (float)delta);
+        if (at.DistanceSquaredTo(padRadialAt) > jump * jump) return true;
         padRadialAt = at;
         return false;
     }
