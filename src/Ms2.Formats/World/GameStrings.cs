@@ -462,15 +462,30 @@ public sealed class GameStrings
     public static Dictionary<string, string> FlashTable(PackSet packs, string language, string locale)
     {
         var map = FolderFlashTable(packs, language, locale);
-        FillMissing(map, OwnTranslation(packs, language, locale));
+        var own = OwnTranslation(packs, language, locale);
+        Dictionary<string, string> kr = null, en = null;
         if (language != "kr" && FindXml(packs, "string/kr/korflash.xml") != null)
+            kr = FlashTable(packs, "kr", locale);                  // the kr folder's whole map (its en-filled keys too): the movie subtitles carry markers too
+        else if (language == "kr" && FindXml(packs, "string/en/korflash.xml") != null)
+            en = FolderFlashTable(packs, "en", locale);
+        return FillFlashTable(map, own, kr, en);
+    }
+
+    /// <summary>The fills of <see cref="FlashTable"/> over the tables it read, in its order (docs/translations.md, "Which text
+    /// wins"): the folder's own tables (<paramref name="map"/>, filled in place) keep every key they have; then our translation
+    /// file (<paramref name="own"/>, <see cref="OwnTranslation"/>); then the kr folder's map (<paramref name="kr"/>, a
+    /// language other than kr: its untranslated rows and its rows not in Hangul) or the en folder's tables (<paramref name="en"/>,
+    /// the kr folder); then the built-in English (<see cref="OwnFlashText"/>). Null tables are skipped.</summary>
+    public static Dictionary<string, string> FillFlashTable(Dictionary<string, string> map, IReadOnlyDictionary<string, string> own,
+        IReadOnlyDictionary<string, string> kr, IReadOnlyDictionary<string, string> en)
+    {
+        if (own != null) FillMissing(map, own);
+        if (kr != null)
         {
-            var kr = FlashTable(packs, "kr", locale);                  // the kr folder's whole map (its en-filled keys too): the movie subtitles carry markers too
             FillUntranslated(map, kr);
             FillMissing(map, kr, skipHangul: true);
         }
-        else if (language == "kr" && FindXml(packs, "string/en/korflash.xml") != null)
-            FillMissing(map, FolderFlashTable(packs, "en", locale));
+        if (en != null) FillMissing(map, en);
         FillMissing(map, OwnFlashText);
         return map;
     }
@@ -503,19 +518,45 @@ public sealed class GameStrings
     /// row format (&lt;key id="..." value="..." locale="..."/&gt;, "\n" a line break). It translates our own keys
     /// (<see cref="OwnFlashText"/>) and fills only keys the folder's own tables lack, before the kr and English fills, so the data's
     /// text always wins. The data sets ship no such file; a translation patch package adds it. Empty when the folder has none.
+    /// The file comes from a player's own patch package, so it is not trusted: one larger than <see cref="OwnTranslationMaxBytes"/>
+    /// or one that does not read (bad XML, a DOCTYPE) is left out whole with one <see cref="Warning"/>, and the data's tables and
+    /// the built-in English fill as without it.
     /// </summary>
     public static Dictionary<string, string> OwnTranslation(PackSet packs, string language, string locale)
     {
         return FindXml(packs, $"string/{language}/{OwnTranslationFile}") is { } entry
-            ? OwnTranslationRows(packs.Read("Xml", entry), locale)
+            ? OwnTranslationOrEmpty(packs.Read("Xml", entry), locale, entry)
             : new Dictionary<string, string>();
     }
 
+    /// <summary>The rows of the translation file <paramref name="name"/> (<see cref="OwnTranslationRows"/>), or none, with one
+    /// <see cref="Warning"/>, when it is too large or does not read.</summary>
+    public static Dictionary<string, string> OwnTranslationOrEmpty(byte[] xml, string locale, string name)
+    {
+        try { return OwnTranslationRows(xml, locale); }
+        catch (Exception e) when (e is InvalidDataException or System.Xml.XmlException)
+        {
+            Warning?.Invoke($"{name}: left out, {e.Message}");
+            return new Dictionary<string, string>();
+        }
+    }
+
+    /// <summary>The largest translation file read (<see cref="OwnTranslation"/>): our keys fit in a few KB in any language.</summary>
+    public const int OwnTranslationMaxBytes = 1 << 20;
+
+    /// <summary>Where a translation file that is left out is reported (<see cref="OwnTranslation"/>); the client's log
+    /// (any thread).</summary>
+    public static Action<string> Warning = line => Console.Error.WriteLine(line);
+
     /// <summary>The rows of one translation file (<see cref="OwnTranslation"/>): korflash.xml's reading, and a row without text
-    /// (no value, an empty one, or the key itself) left out, so the next fill's text shows instead of the key.</summary>
+    /// (no value, an empty one, or the key itself) left out, so the next fill's text shows instead of the key. Throws
+    /// <see cref="InvalidDataException"/> for a file over <see cref="OwnTranslationMaxBytes"/> and
+    /// <see cref="System.Xml.XmlException"/> for one that is not well-formed or carries a DOCTYPE (no DTD is read, no
+    /// entity resolved).</summary>
     public static Dictionary<string, string> OwnTranslationRows(byte[] xml, string locale)
     {
-        var map = FlashKeys(xml, locale, "value");
+        if (xml.Length > OwnTranslationMaxBytes) throw new InvalidDataException($"{xml.Length} bytes, over {OwnTranslationMaxBytes}");
+        var map = FlashKeys(xml, locale, "value", new(), UntrustedXml);
         foreach (var key in map.Where(kv => string.IsNullOrEmpty(kv.Value) || kv.Value == kv.Key).Select(kv => kv.Key).ToList())
             map.Remove(key);
         return map;
@@ -681,9 +722,22 @@ public sealed class GameStrings
 
     /// <summary>The same rows read with <paramref name="attr"/> as the text attribute, added to <paramref name="map"/> (AddString's
     /// SetAt: a later row replaces an earlier one).</summary>
-    public static Dictionary<string, string> FlashKeys(byte[] xml, string locale, string attr, Dictionary<string, string> map)
+    public static Dictionary<string, string> FlashKeys(byte[] xml, string locale, string attr, Dictionary<string, string> map) =>
+        FlashKeys(xml, locale, attr, map, null);
+
+    /// <summary>The reader settings of a file from outside the data (<see cref="OwnTranslationRows"/>): a DOCTYPE throws, no
+    /// external resource is opened.</summary>
+    static readonly System.Xml.XmlReaderSettings UntrustedXml = new()
     {
-        using var xr = System.Xml.XmlReader.Create(new MemoryStream(xml));
+        DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+        XmlResolver = null,
+        MaxCharactersInDocument = OwnTranslationMaxBytes,
+    };
+
+    static Dictionary<string, string> FlashKeys(byte[] xml, string locale, string attr, Dictionary<string, string> map,
+        System.Xml.XmlReaderSettings settings)
+    {
+        using var xr = System.Xml.XmlReader.Create(new MemoryStream(xml), settings);
         string key = "";
         while (xr.Read())
         {

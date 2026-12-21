@@ -25,6 +25,66 @@ public class OwnTranslationTests
         Assert.That(map["$b"], Is.EqualTo("second"), "a later row replaces an earlier one");
     }
 
+    const string Key = "$s_unlimited_enchant_dialog_retry";
+
+    static System.Collections.Generic.Dictionary<string, string> One(string text) => text == null ? new() : new() { [Key] = text };
+
+    [Test]
+    public void TheDataRowWinsThenTheFileThenTheKrFolderThenBuiltInEnglish()
+    {
+        string Fill(string data, string own, string kr) =>
+            GameStrings.FillFlashTable(One(data), own == null ? null : One(own), kr == null ? null : One(kr), null)[Key];
+        Assert.That(Fill("data", "own", "kr"), Is.EqualTo("data"), "the folder's own table keeps its row");
+        Assert.That(Fill(null, "own", "kr"), Is.EqualTo("own"), "ms2godot.xml fills before the kr folder");
+        Assert.That(Fill(null, null, "kr"), Is.EqualTo("kr"), "the kr folder fills before the built-in English");
+        Assert.That(Fill(null, null, "\uD55C\uAE00"), Is.EqualTo(GameStrings.OwnFlashText[Key]), "a kr row in Hangul is skipped outside kr");
+        Assert.That(Fill(null, null, null), Is.EqualTo(GameStrings.OwnFlashText[Key]), "the built-in English fills last");
+    }
+
+    [Test]
+    public void TheKrFolderIsFilledFromTheEnFolder()
+    {
+        var map = GameStrings.FillFlashTable(One(null), null, null, One("en"));
+        Assert.That(map[Key], Is.EqualTo("en"), "the kr folder takes the en folder's row before the built-in English");
+    }
+
+    static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
+    {
+        var warnings = new System.Collections.Generic.List<string>();
+        var keep = GameStrings.Warning;
+        GameStrings.Warning = warnings.Add;
+        try { return (GameStrings.OwnTranslationOrEmpty(xml, "", "string/de/ms2godot.xml"), warnings); }
+        finally { GameStrings.Warning = keep; }
+    }
+
+    [Test]
+    public void AFileThatDoesNotReadIsLeftOutWithOneWarning()
+    {
+        var (rows, warnings) = ReadUntrusted(Encoding.UTF8.GetBytes("<ms2>\n<key id=\"$a\" value=\"one\"/>\n<key id=\"$b\" value=\"two"));
+        Assert.That(rows, Is.Empty, "a bad file is left out whole, so the data's tables and the English fill");
+        Assert.That(warnings, Has.Count.EqualTo(1));
+        Assert.That(warnings[0], Does.StartWith("string/de/ms2godot.xml: left out"));
+    }
+
+    [Test]
+    public void AFileWithADoctypeIsLeftOut()
+    {
+        var (rows, warnings) = ReadUntrusted(Encoding.UTF8.GetBytes(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE ms2 [<!ENTITY e \"expanded\">]>\n<ms2><key id=\"$a\" value=\"&e;\"/></ms2>"));
+        Assert.That(rows, Is.Empty, "no DTD is read and no entity expanded");
+        Assert.That(warnings, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AFileOverTheCapIsLeftOut()
+    {
+        var big = new byte[GameStrings.OwnTranslationMaxBytes + 1];
+        Assert.Throws<InvalidDataException>(() => GameStrings.OwnTranslationRows(big, ""));
+        var (rows, warnings) = ReadUntrusted(big);
+        Assert.That(rows, Is.Empty);
+        Assert.That(warnings, Has.Count.EqualTo(1));
+    }
+
     [Test]
     public void RowsWithoutTextAreLeftOut()
     {
