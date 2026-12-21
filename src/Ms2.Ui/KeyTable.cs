@@ -1001,6 +1001,10 @@ public sealed class KeyTable : IKeyTable
 
     Func<string, string> common;    // the common strings, loaded by the first game pad key name
 
+    /// <summary>The key's name on a quick slot's key label: <see cref="GetKeyName"/>, short for a wheel key
+    /// (<see cref="WheelKeys.SlotLabel"/>, our addition: the client has no key name past the slot label's width).</summary>
+    public string GetSlotKeyLabel(int key) => WheelKeys.IsWheelKey(key) && byId.ContainsKey(key) ? WheelKeys.SlotLabel(key) : GetKeyName(key);
+
     /// <summary>
     /// CKeyTable::GetKeyName @0x14142d220 (keytable.cpp:1339-1369): "" for no key; the key's name while feature 0xb5 is off or
     /// for a key that is no game pad key (<see cref="IsGamepadKey"/>). A game pad key with the feature on gives the pad icon

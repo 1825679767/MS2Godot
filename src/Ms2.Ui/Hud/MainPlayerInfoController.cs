@@ -639,7 +639,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
         d.Add(("itemLock", 0));                                                 // FUN_14175cc60 returns 0
-        d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
+        d.Add(("shortcutKey", Model.Keys.GetSlotKeyLabel(hotkey)));
         d.Add(("itemVIP", s.IsVipItem ? 1 : 0));
         d.Add(("disableDrag", IsFixedOrBound(i)));                              // IsFixed || HasKeyBinding (:1433)
         if (s.RechargeMax > 0) d.Add(("rechargeRemainCount", s.RechargeRemaining));

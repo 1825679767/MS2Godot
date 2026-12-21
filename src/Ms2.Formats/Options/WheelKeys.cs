@@ -42,6 +42,12 @@ public static class WheelKeys
         "Ctrl+Wheel Up", "Ctrl+Wheel Down", "Shift+Wheel Up", "Shift+Wheel Down", "Alt+Wheel Up", "Alt+Wheel Down",
     };
 
-    /// <summary>The key's name in the key list and on the quick slots; null for an id that is no wheel key.</summary>
+    /// <summary>The key's name in the key list and the key edits; null for an id that is no wheel key.</summary>
     public static string Name(int id) => IsWheelKey(id) ? names[id - FirstId] : null;
+
+    static readonly string[] slotLabels = { "C+WhUp", "C+WhDn", "S+WhUp", "S+WhDn", "A+WhUp", "A+WhDn" };
+
+    /// <summary>The key's short name on a quick slot's key label, which fits about seven letters ("Page Up"): the full name
+    /// clips there. null for an id that is no wheel key.</summary>
+    public static string SlotLabel(int id) => IsWheelKey(id) ? slotLabels[id - FirstId] : null;
 }

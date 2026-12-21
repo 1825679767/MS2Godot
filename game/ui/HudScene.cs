@@ -7607,7 +7607,7 @@ public partial class HudScene : Node, IUiStageHost
         rewardNotify?.Update();                               // UIRewardNotify::vfunc_15: the held toasts
         gameMenu?.Update();                                   // UIGameMenuDialog::vfunc_15: a dirty menu refreshed
         TickClickedKeys();                                    // WorldService::OnTick's FUN_141bcd960: the clicked keys injected
-        TickWheelKey();                                       // the wheel key pressed last frame goes up (HudScene.MouseKeys)
+        TickWheelKey();                                       // a wheel key held through a frame and a physics step goes up (HudScene.MouseKeys)
         TickPad(delta);                                       // MS2InputService::OnTick + the pad keys' presses (HudScene.Pad)
         TickOwnQueued();                                      // StateSkill::FUN_1417f11d0: the queued press
         TickOwnPause();                                       // StateSkill::vfunc_3's UpdatePause (stateskill.cpp:624)

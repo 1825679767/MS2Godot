@@ -64,4 +64,16 @@ public class WheelKeysTests
         Assert.That(sent.Select(b => b.Key), Is.EqualTo(new[] { 0xb4 }), "sent alone: a wheel key has no pair key");
         Assert.That(keys.GetKeyAction(0x1d), Is.Zero, "the modifier itself stays unbound");
     }
+
+    [Test]
+    public void AQuickSlotLabelsAWheelKeyShort()
+    {
+        var keys = new KeyTable(new Dictionary<string, string> { ["500001"] = "Quickslot 1", ["17"] = "W", ["201"] = "Page Up" });
+        var labels = Enumerable.Range(WheelKeys.FirstId, WheelKeys.Count).Select(keys.GetSlotKeyLabel).ToList();
+        Assert.That(labels, Is.EqualTo(new[] { "C+WhUp", "C+WhDn", "S+WhUp", "S+WhDn", "A+WhUp", "A+WhDn" }));
+        Assert.That(labels.Select(l => l.Length), Has.All.LessThanOrEqualTo("Page Up".Length), "fits the slot label like the longest key name");
+        Assert.That(keys.GetSlotKeyLabel(17), Is.EqualTo(keys.GetKeyName(17)), "any other key keeps its name");
+        Assert.That(keys.GetKeyName(0xb6), Is.EqualTo("Shift+Wheel Down"), "the key list keeps the full name");
+        Assert.That(keys.GetSlotKeyLabel(0), Is.EqualTo(""));
+    }
 }

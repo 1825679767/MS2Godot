@@ -68,9 +68,13 @@ public partial class HudScene
 
     // ---- the wheel keys: Ctrl, Shift or Alt with a wheel notch (our addition, Ms2.Formats.Options.WheelKeys) ----
 
-    /// <summary>The wheel key whose press went out this frame (0 for none): it reads held until the next frame's
-    /// <see cref="TickWheelKey"/> sends its release.</summary>
+    /// <summary>The wheel key whose press went out (0 for none): it reads held until <see cref="TickWheelKey"/> sends its release,
+    /// once a whole frame and a physics step have run with it down.</summary>
     static int wheelKeyDown;
+    /// <summary>The held wheel key has been through one <see cref="TickWheelKey"/>: every reader of that frame saw it down.</summary>
+    static bool wheelKeyFrameSeen;
+    /// <summary><see cref="Engine.GetPhysicsFrames"/> at the press: the release waits until a physics step has run after it.</summary>
+    static ulong wheelKeyPhysicsFrame;
 
     /// <summary>The wheel key id of a notch: its direction under exactly one held modifier; 0 for any other event. A notch the pad's
     /// cursor scroll makes (<see cref="PadWheelSending"/>) is no key.</summary>
@@ -84,9 +88,11 @@ public partial class HudScene
     /// <summary>
     /// A wheel notch under Ctrl, Shift or Alt is the press of its wheel key when that key is bound, or when a key edit is reading a
     /// key (the options' key list, the skill window's hot key field): the scene's key reads run on its pseudo key's event, and it reads
-    /// held for this frame (<see cref="KeyIdDown"/>). A bound key acts only where the wheel would reach the field: not over a window
-    /// (which scrolls), not while a text field has the focus, not while the build palette holds the wheel. Any other notch goes on
-    /// unchanged, so an unbound modifier + wheel zooms and scrolls as before. One press per key and frame.
+    /// held (<see cref="KeyIdDown"/>) until <see cref="TickWheelKey"/> lets it go. A bound key acts only where the wheel would reach
+    /// the field: not over a window (which scrolls), not while a text field has the focus, not while the build palette holds the
+    /// wheel. Any other notch goes on
+    /// unchanged, so an unbound modifier + wheel zooms and scrolls as before. One press per key and frame; a bound key's notch is
+    /// marked handled, so the field does not zoom on it.
     /// </summary>
     bool WheelKeyInput(InputEventMouseButton b)
     {
@@ -101,11 +107,22 @@ public partial class HudScene
             if (As3View.AnyMouseOverUi(vp0) || Ms2.Ui.InputBlock.TextFieldFocused()) return false;
             if (Ms2Godot.Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return false;
         }
-        if (wheelKeyDown == id) return true;            // a second notch this frame: the key is already down
-        if (wheelKeyDown != 0) SendWheelKey(wheelKeyDown, false);
-        wheelKeyDown = id;
-        SendWheelKey(id, true);
-        if (!capture) return true;                       // a bound key takes the notch: no zoom, no scroll
+        // a second notch before a frame has run with the key down: it is already down; a notch after that is a new press
+        if (wheelKeyDown != id || wheelKeyFrameSeen)
+        {
+            if (wheelKeyDown != 0) SendWheelKey(wheelKeyDown, false);
+            wheelKeyDown = id;
+            wheelKeyFrameSeen = false;
+            wheelKeyPhysicsFrame = Engine.GetPhysicsFrames();
+            SendWheelKey(id, true);
+        }
+        else if (capture) return true;
+        if (!capture)
+        {
+            // a bound key takes the notch: no zoom (Field._UnhandledInput), no scroll, also when only a held read uses the key
+            if (GetViewport() is { } vh && IsInstanceValid(vh)) vh.SetInputAsHandled();
+            return true;
+        }
         return GetViewport() is { } vp && IsInstanceValid(vp) && vp.IsInputHandled();
     }
 
@@ -116,8 +133,21 @@ public partial class HudScene
         _Input(k);
     }
 
-    /// <summary>Each frame: the wheel key pressed last frame goes up. Nothing to do (and no allocation) while none is down.</summary>
+    /// <summary>
+    /// Each frame: the held wheel key goes up once it has been held through a whole frame (the notch comes in before the frame's
+    /// processing, so the press frame's later process readers and nodes with a higher process priority see it too) and through a
+    /// physics step (a physics reader sees it also above the physics rate). Nothing to do (and no allocation) while none is down.
+    /// </summary>
     void TickWheelKey()
+    {
+        if (wheelKeyDown == 0) return;
+        if (!wheelKeyFrameSeen) { wheelKeyFrameSeen = true; return; }
+        if (Engine.GetPhysicsFrames() == wheelKeyPhysicsFrame) return;
+        ReleaseWheelKey();
+    }
+
+    /// <summary>The held wheel key goes up now (the app loses the focus). Nothing to do while none is down.</summary>
+    void ReleaseWheelKey()
     {
         if (wheelKeyDown == 0) return;
         int id = wheelKeyDown;
