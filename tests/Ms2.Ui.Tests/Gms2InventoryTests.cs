@@ -88,6 +88,19 @@ public class Gms2InventoryTests
         Assert.That(c3.Tabs.Select(t => t.Name), Is.EqualTo(c2.Tabs.Select(t => t.Name)));
         h3.Unload();
     }
+    /// <summary>The instrument and score tabs show a plain label when the string data has no key for them; other tabs, and data
+    /// with the keys, keep the key the movie translates.</summary>
+    [Test]
+    public void TheExtendedTabsShowAPlainLabelWithoutTheirKeys()
+    {
+        Func<string, string> none = k => k, stripped = k => k.TrimStart('$'), missing = _ => null;
+        Func<string, string> own = k => k.EndsWith("instrument") ? "Instruments" : k.EndsWith("score") ? "Music Scores" : k;
+        foreach (var t in new[] { none, stripped, missing })
+            Assert.That((InventoryController.TabLabel("instrument", t), InventoryController.TabLabel("score", t)), Is.EqualTo(("Instruments", "Music Scores")));
+        Assert.That(InventoryController.TabLabel("instrument", own), Is.EqualTo("$s_inventory_tab_instrument"));
+        Assert.That(InventoryController.TabLabel("life", none), Is.EqualTo("$s_inventory_tab_life"));
+    }
+
     /// <summary>The extended dialect's tab list: instrument and score right after life, each holding its items in the movie's bag;
     /// without the dialect (or on the KMS2 numbers) the stock list, with neither.</summary>
     [Test]

@@ -303,6 +303,17 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>FUN_14199ca90: m_tab's dataProvider, per tab {label "$s_inventory_tab_&lt;name&gt;", tooltipData {className
     /// export_common_tooltip_tooltipText, id "$s_tooltip_inven_&lt;name&gt;", align topLeft}, tabIndex}, and its
     /// clikIndexChange handler (ASButtonBar::AddIndexChangeHandler) OnTabChanged.</summary>
+    /// <summary>A tab's label: "$s_inventory_tab_&lt;name&gt;", which the movie translates. Only the extended dialect's server data has
+    /// the instrument and score keys; on other data (<paramref name="translate"/> leaves the key as it is, or gives nothing) those two
+    /// tabs take a plain label instead of showing the key.</summary>
+    internal static string TabLabel(string name, Func<string, string> translate)
+    {
+        string key = "$s_inventory_tab_" + name;
+        if (name is not ("instrument" or "score")) return key;
+        string s = translate(key);
+        return string.IsNullOrEmpty(s) || s == key || s == key[1..] ? (name == "instrument" ? "Instruments" : "Music Scores") : key;
+    }
+
     void BuildTabs()
     {
         var bar = Host.Child("m_tab");
@@ -310,7 +321,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         BuildTabList();
         var items = new List<object>();
         foreach (var (name, tab) in tabs)
-            items.Add(Host.Obj(("label", "$s_inventory_tab_" + name),
+            items.Add(Host.Obj(("label", TabLabel(name, Localize)),
                 ("tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", "$s_tooltip_inven_" + name), ("align", "topLeft"))),
                 ("tabIndex", tab)));
         Host.Set(bar, "dataProvider", DataProvider(items));
