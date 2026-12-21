@@ -78,8 +78,15 @@ row key[id=$s_ms2godot_language_next_scene] <key id="$s_ms2godot_language_next_s
 row key[id=$s_unlimited_enchant_dialog_retry] <key id="$s_unlimited_enchant_dialog_retry" value="Erneut versuchen"/>
 ```
 
-`file <path> new` starts the file with an empty `<ms2>` root and each `row` adds one key. Run the tool with `--repack`
-so the file goes into the patched `Xml.m2d`: MS2Godot reads string files from the packs only, not from loose files.
+The lines are the patch tool's own ops:
+
+- `file <path> new` starts the file with an empty `<ms2>` root. The tool stops if the player's data already has a file
+  at that path.
+- `row <selector> <element>` puts the element in the file: it replaces the one row the selector matches, or adds it when
+  none does. `key[id=...]` matches the `key` row with that `id`.
+
+Run the tool with `--repack` so the file goes into the patched `Xml.m2d`: MS2Godot reads string files from the packs
+only, not from loose files.
 
 ## Rules for contributed text
 
