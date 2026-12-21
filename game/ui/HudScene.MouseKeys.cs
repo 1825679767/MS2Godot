@@ -18,9 +18,17 @@ public partial class HudScene
         0 => Key.Launch5, 1 => Key.Launch6, 2 => Key.Launch7, 3 => Key.Launch8, 4 => Key.Launch9, _ => Key.Launcha,
     };
 
-    /// <summary>The key is one of the pseudo keys a mouse key button's event carries (<see cref="MouseKeyEvent"/>): not a typed key,
-    /// so a focused chat input does not take it.</summary>
-    internal static bool IsMousePseudoKey(Key key) => key is Key.Launch5 or Key.Launch6 or Key.Launch7;
+    /// <summary>The pseudo physical key of a wheel key id (<see cref="Ms2.Formats.Options.WheelKeys"/>, index from its first id):
+    /// more launch keys, apart from the buttons' ones.</summary>
+    static Key WheelPseudoKey(int index) => index switch
+    {
+        0 => Key.Launchb, 1 => Key.Launchc, 2 => Key.Launchd, 3 => Key.Launche, 4 => Key.Launchf, _ => Key.Launch0,
+    };
+
+    /// <summary>The key is one of the pseudo keys a mouse key button's or a wheel key's event carries (<see cref="MouseKeyEvent"/>,
+    /// <see cref="WheelKeyInput"/>): not a typed key, so a focused chat input does not take it.</summary>
+    internal static bool IsMousePseudoKey(Key key) => key is Key.Launch5 or Key.Launch6 or Key.Launch7
+        or Key.Launchb or Key.Launchc or Key.Launchd or Key.Launche or Key.Launchf or Key.Launch0;
 
     /// <summary>The Godot mouse button of a client mouse key id: the middle button (0xca) and the two side buttons (0xcb, 0xcc).
     /// null for any other id: the extra buttons 0xcd..0xcf have no Godot button, and 0xc8 and 0xc9 (left, right) are no key.</summary>
@@ -51,9 +59,72 @@ public partial class HudScene
     {
         if (Ms2.Ui.FieldMoveCover.Up || e is not InputEventMouseButton b) return false;   // no hotkey runs under the loading cover
         if (b.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return false;
+        if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown) return WheelKeyInput(b);
         using var k = MouseKeyEvent(b);
         if (k == null) return false;
         _Input(k);
         return GetViewport() is { } vp && IsInstanceValid(vp) && vp.IsInputHandled();
     }
+
+    // ---- the wheel keys: Ctrl, Shift or Alt with a wheel notch (our addition, Ms2.Formats.Options.WheelKeys) ----
+
+    /// <summary>The wheel key whose press went out this frame (0 for none): it reads held until the next frame's
+    /// <see cref="TickWheelKey"/> sends its release.</summary>
+    static int wheelKeyDown;
+
+    /// <summary>The wheel key id of a notch: its direction under exactly one held modifier; 0 for any other event. A notch the pad's
+    /// cursor scroll makes (<see cref="PadWheelSending"/>) is no key.</summary>
+    internal static int WheelKeyIdOf(InputEventMouseButton b) =>
+        !b.Pressed || PadWheelSending || b.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown) ? 0
+        : Ms2.Formats.Options.WheelKeys.IdOfNotch(b.ButtonIndex == MouseButton.WheelUp, b.CtrlPressed, b.ShiftPressed, b.AltPressed);
+
+    /// <summary>The wheel key is bound to an action in the key table.</summary>
+    bool WheelKeyBound(int id) => hudModel?.Keys is { } keys && keys.GetKeyAction(id) != 0;
+
+    /// <summary>
+    /// A wheel notch under Ctrl, Shift or Alt is the press of its wheel key when that key is bound, or when a key edit is reading a
+    /// key (the options' key list, the skill window's hot key field): the scene's key reads run on its pseudo key's event, and it reads
+    /// held for this frame (<see cref="KeyIdDown"/>). A bound key acts only where the wheel would reach the field: not over a window
+    /// (which scrolls), not while a text field has the focus, not while the build palette holds the wheel. Any other notch goes on
+    /// unchanged, so an unbound modifier + wheel zooms and scrolls as before. One press per key and frame.
+    /// </summary>
+    bool WheelKeyInput(InputEventMouseButton b)
+    {
+        int id = WheelKeyIdOf(b);
+        if (id == 0) return false;
+        bool capture = (ViewShown(optionMovie) && optionDialog is { IsEditingKey: true })
+            || (SkillCompactOpen && ViewShown(skillCompactMovie) && skillCompact.CapturingKey);
+        if (!capture)
+        {
+            if (!WheelKeyBound(id)) return false;
+            var vp0 = GetViewport();
+            if (As3View.AnyMouseOverUi(vp0) || Ms2.Ui.InputBlock.TextFieldFocused()) return false;
+            if (Ms2Godot.Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return false;
+        }
+        if (wheelKeyDown == id) return true;            // a second notch this frame: the key is already down
+        if (wheelKeyDown != 0) SendWheelKey(wheelKeyDown, false);
+        wheelKeyDown = id;
+        SendWheelKey(id, true);
+        if (!capture) return true;                       // a bound key takes the notch: no zoom, no scroll
+        return GetViewport() is { } vp && IsInstanceValid(vp) && vp.IsInputHandled();
+    }
+
+    void SendWheelKey(int id, bool pressed)
+    {
+        var pseudo = WheelPseudoKey(id - Ms2.Formats.Options.WheelKeys.FirstId);
+        using var k = new InputEventKey { PhysicalKeycode = pseudo, Keycode = pseudo, Pressed = pressed, Echo = false };
+        _Input(k);
+    }
+
+    /// <summary>Each frame: the wheel key pressed last frame goes up. Nothing to do (and no allocation) while none is down.</summary>
+    void TickWheelKey()
+    {
+        if (wheelKeyDown == 0) return;
+        int id = wheelKeyDown;
+        wheelKeyDown = 0;
+        SendWheelKey(id, false);
+    }
+
+    /// <summary>The wheel key state is dropped without a release (the scene leaves, the app loses the focus): nothing reads it held.</summary>
+    static void ClearWheelKey() => wheelKeyDown = 0;
 }

@@ -2277,6 +2277,55 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void AModifierWaitsAndAWheelNotchUnderItBindsTheWheelKey()
+    {
+        var (d, _, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1d), Is.True, "Ctrl down is taken but binds nothing yet");
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.Zero);
+        Assert.That(d.OnKeyId(WheelKeys.IdOf(WheelKeys.Modifier.Ctrl, up: true)), Is.True, "Ctrl+wheel up");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0xb3));
+        Assert.That(page.IsEditing, Is.False);
+        Assert.That(d.OnKeyUpId(0x1d), Is.False, "the Ctrl release after the bind changes nothing");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0xb3));
+    }
+
+    [Test]
+    public void AModifierAloneBindsWhenItIsReleased()
+    {
+        var (d, _, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x2a);
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(d.OnKeyUpId(0x2a), Is.True, "Shift released with no notch: Shift itself is the key");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x2a));
+        Assert.That(page.IsEditing, Is.False);
+    }
+
+    [Test]
+    public void AKeyPressedUnderAModifierBindsThatKey()
+    {
+        var (d, _, _, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x38);
+        Assert.That(d.OnKeyId(0x20), Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x20));
+        Assert.That(d.OnKeyUpId(0x38), Is.False, "the Alt release binds nothing more");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x20));
+    }
+
+    [Test]
+    public void AWheelKeyIntoThePadSlotIsRefused()
+    {
+        var (d, h, _, keys) = OpenKeyEdit();
+        d.Call("onFocusInThirdly", "200001");
+        d.OnKeyId(WheelKeys.IdOf(WheelKeys.Modifier.Alt, up: false));
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#855"));
+        Assert.That(keys.Bound.ContainsKey(0xb8), Is.False);
+    }
+
+    [Test]
     public void ACapturedKeyBindsTheSlotAndFreesTheKeysAfter300Ms()
     {
         var (d, h, page, keys) = OpenKeyEdit();

@@ -153,6 +153,7 @@ public partial class HudScene
             RendererSettings.SetWindowActivity(false, minimized);
             SoundBuses.AppFocus(false);
             keySides.Clear();
+            TickWheelKey();                 // a wheel key down goes up now (HudScene.MouseKeys)
             skillCompact?.ClearHeldPrefix();
             ClearHeldActionKeys();
             ReleaseFishingKey();

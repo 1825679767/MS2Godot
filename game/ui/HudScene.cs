@@ -341,6 +341,7 @@ public partial class HudScene : Node, IUiStageHost
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
         keySides.Clear();
+        ClearWheelKey();
         Ms2Godot.Movement.MoveInput.WindowFocused = true;
         ClearHeldActionKeys();
         keyFishingHeld = false;
@@ -3334,6 +3335,7 @@ public partial class HudScene : Node, IUiStageHost
     bool DialogKeys(InputEvent e)
     {
         InstrumentKeyEvent(e);
+        if (e is InputEventKey { Pressed: false } up && OptionKeyUp(up)) return true;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
         // UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:301, :317): skip dialog keys while OS IME composition is active
         if (As3View.ImeComposing) return true;
@@ -6335,7 +6337,7 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (wheelKeyDown != 0 && wheelKeyDown == id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
         : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
@@ -6361,6 +6363,8 @@ public partial class HudScene : Node, IUiStageHost
         for (int id = Ms2.Ui.MouseKeys.FirstNamedId; id < keys.Length; id++)
             if (MouseButtonOfId(id) != null)       // the extra buttons 0xcd..0xcf have no Godot button, so no key event: they stay unmapped
                 keys[id] = MousePseudoKey(id - Ms2.Ui.MouseKeys.FirstNamedId);     // the mouse buttons' key events (HudScene.MouseKeys)
+        for (int id = Ms2.Formats.Options.WheelKeys.FirstId; id < Ms2.Formats.Options.WheelKeys.EndId; id++)
+            keys[id] = WheelPseudoKey(id - Ms2.Formats.Options.WheelKeys.FirstId);    // the wheel keys' events (HudScene.MouseKeys)
         return keys;
     }
 
@@ -7603,6 +7607,7 @@ public partial class HudScene : Node, IUiStageHost
         rewardNotify?.Update();                               // UIRewardNotify::vfunc_15: the held toasts
         gameMenu?.Update();                                   // UIGameMenuDialog::vfunc_15: a dirty menu refreshed
         TickClickedKeys();                                    // WorldService::OnTick's FUN_141bcd960: the clicked keys injected
+        TickWheelKey();                                       // the wheel key pressed last frame goes up (HudScene.MouseKeys)
         TickPad(delta);                                       // MS2InputService::OnTick + the pad keys' presses (HudScene.Pad)
         TickOwnQueued();                                      // StateSkill::FUN_1417f11d0: the queued press
         TickOwnPause();                                       // StateSkill::vfunc_3's UpdatePause (stateskill.cpp:624)
