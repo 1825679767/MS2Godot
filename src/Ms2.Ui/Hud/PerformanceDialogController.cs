@@ -71,6 +71,12 @@ public sealed class PerformanceDialogController : UiController
     float shownFps = float.NaN;
     int shownLatency = int.MinValue;
     int shownLoss = int.MinValue;
+    double clientWidth;                                             // m_text's width in the movie (the client's line fits it)
+    bool widened;
+
+    /// <summary>Ours: the width m_text gets while the packet loss follows the line ("144.0(9999) 100.0%" at the movie's font
+    /// is about 150 px; the client's field is 86 wide and would clip the "%").</summary>
+    public const double LossFieldWidth = 160;
 
     /// <summary>The line last written into m_text, for checks; null before the first update.</summary>
     public string Text { get; private set; }
@@ -81,6 +87,7 @@ public sealed class PerformanceDialogController : UiController
         base.OnLoadComplete();
         Host.Invoke("setTopMostEnable", true);                      // FUN_141923680(1): ASWindow::SetTopMostEnable
         text = Host.Child("m_text") as AsObject;
+        clientWidth = text == null ? 0 : Rt.ToNumber(Host.Get(text, "width")); widened = false;
         shownFps = float.NaN; shownLatency = int.MinValue; shownLoss = int.MinValue;
     }
 
@@ -95,6 +102,8 @@ public sealed class PerformanceDialogController : UiController
         if (fps.Equals(shownFps) && latency == shownLatency && lossTenths == shownLoss) return;
         shownFps = fps; shownLatency = latency; shownLoss = lossTenths;
         Text = Line(fps, latency, lossTenths);
+        bool wide = lossTenths >= 0 && clientWidth > 0 && clientWidth < LossFieldWidth;
+        if (wide != widened) { widened = wide; Host.Set(text, "width", wide ? LossFieldWidth : clientWidth); }
         Host.Set(text, "text", Text);
     }
 

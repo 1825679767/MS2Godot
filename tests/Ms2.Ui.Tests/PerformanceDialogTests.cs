@@ -80,12 +80,17 @@ public partial class HudTests
         var c = new PerformanceDialogController();
         var h = Load(c, Model());
         var t = h.FindNamed("m_text") as AsTextField;
+        double client = Rt.ToNumber(h.Get(t, "width"));
+        c.Update(59.96f, 23);
+        Assert.That(Rt.ToNumber(h.Get(t, "width")), Is.EqualTo(client), "the client's line keeps the client's field");
         c.Update(59.96f, 23, 3);
         Assert.That(t.Text, Is.EqualTo("60.0(23) 0.3%"));
+        Assert.That(Rt.ToNumber(h.Get(t, "width")), Is.EqualTo(PerformanceDialogController.LossFieldWidth), "the field is wide enough for the % (86 px clipped it in the live shot)");
         c.Update(59.96f, 23, 4);
         Assert.That(t.Text, Is.EqualTo("60.0(23) 0.4%"), "only the loss changed: the line is still rewritten");
         c.Update(59.96f, 23, -1);
         Assert.That(t.Text, Is.EqualTo("60.0(23)"), "the loss went away (switched off, new connection): the client's line");
+        Assert.That(Rt.ToNumber(h.Get(t, "width")), Is.EqualTo(client), "and the client's width");
         c.Update(144.04f, 9999, 1000);
         TestContext.WriteLine($"widest line '{t.Text}' ({t.Text.Length} chars), field width {Rt.ToNumber(h.Get(t, "width"))}");
     }
