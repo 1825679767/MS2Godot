@@ -181,11 +181,17 @@ public partial class RemoteCastPrepCheck : Node3D
         // the first cast: its own files, then the chained skills' and additional effects' files
         var ownDecodes = await Play(best.Own);
         var chainDecodes = await Play(best.Chain);
-        GD.Print($"remote cast prep: preload listed {listed} files ({chainListed} of {best.Chain.Count} chain files), built {preload.Built} and {preload.Overrides} texture overrides, workers decoded {preload.DecodedOff} textures; "
+        GD.Print($"remote cast prep: preload listed {listed} files ({chainListed} of {best.Chain.Count} chain files), built {preload.Built} and {preload.Overrides} texture overrides ({preload.OverrideKeys.Count} held), workers decoded {preload.DecodedOff} textures; "
             + $"first cast main-thread decodes: {ownDecodes.Count} for the cast's files, {chainDecodes.Count} for the chain files");
         foreach (var k in chainDecodes.Take(8)) GD.Print($"remote cast prep: chain decode on the main thread: {k}");
         Check(ownDecodes.Count == 0, $"the cast's own files decoded {ownDecodes.Count} textures on the main thread");
         Check(chainDecodes.Count == 0, $"the chained skills' and additional effects' files decoded {chainDecodes.Count} textures on the main thread (first {string.Join(", ", chainDecodes.Take(3))})");
+        // the texture overrides the preload made stay through the cache's sweeps until the field goes (a material holds one
+        // only from its cast): a sweep past their lifetime keeps them
+        NifCache.Sweep(NifCache.Clock() + NifCache.LifetimeSec * 3);
+        int overridesGone = preload.OverrideKeys.Count(k => !NifCache.HasTexture(packs, k));
+        Check(preload.Overrides == 0 || preload.OverrideKeys.Count > 0, $"the preload made {preload.Overrides} texture overrides and held none");
+        Check(overridesGone == 0, $"{overridesGone} of the {preload.OverrideKeys.Count} texture overrides the preload made left the cache at a sweep");
 
         // the same job and skills on the other gender: its casts are new keys, the skills are walked already
         layer.Tracker.AddUser(new UserAddedEvent(0, User(11, 1 - gender, best.Job, levelled), false));
