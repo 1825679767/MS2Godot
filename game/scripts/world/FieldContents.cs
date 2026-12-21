@@ -368,7 +368,7 @@ public partial class FieldContents : Node3D
             // the field is loaded: the loading screen shows 100%, then fades once the new field has drawn. A portal move's
             // cover was started before the move and is still up; a move without one (first entry) starts it here.
             if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip, hasLocalPlayer: false);
-            // entered under the loading screen: no input until it has faded (OnLoadingClosed); with none, at once
+            // entered under the loading screen: no input until it stops (StopProgress, as its fade starts); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
             loading?.Progress(Ms2.Ui.LoadingProgressController.ProgressScaleTotal, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
             settleFrames = 3;
@@ -616,7 +616,7 @@ public partial class FieldContents : Node3D
     void OnLoadingClosed()
     {
         GD.Print($"loading screen closed (process frame {Engine.GetProcessFrames()})");
-        Ms2.Ui.FieldMoveCover.Lower();      // NotifyFadeInComplete: the field takes input
+        Ms2.Ui.FieldMoveCover.Lower();      // the field takes input since StopProgress; a stop without the fade comes here at once
         (GetTree()?.CurrentScene as HudScene)?.QuestFieldFadeIn();   // UISceneGamePlay::vfunc_58's FUN_1416ca670: the dungeon clear mark cleared, before the notify
         talk?.OnFadeInComplete();       // UIPopupNpcTalkDialog's NotifyFadeInComplete
         (GetTree()?.CurrentScene as HudScene)?.FameNotify?.OnFadeInComplete();   // UIFameContentsNotify's
