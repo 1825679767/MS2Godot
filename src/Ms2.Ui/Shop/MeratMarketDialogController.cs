@@ -394,8 +394,10 @@ public sealed partial class MeratMarketDialogController : UiController
     }
 
     /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): with no query open, the tab the running MeratMarketOpenTab game
-    /// event names (TabFromName; a name it does not know is no tab); else the asked tab (m_250). Without a held query the limited
-    /// tab opens only with a limited product on sale (HasLimitedTab); a held query opens on its own tab whatever it is.</summary>
+    /// event names (TabFromName; a name it does not know is no tab; its limited tab needs a limited product on sale, :5611-5613);
+    /// else the asked tab (m_250, :5609-5610). A held query opens on its own tab whatever it is (:5605-5608). The port's
+    /// opener-given tab 7 falls back to 0 without a limited product (HasLimitedTab): the client has no opener tab, its m_250 is 0
+    /// or the last picked tab here.</summary>
     int DefaultTab()
     {
         int asked = OpenTab < 0 || OpenTab >= TabCount ? Tab : OpenTab;

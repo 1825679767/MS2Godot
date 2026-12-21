@@ -2049,6 +2049,32 @@ public partial class MeratMarketDialogTests
         Assert.That(opens, Is.EqualTo(1), "the opened market runs the query without opening again");
     }
 
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5605-5608): a query held before the load opens on its own tab
+    /// (ResolveTab(m_250)) with no limited check, so a limited-tab query opens on the limited tab with no limited product on sale.</summary>
+    [Test, GameData]
+    public void AHeldLimitedTabQueryOpensOnTheLimitedTabWithoutALimitedProduct()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        c.SearchByCategory(7, 0);
+        Assume.That(c.OpenTab, Is.EqualTo(7));
+        Load(c, model);
+        Assert.That(c.Tab, Is.EqualTo(7), "the held query's tab, no ResolveTab(0) fallback");
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5605-5610): a held query is checked before the running
+    /// MeratMarketOpenTab event, so the query's tab beats the event's tab.</summary>
+    [Test, GameData]
+    public void AHeldQuerysTabBeatsTheOpenTabEvent()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { }, EventTab = () => "red" };
+        c.SearchByCategory(1, 40600);
+        Load(c, model);
+        Assert.That(c.Tab, Is.EqualTo(1), "the query's tab, not the event's red tab (2)");
+        Assert.That(c.Category, Is.EqualTo(40600));
+    }
+
     [Test, GameData]
     public void SearchByKeyOnALoadedMarketSendsThePremiumSearch()
     {
