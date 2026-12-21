@@ -70,6 +70,8 @@ public sealed partial class RemoteLayer
         var seqs = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var files = new List<string>();
+        var fileSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var preload = npcs.Preload;
         for (int i = 0; i < all.Count; i++)
         {
             var (id, level) = all[i];
@@ -80,40 +82,34 @@ public sealed partial class RemoteLayer
             var castSeqs = CastPrefetch.Sequences(skillMotions, oneCast);
             castSeqs.RemoveAll(seq => seen.Contains(seq) || skillAnims.ContainsKey((gender, seq)));
             var castFiles = new List<string>(EffectPreload.SkillFiles(skillMotions, id, Math.Max(1, level)));
-            // a tab skill past the field's budget is left to its first cast; the normal attacks always go
+            int newFiles = 0;
+            foreach (var f in castFiles) if (!fileSet.Contains(f)) newFiles++;
+            // a tab skill past the field's budget is left to its first cast; the normal attacks always go (the files counted
+            // include the chained ones the casts picked before listed)
             if (i >= normal && (castSeqsQueued + seqs.Count + castSeqs.Count > RemoteSeqBudget
-                || CastFilesPrefetched + files.Count + castFiles.Count > RemoteFileBudget)) { CastSkillsSkipped++; continue; }
+                || CastFilesPrefetched + files.Count + newFiles > RemoteFileBudget)) { CastSkillsSkipped++; continue; }
             castsPrefetched.Add(key);
             foreach (var seq in castSeqs) seen.Add(seq);
             seqs.AddRange(castSeqs);
-            files.AddRange(castFiles);
-            picks.Add((id, level));
+            foreach (var f in castFiles) if (fileSet.Add(f)) files.Add(f);
+            if (preload == null) continue;
+            // the cast is listed as the own pc's are (EffectPreload.AddSkill): its files, and the files of the skills its
+            // attacks chain to (actionSkill) and of the additional effects they give (actionAdditional, the level's), which a
+            // cast plays as its chain fires and its buffs land; each skill and level is walked once per field (AddSkill's own
+            // record). The chained files count in the budget before the next cast's check.
+            var listedFiles = preload.NpcFiles;
+            int from = listedFiles.Count;
+            preload.AddSkill(id, level, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            for (int f = from; f < listedFiles.Count; f++)
+                if (fileSet.Add(listedFiles[f])) { files.Add(listedFiles[f]); CastChainFiles++; }
         }
         castSeqsQueued += seqs.Count;
         bakes?.Expect(gender, seqs);   // the pose bake takes them in (RemoteBakes.Expect)
         CastSeqsPrefetched += anims.Prefetch(seqs);
-        var preload = npcs.Preload;
-        if (preload == null) { CastFilesPrefetched += files.Count; picks.Clear(); return; }
-        // each picked cast is listed as the own pc's are (EffectPreload.AddSkill): its files, and the files of the skills its
-        // attacks chain to (actionSkill) and of the additional effects they give (actionAdditional, the level's), which a cast
-        // plays as its chain fires and its buffs land; each skill and level is walked once per field (AddSkill's own record)
-        int from = preload.NpcFiles.Count;
-        foreach (var (id, level) in picks) preload.AddSkill(id, level, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
-        picks.Clear();
-        var listedFiles = preload.NpcFiles;
-        HashSet<string> own = null;
-        for (int i = from; i < listedFiles.Count; i++)
-        {
-            own ??= new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
-            if (own.Add(listedFiles[i])) { files.Add(listedFiles[i]); CastChainFiles++; }
-        }
-        if (files.Count == 0) return;
         CastFilesPrefetched += files.Count;
+        if (preload == null || files.Count == 0) return;
         FieldAudio.Instance?.PredecodeEffectSounds(preload.Table, files, job);
     }
-
-    /// <summary>The casts <see cref="PrefetchCasts"/> took for one player (its normal attacks and tab skills in the budget).</summary>
-    readonly List<(int Id, int Level)> picks = new();
 
     /// <summary>The sequences the field's players asked for (the budget's count; a sequence the body had is not queued).</summary>
     int castSeqsQueued;

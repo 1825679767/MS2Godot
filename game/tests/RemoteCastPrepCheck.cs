@@ -177,6 +177,8 @@ public partial class RemoteCastPrepCheck : Node3D
         var chainSet = new HashSet<string>(preload.NpcFiles, StringComparer.OrdinalIgnoreCase);
         int chainListed = best.Chain.Count(chainSet.Contains);
         Check(preload.NpcSkills.Count == 0, $"the other player's skills were kept with the npcs' ({preload.NpcSkills.Count})");
+        Check(layer.CastFilesPrefetched <= RemoteLayer.RemoteFileBudget,
+            $"the prefetch took {layer.CastFilesPrefetched} files, past the field's {RemoteLayer.RemoteFileBudget} (chained files counted)");
 
         // the first cast: its own files, then the chained skills' and additional effects' files
         var ownDecodes = await Play(best.Own);
