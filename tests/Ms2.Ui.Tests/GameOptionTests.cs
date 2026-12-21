@@ -642,31 +642,21 @@ public class GameOptionTests
     public void WheelOverAnOptionsPageMovesAboutThreeRows()
     {
         var store = new Store();
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
-        var option = h.Get(h.Entity, "m_option");
-        var category = h.Get(h.Entity, "m_category");
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPages(store));
         var sb = h.Get(h.Entity, "m_scrollBar");
-        void Select(int opt, int cat)
-        {
-            h.Set(option, "selectedIndex", opt);
-            h.Invoke(h.Entity, "onOption", (object)null);
-            if (cat > 0)
-            {
-                h.Set(category, "selectedIndex", cat);
-                h.Invoke(h.Entity, "onCategory", (object)null);
-            }
-            for (int i = 0; i < 5; i++) h.Player.Tick();
-        }
+        var tabs = MapTabs(h, host);
+        void Select(int movieTab) { var (o, c) = tabs[movieTab]; SelectAt(h, o, c); }
         void Hover(object control)
         {
             var b = ((AsDisplayObject)control).GetBounds(null);
             h.Player.MouseMove(b.X + b.W * 0.5, b.Y + b.H * 0.5);
         }
 
-        // Interface page, over a check box row: Classic (1 line) speed, 5 notches
-        Select(0, 1);
-        var tab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", 2);
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Interface");
+        // Graphics page (the longest client page), over a row: Classic (1 line) speed, 5 notches
+        int graphicsAt = host.Dialog.MovieIndex(6), soundAt = host.Dialog.MovieIndex(7);
+        Select(graphicsAt);
+        var tab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", graphicsAt);
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Graphics");
         h.Set(sb, "position", 0.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         Hover(FirstRowInView(h, tab));
@@ -675,15 +665,15 @@ public class GameOptionTests
         double perNotch = y0 - Rt.ToNumber(h.Get(tab, "y"));
         Assert.That(perNotch, Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "one notch = about 3 rows of the page");
         Assert.That(Rt.ToNumber(h.Get(sb, "position")), Is.EqualTo(UiScrollPolicy.OptionsPageSteps).Within(0.01), "bar follows the page");
-        for (int i = 0; i < 4; i++) UiScrollPolicy.DispatchWheel(h.Player, -1, 1);
-        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(5 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "5 notches");
+        for (int i = 0; i < 3; i++) UiScrollPolicy.DispatchWheel(h.Player, -1, 1);
+        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(4 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "4 notches");
         UiScrollPolicy.DispatchWheel(h.Player, 1, 1);
-        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(4 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "wheel up goes back");
+        Assert.That(y0 - Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(3 * 10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "wheel up goes back");
 
         // the chosen speed counts in page rows (3 positions), never below the 3-row step: Classic, 2 and 3 lines give 9, 5 lines 15
         // the movie's setupScrollBar: setScrollProperties(l1, 0, l1) with l1 = (height - 500) / 10
         double max = (Rt.ToNumber(h.Get(tab, "height")) - 500) / 10;
-        Assert.That(max, Is.GreaterThan(2 * 15), "Interface scrolls far enough for a 5-line notch");
+        Assert.That(max, Is.GreaterThan(2 * 15), "Graphics scrolls far enough for a 5-line notch");
         foreach (int speed in UiScrollOptions.Steps)
         {
             int expect = Math.Max(UiScrollPolicy.OptionsPageSteps, UiScrollPolicy.OptionsRowPositions * speed);
@@ -710,8 +700,8 @@ public class GameOptionTests
         Assert.That(Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(y0).Within(0.01), "page stops at the first row");
 
         // Sound page, over a slider: the page scrolls (the options movie gives sliders no wheel handler), the value stays
-        Select(2, 0);
-        var soundTab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", 7);
+        Select(soundAt);
+        var soundTab = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", soundAt);
         h.Set(sb, "position", 0.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         var slider = h.Invoke(h.Entity, "getTabChild", "m_mainSoundStep", -1);
@@ -724,7 +714,8 @@ public class GameOptionTests
         Assert.That(Rt.ToNumber(h.Get(slider, "value")), Is.EqualTo(sliderValue), "the wheel does not change the slider");
 
         // the page's empty space between rows hits the dialog panel, not a row: same step (a live wheel over a gap moved only 10 px)
-        Select(0, 1);
+        Select(2);   // Interface
+        var iface = (AsDisplayObject)h.Invoke(h.Entity, "getTabComponent", 2);
         h.Set(sb, "position", 0.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         int gaps = 0;
@@ -734,7 +725,7 @@ public class GameOptionTests
                 h.Player.MouseMove(x, y);
                 var target = h.Player.MouseTarget(x, y);
                 bool onRow = false;
-                for (var c = target; c != null; c = c.Parent) if (c == tab) onRow = true;
+                for (var c = target; c != null; c = c.Parent) if (c == iface) onRow = true;
                 if (onRow) continue;
                 gaps++;
                 Assert.That(UiScrollPolicy.DispatchWheel(h.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), $"gap at {x},{y}");
@@ -782,26 +773,11 @@ public class GameOptionTests
         }
 
         var store = new Store();
-        var (h2, host) = Load(0, setup: x =>
-        {
-            x.Dialog.AddOwnPage(new AccessibilityOptionPage(store));
-            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
-        });
-        var option = h2.Get(h2.Entity, "m_option");
-        var category = h2.Get(h2.Entity, "m_category");
+        var (h2, host) = Load(0, setup: x => x.Dialog.AddOwnPages(store));
         var sb = h2.Get(h2.Entity, "m_scrollBar");
         void Tick() { for (int i = 0; i < 5; i++) h2.Player.Tick(); }
-        void Select(int opt, int cat)
-        {
-            h2.Set(option, "selectedIndex", opt);
-            h2.Invoke(h2.Entity, "onOption", (object)null);
-            if (cat > 0)
-            {
-                h2.Set(category, "selectedIndex", cat);
-                h2.Invoke(h2.Entity, "onCategory", (object)null);
-            }
-            Tick();
-        }
+        var tabs = MapTabs(h2, host);
+        void Select(int movieTab) { var (o, c) = tabs[movieTab]; SelectAt(h2, o, c); }
         void Hover(object control)
         {
             var b = ((AsDisplayObject)control).GetBounds(null);
@@ -811,13 +787,14 @@ public class GameOptionTests
         double Pos() => Rt.ToNumber(h2.Get(sb, "position"));
         double MaxPos(AsDisplayObject tab) => (Rt.ToNumber(h2.Get(tab, "height")) - 500) / 10;   // setupScrollBar
 
-        // Interface: a notch over the dialog's own scroll bar moves the page what a notch over the page moves, at each
+        // Graphics: a notch over the dialog's own scroll bar moves the page what a notch over the page moves, at each
         // speed, and the page follows the bar
-        Select(0, 1);
-        var iface = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabComponent", 2);
+        int graphicsAt = host.Dialog.MovieIndex(6);
+        Select(graphicsAt);
+        var gfx = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabComponent", graphicsAt);
         h2.Set(sb, "position", 0.0);
         Tick();
-        double y0 = Y(iface);
+        double y0 = Y(gfx);
         Hover(sb);
         Assert.That(UiScrollPolicy.IsOptionsPageTarget(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY)), Is.True,
             "the dialog's scroll bar counts as the page");
@@ -825,33 +802,33 @@ public class GameOptionTests
         foreach (int speed in new[] { 1, 5 })
         {
             int want = UiScrollPolicy.OptionsPageNotchSteps(speed);
-            Assert.That(MaxPos(iface), Is.GreaterThanOrEqualTo(pos + want), "Interface is long enough for the step");
+            Assert.That(MaxPos(gfx), Is.GreaterThanOrEqualTo(pos + want), "Graphics is long enough for the step");
             Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, speed), Is.EqualTo(want), $"speed {speed}: the page step over the bar");
             pos += want;
             Assert.That(Pos(), Is.EqualTo(pos), $"speed {speed}: the bar moved by the page step");
-            Assert.That(Y(iface), Is.EqualTo(y0 - 10.0 * pos).Within(0.01), "the page follows the bar");
+            Assert.That(Y(gfx), Is.EqualTo(y0 - 10.0 * pos).Within(0.01), "the page follows the bar");
         }
         Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, 1, 5), Is.EqualTo(UiScrollPolicy.OptionsPageNotchSteps(5)), "and back up");
         Assert.That(Pos(), Is.EqualTo(UiScrollPolicy.OptionsPageNotchSteps(1)), "the bar moved back up by the page step");
 
         // a closed dropdown moves the page like a row; its open list keeps the client's step and the page stays put
-        var dd = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabChild", "m_windowAnimation", -1);
-        Assert.That(dd, Is.Not.Null, "m_windowAnimation");
+        var dd = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabChild", "m_resolution", -1);
+        Assert.That(dd, Is.Not.Null, "m_resolution");
         h2.Set(sb, "position", 0.0);
         Tick();
         double ddY = dd.GetBounds(null).Y;
         if (ddY > 400)
         {
-            h2.Set(sb, "position", Math.Min(MaxPos(iface), Math.Ceiling((ddY - 300) / 10)));
+            h2.Set(sb, "position", Math.Min(MaxPos(gfx), Math.Ceiling((ddY - 300) / 10)));
             Tick();
         }
         double atDd = Pos();
         var ddb = dd.GetBounds(null);   // the bounds take in the list parked below the rows: hover the closed box at the top
         h2.Player.MouseMove(ddb.X + ddb.W * 0.5, ddb.Y + 8);
         Assert.That(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY), Is.Not.Null, "over the closed dropdown");
-        double yDd = Y(iface);
+        double yDd = Y(gfx);
         Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), "closed dropdown: page step");
-        Assert.That(Y(iface), Is.LessThan(yDd), "the page moved");
+        Assert.That(Y(gfx), Is.LessThan(yDd), "the page moved");
         h2.Set(sb, "position", atDd);
         Tick();
         h2.Invoke(dd, "open");
@@ -861,29 +838,29 @@ public class GameOptionTests
         var openList = (AsDisplayObject)h2.Invoke(dummy, "getChildAt", 0);
         Hover(openList);
         Assert.That(UiScrollPolicy.IsOptionsPageTarget(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY)), Is.False, "the open list is not the page");
-        double yOpen = Y(iface);
+        double yOpen = Y(gfx);
         Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(1), "open dropdown list: one step");
-        Assert.That(Y(iface), Is.EqualTo(yOpen), "the page stays put under the open list");
+        Assert.That(Y(gfx), Is.EqualTo(yOpen), "the page stays put under the open list");
 
         // the page moves under the pointer: once the open list slides under it the rest of the notch stops, so the list never
         // takes the page's step
         var lb = openList.GetBounds(null);
         h2.Player.MouseMove(lb.X + lb.W * 0.5, lb.Y - 25);
         Assert.That(UiScrollPolicy.IsOptionsPageTarget(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY)), Is.True, "just above the open list is the page");
-        double yAbove = Y(iface), posAbove = Pos();
-        Assert.That(posAbove + UiScrollPolicy.OptionsPageSteps, Is.LessThanOrEqualTo(MaxPos(iface)), "room for a full notch");
+        double yAbove = Y(gfx), posAbove = Pos();
+        Assert.That(posAbove + UiScrollPolicy.OptionsPageSteps, Is.LessThanOrEqualTo(MaxPos(gfx)), "room for a full notch");
         int sent = UiScrollPolicy.DispatchWheel(h2.Player, -1, 1);
         TestContext.WriteLine($"notch stopped after {sent} steps over the open list");
         Assert.That(sent, Is.InRange(1, UiScrollPolicy.OptionsPageSteps - 1), "the notch stops when the list comes under the pointer");
-        Assert.That(yAbove - Y(iface), Is.EqualTo(10.0 * sent).Within(0.01), "the page moved only the steps sent before the list");
+        Assert.That(yAbove - Y(gfx), Is.EqualTo(10.0 * sent).Within(0.01), "the page moved only the steps sent before the list");
         Assert.That(UiScrollPolicy.IsOptionsPageTarget(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY)), Is.False, "the list is under the pointer now");
         h2.Invoke(dd, "close");
         Tick();
 
-        // our own pages (Accessibility, Experimental): the page under a row is matched and takes the page step
-        foreach (int opt in new[] { 5, 6 })
+        // our own pages (a page list entry and two side-list entries): the page under a row is matched and takes the page step
+        foreach (var opt in new[] { OwnOptionTab.Accessibility, OwnOptionTab.Combat, OwnOptionTab.Lighting })
         {
-            Select(opt, 0);
+            Select(host.Dialog.MovieIndexOf(host.Dialog.PageOf(opt)));
             var tab = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabComponent", host.Dialog.Tab);
             Assert.That(tab, Is.Not.Null, $"own page {opt}");
             h2.Set(sb, "position", 0.0);
@@ -894,7 +871,9 @@ public class GameOptionTests
             bool scrolls = Rt.ToBoolean(h2.Get(sb, "enabled"));
             Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), $"own page {opt}");
             TestContext.WriteLine($"own page {opt} (tab {host.Dialog.Tab}): height {Rt.ToNumber(h2.Get(tab, "height")):F0}, scroll bar {scrolls}, moved {y - Y(tab)}");
-            if (scrolls) Assert.That(y - Y(tab), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), $"own page {opt}: 3 rows");
+            // a page shorter than one notch past the view stops at its last row
+            double step = 10.0 * Math.Min(UiScrollPolicy.OptionsPageSteps, MaxPos(tab));
+            if (scrolls) Assert.That(y - Y(tab), Is.EqualTo(step).Within(0.01), $"own page {opt}: 3 rows, or to its last row");
             else Assert.That(Y(tab), Is.EqualTo(y), $"own page {opt}: a page that fits does not move");
             if (!scrolls) continue;
             // the dialog's scroll bar beside our own page takes the page step as well
@@ -903,7 +882,7 @@ public class GameOptionTests
             y = Y(tab);
             Hover(sb);
             Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), $"own page {opt}: the bar");
-            Assert.That(y - Y(tab), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), $"own page {opt}: the bar moves 3 rows");
+            Assert.That(y - Y(tab), Is.EqualTo(step).Within(0.01), $"own page {opt}: the bar moves 3 rows, or to its last row");
         }
 
         // the page match runs on every notch and step: no allocation
