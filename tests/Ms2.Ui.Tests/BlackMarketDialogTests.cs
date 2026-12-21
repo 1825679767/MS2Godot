@@ -57,7 +57,8 @@ public class BlackMarketDialogTests
 
         public readonly MesoMarketBook Meso;
 
-        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null)
+        public Rig(bool meso = false, Func<int, bool> features = null, Func<string, string> commonKey = null,
+            Action<BlackMarketBook> book = null)
         {
             if (packs == null)
             {
@@ -76,6 +77,7 @@ public class BlackMarketDialogTests
             Book.ItemName = id => $"item{id}";
             Book.ItemData = items;
             Book.Mesos = () => Mesos;
+            book?.Invoke(Book);
             if (meso)
             {
                 Meso = new MesoMarketBook
@@ -539,6 +541,33 @@ public class BlackMarketDialogTests
                 limits ? "with the limits packet" : "before any limits packet");
             Assert.That(r.Sent, Is.Empty, "the terms box sends nothing");
         }
+    }
+
+    /// <summary>FUN_140f14900 (uiblackmarketpage.cpp:1643-1654): the fee notice 0x92a shows the cost rate through FormatPercent
+    /// (2.5% as "2.50") and the deposit max grouped, or with feature 0xc5 as its number words.</summary>
+    [GameData]
+    [Test]
+    public void TheFeeNoticeUsesTheClientsPercentAndNumberTexts()
+    {
+        void Discount(BlackMarketBook b)
+        {
+            b.FeeDiscountRate = () => 250;
+            b.Common = id => id == 0x92a ? "{0}|{1}|{2}|{3}" : $"#{id:x}";
+        }
+        string Notice(Rig r)
+        {
+            var page = r.H.Child("m_registerPage");
+            var fee = r.H.Child("m_noticeFee", r.H.Child("m_registerControl", page));   // the page's setNoticeFee target
+            Assert.That(fee, Is.Not.Null);
+            return Rt.ToString(r.H.Get(fee, "text"));
+        }
+        var off = new Rig(features: _ => false, book: Discount);
+        Assert.That(Notice(off), Is.EqualTo("7|2.50|1|100,000"));
+        // GetNumberText of 100000 (language 2, groups of three): the pattern key of its nonzero groups, s_number_string_0010.
+        var on = new Rig(features: id => id == 0xc5, book: Discount,
+            commonKey: k => k == "s_number_string_0010" ? "[{2}m {1}k {0}]" : NumberKey(k));
+        Assert.That(Notice(on), Is.EqualTo("7|2.50|1|[0m 100k 0]"));
+        Assert.That(off.Sent.Concat(on.Sent), Is.Empty);
     }
 
     [GameData]

@@ -1663,10 +1663,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return true;
         }
 
-        /// <summary>FUN_140f14900: the fee text 0x92a (sale days, the cost rate, the deposit percent, the deposit max).</summary>
-        string FeeText() => ClientFormat.Format(d.Common(0x92a), d.SellEndDay(),
-            (d.Book.CostRatePermyriad() / 100.0).ToString("0.##", CultureInfo.InvariantCulture),
-            BlackMarketBook.RegisterDepositPercent, Grp(BlackMarketBook.RegisterDepositMax));
+        /// <summary>FUN_140f14900 (uiblackmarketpage.cpp:1643-1654): the fee text 0x92a (sale days, the cost rate through
+        /// FormatPercent, the deposit percent, the deposit max: with feature 0xc5 its GetNumberText words, else grouped).</summary>
+        string FeeText()
+        {
+            long max = BlackMarketBook.RegisterDepositMax;
+            return ClientFormat.Format(d.Common(0x92a), d.SellEndDay(), FormatPercent(d.Book.CostRatePermyriad()),
+                BlackMarketBook.RegisterDepositPercent, d.FeatureEnabled(0xc5) ? d.NumberWord(max) : Grp(max));
+        }
 
         /// <summary>OnInit (uiblackmarketpage.cpp:1219-1244): m_registerPage, initData (the price limits, their tooltip 0x94a, the
         /// fee), m_counter; m_registerControl's m_totalprice and its m_totalpriceNumberString: with feature 0xc5 the number
