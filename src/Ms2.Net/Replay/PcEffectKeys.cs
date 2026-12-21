@@ -34,12 +34,12 @@ public sealed class PcEffectKeys
         if (key == null) return false;
         if (key.StartsWith(EffectPrefix, StringComparison.Ordinal))
         {
-            if (key.Length > EffectPrefix.Length) Insert?.Invoke(key[EffectPrefix.Length..]);
+            if (key.Length > EffectPrefix.Length) Insert?.Invoke(Cut(key, EffectPrefix.Length));
             return true;
         }
         if (key.StartsWith(KeptPrefix, StringComparison.Ordinal))
         {
-            int id = key.Length > KeptPrefix.Length && Spawn != null ? Spawn(key[KeptPrefix.Length..]) : 0;
+            int id = key.Length > KeptPrefix.Length && Spawn != null ? Spawn(Cut(key, KeptPrefix.Length)) : 0;
             if (id != 0)
             {
                 keptSequence = sequence;
@@ -68,6 +68,25 @@ public sealed class PcEffectKeys
         }
         keptSequence = null;
     }
+
+    /// <summary>
+    /// The xml path after a key's prefix, cut once per key text and shared by every body: a looping sequence passes the same
+    /// keys at each pass (an npc's step effects, a corpse's looping death sequence), and the cut was a new string at each
+    /// (88 B for "effect_NPC/Common/Eff_NPC_Step_Grass.xml"). The data's anikeyinfo files carry 3564 effect keys and 24
+    /// ani_eff_ keys; past <see cref="MaxCutNames"/> texts a key is cut at each pass as before.
+    /// </summary>
+    static string Cut(string key, int prefix)
+    {
+        if (cutNames.TryGetValue(key, out var name)) return name;
+        name = key[prefix..];
+        if (cutNames.Count < MaxCutNames) cutNames.TryAdd(key, name);
+        return name;
+    }
+    /// <summary>The key texts whose cut path is kept (<see cref="Cut"/>).</summary>
+    public const int MaxCutNames = 8192;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> cutNames = new(StringComparer.Ordinal);
+    /// <summary>The cut paths kept (the tests' view).</summary>
+    public static int CutNamesHeld => cutNames.Count;
 
     /// <summary>The kept effects not yet removed.</summary>
     public int KeptCount => kept.Count;
