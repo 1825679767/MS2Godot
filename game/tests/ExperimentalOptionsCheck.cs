@@ -58,12 +58,13 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
+        ("combat_volume", 40, SoundMix.DefaultCombatVolume),
         ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
@@ -147,6 +148,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screenshot_details" => Settings.ScreenshotDetails,
         "screenshot_map_name" => Settings.ScreenshotMapName,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        "night_mode" => Settings.NightMode,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
         _ => Settings.RtAo,
@@ -157,6 +159,7 @@ public partial class ExperimentalOptionsDriver : Node
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
+        "combat_volume" => Settings.CombatVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -431,6 +434,85 @@ public partial class ExperimentalOptionsDriver : Node
         }
     }
 
+    // night mode is the compressor first on the Master bus while on, and no compressor of ours while off
+    /// <summary>Once the toggle's fade is over: the compressor first on Master at full Mix with the threshold for the main
+    /// volume, or gone from Master (nothing of ours on it while off).</summary>
+    async System.Threading.Tasks.Task NightModeOnMaster(string where, bool want)
+    {
+        if (!await Until(() => !NightMode.Ramping, 120)) Fail($"{where}: night mode fade still running after 120 frames");
+        if (NightMode.On != want) Fail($"{where}: night mode compressor on Master is {NightMode.On}, want {want}");
+        else if (want && NightMode.Index() != 0) Fail($"{where}: night mode compressor at Master effect {NightMode.Index()}, want 0");
+        else if (want && NightMode.Mix != 1f) Fail($"{where}: night mode compressor Mix {NightMode.Mix}, want 1 after the fade in");
+        else if (want && System.MathF.Abs(NightMode.Threshold - NightModeOptions.ThresholdFor(SoundMix.Shared.MainVolume)) > 0.01f)
+            Fail($"{where}: night mode threshold {NightMode.Threshold}, want {NightModeOptions.ThresholdFor(SoundMix.Shared.MainVolume)} for main {SoundMix.Shared.MainVolume}");
+    }
+
+    /// <summary>A toggle fades: on goes onto Master at Mix 0 and rises, off stays on Master until its fade out ends, then
+    /// leaves. A main volume change moves the threshold. The combat bus's chain gain includes the effect bus.</summary>
+    async System.Threading.Tasks.Task NightModeToggleFades()
+    {
+        Settings.NightMode = false;
+        NightMode.Apply();
+        if (!NightMode.On || !NightMode.Ramping) Fail($"toggle off: the compressor left at once (on {NightMode.On}, fading {NightMode.Ramping}), want a fade out first");
+        await NightModeOnMaster("toggle off", false);
+        Settings.NightMode = true;
+        NightMode.Apply();
+        if (!NightMode.On || NightMode.Mix != 0f || !NightMode.Ramping) Fail($"toggle on: on {NightMode.On} Mix {NightMode.Mix} fading {NightMode.Ramping}, want on at Mix 0 and fading in");
+        await Frames(2);
+        if (NightMode.Mix <= 0f || NightMode.Mix >= 1f) Fail($"toggle on: Mix {NightMode.Mix} two frames in, want between 0 and 1");
+        await NightModeOnMaster("toggle on", true);
+        var v = SoundVolumes.From(GameOptions.Current.SoundOption, false, SoundMix.Shared.AppActive);
+        SoundMix.Shared.Apply(v with { MainVolume = 0.5f });
+        SoundBuses.Sync();
+        if (System.MathF.Abs(NightMode.Threshold - -24.02f) > 0.01f) Fail($"main 50%: night mode threshold {NightMode.Threshold}, want -24.02");
+        SoundMix.Shared.Apply(v);
+        SoundBuses.Sync();
+        if (System.MathF.Abs(NightMode.Threshold - NightModeOptions.ThresholdFor(v.MainVolume)) > 0.01f) Fail($"main back: night mode threshold {NightMode.Threshold}");
+        // a long frame right after a toggle (the options OK saves, closes and re-lays out) moves the fade by one short step
+        // only: two frames after a toggle, each 150 ms long, it is at most 2/6 of the way, never at the end
+        await HitchedToggle(false);
+        await NightModeOnMaster("hitched toggle off", false);
+        await HitchedToggle(true);
+        await NightModeOnMaster("hitched toggle on", true);
+        // force a non-unity effect gain (the default mix may leave it at 1, where own-gain-only reads the same), then a mute
+        int effectBus = AudioServer.GetBusIndex(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect));
+        float effectDb = AudioServer.GetBusVolumeDb(effectBus);
+        bool effectMute = AudioServer.IsBusMute(effectBus);
+        AudioServer.SetBusVolumeDb(effectBus, effectDb - 6f);
+        float effect = SoundBuses.ChainGain(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect)), combat = SoundBuses.ChainGain(SoundBuses.Combat);
+        float effectOwn = SoundBuses.BusGain(SoundBuses.Of(Ms2.Audio.SoundCategories.Effect)), wantCombat = SoundBuses.BusGain(SoundBuses.Combat) * effect;
+        // a leaving ambient voice starts its fade on Master at its level through its own chain
+        StringName envBus = SoundBuses.Of(SoundFades.EnvironmentCategory);
+        float fadeCombat = AmbientSounds.FadeStartLinear(-6f, SoundBuses.Combat), fadeEnv = AmbientSounds.FadeStartLinear(-6f, envBus);
+        float wantFadeCombat = Mathf.DbToLinear(-6f) * SoundBuses.BusGain(SoundBuses.Combat) * effectOwn, wantFadeEnv = Mathf.DbToLinear(-6f) * SoundBuses.BusGain(envBus);
+        AudioServer.SetBusMute(effectBus, true);
+        float combatMuted = SoundBuses.ChainGain(SoundBuses.Combat);
+        AudioServer.SetBusVolumeDb(effectBus, effectDb);
+        AudioServer.SetBusMute(effectBus, effectMute);
+        if (System.MathF.Abs(effect - effectOwn) > 0.001f) Fail($"effect chain gain {effect}, want its own gain (it sends to Master)");
+        if (System.MathF.Abs(combat - wantCombat) > 0.001f || combat >= SoundBuses.BusGain(SoundBuses.Combat) * 0.6f) Fail($"combat chain gain {combat} with the effect bus 6 dB down, want combat {SoundBuses.BusGain(SoundBuses.Combat)} x effect {effect} = {wantCombat}");
+        if (combatMuted != 0f) Fail($"combat chain gain {combatMuted} with the effect bus muted, want 0");
+        if (System.MathF.Abs(fadeCombat - wantFadeCombat) > 0.001f) Fail($"ambient fade start on the combat bus {fadeCombat} with the effect bus 6 dB down, want -6 dB x combat x effect = {wantFadeCombat}");
+        if (System.MathF.Abs(fadeEnv - wantFadeEnv) > 0.001f) Fail($"ambient fade start on the environment bus {fadeEnv}, want -6 dB x environment = {wantFadeEnv}");
+    }
+
+    async System.Threading.Tasks.Task HitchedToggle(bool on)
+    {
+        string where = on ? "hitched toggle on" : "hitched toggle off";
+        Settings.NightMode = on;
+        NightMode.Apply();
+        OS.DelayMsec(150);
+        await Frames(1);
+        float first = NightMode.Mix;
+        OS.DelayMsec(150);
+        await Frames(1);
+        float second = NightMode.Mix;
+        float most = 1f / 6f + 0.01f;
+        float done1 = on ? first : 1f - first, done2 = on ? second : 1f - second;
+        if (done1 > most || done2 > 2f * most || done2 <= 0f || done2 >= 1f || !NightMode.On)
+            Fail($"{where}: Mix {first} then {second} after two 150 ms frames, want at most 1/6 of the fade per frame");
+    }
+
     void CheckStoredInts(string where, bool changed)
     {
         foreach (var (key, ch, def) in IntKeys)
@@ -469,6 +551,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelectedIndex(Control("view_distance"), 4);
         await Select(o, 2, 0);   // Sound
         c.SetValue(Control("bg_volume"), 25f);
+        c.SetValue(Control("combat_volume"), 40f);
         await Select(o, 0, 0);   // Camera
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
@@ -492,6 +575,7 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("view_distance", c.GetSelectedIndex(Control("view_distance")), changed ? 4 : 0);
         await Select(o, 2, 0);   // Sound
         Eq("bg_volume", (int?)System.MathF.Round(c.GetValue(Control("bg_volume")) ?? -1f), changed ? 25 : FrameLimiter.DefaultBgVolume);
+        Eq("combat_volume", (int?)System.MathF.Round(c.GetValue(Control("combat_volume")) ?? -1f), changed ? 40 : SoundMix.DefaultCombatVolume);
         await Select(o, 0, 0);   // Camera
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
@@ -662,6 +746,12 @@ public partial class ExperimentalOptionsDriver : Node
                 {
                     if (lockReason != GameTts.UnavailableReason) Fail($"{opt.Key} lock '{lockReason}', want '{GameTts.UnavailableReason}'");
                 }
+                else if (opt.Key == "headphone_spatial_audio")
+                {
+                    // an engine without patch 0039 takes the key and does nothing: the row is locked with its note there
+                    string want = SoundBuses.SpatialAudioSupported ? null : ExperimentalOptions.SpatialAudioUnsupportedNote;
+                    if (lockReason != want && !(want == null && lockReason == ExperimentalOptions.SpatialAudioStereoOnlyNote)) Fail($"{opt.Key} lock '{lockReason}', want '{want}'");
+                }
                 else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
             }
         }
@@ -698,6 +788,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (Settings.HdrPaperWhiteNits != 260f || !hasPw || pw != 260f)
             Fail($"OK: hdr_paper_white_nits in force={Settings.HdrPaperWhiteNits}, stored={(hasPw ? pw.ToString() : "missing")}, want 260");
         CheckStoredInts("OK", true);
+        await NightModeOnMaster("OK", true);
         PathTracingStays("OK", true);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("OK with only our settings changed rewrote the option file with other bytes");
         string xmlText = System.Text.Encoding.UTF8.GetString(OptionFile());
@@ -720,10 +811,13 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(SliderControl("hdr_peak_nits"), 1800f);
         await Select(o, 0, 0);
         c.SetValue(Control("camera_fov"), 5f);
+        await Select(o, 2, 0);   // Sound
+        c.SetSelected(Control("night_mode"), false);
         await Close("cancel", o);
         CheckStored("cancel", allOn);
         if (Settings.HdrPeakNits != 1400f) Fail($"cancel: hdr_peak_nits changed to {Settings.HdrPeakNits}, want 1400");
         CheckStoredInts("cancel", true);
+        await NightModeOnMaster("cancel", true);
 
         // Reset all pages (ResetPages(0)), OK: all off and sliders/ints back to defaults
         o = await OpenDialog("reset");
@@ -743,6 +837,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (Settings.HdrPeakNits != HdrDisplay.DefaultPeakNits || Settings.HdrPaperWhiteNits != HdrDisplay.DefaultPaperWhiteNits)
             Fail($"reset save: peak={Settings.HdrPeakNits} paperWhite={Settings.HdrPaperWhiteNits}");
         CheckStoredInts("reset", false);
+        await NightModeOnMaster("reset", false);
         PathTracingStays("reset", false);
         await Close("reset", o);
 
@@ -830,6 +925,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.Load(Settings.UserConfig);
             cfg.SetValue("render", "frame_limit", "75");
             cfg.SetValue("render", "bg_volume", 40);
+            cfg.SetValue("render", "combat_volume", 30);
+            cfg.SetValue("render", "night_mode", true);
             cfg.SetValue("render", "ui_scale", 130);
             cfg.SetValue("render", "hdr_peak_nits", 1200f);
             cfg.SetValue("render", "view_distance", 200);
@@ -845,6 +942,10 @@ public partial class ExperimentalOptionsDriver : Node
             Settings.ReloadFromDisk();
             if (Engine.MaxFps != 75) Fail($"reload: Engine.MaxFps is {Engine.MaxFps}, want 75");
             if (SoundMix.Shared.BackgroundVolumePercent != 40) Fail($"reload: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, want 40");
+            if (SoundMix.Shared.CombatVolumePercent != 30) Fail($"reload: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}, want 30");
+            if (AudioServer.GetBusIndex(SoundBuses.Combat) < 0 || System.MathF.Abs(SoundBuses.BusGain(SoundBuses.Combat) - 0.3f) > 0.01f) Fail($"reload: combat bus gain is {SoundBuses.BusGain(SoundBuses.Combat)}, want 0.3");
+            await NightModeOnMaster("reload", true);
+            await NightModeToggleFades();
             if (UiScale.ExtraScalePercent != 130) Fail($"reload: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}, want 130");
             if (UiScale.HudMaxAspect != 16) Fail($"reload: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}, want 16");
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
@@ -859,6 +960,8 @@ public partial class ExperimentalOptionsDriver : Node
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
             cfg.SetValue("render", "frame_limit", "off");
             cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
+            cfg.SetValue("render", "combat_volume", SoundMix.DefaultCombatVolume);
+            cfg.SetValue("render", "night_mode", false);
             cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
             cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
@@ -874,6 +977,8 @@ public partial class ExperimentalOptionsDriver : Node
             Settings.ReloadFromDisk();
             if (Engine.MaxFps != 0) Fail($"reload restore: Engine.MaxFps is {Engine.MaxFps}, want 0");
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
+            if (SoundMix.Shared.CombatVolumePercent != SoundMix.DefaultCombatVolume) Fail($"reload restore: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}");
+            await NightModeOnMaster("reload restore", false);
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");

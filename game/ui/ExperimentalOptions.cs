@@ -87,6 +87,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        "night_mode" => Settings.NightMode,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
@@ -174,6 +175,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
+        "combat_volume" => Settings.CombatVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -193,6 +195,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bg_frame_limit_on":
                 Settings.BgFrameLimitOn = on;
                 RendererSettings.ApplyFrameLimit();
+                break;
+            case "night_mode":
+                Settings.NightMode = on;
+                NightMode.Apply();
                 break;
             case "day_night": Settings.DayNight = on; break;
             case "camera_smooth_collision": Settings.CameraSmoothCollision = on; break;
@@ -327,6 +333,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bg_volume":
                 Settings.BgVolume = value;
                 SoundBuses.ApplyBackgroundAudio();
+                break;
+            case "combat_volume":
+                Settings.CombatVolume = value;
+                SoundBuses.ApplyCombatVolume();
                 break;
             case "ui_scale":
                 Settings.UiScale = value;

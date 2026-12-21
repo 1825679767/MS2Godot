@@ -1982,7 +1982,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         string dist = HasListener ? ListenerAt.DistanceTo(at).ToString("F0") : "no listener";
         int slot = ui?.EventLimits.SlotOf(voice) ?? -1;
         string state = slot >= 0 && voices3d[slot] is { } v && IsInstanceValid(v)
-            ? $"playing {v.Playing} db {v.VolumeDb:F1} attenuation {v.AttenuationModel} max {v.MaxDistance:F0} pan {v.PanningStrength:F2} bus {v.Bus} bus gain {SoundBuses.BusGain(v.Bus):F2}"
+            ? $"playing {v.Playing} db {v.VolumeDb:F1} attenuation {v.AttenuationModel} max {v.MaxDistance:F0} pan {v.PanningStrength:F2} bus {v.Bus} bus gain {SoundBuses.ChainGain(v.Bus):F2}"
             : "no voice";
         GD.Print($"audio: effect sound {path} kind {kind} {mode} at {at} listener {dist} away, voice {voice}: {state}");
     }
@@ -2478,7 +2478,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         v.PitchScale = rate;   // a reused voice is set back to 1 by the next sound
         LastPitchScale = v.PitchScale;
         v.GlobalPosition = position;
-        v.Bus = SoundBuses.Of(clip.Category);
+        v.Bus = SoundBuses.Of(clip);
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogGain("3d", clip, clip.Volume * volume, v.Bus);
         SetAttenuation(v, slot, clip, clip.Volume * volume, position, sound.Stereo);
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogRolloff(clip, clip.Volume * volume, position, v.VolumeDb);
@@ -2510,7 +2510,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     internal static void LogGain(string player, SoundClip clip, float own, StringName bus)
     {
-        float busGain = SoundBuses.BusGain(bus);
+        float busGain = SoundBuses.ChainGain(bus);
         GD.Print($"audio: play {player} {clip.Name} category {clip.Category} bus {bus} own {own:F2} bus gain {busGain:F2} heard {own * busGain:F2}");
     }
 
@@ -2524,7 +2524,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (ui != null && IsInstanceValid(ui)) ui.DescribeGains(sb);
         int playing = 0;
         foreach (var v in voices3d)
-            if (v != null && IsInstanceValid(v) && v.Playing) { playing++; sb.Append($"3d {v.Bus} own {Mathf.DbToLinear(v.VolumeDb):F2} bus {SoundBuses.BusGain(v.Bus):F2}; "); }
+            if (v != null && IsInstanceValid(v) && v.Playing) { playing++; sb.Append($"3d {v.Bus} own {Mathf.DbToLinear(v.VolumeDb):F2} bus {SoundBuses.ChainGain(v.Bus):F2}; "); }
         sb.Append($"{playing} 3d playing, {Looping3d} looping, {Live3dPlayers} 3d players live, {AmbientSounds.Live} ambient players live; buses {SoundBuses.Describe()}");
         return sb.ToString();
     }

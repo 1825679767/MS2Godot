@@ -9,7 +9,9 @@ namespace Ms2Godot;
 /// the project's default layout (default_bus_layout.tres, bus 1 + slot, then Music and Movie), so the engine makes them at
 /// startup. A player takes the bus of its sound's category (<see cref="Ms2.Audio.SoundClip.Category"/>) when it starts;
 /// the bus carries the category's volume and mute from <see cref="SoundMix.Shared"/>, so a change reaches the sounds
-/// already playing at once, as FMOD's EventCategory::setVolume / setMute do. Buses rather than a gain per player: a
+/// already playing at once, as FMOD's EventCategory::setVolume / setMute do. Port extension: the effect category's combat
+/// sounds (<see cref="Ms2.Audio.SoundCategories.IsCombat"/>) play on a combat bus after these, which sends to the effect bus
+/// and carries the combat volume, so the effect volume and mute still reach them. Buses rather than a gain per player: a
 /// change is 26 engine calls whatever is playing, a sound start costs one bus assignment, and nothing runs per frame.
 /// The music players keep their own gain (cue volume, crossfade and fade times the bgm volume, FieldAudio); their bus
 /// carries only the music system's mute (SetMusicMute). The movie bus carries the movie volume (GetMovieVolume,
@@ -27,12 +29,23 @@ public static class SoundBuses
     public static StringName Music => Bus[MusicSlot];
     /// <summary>The movie sound's bus (cut scene and hud videos).</summary>
     public static StringName Movie => Bus[MovieSlot];
+    static readonly StringName CombatBus = Ms2.Audio.SoundCategories.CombatBus;
+    /// <summary>Port extension: the combat bus (skills, hits and monsters of the effect category), the layout's last bus,
+    /// sending to the effect bus; it carries the combat volume (<see cref="SoundMix.CombatScale"/>).</summary>
+    public static StringName Combat => CombatBus;
+    const int CombatBusIndex = MovieSlot + 2;
     static int appliedVersion = -1;
     static float appliedMovieVolume = -1f;
     static float appliedBgScale = -1f;
 
     /// <summary>The bus a sound of <paramref name="category"/> plays on: its category's, or Master for a sound in none.</summary>
     public static StringName Of(int category) => (uint)category < SoundMix.CategoryCount ? Bus[category] : MasterBus;
+
+    /// <summary>The bus <paramref name="clip"/> plays on: the combat bus for a combat sound (<see cref="Ms2.Audio.SoundClip.Combat"/>),
+    /// else its category's (<see cref="Of(int)"/>). Every player of an event clip takes its bus here, so each sound is on
+    /// exactly one bus.</summary>
+    public static StringName Of(Ms2.Audio.SoundClip clip) =>
+        clip.Combat && clip.Category == Ms2.Audio.SoundCategories.Effect ? CombatBus : Of(clip.Category);
 
     /// <summary>The saved volumes on the buses at the start of the run, as the client applies them with the options
     /// (CGameOption::FUN_141243860, gameoption.cpp:1925): the sounds of the first screens (the login and lobby clicks, the
@@ -41,8 +54,10 @@ public static class SoundBuses
     {
         var mix = SoundMix.Shared;
         mix.SetBackgroundVolume(Settings.BgVolume);
+        mix.SetCombatVolume(Settings.CombatVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
+        NightMode.Apply();
         ApplySpatialAudio();
     }
 
@@ -66,6 +81,13 @@ public static class SoundBuses
             AudioServer.SetBusVolumeDb(i + 1, v <= 1e-6f ? -80f : Mathf.LinearToDb(v));
             AudioServer.SetBusMute(i + 1, i < MusicSlot ? mix.Muted(i) : i == MusicSlot ? mix.MusicMuted : mix.MovieMuted);
         }
+        if (AudioServer.BusCount > CombatBusIndex)
+        {
+            float c = mix.CombatScale;
+            AudioServer.SetBusVolumeDb(CombatBusIndex, c <= 1e-6f ? -80f : Mathf.LinearToDb(c));
+        }
+        else GD.PushWarning("audio: the combat bus is missing (default_bus_layout.tres)");
+        NightMode.SyncThreshold();   // the main volume sits on the category buses, before the compressor
         appliedVersion = mix.Version;
         appliedMovieVolume = movie;
         appliedBgScale = bg;
@@ -96,6 +118,13 @@ public static class SoundBuses
         Sync();
     }
 
+    /// <summary>Applies a changed <see cref="Settings.CombatVolume"/> immediately (the sounds already playing follow).</summary>
+    public static void ApplyCombatVolume()
+    {
+        SoundMix.Shared.SetCombatVolume(Settings.CombatVolume);
+        Sync();
+    }
+
     /// <summary>The engine setting <see cref="Settings.HeadphoneSpatialAudio"/> drives (our engine patch 0039).</summary>
     public const string SpatialAudioSetting = "audio/general/headphone_spatial_audio";
 
@@ -123,11 +152,28 @@ public static class SoundBuses
         return AudioServer.IsBusMute(b) ? 0f : Mathf.DbToLinear(AudioServer.GetBusVolumeDb(b));
     }
 
+    /// <summary>The gain a sound on <paramref name="bus"/> gets from the buses on its way to Master, Master excluded: its
+    /// bus and every bus it sends into (the combat bus, then the effect bus), 0 when one of them is muted. For the logs
+    /// and the ambient fade out's start level.</summary>
+    public static float ChainGain(StringName bus)
+    {
+        int b = AudioServer.GetBusIndex(bus);
+        float g = 1f;
+        for (int hops = 0; b > 0 && hops < 8; hops++)
+        {
+            if (AudioServer.IsBusMute(b)) return 0f;
+            g *= Mathf.DbToLinear(AudioServer.GetBusVolumeDb(b));
+            b = AudioServer.GetBusIndex(AudioServer.GetBusSend(b));
+        }
+        return g;
+    }
+
     /// <summary>One line with every bus's gain, for the live check.</summary>
     public static string Describe()
     {
         var sb = new System.Text.StringBuilder();
         foreach (var b in Bus) sb.Append(b).Append('=').Append(BusGain(b).ToString("F2")).Append(' ');
+        sb.Append(CombatBus).Append('=').Append(BusGain(CombatBus).ToString("F2"));
         return sb.ToString().TrimEnd();
     }
 }

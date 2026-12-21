@@ -587,6 +587,9 @@ public class GameOptionTests
         h.Set(sb, "position", 10000.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double soundTabY = Rt.ToNumber(h.Get(soundTab, "y"));
+        var nightModeNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_nightMode"), -1);
+        Assert.That(nightModeNote, Is.Not.Null, "m_nightModeNote present on Sound");
+        Assert.That(soundTabY + Rt.ToNumber(h.Get(nightModeNote, "y")), Is.InRange(0, 510), "scrolling brings m_nightModeNote into view");
         var bgVolNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bgVolume"), -1);
         Assert.That(bgVolNote, Is.Not.Null, "m_bgVolumeNote present on Sound");
         Assert.That(soundTabY + Rt.ToNumber(h.Get(bgVolNote, "y")), Is.InRange(0, 510), "scrolling brings m_bgVolumeNote into view");

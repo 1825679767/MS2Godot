@@ -112,7 +112,7 @@ public partial class FootstepSounds : Node
                 v.AttenuationFilterDb = Player3DOutput.DefaultFilterDb;
                 v.PanningStrength = 1;
             }
-            v.Bus = SoundBuses.Of(clip.Category);
+            v.Bus = SoundBuses.Of(clip);
             v.Play();
         }
     }

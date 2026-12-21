@@ -871,6 +871,14 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Volume when unfocused (Play in background on). Live.",
                 FrameLimiter.DefaultBgVolume, FrameLimiter.MinBgVolume, FrameLimiter.MaxBgVolume, 5, "%"),
         }),
+        (OwnOptionTab.Sound, "Volume mix", new[]
+        {
+            Slide("combat_volume", "m_combatVolume", "Combat volume",
+                "Skills, hits and monsters. Applies at once.",
+                SoundMix.DefaultCombatVolume, SoundMix.MinCombatVolume, SoundMix.MaxCombatVolume, 5, "%"),
+            B(NightModeOptions.Key, "m_nightMode", "Night mode",
+                "Softens loud hits so speech stays clear. Applies at once."),
+        }),
         (OwnOptionTab.Sound, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
