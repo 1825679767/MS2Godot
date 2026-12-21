@@ -1968,7 +1968,7 @@ public partial class MaskShape : Node2D
     /// is negative" every frame. The box route intersects the clip rectangle with the screen first and rounds it to whole
     /// pixels, so a sixty-fourth of a pixel covers the same pixels (tests/exp_bar_mask.tscn).
     /// </summary>
-    const float BoxSlack = 1f / 64;
+    internal const float BoxSlack = 1f / 64;
 
     /// <summary>The rectangle a polygon outlines when it is one axis-aligned rectangle (a closing point allowed), else null;
     /// with <paramref name="slack"/>, coordinates that close together count as equal.</summary>

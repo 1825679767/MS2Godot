@@ -58,6 +58,11 @@ public partial class ExpBarMaskDriver : Node
         if (MaskShape.AxisRect(Turned(100, 20, Mathf.DegToRad(0.1f)), Slack) != null) return "a 100 px rectangle turned 0.1 degree is a box";
         if (MaskShape.AxisRect(Turned(100, 20, Mathf.Pi / 4), Slack) != null) return "a rectangle turned 45 degrees is a box";
         if (MaskShape.AxisRect(new Vector2[] { new(0, 0), new(10, 0), new(10, 0.01f), new(10, 10) }, Slack) != null) return "a spur is a box";
+        // the movies' vector fills take the same route: a fill 5.7e-7 px off its rectangle is one rectangle draw, not a polygon
+        if (ShapeDraw.FillRect(new Vector2[] { new(0, 0), new(100, 5.7e-7f), new(100, 20), new(0, 20) }) is not { } fill
+            || fill.Size != new Vector2(100, 20)) return "a fill 5.7e-7 px off its rectangle is not drawn as a rectangle";
+        if (ShapeDraw.FillRect(Turned(100, 20, 1e-5f)) == null) return "a fill turned 1e-5 rad (0.001 px) is not drawn as a rectangle";
+        if (ShapeDraw.FillRect(Turned(100, 20, Mathf.DegToRad(0.1f))) != null) return "a fill turned 0.1 degree is drawn as a rectangle";
         return null;
     }
 
