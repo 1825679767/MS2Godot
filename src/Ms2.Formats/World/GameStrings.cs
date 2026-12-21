@@ -462,6 +462,7 @@ public sealed class GameStrings
     public static Dictionary<string, string> FlashTable(PackSet packs, string language, string locale)
     {
         var map = FolderFlashTable(packs, language, locale);
+        FillMissing(map, OwnTranslation(packs, language, locale));
         if (language != "kr" && FindXml(packs, "string/kr/korflash.xml") != null)
         {
             var kr = FlashTable(packs, "kr", locale);                  // the kr folder's whole map (its en-filled keys too): the movie subtitles carry markers too
@@ -479,7 +480,9 @@ public sealed class GameStrings
     /// translator would show the raw key: the GMS2 data enables UnlimitedEnchant (NA level 1, Live row 47) and its bag button
     /// and dialog ask for these keys, yet no GMS2 table has a row for them (the KMS tables do). Written here, not copied from
     /// either data set; it fills only keys no table of the data has (<see cref="FillMissing"/>), so a data set that carries the
-    /// text keeps its own. The client reads no such list (ours).
+    /// text keeps its own. It also holds the text of our own features (keys starting $s_ms2godot_), which no data set has. A
+    /// string folder's translation file (<see cref="OwnTranslation"/>, docs/translations.md) translates every key here and wins
+    /// over this English. The client reads no such list (ours).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> OwnFlashText = new Dictionary<string, string>
     {
@@ -491,7 +494,35 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+        // the Language tab in the field: the HUD is built once per session, so the language waits for character select
+        ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
     };
+
+    /// <summary>
+    /// Our translation file of one string folder: Xml/string/&lt;folder&gt;/<see cref="OwnTranslationFile"/>, the korflash.xml
+    /// row format (&lt;key id="..." value="..." locale="..."/&gt;, "\n" a line break). It translates our own keys
+    /// (<see cref="OwnFlashText"/>) and fills only keys the folder's own tables lack, before the kr and English fills, so the data's
+    /// text always wins. The data sets ship no such file; a translation patch package adds it. Empty when the folder has none.
+    /// </summary>
+    public static Dictionary<string, string> OwnTranslation(PackSet packs, string language, string locale)
+    {
+        return FindXml(packs, $"string/{language}/{OwnTranslationFile}") is { } entry
+            ? OwnTranslationRows(packs.Read("Xml", entry), locale)
+            : new Dictionary<string, string>();
+    }
+
+    /// <summary>The rows of one translation file (<see cref="OwnTranslation"/>): korflash.xml's reading, and a row without text
+    /// (no value, an empty one, or the key itself) left out, so the next fill's text shows instead of the key.</summary>
+    public static Dictionary<string, string> OwnTranslationRows(byte[] xml, string locale)
+    {
+        var map = FlashKeys(xml, locale, "value");
+        foreach (var key in map.Where(kv => string.IsNullOrEmpty(kv.Value) || kv.Value == kv.Key).Select(kv => kv.Key).ToList())
+            map.Remove(key);
+        return map;
+    }
+
+    /// <summary>The name of our translation file in a string folder (<see cref="OwnTranslation"/>).</summary>
+    public const string OwnTranslationFile = "ms2godot.xml";
 
     /// <summary>The three Flash string files of one string folder, as the client loads them.</summary>
     static Dictionary<string, string> FolderFlashTable(PackSet packs, string language, string locale)
