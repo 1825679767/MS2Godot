@@ -964,12 +964,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Reads system notices aloud. Applies at once."),
             B("tts_chat", "m_ttsChat", "Read whispers and party chat",
                 "Reads whispers and party chat aloud. Applies at once."),
+            B("screen_reader", "m_screenReader", "Screen reader",
+                "Reads menus aloud as Tab moves the focus. Applies at once."),
             B("readable_font", "m_readableFont", "Readable UI font",
                 "Uses Fira Sans for UI text. Applies at once."),
             B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
-            B("screen_reader", "m_screenReader", "Screen reader",
-                "Reads menus aloud as Tab moves the focus. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Client", new[]
         {

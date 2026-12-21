@@ -9,7 +9,7 @@ using FlashPlayer = Ms2.Avm2.Flash.Player;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The screen reader (Experimental options, Accessibility, "Screen reader"; off by default, and then this node does not
+/// The screen reader (options, Interface tab, Accessibility, "Screen reader"; off by default, and then this node does not
 /// exist, so off costs nothing). It takes the top-most open window it can read (login, character select, the system menu,
 /// game options, message boxes and NPC talk; the HUD game menu once Ctrl+Tab steps into it) and moves a focus over its
 /// controls with Tab / Shift+Tab and the arrows; Enter or Space presses the focused control and Left / Right step a slider
