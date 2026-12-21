@@ -392,7 +392,12 @@ public partial class DialogCloseAllDriver : Node
             // only; a route whose own window is not among its opens keeps the first one, as before
             var stem = RouteStem(k.Name);
             int own = fresh.FindIndex(d => d.GetType().Name == stem + "Controller" || d.GetType().Name == stem + "DialogController");
-            if (own > 0) { var w = fresh[own]; fresh.RemoveAt(own); fresh.Insert(0, w); }
+            if (own > 0)
+            {
+                var w = fresh[own];
+                Note($"{k.Name}: the route's own window {w.GetType().Name} checked before {fresh[0].GetType().Name}, which its open showed first");
+                fresh.RemoveAt(own); fresh.Insert(0, w);
+            }
         }
         if (fresh.Count == 0) { why = k.Controller == null ? "opened no dialog offline" : "did not open " + k.Controller.Name + " again"; return false; }
         c = fresh[0];
