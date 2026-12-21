@@ -201,6 +201,18 @@ public partial class NpcMoveCheck : Node3D
             rootParent.RemoveChild(root);
             Check(faceFrames == 0 || faceTex.FrameTexturesHeld == 0, $"the look left the tree with {faceTex.FrameTexturesHeld} face frames still kept");
             rootParent.AddChild(root);
+            // a face made anew on the same look (a face item change) lets the one before go its kept frames at once; the face
+            // shows its frame again first (Release/Restore, the bake's material swap), which keeps it anew
+            faceTex.Release();
+            faceTex.Restore();
+            int looks = Ms2Godot.Look.FaceTexture.LooksHeld;
+            if (faceTex.FrameTexturesHeld > 0 && faceTex.Visual is { } faceVisual)
+            {
+                _ = new Ms2Godot.Look.FaceTexture(faceVisual, builder);
+                Check(faceTex.FrameTexturesHeld == 0, $"a face made anew on the look left the one before with {faceTex.FrameTexturesHeld} face frames kept");
+                Check(Ms2Godot.Look.FaceTexture.LooksHeld == looks - 1, $"a face made anew on the look left {Ms2Godot.Look.FaceTexture.LooksHeld} looks hooked (was {looks})");
+            }
+            else Check(faceFrames == 0, "the face kept no frame again after the look came back to the tree");
         }
         string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the {warmFrames + 200} before (face frames cached {faceFrames})";
         AfterFrames(npcs, npcId, fails, head);
