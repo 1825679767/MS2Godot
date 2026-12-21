@@ -1973,7 +1973,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         string path = part.SoundGroup == null ? ev : part.SoundGroup + "/" + ev;
         // the client plays an effect part's sound at full volume for every owner (no VolumeOtherPc here); only the
         // "other players' volume" option scales another player's (1 at its default, so the default is the client's)
-        int voice = PlayEventVoice(path, at, part.SoundStartDelayFor(owner.JobCode), Ms2.Formats.Options.SoundMix.Shared.OwnerScale(owner.Kind), follow, rate);
+        float gain = Ms2.Formats.Options.SoundMix.Shared.OwnerScale(owner.Kind);
+        if (gain <= 0f) return 0;   // another player's sound with their volume at 0: no voice for a silent sound
+        int voice = PlayEventVoice(path, at, part.SoundStartDelayFor(owner.JobCode), gain, follow, rate);
         if (voice != 0) EffectSoundsPlayed++;
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogEffectSound(path, owner.Kind, at, voice);
         return voice;
