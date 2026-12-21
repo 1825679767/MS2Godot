@@ -26,6 +26,12 @@ public static class UiRaster
     /// <summary>The chosen 3D scale on the root: the engine's <paramref name="engineScale"/> without the content ratio.</summary>
     public static float ChosenScale(float engineScale, float ratio) => ratio > 0f ? engineScale / ratio : engineScale;
 
+    /// <summary>Whether a window of <paramref name="windowW"/> x <paramref name="windowH"/> draws the 2D at its own pixels for
+    /// a content of <paramref name="contentW"/> x <paramref name="contentH"/>: only when the stretch (the smaller side ratio,
+    /// the kept aspect) is above 1. A window no larger than the content keeps the stretched content image.</summary>
+    public static bool DrawsNative(int windowW, int windowH, int contentW, int contentH) =>
+        contentW > 0 && contentH > 0 && System.MathF.Min(windowW / (float)contentW, windowH / (float)contentH) > 1f;
+
     /// <summary>The window size the post passes step their blurs by: a render target of the stretched root's size
     /// (<paramref name="stretched"/>) in layout units, any other target as it is.</summary>
     public static (int W, int H) BlurWindow(int targetW, int targetH, int stretchedW, int stretchedH, float ratio)
@@ -35,9 +41,9 @@ public static class UiRaster
     }
 
     /// <summary>A stretched root's render target in pixels from the size its texture reports (<paramref name="reported"/>):
-    /// the engine reports a window's texture as its size times the stretch (ViewportTexture::get_size, rounded up), the
-    /// screen's pixels for a viewport stretch, but under the canvas items stretch the size already is the screen's, so the
-    /// stretch (<paramref name="scaleX"/>, <paramref name="scaleY"/>) is divided out again.</summary>
+    /// the engine reports a canvas items root's texture as its size times the stretch (ViewportTexture::get_size, rounded
+    /// up), and that size already is the screen's, so the stretch (<paramref name="scaleX"/>, <paramref name="scaleY"/>) is
+    /// divided out again. A viewport stretch reports the content size itself (no stretch transform), as does no stretch.</summary>
     public static (int W, int H) RootTarget(int reportedW, int reportedH, float scaleX, float scaleY) =>
         (Unstretch(reportedW, scaleX), Unstretch(reportedH, scaleY));
 

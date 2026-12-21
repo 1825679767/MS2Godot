@@ -736,8 +736,10 @@ public partial class CharacterCreateScene : LobbyFieldScene
     public static async System.Threading.Tasks.Task<byte[]> Grab3DOffscreen(Viewport main, Camera3D cam, Node scene, System.Func<Image, byte[]> take)
     {
         if (main == null || cam == null || !GodotObject.IsInstanceValid(cam) || !GodotObject.IsInstanceValid(scene) || !scene.IsInsideTree()) return null;
-        var sz = main.GetTexture()?.GetSize() ?? Vector2.Zero;
-        int w = Mathf.RoundToInt(sz.X), h = Mathf.RoundToInt(sz.Y);
+        // the picture's real size: a root drawn at the screen's pixels reports its texture with the stretch applied twice
+        // (2880x1620 at 1080), and its 3D scale already carries the content ratio, so the copy matches it at this size
+        var sz = main.GetTexture() != null ? ScreenMode.PictureSize(main) : Vector2I.Zero;
+        int w = sz.X, h = sz.Y;
         if (w <= 0 || h <= 0) return null;
 
         var tree = scene.GetTree();

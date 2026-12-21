@@ -61,9 +61,24 @@ public class UiRasterTests
         Assert.That(UiRaster.RootTarget(5120, 2880, 2f, 2f), Is.EqualTo((2560, 1440)));
         // 1366x768: the kept aspect draws 1365x768, scales 1365/1280 and 768/720, reported rounded up to 1456x820
         Assert.That(UiRaster.RootTarget(1456, 820, 1365f / 1280f, 768f / 720f), Is.EqualTo((1365, 768)));
-        // no stretch (or a smaller screen) reports the target itself
+        // no stretch reports the target itself, as does a scale at or below 1 (that window keeps the viewport stretch)
         Assert.That(UiRaster.RootTarget(1280, 720, 1f, 1f), Is.EqualTo((1280, 720)));
         Assert.That(UiRaster.RootTarget(1024, 576, 0.8f, 0.8f), Is.EqualTo((1024, 576)));
+    }
+
+    [Test]
+    public void DrawsNativeOnlyOnAWindowLargerThanTheContent()
+    {
+        Assert.That(UiRaster.DrawsNative(1920, 1080, 1280, 720), Is.True);
+        Assert.That(UiRaster.DrawsNative(3840, 2160, 1920, 1080), Is.True);
+        Assert.That(UiRaster.DrawsNative(1920, 1200, 1280, 720), Is.True);     // 16:10, the kept aspect stretches 1.5
+        Assert.That(UiRaster.DrawsNative(1366, 768, 1280, 720), Is.True);
+        // the same size, a smaller screen (1920x1080 chosen on a 1280x800 or 1366x768 screen), one side smaller
+        Assert.That(UiRaster.DrawsNative(1280, 720, 1280, 720), Is.False);
+        Assert.That(UiRaster.DrawsNative(1280, 800, 1920, 1080), Is.False);
+        Assert.That(UiRaster.DrawsNative(1366, 768, 1920, 1080), Is.False);
+        Assert.That(UiRaster.DrawsNative(2560, 700, 1280, 720), Is.False);
+        Assert.That(UiRaster.DrawsNative(1920, 1080, 0, 0), Is.False);
     }
 
     [Test]

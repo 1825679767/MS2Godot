@@ -418,12 +418,21 @@ public static class ScreenMode
             w.ContentScaleAspect = Window.ContentScaleAspectEnum.Keep;
             // Not the client's: the client's back buffer is w x h and so is everything drawn into it. Here the 2D (the
             // movies' shapes, text and glyphs) is drawn at the screen's pixels with the same w x h layout (canvas items),
-            // unless the player turned that off (the old stretched w x h image, Settings.UiNativeRes)
-            w.ContentScaleMode = Settings.UiNativeRes ? Window.ContentScaleModeEnum.CanvasItems : Window.ContentScaleModeEnum.Viewport;
+            // unless the player turned that off (the old stretched w x h image, Settings.UiNativeRes) or the screen is no
+            // larger than w x h (EmulatedMode)
+            w.ContentScaleMode = EmulatedMode(w, e);
         }
         else w.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         if (w == Root) UpdateContentRatio(w);
     }
+
+    /// <summary>The content scale mode of a window in window pixels showing <paramref name="e"/>: canvas items (the 2D at the
+    /// screen's pixels) while <see cref="Settings.UiNativeRes"/> is on and the window is larger than <paramref name="e"/>
+    /// (<see cref="UiRaster.DrawsNative"/>), else the old stretched w x h image. A screen no larger than w x h (a
+    /// 1920x1080 choice on a 1280x800 screen) keeps the old image: its 3D, bloom and captures stay at w x h.</summary>
+    static Window.ContentScaleModeEnum EmulatedMode(Window w, Vector2I e) =>
+        Settings.UiNativeRes && UiRaster.DrawsNative(w.Size.X, w.Size.Y, e.X, e.Y)
+            ? Window.ContentScaleModeEnum.CanvasItems : Window.ContentScaleModeEnum.Viewport;
 
     /// <summary>Applies <see cref="Settings.UiNativeRes"/> at once to the windows in window pixels.</summary>
     public static void ApplyUiNativeRes()
@@ -454,9 +463,6 @@ public static class ScreenMode
     /// <summary>The 2D raster scale of the root: screen pixels per layout unit (1 unless <see cref="ContentRatio"/> applies).</summary>
     public static float UiRasterScale => 1f / ContentRatio;
 
-    /// <summary>Raised on the main thread when <see cref="UiRasterScale"/> changes.</summary>
-    public static event Action UiRasterScaleChanged;
-
     static bool sizeHooked;
 
     static void UpdateContentRatio(Window w)
@@ -464,7 +470,14 @@ public static class ScreenMode
         if (!sizeHooked && GodotObject.IsInstanceValid(w))
         {
             sizeHooked = true;
-            w.SizeChanged += () => { if (Root is { } r) UpdateContentRatio(r); };
+            // the window manager sizes the window after the request: the mode follows the new size (EmulatedMode)
+            w.SizeChanged += () =>
+            {
+                if (Root is not { } r) return;
+                if (Emulated is { } e && pixelScopes.ContainsKey(r) && EmulatedMode(r, e) is var mode && r.ContentScaleMode != mode)
+                    r.ContentScaleMode = mode;
+                UpdateContentRatio(r);
+            };
         }
         bool native = w.ContentScaleMode == Window.ContentScaleModeEnum.CanvasItems && Emulated != null && pixelScopes.ContainsKey(w);
         float k = native ? w.GetStretchTransform().X.X : 1f;
@@ -485,6 +498,5 @@ public static class ScreenMode
         w.Scaling3DScale = UiRaster.Rescale3D(w.Scaling3DScale, old, next);
         GD.Print($"display: ui raster x{1f / next:0.###}, 3D scale {w.Scaling3DScale:0.###}");
         Settings.UiFontRevision++;
-        UiRasterScaleChanged?.Invoke();
     }
 }

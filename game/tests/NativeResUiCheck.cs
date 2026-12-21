@@ -6,13 +6,14 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/native_res_ui.tscn, needs a display larger than the content; args after `--`: --size WxH,
+/// Display check (res://tests/native_res_ui.tscn, needs a display; args after `--`: --size WxH,
 /// 1280x720 by default, --shots DIR for a screen shot of each step, --start-off to begin with the option off): a full
 /// window of w x h on a larger screen (on Linux a window covering the screen whose content is w x h,
 /// <see cref="ScreenMode.Emulated"/>). With [render] ui_native_res on, the 2D is drawn at the screen's pixels: the root
 /// stretches canvas items, its render target is the screen's size, its 3D scale carries the content ratio (the chosen scale
 /// stays), the layout stays w x h, and a click at a screen pixel lands at the same layout point as with the option off. The
 /// option is then switched off and on again live (<see cref="ScreenMode.ApplyUiNativeRes"/>), each step checked the same way.
+/// A screen no larger than the content (<see cref="UiRaster.DrawsNative"/>) keeps the stretched image with the option on.
 /// A loading screen (text, panels, masks) stays open for the shots. Quits with 0 when every step holds, else 1.
 /// </summary>
 public partial class NativeResUiCheck : Node
@@ -43,7 +44,7 @@ public partial class NativeResUiCheck : Node
             if (args[i] == "--size" && args[i + 1].Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
         }
         screen = DisplayServer.ScreenGetSize(DisplayServer.GetPrimaryScreen());
-        if (DisplayServer.GetName() == "headless" || screen.X <= size.X) { GD.Print($"native res ui: FAIL needs a display wider than the content (got {DisplayServer.GetName()} {screen})"); GetTree().Quit(1); return; }
+        if (DisplayServer.GetName() == "headless") { GD.Print("native res ui: FAIL needs a display"); GetTree().Quit(1); return; }
         if (shots != null) DirAccess.MakeDirRecursiveAbsolute(shots);
         Settings.UiNativeRes = !startOff;
         ScreenMode.ApplyRequest(new WindowRequest(false, true, size.X, size.Y));
@@ -69,10 +70,11 @@ public partial class NativeResUiCheck : Node
             return;
         }
         if (frames < 60 + step * 40) return;
-        bool native = Settings.UiNativeRes;
-        Check(root, native, $"step {step} ({(native ? "native" : "stretched")})");
+        bool on = Settings.UiNativeRes;
+        bool native = on && UiRaster.DrawsNative(screen.X, screen.Y, size.X, size.Y);
+        Check(root, native, $"step {step} ({(on ? "on" : "off")}, {(native ? "native" : "stretched")})");
         if (shots != null)
-            DisplayServer.ScreenGetImage(DisplayServer.GetPrimaryScreen()).SavePng($"{shots}/{step}-{(native ? "native" : "stretched")}.png");
+            DisplayServer.ScreenGetImage(DisplayServer.GetPrimaryScreen()).SavePng($"{shots}/{step}-{(on ? "native" : "stretched")}.png");
         if (step == 2)
         {
             endPixels?.Invoke();
@@ -83,9 +85,11 @@ public partial class NativeResUiCheck : Node
         }
         step++;
         fontRevision = Settings.UiFontRevision;
-        Settings.UiNativeRes = !native;
+        Settings.UiNativeRes = !on;
         ScreenMode.ApplyUiNativeRes();
-        if (Settings.UiFontRevision != fontRevision + 1) Fail($"switching to {(!native ? "native" : "stretched")} moved the UI font revision by {Settings.UiFontRevision - fontRevision}, not 1");
+        // the raster (and so the fonts) changes only where the option draws natively
+        int wantRevision = fontRevision + (UiRaster.DrawsNative(screen.X, screen.Y, size.X, size.Y) ? 1 : 0);
+        if (Settings.UiFontRevision != wantRevision) Fail($"switching to {(!on ? "on" : "off")} moved the UI font revision by {Settings.UiFontRevision - fontRevision}, not {wantRevision - fontRevision}");
     }
 
     void Check(Window root, bool native, string where)
