@@ -765,6 +765,8 @@ public partial class LiveSession : Node
     public Func<bool> PartyWindowOpen = () => false;
     /// <summary>The game server session (its time sync), null before the field enter.</summary>
     public ClientSession GameSession => game?.Session;
+    /// <summary>The packet loss meter of the game connection (null while there is none); see <see cref="Ms2.Net.TcpLossMonitor"/>.</summary>
+    public Ms2.Net.TcpLossMonitor GameLoss => game?.Loss;
     /// <summary>CMainSystem::GetServerTime (mainsystem.cpp:390): game or login session server clock, else UTC now.</summary>
     public long ServerTime => (game?.Session ?? login?.Session)?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     /// <summary>The entered character's id (DAT_143ab2828), 0 before the field enter.</summary>

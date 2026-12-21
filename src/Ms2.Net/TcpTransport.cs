@@ -33,7 +33,16 @@ public sealed class TcpTransport : IDisposable {
     /// <summary>WindowService uMsg 0x465 when reconnect gave up (windowservice.cpp:482-555): the error code for the disconnect box and return to scene 0x6200009.</summary>
     public event Action<int> ReconnectGaveUp;
 
-    public TcpTransport() { Reconnection = new ReconnectionManager(new ReconnectHost(this)); }
+    public TcpTransport() : this(lossTimer: true) { }
+
+    /// <param name="lossTimer">false: <see cref="Loss"/> has no 1 s timer, the caller feeds <see cref="TcpLossMonitor.SampleNow"/> (tests).</param>
+    public TcpTransport(bool lossTimer) {
+        Reconnection = new ReconnectionManager(new ReconnectHost(this));
+        Loss = new TcpLossMonitor(() => Volatile.Read(ref tcp)?.Client, lossTimer);
+    }
+
+    /// <summary>The share of retransmitted TCP traffic over the last 10 s, read from the socket's own counters (see <see cref="TcpLossMonitor"/>); off until <see cref="TcpLossMonitor.Sampling"/> is set.</summary>
+    public TcpLossMonitor Loss { get; }
 
     /// <summary>Received packets in arrival order; TryDequeue from the consumer thread.</summary>
     public ConcurrentQueue<RawPacket> Incoming { get; } = new();
@@ -72,6 +81,7 @@ public sealed class TcpTransport : IDisposable {
         session.Sender = SendAsync;   // the heartbeat, tick sync and time sync answers go through SendPacket's hold path (networkservice.cpp:746/753/796)
         carry = channel.Out;
         connected = true;
+        Loss.Reset();   // a new socket: its counters start from zero
         session.PacketReceived += Incoming.Enqueue;
         var mine = session;
         run = Task.Run(() => RunAsync(mine));
@@ -148,7 +158,7 @@ public sealed class TcpTransport : IDisposable {
                 try { next.ConnectAsync(host, port, wait.Token).AsTask().GetAwaiter().GetResult(); }
                 catch { next.Dispose(); throw; }
                 try { t.tcp.Dispose(); } catch { }
-                t.tcp = next;
+                Volatile.Write(ref t.tcp, next);
                 t.Attach(new MapleChannel(next.GetStream(), t.carry));
                 return true;
             } catch (Exception) { return false; }
@@ -195,6 +205,7 @@ public sealed class TcpTransport : IDisposable {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         Volatile.Write(ref closed, 1);   // closed for the caller now; the read task ends on its own
         cts.Cancel();
+        Loss.Dispose();
         tcp.Dispose();   // unblocks a pending read
         // no wait: the read task ends by itself (its socket is closed) and releases the token source then
         if (run == null || run.IsCompleted) cts.Dispose();

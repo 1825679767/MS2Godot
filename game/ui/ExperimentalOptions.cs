@@ -119,6 +119,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "world_map_zoom_glide" => Settings.WorldMapZoomGlide,
         "msgbox_close_fade" => Settings.MsgBoxCloseFade,
         "msgbox_key_hints" => Settings.MsgBoxKeyHints,
+        "frame_rate_loss" => Settings.FrameRateLoss,
         "talk_fast" => Settings.TalkFast,
         "talk_single_click" => Settings.TalkSingleClick,
         "system_cursor" => Settings.SystemCursor,
@@ -221,6 +222,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.MsgBoxCloseFade = on;
                 if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } messageBox) messageBox.CloseFade = on;
                 break;
+            case "frame_rate_loss": Settings.FrameRateLoss = on; break;   // the frame rate dialog reads it each frame
             case "msgbox_key_hints":
                 Settings.MsgBoxKeyHints = on;
                 if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } hintBox) hintBox.KeyHints = on;
@@ -370,6 +372,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     /// <summary>The headphone row's note on an engine without our patch 0039 (stock Godot, or an older build).</summary>
     public const string SpatialAudioUnsupportedNote = "Needs the game's own engine build.";
+    public const string PacketLossUnsupportedNote = "Not available on this system.";
     /// <summary>The headphone row's note when the output is surround: the engine applies the cues to stereo only.</summary>
     public const string SpatialAudioStereoOnlyNote = "Works with stereo output (headphones).";
 
@@ -444,6 +447,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfClassicSystemBanners() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (key == "menu_button_labels")
             return Settings.SourceOfMenuButtonLabels() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key == "frame_rate_loss")
+        {
+            return Settings.SourceOfFrameRateLoss() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_FRAME_RATE_LOSS).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => Ms2.Net.TcpInfoReader.Supported ? null : PacketLossUnsupportedNote,   // macOS, Android, a Windows without SIO_TCP_INFO: no counters to read
+            };
+        }
         if (key is "msgbox_close_fade" or "msgbox_key_hints")
         {
             bool fade = key == "msgbox_close_fade";
@@ -803,7 +815,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 if (Settings.MenuButtonLabels is bool forced) cfg.SetValue("ui", key, forced);
                 else if (cfg.HasSectionKey("ui", key)) cfg.EraseSectionKey("ui", key);
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints"
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "frame_rate_loss"
                 or "talk_single_click" or "talk_fast" or "system_cursor") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);

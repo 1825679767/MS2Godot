@@ -65,8 +65,14 @@ public partial class HudScene
     /// ticked by <see cref="Ms2Godot.FrameRateClock"/> before this in the frame).</summary>
     void TickPerformance()
     {
-        if (PerformanceOpen)
-            performance.Update(FrameRateMeter.Process.Fps, Ms2Godot.Net.LiveSession.Instance?.GameSession?.Latency.Average ?? 0);
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        // ours: the packet loss comes from the socket's own counters, sampled once a second off this thread, and only while
+        // the dialog is open with the option on (no allocation here: the setter returns at once when nothing changes)
+        var loss = live?.GameLoss;
+        bool open = PerformanceOpen, withLoss = open && Settings.FrameRateLoss;
+        if (loss != null) loss.Sampling = withLoss;
+        if (open)
+            performance.Update(FrameRateMeter.Process.Fps, live?.GameSession?.Latency.Average ?? 0, withLoss && loss != null ? loss.Tenths : -1);
     }
 
     /// <summary>

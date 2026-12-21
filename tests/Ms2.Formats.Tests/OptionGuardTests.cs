@@ -94,6 +94,21 @@ public class OptionGuardTests
             "GameOptions static fields not cleared/reloaded by GameOptions.ReloadAfterImport: " + string.Join(", ", missing));
     }
 
+    /// <summary>The packet loss row is locked where no counters can be read (macOS, Android, a Windows without SIO_TCP_INFO),
+    /// like the headphone row on an engine without spatial audio: the row never toggles something that cannot show.</summary>
+    [Test]
+    public void ThePacketLossRowIsLockedWhereTheSystemHasNoCounters()
+    {
+        string expSrc = StripComments(File.ReadAllText(Path.Combine(FindGameDir(), "ui", "ExperimentalOptions.cs")));
+        string lockBody = string.Join("\n", ExtractMethods(expSrc, "ExperimentalOptions")["Lock"]);
+        int at = lockBody.IndexOf("key == \"frame_rate_loss\"", StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThanOrEqualTo(0), "Lock answers frame_rate_loss");
+        int end = lockBody.IndexOf("if (key", at + 10, StringComparison.Ordinal);
+        string branch = lockBody.Substring(at, (end < 0 ? lockBody.Length : end) - at);
+        Assert.That(branch, Does.Contain("TcpInfoReader.Supported ? null : PacketLossUnsupportedNote"), "unsupported system: the row is locked");
+        Assert.That(expSrc, Does.Contain("PacketLossUnsupportedNote = \"Not available on this system.\""));
+    }
+
     [Test]
     public void EveryOwnOptionKeyResolvesInRealExperimentalOptionsLockAndSource()
     {
