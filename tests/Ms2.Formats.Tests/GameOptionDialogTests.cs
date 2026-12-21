@@ -1545,6 +1545,37 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void DroppedKeepQuestionDoesNotBlockTheNextOne()
+    {
+        var (d, h) = Open();
+        var (page, _) = SaveWindowedSwitch(d, h);
+        // the box is dropped unanswered (a cleared message box queue); much later the screen mode changes again
+        h.Now += (GraphicOptionPage.KeepDisplaySeconds + 60) * 1000L;
+        h.TextBoxes.Clear();
+        h.T.Selected["m_screenModeWindow"] = false;
+        h.T.Selected["m_screenModeFullWindow"] = true;
+        d.Call("OnSave");
+        Assert.That(h.TextBoxes.Select(b => b.Tag), Is.EqualTo(new[] { GraphicOptionPage.KeepDisplayTag }), "the new change asks again");
+        Assert.That(page.PendingRevert?.ScreenMode, Is.EqualTo(1), "it reverts to the mode stored before this change");
+    }
+
+    [Test]
+    public void SecondChangeDuringTheCountdownKeepsTheFirstRevert()
+    {
+        var (d, h) = Open();
+        var (page, before) = SaveWindowedSwitch(d, h);
+        h.Now += 5000;
+        h.TextBoxes.Clear();
+        h.T.Selected["m_screenModeWindow"] = false;
+        h.T.Selected["m_screenModeFullWindow"] = true;
+        d.Call("OnSave");
+        Assert.That(h.TextBoxes, Is.Empty, "the open question answers for both changes");
+        Assert.That(page.PendingRevert?.ScreenMode, Is.EqualTo(before.ScreenMode));
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 1);
+        Assert.That(h.Opt.GraphicOption.ScreenMode, Is.EqualTo(before.ScreenMode), "no puts back the mode before the first change");
+    }
+
+    [Test]
     public void NoKeepQuestionWithoutADisplayChange()
     {
         var (d, h) = Open();

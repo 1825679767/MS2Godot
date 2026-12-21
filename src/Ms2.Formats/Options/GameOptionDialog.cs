@@ -2632,6 +2632,9 @@ public sealed class GraphicOptionPage : OptionPage
         if (State.ShowEnchantEffect != oldEnchant)
             Host.EnchantEffectChanged(State.ShowEnchantEffect);
         Extras?.Save();
+        // a question left unanswered far past its countdown was dropped (a message box queue cleared while it waited): it
+        // no longer holds the revert, so this change asks again
+        if (revertTo != null && Host.NowMs - keepAskedMs > KeepStaleMs) revertTo = null;
         if ((switched || before.Monitor != Extras?.StoredChoice(MonitorKey)) && revertTo == null)
         {
             revertTo = before;
@@ -2656,6 +2659,10 @@ public sealed class GraphicOptionPage : OptionPage
 
     DisplayState? revertTo;
     bool askKeep;
+    long keepAskedMs;
+    /// <summary>How long after it was asked a keep question still holds its revert: its countdown and a margin for a box
+    /// shown late.</summary>
+    const long KeepStaleMs = (KeepDisplaySeconds + 15) * 1000L;
 
     /// <summary>The display a pending keep question reverts to; null when none is pending.</summary>
     public DisplayState? PendingRevert => revertTo;
@@ -2665,6 +2672,7 @@ public sealed class GraphicOptionPage : OptionPage
     {
         if (!askKeep) return;
         askKeep = false;
+        keepAskedMs = Host.NowMs;
         Host.PageTimedBox(KeepDisplayQuestion, KeepDisplayTag, KeepDisplaySeconds, this);
     }
 
