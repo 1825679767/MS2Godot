@@ -563,6 +563,17 @@ public partial class ExperimentalOptionsDriver : Node
                     await Frames(5);
                     Shot("tab_interface_tooltip_delay.png");
                 }
+                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("screenshot_details"))
+                {
+                    // the Screenshots rows in view, scrolled the same way as the tooltip delay rows
+                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_screenshotDetails", -1), "y"));
+                    h.Set(sb, "position", 10000.0);
+                    await Frames(3);
+                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    h.Set(sb, "position", bottom * System.Math.Clamp((rowY - 200) / (tabH - 524), 0, 1));
+                    await Frames(5);
+                    Shot("tab_interface_screenshots.png");
+                }
                 h.Set(sb, "position", 0.0);
                 await Frames(3);
             }
