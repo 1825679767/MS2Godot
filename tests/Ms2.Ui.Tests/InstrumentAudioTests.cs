@@ -17,6 +17,7 @@ public sealed class InstrumentAudioTests
         public readonly List<(int Slot, (uint TimeMs, uint Message)[] Events)> ChannelTracks = new();
         public readonly List<(int Key, (uint TimeMs, uint Message)[] Events)> PercussionTracks = new();
         public readonly List<(int Key, bool Enabled)> TrackEnables = new();
+        public readonly List<(int Key, float Gain)> TrackGains = new();
         public int TimerStarts, TimerStops, ClearAlls, ChannelClears;
 
         public void ProgramChange(int slot, int program) => Programs.Add((slot, program));
@@ -27,6 +28,7 @@ public sealed class InstrumentAudioTests
         public void SetChannelTrack(int slot, ReadOnlySpan<(uint TimeMs, uint Message)> events) => ChannelTracks.Add((slot, events.ToArray()));
         public void SetTrack(int key, ReadOnlySpan<(uint TimeMs, uint Message)> events) => PercussionTracks.Add((key, events.ToArray()));
         public void SetTrackEnabled(int key, bool enabled) => TrackEnables.Add((key, enabled));
+        public void SetTrackGain(int key, float gain) => TrackGains.Add((key, gain));
         public void SetVolume(int slot, int volume) => Volumes.Add((slot, volume));
         public void StartTimer() => TimerStarts++;
         public void StopTimer() => TimerStops++;
@@ -51,6 +53,54 @@ public sealed class InstrumentAudioTests
         m.OnPacket(new InstrumentMessage.ScoreStart(1, 0, 5, default, 1000, 0, 0, false, "t120 c4 d4 e4 f4"));
         Assert.That(gotStart, Is.EqualTo(1300));
         Assert.That(gotEnd, Is.GreaterThan(gotStart), "ScoreStart must compute end tick from parsed MML events");
+    }
+
+    static int LastVolume(SpyInstrumentSound sound, int slot) => sound.Volumes.FindLast(v => v.Slot == slot).Volume;
+
+    [Test]
+    public void OtherPlayersVolumeScalesOnlyOtherPerformers()
+    {
+        var sound = new SpyInstrumentSound();
+        float other = 1f;
+        var m = new InstrumentManager
+        {
+            Sound = sound,
+            LocalObjectId = () => 1,
+            LocalPosition = () => Vector3.Zero,
+            ClientTick = () => 1000,
+            ServerTick = () => 1000,
+            BaseInstrumentVolume = () => 100,
+            OtherPlayersScale = () => other,
+            ListenInRadius = 900f,
+            ListenOutRadius = 2200f,
+        };
+        m.OnMapEntered();
+        m.EnterPcState();
+        m.OnPacket(new InstrumentMessage.ScoreStart(1, 0, 1, default, 1000, 0, 0, false, "c4"));    // own piano
+        m.OnPacket(new InstrumentMessage.ScoreStart(1, 7, 9, default, 1000, 0, 0, false, "c4"));    // another player's piano
+        m.OnPacket(new InstrumentMessage.ScoreStart(1, 8, 10, default, 1000, 0, 38, false, "c4"));  // another player's drums
+        int own = m.SlotOf(0), theirs = m.SlotOf(7);
+        Assert.That(own, Is.Not.EqualTo(InstrumentManager.NoSlot));
+        Assert.That(theirs, Is.Not.EqualTo(InstrumentManager.NoSlot).And.Not.EqualTo(own));
+        Assert.That(LastVolume(sound, own), Is.EqualTo(100));
+        Assert.That(LastVolume(sound, theirs), Is.EqualTo(100), "100 % = the client's volume");
+        Assert.That(sound.TrackGains.FindLast(g => g.Key == 8).Gain, Is.EqualTo(1f));
+
+        other = 0.4f;
+        m.UpdateVolume(false);
+        Assert.That(LastVolume(sound, own), Is.EqualTo(100), "the player's own instrument keeps its volume");
+        Assert.That(LastVolume(sound, theirs), Is.EqualTo(40));
+        Assert.That(sound.TrackGains[^1], Is.EqualTo((8, 0.4f)), "another player's drums share channel 9: a track gain");
+        Assert.That(LastVolume(sound, InstrumentManager.DrumSlot), Is.EqualTo(100), "channel 9's volume stays (the own drums use it too)");
+
+        int gains = sound.TrackGains.Count;
+        m.UpdateVolume(false);
+        Assert.That(sound.TrackGains.Count, Is.EqualTo(gains), "no resend without a change");
+
+        other = 1f;
+        m.UpdateVolume(false);
+        Assert.That(LastVolume(sound, theirs), Is.EqualTo(100));
+        Assert.That(sound.TrackGains[^1], Is.EqualTo((8, 1f)));
     }
 
     [Test]

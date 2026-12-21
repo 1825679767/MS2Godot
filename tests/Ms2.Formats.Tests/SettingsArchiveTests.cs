@@ -213,6 +213,10 @@ public sealed class SettingsArchiveTests
         Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_importSettings" }), Is.EqualTo(1));
         Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_unknown" }), Is.EqualTo(0));
         Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_bugReportCopy" }), Is.EqualTo(1));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_openScreenshotFolder" }), Is.EqualTo(1));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_openLogFolder" }), Is.EqualTo(1));
+        Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder" }));
     }
 
     [TestCase(true)]

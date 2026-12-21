@@ -754,4 +754,110 @@ public class RewardNotifyTests
         c.Update();
         Assert.That(NotifyType(h), Is.EqualTo("exp"), "the queue moves on");
     }
+
+    static double ShownFrame(UiHost h) => Rt.ToNumber(h.Get(h.Get(h.Entity, "m_notify"), "currentFrame"));
+    static double TitleAlpha(UiHost h) => Rt.ToNumber(h.Get(h.Get(h.Get(h.Entity, "m_notify"), "title"), "alpha"));
+
+    /// <summary>Reduce UI motion: a toast starts at the frame its title has come in (merat: frame 16, 1-based; exp: 21), at
+    /// full alpha, and then plays on to its end and onRewardComplete as before. Off: the toast starts at frame 1.</summary>
+    [Test]
+    [GameData]
+    public void ReduceMotionStartsAToastAtItsEndState()
+    {
+        var (h, c, p) = Load();
+        c.ReduceMotion = () => true;
+        c.ShowMeratNotice(1500);
+        p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("merat"));
+        Assert.That(ShownFrame(h), Is.InRange(16, 18), "merat starts where its title has come in");
+        Assert.That(TitleAlpha(h), Is.EqualTo(1).Within(0.01));
+        for (int i = 0; i < 130 && h.Get(h.Entity, "m_notify") != null; i++) p.Tick();
+        Assert.That(h.Get(h.Entity, "m_notify"), Is.Null, "it still ends by itself (frame 120's onRewardComplete)");
+
+        c.ShowExp(1200, 0);
+        p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("exp"));
+        Assert.That(ShownFrame(h), Is.InRange(21, 23), "the exp toast's title comes in later (moves on 7-20)");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void WithoutReduceMotionAToastPlaysItsIntro()
+    {
+        var (h, c, p) = Load();
+        c.ReduceMotion = () => false;
+        c.ShowMeratNotice(1500);
+        p.Tick();
+        Assert.That(ShownFrame(h), Is.LessThan(5), "starts at its first frames");
+        Assert.That(TitleAlpha(h), Is.LessThan(1), "its title is still fading in");
+    }
+
+    /// <summary>The cash coupon a box opening's onOpenComplete starts (the movie calls no "onReward" for it) also starts at
+    /// its end state with Reduce UI motion, and plays its intro without it. The box opening itself has no title and keeps its
+    /// motion.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void TheCashCouponAfterABoxOpeningFollowsReduceMotion(bool reduce)
+    {
+        var (h, c, p) = Load();
+        c.ReduceMotion = () => reduce;
+        c.ShowBoxOpen("Box", "icon.png");
+        p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("boxOpen"));
+        Assert.That(ShownFrame(h), Is.LessThan(5), "the box opening keeps its motion");
+        for (int i = 0; i < 120 && NotifyType(h) != "cashCoupon"; i++) p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("cashCoupon"), "the movie's onOpenComplete starts the coupon");
+        if (reduce)
+        {
+            Assert.That(ShownFrame(h), Is.InRange(16, 18), "the coupon starts where its title has come in");
+            Assert.That(TitleAlpha(h), Is.EqualTo(1).Within(0.01));
+        }
+        else
+        {
+            Assert.That(ShownFrame(h), Is.LessThan(5), "starts at its first frames");
+            Assert.That(TitleAlpha(h), Is.LessThan(1), "its title is still fading in");
+        }
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The toast clips' title runs read from the movie: the box opening and the skill point notice have no title and
+    /// keep their motion.</summary>
+    [Test]
+    [GameData]
+    public void TitleSettledFrameOfEveryToastClip()
+    {
+        var (h, _, _) = Load();
+        var want = new Dictionary<string, int>
+        {
+            ["UIRewardNotify_icon"] = 20, ["UIRewardNotify_exp"] = 20, ["UIRewardNotify_merat"] = 15, ["UIRewardNotify_merat_red"] = 15,
+            ["UIRewardNotify_learn_skill"] = 15, ["UIRewardNotify_skill_msg"] = 15, ["UIRewardNotify_stamp"] = 15,
+            ["UIRewardNotify_fishing_fail"] = 15, ["UIRewardNotify_fishing_success"] = 15, ["UIRewardNotify_achieve"] = 15,
+            ["UIRewardNotify_cashCoupon"] = 15, ["UIRewardNotify_boxOpen"] = -1, ["UIRewardNotify_skillLevelUp"] = -1,
+        };
+        foreach (var (cls, frame) in want)
+        {
+            var clip = h.RT.GetClass(cls).Construct() as AsMovieClip;
+            Assert.That(clip?.TL, Is.Not.Null, cls);
+            Assert.That(RewardNotifyController.TitleSettledFrame(clip.TL.Placements, clip.TL.Frames), Is.EqualTo(frame), cls);
+        }
+    }
+
+    [Test]
+    public void TitleSettledFrameTakesTheFirstRunOfTitleMoves()
+    {
+        static System.Text.Json.Nodes.JsonObject Pl(string name, params int[] moves) => new()
+        {
+            ["name"] = name, ["first"] = 0,
+            ["moves"] = new System.Text.Json.Nodes.JsonArray(moves.Select(f => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["frame"] = f }).ToArray()),
+        };
+        var title = Pl("title", 6, 7, 8, 9, 101, 102);
+        Assert.That(RewardNotifyController.TitleSettledFrame(new[] { Pl("icon", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), title }, 120), Is.EqualTo(10));
+        Assert.That(RewardNotifyController.TitleSettledFrame(new[] { Pl("icon", 1, 2) }, 120), Is.EqualTo(-1), "no title");
+        Assert.That(RewardNotifyController.TitleSettledFrame(new[] { Pl("title") }, 120), Is.EqualTo(-1), "a title that never moves");
+        Assert.That(RewardNotifyController.TitleSettledFrame(new[] { Pl("title", 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60) }, 120), Is.EqualTo(-1),
+            "a run past the first half is the toast's own motion");
+        Assert.That(RewardNotifyController.TitleSettledFrame(null, 120), Is.EqualTo(-1));
+    }
 }

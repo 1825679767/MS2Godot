@@ -18,6 +18,18 @@ public sealed class DebugInfoReport
     public string Engine, Os, Renderer;
     public int WindowWidth, WindowHeight;
 
+    // system report (<see cref="DebugInfoText.BuildSystem"/>)
+    /// <summary>The GPU driver's name and version as the OS reports them.</summary>
+    public string GpuDriver;
+    /// <summary>The render path: the rendering method and driver, and the path tracer when it runs.</summary>
+    public string RenderPath;
+    /// <summary>The window mode (windowed, borderless, fullscreen, exclusive fullscreen).</summary>
+    public string ScreenMode;
+    /// <summary>The size of the screen the window is on.</summary>
+    public int ScreenWidth, ScreenHeight;
+    /// <summary>The UI scale in percent (100 = the original size).</summary>
+    public int UiScalePercent;
+
     // data
     /// <summary>The client data set: "KMS restore", "KMS" or "GMS2" (<see cref="DataSetName"/>).</summary>
     public string DataSet;
@@ -118,6 +130,33 @@ public static class DebugInfoText
         foreach (var l in FilterLog(r.Log, secrets, servers: servers)) sb.Append(l).Append('\n');
         return sb.ToString();
     }
+
+    /// <summary>
+    /// The options page's "Copy info for a bug report" text: build, OS, GPU and driver, render path, data set and patch, screen
+    /// mode and sizes, UI scale. No field, account, log or server line; every value has its paths cut to their last name (a
+    /// user's own folder to nothing) and its public addresses masked, so the text can go into a public issue as it is.
+    /// </summary>
+    public static string BuildSystem(DebugInfoReport r)
+    {
+        var sb = new StringBuilder(512);
+        string commit = string.IsNullOrEmpty(r.Commit) ? "unknown" : r.Commit + (r.Dirty ? " (modified)" : "");
+        SafeLine(sb, "build", commit);
+        SafeLine(sb, "godot", r.Engine);
+        SafeLine(sb, "os", r.Os);
+        SafeLine(sb, "gpu", r.Renderer);
+        SafeLine(sb, "driver", r.GpuDriver);
+        SafeLine(sb, "render", r.RenderPath);
+        SafeLine(sb, "data", r.DataSet);
+        SafeLine(sb, "patch", string.IsNullOrEmpty(r.PatchVersion) ? "none" : r.PatchVersion);
+        SafeLine(sb, "screen mode", r.ScreenMode);
+        SafeLine(sb, "window", r.WindowWidth > 0 ? $"{r.WindowWidth}x{r.WindowHeight}" : "");
+        SafeLine(sb, "screen", r.ScreenWidth > 0 ? $"{r.ScreenWidth}x{r.ScreenHeight}" : "");
+        SafeLine(sb, "ui scale", r.UiScalePercent > 0 ? Num(r.UiScalePercent) + " %" : "");
+        return sb.ToString();
+    }
+
+    static void SafeLine(StringBuilder sb, string key, string value) =>
+        Line(sb, key, string.IsNullOrEmpty(value) ? value : MaskAddresses(Paths.Replace(value, m => "<path>/" + LastName(m.Value))));
 
     static void Line(StringBuilder sb, string key, string value) =>
         sb.Append(key).Append(": ").Append(string.IsNullOrWhiteSpace(value) ? "unknown" : OneLine(value)).Append('\n');

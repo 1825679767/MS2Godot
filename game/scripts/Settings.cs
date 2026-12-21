@@ -609,6 +609,16 @@ public static class Settings
     }
     static bool? reduceFlashing;
 
+    /// <summary>Windows open and close at their end state (no slide or fade), the native menu list appears at once and the
+    /// native skill list skips its slide-in, reward toasts start with their content in place. msgbox_close_fade stays its own option. Off by default;
+    /// MS2_REDUCE_UI_MOTION=1 or [accessibility] reduce_ui_motion=true turns it on.</summary>
+    public static bool ReduceUiMotion
+    {
+        get => reduceUiMotion ??= AccessibilityFlag("reduce_ui_motion", false);
+        set => reduceUiMotion = value;
+    }
+    static bool? reduceUiMotion;
+
     /// <summary>Reads menus aloud: Tab moves a focus over the open window's controls, each read on focus (through the
     /// system screen reader when one runs, else the system voice). Off by default; MS2_SCREEN_READER=1 or
     /// [accessibility] screen_reader=true turns it on.</summary>
@@ -630,6 +640,7 @@ public static class Settings
         "readable_font" => "MS2_READABLE_FONT",
         "text_size" => "MS2_TEXT_SIZE",
         "reduce_flashing" => "MS2_REDUCE_FLASHING",
+        "reduce_ui_motion" => "MS2_REDUCE_UI_MOTION",
         "screen_reader" => "MS2_SCREEN_READER",
         _ => null,
     };
@@ -1509,6 +1520,23 @@ public static class Settings
     static bool? nightMode;
 
     /// <summary>
+    /// The volume percentage (0..100) of the sounds other players make (<see cref="SoundMix.OtherPlayersPercent"/>).
+    /// Default 100 (the client's mix); [render] other_volume or MS2_OTHER_VOLUME overrides.
+    /// </summary>
+    public static int OtherVolume
+    {
+        get => otherVolume ??= ParseOtherVolume(Text("MS2_OTHER_VOLUME", "render", "other_volume"));
+        set => otherVolume = System.Math.Clamp(value, Ms2.Formats.Options.SoundMix.MinOtherPlayersVolume, Ms2.Formats.Options.SoundMix.MaxOtherPlayersVolume);
+    }
+    static int ParseOtherVolume(string v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return Ms2.Formats.Options.SoundMix.DefaultOtherPlayersVolume;
+        int pct = Ms2.Formats.Options.FrameLimiter.ParseBackgroundVolume(v, out bool known);
+        return known ? pct : Unknown("other_volume", v, "0..100", Ms2.Formats.Options.SoundMix.DefaultOtherPlayersVolume, pct);
+    }
+    static int? otherVolume;
+
+    /// <summary>
     /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
     /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
     /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
@@ -1777,6 +1805,7 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
@@ -1967,6 +1996,7 @@ public static class Settings
         combatVolume = null;
         nightMode = null;
         headphoneSpatialAudio = null;
+        otherVolume = null;
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
@@ -1996,6 +2026,7 @@ public static class Settings
         windowAnimation = null;
         uiScrollSpeed = null;
         padPromptStyle = null;
+        padDefault = null;
         originalRewardToasts = null;
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
@@ -2016,6 +2047,7 @@ public static class Settings
         readableFont = null;
         textSize = null;
         reduceFlashing = null;
+        reduceUiMotion = null;
         screenReader = null;
         UiFontRevision++;
         discordPresence = null;
@@ -2066,6 +2098,7 @@ public static class Settings
         SoundBuses.ApplyBackgroundAudio();
         AudioOutput.Apply();
         SoundBuses.ApplySpatialAudio();
+        SoundBuses.ApplyOtherPlayersAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
@@ -2099,6 +2132,51 @@ public static class Settings
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
+    }
+
+    /// <summary>The first-run quick setup's state (<see cref="Ms2.Ui.QuickSetupPlan"/>): <c>[client] quick_setup</c> in
+    /// <c>user://settings.cfg</c>, "pending" after the first Start, "done" once finished or skipped, empty on installs from
+    /// before it. Read from the file each time (twice per launch).</summary>
+    public static string QuickSetupState
+    {
+        get
+        {
+            var cfg = new ConfigFile();
+            return cfg.Load(UserConfig) == Error.Ok && cfg.HasSectionKey(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key)
+                ? cfg.GetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key).AsString()
+                : "";
+        }
+    }
+
+    /// <summary>Writes <see cref="QuickSetupState"/>.</summary>
+    public static Error SaveQuickSetupState(string state)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key, state ?? "");
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>
+    /// Whether a character with no option file yet starts with the game pad on (the quick setup's controls page; the
+    /// client starts every new character on keyboard and mouse, defaultcharacteroption.xml, which stays the default).
+    /// <c>MS2_PAD_DEFAULT</c> or <c>[input] pad_default</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
+    /// </summary>
+    public static bool PadDefault
+    {
+        get => padDefault ??= Flag("MS2_PAD_DEFAULT", "input", "pad_default", false);
+        set => padDefault = value;
+    }
+    static bool? padDefault;
+
+    /// <summary>Sets <see cref="PadDefault"/> and writes <c>[input] pad_default</c> to <c>user://settings.cfg</c>.</summary>
+    public static Error SavePadDefault(bool on)
+    {
+        PadDefault = on;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("input", "pad_default", on);
+        return cfg.Save(UserConfig);
     }
 
     static bool RenderFlag(string key, bool otherwise) =>

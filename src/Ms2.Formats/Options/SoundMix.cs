@@ -41,6 +41,26 @@ public sealed class SoundMix
     public float BackgroundScale => (!AppActive && !mutedByBackground) ? BackgroundVolumePercent / 100f : 1f;
     bool mutedByBackground;
 
+    /// <summary>The "other players' volume" option's range and default (a port option; 100 = the client's mix).</summary>
+    public const int MinOtherPlayersVolume = 0, MaxOtherPlayersVolume = 100, DefaultOtherPlayersVolume = 100;
+    /// <summary>The volume percentage (0..100) of the sounds whose source is another player: their skills' and hits'
+    /// effect sounds, their voices and emotes, their instruments. The player's own sounds, NPCs and music keep theirs.</summary>
+    public int OtherPlayersPercent { get; private set; } = DefaultOtherPlayersVolume;
+    /// <summary>The linear gain of <see cref="OtherPlayersPercent"/> (1 at the default).</summary>
+    public float OtherPlayersScale => OtherPlayersPercent / 100f;
+    /// <summary>The gain of a sound whose effect owner has relation <paramref name="kind"/> (3 = another player,
+    /// EffectSkipTable's relations): <see cref="OtherPlayersScale"/> for another player's, else 1.</summary>
+    public float OwnerScale(int kind) => kind == 3 ? OtherPlayersScale : 1f;
+
+    /// <summary>Sets <see cref="OtherPlayersPercent"/> (clamped to 0..100) and bumps <see cref="Version"/> on change.</summary>
+    public void SetOtherPlayersVolume(int percent)
+    {
+        int clamped = Math.Clamp(percent, MinOtherPlayersVolume, MaxOtherPlayersVolume);
+        if (OtherPlayersPercent == clamped) return;
+        OtherPlayersPercent = clamped;
+        Version++;
+    }
+
     /// <summary>Sets the optional background volume percentage (0..100) and bumps <see cref="Version"/> on change.</summary>
     public void SetBackgroundVolume(int percent)
     {

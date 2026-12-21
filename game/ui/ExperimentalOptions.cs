@@ -36,6 +36,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <c>menu_button_labels</c> has while the player has not chosen one. Unset: on (KMS data, the original's); the HUD
     /// and <see cref="FrontEndOptions"/> set it to <see cref="MenuButtonLabelsShownBy"/>.</summary>
     public Func<bool> MenuButtonLabelsDefault;
+    /// <summary>Closes the options dialog without saving (Interface > Client > Quick setup opens over the game instead).</summary>
+    public Action CloseOptions;
 
     /// <summary>What a data set shows under the game menu's buttons, the default of <c>menu_button_labels</c>: feature 0xc4
     /// MainMenuText (CFeatureManager::IsFeatureEnabled, uigamemenudialog.cpp:1636-1664; on in KMS data, off in GMS2 data).
@@ -136,6 +138,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts_chat" => Settings.TtsChat,
         "readable_font" => Settings.ReadableFont,
         "reduce_flashing" => Settings.ReduceFlashing,
+        "reduce_ui_motion" => Settings.ReduceUiMotion,
         "screen_reader" => Settings.ScreenReader,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
@@ -184,6 +187,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
+        "other_volume" => Settings.OtherVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -290,6 +294,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
             case "readable_font": Settings.ReadableFont = on; break;
             case "reduce_flashing": Settings.ReduceFlashing = on; break;
+            case "reduce_ui_motion": Settings.ReduceUiMotion = on; break;
             case "screen_reader": Settings.ScreenReader = on; ScreenReaderLayer.Sync(); break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
@@ -359,6 +364,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "combat_volume":
                 Settings.CombatVolume = value;
                 SoundBuses.ApplyCombatVolume();
+                break;
+            case "other_volume":
+                Settings.OtherVolume = value;
+                SoundBuses.ApplyOtherPlayersAudio();
                 break;
             case "ui_scale":
                 Settings.UiScale = value;
@@ -807,6 +816,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             case "export_settings": SettingsBackupDialog.OpenExport(); break;
             case "import_settings": SettingsBackupDialog.OpenImport(); break;
+            case "bug_report_copy": BugReportInfo.Copy(); break;
+            case "open_screenshot_folder": WebBrowser.OpenFolder(BugReportInfo.ScreenshotFolderPath()); break;
+            case "open_log_folder": WebBrowser.OpenFolder(BugReportInfo.LogFolder()); break;
+            case "quick_setup": Callable.From(() => { CloseOptions?.Invoke(); QuickSetup.Open(); }).CallDeferred(); break;
             case "export_house_layout": HouseLayoutFiles.OpenExport(); break;
             case "import_house_layout": HouseLayoutFiles.OpenImport(); break;
             case "clear_house_layout": HouseLayoutFiles.Clear(); break;

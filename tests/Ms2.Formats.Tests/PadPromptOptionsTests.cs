@@ -59,24 +59,25 @@ public class PadPromptOptionsTests
     }
 
     [Test]
-    public void InterfaceTabHasThePromptStyleDefaultOriginal()
+    public void CameraControllerSectionHasThePromptStyleDefaultOriginal()
     {
         var choice = ExperimentalOptionPage.Choices.FirstOrDefault(c => c.Key == PadPromptOptions.Key);
         Assert.That(choice.Key, Is.EqualTo(PadPromptOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo((int)PadPromptStyle.Original), "default = what the client does");
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        Assert.That(ExperimentalOptionPage.TabOf(PadPromptOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(PadPromptOptions.Key), Is.EqualTo(OwnOptionTab.Camera));
         var section = ExperimentalOptionPage.ChoiceSections.First(s => s.Options.Any(c => c.Key == PadPromptOptions.Key));
-        Assert.That(section.Header, Is.EqualTo("Movement"), "beside the existing pad options (the stick dead zone)");
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == MovementOptions.OriginalStickDeadzoneKey)), Is.True);
+        Assert.That(section.Header, Is.EqualTo("Controller"), "beside the other pad option (the stick dead zone)");
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Controller" && s.Options.Any(o => o.Key == MovementOptions.OriginalStickDeadzoneKey)), Is.True);
 
         var store = new StubStore();
         var expPage = new ExperimentalOptionPage(store);
-        var slice = new OwnOptionSlice(OwnOptionTab.Interface, store);
-        Assert.That(expPage.Has(PadPromptOptions.Key), Is.False, "belongs on the Interface tab, not Experimental");
+        var slice = new OwnOptionSlice(OwnOptionTab.Camera, store);
+        Assert.That(new OwnOptionSlice(OwnOptionTab.Interface, store).HasChoice(PadPromptOptions.Key), Is.False, "left the Interface tab");
+        Assert.That(expPage.Has(PadPromptOptions.Key), Is.False, "belongs on the Camera tab, not Experimental");
         Assert.That(slice.HasChoice(PadPromptOptions.Key), Is.True);
         Assert.That(slice.ChoiceValue(PadPromptOptions.Key), Is.EqualTo(0));
         store.Choices[PadPromptOptions.Key] = 5;
-        Assert.That(new OwnOptionSlice(OwnOptionTab.Interface, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(5));
+        Assert.That(new OwnOptionSlice(OwnOptionTab.Camera, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(5));
     }
 }

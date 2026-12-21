@@ -25,6 +25,7 @@ public partial class HudScene
             SubSceneId = () => Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId ?? 0,
             UnloadMovie = UnloadRewardNotify,
             OriginalToasts = Settings.OriginalRewardToasts,
+            ReduceMotion = () => Settings.ReduceUiMotion,   // read per toast: the option applies at once
         };
         c.NotifySkillBookDialog(skillBookOpen);        // kept by the controller, sent when its movie loads
         c.OpenDialog += OpenRewardNotifyDialog;

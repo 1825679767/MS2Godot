@@ -56,11 +56,13 @@ public partial class HudScene
         live.FieldEntered += entered;
         live.FieldPcLeft += pcLeft;
         SoundBuses.InstrumentMuteChanged += mute;
+        Action otherVolume = () => mgr.UpdateVolume(true);
+        SoundBuses.OtherPlayersVolumeChanged += otherVolume;
         var unhookBuddies = Ms2.Ui.Hud.InstrumentBuddyHooks.Attach(live.Buddies, () => mgr.UpdateVolume(false), live.RefreshInstrumentEffectsByCharacter);
         unwatchInstrument = () =>
         {
             unhookBuddies();
-            live.InstrumentReceived -= got; live.FieldMoveStarted -= leaving; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; instrumentWatched = false;
+            live.InstrumentReceived -= got; live.FieldMoveStarted -= leaving; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; SoundBuses.OtherPlayersVolumeChanged -= otherVolume; instrumentWatched = false;
             FieldAudio.InstrumentPlaying = static () => false;
             if (InstrumentOpen) instrumentDialog.Close();
             live.LeaveOwnPlayInstrument();
@@ -119,6 +121,7 @@ public partial class HudScene
                 GameOptions.Current.SoundOption.MuteAll,
                 GameOptions.Current.SoundOption.InstrumentSoundStep,
                 GameOptions.Current.SoundOption.MainSoundStep),
+            OtherPlayersScale = () => Ms2.Formats.Options.SoundMix.Shared.OtherPlayersScale,
             InMusicConcert = () => Ms2.Formats.World.EffectPart.IsMusicConcert(live.CurrentMapId, hudModel.IsFeatureEnabled(0x60)),
             ListenInRadius = tables.MusicListenInRadius,
             ListenOutRadius = tables.MusicListenOutRadius,

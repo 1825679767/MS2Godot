@@ -96,6 +96,23 @@ public class FrameLimiterTests
         Assert.That(mix.BackgroundScale, Is.EqualTo(1f));
         Assert.That(mix.Gain(0), Is.EqualTo(0.8f).Within(1e-5f));
 
+        // the other players' volume: 100 % by default, only relation 3 (another player) scales, clamped, Version bumps
+        Assert.That(mix.OtherPlayersPercent, Is.EqualTo(100));
+        for (int kind = 0; kind <= 5; kind++) Assert.That(mix.OwnerScale(kind), Is.EqualTo(1f), $"default, relation {kind}");
+        int vOther = mix.Version;
+        mix.SetOtherPlayersVolume(30);
+        Assert.That(mix.Version, Is.GreaterThan(vOther));
+        Assert.That(mix.OwnerScale(3), Is.EqualTo(0.3f).Within(1e-5f));
+        Assert.That(mix.OwnerScale(1), Is.EqualTo(1f), "the player's own sounds keep their volume");
+        Assert.That(mix.OwnerScale(5), Is.EqualTo(1f), "an npc's sounds keep their volume");
+        mix.SetOtherPlayersVolume(-5);
+        Assert.That(mix.OtherPlayersPercent, Is.EqualTo(0));
+        mix.SetOtherPlayersVolume(500);
+        Assert.That(mix.OtherPlayersPercent, Is.EqualTo(100));
+        vOther = mix.Version;
+        mix.SetOtherPlayersVolume(100);
+        Assert.That(mix.Version, Is.EqualTo(vOther), "no change, no Version bump");
+
         // Changing bg_volume to 25% while unfocused with PlayAll=true bumps Version and scales Gain to 25%
         int vBefore = mix.Version;
         mix.SetBackgroundVolume(25);
@@ -165,7 +182,10 @@ public class FrameLimiterTests
         d.Call("OnTabInit", 7);
         Assert.That(host.T.Value["m_bgVolume"], Is.EqualTo(100f));
         host.T.Value["m_bgVolume"] = 25f;
+        Assert.That(host.T.Value["m_otherVolume"], Is.EqualTo(100f));
+        host.T.Value["m_otherVolume"] = 40f;
         d.Call("OnSave");
+        Assert.That(store.Ints["other_volume"], Is.EqualTo(40));
 
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(90));
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(15));
@@ -179,6 +199,7 @@ public class FrameLimiterTests
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(0));
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(30));
         Assert.That(store.Ints["bg_volume"], Is.EqualTo(100));
+        Assert.That(store.Ints["other_volume"], Is.EqualTo(SoundMix.DefaultOtherPlayersVolume));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.False);
         Assert.That(store.Bools["frame_rate_loss"], Is.True, "reset brings the packet loss back on");
     }

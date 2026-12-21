@@ -197,11 +197,13 @@ public interface IGameOptionDialogHost
     void ResetMessageBox(string padArg, Func<int, string, bool> callback) { }
     /// <summary>DAT_143ab2914, compared with 0x32 for bNewBuild.</summary>
     int BuildNumber { get; }
-    /// <summary>Our own page list entry (not the client's): the movie adds it after its own entries and returns the movie index
-    /// of its tab, or 0 when it has no place for it (then the dialog shows the client's pages only).</summary>
+    /// <summary>Our own page list entry (not the client's): the movie adds it after its own entries (and after our entries
+    /// added before it in this load) and returns the movie index of its tab, or 0 when it has no place for it (then the
+    /// dialog does not show that page).</summary>
     int AddOwnTab(IOwnOptionTab tab) => 0;
-    /// <summary>Enables our own page's tab button. The movie's setLobbyTab (simple mode) keeps only buttons 1, 2 and 4
-    /// usable, a rule written for the client's own buttons; our page holds graphics settings, so it stays usable there.</summary>
+    /// <summary>Enables our own pages' tab buttons. The movie's setLobbyTab (simple mode) keeps only buttons 1, 2 and 4
+    /// usable, a rule written for the client's own buttons; our pages hold graphics and reading settings, so they stay
+    /// usable there.</summary>
     void EnableOwnTab() { }
     /// <summary>True when the Experimental Combat readability damage_text_scale override (user://settings.cfg) is active,
     /// so the retail Interface slider (50..150%) is disabled to maintain a single active source of truth.</summary>
@@ -342,11 +344,18 @@ public interface IGameOptionDialogHost
     string OwnText(string key) => Ms2.Formats.World.GameStrings.OwnFlashText.TryGetValue(key, out var text) ? text : key;
     /// <summary>CMouseController::HasMode: the mouse camera is on (GetCameraFovStep / SetCameraFovStep pick its fov step).</summary>
     bool MouseCameraMode { get; }
-    /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's OnMessage.</summary>
+    /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's
+    /// <see cref="OptionPage.Answer"/> (its OnMessage for the client's tags).</summary>
     void PageMessageBox(int stringId, string tag, OptionPage listener);
 
-    /// <summary>ShowMessageBox(text, type, page, tag): a box with the given text whose answer goes to the page's OnMessage.</summary>
+    /// <summary>ShowMessageBox(text, type, page, tag): a box with the given text whose answer goes to the page's
+    /// <see cref="OptionPage.Answer"/> (its OnMessage for the client's tags).</summary>
     void PageTextBox(string text, int type, string tag, OptionPage listener) { }
+
+    /// <summary>A yes/no box with the given text and a countdown of <paramref name="seconds"/> (the s_msg_popup_time line);
+    /// when it runs out the box answers 1 (no). The answer goes to the page's <see cref="OptionPage.Answer"/>. Ours: the
+    /// display keep question (<see cref="GraphicOptionPage.KeepDisplayTag"/>). A host without a countdown asks without one.</summary>
+    void PageTimedBox(string text, string tag, int seconds, OptionPage listener) => PageTextBox(text, 1, tag, listener);
 
     /// <summary>The page timer's clock, in milliseconds (the client's Timer reads its own).</summary>
     long NowMs => Environment.TickCount64;
@@ -446,7 +455,11 @@ public class OptionPage
     public bool Enabled { get; set; }
     protected GameOptionDialog Dialog { get; private set; }
     protected IGameOptionDialogHost Host => Dialog.Host;
-    protected IOptionTab Tab => Dialog.Host.Tab;
+    protected IOptionTab Tab => tabOverride ?? Dialog.Host.Tab;
+    IOptionTab tabOverride;
+    /// <summary>True while <see cref="ResetClientRow"/> runs the page's reset into a recording tab: the reset leaves the
+    /// port-added rows and its side effects (the UI layout reset) alone.</summary>
+    protected bool RowResetRun { get; private set; }
     /// <summary>Port-added settings shown on this tab; null when none are attached.</summary>
     public OwnOptionSlice Extras { get; internal set; }
     /// <summary>True when this tab is initialized and is the currently selected tab of the dialog.</summary>
@@ -481,8 +494,109 @@ public class OptionPage
         else ReadControls();
     }
 
-    /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.</summary>
-    public virtual int OnMovieCall(string method, object[] args) => Extras?.OnMovieCall(method, args) ?? 0;
+    /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.
+    /// The port-added rows' calls (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default,
+    /// <c>OnOwnSectionReset</c>(header) asks first, then puts the section's rows back.</summary>
+    public virtual int OnMovieCall(string method, object[] args)
+    {
+        if (string.Equals(method, "OnClientRowReset", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 })
+        {
+            var names = new List<string>(args.Length);
+            foreach (var a in args) if (a?.ToString() is { Length: > 0 } n) names.Add(n);
+            return ResetClientRow(names) ? 1 : 0;
+        }
+        if (Extras != null && args is { Length: > 0 })
+        {
+            if (string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
+                return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
+            if (string.Equals(method, "OnOwnSectionReset", StringComparison.OrdinalIgnoreCase))
+            {
+                string header = args[0]?.ToString() ?? "";
+                Host.PageTextBox(SectionResetQuestion(header), 1, SectionResetTag + header, this);
+                return 1;
+            }
+        }
+        return Extras?.OnMovieCall(method, args) ?? 0;
+    }
+
+    /// <summary>The tag of the section reset question (its header follows).</summary>
+    public const string SectionResetTag = "ownSectionReset:";
+
+    /// <summary>The section reset question for section <paramref name="header"/>.</summary>
+    public static string SectionResetQuestion(string header) =>
+        $"Reset the \"{header}\" settings on this page to their defaults?";
+
+    /// <summary>A box this page opened was answered: the section reset question is ours, the rest go to
+    /// <see cref="OnMessage"/>. The host's listener calls this.</summary>
+    public void Answer(string tag, int answer)
+    {
+        if (tag != null && tag.StartsWith(SectionResetTag, StringComparison.Ordinal))
+        {
+            Host.NextMessageBox();
+            if (answer == 0) ResetOwnSection(tag.Substring(SectionResetTag.Length));
+            return;
+        }
+        OnMessage(tag, answer);
+    }
+
+    /// <summary>Puts the port-added row of <paramref name="control"/> back to its default as a pending change (OK or
+    /// Apply keep it, Close drops it). The page's other edits are read first and stay.</summary>
+    public bool ResetOwnRow(string control)
+    {
+        if (Extras == null || !Active) return false;
+        ReadControls();
+        if (!Extras.ResetRow(control)) return false;
+        Extras.FillControls(Tab);
+        Host.SetApplyEnabled(true);
+        return true;
+    }
+
+    /// <summary>Puts the port-added rows under <paramref name="header"/> back to their defaults as pending changes.</summary>
+    public int ResetOwnSection(string header)
+    {
+        if (Extras == null || !Active) return 0;
+        ReadControls();
+        int n = Extras.ResetSection(header);
+        if (n == 0) return 0;
+        Extras.FillControls(Tab);
+        Host.SetApplyEnabled(true);
+        return n;
+    }
+
+    /// <summary>Puts the client row of <paramref name="controls"/> (a check box, a radio group, a slider or a dropdown of the
+    /// client's tab) back to the client's default as a pending change, the page's other edits kept. The default is what the
+    /// page's own reset (<see cref="ResetToDefaults"/>, the default game document m_docGameDefault, DefaultGameOption.xml)
+    /// writes to those controls: the reset runs into a recording tab with the page state saved around it, then only the
+    /// row's writes reach the movie. False when the page keeps no defaults per row (the key lists, the agreement) or its
+    /// reset writes none of the controls.</summary>
+    public bool ResetClientRow(IReadOnlyCollection<string> controls)
+    {
+        if (!Active || controls == null || controls.Count == 0) return false;
+        ReadControls();
+        var saved = CaptureClient();
+        if (saved == null) return false;
+        var real = Dialog.Host.Tab;
+        var rec = new RecordingOptionTab(real);
+        tabOverride = rec;
+        RowResetRun = true;
+        try { ResetToDefaults(); }
+        finally
+        {
+            tabOverride = null;
+            RowResetRun = false;
+            RestoreClient(saved);
+        }
+        if (rec.Replay(real, controls) == 0) return false;
+        ReadControls();
+        FillControls();
+        Host.SetApplyEnabled(true);
+        return true;
+    }
+
+    /// <summary>The page state its reset replaces, for <see cref="ResetClientRow"/>; null = no per-row reset.</summary>
+    protected virtual object CaptureClient() => null;
+    /// <summary>Puts back what <see cref="CaptureClient"/> returned.</summary>
+    protected virtual void RestoreClient(object saved) { }
     /// <summary>CBaseOption::vfunc_6 (baseoption.cpp:70): fill the controls from the page state.</summary>
     public virtual void FillControls() { }
     /// <summary>CBaseOption::vfunc_7 (baseoption.cpp:75): read the controls into the page state.</summary>
@@ -509,7 +623,10 @@ public class OptionPage
     /// <summary>CBaseOption::vfunc_11 (baseoption.cpp:98): after SaveGameSettings.</summary>
     public virtual void AfterSave() { }
     /// <summary>CBaseOption::vfunc_12 (baseoption.cpp:103): reset to the defaults.</summary>
-    public virtual void ResetToDefaults() => Extras?.ResetToDefaults();
+    public virtual void ResetToDefaults()
+    {
+        if (!RowResetRun) Extras?.ResetToDefaults();
+    }
     /// <summary>CBaseOption::vfunc_13 (baseoption.cpp:108): each frame while the dialog is open (UIGameOptionDialog::vfunc_15).</summary>
     public virtual void Update() => Extras?.Update(Tab, IsCurrentTab);
     /// <summary>IMessageListener::OnMessage: the answer of a box the page opened (0 yes).</summary>
@@ -592,43 +709,57 @@ public sealed class GameOptionDialog
 
     /// <summary>@0x141944460: the n-th page in map order, counted from 1. The map has 17 bins and keys 1..16, so its order
     /// is the key order.</summary>
-    /// <remarks>Our own page (<see cref="AddOwnPage"/>) sits at the movie index the host gave it; the client's pages keep
-    /// their order around it.</remarks>
+    /// <remarks>Our own pages (<see cref="AddOwnPage"/>) sit at the movie indices the host gave them; the client's pages
+    /// keep their order around them.</remarks>
     public OptionPage GetPageByIndex(int index)
     {
         var snap = frameSnapshot ??= pages.Values.ToArray();
-        int count = snap.Length;
-        if (own != null)
+        // our keys are the highest, so the client's pages come first in map order
+        int count = snap.Length - ownCount, below = 0;
+        for (int i = 0; i < ownCount; i++)
         {
-            if (ownIndex > 0 && index == ownIndex) return own;
-            if (ownIndex > 0 && index > ownIndex) index--;
-            count--;   // its key is the highest, so the client's pages come first in map order
+            int at = ownIndices[i];
+            if (at <= 0) continue;
+            if (at == index) return ownPages[i];
+            if (at < index) below++;
         }
+        index -= below;
         return index >= 1 && index <= count ? snap[index - 1] : null;
     }
 
-    OptionPage own;
-    int ownIndex;
+    // our own pages in the order they were added (the order of their page list entries), and each one's movie index
+    OptionPage[] ownPages = new OptionPage[2];
+    int[] ownIndices = new int[2];
+    int ownCount;
 
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
-    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry. When
-    /// <paramref name="page"/> is an <see cref="ExperimentalOptionPage"/>, its store also supplies the port-added sections
+    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry, after any
+    /// own page added before it. The first <see cref="OwnOptionPage"/> with a store also supplies the port-added sections
     /// attached to the matching original client tabs.</summary>
     public void AddOwnPage(OptionPage page)
     {
-        if (pages.Count > 0 && page.Id <= pages.Keys.Max()) throw new ArgumentException("own page key must follow the client's");
+        int clientMax = 0;
+        foreach (var p in pages.Values)
+            if (!IsOwnPage(p) && p.Id > clientMax) clientMax = p.Id;
+        if (pages.Count > 0 && page.Id <= clientMax) throw new ArgumentException("own page key must follow the client's");
+        if (pages.ContainsKey(page.Id)) throw new ArgumentException("own page key already added");
         page.Attach(this);
         pages[page.Id] = page;
         frameSnapshot = null;
-        own = page;
-        if (page is ExperimentalOptionPage exp && exp.Store != null)
+        if (ownCount == ownPages.Length)
+        {
+            Array.Resize(ref ownPages, ownCount * 2);
+            Array.Resize(ref ownIndices, ownCount * 2);
+        }
+        ownPages[ownCount] = page;
+        ownIndices[ownCount++] = 0;
+        if (page is OwnOptionPage own && own.Store != null)
         {
             for (int i = 0; i < ExperimentalOptionPage.AllTabs.Length; i++)
             {
                 var tab = ExperimentalOptionPage.AllTabs[i];
-                if (tab == OwnOptionTab.Experimental) continue;
-                if (pages.TryGetValue((int)tab, out var target))
-                    target.Extras = new OwnOptionSlice(tab, exp.Store, ActionAvailable);
+                if (pages.TryGetValue((int)tab, out var target) && !IsOwnPage(target) && target.Extras == null)
+                    target.Extras = new OwnOptionSlice(tab, own.Store, ActionAvailable);
             }
         }
     }
@@ -637,11 +768,32 @@ public sealed class GameOptionDialog
     /// not drawn. The settings backup buttons need nothing of the host.</summary>
     bool ActionAvailable(string key) => key != ExperimentalOptionPage.PadKeysAction || Host.IsFeatureEnabled(0xb5);
 
+    bool IsOwnPage(OptionPage p)
+    {
+        for (int i = 0; i < ownCount; i++) if (ReferenceEquals(ownPages[i], p)) return true;
+        return false;
+    }
+
+    /// <summary>The movie index of our own page <paramref name="key"/>, 0 while the movie has not placed it (or there is
+    /// no such page).</summary>
+    public int OwnIndexOf(int key)
+    {
+        for (int i = 0; i < ownCount; i++) if (ownPages[i].Id == key) return ownIndices[i];
+        return 0;
+    }
+
+    /// <summary>True when movie index <paramref name="index"/> is one of our own pages.</summary>
+    public bool IsOwnIndex(int index)
+    {
+        for (int i = 0; i < ownCount; i++) if (index > 0 && ownIndices[i] == index) return true;
+        return false;
+    }
+
     /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
     public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;
 
-    /// <summary>The movie index of our own page, 0 while the movie has not placed it.</summary>
-    public int OwnIndex => ownIndex;
+    /// <summary>The movie index of our Experimental page, 0 while the movie has not placed it.</summary>
+    public int OwnIndex => OwnIndexOf(ExperimentalOptionPage.Key);
 
     /// <summary>The window was resized: an open Interface tab takes the new UI scale range.</summary>
     public void RefreshScaleRange() => (GetPageByIndex(2) as InterfaceOptionPage)?.RefreshScaleRange();
@@ -659,7 +811,8 @@ public sealed class GameOptionDialog
         int gamePad = Host.IsFeatureEnabled(0xb5) ? 1 : 0;
         RemovePage(0x10, newBuild);   // FUN_141944590
         Host.Invoke("initData", Host.Locale, newBuild, gamePad);
-        ownIndex = own is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
+        for (int i = 0; i < ownCount; i++)
+            ownIndices[i] = ownPages[i] is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
         ApplySimpleMode();
         OpenTab(Tab);
     }
@@ -678,8 +831,14 @@ public sealed class GameOptionDialog
             p.Open(0);
         }
         Host.Invoke("setTabComponent", Tab, Simple, false);
-        if (Simple && ownIndex > 0) Host.EnableOwnTab();   // ours, not the client's: setLobbyTab greys it as a side effect
+        if (Simple && HasPlacedOwnPage()) Host.EnableOwnTab();   // ours, not the client's: setLobbyTab greys it as a side effect
         UpdateAgreementRedCircle();
+    }
+
+    bool HasPlacedOwnPage()
+    {
+        for (int i = 0; i < ownCount; i++) if (ownIndices[i] > 0) return true;
+        return false;
     }
 
     /// <summary>UIGameOptionDialog::FUN_141943940 (@0x141943940): the agreement tab button's red circle, when the page is there.</summary>
@@ -1051,6 +1210,10 @@ public sealed class CameraOptionPage : OptionPage
         FillControls();
     }
 
+    protected override object CaptureClient() => (State, ShakeStrength, LastNonZeroStrength);
+    protected override void RestoreClient(object saved) =>
+        (State, ShakeStrength, LastNonZeroStrength) = ((GameOption.Camera, int, int))saved;
+
     /// <summary>@0x141249270: memcmp of the 0x10-byte block, plus the port extension strength percent and tab extras.</summary>
     public override int HasChanges() =>
         GameOption.SameFields(State, Host.Options.CameraOption) && ShakeStrength == savedShakeStrength && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
@@ -1188,8 +1351,11 @@ public sealed class InterfaceOptionPage : OptionPage
         flag.Load(doc);
         MouseControl = flag.Value;
         FillControls();
-        Host.ResetUiLayout();
+        if (!RowResetRun) Host.ResetUiLayout();
     }
+
+    protected override object CaptureClient() => (State, MouseControl);
+    protected override void RestoreClient(object saved) => (State, MouseControl) = ((GameOption.Interface, bool))saved;
 
     /// <summary>@0x141256ca0: memcmp of the 0x18-byte interface block only (the mouse switch is not compared), plus tab extras.</summary>
     public override int HasChanges() => GameOption.SameFields(State, Host.Options.InterfaceOption) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
@@ -1298,6 +1464,9 @@ public sealed class StatusOptionPage : OptionPage
         FillControls();
     }
 
+    protected override object CaptureClient() => (State, LearningQuest);
+    protected override void RestoreClient(object saved) => (State, LearningQuest) = ((GameOption.Status, bool))saved;
+
     /// <summary>@0x14125b0b0: the 0x1c-byte block, then the 1-byte flag.</summary>
     public override int HasChanges() =>
         !GameOption.SameFields(State, Host.Options.StatusOption) || LearningQuest != Host.LearningQuestFlag.Value ? 1 : 0;
@@ -1379,6 +1548,9 @@ public sealed class BattleOptionPage : OptionPage
         FillControls();
     }
 
+    protected override object CaptureClient() => State;
+    protected override void RestoreClient(object saved) => State = (GameOption.Battle)saved;
+
     /// <summary>@0x141248240: memcmp of the 0x14-byte block, plus tab extras.</summary>
     public override int HasChanges() => GameOption.SameFields(State, Host.Options.BattleOption) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
@@ -1458,6 +1630,10 @@ public sealed class CommunityOptionPage : OptionPage
         State.Load(Host.DefaultGameDocument ?? new System.Xml.Linq.XDocument());
         FillControls();
     }
+
+    protected override object CaptureClient() => (Account, State);
+    protected override void RestoreClient(object saved) =>
+        (Account, State) = ((GameOption.AccountCommunity, GameOption.Community))saved;
 
     /// <summary>@0x14124aa70: FUN_14125d2d0 / FUN_14125d740 compare every switch, plus tab extras.</summary>
     public override int HasChanges() =>
@@ -2065,6 +2241,14 @@ public sealed class GamePadOptionPage : OptionPage
         FillControls();
     }
 
+    protected override object CaptureClient()
+    {
+        var copy = new GameOption.GamePad();
+        copy.CopyFrom(State);
+        return copy;
+    }
+    protected override void RestoreClient(object saved) => State.CopyFrom((GameOption.GamePad)saved);
+
     /// <summary>@0x140a57db0 (a memcmp).</summary>
     public override int HasChanges() => State.SameAs(Host.GamePad) ? 0 : 1;
 }
@@ -2272,6 +2456,9 @@ public sealed class LanguageOptionPage : OptionPage
         FillControls();
     }
 
+    protected override object CaptureClient() => State;
+    protected override void RestoreClient(object saved) => State = (GameOption.Language)saved;
+
     /// <summary>@0x140cfceb0.</summary>
     public override int HasChanges() =>
         State.LanguageIndex != Host.Options.LanguageOption.LanguageIndex || State.VoiceIndex != Host.Options.LanguageOption.VoiceIndex ? 1 : 0;
@@ -2404,14 +2591,16 @@ public sealed class GraphicOptionPage : OptionPage
     /// setters FUN_14125e4b0 / FUN_14125e5b0 (gameoption.cpp:1329-1338). Intentional deviation from retail: in the client
     /// those setters have empty bodies (gameoptionstruct.cpp:2112,2136) so it raises restart notice 0x84e (:1344) and does
     /// not apply shadowLevel until the next field; our engine applies antialiasing, vsync and shadowLevel live, so none of
-    /// them raise 0x84e.</summary>
-    public void ApplyChangedSettings()
+    /// them raise 0x84e.
+    /// Returns true when the window was switched (ours: the display keep question asks about it).</summary>
+    public bool ApplyChangedSettings()
     {
         var g = Global;
+        bool switched = false;
         if (State.ScreenMode != g.ScreenMode || State.ResolutionIndex != g.ResolutionIndex)
         {
             var req = Host.Modes.Switch(g, State.ScreenMode, State.ResolutionIndex, out _);
-            if (req != null) Host.ApplyWindow(req.Value);
+            if (req != null) { Host.ApplyWindow(req.Value); switched = true; }
             State.Width = g.Width;
             State.Height = g.Height;
         }
@@ -2425,20 +2614,97 @@ public sealed class GraphicOptionPage : OptionPage
         if (State.Vsync != g.Vsync)
             Host.SetVsync(State, State.Vsync);
         Host.ShowFrameRate(State.ShowFrameRate);
+        return switched;
     }
 
     /// <summary>@0x14124d6a0: apply, then the page state becomes the stored option (FUN_14125dff0 / FUN_14125ef60).
-    /// FUN_14125ef90(&amp;m_state2) runs on the page copy after it is stored.</summary>
+    /// FUN_14125ef90(&amp;m_state2) runs on the page copy after it is stored.
+    /// Ours: a switched window or a changed monitor asks <see cref="KeepDisplayQuestion"/> after the save
+    /// (<see cref="AfterSave"/>).</summary>
     public override void Save()
     {
         base.Save();
+        var before = new DisplayState(Global.ScreenMode, Global.ResolutionIndex, Global.Width, Global.Height, Extras?.StoredChoice(MonitorKey));
         bool oldEnchant = Global.ShowEnchantEffect;
-        ApplyChangedSettings();
+        bool switched = ApplyChangedSettings();
         Host.Options.GraphicOption = State.Clone();
         Host.Options.OptimizerOption = State2.Clone();
         if (State.ShowEnchantEffect != oldEnchant)
             Host.EnchantEffectChanged(State.ShowEnchantEffect);
         Extras?.Save();
+        // a question left unanswered far past its countdown was dropped (a message box queue cleared while it waited): it
+        // no longer holds the revert, so this change asks again
+        if (revertTo != null && Host.NowMs - keepAskedMs > KeepStaleMs) revertTo = null;
+        if ((switched || before.Monitor != Extras?.StoredChoice(MonitorKey)) && revertTo == null)
+        {
+            revertTo = before;
+            askKeep = true;
+        }
+    }
+
+    // ---- ours: display change safety (the client keeps a new mode at once, with no way back if the screen goes dark) ----
+
+    /// <summary>The tag of the display keep question.</summary>
+    public const string KeepDisplayTag = "keepDisplay";
+    /// <summary>How long the display keep question waits before it reverts.</summary>
+    public const int KeepDisplaySeconds = 15;
+    /// <summary>The display keep question: yes keeps the new mode; no, Esc or the countdown running out reverts.</summary>
+    public const string KeepDisplayQuestion = "Keep these display settings?";
+    /// <summary>The Graphics tab's monitor row (port-added, <see cref="ExperimentalOptionPage"/>).</summary>
+    public const string MonitorKey = "monitor";
+
+    /// <summary>The stored display a keep question reverts to: screen mode, resolution row and size, and the monitor
+    /// (null when the monitor row was never filled).</summary>
+    public readonly record struct DisplayState(int ScreenMode, int ResolutionIndex, int Width, int Height, int? Monitor);
+
+    DisplayState? revertTo;
+    bool askKeep;
+    long keepAskedMs;
+    /// <summary>How long after it was asked a keep question still holds its revert: its countdown and a margin for a box
+    /// shown late.</summary>
+    const long KeepStaleMs = (KeepDisplaySeconds + 15) * 1000L;
+
+    /// <summary>The display a pending keep question reverts to; null when none is pending.</summary>
+    public DisplayState? PendingRevert => revertTo;
+
+    /// <summary>After SaveGameSettings: a switched display asks whether to keep it, with a countdown.</summary>
+    public override void AfterSave()
+    {
+        if (!askKeep) return;
+        askKeep = false;
+        keepAskedMs = Host.NowMs;
+        Host.PageTimedBox(KeepDisplayQuestion, KeepDisplayTag, KeepDisplaySeconds, this);
+    }
+
+    /// <summary>The display keep question's answer: 0 keeps; anything else (no, Esc, the countdown) reverts.</summary>
+    public override void OnMessage(string tag, int answer)
+    {
+        if (tag != KeepDisplayTag) { base.OnMessage(tag, answer); return; }
+        Host.NextMessageBox();
+        if (answer == 0) revertTo = null;
+        else RevertDisplay();
+    }
+
+    /// <summary>Puts the display back as it was stored before the change: the monitor, then the window, stored and saved.
+    /// An open page keeps its other pending edits and shows the old mode.</summary>
+    void RevertDisplay()
+    {
+        if (revertTo is not { } prev) return;
+        revertTo = null;
+        if (Active) ReadControls();
+        if (prev.Monitor is int monitor) Extras?.RestoreChoice(MonitorKey, monitor);
+        var g = Global;
+        if (g.ScreenMode != prev.ScreenMode || g.ResolutionIndex != prev.ResolutionIndex || g.Width != prev.Width || g.Height != prev.Height)
+        {
+            var req = Host.Modes.Switch(g, prev.ScreenMode, prev.ResolutionIndex, out _);
+            if (req != null) Host.ApplyWindow(req.Value);
+        }
+        g.ScreenMode = State.ScreenMode = prev.ScreenMode;
+        g.ResolutionIndex = State.ResolutionIndex = prev.ResolutionIndex;
+        g.Width = State.Width = prev.Width;
+        g.Height = State.Height = prev.Height;
+        Host.SaveGameSettings();
+        if (Active) FillControls();
     }
 
     /// <summary>@0x14124d7a0: the defaults (FUN_14125d8c0, then LoadGameOptionGraphic of the default document in its
@@ -2454,6 +2720,9 @@ public sealed class GraphicOptionPage : OptionPage
         State2.Load(doc);
         FillControls();
     }
+
+    protected override object CaptureClient() => (State, State2);
+    protected override void RestoreClient(object saved) => (State, State2) = ((GameOption.Graphic, GameOption.Optimizer))saved;
 
     /// <summary>@0x14124d890: either block differs from the stored option, or tab extras differ.</summary>
     public override int HasChanges() => GameOption.SameFields(State, Global) && GameOption.SameFields(State2, Global2) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
@@ -2669,6 +2938,9 @@ public sealed class SoundOptionPage : OptionPage
         Flag.Load(doc);
         FillControls();
     }
+
+    protected override object CaptureClient() => (State, Flag);
+    protected override void RestoreClient(object saved) => (State, Flag) = ((GameOption.Sound, SoundFlag))saved;
 
     /// <summary>@0x141258730: as the client has it, the native page counts as changed only when both the state and the flag
     /// differ; tab extras count on their own.</summary>

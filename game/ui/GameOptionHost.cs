@@ -345,11 +345,20 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public bool MouseCameraMode => Field.Active?.MouseMode ?? false;
 
     public void PageMessageBox(int stringId, string tag, OptionPage listener) =>
-        MessageBoxQueue.ShowMessageBox(Common(stringId), 1, new Listener(listener.OnMessage, false), tag);
+        MessageBoxQueue.ShowMessageBox(Common(stringId), 1, new Listener(listener.Answer, false), tag);
 
     /// <summary>ShowMessageBox(text, type, page, tag) for the key edit's questions and notices. The listener is made per box.</summary>
     public void PageTextBox(string text, int type, string tag, OptionPage listener) =>
-        MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.OnMessage, false), tag);
+        MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.Answer, false), tag);
+
+    /// <summary>The display keep question: a yes/no box with the client's countdown line (0x2b8 s_msg_popup_time); when the
+    /// countdown runs out the box answers 1, like Esc.</summary>
+    public void PageTimedBox(string text, string tag, int seconds, OptionPage listener)
+    {
+        var box = MessageBoxQueue.Create(1, text, new Listener(listener.Answer, false), tag);
+        box.SetTimer(seconds, 1, MessageBoxData.Common(0x2b8));
+        MessageBoxQueue.Show(box);
+    }
 
     public long NowMs => System.Environment.TickCount64;
 

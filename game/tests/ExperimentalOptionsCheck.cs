@@ -65,6 +65,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
         ("combat_volume", 40, SoundMix.DefaultCombatVolume),
+        ("other_volume", 40, SoundMix.DefaultOtherPlayersVolume),
         ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
@@ -168,6 +169,7 @@ public partial class ExperimentalOptionsDriver : Node
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
+        "other_volume" => Settings.OtherVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -316,7 +318,8 @@ public partial class ExperimentalOptionsDriver : Node
         (OwnOptionTab.Community, 0, 4, 5, "community"),
         (OwnOptionTab.Graphics, 1, 0, 6, "graphics"),
         (OwnOptionTab.Sound, 2, 0, 7, "sound"),
-        (OwnOptionTab.Experimental, 5, 0, 13, "experimental"),
+        (OwnOptionTab.Accessibility, 5, 0, 13, "accessibility"),
+        (OwnOptionTab.Experimental, 6, 0, 14, "experimental"),
     };
 
     static (int Opt, int Cat, int MovieIdx) NavOf(OwnOptionTab tab)
@@ -538,6 +541,8 @@ public partial class ExperimentalOptionsDriver : Node
         if (Engine.MaxFps != wantFps) Fail($"{where}: Engine.MaxFps is {Engine.MaxFps}, not {wantFps}");
         int wantBgVol = changed ? 25 : FrameLimiter.DefaultBgVolume;
         if (SoundMix.Shared.BackgroundVolumePercent != wantBgVol) Fail($"{where}: SoundMix.BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, not {wantBgVol}");
+        int wantOther = changed ? 40 : SoundMix.DefaultOtherPlayersVolume;
+        if (SoundMix.Shared.OtherPlayersPercent != wantOther) Fail($"{where}: SoundMix.OtherPlayersPercent is {SoundMix.Shared.OtherPlayersPercent}, not {wantOther}");
         var vp = GetTree().Root;
         var wantAniso = changed ? Viewport.AnisotropicFiltering.Anisotropy16X : Viewport.AnisotropicFiltering.Anisotropy4X;
         if (vp.AnisotropicFilteringLevel != wantAniso) Fail($"{where}: AnisotropicFilteringLevel is {vp.AnisotropicFilteringLevel}, not {wantAniso}");
@@ -565,6 +570,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 2, 0);   // Sound
         c.SetValue(Control("bg_volume"), 25f);
         c.SetValue(Control("combat_volume"), 40f);
+        c.SetValue(Control("other_volume"), 40f);
         await Select(o, 0, 0);   // Camera
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
@@ -594,6 +600,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 2, 0);   // Sound
         Eq("bg_volume", (int?)System.MathF.Round(c.GetValue(Control("bg_volume")) ?? -1f), changed ? 25 : FrameLimiter.DefaultBgVolume);
         Eq("combat_volume", (int?)System.MathF.Round(c.GetValue(Control("combat_volume")) ?? -1f), changed ? 40 : SoundMix.DefaultCombatVolume);
+        Eq("other_volume", (int?)System.MathF.Round(c.GetValue(Control("other_volume")) ?? -1f), changed ? 40 : SoundMix.DefaultOtherPlayersVolume);
         await Select(o, 0, 0);   // Camera
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
@@ -702,7 +709,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (page == null || d.OwnIndex == 0) { Done("the dialog has no Experimental page"); return; }
         int entries = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(h.Get(h.Entity, "m_option"), "dataProvider"), "length"));
         GD.Print($"experimental options: page list entries {entries}, our tab index {d.OwnIndex}");
-        if (entries != 6) Fail($"the page list has {entries} entries, not 6");
+        if (entries != 7) Fail($"the page list has {entries} entries, not 7");
         if (c.OwnTab != null) Fail("our tab was built before it was opened");
 
         // Verify every target tab renders its mapped rows, labels, notes, locks and scrolls when taller than 524px
@@ -710,7 +717,13 @@ public partial class ExperimentalOptionsDriver : Node
         foreach (var nav in AllTabNav)
         {
             await Select(o, nav.Opt, nav.Cat);
-            int expectedIdx = nav.Tab == OwnOptionTab.Experimental ? d.OwnIndex : nav.MovieIdx;
+            int ownKey = nav.Tab switch
+            {
+                OwnOptionTab.Accessibility => AccessibilityOptionPage.Key,
+                OwnOptionTab.Experimental => ExperimentalOptionPage.Key,
+                _ => 0,
+            };
+            int expectedIdx = ownKey != 0 ? d.OwnIndexOf(ownKey) : nav.MovieIdx;
             if (d.Tab != expectedIdx) Fail($"tab {nav.Tab}: expected index {expectedIdx}, got {d.Tab}");
             Shot($"tab_{nav.ShotTag}_top.png");
             var slice = d.ExtrasOf(nav.Tab);
@@ -781,6 +794,52 @@ public partial class ExperimentalOptionsDriver : Node
                     if (lockReason != want && !(want == null && lockReason == ExperimentalOptions.SpatialAudioStereoOnlyNote)) Fail($"{opt.Key} lock '{lockReason}', want '{want}'");
                 }
                 else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
+            }
+        }
+        // the search bar: hits from every page, the open page's other rows dimmed, the list opens upward inside the dialog
+        {
+            var search = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+            var hitList = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+            if (Ms2.Avm2.Rt.IsNullish(search) || Ms2.Avm2.Rt.IsNullish(hitList)) Fail("search: the search bar is missing");
+            else
+            {
+                var (accOpt, accCat, _) = NavOf(OwnOptionTab.Accessibility);
+                await Select(o, accOpt, accCat);
+                h.Set(search, "text", "text");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
+                int hitCount = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(hitList, "dataProvider"), "length")) - 1;
+                GD.Print($"experimental options: search 'text' hits {hitCount}");
+                if (hitCount < 2) Fail($"search: 'text' found {hitCount} rows");
+                Shot("search_dimmed.png");
+                h.Invoke(hitList, "open");
+                await Frames(10);
+                Shot("search_hits.png");
+                h.Invoke(hitList, "close");
+                // the client's own rows are found too (their labels are the tab movies' text fields)
+                // (typed right after the close, so the list reopens while its close tween still runs)
+                // "volume": the Sound tab's own master volume slider is a client row, this port's background volume slider is not
+                h.Set(search, "text", "volume");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
+                var clientDp = h.Get(hitList, "dataProvider");
+                int clientHits = Ms2.Avm2.Rt.ToInt32(h.Get(clientDp, "length")) - 1;
+                var clientLabels = new System.Text.StringBuilder();
+                for (int i = 1; i <= clientHits; i++)
+                    clientLabels.Append(i > 1 ? " | " : "").Append(Ms2.Avm2.Rt.ToString(h.Get(h.Invoke(clientDp, "requestItemAt", i), "label")));
+                int ownClientHits = c.SearchClientHitCount;
+                GD.Print($"experimental options: search 'volume' hits {clientHits} ({ownClientHits} client rows): {clientLabels}");
+                if (ownClientHits < 1 || clientHits <= ownClientHits) Fail($"search: 'volume' found {ownClientHits} client rows of {clientHits}, the client's Sound rows or ours are missing");
+                h.Invoke(hitList, "open");
+                await Frames(10);
+                var shown = Ms2.Avm2.Rt.IsNullish(h.Get(hitList, "m_dropdownAni")) ? null
+                    : h.Get(h.Get(hitList, "m_dropdownAni"), "m_dummy") as Ms2.Avm2.Flash.AsContainer;
+                if (shown != null && shown.Children.Count != 1) Fail($"search: {shown.Children.Count} hit lists drawn after a quick reopen");
+                Shot("search_client_hits.png");
+                h.Invoke(hitList, "close");
+                h.Set(search, "text", "");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
             }
         }
         if (c.OwnTab == null || !page.Active) { Done($"Experimental tab did not open (built {c.OwnTab != null}, active {page.Active})"); return; }
@@ -876,22 +935,29 @@ public partial class ExperimentalOptionsDriver : Node
         h = c.Host;
         if (!o.Dialog.Simple) Fail("simple: the login scene's dialog is not in simple mode");
         bool ButtonOn(int i) => Ms2.Avm2.Rt.ToBoolean(h.Get(h.Invoke(h.Get(h.Entity, "m_option"), "getButtonAt", i), "enabled"));
-        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 6).Select(i => ButtonOn(i) ? "on" : "off"))}");
-        if (!ButtonOn(5)) Fail("simple: our tab button is greyed");
+        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 7).Select(i => ButtonOn(i) ? "on" : "off"))}");
+        if (!ButtonOn(5) || !ButtonOn(6)) Fail("simple: one of our tab buttons is greyed");
         if (ButtonOn(0) || ButtonOn(3)) Fail("simple: a client button the lobby greys is usable");
-        // Graphics tab (opened by default in simple mode) saves rt_shadows cleanly
+        // Graphics tab (opened by default in simple mode) holds the settings backup and saves rt_shadows cleanly
+        if (o.Dialog.Tab != 6) Fail($"simple: the dialog did not open on Graphics (tab {o.Dialog.Tab})");
+        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
+            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
+            Fail("simple: settings backup buttons missing on the Graphics tab in lobby mode");
+        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_bugReportCopy", -1))
+            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_openLogFolder", -1)))
+            Fail("simple: bug report buttons missing on the Graphics tab in lobby mode");
+        CheckBugReportActions();
         c.SetSelected(Control("rt_shadows"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple", new Dictionary<string, bool> { ["rt_shadows"] = true });
         c.SetSelected(Control("rt_shadows"), false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple off", allOff);
-        await Select(o, 5);
-        Shot("13_experimental_simple.png");
+        await Select(o, 6);
+        Shot("14_experimental_simple.png");
         if (o.Dialog.Tab != o.Dialog.OwnIndex || !o.Dialog.Pages.OfType<ExperimentalOptionPage>().First().Active) Fail($"simple: our tab did not open (tab {o.Dialog.Tab})");
-        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
-            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
-            Fail("simple: settings backup buttons missing on Experimental tab in lobby mode");
+        if (!Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1)))
+            Fail("simple: settings backup buttons should not appear on the Experimental tab");
         if (o.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
             Fail("simple: Interface slice should not also expose export_settings in lobby mode");
         await Close("simple", o);
@@ -955,6 +1021,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "bg_volume", 40);
             cfg.SetValue("render", "combat_volume", 30);
             cfg.SetValue("render", "night_mode", true);
+            cfg.SetValue("render", "other_volume", 60);
             cfg.SetValue("render", "ui_scale", 130);
             cfg.SetValue("render", "hdr_peak_nits", 1200f);
             cfg.SetValue("render", "view_distance", 200);
@@ -980,6 +1047,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (AudioServer.GetBusIndex(SoundBuses.Combat) < 0 || System.MathF.Abs(SoundBuses.BusGain(SoundBuses.Combat) - 0.3f) > 0.01f) Fail($"reload: combat bus gain is {SoundBuses.BusGain(SoundBuses.Combat)}, want 0.3");
             await NightModeOnMaster("reload", true);
             await NightModeToggleFades();
+            if (SoundMix.Shared.OtherPlayersPercent != 60) Fail($"reload: OtherPlayersPercent is {SoundMix.Shared.OtherPlayersPercent}, want 60");
             if (UiScale.ExtraScalePercent != 130) Fail($"reload: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}, want 130");
             if (UiScale.HudMaxAspect != 16) Fail($"reload: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}, want 16");
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
@@ -1004,6 +1072,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
             cfg.SetValue("render", "combat_volume", SoundMix.DefaultCombatVolume);
             cfg.SetValue("render", "night_mode", false);
+            cfg.SetValue("render", "other_volume", SoundMix.DefaultOtherPlayersVolume);
             cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
             cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
@@ -1027,6 +1096,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
             if (SoundMix.Shared.CombatVolumePercent != SoundMix.DefaultCombatVolume) Fail($"reload restore: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}");
             await NightModeOnMaster("reload restore", false);
+            if (SoundMix.Shared.OtherPlayersPercent != SoundMix.DefaultOtherPlayersVolume) Fail($"reload restore: OtherPlayersPercent is {SoundMix.Shared.OtherPlayersPercent}");
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
@@ -1038,6 +1108,7 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         await FsrLevels();
+        await CheckQuickSetup();
         Done(null);
     }
 
@@ -1046,5 +1117,80 @@ public partial class ExperimentalOptionsDriver : Node
         if (fail != null) Fail(fail);
         GD.Print($"experimental options: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
         GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>Interface > Client's bug report buttons through the real store: the copied text has the system lines and
+    /// no home folder or account; the folder buttons ask the shell to open the screenshot and log folders.</summary>
+    void CheckBugReportActions()
+    {
+        var store = new ExperimentalOptions();
+        store.InvokeAction("bug_report_copy");
+        string t = BugReportInfo.LastText;
+        foreach (var key in new[] { "build: ", "os: ", "gpu: ", "driver: ", "render: ", "data: ", "screen mode: ", "window: ", "ui scale: " })
+            if (!t.Contains("\n" + key) && !t.StartsWith(key, System.StringComparison.Ordinal)) Fail($"bug report: no \"{key.Trim()}\" line");
+        string home = System.Environment.GetEnvironmentVariable("HOME");
+        if (!string.IsNullOrEmpty(home) && home.Length > 1 && t.Contains(home)) Fail("bug report: the text holds the home folder");
+        if (t.Contains("map: ") || t.Contains("log:")) Fail("bug report: field or log lines in the system text");
+        if (DisplayServer.ClipboardGet() != t) Fail("bug report: the clipboard does not hold the text");
+        GD.Print("experimental options: bug report text\n" + t);
+        string shellLog = Ms2Godot.TestHooks.Env(Ms2Godot.Hook.SHELL_OPEN_LOG);
+        if (string.IsNullOrEmpty(shellLog)) { GD.Print("experimental options: MS2_SHELL_OPEN_LOG unset, folder buttons not run"); return; }
+        int before = System.IO.File.Exists(shellLog) ? System.IO.File.ReadAllLines(shellLog).Length : 0;
+        store.InvokeAction("open_screenshot_folder");
+        store.InvokeAction("open_log_folder");
+        var lines = System.IO.File.Exists(shellLog) ? System.IO.File.ReadAllLines(shellLog) : System.Array.Empty<string>();
+        if (lines.Length != before + 2) { Fail($"bug report: folder buttons wrote {lines.Length - before} shell opens, want 2"); return; }
+        if (lines[before] != BugReportInfo.ScreenshotFolderPath()) Fail("bug report: screenshot folder opened " + System.IO.Path.GetFileName(lines[before]));
+        if (!System.IO.Directory.Exists(lines[before + 1])) Fail("bug report: the log folder does not exist");
+    }
+
+    /// <summary>The first-run quick setup through its pages: the display page with nothing changed goes on without the keep
+    /// question, the controls page keeps keyboard and mouse with no pad, the text page stores its size; Done and Skip both
+    /// store "done" and run the caller's continuation once.</summary>
+    async System.Threading.Tasks.Task CheckQuickSetup()
+    {
+        int finished = 0;
+        var q = QuickSetup.Open(() => finished++);
+        await Frames(3);
+        if (q.Page != 0) Fail($"quick setup: opened on page {q.Page}");
+        Shot("30_quick_setup_display.png");
+        q.PressNext();
+        await Frames(2);
+        if (q.AskingKeep) Fail("quick setup: an unchanged display asked to keep");
+        if (q.Page != 1) Fail($"quick setup: display Next went to page {q.Page}");
+        if (q.Picked("Input") != 0) Fail("quick setup: no pad here, yet the pad is preselected");
+        Shot("31_quick_setup_controls.png");
+        q.PressNext();
+        await Frames(2);
+        if (q.Page != 2) Fail($"quick setup: controls Next went to page {q.Page}");
+        q.Pick("TextSize", 2);
+        await Frames(2);
+        Shot("32_quick_setup_text.png");
+        q.PressNext();
+        await Frames(3);
+        if (finished != 1) Fail($"quick setup: Done ran the continuation {finished}x");
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        if (cfg.GetValue("accessibility", "text_size", "").ToString() != "125") Fail($"quick setup: text_size stored {cfg.GetValue("accessibility", "text_size", "")}");
+        if (Settings.QuickSetupState != Ms2.Ui.QuickSetupPlan.Done) Fail($"quick setup: state {Settings.QuickSetupState} after Done");
+        if (Settings.PadDefault) Fail("quick setup: keyboard kept, yet pad_default is on");
+        new ExperimentalOptions().SaveChoiceValues(new[] { new System.Collections.Generic.KeyValuePair<string, string>("text_size", "100") });
+        Settings.SaveQuickSetupState("");
+        finished = 0;
+        q = QuickSetup.Open(() => finished++);
+        await Frames(2);
+        q.Finish();
+        await Frames(2);
+        if (finished != 1) Fail($"quick setup: Skip ran the continuation {finished}x");
+        if (Settings.QuickSetupState != Ms2.Ui.QuickSetupPlan.Done) Fail("quick setup: Skip did not store done");
+        if (GetTree().Root.GetNodeOrNull(QuickSetup.NodeName) != null) Fail("quick setup: the layer stayed after Skip");
+        if (Settings.TextSize != 100) Fail($"quick setup: text size not restored ({Settings.TextSize})");
+        Settings.SavePadDefault(true);
+        Settings.PadDefault = false;        // a stale cache: the reload must read the file again
+        Settings.ReloadFromDisk();
+        if (!Settings.PadDefault) Fail("quick setup: pad_default on did not survive a reload");
+        Settings.SavePadDefault(false);
+        Settings.ReloadFromDisk();
+        if (Settings.PadDefault) Fail("quick setup: pad_default off did not survive a reload");
     }
 }

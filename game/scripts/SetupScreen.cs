@@ -63,9 +63,11 @@ public partial class SetupScreen : Control
             StartupBackdrop.ResetCubeClock();
             // a data folder the player has not chosen a language on asks first (LanguagePick); a normal restart goes straight on
             bool ask = GameOptions.LanguagePickNeeded;
-            backdrop = new StartupBackdrop(showProgress: !ask);
+            bool quick = QuickSetupDue();
+            backdrop = new StartupBackdrop(showProgress: !ask && !quick);
             AddChild(backdrop);
-            if (ask) ShowLanguagePick(() => PrepareUiCode(false));
+            if (ask) ShowLanguagePick(() => ThenQuickSetup(() => PrepareUiCode(false)));
+            else if (quick) ThenQuickSetup(() => PrepareUiCode(false));
             else CallDeferred(nameof(PrepareUiCode), false);
             return;
         }
@@ -182,6 +184,8 @@ public partial class SetupScreen : Control
         bool hadGameOption = System.IO.File.Exists(GameOptions.FilePath);
         var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
+        if (!hadSettings)
+            Settings.SaveQuickSetupState(Ms2.Ui.QuickSetupPlan.StateAfterStart(hadSettings, Settings.QuickSetupState));
         if (DisplayServer.GetName() != "headless" && !Engine.IsEmbeddedInEditor())
         {
             int scr = GetWindow()?.CurrentScreen ?? -1;
@@ -196,8 +200,19 @@ public partial class SetupScreen : Control
         if (dirDialog != null) { dirDialog.QueueFree(); dirDialog = null; }
         if (fileDialog != null) { fileDialog.QueueFree(); fileDialog = null; }
         if (http != null) { http.QueueFree(); http = null; }
-        if (GameOptions.LanguagePickNeeded) ShowLanguagePick(() => PrepareUiCode(true));
-        else PrepareUiCode(true);
+        if (GameOptions.LanguagePickNeeded) ShowLanguagePick(() => ThenQuickSetup(() => PrepareUiCode(true)));
+        else ThenQuickSetup(() => PrepareUiCode(true));
+    }
+
+    /// <summary>Whether the first-run quick setup opens before login (pending, and a display to show it on).</summary>
+    static bool QuickSetupDue() =>
+        DisplayServer.GetName() != "headless" && Ms2.Ui.QuickSetupPlan.ShouldShow(Settings.QuickSetupState);
+
+    /// <summary>The first-run quick setup when it is due, then <paramref name="next"/>; else <paramref name="next"/> at once.</summary>
+    static void ThenQuickSetup(System.Action next)
+    {
+        if (!QuickSetupDue()) { next(); return; }
+        Ui.QuickSetup.Open(next);
     }
 
     /// <summary>The language pick over the backdrop; the choice is saved with the data set (GameOptions.ConfirmLanguage), then <paramref name="next"/>.</summary>

@@ -55,6 +55,7 @@ public static class SoundBuses
         var mix = SoundMix.Shared;
         mix.SetBackgroundVolume(Settings.BgVolume);
         mix.SetCombatVolume(Settings.CombatVolume);
+        mix.SetOtherPlayersVolume(Settings.OtherVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
         NightMode.Apply();
@@ -144,6 +145,19 @@ public static class SoundBuses
         bool on = Settings.HeadphoneSpatialAudio;
         if (ProjectSettings.GetSetting(SpatialAudioSetting, false).AsBool() == on) return;
         ProjectSettings.SetSetting(SpatialAudioSetting, on);
+    }
+
+    /// <summary>Raised after <see cref="SoundMix.OtherPlayersPercent"/> changed: the instruments other players play
+    /// reapply their volume at once (the effect sounds read the scale when they start).</summary>
+    public static Action OtherPlayersVolumeChanged;
+
+    /// <summary>Applies a changed <see cref="Settings.OtherVolume"/> immediately.</summary>
+    public static void ApplyOtherPlayersAudio()
+    {
+        var mix = SoundMix.Shared;
+        int before = mix.OtherPlayersPercent;
+        mix.SetOtherPlayersVolume(Settings.OtherVolume);
+        if (mix.OtherPlayersPercent != before) OtherPlayersVolumeChanged?.Invoke();
     }
 
     /// <summary>The gain a bus applies now (0 when muted): for the live check's log.</summary>

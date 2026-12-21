@@ -44,6 +44,17 @@ public static class WebBrowser
         Open(target);
     }
 
+    /// <summary>The system file manager opens the folder <paramref name="path"/> (made first when missing); with
+    /// MS2_SHELL_OPEN_LOG set the path is appended to that file instead.</summary>
+    public static void OpenFolder(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        try { System.IO.Directory.CreateDirectory(path); }
+        catch (System.Exception ex) { GD.PushWarning("open folder: " + ex.Message); return; }
+        GD.Print("folder: open " + System.IO.Path.GetFileName(path.TrimEnd('/', '\\')));
+        Open(path);
+    }
+
     /// <summary>With the environment variable MS2_WEB_PAGES_LOG set to a file, a page backend that draws nothing and appends each
     /// browser request to that file is installed, so the in-client window opens (for a check without a page renderer).</summary>
     public static void InstallTestPages()

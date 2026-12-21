@@ -95,6 +95,7 @@ public partial class NWindow : Control
         if (!Visible || tween?.IsRunning() == true && !closing) return;
         tween?.Kill(); closing = false;
         endY = Position.Y;
+        if (Settings.ReduceUiMotion) { tween = null; Modulate = Colors.White; return; }   // Reduce UI motion: end state at once
         Position = new Vector2(Position.X, endY + StartOffsetY);
         Modulate = new Color(1, 1, 1, StartAlpha);
         tween = NativeUi.EaseOut(this);
@@ -109,6 +110,7 @@ public partial class NWindow : Control
         if (!Visible) { EmitSignal(SignalName.EndClose); return; }
         if (closing) return;
         if (tween?.IsRunning() == true) { tween.Kill(); Position = new Vector2(Position.X, endY); Modulate = Colors.White; }
+        if (Settings.ReduceUiMotion) { tween = null; EmitSignal(SignalName.EndClose); return; }
         closing = true;
         endY = Position.Y;
         tween = NativeUi.EaseOut(this);
