@@ -29,7 +29,7 @@ namespace Ms2.Ui.Shop;
 /// state, random sale picks, queries (<see cref="SearchByCategory"/>) and tooltips (vfunc_49) are in
 /// <c>MeratMarketDialogController.Commands.cs</c>.</item>
 /// </list>
-/// STILL-OPEN: the refresh button cooldown gate (platform vfunc_43), and OnChangeTab's "dialog_open" merat_* logs (:3503-3525):
+/// STILL-OPEN: OnChangeTab's "dialog_open" merat_* logs (:3503-3525):
 /// they go to CBigDataLogSystem, a log system this client does not have (the enchant and cut scene logs wait on it too).
 /// </summary>
 public sealed partial class MeratMarketDialogController : UiController
@@ -88,10 +88,29 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<string, string> BanText = _ => null;
     /// <summary>The default tab (DefaultTab @0x14130a... with the game event's open tab, the opener's query), -1 for none.</summary>
     public int OpenTab = -1;
-    /// <summary>The host's handling of the buttons that open other windows (STILL-OPEN, see the class text): buy meret, the refresh buttons,
-    /// the star shop.</summary>
+    /// <summary>The host's handling of the buttons that open other windows: buy meret, the star shop.</summary>
     public Action BuyMerat = () => { }, StarShop = () => { };
-    public Action<int> RefreshMerat = _ => { };
+    /// <summary>
+    /// IClientPlatform::vfunc_43(kind, on, delay): the platform's balance check, true when it ran. Kind 2 is the blue merat, 8 the
+    /// red one and 0xe both. This client's platform is CClientPlatformNexonKorea (CreateClientPlatform @0x140d86270, country 0;
+    /// country 3 makes the Tencent one), which keeps CClientPlatformBase's vfunc_43 (@0x140c75d10): false, nothing asked. The
+    /// Tencent one (@0x140c7d9b0) runs its throttled query (FUN_140c7e3d0).
+    /// </summary>
+    public Func<int, bool, int, bool> CheckBalance = (_, _, _) => false;
+    /// <summary>The refresh buttons' delay (uimeratmarketdialog.cpp:2784, :2794): 300000 ms, the notice's 5 minutes.</summary>
+    public const int BalanceCheckDelay = 300000, BalanceCheckDelayMinutes = 5;
+
+    /// <summary>OnClickRefreshBlueMerat (@0x1412f97d0) and OnClickRefreshRedMerat (@0x1412f98b0): the platform's balance check
+    /// (<see cref="CheckBalance"/>, kind 2 or 8, delay 300000); a check that ran gives the chat line 0x9e5, else 0x9f3 with the 5
+    /// minutes (FUN_1412751b0 kind 20). The buttons show only in the CN region (useMeratRefreshButton, IsRegionCN).</summary>
+    void OnClickRefreshMerat(int kind)
+    {
+        string text = CheckBalance(kind, true, BalanceCheckDelay)
+            ? CommonKey("s_meratmarket_complete_check_balance_success")
+            : CommonKey("s_meratmarket_error_result_check_balance_delay_time", BalanceCheckDelayMinutes);
+        ChatNotice(text);
+    }
+
     /// <summary>OnClickReport (uimeratmarketdialog.cpp:813, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
     /// sellerName); the key is the row's productOID (args[0], ParseOid). Own-seller rows show notice 0x8ae instead.</summary>
     public Action<MeratKey, long, string, string> Report;
@@ -245,6 +264,7 @@ public sealed partial class MeratMarketDialogController : UiController
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
         loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
         if (pendingBannerKind != 0) OpenBanner(pendingBannerKind, pendingBannerTarget);   // :682-683
+        CheckBalance(0xe, false, 1000);   // :683
         LoadSampleScore();   // :684
     }
 
@@ -1312,8 +1332,8 @@ public sealed partial class MeratMarketDialogController : UiController
                 else ChangeList(args, true);
                 return true;
             case "onclickbuymerat": BuyMerat(); return true;
-            case "onclickrefreshbluemerat": RefreshMerat(1); return true;
-            case "onclickrefreshredmerat": RefreshMerat(2); return true;
+            case "onclickrefreshbluemerat": OnClickRefreshMerat(2); return true;
+            case "onclickrefreshredmerat": OnClickRefreshMerat(8); return true;
             case "onclickstarshop": StarShop(); return true;
             case "onclicksearchall":
                 SearchAll(args.Length > 0 ? args[0] : null);

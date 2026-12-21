@@ -310,17 +310,45 @@ public partial class MeratMarketDialogTests
         var seen = new List<string>();
         var c = new MeratMarketDialogController
         {
-            BuyMerat = () => seen.Add("buy"), StarShop = () => seen.Add("star"), RefreshMerat = k => seen.Add("refresh" + k),
+            BuyMerat = () => seen.Add("buy"), StarShop = () => seen.Add("star"),
             Command = (n, _) => seen.Add(n),
         };
         Load(c, model);
         seen.Clear();   // the movie's own OnChangeModel at its load goes to the host too
         c.OnCallback("onClickBuyMerat", Array.Empty<object>());
         c.OnCallback("onClickStarShop", Array.Empty<object>());
-        c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>());
-        c.OnCallback("onClickRefreshRedMerat", Array.Empty<object>());
         c.OnCallback("onClickBanner", new object[] { 1 });
-        Assert.That(seen, Is.EqualTo(new[] { "buy", "star", "refresh1", "refresh2", "onClickBanner" }));
+        Assert.That(seen, Is.EqualTo(new[] { "buy", "star", "onClickBanner" }));
+    }
+
+    [Test, GameData]
+    public void TheRefreshButtonsAskThePlatformAndThisPlatformGivesTheFiveMinuteLine()
+    {
+        // OnClickRefreshBlueMerat @0x1412f97d0, OnClickRefreshRedMerat @0x1412f98b0; OnLoadComplete :683.
+        var (_, model) = Tables();
+        var lines = new List<string>();
+        var asked = new List<(int, bool, int)>();
+        bool ran = false;
+        var c = new MeratMarketDialogController { ChatNotice = lines.Add, CheckBalance = (k, on, d) => { asked.Add((k, on, d)); return ran; } };
+        Load(c, model);
+        Assert.That(asked, Is.EqualTo(new[] { (0xe, false, 1000) }), "the load's vfunc_43(0xe, false, 1000)");
+        asked.Clear();
+        Assert.That(c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>()), Is.True);
+        Assert.That(c.OnCallback("onClickRefreshRedMerat", Array.Empty<object>()), Is.True);
+        Assert.That(asked, Is.EqualTo(new[] { (2, true, 300000), (8, true, 300000) }));
+        string wait = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0x9f3), 5);
+        Assert.That(wait, Does.Contain("5"), "0x9f3 with its 5 minutes");
+        Assert.That(lines, Is.EqualTo(new[] { wait, wait }));
+        ran = true;
+        lines.Clear();
+        c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>());
+        Assert.That(lines, Is.EqualTo(new[] { model.Tables.Common(0x9e5) }).And.None.Empty, "a check that ran: 0x9e5");
+
+        var plain = new MeratMarketDialogController { ChatNotice = lines.Add };
+        Load(plain, model);
+        lines.Clear();
+        plain.OnCallback("onClickRefreshRedMerat", Array.Empty<object>());
+        Assert.That(lines, Is.EqualTo(new[] { wait }), "this client's platform (CClientPlatformBase vfunc_43): false");
     }
 
     [Test, GameData]
