@@ -364,12 +364,34 @@ public partial class ExperimentalOptionsDriver : Node
         o.Host.Tab.SetSelectedIndex("m_languageSelect", row);
         await Frames(10);
         Shot($"lang_tab_{code}.png");
+        var optionHost = o.Host;
         o.Dialog.OnSave();
+        // a voice change saved with it shows the restart notice here, before the deferred reload: the text is the new
+        // language's and the box stays over the reload (the message box layer outlives the scene)
+        string restartText = optionHost.CommonByKey("s_gameoption_voice_select_restart");
+        optionHost.TextNotice(restartText);
         if (!await Until(() => GetTree().CurrentScene is LoginScene s && s != login && s.Controller.Host?.Entity != null, 1200)) { Done("the login screen was not built again"); return; }
         await Frames(90);
+        string wantRestart = new Ms2.Formats.World.GameStrings(PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Common()("s_gameoption_voice_select_restart");
+        if (restartText != wantRestart) Fail($"the notice after the switch is '{restartText}', not the {code} '{wantRestart}'");
+        if (MessageBoxLayer.Instance?.Shown != true || Ms2.Ui.Hud.MessageBoxQueue.Current()?.Msg != restartText)
+            Fail($"the notice did not stay over the reload (shown {MessageBoxLayer.Instance?.Shown}, box '{Ms2.Ui.Hud.MessageBoxQueue.Current()?.Msg}')");
+        Shot($"notice_after_reload_{code}.png");
+        Ms2.Ui.Hud.MessageBoxQueue.Clear(0);
+        await Frames(10);
         Shot($"login_after_{code}.png");
         if (!string.Equals(GameOptions.StringLanguage, code, System.StringComparison.OrdinalIgnoreCase)) Fail($"language in use {GameOptions.StringLanguage}, not {code}");
         GD.Print($"experimental options: language switched to {GameOptions.StringLanguage} without a restart");
+        // the layers that outlive scenes follow it: the boxes' common strings (FrontEndBoxes too) and the box and tooltip
+        // models' tables are the new language's, not the start's
+        var packs = PackSet.Shared(Settings.DataDir);
+        var common = new Ms2.Formats.World.GameStrings(packs, GameOptions.StringLanguage).Common();
+        foreach (var k in new[] { "s_gameoption_voice_select_restart", "s_common_month_day" })
+            if (Ms2.Ui.Hud.MessageBoxData.CommonByKey(k) is var got && got != common(k)) Fail($"message box common {k} is '{got}', not the {code} '{common(k)}'");
+        var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        if (MessageBoxLayer.LayerMovie?.Host?.Model is { } boxModel && boxModel.Tables != tables) Fail("the message box layer's model still reads the start language's tables");
+        if (TooltipLayer.LayerMovie?.Host?.Model is { } tipModel && tipModel.Tables != tables) Fail("the tooltip layer's model still reads the start language's tables");
+        GD.Print($"experimental options: message box common text after the switch: '{Ms2.Ui.Hud.MessageBoxData.CommonByKey("s_gameoption_voice_select_restart")}'");
 
         // the field's dialog (no scene reload): the language waits for the next scene, and our notice says so
         int inUse = GameOptions.Language;

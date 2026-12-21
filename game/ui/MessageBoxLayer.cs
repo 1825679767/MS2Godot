@@ -50,6 +50,8 @@ public partial class MessageBoxLayer : CanvasLayer
     MovieDialog bannerAdvertisingMovie;
     As3View bannerAdvertisingView;
     Viewport sizeSource;
+    Ms2.Formats.Text.BanTextChecker names;   // FUN_141276a30: the client's checker, made at the first name
+    string builtLanguage;   // the string language CommonByKey, the checker and the model's tables read
 
     public static MessageBoxLayer Instance => instance;
     public MessageBoxController Controller => controller;
@@ -75,8 +77,8 @@ public partial class MessageBoxLayer : CanvasLayer
         layerAssets = assets;
         layerRoot = root;
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the message box runs interpreted");
-        var strings = new GameStrings(assets.Packs, assets.Language);
-        MessageBoxData.CommonByKey = strings.Common();
+        builtLanguage = assets.Language;
+        MessageBoxData.CommonByKey = new GameStrings(assets.Packs, assets.Language).Common();
         controller = new MessageBoxController { PlaySound = Ms2.Ui.UiSound.PlayName };   // PlaySystemSound (the box's sound, dialog_close)
         controller.ShowBannerAdvertising = () => OpenBannerAdvertising();   // UIMessageBox::FUN_1419f8ec0 (uimessagebox.cpp:747)
         controller.HideBannerAdvertising = ReleaseBannerAdvertising;        // UIMessageBox::ResetAfterClose (uimessagebox.cpp:775)
@@ -89,7 +91,6 @@ public partial class MessageBoxLayer : CanvasLayer
         controller.ExternalBlock += (url, quit) => ExternalBlock?.Invoke(url, quit);
         controller.RenameInvalidName += (id, name) => RenameInvalidName?.Invoke(id, name);
         controller.RenameInvalidNameCancelled += () => RenameInvalidNameCancelled?.Invoke();
-        Ms2.Formats.Text.BanTextChecker names = null;   // FUN_141276a30: the client's checker, made at the first name
         controller.CharacterNameError = name =>
         {
             names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language);
@@ -130,6 +131,8 @@ public partial class MessageBoxLayer : CanvasLayer
 
     public override void _EnterTree()
     {
+        GameOptions.LanguageSwitched += FollowLanguage;
+        FollowLanguage();   // a switch between Build and the deferred add
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
         GetTree().NodeAdded += KeepLast;
@@ -158,7 +161,21 @@ public partial class MessageBoxLayer : CanvasLayer
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         GetTree().NodeAdded -= KeepLast;
         if (MessageBoxQueue.Layer == controller) MessageBoxQueue.Layer = null;
+        GameOptions.LanguageSwitched -= FollowLanguage;
         if (instance == this) instance = null;
+    }
+
+    /// <summary>Ours (the client applies a language change at the next start): after our language switch the layer, which
+    /// outlives scenes, reads the new language as the scenes built after it do. The common strings every box and
+    /// FrontEndBoxes take (<see cref="MessageBoxData.CommonByKey"/>), the name checker and the model's tables follow the
+    /// shared assets' language (<see cref="UiAssets.FollowLanguage"/>); the movie's own text already reads it when drawn.</summary>
+    void FollowLanguage()
+    {
+        if (layerAssets == null || layerAssets.Language == builtLanguage) return;
+        builtLanguage = layerAssets.Language;
+        MessageBoxData.CommonByKey = new GameStrings(layerAssets.Packs, builtLanguage).Common();
+        names = null;
+        layerModel?.UseTables(GameTables.Shared(layerAssets.Packs, builtLanguage));
     }
 
     int LanguageSlot()

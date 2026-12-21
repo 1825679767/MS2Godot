@@ -15,7 +15,9 @@ namespace Ms2Godot.Ui;
 public sealed class GameOptionHost : IGameOptionDialogHost
 {
     readonly PackSet packs;
-    readonly Func<string, string> common;
+    /// <summary>The common strings; a switch at once (<see cref="SwitchLanguage"/>) takes the new language's, so the notice
+    /// shown after it (the voice restart) is in the new language. The box lives on the session layer and stays over the reload.</summary>
+    Func<string, string> common;
     readonly GraphicOptionTable table;
     XDocument defaults;
     bool defaultsRead;
@@ -141,6 +143,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     {
         if (SceneId != 0 && ReloadForLanguage is { } reload && GameOptions.SwitchLanguageNow(language))
         {
+            common = new GameStrings(packs, GameOptions.StringLanguage).Common();
             Callable.From(reload).CallDeferred();
             return LanguageSwitch.Now;
         }
