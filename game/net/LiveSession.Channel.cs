@@ -73,6 +73,9 @@ public partial class LiveSession
     /// UIServerListDialog's own set at EnterGame is <see cref="BeginEnterGame"/>.</summary>
     public event Action ChannelsChanged;
 
+    /// <summary>Raised after a server extension ChannelLoad answer: the channel lists rebuild with the load words.</summary>
+    public event Action ChannelLoadsChanged;
+
     /// <summary>A notice by common string id and its {0} argument (-1: none), shown by the HUD (FUN_141275260 /
     /// FUN_1412751b0 with a formatted string).</summary>
     public Action<int, int> ChannelNoticeSink;
@@ -94,17 +97,68 @@ public partial class LiveSession
         ChannelsChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Server extension ChannelLoad (docs/server-extensions.md): the last load the server sent, by channel; the channel lists add
+    /// its word to the dropdown label. Stays empty on a server without the extension, so the lists read as the original client's.
+    /// </summary>
+    public Ms2.Ui.ChannelLoads ChannelLoads { get; } = new();
+
+    /// <summary>The channel's load percent for the channel lists, null with no load for it.</summary>
+    public int? ChannelLoad(int channel) => ChannelLoads.Percent(channel);
+
+    /// <summary>The server answers one ask a second per connection; the client keeps to the same pace.</summary>
+    const long ChannelLoadAskMs = 1000;
+    long lastChannelLoadAsk = long.MinValue / 2;
+
+    /// <summary>
+    /// Asks the game server for the channels' load (Extension ChannelLoad) when a channel list opens or changes. Sends nothing on
+    /// a connection that did not agree on the extension: a stock server never sees the opcode.
+    /// </summary>
+    public void RequestChannelLoad()
+    {
+        if (game?.Session?.Extensions.Has(Ms2.Net.Wire.ServerExtension.ChannelLoad) != true) return;
+        long now = System.Environment.TickCount64;
+        if (now - lastChannelLoadAsk < ChannelLoadAskMs) return;
+        lastChannelLoadAsk = now;
+        Send(new ChannelLoadRequest());
+        if (LogPackets) GD.Print("live: extension channel load asked");
+    }
+
+    /// <summary>An Extension packet: taken only for a command this game connection agreed on; a stray one and unknown commands are dropped.</summary>
+    void OnExtension(Ms2.Net.Wire.RawPacket p)
+    {
+        ChannelLoadAnswer answer;
+        try { answer = ChannelLoadAnswer.Accept(game?.Session?.Extensions ?? Ms2.Net.Wire.ExtensionSet.Empty, p); }
+        catch (Exception ex) { GD.PushWarning("live: extension channel load does not read: " + ex.Message); return; }
+        if (answer == null) return;
+        ChannelLoads.Set(answer.Percent);
+        if (LogPackets) GD.Print($"live: extension channel load {DescribeLoad(answer.Percent)}");
+        ChannelLoadsChanged?.Invoke();
+    }
+
+    /// <summary>MS2_LIVE_PACKETS: the hello's offer and the agreed set of a connection, as bit masks.</summary>
+    static string DescribeExtensions(ClientSession s) =>
+        s == null ? "no session" : $"offered 0x{s.Offered.Bits:x} agreed 0x{s.Extensions.Bits:x}";
+
+    /// <summary>MS2_LIVE_PACKETS: a channel load answer as channel=percent pairs.</summary>
+    static string DescribeLoad(IReadOnlyDictionary<int, int> load) =>
+        load == null ? "none" : string.Join(" ", load.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}"));
+
     /// <summary>CNetworkService::OnDynamicChannel @0x14153c4b0 (networkservice.cpp:977).</summary>
     void OnDynamicChannel(DynamicChannelMessage m)
     {
         switch (m)
         {
-            case DynamicChannelMessage.Channels c: channelTabs = c.Tabs; break;
+            case DynamicChannelMessage.Channels c:
+                channelTabs = c.Tabs;
+                if (LogPackets) GD.Print($"live: game extensions {DescribeExtensions(game?.Session)}");
+                break;
             case DynamicChannelMessage.ClassTable t: classTable = t.Values; break;
             default: return;
         }
         GD.Print($"live: dynamic channel {m.GetType().Name} ({channelTabs.Length} channels)");
         ChannelsChanged?.Invoke();
+        if (m is DynamicChannelMessage.Channels) RequestChannelLoad();
     }
 
     /// <summary>

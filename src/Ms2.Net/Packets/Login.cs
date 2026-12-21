@@ -9,20 +9,34 @@ namespace Ms2.Net.Packets;
 /// <summary>
 /// Outbound 0x01: u32 version, u16 feature level, u16 region (CNetworkService::SendResponseVersion; region KR 0, JP 1, NA 2, CN 3).
 /// GMS2 (upstream ResponseVersionHandler.cs:11-13): u32 version, i16 47, and the locale as one byte, NA 2.
+/// <see cref="Request"/>, when set, is appended as an extension block (docs/server-extensions.md): only to a hello that offered
+/// extensions, so a stock server gets the retail bytes.
 /// </summary>
 public sealed record ResponseVersion(uint Version = 2525, ushort FeatureLevel = 1, ushort Region = 0) : IProfileOutPacket {
     public Outbound Op => Outbound.ResponseVersion;
     /// <summary>The answer a client of this profile gives the hello: KMS2 2525 / 1 / KR, GMS2 12 / 47 / NA.</summary>
     public static ResponseVersion For(ProtocolProfile profile) => profile.IsGms2 ? new ResponseVersion(profile.Version, 47, 2) : new ResponseVersion(profile.Version);
-    public void Write(ByteWriter w) { w.WriteInt((int) Version); w.WriteShort((short) FeatureLevel); w.WriteShort((short) Region); }
+    /// <summary>The extensions asked of a server that offered some; empty writes nothing after the retail fields.</summary>
+    public ExtensionSet Request { get; init; }
+    public void Write(ByteWriter w) { w.WriteInt((int) Version); w.WriteShort((short) FeatureLevel); w.WriteShort((short) Region); WriteRequest(w); }
     public void Write(ByteWriter w, ProtocolProfile profile) {
         if (!profile.IsGms2) { Write(w); return; }
-        w.WriteInt((int) Version); w.WriteShort((short) FeatureLevel); w.WriteByte((byte) Region);
+        w.WriteInt((int) Version); w.WriteShort((short) FeatureLevel); w.WriteByte((byte) Region); WriteRequest(w);
     }
-    public static ResponseVersion Read(ByteReader r) { var p = new ResponseVersion(r.ReadUInt(), r.ReadUShort(), r.ReadUShort()); r.ExpectEnd("ResponseVersion"); return p; }
+    void WriteRequest(ByteWriter w) { if (!Request.IsEmpty) ExtensionBlock.Write(w, Request); }
+    public static ResponseVersion Read(ByteReader r) => ReadRequest(r, new ResponseVersion(r.ReadUInt(), r.ReadUShort(), r.ReadUShort()));
     public static ResponseVersion Read(ByteReader r, ProtocolProfile profile) {
         if (!profile.IsGms2) return Read(r);
-        var p = new ResponseVersion(r.ReadUInt(), r.ReadUShort(), r.ReadByte()); r.ExpectEnd("ResponseVersion"); return p;
+        return ReadRequest(r, new ResponseVersion(r.ReadUInt(), r.ReadUShort(), r.ReadByte()));
+    }
+    static ResponseVersion ReadRequest(ByteReader r, ResponseVersion p) {
+        if (r.Available > 0) {
+            byte[] rest = r.ReadBytes(r.Available);
+            if (!ExtensionBlock.TryRead(rest, out var request, out int used) || used != rest.Length) throw new InvalidDataException("ResponseVersion: bytes after the fields are not one extension block");
+            p = p with { Request = request };
+        }
+        r.ExpectEnd("ResponseVersion");
+        return p;
     }
 }
 

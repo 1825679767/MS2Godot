@@ -24,7 +24,13 @@ public sealed record LoginOutcome(LoginResult Result, IReadOnlyList<CharacterEnt
 }
 
 /// <summary>The answer to the server list login: the list, or the LoginResult refusal (then <see cref="List"/> is null).</summary>
-public sealed record ServerListAnswer(ServerList List, LoginResult Refusal);
+public sealed record ServerListAnswer(ServerList List, LoginResult Refusal) {
+    /// <summary>
+    /// The channel load (server extension ChannelLoad) the login server sent after the list, by channel; null on a connection that did
+    /// not agree on the extension (every stock server) or when none came in time.
+    /// </summary>
+    public IReadOnlyDictionary<int, int> ChannelLoad { get; init; }
+}
 
 /// <summary>The login server's answer to a rename on character select: CharacterList 7 (<see cref="NameChanged"/>, its
 /// code in Error), or the list sent again (<see cref="List"/>, with the EndList flag).</summary>
@@ -168,9 +174,37 @@ public sealed class LoginClient {
                     if (!result.Success) return new ServerListAnswer(null, result);
                     break;
                 case Inbound.ServerList:
-                    return new ServerListAnswer(ServerList.Read(p.Reader(), transport.Profile), null);
+                    var list = ServerList.Read(p.Reader(), transport.Profile);
+                    return new ServerListAnswer(list, null) { ChannelLoad = await ChannelLoadAfterListAsync(ct) };
             }
         }
+    }
+
+    /// <summary>How long the list waits for the channel load that follows it on a connection that agreed on the extension.</summary>
+    public const int ChannelLoadWaitMs = 1000;
+
+    /// <summary>
+    /// Server extension ChannelLoad (docs/server-extensions.md): a login server that agreed on it sends the load right after the server
+    /// list. Returns it, or null at once on a connection without the extension, so a stock server's list returns as before. The
+    /// connection is dropped after the list, so the packets this reads past are not wanted by anyone.
+    /// </summary>
+    async Task<IReadOnlyDictionary<int, int>> ChannelLoadAfterListAsync(CancellationToken ct) {
+        var agreed = transport.Session?.Extensions ?? ExtensionSet.Empty;
+        if (!agreed.Has(ServerExtension.ChannelLoad)) return null;
+        var deadline = Environment.TickCount64 + ChannelLoadWaitMs;
+        while (Environment.TickCount64 <= deadline) {
+            ct.ThrowIfCancellationRequested();
+            if (!transport.Incoming.TryDequeue(out var p)) {
+                if (transport.IsClosed) return null;
+                await Task.Delay(5, ct);
+                continue;
+            }
+            if (transport.OpOf(p) is Inbound.Extension) {
+                try { if (ChannelLoadAnswer.Accept(agreed, p) is { } load) return load.Percent; }
+                catch (Exception) { return null; }   // a body that does not read leaves the list as it is
+            }
+        }
+        return null;
     }
 
     /// <summary>Connects (when not yet connected) and logs in. <paramref name="user"/> is sent as given: the real client appends the region code ("KR") itself.</summary>

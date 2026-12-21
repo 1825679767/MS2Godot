@@ -450,14 +450,37 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public Func<(Vec3 Pos, float Heading, bool Dead)> LocalPlayer;
     /// <summary>WorldService::FUN_141bc80c0(channel): asks to change channel; false keeps the current one selected.</summary>
     public Func<int, bool> ChangeChannel = _ => false;
+    /// <summary>Server extension ChannelLoad: the channel's load percent for the dropdown word, null (the default) keeps the client's label.</summary>
+    public Func<int, int?> ChannelLoad = _ => null;
+    /// <summary>Server extension ChannelLoad: the player opened the channel list (m_channel's "select" with selected true); the
+    /// HUD asks the server for the load, and its answer rebuilds the open list through <see cref="Notify(bool)"/>.</summary>
+    public Action ChannelListOpened;
 
     /// <summary>The field's channel group name (string table 0x17), Notify's last argument; "" when the client country is 2.</summary>
     public string ChannelGroupName = "";
 
     /// <summary>UIMinimapDialog::Notify @0x141a38b60 (FUN_141a42800): the server event after a DynamicChannel; the movie's buildChannelList(rows, selected, s_word_ch, group).</summary>
-    public void Notify()
+    public void Notify() => Notify(keepListOpen: false);
+
+    /// <summary>
+    /// <see cref="Notify()"/>; with keepListOpen (a server extension ChannelLoad answer) a channel list the player has open is opened
+    /// again after the rebuild, since the movie's buildChannelList closes m_channel first and the answer comes right after the open
+    /// that asked for it. The reopen does not ask again.
+    /// </summary>
+    public void Notify(bool keepListOpen)
     {
         if (Host?.Entity == null) return;
+        var list = keepListOpen ? Host.Get(Host.Entity, "m_channel") as AsObject : null;
+        bool wasOpen = list != null && Host.Get(list, "selected") is true;
+        BuildChannelList();
+        if (!wasOpen || Host.Get(list, "visible") is not true) return;
+        reopeningChannelList = true;
+        try { Host.Invoke(list, "open"); }
+        finally { reopeningChannelList = false; }
+    }
+
+    void BuildChannelList()
+    {
         var f = Model.Field;
         bool sm = IsStreamerMode;
         string chPrefix = Model.Tables.Common("s_word_ch") ?? "";
@@ -467,7 +490,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         {
             string label = Ms2.Formats.Options.StreamerMode.ChannelLabel($"{chPrefix} {id}", sm);   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
             if (id == f.Channel) selected = rows.Count;
-            rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
+            rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
         }
         Host.Invoke("buildChannelList", rows, selected, sm ? "" : chPrefix, Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, sm));
     }
@@ -527,6 +550,11 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         BuildUIData();
         BuildField();
         UpdatePlayerVisibility();
+        if (Host.Get(Host.Entity, "m_channel") is AsObject channelList && !ReferenceEquals(channelListenerOn, channelList))
+        {
+            channelListenerOn = channelList;
+            Host.Invoke(channelList, "addEventListener", "select", channelSelect ??= _ => { OnChannelListSelect(); return null; }, false, 0, false);
+        }
         if (PingAllowed && Host.Entity != null && !ReferenceEquals(pingListenersOn, Host.Entity))
         {
             pingListenersOn = Host.Entity;
@@ -590,6 +618,16 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     Func<object[], object> redPing, bluePing;
     object pingListenersOn;
+    Func<object[], object> channelSelect;
+    object channelListenerOn;
+    bool reopeningChannelList;
+
+    /// <summary>m_channel's "select" (Button.set_selected, also on close): the DropDownMenu's open() sets selected true.</summary>
+    void OnChannelListSelect()
+    {
+        if (reopeningChannelList || Host?.Entity == null) return;
+        if (Host.Get(Host.Get(Host.Entity, "m_channel"), "selected") is true) ChannelListOpened?.Invoke();
+    }
 
     // ---- pings ---------------------------------------------------------------------------------------------------------
 
@@ -874,7 +912,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             // BuildChannelList (uiserverlistdialog.cpp): "{0} {1}" of the channel word and the id
             string label = $"{chPrefix} {id}";   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
             if (id == f.Channel) selected = channels.Count;
-            channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
+            channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
         }
         int initW = RememberState ? SavedWidth : 0;
         int initH = RememberState ? SavedHeight : 0;

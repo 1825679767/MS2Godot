@@ -139,11 +139,34 @@ public sealed class ClientSession {
         channel.SequenceReset += () => ReceivedCount = 0;   // CGameSocket::FUN_1412672d0 (gamesocket.cpp:406): m_sequence = 0
     }
 
+    /// <summary>
+    /// The extensions this connection agreed on: what the server's hello offered and this client asked for in its ResponseVersion
+    /// (docs/server-extensions.md). Empty on a stock server, before the hello and on a connection that has none; each connection
+    /// (login, every game server, every reconnect) agrees again with its own hello. Features read it before sending or expecting
+    /// anything new.
+    /// </summary>
+    public ExtensionSet Extensions => new((ulong) Interlocked.Read(ref extensionBits));   // set on the network thread, read on the game thread
+    long extensionBits;
+
+    /// <summary>What the server's hello offered (all its bits, known or not); empty on a stock server. For logs and checks.</summary>
+    public ExtensionSet Offered => new((ulong) Interlocked.Read(ref offeredBits));
+    long offeredBits;
+
+    /// <summary>
+    /// The ResponseVersion answering <paramref name="offer"/>: the plain one when the hello offered nothing (a stock server gets the
+    /// retail bytes), else the same with the extensions this build has, asked for in a block after it.
+    /// </summary>
+    public static ResponseVersion Answer(ResponseVersion plain, ExtensionSet offer) =>
+        offer.IsEmpty ? plain : plain with { Request = ExtensionSet.Implemented };
+
     /// <summary>Reads the server hello, answers it with ResponseVersion, then loops until the stream ends or the token is cancelled.</summary>
     public async Task RunAsync(CancellationToken ct = default, ResponseVersion hello = null) {
-        await channel.ReadHandshakeAsync(ct);
+        var hs = await channel.ReadHandshakeAsync(ct);
         ReceivedCount = 1;
-        await channel.SendAsync(hello ?? ResponseVersion.For(channel.Profile), ct);
+        var answer = Answer(hello ?? ResponseVersion.For(channel.Profile), hs.Offer);
+        await channel.SendAsync(answer, ct);
+        Interlocked.Exchange(ref offeredBits, (long) hs.Offer.Bits);
+        Interlocked.Exchange(ref extensionBits, (long) hs.Offer.Intersect(answer.Request).Bits);
         while (!ct.IsCancellationRequested) {
             var p = await channel.ReadPacketAsync(ct);
             ReceivedCount++;

@@ -360,6 +360,7 @@ public static class Flag
 #if MS2_TESTHOOKS
     public const string ANIMATE_OFFSCREEN = "--animate-offscreen";
     public const string BATTLE = "--battle";
+    public const string CHANNEL_LOAD_FIXTURE = "--channel-load-fixture";
     public const string CHATEMOTICON_FIXTURE = "--chatemoticon-fixture";
     public const string CLEAR = "--clear";
     public const string DAMAGESHOT = "--damageshot";
@@ -444,6 +445,7 @@ public static class Flag
 #else
     public const string ANIMATE_OFFSCREEN = null;
     public const string BATTLE = null;
+    public const string CHANNEL_LOAD_FIXTURE = null;
     public const string CHATEMOTICON_FIXTURE = null;
     public const string CLEAR = null;
     public const string DAMAGESHOT = null;
