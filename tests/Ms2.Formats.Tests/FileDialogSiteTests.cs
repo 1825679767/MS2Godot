@@ -18,6 +18,7 @@ public class FileDialogSiteTests
     {
         ("net/UgcFileService.cs", 1),       // PickFile: the display reservation's image picker, the music score's open and save
         ("scripts/SetupScreen.cs", 2),      // the client data folder and nif.xml
+        ("ui/HouseLayoutFiles.cs", 1),      // house layout export/import (NewDialog: one chooser for both)
         ("ui/HudScene.Minigames.cs", 1),    // the Game Maker "Lua Script" open
         ("ui/SettingsBackupDialog.cs", 1),  // settings export/import zip picker
     };
