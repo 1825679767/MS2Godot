@@ -344,6 +344,51 @@ public partial class ExperimentalOptionsDriver : Node
         return o;
     }
 
+    /// <summary>--eo-lang-shots &lt;code&gt;: the login scene's own options (its OnGameOption), the Languages tab set to the
+    /// language <paramref name="code"/> and applied; the login screen builds again in it. Saves login_before, lang_tab_&lt;code&gt;
+    /// and login_after_&lt;code&gt; (with --eo-shots).</summary>
+    async System.Threading.Tasks.Task LanguageShots(string code)
+    {
+        var login = (LoginScene)GetTree().CurrentScene;
+        await Frames(150);
+        Shot("login_before.png");
+        login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
+        FrontEndOptions o = null;
+        if (!await Until(() => (o = login.GetChildren().OfType<FrontEndOptions>().FirstOrDefault()) is { IsOpen: true, Movie: not null }
+            && o.Host.Movie?.Host?.Entity != null, 600)) { Done("the login scene's options did not open"); return; }
+        await Frames(30);
+        await Select(o, 4);
+        var page = o.Dialog.Pages.OfType<LanguageOptionPage>().FirstOrDefault();
+        int row = System.Array.FindIndex(o.Host.LocaleData?.Languages ?? System.Array.Empty<string>(), c => string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
+        if (page == null || row < 0) { Done($"no Languages page or no '{code}' row (offered {string.Join(",", o.Host.LocaleData?.Languages ?? System.Array.Empty<string>())})"); return; }
+        o.Host.Tab.SetSelectedIndex("m_languageSelect", row);
+        await Frames(10);
+        Shot($"lang_tab_{code}.png");
+        o.Dialog.OnSave();
+        if (!await Until(() => GetTree().CurrentScene is LoginScene s && s != login && s.Controller.Host?.Entity != null, 1200)) { Done("the login screen was not built again"); return; }
+        await Frames(90);
+        Shot($"login_after_{code}.png");
+        if (!string.Equals(GameOptions.StringLanguage, code, System.StringComparison.OrdinalIgnoreCase)) Fail($"language in use {GameOptions.StringLanguage}, not {code}");
+        GD.Print($"experimental options: language switched to {GameOptions.StringLanguage} without a restart");
+
+        // the field's dialog (no scene reload): the language waits for the next scene, and our notice says so
+        int inUse = GameOptions.Language;
+        assets = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
+        var f = await OpenDialog("field language");
+        if (f == null) { Done(null); return; }
+        await Select(f, 4);
+        string back = System.Array.Find(f.Host.LocaleData.Languages, c => !string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
+        f.Host.Tab.SetSelectedIndex("m_languageSelect", System.Array.IndexOf(f.Host.LocaleData.Languages, back));
+        await Frames(5);
+        f.Dialog.OnSave();
+        await Frames(30);
+        Shot($"notice_next_scene_{code}.png");
+        if (GameOptions.Language != inUse || GameOptions.PendingLanguage < 0) Fail($"field: language {GameOptions.Language} (was {inUse}), pending {GameOptions.PendingLanguage}");
+        if (MessageBoxLayer.Instance?.Shown != true) Fail("field: no notice for the language that waits");
+        GD.Print($"experimental options: field change to {back} waits (pending {GameOptions.PendingLanguage})");
+        Done(null);
+    }
+
     async System.Threading.Tasks.Task Close(string where, FrontEndOptions o)
     {
         Key(Godot.Key.Escape);
@@ -481,6 +526,13 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         if (!await Until(() => Flow?.Current == GameFlow.State.Login && GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 3000)) { Done("no login scene"); return; }
+        int langAt = System.Array.IndexOf(args, "--eo-lang-shots");
+        if (langAt >= 0 && langAt + 1 < args.Length)
+        {
+            try { await LanguageShots(args[langAt + 1]); }
+            catch (System.Exception e) { Done("language shots: " + e); }
+            return;
+        }
         if (optScaleOverride.HasValue) UiScale.SetOptionScale(optScaleOverride.Value);
         if (extraScaleOverride.HasValue) UiScale.SetExtraScale(extraScaleOverride.Value);
         if (!shotsOnly)
