@@ -846,6 +846,21 @@ public static class Settings
     }
     static bool? msgBoxKeyHints;
 
+    /// <summary>
+    /// The frame rate dialog adds the packet loss (the share of TCP data the OS had to resend over the last 10 s) after the
+    /// frame rate and ping, e.g. <c>60.0(45) 0.3%</c>. The client shows none; on by default. <c>MS2_FRAME_RATE_LOSS=0</c>, or
+    /// <c>[ui] frame_rate_loss=false</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, leaves it out.
+    /// </summary>
+    public static bool FrameRateLoss
+    {
+        get => frameRateLoss ??= Flag("MS2_FRAME_RATE_LOSS", "ui", "frame_rate_loss", true);
+        set => frameRateLoss = value;
+    }
+    static bool? frameRateLoss;
+
+    /// <summary>Where <see cref="FrameRateLoss"/> comes from: MS2_FRAME_RATE_LOSS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfFrameRateLoss() => SourceOfUiFlag("MS2_FRAME_RATE_LOSS", "frame_rate_loss");
+
     /// <summary>Where <see cref="MsgBoxCloseFade"/> comes from: MS2_MSGBOX_CLOSE_FADE env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfMsgBoxCloseFade() => SourceOfUiFlag("MS2_MSGBOX_CLOSE_FADE", "msgbox_close_fade");
 
@@ -1805,6 +1820,7 @@ public static class Settings
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
         msgBoxKeyHints = null;
+        frameRateLoss = null;
         talkFast = null;
         talkSingleClick = null;
         systemCursor = null;

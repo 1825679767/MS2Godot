@@ -140,6 +140,7 @@ public class FrameLimiterTests
     public void GraphicsAndSoundTabsSaveAndResetFrameLimitAndBgVolumeControls()
     {
         var store = new IntStore();
+        store.Bools["frame_rate_loss"] = ExperimentalOptionPage.DefaultOf("frame_rate_loss");   // the real store answers a key with its default
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
         d.AddOwnPage(new ExperimentalOptionPage(store));
@@ -151,6 +152,8 @@ public class FrameLimiterTests
         Assert.That(host.T.SelectedIndex["m_frameLimit"], Is.EqualTo(0));
         Assert.That(host.T.SelectedIndex["m_bgFrameLimit"], Is.EqualTo(3)); // 30 FPS
         Assert.That(host.T.Selected["m_bgFrameLimitOn"], Is.False);
+        Assert.That(host.T.Selected["m_frameRateLoss"], Is.True, "the packet loss in the frame rate line is on until switched off");
+        host.T.Selected["m_frameRateLoss"] = false;
         host.T.SelectedIndex["m_frameLimit"] = FrameLimiter.CustomPresetIndex;
         host.T.Text["m_frameLimitCustom"] = "90";
         host.T.Selected["m_bgFrameLimitOn"] = true;
@@ -168,6 +171,7 @@ public class FrameLimiterTests
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(15));
         Assert.That(store.Ints["bg_volume"], Is.EqualTo(25));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.True);
+        Assert.That(store.Bools["frame_rate_loss"], Is.False);
 
         // Reset all pages restores defaults on both Graphics and Sound
         d.ResetPages(0);
@@ -176,6 +180,7 @@ public class FrameLimiterTests
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(30));
         Assert.That(store.Ints["bg_volume"], Is.EqualTo(100));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.False);
+        Assert.That(store.Bools["frame_rate_loss"], Is.True, "reset brings the packet loss back on");
     }
 
     sealed class IntStore : IExperimentalStore
