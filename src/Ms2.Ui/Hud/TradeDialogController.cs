@@ -80,10 +80,14 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     /// <summary>The summary box shows before the final confirm (the interface option; on by default). Off: the client's
     /// OnConfirm, SendTradeMode13 at once.</summary>
     public Func<bool> SummaryEnabled = () => true;
-    /// <summary>Shows the summary box (html text) and answers true for its OK, false for its Cancel or Esc; returns the box,
-    /// which <see cref="DropSummaryBox"/> takes when the offer changes or the trade closes while it is up.</summary>
+    /// <summary>Shows the summary box (html text) and answers true for its Yes, false for its No or Esc; returns the box,
+    /// which <see cref="DropSummaryBox"/> takes when the offer changes or the trade closes while it is up, or null when the
+    /// box did not show (no message box layer, or the layer refused it).</summary>
     public Func<string, Action<bool>, object> AskSummary = (text, answer) =>
-        MessageBoxQueue.ShowWithCallback(text, 1, (button, _) => { answer(button == 0); return true; });
+    {
+        var d = MessageBoxQueue.ShowWithCallback(text, 1, (button, _) => { answer(button == 0); return true; });
+        return MessageBoxQueue.Current() == d ? d : null;
+    };
     /// <summary>Closes a summary box that <see cref="AskSummary"/> showed, unanswered.</summary>
     public Action<object> DropSummaryBox = box =>
     {
@@ -483,20 +487,20 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     TradeSummary.Offer TargetOffer() => TradeSummary.Offer.Of(target, targetSideMeso);
 
     /// <summary>The summary box text from the trade state: both offers, the other side's at my first lock, the fee the
-    /// window shows on the other side's mesos.</summary>
+    /// window shows on the other side's mesos with its VIP note (UpdateFee's s_vip_reduce_fee).</summary>
     public string SummaryText()
     {
         var get = TargetOffer();
         long fee = TradeFee(get.Meso, FeeReduceRate(), Model.Tables.TradeFeePercent);
         return TradeSummary.Text(MyOffer(), get, targetAtLock, fee, e => Model.Tables.ItemName(e.ItemId),
-            rank => Model.Tables.Items.TextColor(rank));
+            rank => Model.Tables.Items.TextColor(rank), IsVip() ? CommonKey("s_vip_reduce_fee") : null);
     }
 
     /// <summary>The summary box is up.</summary>
     public bool SummaryShown => summaryBox != null;
 
-    /// <summary>The movie's onConfirm already sent OnConfirm and disabled m_btnConfirm and m_btnCancel: the box shows; its OK
-    /// sends the confirm, its Cancel gives both buttons back and sends nothing.</summary>
+    /// <summary>The movie's onConfirm already sent OnConfirm and disabled m_btnConfirm and m_btnCancel: the box shows; its Yes
+    /// sends the confirm, its No gives both buttons back and sends nothing, as does a box that fails to show.</summary>
     void AskConfirm()
     {
         DropSummary(restoreButtons: false);
@@ -510,6 +514,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
             else RestoreConfirmButtons();
         });
         summaryBox = box;
+        // no box to answer: the buttons come back, so the trade is not left with both off; on the next tick, as the movie's
+        // onConfirm turns them off after this callback returns
+        if (box == null) Host?.Player.Later(() => { if (summaryBox == null && !closing && Host?.Entity != null) RestoreConfirmButtons(); });
     }
 
     /// <summary>A change to the offers, an unlock or the close takes the box down unanswered (it would show a stale offer);

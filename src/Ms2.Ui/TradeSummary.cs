@@ -66,66 +66,158 @@ public static class TradeSummary
         return missing;
     }
 
+    /// <summary>The box's line budget: the message box wraps its text at about 38 characters a line, 22 px a line, and
+    /// at 1280x720 (the UI scales with the window, so at every size) holds 29 lines with its Yes and No on the screen
+    /// (TradeSummaryBoxTests measures the real box).</summary>
+    public const int MaxLines = 28;
+    /// <summary>The characters a line is counted at: fewer than the box fits, so a row is never counted shorter than it
+    /// wraps (the item table's longest names, 70 characters, wrap to 2 lines and count 3).</summary>
+    public const int CharsPerLine = 34;
+    /// <summary>The "no longer offered" line names items while it stays within this many lines.</summary>
+    public const int RemovedLines = 4;
+
     /// <summary>
     /// The box text (html, lines joined by br): the title, what the player gives, what the player gets (its mesos with the
     /// fee the window shows), and the warnings. <paramref name="getAtLock"/> is the other side's offer when the player first
-    /// locked (null: never locked, no change line); items new since then are tagged, items no longer offered listed.
+    /// locked (null: never locked, no change line); items new since then are tagged, items no longer offered listed on one
+    /// line. Identical items stack into one row ("x3"). The whole text keeps to <see cref="MaxLines"/> lines: the item rows
+    /// that do not fit end their side in one "and N more" row (the trade window holds them all), so a long offer, the
+    /// longest names or a scammer's add and take back churn never push the box's buttons off the screen.
+    /// <paramref name="feeNote"/> follows the fee as the window's fee text has it (s_vip_reduce_fee for a VIP), when given.
     /// </summary>
     public static string Text(Offer give, Offer get, Offer getAtLock, long getFee, Func<Entry, string> name,
-        Func<int, uint> rarityColor = null)
+        Func<int, uint> rarityColor = null, string feeNote = null)
     {
         give ??= Offer.Empty;
         get ??= Offer.Empty;
         bool changed = Changed(getAtLock, get);
         var added = changed ? Missing(get.Items, getAtLock.Items) : new List<Entry>();
         var removed = changed ? Missing(getAtLock.Items, get.Items) : new List<Entry>();
-        var lines = new List<string> { Title, "" };
+        long? mesoWas = changed && getAtLock.Meso != get.Meso ? getAtLock.Meso : null;
 
-        lines.Add(Color(GiveHeader, HeaderColor));
-        Side(lines, give, 0, null, name, rarityColor, mesoChangedFrom: null);
+        var giveRows = Rows(give, null, name, rarityColor);
+        var getRows = Rows(get, added, name, rarityColor);
+        string giveMeso = MesoLine(give.Meso, 0, null, null);
+        string getMeso = MesoLine(get.Meso, getFee, feeNote, mesoWas);
+        bool giveNothing = give.IsEmpty, getNothing = get.IsEmpty && mesoWas == null;
+        string removedLine = removed.Count > 0 ? RemovedLine(Stack(removed.Select(e => (e, false))), name) : null;
+        var tail = new List<string>();
+        if (changed || get.IsEmpty) tail.Add("");
+        if (changed) tail.Add(Color(ChangedWarning, WarnColor));
+        if (get.IsEmpty) tail.Add(Color(GetNothingWarning, WarnColor));
 
-        lines.Add("");
-        lines.Add(Color(GetHeader, HeaderColor));
-        Side(lines, get, getFee, added, name, rarityColor, changed && getAtLock.Meso != get.Meso ? getAtLock.Meso : null);
-        if (removed.Count > 0)
+        // what the item rows may take: the budget less every other line
+        int budget = MaxLines - Lines(Title) - Lines(GiveHeader) - Lines(GetHeader)
+                     - (giveNothing ? 1 : 0) - (getNothing ? 1 : 0) - Lines(giveMeso) - Lines(getMeso) - Lines(removedLine)
+                     - tail.Sum(Lines);
+        int giveNeed = Need(giveRows), getNeed = Need(getRows);
+        int giveBudget = budget - getNeed;    // all of the other side shown: this side has the rest
+        if (giveNeed + getNeed > budget)
         {
-            lines.Add(Color(RemovedHeader, WarnColor));
-            foreach (var e in removed) lines.Add(Color(ItemLine(e, name, null), WarnColor));
+            int half = budget / 2;
+            giveBudget = giveNeed <= half ? giveNeed : getNeed <= budget - half ? budget - getNeed : half;
         }
 
-        if (changed || get.IsEmpty) lines.Add("");
-        if (changed) lines.Add(Color(ChangedWarning, WarnColor));
-        if (get.IsEmpty) lines.Add(Color(GetNothingWarning, WarnColor));
+        var lines = new List<string> { Title, Color(GiveHeader, HeaderColor) };
+        if (giveNothing) lines.Add(NothingLine);
+        Fit(lines, giveRows, giveBudget);
+        if (giveMeso != null) lines.Add(giveMeso);
+        lines.Add(Color(GetHeader, HeaderColor));
+        if (getNothing) lines.Add(NothingLine);
+        Fit(lines, getRows, budget - giveBudget);
+        if (getMeso != null) lines.Add(getMeso);
+        if (removedLine != null) lines.Add(removedLine);
+        lines.AddRange(tail);
         return string.Join("<br>", lines);
     }
 
-    static void Side(List<string> lines, Offer offer, long fee, List<Entry> added, Func<Entry, string> name,
-        Func<int, uint> rarityColor, long? mesoChangedFrom)
+    /// <summary>"and N more": the rows left out.</summary>
+    public static string More(int n) => "and " + n.ToString(CultureInfo.InvariantCulture) + " more";
+
+    /// <summary>The lines <paramref name="html"/> is counted at: its text (tags left out, an entity one character) at
+    /// <see cref="CharsPerLine"/> a line, at least 1; 0 for null.</summary>
+    public static int Lines(string html)
     {
-        if (offer.IsEmpty && mesoChangedFrom == null)
+        if (html == null) return 0;
+        int n = 0;
+        for (int i = 0; i < html.Length; i++)
         {
-            lines.Add(NothingLine);
+            char ch = html[i];
+            if (ch == '<' && html.IndexOf('>', i) is int close and >= 0) { i = close; continue; }
+            if (ch == '&' && html.IndexOf(';', i) is int semi and >= 0 && semi - i <= 8) i = semi;
+            n++;
+        }
+        return Math.Max(1, (n + CharsPerLine - 1) / CharsPerLine);
+    }
+
+    static int Need(List<(string Line, bool New)> rows) => rows.Sum(r => Lines(r.Line));
+
+    /// <summary>The rows within <paramref name="budget"/> lines; when they do not all fit, the first that do and one "and N
+    /// more" row (tagged new when a row it stands for is).</summary>
+    static void Fit(List<string> lines, List<(string Line, bool New)> rows, int budget)
+    {
+        if (Need(rows) <= budget)
+        {
+            foreach (var r in rows) lines.Add(r.Line);
             return;
         }
+        int used = 1, shown = 0;    // the more row's line
+        while (shown < rows.Count && used + Lines(rows[shown].Line) <= budget) used += Lines(rows[shown++].Line);
+        for (int i = 0; i < shown; i++) lines.Add(rows[i].Line);
+        bool newLeft = rows.Skip(shown).Any(r => r.New);
+        lines.Add(More(rows.Count - shown) + (newLeft ? " " + Color(NewTag, WarnColor) : ""));
+    }
+
+    /// <summary>"No longer offered: A x1, B x2 and N more", naming the items that fit in <see cref="RemovedLines"/>
+    /// lines (at least the count: "No longer offered: N items").</summary>
+    static string RemovedLine(List<(Entry Entry, bool New)> rows, Func<Entry, string> name)
+    {
+        var names = rows.Select(r => ItemLine(r.Entry, name, null)).ToList();
+        for (int k = names.Count; k > 0; k--)
+        {
+            string line = RemovedHeader + " " + string.Join(", ", names.Take(k)) + (k < names.Count ? " " + More(names.Count - k) : "");
+            if (Lines(line) <= RemovedLines) return Color(line, WarnColor);
+        }
+        return Color(RemovedHeader + " " + rows.Count.ToString(CultureInfo.InvariantCulture) + (rows.Count == 1 ? " item" : " items"), WarnColor);
+    }
+
+    /// <summary>Identical entries (item, levels, rarity and the new tag) as one row with their counts summed, in first-seen
+    /// order.</summary>
+    static List<(Entry Entry, bool New)> Stack(IEnumerable<(Entry Entry, bool New)> items)
+    {
+        var rows = new List<(Entry Entry, bool New)>();
+        foreach (var (e, isNew) in items)
+        {
+            int i = rows.FindIndex(r => r.New == isNew && r.Entry.ItemId == e.ItemId && r.Entry.Enchant == e.Enchant
+                                        && r.Entry.LimitBreak == e.LimitBreak && r.Entry.Rarity == e.Rarity);
+            if (i < 0) rows.Add((e, isNew));
+            else rows[i] = (rows[i].Entry with { Count = rows[i].Entry.Count + e.Count }, isNew);
+        }
+        return rows;
+    }
+
+    /// <summary>A side's item rows, stacked, the ones in <paramref name="added"/> tagged new.</summary>
+    static List<(string Line, bool New)> Rows(Offer offer, List<Entry> added, Func<Entry, string> name, Func<int, uint> rarityColor)
+    {
         var tagged = added?.ToList();
-        foreach (var e in offer.Items)
-        {
-            string line = ItemLine(e, name, rarityColor);
-            int i = tagged?.IndexOf(e) ?? -1;
-            if (i >= 0)
+        return Stack(offer.Items.Select(e =>
             {
-                tagged.RemoveAt(i);
-                line += " " + Color(NewTag, WarnColor);
-            }
-            lines.Add(line);
-        }
-        if (offer.Meso != 0 || mesoChangedFrom != null)
-        {
-            string line = Mesos(offer.Meso);
-            if (fee > 0) line += " (fee " + Group(fee) + ")";
-            if (mesoChangedFrom is long was) line += " " + Color("(was " + Group(was) + ")", WarnColor);
-            lines.Add(line);
-        }
+                int i = tagged?.IndexOf(e) ?? -1;
+                if (i >= 0) tagged.RemoveAt(i);
+                return (e, i >= 0);
+            }))
+            .Select(r => (ItemLine(r.Entry, name, rarityColor) + (r.New ? " " + Color(NewTag, WarnColor) : ""), r.New))
+            .ToList();
+    }
+
+    /// <summary>The side's mesos with the fee (and its note) and what they were; null for no mesos and no change.</summary>
+    static string MesoLine(long meso, long fee, string feeNote, long? was)
+    {
+        if (meso == 0 && was == null) return null;
+        string line = Mesos(meso);
+        if (fee > 0) line += " (fee " + Group(fee) + ")" + (string.IsNullOrEmpty(feeNote) ? "" : " " + feeNote);
+        if (was is long w) line += " " + Color("(was " + Group(w) + ")", WarnColor);
+        return line;
     }
 
     /// <summary>"Name x3 +12, limit break 2": the count always, the levels when above 0.</summary>

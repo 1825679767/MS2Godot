@@ -63,7 +63,7 @@ public class TradeSummaryTests
         Assert.That(text, Does.Contain(ChangedWarning));
         Assert.That(text, Does.Contain("Potion x3 <font color='#ff6464'>(new)</font>"));
         Assert.That(text, Does.Contain("Cape &lt;A&gt; x1 +5<br>"), "the cape is still offered: not tagged");
-        Assert.That(text, Does.Contain(RemovedHeader + "</font><br><font color='#ff6464'>Potion x30</font>"));
+        Assert.That(text, Does.Contain("<font color='#ff6464'>" + RemovedHeader + " Potion x30</font>"), "the removed items on one line");
         Assert.That(text, Does.Contain("200,000 mesos <font color='#ff6464'>(was 250,000)</font>"));
     }
 
@@ -83,5 +83,71 @@ public class TradeSummaryTests
         var text = Text(O(0, Sword), Offer.Empty, O(250_000), 0, Name);
         Assert.That(text, Does.Contain("0 mesos <font color='#ff6464'>(was 250,000)</font>"));
         Assert.That(text, Does.Contain(ChangedWarning).And.Contain(GetNothingWarning));
+    }
+
+    static Entry Item(int id, long uid) => new(id, 1, 0, 0, 1, uid);
+
+    [Test]
+    public void IdenticalItemsStackIntoOneRow()
+    {
+        var text = Text(O(0, Potions, Potions with { Uid = 600 }, Sword), Offer.Empty, null, 0, Name);
+        Assert.That(text, Does.Contain("Potion x60<br>Sword x1 +12, limit break 2"), "two potion stacks read as one row");
+        Assert.That(Lines(text).Count(l => l.Contains("Potion")), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ShortNamesAllShowAndLongOnesEndInAMoreRowWithinTheLineBudget()
+    {
+        static string N(Entry e) => "Thing " + e.ItemId;
+        var five = O(0, Enumerable.Range(10, 5).Select(i => Item(i, i)).ToArray());
+        var lines = Lines(Text(five, five, null, 0, N));
+        Assert.That(lines.Count(l => l.StartsWith("Thing", StringComparison.Ordinal)), Is.EqualTo(10), "short rows all fit");
+        Assert.That(lines, Has.None.Contains(" more"));
+
+        // the item table's longest name (70 characters): 3 counted lines a row
+        const string longest = "Premium Stabilization Rune (LV52/Dual-Wield, Top, Bottom) Exchange Box";
+        static Entry Big(int id) => new(id, 1, 15, 5, 5, id);
+        var give = O(999_999_999, Enumerable.Range(10, 5).Select(Big).ToArray());
+        var atLock = O(888_888_888, Enumerable.Range(20, 5).Select(Big).ToArray());
+        var get = O(1, Enumerable.Range(30, 5).Select(Big).ToArray());
+        var text = Text(give, get, atLock, 99_999_999, _ => longest, feeNote: "(Premium Discount)");
+        lines = Lines(text);
+        Assert.That(lines.Sum(TradeSummary.Lines), Is.LessThanOrEqualTo(MaxLines), "the whole text within the budget");
+        int t = Array.FindIndex(lines, l => l.Contains(GetHeader));
+        Assert.That(lines[t - 1], Is.EqualTo("999,999,999 mesos"));
+        Assert.That(lines[t - 2], Does.Match(@"^and \d more$"), "the give side's rows end in its more row");
+        Assert.That(lines.Single(l => l.StartsWith("and ", StringComparison.Ordinal) && l.Contains("(new)")), Does.Match(@"^and \d more <font"),
+            "the get side's hidden rows are new: its more row says so");
+        string removedLine = lines.Single(l => l.Contains(RemovedHeader));
+        Assert.That(TradeSummary.Lines(removedLine), Is.LessThanOrEqualTo(RemovedLines));
+        Assert.That(removedLine, Does.Contain(RemovedHeader + " " + longest + " x1 +15, limit break 5 " + More(4)));
+    }
+
+    [Test]
+    public void ARemovedLineWithNoRoomForANameCountsTheItems()
+    {
+        string huge = new string('w', 60) + " " + new string('w', 80);    // one name past the line's budget
+        var atLock = O(0, Enumerable.Range(20, 3).Select(i => Item(i, i)).ToArray());
+        var text = Text(Offer.Empty, O(5), atLock, 0, _ => huge);
+        Assert.That(text, Does.Contain(RemovedHeader + " 3 items</font>"));
+    }
+
+    [Test]
+    public void TheLineCountLeavesTagsOutAndCountsAnEntityOnce()
+    {
+        Assert.That(TradeSummary.Lines(null), Is.EqualTo(0));
+        Assert.That(TradeSummary.Lines(""), Is.EqualTo(1));
+        Assert.That(TradeSummary.Lines("<font color='#ff6464'>" + new string('a', CharsPerLine) + "</font>"), Is.EqualTo(1));
+        Assert.That(TradeSummary.Lines(new string('a', CharsPerLine - 1) + "&amp;"), Is.EqualTo(1));
+        Assert.That(TradeSummary.Lines(new string('a', CharsPerLine + 1)), Is.EqualTo(2));
+    }
+
+    [Test]
+    public void TheFeeNoteFollowsTheFee()
+    {
+        Assert.That(Text(Offer.Empty, O(50_000), null, 2_500, Name, feeNote: "(Premium Discount)"),
+            Does.Contain("50,000 mesos (fee 2,500) (Premium Discount)"));
+        Assert.That(Text(Offer.Empty, O(50_000), null, 0, Name, feeNote: "(Premium Discount)"),
+            Does.Contain("50,000 mesos<br>").Or.EndsWith("50,000 mesos"), "no fee, no note");
     }
 }

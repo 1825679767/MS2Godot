@@ -7076,10 +7076,11 @@ public partial class LiveSession : Node
                 n++;
             }
         }
-        // MS2_LIVE_TRADE: "ask:<name>[:<mesos>[:<item id>]]" waits for that player in the field and asks through the popup
-        // menu's Trade; "answer[:<mesos>[:<item id>]]" accepts the request box. The items added are the held ones of that id
-        // (any held item without one). Round one: the asker adds two items and takes the first back off, the answerer adds
-        // one; both lock with the mesos and, once the movie's Confirm is on, click it; the trade summary box is answered OK.
+        // MS2_LIVE_TRADE: "ask:<name>[:<mesos>[:<item ids>[:<items>]]]" waits for that player in the field and asks through
+        // the popup menu's Trade; "answer[:<mesos>[:<item ids>[:<items>]]]" accepts the request box. The items added are the
+        // held ones of those ids ("a+b+c", taken in turn; any held item without one; one the inventory may not trade is
+        // skipped). Round one: the asker adds two items and takes the first back off, the answerer adds one (with <items>
+        // above 0 each side adds that many: a long offer for the summary's line budget); both lock with the mesos and, once the movie's Confirm is on, click it; the trade summary box is answered OK.
         // Round two (after the first trade closed): the asker asks again, adds an item and locks; the answerer then adds one
         // (the server unlocks both) and both lock again, so the asker's summary box warns of the changed offer; the asker
         // cancels the box, then the trade. The bags and mesos are logged before and after each round, the
@@ -7090,7 +7091,10 @@ public partial class LiveSession : Node
             var parts = tradeRun.Split(':');
             bool ask = parts[0] == "ask";
             string mesos = parts.Length > (ask ? 2 : 1) ? parts[ask ? 2 : 1] : "0";
-            int tradeItem = parts.Length > (ask ? 3 : 2) && int.TryParse(parts[ask ? 3 : 2], out int ti) ? ti : 0;
+            int[] tradeItems = parts.Length > (ask ? 3 : 2)
+                ? parts[ask ? 3 : 2].Split('+').Select(x => int.TryParse(x, out int ti) ? ti : 0).ToArray() : new[] { 0 };
+            int tradeItem = tradeItems[0];
+            int items = parts.Length > (ask ? 4 : 3) && int.TryParse(parts[ask ? 4 : 3], out int ai) ? ai : 0;
             int TableCount() => th.TradeTableText().Split(", ", System.StringSplitOptions.RemoveEmptyEntries).Length;
             await Frames(240);
             GD.Print($"live: trade: bag before: {th.BagText()}");
@@ -7117,12 +7121,13 @@ public partial class LiveSession : Node
             }
             // the n-th held item, or the next one while an item does not go on the table (a bound or untradable one stays
             // in the bag with its notice)
-            async Task Add(int n)
+            async Task Add(int n, int itemId = -1)
             {
+                if (itemId < 0) itemId = tradeItem;
                 string before = th.TradeTableText();
                 for (int k = n; k < n + 16; k++)
                 {
-                    long uid = th.TradeRightClickItem(k, tradeItem);
+                    long uid = th.TradeRightClickItem(k, itemId);
                     await Frames(60);
                     if (uid != 0 && MessageBoxLayer.Instance?.Shown == true) { GD.Print("live: trade: box after the right-click, OK"); MessageBoxLayer.Instance.Click(0); }
                     await Frames(120);
@@ -7182,12 +7187,20 @@ public partial class LiveSession : Node
             {
                 if (ask)
                 {
-                    await Add(0);
-                    await Add(0);   // an added item leaves the bag: the next one is the first held again
-                    th.TradeRemoveMine(0);
-                    await Frames(120);
-                    GD.Print($"live: trade: took slot 0 back, table {th.TradeTableText()}");
+                    if (items > 0)
+                    {
+                        for (int i = 0; i < items; i++) await Add(0, tradeItems[i % tradeItems.Length]);   // an added item leaves the bag
+                    }
+                    else
+                    {
+                        await Add(0);
+                        await Add(0);
+                        th.TradeRemoveMine(0);
+                        await Frames(120);
+                        GD.Print($"live: trade: took slot 0 back, table {th.TradeTableText()}");
+                    }
                 }
+                else if (items > 0) { await Frames(240); for (int i = 0; i < items; i++) await Add(0, tradeItems[i % tradeItems.Length]); await Frames(240); }
                 else { await Frames(240); await Add(0); await Frames(240); }   // the asker locks first
                 await LockBoth();
                 await Frames(60);

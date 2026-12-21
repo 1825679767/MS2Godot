@@ -615,6 +615,9 @@ public sealed partial class GameTables
     /// <summary>CStringTable::FUN_141811980(1, id): the item name (string table 1, itemname.xml), "" when unknown; names
     /// holding "$" get the object words (e.g. "$map:02000302$ Treasure Key"), as CStringTable::Load @0x141810f70 does for
     /// every table at load (stringtable.cpp:640).</summary>
+    /// <summary>Every item name in the table (the tests' longest-name checks).</summary>
+    internal IEnumerable<string> ItemNames => itemNames.Values;
+
     public string ItemName(int id)
     {
         var key = id.ToString(CultureInfo.InvariantCulture);

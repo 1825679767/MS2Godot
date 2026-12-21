@@ -147,7 +147,8 @@ public partial class HudScene
     public void TradeAsk(long characterId) => Trades?.RequestTrade(characterId);
 
     /// <summary>
-    /// Scripted runs: the inventory opened on the tab of the <paramref name="n"/>th held item (counting the tabs in order),
+    /// Scripted runs: the inventory opened on the tab of the <paramref name="n"/>th held item that may be traded (counting
+    /// the tabs in order; one the inventory's CanTradeItem refuses is logged and skipped),
     /// and that item right-clicked (InvenSlot's use: with the trade dialog at the head, TryAddToTrade); a count box that
     /// follows is answered by the caller. 0 when there is no such item, else its uid.
     /// </summary>
@@ -162,7 +163,13 @@ public partial class HudScene
             var cells = view.Cells(inventory.Tabs[t].Tab);
             for (int i = 0; i < cells.Count; i++)
             {
-                if (cells[i].Empty || (itemId != 0 && cells[i].ItemId != itemId) || n-- > 0) continue;
+                if (cells[i].Empty || (itemId != 0 && cells[i].ItemId != itemId)) continue;
+                if (inventory.FindItem(cells[i].Uid) is { } held && inventory.TradeLimitNotice(held) is { } why)
+                {
+                    GD.Print($"live: trade: item {cells[i].ItemId} (tab {inventory.Tabs[t].Tab} slot {i}) may not be traded, skipped ({why})");
+                    continue;
+                }
+                if (n-- > 0) continue;
                 inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", t);
                 GD.Print($"live: trade: right-click item {cells[i].ItemId} x{cells[i].Amount} (tab {inventory.Tabs[t].Tab} slot {i})");
                 inventory.OnCallback("notifySlotUse", new object[] { Ms2.Ui.Hud.InventoryController.SlotName(i), 1 });
