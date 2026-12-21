@@ -181,6 +181,30 @@ class PackageCheckTest(unittest.TestCase):
         self.assert_fails(bad, "ui/skin.svg.import: not on the pack allow-list")
         self.assert_fails(bad, ".godot/imported/skin.svg-0123456789abcdef.ctex: not on the pack allow-list")
 
+    def test_pad_prompt_glyphs_pass_only_when_tracked(self):
+        glyphs = {
+            **GOOD_PCK,
+            "ui/pad_prompts/License.txt": b"Input Prompts (1.5A)\nLicense: (Creative Commons Zero, CC0)\n",
+            "ui/pad_prompts/switch/switch_button_zl.svg.import": b"[remap]\nimporter=\"texture\"\n",
+            "ui/pad_prompts/switch2/switch_button_zl.svg.import": b"[remap]\nimporter=\"texture\"\n",
+            ".godot/imported/switch_button_zl.svg-0123456789abcdef0123456789abcdef.ctex": b"GST2\0\0\0\0",
+            ".godot/imported/switch_button_zl.svg-fedcba9876543210fedcba9876543210.ctex": b"GST2\0\0\0\0",
+        }
+        tracked = {"scripts/Main.cs", "scenes/main.tscn", "ui/pad_prompts/License.txt",
+                   "ui/pad_prompts/switch/switch_button_zl.svg", "ui/pad_prompts/switch2/switch_button_zl.svg"}
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "ok"), pck_files=glyphs), tracked=tracked))
+        # a texture of a glyph not tracked under ui/pad_prompts, and any glyph texture without the tracked list
+        stray = {**glyphs, ".godot/imported/skin.svg-0123456789abcdef0123456789abcdef.ctex": b"GST2\0\0\0\0"}
+        bad = self.run_check(export(os.path.join(self.root, "stray"), pck_files=stray), tracked=tracked)
+        self.assertEqual(1, len(bad), bad)
+        self.assert_fails(bad, ".godot/imported/skin.svg-0123456789abcdef0123456789abcdef.ctex: not on the pack allow-list")
+        bad = self.run_check(export(os.path.join(self.root, "norepo"), pck_files=glyphs))
+        self.assert_fails(bad, ".godot/imported/switch_button_zl.svg-0123456789abcdef0123456789abcdef.ctex: not on the pack allow-list")
+        # a glyph import whose SVG is not tracked fails as any untracked pack entry
+        bad = self.run_check(export(os.path.join(self.root, "untracked"), pck_files=glyphs),
+                             tracked=tracked - {"ui/pad_prompts/switch2/switch_button_zl.svg"})
+        self.assert_fails(bad, "ui/pad_prompts/switch2/switch_button_zl.svg.import: not a file tracked in game/")
+
     def test_font_under_another_name_fails(self):
         font = b"\x00\x01\x00\x00" + struct.pack(">HHHH", 12, 128, 3, 64) + b"\0" * 52
         bad = self.run_check(export(self.root, pck_files={**GOOD_PCK, "ui/font.res": font}))

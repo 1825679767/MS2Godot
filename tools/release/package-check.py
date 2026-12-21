@@ -119,6 +119,11 @@ SHIPPED_BRANDING = {
     "branding/ms2-cube-right-s.png",
     "branding/ms2-cube-top-2.png",
 }
+# Pad button glyphs (Kenney Input Prompts, CC0 1.0, licence in game/ui/pad_prompts/License.txt; our own SVGs, no game
+# assets): the licence and each glyph's .import go in the pack, and the texture Godot imports a glyph to is allowed only
+# for the name of a glyph tracked under game/ui/pad_prompts (needs --repo; see pad_prompt_texture)
+PAD_PROMPTS = "ui/pad_prompts/"
+PAD_PROMPT_PCK = [PAD_PROMPTS + "License.txt", PAD_PROMPTS + "*/*.svg.import"]
 # the Godot pack: the project's scenes, scripts (their paths only: dotnet/include_scripts_content=false), shaders and
 # settings, and the files Godot writes for them
 PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin",
@@ -129,7 +134,8 @@ PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cac
        "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres",
        "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt",
        *sorted(SHIPPED_BRANDING),
-       *[f"{p}.import" for p in sorted(SHIPPED_BRANDING)]]
+       *[f"{p}.import" for p in sorted(SHIPPED_BRANDING)],
+       *PAD_PROMPT_PCK]
 # SIL OFL 1.1 Condition 2: a release package shipping Fira Sans Regular carries its copyright notice and full OFL 1.1 text
 # in THIRD-PARTY-NOTICES.txt; compared with whitespace folded
 OFL_NOTICE = ["Digitized data copyright 2012-2018: The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.",
@@ -446,6 +452,16 @@ def deps_assets(e):
         return None
 
 
+def pad_prompt_texture(name, tracked):
+    """.godot/imported/<glyph>.svg-<path hash>.ctex of a glyph tracked under game/ui/pad_prompts/ (two sets share a
+    file name, the hash tells them apart); without the tracked list no such texture passes."""
+    pre = ".godot/imported/"
+    if tracked is None or not name.startswith(pre) or not name.endswith(".ctex"):
+        return False
+    base = name[len(pre):].rsplit("-", 1)[0]
+    return base.endswith(".svg") and any(p.startswith(PAD_PROMPTS) and p.rsplit("/", 1)[-1] == base for p in tracked)
+
+
 def check_pck(e, tracked):
     data = e.data()
     try:
@@ -469,7 +485,7 @@ def check_pck(e, tracked):
             bad.append(f"{where}: {why}")
         elif match(name, DEV_SCENES):
             bad.append(f"{where}: a test or probe scene (the export presets leave these out)")
-        elif not match(name, PCK):
+        elif not match(name, PCK) and not pad_prompt_texture(name, tracked):
             bad.append(f"{where}: not on the pack allow-list (tools/release/package-check.py)")
         elif name.endswith(".cs") and GENERATED_MARK in data[off:off + size]:
             bad.append(f"{where}: generated UI code")
