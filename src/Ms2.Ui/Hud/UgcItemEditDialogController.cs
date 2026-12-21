@@ -821,7 +821,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public bool HasBagRoom(int itemId)
     {
         int tab = ItemTab(itemId);
-        if (tab < 0 || tab >= 15 || EmptySlotCount(tab) >= 1) return true;
+        if (!Ms2.Net.Packets.ItemBook.IsCategory(tab) || EmptySlotCount(tab) >= 1) return true;
         Msg(ClientFormat.Format(Model.Tables.Common(0xa01) ?? "", InventoryTabName(tab), 1));
         return false;
     }

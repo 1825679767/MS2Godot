@@ -173,7 +173,7 @@ public sealed class PaybackDialogController : UiController
             return;
         }
         int tab = ItemTab(item.Data.Id);
-        if (tab >= 0 && tab < 15 && EmptySlotCount(tab) < 1)
+        if (Ms2.Net.Packets.ItemBook.IsCategory(tab) && EmptySlotCount(tab) < 1)
         {
             ShowBox(MessageBoxQueue.Create(0, ClientFormat.Format(Model.Tables.Common(0xa01) ?? "", InventoryTabName(tab), 1), null, ""));
             return;

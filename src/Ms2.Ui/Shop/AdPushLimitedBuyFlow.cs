@@ -284,18 +284,19 @@ public sealed class AdPushLimitedBuyFlow
         }
     }
 
-    /// <summary>FUN_140ebcc20 (uimeratmarketcommon.cpp:426-455): counts required slots per inventory tab (0..14); box 0xa01 if short.</summary>
+    /// <summary>FUN_140ebcc20 (uimeratmarketcommon.cpp:426-455): counts required slots per inventory tab (0..14, and the
+    /// extended dialect's instrument and score tabs: <see cref="Ms2.Net.Packets.ItemBook.IsCategory"/>); box 0xa01 if short.</summary>
     bool HasBagRoom(List<int> itemIds)
     {
-        var need = new int[15];
+        var need = new int[Ms2.Net.Packets.ItemBook.Tabs];
         for (int i = 0; i < itemIds.Count; i++)
         {
             int id = itemIds[i];
             if (id == 0) continue;
             int tab = ItemTab(id);
-            if (tab >= 0 && tab < 15) need[tab]++;
+            if (Ms2.Net.Packets.ItemBook.IsCategory(tab)) need[tab]++;
         }
-        for (int tab = 0; tab < 15; tab++)
+        for (int tab = 0; tab < need.Length; tab++)
         {
             if (need[tab] > 0 && EmptySlotCount(tab) < need[tab])
             {

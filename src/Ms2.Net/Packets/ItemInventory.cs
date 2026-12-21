@@ -256,9 +256,11 @@ public sealed class ItemBook {
         return false;
     }
     /// <summary>Mode 3's uid 0 entry: Unk_Inventory::GetItemAt(tab, slot) (inventory.cpp:929, categories 0-14 only) of the dialog's
-    /// tab; <paramref name="gone"/> is the item the first entry took out of the bag (RemoveItem) before this lookup.</summary>
+    /// tab; <paramref name="gone"/> is the item the first entry took out of the bag (RemoveItem) before this lookup. The extended
+    /// dialect's client hooks the GMS2 lookup (its GetItemBySlot replacement reads its own slot list for wire tabs 17 and 18 and
+    /// passes every other tab on), so the instrument and score tabs answer too; a stock session never selects either tab.</summary>
     void RaiseMovedFrom(short slot, EquipItem gone) {
-        if (Removed == null || TabOf == null || SelectedTab?.Invoke() is not int tab || (uint) tab >= SurvivalTab) return;
+        if (Removed == null || TabOf == null || SelectedTab?.Invoke() is not int tab || !IsCategory(tab)) return;
         foreach (var i in items.Values)
             if (i != gone && i.InventorySlot == slot && TabOf(i.Id) == tab) { Removed(i, true); return; }
     }
@@ -292,6 +294,11 @@ public sealed class ItemBook {
     /// <summary>The GMS2 survival tab (wire 14, the tab rule's property@survival items, @0x140344be0); the KMS2 client has no
     /// such category, and no KMS2 item is filed there.</summary>
     public const int SurvivalTab = 15;
+    /// <summary>A tab the client's per-category lookups answer (the KMS2 client's 0-14: empty slot counts, GetItemAt,
+    /// GetItemUidsInCategory): the 15 categories, and on the extended dialect the instrument and score tabs, which its client's
+    /// hooks of the GMS2 lookups answer for wire 17 and 18 (CheckSlotRange, GetItemBySlot, CountEmptySlots, GetUidsInTab).
+    /// Survival stays out. A stock session never files an item in the instrument or score tab, so there it is 0-14.</summary>
+    public static bool IsCategory(int tab) => (uint) tab < SurvivalTab || tab is InstrumentTab or ScoreTab;
     /// <summary>The extended dialect's instrument tab (wire 17): its client files a type 10, subtype 20 item of property@category
     /// "instrument" there (<see cref="Gms2InventoryTab.FromWire"/>).</summary>
     public const int InstrumentTab = 16;

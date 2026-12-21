@@ -55,6 +55,9 @@ public class SessionResetTests
         Assert.That(resetMethod.Groups["body"].Value, Does.Contain("CancelPendingMove()"), "ResetSessionCaches must cancel pending server moves");
         Assert.That(resetMethod.Groups["body"].Value, Does.Contain("Migrating = false"), "ResetSessionCaches must clear Migrating");
 
+        // The login server's dialect goes back to stock: the next login picks it again from its host.
+        Assert.That(sessionReset, Does.Contain("ServerDialects.Current = Ms2.Net.ServerDialect.Stock"), "session reset must drop the server dialect");
+
         // Must call KeyTable.Reset() (not ClearPages()) on relog.
         Assert.That(sessionReset, Does.Contain("KeyTable.Reset()"), "session reset must call KeyTable.Reset()");
         Assert.That(sessionReset, Does.Not.Contain("KeyTable.ClearPages()"), "session reset must not use ClearPages()");

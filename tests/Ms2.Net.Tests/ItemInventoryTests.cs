@@ -135,6 +135,19 @@ public class ItemInventoryTests {
         tab = 15; book.Apply(Read(book, w => { w.WriteByte(6); w.WriteShort(1); Item(w, 150000001, 14, 3, 1); }));
         Move(0, 3, 0, 0);                                   // the survival tab is no client category
         Assert.That(seen, Is.Empty);
+        // the extended dialect's instrument (16) and score (17) tabs: its client's slot lookup answers wire tabs 17 and 18
+        book.Apply(Read(book, w => { w.WriteByte(6); w.WriteShort(2); Item(w, 160000001, 15, 2, 1); Item(w, 170000001, 16, 4, 1); }));
+        tab = ItemBook.InstrumentTab; Move(0, 2, 0, 0);
+        Assert.That(seen, Is.EqualTo(new[] { (15L, true, (short) 2) }));
+        seen.Clear();
+        tab = ItemBook.ScoreTab; Move(0, 4, 0, 0);
+        Assert.That(seen, Is.EqualTo(new[] { (16L, true, (short) 4) }));
+    }
+
+    // The per-category lookups answer the KMS2 client's 0-14 and the extended dialect's instrument and score tabs, never survival.
+    [Test] public void CategoriesAreTheKmsOnesAndTheExtendedInstrumentAndScoreTabs() {
+        Assert.That(Enumerable.Range(-1, ItemBook.Tabs + 2).Where(ItemBook.IsCategory),
+            Is.EqualTo(Enumerable.Range(0, 15).Append(ItemBook.InstrumentTab).Append(ItemBook.ScoreTab)));
     }
 
     // CItem::FUN_140523c40 (item.cpp:2759) fails for an item without data: no body is read and nothing is added.

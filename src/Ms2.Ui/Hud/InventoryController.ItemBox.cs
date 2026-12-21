@@ -61,13 +61,14 @@ public sealed partial class InventoryController
         InventoryCount.FirstById(view, table, itemId) is { } e ? ToItem(e, table) : null;
 
     /// <summary>Unk_Inventory::GetItemUidsInCategory (@0x140a609a0, inventory.cpp:998) then FindItemByUid: the items of the
-    /// category's slots in slot order; none for a category outside 0..14.</summary>
+    /// category's slots in slot order; none for a category outside 0..14 (and the extended dialect's
+    /// instrument and score tabs, <see cref="ItemBook.IsCategory"/>).</summary>
     public IEnumerable<Item> CategoryItems(int category) => CategoryItems(View, Model?.Tables.Items, category);
 
     /// <summary><see cref="CategoryItems(int)"/> over a bag view (the client's one Unk_Inventory, the window open or not).</summary>
     public static IEnumerable<Item> CategoryItems(InventoryView view, ItemDataTable table, int category)
     {
-        if (category < 0 || category >= 15 || view == null || table == null) yield break;
+        if (!ItemBook.IsCategory(category) || view == null || table == null) yield break;
         foreach (var c in view.Cells(category))
             if (!c.Empty && view.FindByUid(c.Uid) is { } e && ToItem(e, table) is { } item) yield return item;
     }
