@@ -333,6 +333,19 @@ public class MarketBillDialogTests
         Assert.That((r.C.TabKey(), invoked), Is.EqualTo((false, new List<string>())), "a closed bill does not take the key");
     }
 
+    // Esc is not the bill's own key line: the dialog walk asks it (UIDialog::vfunc_13) and closes the bill.
+    [GameData]
+    [Test]
+    public void EscClosesTheBillThroughTheDialogWalk()
+    {
+        var r = new Rig();
+        UiController[] registry = { r.C };
+        Assert.That(r.C.EntityShown, Is.True, "shown");
+        Assert.That(Ms2.Ui.Hud.DialogGates.EscapeKey(registry), Is.True, "the walk takes Esc");
+        r.Settle();
+        Assert.That((r.C.IsClosed, r.Bought), Is.EqualTo((true, 0)), "closed, nothing bought");
+    }
+
     [GameData]
     [Test]
     public void ChangingAnOptionMovesTheSums()
