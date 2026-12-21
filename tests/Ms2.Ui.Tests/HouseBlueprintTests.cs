@@ -276,4 +276,89 @@ public class HouseBlueprintTests
         }));
         Assert.That(needs.Select(n => n.Missing), Is.EqualTo(new[] { 0, 1, 1 }));
     }
+
+    [Test]
+    public void WholeNeedsCountEveryCubeNotBuiltOutsideTheHouseToo()
+    {
+        var plan = new HouseBlueprintPlan(Plan3());
+        plan.Bind(new CubeCellMap());   // not in a house: every cell outside
+        Assert.That(plan.Needs(_ => 0), Is.Empty);
+        Assert.That(plan.Needs(id => id == Wall ? 1 : 0, whole: true), Is.EqualTo(new[]
+        {
+            new BlueprintNeed(Chair, 2, 0),
+            new BlueprintNeed(Wall, 2, 1),
+            new BlueprintNeed(Lamp, 1, 0),
+        }.OrderBy(n => n.ItemId)));
+
+        var map = House();
+        Assert.That(map.Place(CubeCell.Key(7, 0, 3), Item(Wall), Any), Is.True);   // built: not needed
+        plan.Bind(map);
+        var whole = plan.Needs(_ => 0, whole: true);
+        Assert.That(whole.Single(n => n.ItemId == Wall).Needed, Is.EqualTo(1));
+        Assert.That(whole.Single(n => n.ItemId == Chair).Needed, Is.EqualTo(2), "the chair above the walls still counts");
+        Assert.That(plan.Needs(_ => 0).Single(n => n.ItemId == Chair).Needed, Is.EqualTo(1), "in the house only the cells that fit");
+    }
+
+    static string Name(int id) => id switch { Wall => "Wall", Chair => "Chair <b>", _ => null };
+
+    [Test]
+    public void TheSaveBoxCountsTheCubesAndEscapesTheFileName()
+    {
+        Assert.That(HouseBlueprintText.Saved(1, 0, "a.ms2house"), Is.EqualTo("House layout saved: 1 cube.\na.ms2house"));
+        Assert.That(HouseBlueprintText.Saved(12, 2, "<x>.ms2house"),
+            Is.EqualTo("House layout saved: 12 cubes.\n2 cubes outside the area were left out.\n&lt;x&gt;.ms2house"));
+        Assert.That(HouseBlueprintText.LoadFailed("bad <i>"), Does.EndWith("\nbad &lt;i&gt;"));
+    }
+
+    [Test]
+    public void TheLoadBoxCountsTheStatesInTheOwnHouseAndListsTheMissingItems()
+    {
+        var map = House();
+        Assert.That(map.Place(CubeCell.Key(8, 0, 3), Item(Wall), Any, rotation: 0), Is.True);   // to turn
+        Assert.That(map.Place(CubeCell.Key(9, 2, 3), Item(Lamp), Any), Is.True);               // another item
+        var bp = new HouseBlueprint("My <font>house", 6, 5, Plan3().Cubes);
+        var plan = new HouseBlueprintPlan(bp);
+        plan.Bind(map);
+        var needs = plan.Needs(id => id == Wall ? 5 : 0);
+        string text = HouseBlueprintText.Loaded(plan, inOwnHouse: true, rejected: 1, needs, Name);
+        Assert.That(text, Is.EqualTo(
+            "House layout loaded: My &lt;font&gt;house\n" +
+            "5 cubes: 0 built, 2 to place, 1 to turn, 1 where other items stand, 1 outside this house.\n" +
+            "1 entry of the file was left out.\n" +
+            "Missing items:\nChair &lt;b&gt; x1\nItem 50300003 x1"));
+        Assert.That(HouseBlueprintText.MissingLines(needs, Name), Is.EqualTo(new[]
+        {
+            "House layout: items missing from your furnishing storage",
+            "Chair <b> x1 (needs 1, stored 0)",
+            "Item 50300003 x1 (needs 1, stored 0)",
+        }));
+    }
+
+    [Test]
+    public void TheLoadBoxAwayFromTheHouseGivesTheTotalAndCutsTheListAtFive()
+    {
+        var cubes = Enumerable.Range(0, 8).Select(i => new BlueprintCube(50400000 + i, i, 0, 0, 0)).ToArray();
+        var plan = new HouseBlueprintPlan(new HouseBlueprint("", 6, 5, cubes));
+        plan.Bind(null);
+        var needs = plan.Needs(_ => 0, whole: true);
+        Assert.That(needs, Has.Count.EqualTo(8));
+        string text = HouseBlueprintText.Loaded(plan, inOwnHouse: false, rejected: 0, needs, _ => null);
+        var lines = text.Split('\n');
+        Assert.That(lines[0], Is.EqualTo("House layout loaded"));
+        Assert.That(lines[1], Is.EqualTo("8 cubes. The plan shows in your own house."));
+        Assert.That(lines[2], Is.EqualTo("Missing items:"));
+        Assert.That(lines.Skip(3).Take(HouseBlueprintText.BoxItems), Is.EqualTo(Enumerable.Range(0, 5).Select(i => $"Item {50400000 + i} x1")));
+        Assert.That(lines[^1], Is.EqualTo("and 3 more (see the chat log)"));
+        Assert.That(HouseBlueprintText.MissingLines(needs, null), Has.Count.EqualTo(9));
+    }
+
+    [Test]
+    public void TheLoadBoxSaysTheStorageHoldsEverythingWhenNothingIsMissing()
+    {
+        var plan = new HouseBlueprintPlan(new HouseBlueprint("x", 6, 5, new[] { new BlueprintCube(Wall, 0, 0, 1, 0) }));
+        plan.Bind(House());
+        var needs = plan.Needs(_ => 3);
+        Assert.That(HouseBlueprintText.Loaded(plan, true, 0, needs, Name), Does.EndWith("\nYour furnishing storage holds every item still needed."));
+        Assert.That(HouseBlueprintText.MissingLines(needs, Name), Is.Empty);
+    }
 }

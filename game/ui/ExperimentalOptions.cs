@@ -722,6 +722,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             case "export_settings": SettingsBackupDialog.OpenExport(); break;
             case "import_settings": SettingsBackupDialog.OpenImport(); break;
+            case "export_house_layout": HouseLayoutFiles.OpenExport(); break;
+            case "import_house_layout": HouseLayoutFiles.OpenImport(); break;
+            case "clear_house_layout": HouseLayoutFiles.Clear(); break;
         }
     }
 

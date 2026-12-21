@@ -205,6 +205,7 @@ public sealed partial class FieldCubes : Node
         if (cells.Bounds != null) OnArea();
         // the cubes a 0x11 or a 0x1b sent away before the field was ready
         foreach (int key in cells.AwayKeys) SetAway(key, true);
+        AttachPlan();   // the loaded house layout plan (FieldCubes.Plan)
     }
 
     // the field's end (see the class summary): the spaces free their run-time bodies themselves, nothing is rebuilt on a re-entry
@@ -219,6 +220,7 @@ public sealed partial class FieldCubes : Node
         ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
         turns.Clear();
         DetachAnimatedTracker();
+        DetachPlan();
     }
 
     List<(int, Ms2.Net.Packets.CubeItemInfo)> PlacedItems()

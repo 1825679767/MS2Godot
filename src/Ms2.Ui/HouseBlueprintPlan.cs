@@ -149,13 +149,14 @@ public sealed class HouseBlueprintPlan
     /// <summary>
     /// The items the plan still needs: per item, the cells inside the house that do not hold it yet (pending or taken by
     /// another item; a cube at the wrong rotation only needs turning), with the count <paramref name="stored"/> gives (the
-    /// furnishing storage's, <see cref="Hud.FurnishingStock.StoredCount"/>). Sorted by item id.
+    /// furnishing storage's, <see cref="Hud.FurnishingStock.StoredCount"/>). Sorted by item id. <paramref name="whole"/>:
+    /// every cube not built yet, those outside the house too (the plan before the player is in their house).
     /// </summary>
-    public List<BlueprintNeed> Needs(Func<int, int> stored)
+    public List<BlueprintNeed> Needs(Func<int, int> stored, bool whole = false)
     {
         var needed = new SortedDictionary<int, int>();
         for (int i = 0; i < states.Length; i++)
-            if (states[i] is BlueprintCellState.Pending or BlueprintCellState.Occupied)
+            if (states[i] is BlueprintCellState.Pending or BlueprintCellState.Occupied || (whole && states[i] == BlueprintCellState.Outside))
             {
                 int id = Blueprint.Cubes[i].ItemId;
                 needed[id] = needed.GetValueOrDefault(id) + 1;
