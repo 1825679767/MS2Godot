@@ -345,8 +345,6 @@ public partial class AmbientSounds : Node3D
     void FadeOutOnLeave()
     {
         if (GetTree()?.Root is not { } root || !root.IsInsideTree()) return;
-        float busGain = Ms2.Formats.Options.SoundMix.Shared.Gain(Ms2.Formats.Options.SoundFades.EnvironmentCategory);
-        if (busGain <= 1e-6f) return;
         FadeOutHost host = null;
         int carried = 0;
         foreach (var s in sounds.Values)
@@ -354,7 +352,9 @@ public partial class AmbientSounds : Node3D
             var p = s.Player;
             if (p == null || !IsInstanceValid(p) || p.Stream == null || !s.On || Past(s)) continue;
             if (!p.Playing && !p.StreamPaused) continue;
-            float startLinear = Mathf.DbToLinear(p.VolumeDb) * busGain;
+            // the level it had on its own bus chain (environment, or combat then effect for an effect-slot combat sound);
+            // Master's background scale goes on applying after the move to Master
+            float startLinear = Mathf.DbToLinear(p.VolumeDb) * SoundBuses.ChainGain(p.Bus);
             if (startLinear <= 1e-6f) continue;
             host ??= EnsureFadeOutHost(root);
             if (host == null) return;

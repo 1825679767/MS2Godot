@@ -86,6 +86,7 @@ public static class SoundBuses
             AudioServer.SetBusVolumeDb(CombatBusIndex, c <= 1e-6f ? -80f : Mathf.LinearToDb(c));
         }
         else GD.PushWarning("audio: the combat bus is missing (default_bus_layout.tres)");
+        NightMode.SyncThreshold();   // the main volume sits on the category buses, before the compressor
         appliedVersion = mix.Version;
         appliedMovieVolume = movie;
         appliedBgScale = bg;
@@ -129,6 +130,22 @@ public static class SoundBuses
         int b = AudioServer.GetBusIndex(bus);
         if (b < 0) return 1f;
         return AudioServer.IsBusMute(b) ? 0f : Mathf.DbToLinear(AudioServer.GetBusVolumeDb(b));
+    }
+
+    /// <summary>The gain a sound on <paramref name="bus"/> gets from the buses on its way to Master, Master excluded: its
+    /// bus and every bus it sends into (the combat bus, then the effect bus), 0 when one of them is muted. For the logs
+    /// and the ambient fade out's start level.</summary>
+    public static float ChainGain(StringName bus)
+    {
+        int b = AudioServer.GetBusIndex(bus);
+        float g = 1f;
+        for (int hops = 0; b > 0 && hops < 8; hops++)
+        {
+            if (AudioServer.IsBusMute(b)) return 0f;
+            g *= Mathf.DbToLinear(AudioServer.GetBusVolumeDb(b));
+            b = AudioServer.GetBusIndex(AudioServer.GetBusSend(b));
+        }
+        return g;
     }
 
     /// <summary>One line with every bus's gain, for the live check.</summary>

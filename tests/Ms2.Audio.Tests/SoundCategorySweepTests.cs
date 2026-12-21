@@ -154,6 +154,21 @@ public class SoundCategorySweepTests
     }
 
     [Test]
+    public void TheMainVolumeRidesAlongForTheNightModeThreshold()
+    {
+        var mix = new SoundMix();
+        Assert.That(mix.MainVolume, Is.EqualTo(1f), "full before any apply");
+        var o = Options();
+        int v = mix.Version;
+        mix.Apply(SoundVolumes.From(o, false, true));
+        Assert.That(mix.MainVolume, Is.EqualTo(0.8f).Within(1e-6f), "main step 8");
+        Assert.That(mix.Version, Is.GreaterThan(v), "an apply is a change the buses (and the threshold) pick up");
+        o.MainSoundStep = 3;
+        mix.Apply(SoundVolumes.From(o, false, true));
+        Assert.That(mix.MainVolume, Is.EqualTo(0.3f).Within(1e-6f), "main step 3");
+    }
+
+    [Test]
     public void EffectsOffMusicOnThenTheOtherWay()
     {
         var mix = new SoundMix();

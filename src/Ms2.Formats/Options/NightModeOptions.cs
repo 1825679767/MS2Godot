@@ -18,10 +18,27 @@ public static class NightModeOptions
     public const float Ratio = 1.5f;
     /// <summary>Make-up gain: what stays under the threshold (speech, ambience) comes back 6 dB louder.</summary>
     public const float MakeupDb = 6f;
-    /// <summary>1 ms attack, short enough to catch a hit's first transient.</summary>
-    public const float AttackUs = 1000f;
+    /// <summary>0.2 ms attack: the gain is down within a hit's first transient, so the make-up gain does not land on it
+    /// first (1 ms let a near full-scale hit through louder than it came in for ~2 ms).</summary>
+    public const float AttackUs = 200f;
     /// <summary>200 ms release: the gain comes back between hits without pumping speech.</summary>
     public const float ReleaseMs = 200f;
+
+    /// <summary>The fade in and out of a toggle (the compressor's Mix from 0 to 1 and back), so turning it on or off
+    /// changes the gain smoothly instead of clicking.</summary>
+    public const float RampSeconds = 0.1f;
+
+    /// <summary>The lowest threshold <see cref="ThresholdFor"/> gives (the main volume at 0 or near it).</summary>
+    public const float MinThresholdDb = -60f;
+
+    /// <summary>The threshold for the main volume <paramref name="mainVolume"/> (0..1, the main step over 10). The main
+    /// volume scales every category bus, which come before Master's effects, so the compressor hears the mix that much
+    /// quieter: the threshold moves down with it and a quiet main volume compresses the same content as a full one.</summary>
+    public static float ThresholdFor(float mainVolume)
+    {
+        if (!(mainVolume > 1e-3f)) return MinThresholdDb;
+        return MathF.Max(MinThresholdDb, ThresholdDb + 20f * MathF.Log10(MathF.Min(mainVolume, 1f)));
+    }
 
     /// <summary>The engine's factor on the dB excess before the ratio (audio_effect_compressor.cpp).</summary>
     public const float EngineOverFactor = 2.08136898f;

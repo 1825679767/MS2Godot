@@ -29,6 +29,9 @@ public sealed class SoundMix
     public float MusicVolume => volume[2];
     /// <summary>The movie volume of the last apply (<see cref="SoundVolumes.MovieVolume"/>).</summary>
     public float MovieVolume { get; private set; } = 1f;
+    /// <summary>The main volume of the last apply (<see cref="SoundVolumes.MainVolume"/>, 0..1): already folded into every
+    /// category volume; the night mode compressor's threshold follows it (NightModeOptions.ThresholdFor).</summary>
+    public float MainVolume { get; private set; } = 1f;
     /// <summary>The app has the focus (g_bAppActive, windowservice.cpp:801-831).</summary>
     public bool AppActive { get; private set; } = true;
     /// <summary>Optional background volume percentage (0..100; 100 = unchanged when unfocused with PlayAll on).</summary>
@@ -90,6 +93,7 @@ public sealed class SoundMix
     {
         for (int i = 0; i < CategoryCount; i++) volume[i] = v.Category[i];
         MovieVolume = v.MovieVolume;
+        MainVolume = v.MainVolume;
         mutedByBackground = !AppActive && v.AllMute;
         SetAllMute(v.AllMute);
     }
