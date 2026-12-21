@@ -172,4 +172,23 @@ public class MusicCarryTests
         Assert.That(ambient, Does.Contain("void FadeOutOnLeave()"),
             "AmbientSounds must create FadeOutHost lazily in FadeOutOnLeave");
     }
+
+    [Test]
+    public void AmbientFadeOutStartsAtFadeStartLinear()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found");
+        string ambient = File.ReadAllText(Path.Combine(dir!.FullName, "game", "audio", "AmbientSounds.cs"));
+
+        int start = ambient.IndexOf("void FadeOutOnLeave()", StringComparison.Ordinal);
+        int end = ambient.IndexOf("/// <summary>Set when the node left with its field", start, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0));
+        Assert.That(end, Is.GreaterThan(start));
+        string body = ambient[start..end];
+        Assert.That(body, Does.Contain("FadeStartLinear(p.VolumeDb, p.Bus)"),
+            "a leaving ambient voice starts its fade at FadeStartLinear (own volume times its bus chain)");
+        Assert.That(body, Does.Not.Contain("DbToLinear"),
+            "FadeOutOnLeave must not compute its own start level inline: the bus chain gain would be missed");
+    }
 }
