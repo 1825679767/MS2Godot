@@ -31,7 +31,8 @@ public partial class NpcMoveCheck : Node3D
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var table = new Ms2.Formats.World.NpcTable(packs);
-        var npcs = new NpcLayer(packs, builder, table, this);
+        // a fixed seed: the action names an npc draws (rand() % count) decide which sequence's emo_ keys show its face first
+        var npcs = new NpcLayer(packs, builder, table, this) { Rand = new System.Random(1327) };
         int npcId = 0;
         foreach (int id in new[] { 21000001, 21000002, 21000003, 11000001 })
             if (table.Find(id) != null) { npcId = id; break; }
@@ -181,9 +182,13 @@ public partial class NpcMoveCheck : Node3D
         Block(300, 100);
         npcs.Process(0.016f);
         // the first pass of the moving npc fills its caches once (its face's first frames: their textures, the textures'
-        // Variants and the frames' entries, about 3.4 KB over frames 27-145, nothing after); the window after it allocates nothing
+        // Variants and the frames' entries, about 3.4 KB over the ~120 frames after the face first shows, nothing after); the
+        // warm-up runs 400 frames and on until the face has shown a frame (a sequence without emo_ keys shows none), then 200
+        // more, so the window after it measures the steady pass
         long w0 = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 0; k < 400; k++) npcs.Process(0.016f);
+        int warmFrames = 0;
+        while (warmFrames < 400 || (warmFrames < 2000 && (npcs.FaceTextureOf(1)?.FrameTexturesHeld ?? 1) == 0)) { npcs.Process(0.016f); warmFrames++; }
+        for (int k = 0; k < 200; k++) npcs.Process(0.016f);
         long warm = System.GC.GetAllocatedBytesForCurrentThread() - w0;
         int faceFrames = npcs.FaceTextureOf(1)?.FrameTexturesHeld ?? 0;
         long a0 = System.GC.GetAllocatedBytesForCurrentThread();
@@ -197,7 +202,7 @@ public partial class NpcMoveCheck : Node3D
             Check(faceFrames == 0 || faceTex.FrameTexturesHeld == 0, $"the look left the tree with {faceTex.FrameTexturesHeld} face frames still kept");
             rootParent.AddChild(root);
         }
-        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the 400 before (face frames cached {faceFrames})";
+        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the {warmFrames + 200} before (face frames cached {faceFrames})";
         AfterFrames(npcs, npcId, fails, head);
     }
 
