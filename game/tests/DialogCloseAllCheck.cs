@@ -384,6 +384,16 @@ public partial class DialogCloseAllDriver : Node
         // a route's opens: the always-on ones too (after the others: a route's own window comes first)
         var fresh = OpenDialogs(true).Where(d => !before.Contains(d) && d.EntityShown).OrderBy(d => d.AlwaysOn).ToList();
         if (k.Controller != null) fresh = fresh.Where(d => d.GetType() == k.Controller).ToList();
+        else if (fresh.Count > 1)
+        {
+            // the route's own window (ToggleFittingDoll: the doll) before the windows its open side-opens: the doll's
+            // OnLoadComplete opens the inventory (uifittingdolldialog.cpp:271-285) and its close (vfunc_67, :206-213) leaves
+            // it open, so a companion read as the case's window would fail the route's Toggle close, which closes the doll
+            // only; a route whose own window is not among its opens keeps the first one, as before
+            var stem = RouteStem(k.Name);
+            int own = fresh.FindIndex(d => d.GetType().Name == stem + "Controller" || d.GetType().Name == stem + "DialogController");
+            if (own > 0) { var w = fresh[own]; fresh.RemoveAt(own); fresh.Insert(0, w); }
+        }
         if (fresh.Count == 0) { why = k.Controller == null ? "opened no dialog offline" : "did not open " + k.Controller.Name + " again"; return false; }
         c = fresh[0];
         m = MovieOf(c);
