@@ -79,6 +79,29 @@ CEF_NOTICE = ["Copyright (c) 2008-2020 Marshall A. Greenblatt. Portions Copyrigh
               "Neither the name of Google Inc. nor the name Chromium Embedded Framework nor the names of its contributors",
               "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES",
               "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."]
+# third-party code linked into a package's own binaries whose licence asks for its text in the notices: name -> phrases
+# that must be there (white space folded). A link alone is not the text
+LINKED_NOTICE = {
+    "FAST noise (engine/patches)": [
+        "Copyright (c) 2023 Electronic Arts Inc. All rights reserved.",
+        "Redistributions in binary form must reproduce the above copyright notice",
+        "Neither the name of Electronic Arts, Inc. (\"EA\") nor the names of its contributors",
+        "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES",
+        "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."],
+    "MIT": [
+        "Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).",
+        "Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.",
+        "Copyright (c) .NET Foundation and Contributors",
+        "Copyright (c) 2017 Milosz Krajewski",
+        "Copyright (c) 2018 Mark Heath, Andrew Ward & Contributors",
+        "The above copyright notice and this permission notice shall be included in all copies or substantial portions",
+        "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED"],
+}
+LINKED_NOTICE_WINDOWS = {
+    "Mesa NIR": ["Copyright (c) 2014 Connor Abbott", "Copyright (c) Microsoft Corporation"],
+    "mingw-w64": ["Copyright (c) 2011 mingw-w64 project", "Neither the name of Lockless Inc. nor the names of its contributors",
+                  "Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project"],
+}
 DATA_DIR = {"linux": "data_MS2Godot_linuxbsd_x86_64", "windows": "data_MS2Godot_windows_x86_64"}
 
 # the .NET folder: the runtime (framework assemblies and native libraries), our assemblies and their packages
@@ -434,6 +457,9 @@ def check(path, platform, package, tracked):
         text = " ".join(notices.data().decode("utf-8", "replace").split())
         if not all(" ".join(n.split()) in text for n in NIFXML_NOTICE):
             bad.append("THIRD-PARTY-NOTICES.txt: no nifxml GPL-3.0 licence notice (nifxml/nif.xml is bundled)")
+        for part, phrases in {**LINKED_NOTICE, **(LINKED_NOTICE_WINDOWS if platform == "windows" else {})}.items():
+            if not all(" ".join(n.split()) in text for n in phrases):
+                bad.append(f"THIRD-PARTY-NOTICES.txt: no {part} licence text (linked into the build)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
