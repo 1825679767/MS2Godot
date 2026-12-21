@@ -1020,7 +1020,10 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <paramref name="own"/>.</summary>
     AsDisplayObject CommonLine(AsDisplayObject tab, List<AsDisplayObject> own = null)
     {
-        var byX = new Dictionary<double, (AsDisplayObject First, int Count)>();
+        // a handful of lines: lists, as a dictionary of this key and value is compiled for this call alone (8 methods)
+        var firsts = new List<AsDisplayObject>();
+        var xs = new List<double>();
+        var counts = new List<int>();
         AsDisplayObject best = null;
         int bestCount = 0;
         for (int i = 0, n = Rt.ToInt32(Host.Get(tab, "numChildren")); i < n; i++)
@@ -1028,9 +1031,10 @@ public sealed class GameOptionController : UiController, IOptionTab
             if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c || c.Class?.Name != "bg_inven_line"
                 || own?.Contains(c) == true) continue;
             double x = Rt.ToNumber(Host.Get(c, "x"));
-            var e = byX.TryGetValue(x, out var cur) ? (cur.First, cur.Count + 1) : (c, 1);
-            byX[x] = e;
-            if (e.Item2 > bestCount) { best = e.Item1; bestCount = e.Item2; }
+            int at = 0;
+            while (at < xs.Count && xs[at] != x) at++;
+            if (at == xs.Count) { xs.Add(x); firsts.Add(c); counts.Add(0); }
+            if (++counts[at] > bestCount) { best = firsts[at]; bestCount = counts[at]; }
         }
         return best;
     }
