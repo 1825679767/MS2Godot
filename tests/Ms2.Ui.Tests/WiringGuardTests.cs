@@ -152,7 +152,7 @@ public class WiringGuardTests
         Assert.That(policy, Does.Not.Contain("player.Wheel(3)"));
         Assert.That(policy, Does.Not.Contain("player.Wheel(-3)"));
         Assert.That(policy, Does.Contain("int dir = sign > 0 ? 1 : -1;"));
-        Assert.That(policy, Does.Contain("int steps = linesPerNotch <= 1 ? 1 : EffectiveSteps(player, linesPerNotch);"));
+        Assert.That(policy, Does.Contain("int steps = linesPerNotch <= 1 ? 1 : EffectiveSteps(target, linesPerNotch);"));
         Assert.That(policy, Does.Contain("player.Wheel(dir);"));
 
         var rt = new Runtime();
