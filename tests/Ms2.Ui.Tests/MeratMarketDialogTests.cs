@@ -310,17 +310,45 @@ public partial class MeratMarketDialogTests
         var seen = new List<string>();
         var c = new MeratMarketDialogController
         {
-            BuyMerat = () => seen.Add("buy"), StarShop = () => seen.Add("star"), RefreshMerat = k => seen.Add("refresh" + k),
+            BuyMerat = () => seen.Add("buy"), StarShop = () => seen.Add("star"),
             Command = (n, _) => seen.Add(n),
         };
         Load(c, model);
         seen.Clear();   // the movie's own OnChangeModel at its load goes to the host too
         c.OnCallback("onClickBuyMerat", Array.Empty<object>());
         c.OnCallback("onClickStarShop", Array.Empty<object>());
-        c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>());
-        c.OnCallback("onClickRefreshRedMerat", Array.Empty<object>());
         c.OnCallback("onClickBanner", new object[] { 1 });
-        Assert.That(seen, Is.EqualTo(new[] { "buy", "star", "refresh1", "refresh2", "onClickBanner" }));
+        Assert.That(seen, Is.EqualTo(new[] { "buy", "star", "onClickBanner" }));
+    }
+
+    [Test, GameData]
+    public void TheRefreshButtonsAskThePlatformAndThisPlatformGivesTheFiveMinuteLine()
+    {
+        // OnClickRefreshBlueMerat @0x1412f97d0, OnClickRefreshRedMerat @0x1412f98b0; OnLoadComplete :683.
+        var (_, model) = Tables();
+        var lines = new List<string>();
+        var asked = new List<(int, bool, int)>();
+        bool ran = false;
+        var c = new MeratMarketDialogController { ChatNotice = lines.Add, CheckBalance = (k, on, d) => { asked.Add((k, on, d)); return ran; } };
+        Load(c, model);
+        Assert.That(asked, Is.EqualTo(new[] { (0xe, false, 1000) }), "the load's vfunc_43(0xe, false, 1000)");
+        asked.Clear();
+        Assert.That(c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>()), Is.True);
+        Assert.That(c.OnCallback("onClickRefreshRedMerat", Array.Empty<object>()), Is.True);
+        Assert.That(asked, Is.EqualTo(new[] { (2, true, 300000), (8, true, 300000) }));
+        string wait = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0x9f3), 5);
+        Assert.That(wait, Does.Contain("5"), "0x9f3 with its 5 minutes");
+        Assert.That(lines, Is.EqualTo(new[] { wait, wait }));
+        ran = true;
+        lines.Clear();
+        c.OnCallback("onClickRefreshBlueMerat", Array.Empty<object>());
+        Assert.That(lines, Is.EqualTo(new[] { model.Tables.Common(0x9e5) }).And.None.Empty, "a check that ran: 0x9e5");
+
+        var plain = new MeratMarketDialogController { ChatNotice = lines.Add };
+        Load(plain, model);
+        lines.Clear();
+        plain.OnCallback("onClickRefreshRedMerat", Array.Empty<object>());
+        Assert.That(lines, Is.EqualTo(new[] { wait }), "this client's platform (CClientPlatformBase vfunc_43): false");
     }
 
     [Test, GameData]
@@ -1979,6 +2007,72 @@ public partial class MeratMarketDialogTests
         Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedTab")), Is.EqualTo(8));
         Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedCategoryIndex")), Is.EqualTo(0));
         Assert.That(Ms2.Avm2.Rt.IsNullish(h.Get(q, "searchText")), Is.True, "category 0: no searchText (:1681)");
+    }
+
+    /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5224-5230) on a closed dialog (vfunc_55): the query's tab becomes
+    /// the tab to open on (m_250) and the market opens (CUIService::OpenDialog(0x4ec1)); the opened market loads on that tab with
+    /// the query. An open dialog whose movie has not loaded holds the tab without opening anything.</summary>
+    [Test, GameData]
+    public void AQueryOnAClosedMarketOpensTheMarketOnTheQuerysTab()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        MeratMarketDialogController reopened = null;
+        int opens = 0;
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        c.OpenDialog = () =>
+        {
+            opens++;
+            return reopened = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add, OpenTab = 2 };
+        };
+        Load(c, model);
+
+        c.SearchByCategory(1, 40600);                          // loaded and open: searchFromItemLink, nothing opens
+        Assert.That(opens, Is.EqualTo(0));
+
+        c.CloseAtOnce();
+        Assume.That(c.IsClosed, Is.True);
+        c.SearchByCategory(1, 40600);
+        Assert.That(opens, Is.EqualTo(1), "a closed dialog's query opens the market (0x4ec1)");
+        Assert.That(reopened, Is.Not.Null);
+        Assert.That(c.OpenTab, Is.EqualTo(1), "m_250 = m_query.m_44");
+
+        var (_, errs, tick) = Load(reopened, model);
+        tick();
+        sent.Clear();
+        reopened.Tick();
+        Assert.That(reopened.Tab, Is.EqualTo(1), "the opened market loads on the query's tab, not the one it was opened with");
+        Assert.That(reopened.Category, Is.EqualTo(40600));
+        var req = sent.OfType<MeretMarketSearchRequest>().Single();
+        Assert.That((req.Mode, req.Cond.A), Is.EqualTo(((byte)0x1b, 40600)));
+        Assert.That(errs.Where(e => !e.Contains("TreeViewDataProvider")), Is.Empty);
+        Assert.That(opens, Is.EqualTo(1), "the opened market runs the query without opening again");
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5605-5608): a query held before the load opens on its own tab
+    /// (ResolveTab(m_250)) with no limited check, so a limited-tab query opens on the limited tab with no limited product on sale.</summary>
+    [Test, GameData]
+    public void AHeldLimitedTabQueryOpensOnTheLimitedTabWithoutALimitedProduct()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        c.SearchByCategory(7, 0);
+        Assume.That(c.OpenTab, Is.EqualTo(7));
+        Load(c, model);
+        Assert.That(c.Tab, Is.EqualTo(7), "the held query's tab, no ResolveTab(0) fallback");
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5605-5610): a held query is checked before the running
+    /// MeratMarketOpenTab event, so the query's tab beats the event's tab.</summary>
+    [Test, GameData]
+    public void AHeldQuerysTabBeatsTheOpenTabEvent()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { }, EventTab = () => "red" };
+        c.SearchByCategory(1, 40600);
+        Load(c, model);
+        Assert.That(c.Tab, Is.EqualTo(1), "the query's tab, not the event's red tab (2)");
+        Assert.That(c.Category, Is.EqualTo(40600));
     }
 
     [Test, GameData]

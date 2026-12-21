@@ -112,6 +112,7 @@ public partial class HudScene
             SendChatCommand = cmd => live?.SendChat(new Ms2.Net.Packets.UserChatRequest(0, cmd, "", 0)),
             OpenRandomCouponPick = (mode, a, coupon, text, prod) => OpenRandomCoupon(mode, a, coupon, text, prod),
             BringDialogToFront = () => { if (meratMarketMovie != null) uiRoot.MoveChild(meratMarketMovie, -1); },
+            OpenDialog = () => meratMarket is { IsClosed: false } open ? open : OpenMeratMarket(),
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),
             PlayerSkinColor = () => live?.Me.User is { Skin: var sk }
                 ? (0xFF000000u | ((uint)sk.Primary.R << 16) | ((uint)sk.Primary.G << 8) | sk.Primary.B,
@@ -133,6 +134,9 @@ public partial class HudScene
         if (live != null)
         {
             c.BookMarkCount = () => live.MeratHeld.BookMarkCount;
+            c.Instruments = () => EnsureInstrumentManager(live);
+            c.Clock = () => live.ClientTick;
+            c.PlayInstrumentOpen = () => instrumentDialog is { IsClosed: false };
             c.Held = live.MeratHeld;
             if (liveShop != null) c.Purchases = liveShop.Purchases;
             c.Buyer = new Ms2.Ui.Shop.MeratBuyer
@@ -149,6 +153,14 @@ public partial class HudScene
             live.MeratHeld.AdProductsArrived += ads;
             c.MeratBanners = () => live.AdBanners.Running(Ms2.Ui.Shop.AdBannerStore.Merat, ClientLanguageIndex(), live.ServerTime);
             c.Images = Net.BannerImageService.Images;
+            c.OpenUrl = WebBrowser.OpenExternal;   // ShopBanner::OpenBannerLink: FUN_1418fe1c0, no prefix expanded
+            c.MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);   // CreateProductItem (+0x8ff0)
+            int region = LobbyFeatures.RegionOf(assets.Packs);
+            c.Region = () => region;   // ShowUgcTerms: GetRegion
+            c.TermsGuide = NewUgcTermsGuide;   // OnUgcTermsConfirm: FUN_141900c80
+            c.PlotMode = () => live.CubeMap?.PlotMode ?? 0;   // ShowModelHouse: FUN_1410c3650
+            c.MoveToModelHouse = () => live.SendRequestMoveFieldMode(6);   // OnAskMoveToModelHouse: MyPC::SendRequestMoveFieldMode6
+            c.SaveBlueprintQuery = (uid, name) => blueprintMarket?.SetSavedQuery(uid, name);   // UIBlueprintMarketDialog::SetSavedQuery
             c.ProductIcons = Net.ProfileImageService.ProductIcons;
             // OnGameEventChanged (NotifyGameEventChanged): the star shop button
             gameEventChanged = (_, name, type) => { if (!c.IsClosed) c.OnGameEventChanged(name, type); };

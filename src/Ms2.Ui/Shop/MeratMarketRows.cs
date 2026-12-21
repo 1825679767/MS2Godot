@@ -465,6 +465,21 @@ public sealed class MeratBanner
     /// <summary>The image url (the banner's m_str40), downloaded through the bounded banner cache.</summary>
     public string Url = "";
     public int Type;
+    /// <summary>m_nKind: the link kind of <see cref="Name2"/> (<see cref="LinkKind"/>).</summary>
+    public int Kind;
     public int Product = -1;
     public MeratKey Key;
+
+    /// <summary>GetBannerLinkKind (@0x141349e30, unit_141347b10.cpp:535), no case: "link" 1, "product" 2, "changeTab" 3,
+    /// "searchByStr" 4, "searchBySN" 5, else 0.</summary>
+    public static int LinkKind(string kind)
+    {
+        static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        if (Is(kind, "link")) return 1;
+        if (Is(kind, "product")) return 2;
+        if (Is(kind, "changeTab")) return 3;
+        if (Is(kind, "searchByStr")) return 4;
+        if (Is(kind, "searchBySN")) return 5;
+        return 0;
+    }
 }

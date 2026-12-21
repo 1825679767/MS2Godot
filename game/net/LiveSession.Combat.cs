@@ -1585,6 +1585,182 @@ public partial class LiveSession
                 Check($"markets ({modeTag}) zero packet faults", live.PacketFaults == 0);
                 continue;
             }
+            if (step == "merat4")      // merat4: the meret market's banner link, designers' terms box, item boxes and preview panels, one shot each
+            {
+                Check("meret market opens", hud.OpenWindowScripted("meratmarket"));
+                var mm = hud.MeratMarketDialog;
+                Check("meret market dialog active", mm != null && !mm.IsClosed);
+                await until(() => live.MeretMarketLast.ContainsKey(0x65) || live.MeretMarketLast.ContainsKey(0x16), 60 * 6);
+                await frames(60);
+                Shot("merat4_home.png");
+
+                static int ItemOf(Ms2.Net.Packets.MeratProduct p) => p.Ugc?.ItemId ?? p.Premium?.ItemId ?? 0;
+
+                // Banner link kind 3 to the designers' tab; the terms box only shows in region 1 data, so the proof forces it.
+                var region = mm.Region;
+                mm.Region = () => 1;
+                mm.ResetUgcTermsAgreed();
+                mm.OpenBanner(3, "designers");
+                await frames(45);
+                var terms = hud.ShownBoxScripted();
+                GD.Print($"live: combat merat4 banner: tab designers terms box={(terms != null)} region data={region()}");
+                Check("merat4 banner opens the designers' terms box", terms != null);
+                Shot("merat4_banner_terms.png");
+                if (terms != null) { hud.BagBoxAnswerScripted(terms, 0, terms.Extra ?? ""); await frames(30); }
+                mm.Region = region;
+                Check("merat4 terms agreed", mm.UgcTermsAgreed);
+                await frames(45);
+                Shot("merat4_designers.png");
+                await until(() => live.MeratHeld.Premium.Count + live.MeratHeld.Second.Count > 0, 60 * 5);
+                foreach (var p in live.MeratHeld.Premium.Concat(live.MeratHeld.Second))
+                    GD.Print($"live: combat merat4 designers product: kind={p.Kind} item={ItemOf(p)} ugc={(p.Ugc?.Uid ?? 0)} blueprint={(p.Ugc?.Blueprint != null)} look={(p.Ugc?.Look?.Url ?? "")}");
+
+                // Register a composed score: the register item box, the music preview, the remove item box.
+                var blankScore = live.Items.All.FirstOrDefault(i => i.Id == 35100028 && string.IsNullOrEmpty(i.MusicWriter));
+                if (blankScore == null)
+                {
+                    hud.SubmitChatLine("/item 35100028 -r 2");
+                    await until(() => live.Items.All.Any(i => i.Id == 35100028 && string.IsNullOrEmpty(i.MusicWriter)), 60 * 5);
+                    await frames(15);
+                    blankScore = live.Items.All.FirstOrDefault(i => i.Id == 35100028 && string.IsNullOrEmpty(i.MusicWriter));
+                }
+                if (blankScore != null)
+                {
+                    string mml = "t120cdefg";
+                    int lengthMs = (int)Ms2.Ui.Hud.MmlScore.EndOfText(mml, 0, 0, 0);
+                    var draft = new Ms2.Ui.Hud.ScoreDraft { ItemUid = blankScore.Uid, Length = lengthMs, Instrument = 1, Title = "MarketTestScore", Mml = mml };
+                    live.Send(Ms2.Net.Packets.PlayInstrumentRequest.Compose(draft.ToStream()));
+                    await until(() => live.Items.All.Any(i => i.Uid == blankScore.Uid && !string.IsNullOrEmpty(i.MusicWriter)), 60 * 5);
+                    await frames(20);
+                }
+                // Music scores list only with UGCMarketMusicScore (0xa9), off in KR data (level 99): the proof forces it on, labelled in the log.
+                var featureByName = mm.Model.FeatureEnabledByName;
+                if (featureByName != null) mm.Model.FeatureEnabledByName = n => n == "UGCMarketMusicScore" || featureByName(n);
+                {
+                    var sd = mm.Model.Tables.Items.Get(35100028);
+                    foreach (var sc in live.Items.All.Where(i => i.Id == 35100028))
+                        GD.Print($"live: combat merat4 score: uid={sc.Uid} rarity={sc.Rarity} music={sc.HasMusic} writer={sc.MusicWriter.Length > 0} state={sc.MusicState} uses={sc.RemainUses}/{sd?.MusicPlayCount} listable={sd?.EnableRegisterMeratMarket} feature 0xa9={mm.Feature(0xa9)} account={live.OwnAccountId}");
+                }
+                var reg = hud.OpenMeratMarketRegister();
+                await until(() => reg == null || reg.Items.Count > 0, 60 * 3);
+                await frames(15);
+                Ms2.Net.Packets.MeratProduct regProd = null;
+                int regIndex = reg == null ? -1 : reg.Items.FindIndex(i => i.Data is { IsScoreItem: true });
+                if (reg != null && regIndex >= 0)
+                {
+                    Action<Ms2.Net.Packets.MeratProduct> onReg = p => regProd ??= p;
+                    live.MeratHeld.Registered += onReg;
+                    reg.OnCallback("OnChangeSelectedIndex", new object[] { regIndex, false, reg.Host.Obj() });
+                    await frames(15);
+                    var target = reg.Items[regIndex];
+                    reg.OnCallback("OnClickRegister", new object[] { reg.Host.Obj(("itemGUID", target.Uid.ToString())), regIndex, (uint)reg.Model.Tables.UgcShopSaleDay, "testscore", "test market score", false });
+                    await frames(20);
+                    if (hud.ShownBoxScripted() is { } regTerms) hud.BagBoxAnswerScripted(regTerms, 0, regTerms.Extra ?? "");
+                    await until(() => regProd != null, 60 * 5);
+                    live.MeratHeld.Registered -= onReg;
+                    await frames(45);
+                    var regBox = hud.ShownBoxScripted();
+                    GD.Print($"live: combat merat4 register: itemUid={target.Uid} registered={(regProd?.Ugc?.Uid ?? 0)} item box={(regBox != null)}");
+                    Check("merat4 register shows the item box", regBox != null);
+                    Shot("merat4_itembox_register.png");
+                    if (regBox != null) { hud.BagBoxAnswerScripted(regBox, 0, regBox.Extra ?? ""); await frames(15); }
+                }
+                else GD.Print($"live: combat merat4 register: candidates={(reg?.Items.Count ?? 0)} scores=0");
+                reg?.CloseAtOnce();
+                await frames(15);
+
+                if (regProd?.Ugc is { Uid: > 0 } listed)
+                {
+                    mm.ChangeTab(4);
+                    await frames(45);
+                    mm.PreviewProduct(regProd);
+                    await frames(60);
+                    GD.Print($"live: combat merat4 preview music: uid={listed.Uid} index={mm.PreviewIndex} kind={mm.PreviewKind}");
+                    Check("merat4 music preview kind 5", mm.PreviewKind == 5);
+                    Shot("merat4_preview_music.png");
+
+                    string oid = $"U_{listed.Uid}";
+                    bool stateChanged = false;
+                    Action<Ms2.Net.Packets.MeratProduct> onSt = p => { if (p?.Ugc?.Uid == listed.Uid) stateChanged = true; };
+                    live.MeratHeld.StateChanged += onSt;
+                    mm.OnCallback("onClickStopSale", new object[] { oid, 0 });
+                    await frames(15);
+                    if (hud.ShownBoxScripted() is { } stopBox) hud.BagBoxAnswerScripted(stopBox, 0, stopBox.Extra ?? "");
+                    await until(() => stateChanged, 60 * 5);
+                    live.MeratHeld.StateChanged -= onSt;
+                    await frames(30);
+                    while (hud.ShownBoxScripted() is { } b) { hud.BagBoxAnswerScripted(b, 0, b.Extra ?? ""); await frames(15); }
+
+                    bool removed = false;
+                    Action<Ms2.Net.Packets.MeratProduct> onRem = p => { if (p?.Ugc?.Uid == listed.Uid) removed = true; };
+                    live.MeratHeld.Removed += onRem;
+                    mm.OnCallback("onClickRemove", new object[] { oid, 0 });
+                    await frames(15);
+                    if (hud.ShownBoxScripted() is { } remAsk) hud.BagBoxAnswerScripted(remAsk, 0, remAsk.Extra ?? "");
+                    await until(() => removed, 60 * 5);
+                    live.MeratHeld.Removed -= onRem;
+                    await frames(45);
+                    var remBox = hud.ShownBoxScripted();
+                    GD.Print($"live: combat merat4 remove: uid={listed.Uid} stopped={stateChanged} removed={removed} item box={(remBox != null)}");
+                    Check("merat4 remove shows the item box", remBox != null);
+                    Shot("merat4_itembox_remove.png");
+                    if (remBox != null) { hud.BagBoxAnswerScripted(remBox, 0, remBox.Extra ?? ""); await frames(15); }
+                }
+
+                mm.Model.FeatureEnabledByName = featureByName;
+
+                // The blueprint preview: a listed blueprint product (the designers' tab), else a synthetic one on the equip item (labelled in the log).
+                var bpProd = live.MeratHeld.Premium.Concat(live.MeratHeld.Second).Concat(live.MeratHeld.BlueprintProducts).Concat(live.MeratHeld.SearchProducts).FirstOrDefault(p => p is { Kind: 1, Ugc.Blueprint: not null });
+                bool synthetic = bpProd == null;
+                bpProd ??= new Ms2.Net.Packets.MeratProduct
+                {
+                    Kind = 1,
+                    Key = new Ms2.Net.Packets.MeratKey(0, 9_000_001),
+                    Ugc = new Ms2.Net.Packets.MeratUgcProduct
+                    {
+                        Uid = 9_000_001, ItemId = live.MeratHeld.Second.Select(ItemOf).FirstOrDefault(), Price = 100, Title = "blueprint", SellerName = "designer",
+                        User = new Ms2.Net.Packets.MeratUgcUser(0, 1, 2, "", "designer"),
+                        Look = new Ms2.Net.Packets.UgcLook { Url = "/blueprint/2025/0101/proof.png" },
+                        Blueprint = new Ms2.Net.Packets.MeratBlueprint(9_001_001, 4, 4, 4, 0, 0, 1, 2, "blueprint"),
+                    },
+                };
+                mm.PreviewProduct(bpProd);
+                await frames(60);
+                GD.Print($"live: combat merat4 preview blueprint: synthetic={synthetic} uid={bpProd.Ugc.Uid} feature 0xec={mm.Feature(0xec)} index={mm.PreviewIndex} kind={mm.PreviewKind}");
+                Shot("merat4_preview_blueprint.png");
+
+                // The equip preview: banner kind 3 to the premium tab, then the first premium product the player can wear.
+                mm.OpenBanner(3, "premium");
+                await until(() => live.MeratHeld.Premium.Any(p => p.Kind == 0), 60 * 5);
+                await frames(45);
+                var equip = live.MeratHeld.Premium.FirstOrDefault(p => p.Kind == 0 && mm.Model.Tables.Items.Get(ItemOf(p)) is { IsScoreItem: false, IsEquipItem: true });
+                // The fork seed lists no wearable premium product: fall back to a designer's equip item as a plain UGC product (labelled in the log).
+                bool equipSynthetic = equip == null;
+                int equipItem = live.MeratHeld.Second.Concat(live.MeratHeld.Premium).Select(ItemOf)
+                    .Where(i => mm.Model.Tables.Items.Get(i) is { IsScoreItem: false, IsEquipItem: true })
+                    .OrderBy(i => i / 1_000_000 == 13 ? 1 : 0).FirstOrDefault();
+                if (equip == null && equipItem != 0)
+                    equip = new Ms2.Net.Packets.MeratProduct
+                    {
+                        Kind = 1,
+                        Key = new Ms2.Net.Packets.MeratKey(0, 9_000_002),
+                        Ugc = new Ms2.Net.Packets.MeratUgcProduct
+                        {
+                            Uid = 9_000_002, ItemId = equipItem, Price = 100, Title = "outfit", SellerName = "designer",
+                            User = new Ms2.Net.Packets.MeratUgcUser(0, 1, 2, "", "designer"),
+                        },
+                    };
+                if (equip != null) { mm.PreviewProduct(equip); await frames(60); }
+                GD.Print($"live: combat merat4 preview equip: synthetic={equipSynthetic} tab={mm.Tab} premium products={live.MeratHeld.Premium.Count} item={(equip == null ? 0 : ItemOf(equip))} index={mm.PreviewIndex} kind={mm.PreviewKind}");
+                Check("merat4 equip preview on a model", equip != null && mm.PreviewKind is 0 or 1);
+                Shot("merat4_preview_equip.png");
+
+                mm.CloseAtOnce();
+                await frames(20);
+                GD.Print($"live: combat merat4: modes={string.Join(" ", live.MeretMarketLast.Keys.Order().Select(k => $"0x{k:x2}"))} faults={live.PacketFaults}");
+                Check("merat4 zero packet faults", live.PacketFaults == 0);
+                continue;
+            }
             if (step.StartsWith("achievelink:"))      // achievelink:<trophy id>:<grade>: a click on the trophy's chat link and the window's tooltip (0:1 a complete grade, 0:-1 one in progress)
             {
                 var a = step[12..].Split(':');

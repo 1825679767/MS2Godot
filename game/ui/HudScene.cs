@@ -1962,6 +1962,11 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.CommandHooks.GmLevel = ChatLog.GmLevel;
         ChatLog.CommandHooks.CopyDebugInfo = CopyDebugInfo;   // the tester command /debuginfo (HudScene.DebugInfo.cs)
         ChatLog.CommandHooks.ShowPopupText = (text, url) => CommunityPopup?.Show(text, url);   // ShowPopupText (usercommandcli.cpp:2100)
+        ChatLog.CommandHooks.ResetUgcTerms = () =>   // ResetOpenedUgcTerms (usercommandcli.cpp:1949-1953)
+        {
+            MeratMarketDialog?.ResetUgcTermsAgreed();
+            ugcTermsAgreed = false;   // UIGameMenuDialog::ResetUgcTermsAgreed: m_bFlag258 = false
+        };
         BindChatCommands(live);
         ChatLog.CommandHooks.Unported = (name, args) =>
         {
@@ -5933,7 +5938,7 @@ public partial class HudScene : Node, IUiStageHost
     /// open, else open it when the terms were agreed, else the ugc terms box ("$s_msgbox_ugc_turms_content", type 0x1e, title
     /// "$s_msgbox_ugc_turms_title"; the movie resolves the keys). Its answer FUN_14193d8a0 (:2256) opens the dialog on button 0 and marks the
     /// terms agreed, after <see cref="Ms2.Ui.Hud.UgcTermsGuide"/> (FUN_141900c80: buttons 2/3 open the story book and the web page and keep the
-    /// box). STILL-OPEN: ResetUgcTermsAgreed (the ResetOpendUgcTerms user command) is not wired.
+    /// box). The ResetOpendUgcTerms user command clears the flag (ChatLog.CommandHooks.ResetUgcTerms).
     /// </summary>
     void ToggleUgcDesign()
     {
