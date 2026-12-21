@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui;
@@ -31,7 +32,7 @@ public partial class MouseCursorLayer : CanvasLayer
     /// <summary>The drawn shapes by cursor type, their hotspots and the screen scale they were drawn at (null before).</summary>
     Image[] shapes;
     Vector2[] hotspots;
-    float shapesScale;
+    float shapesScale, shapesCursorScale = 1f;
     /// <summary>The OS cursor's shape now (-1: the OS arrow), the controller's revision last read, and whether the movie's
     /// talk art is hidden.</summary>
     int customType = -1, seenRevision = int.MinValue;
@@ -97,7 +98,7 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         UiCode.Load(Settings.DataDir);
         this.assets = assets;
-        controller = new MouseCursorController();
+        controller = new MouseCursorController { Scale = CursorSizeOptions.Factor(Settings.CursorSize) };
         controller.CursorReady += ApplySystemCursor;
         movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
         movie.LaidOut += MovieLaidOut;
@@ -315,14 +316,26 @@ public partial class MouseCursorLayer : CanvasLayer
             return;
         }
         float scale = ScreenScale();
-        if (drawing == null && (shapes == null || !Mathf.IsEqualApprox(shapesScale, scale)) && IsInsideTree())
+        if (drawing == null && (shapes == null || !Mathf.IsEqualApprox(shapesScale, scale) || shapesCursorScale != controller.Scale) && IsInsideTree())
         {
-            drawing = new SystemCursor(assets, GetViewport().GetVisibleRect().Size, scale);
+            drawing = new SystemCursor(assets, GetViewport().GetVisibleRect().Size, scale, controller.Scale);
             drawing.Finished += ShapesDrawn;
             AddChild(drawing);
         }
         ApplyMode();
     }
+
+    /// <summary>The cursor size option changed (<see cref="Settings.CursorSize"/>): the clip takes the new scale at once, and
+    /// with the system cursor option the shapes are drawn again at it.</summary>
+    public void ApplyCursorSize()
+    {
+        if (controller == null) return;
+        controller.Scale = CursorSizeOptions.Factor(Settings.CursorSize);
+        if (Settings.SystemCursor) ApplySystemCursor();
+    }
+
+    /// <summary>The clip scale the system cursor's shapes were drawn at (for checks).</summary>
+    public float ShapesCursorScale => shapesCursorScale;
 
     /// <summary>The scale from stage units to screen pixels the shown cursor movie has (the window's stretch included).</summary>
     /// The window's content stretch is in its final transform (GetScreenTransform leaves it out: a 1920x1080 window over the
@@ -335,10 +348,11 @@ public partial class MouseCursorLayer : CanvasLayer
         shapes = d.Shapes;
         hotspots = d.Hotspots;
         shapesScale = d.ScreenScale;
+        shapesCursorScale = d.CursorScale;
         DropDrawing();
         customType = -2;            // the images changed: set again
         ApplyMode();
-        if (!Mathf.IsEqualApprox(shapesScale, ScreenScale())) ApplySystemCursor();   // resized while it drew
+        if (!Mathf.IsEqualApprox(shapesScale, ScreenScale()) || shapesCursorScale != controller.Scale) ApplySystemCursor();   // resized while it drew
     }
 
     void DropDrawing()
@@ -394,6 +408,8 @@ public partial class MouseCursorLayer : CanvasLayer
 
     /// <summary>The system cursor's shapes (for checks): null before they are drawn or with the option off.</summary>
     public Image[] Shapes => shapes;
+    /// <summary>Each shape's hotspot (for checks).</summary>
+    public Vector2[] Hotspots => hotspots;
     /// <summary>The cursor type the OS cursor shows now (-1: the OS arrow), for checks.</summary>
     public int CustomType => customType;
     /// <summary>The system cursor's drawing is running.</summary>

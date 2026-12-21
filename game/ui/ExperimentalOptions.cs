@@ -170,6 +170,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
         "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
         "pad_dead_zone" => Settings.PadDeadZone,
+        "cursor_size" => Settings.CursorSize,
         "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
         "anisotropic" => Settings.AnisotropicLevel,
@@ -332,6 +333,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "camera_mouse_sensitivity": Settings.CameraMouseSensitivity = value; break;   // read each frame
             case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
+            case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case "pad_dead_zone": Settings.PadDeadZone = value; break;            // PadPoll.Poll reads it each frame
             case "pad_rumble_strength": Settings.PadRumbleStrength = value; break; // and the rumble gates before each start/update
             case "fsr_sharpness":

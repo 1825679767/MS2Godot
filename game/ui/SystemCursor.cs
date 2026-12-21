@@ -27,7 +27,7 @@ public partial class SystemCursor : SubViewport
 
     readonly UiAssets assets;
     readonly Vector2 window;
-    readonly float screenScale;
+    readonly float screenScale, cursorScale;
     MouseCursorController copy;
     MovieDialog movie;
     int type, wait, tries;
@@ -38,16 +38,19 @@ public partial class SystemCursor : SubViewport
     public Vector2[] Hotspots { get; } = new Vector2[SystemCursorShapes.Count];
     /// <summary>The screen scale the shapes were drawn at.</summary>
     public float ScreenScale => screenScale;
+    /// <summary>The cursor size option's clip scale the shapes were drawn at (<see cref="MouseCursorController.Scale"/>).</summary>
+    public float CursorScale => cursorScale;
     /// <summary>All the types were drawn (or given up).</summary>
     public bool Done { get; private set; }
     /// <summary>Raised once when <see cref="Done"/>.</summary>
     public event System.Action Finished;
 
-    public SystemCursor(UiAssets assets, Vector2 window, float screenScale)
+    public SystemCursor(UiAssets assets, Vector2 window, float screenScale, float cursorScale = 1f)
     {
         this.assets = assets;
         this.window = window;
         this.screenScale = screenScale;
+        this.cursorScale = cursorScale;
         Name = "SystemCursorShapes";
         Size = new Vector2I(Side, Side);
         TransparentBg = true;
@@ -60,7 +63,7 @@ public partial class SystemCursor : SubViewport
 
     public override void _Ready()
     {
-        copy = new MouseCursorController();
+        copy = new MouseCursorController { Scale = cursorScale };   // drawn at the shown clip's size, hotspot included
         movie = new MovieDialog(assets, copy, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), window) { OwnMovie = true };
         AddChild(movie);
         // stepped here only (Begin): no frames, clicks or mouse samples of its own (set after the view's _Ready)

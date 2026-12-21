@@ -49,7 +49,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
         {
             root = args[0] as AsObject;
             cursor = args[1] as AsObject;
-            if (cursor != null) CursorReady?.Invoke();
+            if (cursor != null) { ApplyScale(); CursorReady?.Invoke(); }
         }
         return true;
     }
@@ -97,6 +97,32 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     public static bool KeepOnRelease(int current, int hoverKind) => current == Interact && hoverKind != 0;
 
     static readonly object[] DownArgs = { "down" }, UpArgs = { "up" }, HandArgs = { (uint)Hand };
+
+    float scale = 1f;
+    bool scaled;
+
+    /// <summary>Port extension, the cursor size option (<see cref="Ms2.Formats.Options.CursorSizeOptions"/>): the cursor clip's
+    /// scale about its origin (the point at the mouse), so the art and its hotspot grow together. At 1 the clip is left as the
+    /// movie made it.</summary>
+    public float Scale
+    {
+        get => scale;
+        set
+        {
+            if (value == scale) return;
+            scale = value;
+            ApplyScale();
+        }
+    }
+
+    void ApplyScale()
+    {
+        if (cursor == null || (!scaled && scale == 1f)) return;
+        scaled = true;
+        Revision++;
+        Host.Set(cursor, "scaleX", (double)scale);
+        Host.Set(cursor, "scaleY", (double)scale);
+    }
 
     /// <summary>ASMouseCursor::ChangeType @0x1422cee50 (asmousecursor.cpp:100-106): the clip's changeType(type).</summary>
     public void ChangeType(int type)

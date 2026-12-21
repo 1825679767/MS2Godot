@@ -77,6 +77,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
         ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
+        ("cursor_size", 200, CursorSizeOptions.DefaultPercent),
     };
     string shotDir;
     int failures;
@@ -174,6 +175,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
+        "cursor_size" => MouseCursorLayer.Cursor is not { } mc || mc.Scale == CursorSizeOptions.Factor(Settings.CursorSize) ? Settings.CursorSize : -1,
         _ => 0,
     };
 
@@ -421,6 +423,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control("pad_rumble_strength"), 40f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
+        c.SetSelectedIndex(Control("cursor_size"), 2);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -448,6 +451,7 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
+        Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
@@ -777,6 +781,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_mouse_sensitivity", 200);
             cfg.SetValue("game", "camera_pad_invert_y", true);
             cfg.SetValue("game", "pad_rumble_strength", 0);
+            cfg.SetValue("ui", "cursor_size", 150);
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -794,6 +799,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraMouseSensitivity != 200) Fail($"reload: CameraMouseSensitivity is {Settings.CameraMouseSensitivity}, want 200");
             if (!Settings.CameraPadInvertY) Fail("reload: CameraPadInvertY stayed false");
             if (Settings.PadRumbleStrength != 0) Fail($"reload: PadRumbleStrength is {Settings.PadRumbleStrength}, want 0");
+            if (Settings.CursorSize != 150) Fail($"reload: CursorSize is {Settings.CursorSize}, want 150");
+            if (MouseCursorLayer.Cursor is { } rc && rc.Scale != 1.5f) Fail($"reload: the cursor clip's scale is {rc.Scale}, want 1.5");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -810,6 +817,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_mouse_sensitivity", CameraSensitivity.DefaultPercent);
             cfg.SetValue("game", "camera_pad_invert_y", false);
             cfg.SetValue("game", "pad_rumble_strength", PadOptions.RumbleDefaultPercent);
+            cfg.SetValue("ui", "cursor_size", CursorSizeOptions.DefaultPercent);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);

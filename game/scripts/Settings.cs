@@ -831,6 +831,22 @@ public static class Settings
     }
     static bool? systemCursor;
 
+    /// <summary>The cursor size option in percent (100 default, 150 or 200; <see cref="Ms2.Formats.Options.CursorSizeOptions"/>):
+    /// the game's cursor clip and the system cursor's shapes. <c>MS2_CURSOR_SIZE</c>, or <c>[ui] cursor_size</c>. Live
+    /// (<see cref="Ui.MouseCursorLayer.ApplyCursorSize"/>).</summary>
+    public static int CursorSize
+    {
+        get => cursorSize ??= Text("MS2_CURSOR_SIZE", "ui", "cursor_size") is { Length: > 0 } v ? ParseCursorSize(v) : Ms2.Formats.Options.CursorSizeOptions.DefaultPercent;
+        set => cursorSize = Ms2.Formats.Options.CursorSizeOptions.Snap(value);
+    }
+    static int? cursorSize;
+
+    static int ParseCursorSize(string v)
+    {
+        int pct = Ms2.Formats.Options.CursorSizeOptions.Parse(v, out bool known);
+        return known ? pct : Unknown("ui", "cursor_size", v, "100, 150 or 200 (or 1x, 1.5x, 2x)", Ms2.Formats.Options.CursorSizeOptions.DefaultPercent, pct);
+    }
+
     /// <summary>Where <see cref="SystemCursor"/> comes from: MS2_SYSTEM_CURSOR env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfSystemCursor()
     {
@@ -1632,6 +1648,7 @@ public static class Settings
         "camera_pad_sensitivity" => "MS2_CAMERA_PAD_SENSITIVITY",
         "camera_pad_invert_y" => "MS2_CAMERA_PAD_INVERT_Y",
         "pad_dead_zone" => "MS2_PAD_DEAD_ZONE",
+        "cursor_size" => "MS2_CURSOR_SIZE",
         "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
@@ -1644,7 +1661,7 @@ public static class Settings
         "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect"
             or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y"
             or "pad_dead_zone" or "pad_rumble_strength" => "game",
-        "tooltip_delay" => "ui",
+        "tooltip_delay" or "cursor_size" => "ui",
         _ => "render",
     };
 
@@ -1831,6 +1848,7 @@ public static class Settings
         talkFast = null;
         talkSingleClick = null;
         systemCursor = null;
+        cursorSize = null;
         tooltipDelay = null;
         tts = null;
         ttsNotices = null;
@@ -1881,6 +1899,7 @@ public static class Settings
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
+        Ui.MouseCursorLayer.Instance?.ApplyCursorSize();
         Ms2.Ui.TooltipDelay.Mode = TooltipDelay;
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();
