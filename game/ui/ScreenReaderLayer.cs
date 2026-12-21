@@ -83,12 +83,11 @@ public partial class ScreenReaderLayer : Node
     }
 
     /// <summary>A pad button in the field (HudScene asks before its own use, after the pad menu's): the reader keys of
-    /// <see cref="ScreenReaderFocus.OfPad"/> while a window is read. Returns whether it was taken. (The pad has its own
+    /// <see cref="ScreenReaderFocus.PadKeyFor"/> while a window is read. Returns whether it was taken. (The pad has its own
     /// game menu, so there is no pad step into the HUD game menu.)</summary>
     public bool PadKey(int id)
     {
-        if (focus.Reader == null || ScreenReaderFocus.OfPad(id) is not { } r) return false;
-        if (FieldMoveKeys() && r != ReaderKey.Repeat) return false;
+        if (focus.Reader == null || focus.PadKeyFor(id, window, MovieLayerHost.Layers.InFieldScene, engaged) is not { } r) return false;
         return Press(r, Typing(), KeyFrom.Pad);
     }
 

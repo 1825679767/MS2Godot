@@ -442,7 +442,8 @@ public class ScreenReaderTests
         var pw = f.Reader.InputField(password);
         var b = pw.GetBounds(null);
         p.Click(b.X + b.W / 2, b.Y + b.H / 2);
-        Assume.That(p.Focus, Is.SameAs(pw), "the click focused the field");
+        p.Tick();   // the component hands the text focus to its inner field on the next frame
+        Assert.That(p.Focus, Is.SameAs(pw), "the click focused the field");
         foreach (var k in new[] { ReaderKey.Activate, ReaderKey.Next, ReaderKey.Previous, ReaderKey.Increase, ReaderKey.Decrease })
             Assert.That(f.Key(k, typing: true), Is.False, k + " goes to the field");
         Assert.That(f.Current, Is.SameAs(password), "the reader follows the click");
@@ -529,6 +530,8 @@ public class ScreenReaderTests
             MessageBoxQueue.Show(ask);
             for (int i = 0; i < 30; i++) h.Player.Tick();
             Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: false), Is.False, "a box waiting for an answer takes the keys");
+            var f = new ScreenReaderFocus();
+            Assert.That(f.PadKeyFor(GamePadKeys.North, c, inField: true, engaged: false), Is.EqualTo(ReaderKey.Repeat), "the pad reads a box waiting for an answer");
             c.CloseBox();
             MessageBoxQueue.Clear(0);
             var notice = MessageBoxQueue.Create(0, "A notice beside play", null, "");
@@ -536,6 +539,9 @@ public class ScreenReaderTests
             MessageBoxQueue.Show(notice);
             for (int i = 0; i < 30; i++) h.Player.Tick();
             Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: false), Is.True, "a notice leaves them to the character");
+            foreach (var b in new[] { GamePadKeys.North, GamePadKeys.South, GamePadKeys.DpadDown, GamePadKeys.DpadLeft })
+                Assert.That(f.PadKeyFor(b, c, inField: true, engaged: false), Is.Null, b + ": a notice leaves the pad to the character");
+            Assert.That(f.PadKeyFor(GamePadKeys.North, c, inField: true, engaged: true), Is.EqualTo(ReaderKey.Repeat), "stepped in");
             Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: true), Is.False, "stepped in by Ctrl+Tab");
             Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: false, engaged: false), Is.False, "out of the field nothing moves");
         }
@@ -556,8 +562,11 @@ public class ScreenReaderTests
         var talk = (TalkCinematicController)h.Controller;
         Assert.That(f.Current.Role, Is.EqualTo(ReaderRole.RadioButton));
         Assert.That(f.SpaceIsTheMovies(talk), Is.False, "on a choice Space picks it");
+        Assert.That(f.PadKeyFor(GamePadKeys.South, talk, inField: true, engaged: false), Is.EqualTo(ReaderKey.Activate), "on a choice the pad's A picks it");
         while (f.Current.Role == ReaderRole.RadioButton) f.Key(ReaderKey.Next);
         Assert.That(f.SpaceIsTheMovies(talk), Is.True, "elsewhere Space is the movie's next page");
+        Assert.That(f.PadKeyFor(GamePadKeys.South, talk, inField: true, engaged: false), Is.Null, "and so is the pad's A");
+        Assert.That(f.PadKeyFor(GamePadKeys.DpadDown, talk, inField: true, engaged: false), Is.EqualTo(ReaderKey.Next), "the D-pad still moves the reader");
         Assert.That(f.SpaceIsTheMovies(new MessageBoxController()), Is.False, "only talk");
     }
 
@@ -652,23 +661,70 @@ public class ScreenReaderTests
         Assert.That(f.Reader.Enabled(f.Current), Is.True);
     }
 
+    // a plain SimpleButton (no readable window has one) added on top of the window, drawn 40x40 at x, y
+    static AsSimpleButton PlainButton(Player p, double x, double y)
+    {
+        var face = (AsSprite)p.RT.GetClass("flash.display.Sprite").Construct();
+        face.graphics.beginFill(0xffffff); face.graphics.drawRect(0, 0, 40, 40);
+        var b = (AsSimpleButton)p.RT.GetClass("flash.display.SimpleButton").Construct();
+        b.upState = face; b.hitTestState = face;
+        b.x = x; b.y = y;
+        p.Stage.addChild(b);
+        return b;
+    }
+
+    /// <summary>A listener that counts its calls (a click the movie saw).</summary>
+    sealed class Counter : AsFunction
+    {
+        public int Calls;
+        public Counter(Runtime rt) { Init(rt.FunctionClass); }
+        public override object Call(object self, object[] args) { Calls++; return null; }
+    }
+
     [Test]
     [GameData]
     public void APlainButtonReadsItsEnabledState()
     {
         var (_, p) = Talk();
+        var sb = PlainButton(p, 4, 4);
         var r = new UiReader(p);
         var items = new List<ReaderItem>();
         r.Read(p.Stage, items);
-        var it = items.FirstOrDefault(i => i.Target is AsSimpleButton);
-        Assume.That(it, Is.Not.Null, "a plain button in the window");
-        var sb = (AsSimpleButton)it.Target;
+        var it = items.Single(i => ReferenceEquals(i.Target, sb));
+        Assert.That(it.Role, Is.EqualTo(ReaderRole.Button));
         Assert.That(r.Enabled(it), Is.True);
         sb.enabled = false;
-        Assert.That(r.Enabled(it), Is.False);
+        Assert.That(r.Enabled(it), Is.False, "enabled off");
         sb.enabled = true;
         sb.mouseEnabled = false;
-        Assert.That(r.Enabled(it), Is.False);
+        Assert.That(r.Enabled(it), Is.False, "mouseEnabled off");
+    }
+
+    [Test]
+    [GameData]
+    public void ADisabledControlIsNotPressed()
+    {
+        var (_, p) = Talk();
+        var sb = PlainButton(p, 4, 4);
+        var clicks = new Counter(p.RT);
+        sb.addEventListener("click", clicks);
+        sb.enabled = false;
+        var said = new List<(string Text, bool Cut)>();
+        var f = Focus(p, said);
+        for (int i = 0; i < f.Items.Count && !ReferenceEquals(f.Current?.Target, sb); i++) f.Key(ReaderKey.Previous);
+        Assert.That(f.Current?.Target, Is.SameAs(sb));
+        var line = said[^1];
+        int count = said.Count;
+        Assert.That(f.Key(ReaderKey.Activate), Is.True, "the key is the reader's");
+        p.Tick();
+        Assert.That(clicks.Calls, Is.Zero, "the movie saw no click");
+        Assert.That(said.Count, Is.EqualTo(count + 1), "read once more");
+        Assert.That(said[^1], Is.EqualTo((line.Text, true)), "the control is read again (it says it is disabled)");
+        // the same control enabled is pressed: the listener sees it
+        sb.enabled = true;
+        Assert.That(f.Key(ReaderKey.Activate), Is.True);
+        p.Tick();
+        Assert.That(clicks.Calls, Is.EqualTo(1), "an enabled control is clicked");
     }
 
     // the window's static texts (not inside any control): what Beside may name a control from
@@ -743,6 +799,86 @@ public class ScreenReaderTests
         Assert.That(reader, Is.Zero, "the reader's bytes over an idle window");
         Assert.That(f.ItemsVersion, Is.EqualTo(items), "the window is not read again");
         Assert.That(said, Is.Empty);
+    }
+
+    /// <summary>Sets a component's own field (as its setter would, without the setter's redraw).</summary>
+    static void SetField(AsDisplayObject o, string local, object v)
+    {
+        var b = o.Traits?.FindAny(local);
+        Assert.That(b?.Kind, Is.EqualTo(BindingKind.Slot), local);
+        o.Slots[b.Slot] = v;
+    }
+
+    static object GetField(AsDisplayObject o, string local) => o.Slots[o.Traits.FindAny(local).Slot];
+
+    static AsTextField InnerText(AsContainer c)
+    {
+        foreach (var k in c.Children)
+            if (k is AsTextField { IsVisible: true } tf && !string.IsNullOrEmpty(tf.text)) return tf;
+            else if (k is AsContainer kc && kc.IsVisible && InnerText(kc) is { } t) return t;
+        return null;
+    }
+
+    [Test]
+    [GameData]
+    public void TheSignatureSeesEachChange()
+    {
+        Data();
+        var (h, _) = GameOptionTests.Load(7);
+        Korflash(h.Player);
+        var p = h.Player;
+        var (_, items, r) = Read(p);
+        ulong last = r.Signature(p.Stage);
+        Assert.That(r.Signature(p.Stage), Is.EqualTo(last), "the same window, the same signature");
+        void Changed(string what)
+        {
+            ulong now = r.Signature(p.Stage);
+            Assert.That(now, Is.Not.EqualTo(last), what);
+            last = now;
+        }
+        var check = items.First(i => i.Role is ReaderRole.CheckBox or ReaderRole.RadioButton).Target;
+        SetField(check, "_selected", GetField(check, "_selected") is not true);
+        Changed("a check box ticked");
+        var button = items.First(i => i.Role == ReaderRole.Button && i.Target.Traits?.FindAny("_label") is { Kind: BindingKind.Slot }
+            && GetField(i.Target, "_label") is string).Target;
+        SetField(button, "_label", GetField(button, "_label") + "x");
+        Changed("a button's label");
+        var slider = Find(items, "m_mainSoundStep").Target;
+        SetField(slider, "_value", Rt.ToNumber(GetField(slider, "_value")) + 1);
+        Changed("a slider's value");
+        var inner = items.Select(i => i.Target is AsContainer c ? InnerText(c) : null).First(t => t != null);
+        inner.text += "x";
+        Changed("a text inside a control");
+
+        // a plain button in a scroll view (its mask)
+        var view = (AsSprite)p.RT.GetClass("flash.display.Sprite").Construct();
+        var mask = (AsSprite)p.RT.GetClass("flash.display.Sprite").Construct();
+        mask.graphics.beginFill(0xffffff); mask.graphics.drawRect(0, 0, 100, 100);
+        view.x = 4; view.y = 4;
+        view.addChild(mask);
+        view.mask = mask;
+        p.Stage.addChild(view);
+        var sb = PlainButton(p, 0, 0);
+        view.addChild(sb);
+        var (_, withButton, _) = Read(p);
+        Assert.That(withButton.Single(i => ReferenceEquals(i.Target, sb)).Clipped, Is.False);
+        last = r.Signature(p.Stage);
+        mask.y = 200;   // the view scrolled: the button stays, its row is out of view
+        var (_, scrolled, _) = Read(p);
+        Assert.That(scrolled.Single(i => ReferenceEquals(i.Target, sb)).Clipped, Is.True);
+        Changed("a row scrolled out of view");
+        mask.y = 0;
+        Changed("the row back in view");
+        sb.enabled = false;
+        Changed("a plain button disabled");
+        sb.enabled = true;
+        Changed("enabled again");
+        sb.mouseEnabled = false;
+        Changed("a plain button taking no mouse");
+        sb.mouseEnabled = true;
+        Changed("taking the mouse again");
+        sb.x += 10;
+        Changed("a control moved");
     }
 
     [Test]

@@ -226,6 +226,16 @@ public sealed class ScreenReaderFocus
         _ => null,
     };
 
+    /// <summary>The reader key a pad button is taken as in <paramref name="window"/>, or null when the button stays the
+    /// game's: every button while a notice is up in the field (<see cref="MoveKeysStayInGame"/>), and A in NPC talk when
+    /// the focus is not on a choice (as Space, <see cref="SpaceIsTheMovies"/>).</summary>
+    public ReaderKey? PadKeyFor(int id, UiController window, bool inField, bool engaged)
+    {
+        if (OfPad(id) is not { } r || MoveKeysStayInGame(window, inField, engaged)) return null;
+        if (r == ReaderKey.Activate && SpaceIsTheMovies(window)) return null;
+        return r;
+    }
+
     /// <summary>In the field the movement keys (the arrows, Space to jump, the pad) stay the character's while the read
     /// window is a notice beside play (a message box that does not wait for an answer), unless the user stepped in
     /// (<paramref name="engaged"/>, Ctrl+Tab).</summary>
@@ -282,13 +292,18 @@ public sealed class ScreenReaderFocus
             if (!items[i].Clipped) break;
             // a row scrolled out of its list: scrolled into view (the window is read again)
             var t = items[i].Target;
-            if (Reach(i) && IndexOf(t) is >= 0 and var at)
+            if (Reach(i))
             {
+                if (items.Count == 0) return false;
+                int at = IndexOf(t);
+                // the new read dropped the row: the next step goes on from its place in the new list
+                if (at < 0) { i = Math.Min(i, items.Count) - (dir > 0 ? 1 : 0); continue; }
                 i = at;
                 if (!items[i].Clipped) break;
             }
         }
-        if (i < 0) return false;
+        // every row clipped and none reached: the last one tried is focused (pressing and the hover use its live centre)
+        i = Math.Clamp(i, 0, items.Count - 1);
         LeaveInput();
         Index = i;
         Version++;

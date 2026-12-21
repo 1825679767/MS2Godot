@@ -310,6 +310,8 @@ public sealed class UiReader
         foreach (var it in items)
         {
             if (it.Name.Length > 0) continue;
+            // OwnName already took the tooltip of a button, check box or list row: this one names an input field, a
+            // slider or a drop-down with no text beside it
             it.Name = Tooltip(it.Target);
             if (it.Name.Length == 0) it.Name = InstanceWords(it.Target);
         }
