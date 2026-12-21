@@ -455,6 +455,12 @@ public sealed class ModelBuilder
     {
         if (buildMeshes == null) return KeptMesh(m);
         if (!buildMeshes.TryGetValue(m, out var own)) buildMeshes[m] = own = KeptMesh(m);
+        else if (keep != null)
+        {
+            // a hit in a shared table still counts as a use for a kept builder, so its Trim keeps what the mesh was built from
+            keep.Used.Add(m);
+            if (keep.MeshUses.TryGetValue(m, out var uses)) keep.Used.UnionWith(uses);
+        }
         return own;
     }
 
