@@ -127,16 +127,7 @@ public static class StarterLook
             return int.TryParse((string)limit?.Attribute("genderLimit"), out int g) ? g : 2;
         }
 
-        EquipColor ColorOf(int id, string slot)
-        {
-            var data = files.Item(id);
-            int modelId = int.TryParse((string)data?.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int pre) && pre != 0 ? pre : id;
-            var cust = Ms2.Ui.Items.ItemFiles.ColourHead(files.Model(modelId), () => data);   // GMS2: the item's own when the preset has no palette
-            if (cust == null || (string)cust.Attribute("color") != "1" || !int.TryParse((string)cust.Attribute("colorPalette"), out int pal)) return default;
-            int.TryParse((string)cust.Attribute("defaultColorIndex"), out int idx);
-            if (colorRows != null && colorRows.TryGetValue(slot, out int row)) idx = row;
-            return palettes.Equip(pal, idx) ?? default;
-        }
+        EquipColor ColorOf(int id, string slot) => DefaultColor(files, palettes, id, slot, colorRows);
 
         foreach (var slot in Slots)
         {
@@ -171,6 +162,58 @@ public static class StarterLook
             else if (!Enum.TryParse(category, out slot)) continue;
             if (items.Any(i => i.Slot == slot)) continue;
             items.Add(new EquipItem { Id = id, Slot = slot, Color = ColorOf(id, slot.ToString()) });
+        }
+        return (items, palettes.Skin(skinRow));
+    }
+
+    /// <summary>An item's colour: its palette's default index (the slot's row of <paramref name="colorRows"/> when given), none
+    /// for an item with no palette.</summary>
+    static EquipColor DefaultColor(Ms2.Ui.Items.ItemFiles files, ColorPalettes palettes, int id, string slot, IReadOnlyDictionary<string, int> colorRows)
+    {
+        var data = files.Item(id);
+        int modelId = int.TryParse((string)data?.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int pre) && pre != 0 ? pre : id;
+        var cust = Ms2.Ui.Items.ItemFiles.ColourHead(files.Model(modelId), () => data);   // GMS2: the item's own when the preset has no palette
+        if (cust == null || (string)cust.Attribute("color") != "1" || !int.TryParse((string)cust.Attribute("colorPalette"), out int pal)) return default;
+        int.TryParse((string)cust.Attribute("defaultColorIndex"), out int idx);
+        if (colorRows != null && colorRows.TryGetValue(slot, out int row)) idx = row;
+        return palettes.Equip(pal, idx) ?? default;
+    }
+
+    /// <summary>
+    /// CreatePreviewAvatar's body (avatarpc.cpp:404-460): exactly <paramref name="ids"/> (the AvatarDefaultItemMale / Female
+    /// constant's list), each on its model's first slot (GetFirstGroupType) in its palette's default colour; an id with no model
+    /// slot is skipped. The ears join from table/defaultitems.xml's base item of the gender when the list has none (a base item
+    /// is the default of its slot, CItemDefaultData), no outfit and no weapon. Skin: palette 10000 row <paramref name="skinRow"/>
+    /// (the preset's values [0] and [2]).
+    /// </summary>
+    public static (List<EquipItem> items, SkinColor? skin) FromIds(PackSet packs, IEnumerable<int> ids, int gender, int skinRow = 0)
+    {
+        var palettes = ColorPalettes.Of(packs);
+        var items = new List<EquipItem>();
+        var files = FilesOf(packs);
+        lock (files)
+        {
+            foreach (int id in ids ?? Array.Empty<int>())
+            {
+                var data = files.Item(id);
+                if (data == null) continue;
+                int modelId = int.TryParse((string)data.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int pre) && pre != 0 ? pre : id;
+                var slots = files.Model(modelId)?.Element("slots") ?? data.Descendants("slots").FirstOrDefault();   // GMS2: the item file names it
+                if (!Enum.TryParse<EquipSlot>((string)slots?.Element("slot")?.Attribute("name"), out var slot)
+                    || slot == EquipSlot.Unknown || items.Any(i => i.Slot == slot)) continue;
+                items.Add(new EquipItem { Id = id, Slot = slot, Color = DefaultColor(files, palettes, id, slot.ToString(), null) });
+            }
+            if (items.All(i => i.Slot != EquipSlot.ER) && DefaultItems(packs) is { } doc)
+                foreach (var it in doc.Root.Elements("key").Where(k => (string)k.Attribute("jobCode") == "0")
+                    .SelectMany(k => k.Elements("slot")).Where(s => (string)s.Attribute("name") == "ER").SelectMany(s => s.Elements("item")))
+                {
+                    if (!int.TryParse((string)it.Attribute("id"), out int id) || files.Item(id) is not { } e) continue;
+                    var limit = e.Element("environment")?.Element("limit") ?? e.Descendants("limit").FirstOrDefault();
+                    int g = int.TryParse((string)limit?.Attribute("genderLimit"), out int gl) ? gl : 2;
+                    if (g != 2 && g != gender) continue;
+                    items.Add(new EquipItem { Id = id, Slot = EquipSlot.ER, Color = DefaultColor(files, palettes, id, "ER", null) });
+                    break;
+                }
         }
         return (items, palettes.Skin(skinRow));
     }

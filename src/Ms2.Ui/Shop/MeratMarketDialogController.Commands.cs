@@ -454,9 +454,10 @@ public sealed partial class MeratMarketDialogController
     {
         if (Avatar == null) { InitAvatars(); return; }
         int index = args.Length > 0 ? (int)Rt.ToNumber(args[0]) : ModelIndex;
-        if (index < 0 || index > 4) return;   // GetPreview: none
+        // GetPreview of an index outside 0-4 is null: ShowAvatarItem(null) lets every avatar go and shows none (index -1)
+        int shownIndex = index is >= 0 and <= 4 ? index : -1;
         var d = PreviewIndex == index ? previewItemData : null;
-        ShowAvatarItem(index, SlotKindOf(index, d), d, ModelIndex != index);
+        ShowAvatarItem(shownIndex, SlotKindOf(index, d), d, ModelIndex != shownIndex);
         // The movie answers our own changeModel with OnChangeModel (twice: the radio's change event, then processChangeModel);
         // the selection that called ChangeModel raises PreviewChanged once itself, so the avatar is dressed once per selection.
         if (changingModel) return;

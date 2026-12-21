@@ -55,6 +55,24 @@ public sealed partial class MeratMarketDialogController
         _ => false,
     };
 
+    /// <summary>
+    /// CreatePreviewAvatar's items (avatarpc.cpp:441-454) for m_spMyAvatarPC (UIAvatarPC(nGender) -> CreatePreviewAvatar(nGender,
+    /// 10000), uiavatarbase.cpp:907): the AvatarDefaultItemMale list for gender 0, else AvatarDefaultItemFemale, split by ", "
+    /// (XmlSplit); an id with no item data is skipped (FUN_140523c40 fails). On the data sets seen a hair and a face only.
+    /// </summary>
+    public static List<int> DefaultBodyItemIds(GameTables t, int gender)
+    {
+        var ids = new List<int>();
+        if (t == null) return ids;
+        string list = gender == 0 ? t.AvatarDefaultItemMale : t.AvatarDefaultItemFemale;
+        foreach (var part in (list ?? "").Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            if (int.TryParse(part, out int id) && id != 0 && t.Items.Get(id) != null) ids.Add(id);
+        return ids;
+    }
+
+    /// <summary>The other gender's default body's items (<see cref="DefaultBodyItemIds"/> of <see cref="MyAvatarPreview"/>'s gender).</summary>
+    public List<int> OtherBodyItemIds() => DefaultBodyItemIds(Model?.Tables, MyAvatarPreview?.Gender() ?? (PlayerGender() == 0 ? 1 : 0));
+
     void InitAvatarSet()
     {
         MyAvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables)
@@ -277,6 +295,10 @@ public sealed record MeratPreviewCamera(int AvatarKind, (float X, float Y, float
     public const float RideeDepthScale = 0.018f;
     /// <summary>EquipPreview's ridee scale without a collision depth.</summary>
     public const float RideeDefaultScale = 1.1f;
+
+    /// <summary>The eye's distance from the target (the view's start distance before the steps done): |Eye - Target|.</summary>
+    public float EyeDistance => MathF.Sqrt((Eye.X - Target.X) * (Eye.X - Target.X) + (Eye.Y - Target.Y) * (Eye.Y - Target.Y)
+        + (Eye.Z - Target.Z) * (Eye.Z - Target.Z));
 
     public static MeratPreviewCamera For(int avatarKind, ItemData d, GameTables t, Func<ItemData, float?> rideeDepth)
     {

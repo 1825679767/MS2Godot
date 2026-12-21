@@ -16,6 +16,7 @@ public partial class MeratMarketDialogTests
         var r = LoadModelHouse();
         r.Model.Player.Gender = gender;
         r.Model.Player.JobGroup = 10;
+        r.C.PlayerGender = () => gender;   // the host's wiring (the player's gender)
         return r;
     }
 
@@ -35,6 +36,7 @@ public partial class MeratMarketDialogTests
     {
         var r = LoadAvatars();
         int id = Equip(r.Model.Tables, 0);
+        r.C.Avatar.Face(10f);   // turned away first, so the preview angle is ShowAvatarItem's, not the start's
         r.C.PreviewProduct(PremiumProduct(id));
         Assert.That((r.C.PreviewIndex, r.C.ModelIndex), Is.EqualTo((0, 0)));
         Assert.That(Wears(r.C.AvatarPreview, id), Is.True);
@@ -142,6 +144,45 @@ public partial class MeratMarketDialogTests
         r.C.OnCallback("OnChangeModel", new object[] { 3 });
         Assert.That(r.C.HasObject(3), Is.False, "nothing gives the ridee data");
         Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void TheRadioOutsideTheFiveAvatarsShowsNone()
+    {
+        var r = LoadAvatars();
+        r.C.OnCallback("OnChangeModel", new object[] { 1 });
+        int shown = 0;
+        r.C.AvatarShown += () => shown++;
+        r.C.OnCallback("OnChangeModel", new object[] { 7 });
+        Assert.That((r.C.ModelIndex, r.C.Camera, shown), Is.EqualTo((-1, (MeratPreviewCamera)null, 1)),
+            "GetPreview(7) is null: ShowAvatarItem(null) lets every avatar go");
+        r.C.OnCallback("OnChangeModel", new object[] { 0 });
+        Assert.That((r.C.ModelIndex, r.C.Camera?.AvatarKind), Is.EqualTo((0, 1)), "back on the player");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [TestCase(0, new[] { 10200032, 10300198 }), TestCase(1, new[] { 10200033, 10300199 }), GameData]
+    public void TheOtherBodyWearsTheConstantsDefaultItemsAlone(int gender, int[] want)
+    {
+        var r = LoadAvatars(1 - gender);
+        var t = r.Model.Tables;
+        var ids = MeratMarketDialogController.DefaultBodyItemIds(t, gender);
+        Assert.That(ids, Is.EqualTo(want), "AvatarDefaultItemMale / Female, split by \", \"");
+        Assert.That(ids.Select(i => i / 100000), Is.All.AnyOf(102, 103), "a hair and a face: no clothes, no weapon");
+        r.C.PreviewProduct(PremiumProduct(Equip(t, gender)));
+        Assert.That(r.C.OtherBodyItemIds(), Is.EqualTo(want), "the other gender's list");
+    }
+
+    [Test, GameData]
+    public void ThePlayerAndCubeCamerasAreTheConstantsPresets()
+    {
+        var r = LoadAvatars();
+        var t = r.Model.Tables;
+        var ch = MeratPreviewCamera.For(1, null, t, null);
+        Assert.That((ch.Target.Z, ch.EyeDistance), Is.EqualTo((70f, 220f)), "UgcshopCharCameraLookat z 70, Pos (220, 0, 0)");
+        var cube = MeratPreviewCamera.For(2, null, t, null);
+        Assert.That(cube.EyeDistance, Is.EqualTo(MathF.Sqrt(420f * 420f + 350f * 350f)).Within(0.01f), "UgcshopCubeCameraPos (420, 0, 350)");
+        Assert.That((cube.Target.Z, cube.Closest, cube.Steps, cube.Farthest), Is.EqualTo((80f, 450f, 1, 0f)));
     }
 
     [Test, GameData]

@@ -198,6 +198,8 @@ public sealed partial class GameTables
         UgcHomeSaleWaitingTime = k.Long("UgcHomeSaleWaitingTime", UgcHomeSaleWaitingTime);
         WeddingInvitationMaxCount = k.Int("WeddingInvitationMaxCount", WeddingInvitationMaxCount);
         WriteMusicDetailWebPage = k.String("WriteMusicDetailWebPage", WriteMusicDetailWebPage);
+        AvatarDefaultItemMale = k.String("AvatarDefaultItemMale", AvatarDefaultItemMale);
+        AvatarDefaultItemFemale = k.String("AvatarDefaultItemFemale", AvatarDefaultItemFemale);
         CharCameraLookat = Point3(k.String("UgcshopCharCameraLookat", null), CharCameraLookat);
         CharCameraPos = Point3(k.String("UgcshopCharCameraPos", null), CharCameraPos);
         CharCameraMinDistance = k.Float("UgcshopCharCameraMinDistance", CharCameraMinDistance);
@@ -907,6 +909,11 @@ public sealed partial class GameTables
     /// <summary>ClientConstants WriteMusicDetailWebPage and WriteMusicStoryBookID (Define defaults "http://maplestory2.nexon.com/" and 0,
     /// unit_1402ab440_constantsblocks.cpp:1504-1505): the write music dialog's help page (empty hides its button) and its story book.</summary>
     public string WriteMusicDetailWebPage = "http://maplestory2.nexon.com/";
+
+    /// <summary>ClientConstants AvatarDefaultItemMale / AvatarDefaultItemFemale (unit_1402ab440_constantsblocks.cpp:927-928, Define
+    /// defaults "10200032" and "10200033"; m_cfgMale / m_cfgFemale): the item ids, split by ", ", CreatePreviewAvatar
+    /// (avatarpc.cpp:404-460) puts on the default body of a gender (male for gender 0, else female).</summary>
+    public string AvatarDefaultItemMale = "10200032", AvatarDefaultItemFemale = "10200033";
 
     /// <summary>ClientConstants UgcshopCharCameraLookat / Pos / MinDistance / ZoomVelocity and the UgcshopCubeCamera ones
     /// (unit_1402ab440_constantsblocks.cpp:1454-1461, Define defaults zero points, 0 and 100), read by ApplyCharCamera and

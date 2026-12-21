@@ -1820,10 +1820,29 @@ public partial class LiveSession
                 if (other != 0) { mm.PreviewProduct(Premium(other)); await frames(60); }
                 Check("meratav other gender: the other body on index 1", State("other gender") == "AvatarView" && mm.ModelIndex == 1
                     && mm.MyAvatarPreview?.Items.Any(i => i.ItemId == other) == true && mm.AvatarPreview?.Items.Any(i => i.ItemId == other) != true);
+                {
+                    // CreatePreviewAvatar(nGender, 10000): the constants' default items alone (no starter clothes, no weapons),
+                    // the char camera 220 from a target 70 up
+                    var body = hud.MeratPreviewViewsScripted?.ViewOf(1) as Ms2Godot.Ui.AvatarView;
+                    var defaults = mm.OtherBodyItemIds();
+                    GD.Print($"live: combat meratav other body: defaults=[{string.Join(",", defaults)}] hair={body?.BuiltItemIn(Ms2.Net.Packets.EquipSlot.HR)} "
+                        + $"face={body?.BuiltItemIn(Ms2.Net.Packets.EquipSlot.FA)} rh={body?.RightHandItem} distance={body?.CameraDistance:F1} target={body?.CameraTargetHeight:F1}");
+                    Check("meratav other body: the constants' hair, no weapon", body != null && defaults.Count > 0
+                        && body.BuiltItemIn(Ms2.Net.Packets.EquipSlot.HR) == defaults[0] && body.RightHandItem == 0);
+                    Check("meratav other body: the char camera (220 out, 70 up)", body != null
+                        && Math.Abs(body.CameraDistance - 220f) < 1f && Math.Abs(body.CameraTargetHeight - 70f) < 0.01f);
+                }
                 Shot("meratav_other_gender.png");
 
                 if (install != 0) { mm.PreviewProduct(Premium(install)); await frames(60); }
                 Check("meratav install: the cube on index 2", State("install") == "CubeAvatarView" && mm.ModelIndex == 2 && mm.CubeItem?.Id == install);
+                {
+                    // m_camCube: the eye UgcshopCubeCameraPos (420, 0, 350) from the target, about 547 out
+                    var cube = hud.MeratPreviewViewsScripted?.ViewOf(2) as Ms2Godot.Ui.CubeAvatarView;
+                    GD.Print($"live: combat meratav cube camera: distance={cube?.CameraDistance:F1} preset={mm.Camera?.EyeDistance:F1}");
+                    Check("meratav cube: the cube camera preset's distance", cube != null && mm.Camera is { AvatarKind: 2 } cc
+                        && Math.Abs(cube.CameraDistance - cc.EyeDistance) < 1f);
+                }
                 Shot("meratav_cube.png");
 
                 if (ride != 0) { mm.PreviewProduct(Premium(ride)); await frames(90); }

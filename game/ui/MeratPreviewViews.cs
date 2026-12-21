@@ -13,7 +13,7 @@ namespace Ms2Godot.Ui;
 /// The merat preview's model view (UIMeratMarketDialog's m_spModelView, uimeratmarketdialog.cpp:2611 InitAvatars): one render
 /// target the movie loads once, showing the avatar of <see cref="MeratMarketDialogController.ModelIndex"/>. Each avatar has its
 /// own view, built the first time it is shown and kept while its object stays: 0 the player's <see cref="AvatarView"/>, 1 the
-/// other gender's default body (m_spMyAvatarPC, an <see cref="AvatarView"/> of the starter look), 2 the cube's
+/// other gender's default body (m_spMyAvatarPC, an <see cref="AvatarView"/> of the constants' default items), 2 the cube's
 /// <see cref="CubeAvatarView"/>, 4 the pet's <see cref="PetAvatarView"/>; 3 (the ridee) has no object in this path and shows
 /// nothing. ShowAvatarItem lets every avatar go of the model view and attaches the shown one (vfunc_21): a hidden view neither
 /// processes nor renders. A switch logs its build time and its allocation; an idle frame allocates nothing (no _Process here,
@@ -84,10 +84,11 @@ public sealed partial class MeratPreviewViews : Node
         if (index is >= 0 and < Count && !ReferenceEquals(builtFrom[index], from))
         {
             Drop(index);
+            // the source is recorded whether or not a view came of it, so a failed build (a preset off a field) is tried once
+            builtFrom[index] = from;
             if (from != null && Build(index, from) is { } node)
             {
                 views[index] = node;
-                builtFrom[index] = from;
                 AddChild(node);
                 AfterBuild(index);
             }
@@ -99,6 +100,8 @@ public sealed partial class MeratPreviewViews : Node
         shown = index is >= 0 and < Count && views[index] != null ? index : -1;
         if (shown >= 0 && stale[shown] && views[shown] is AvatarView again) { stale[shown] = false; again.Refresh(); }
         shownImage.Texture = shown >= 0 ? ImageOf(views[shown]) : null;
+        // nothing shown: one cleared frame, then no copy pass each frame
+        output.RenderTargetUpdateMode = shown >= 0 ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Once;
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         long bytes = GC.GetAllocatedBytesForCurrentThread() - alloc0;
         GD.Print($"merat preview view: index={index} node={(shown >= 0 ? views[shown].GetType().Name : "none")} built={built} "
@@ -127,19 +130,25 @@ public sealed partial class MeratPreviewViews : Node
                 Ms2Godot.Net.CharacterLook other = null;
                 if (index == 1)
                 {
-                    // CreateMyAvatar's m_spMyAvatarPC: the other gender's default body in its starter look
+                    // CreateMyAvatar's m_spMyAvatarPC (CreatePreviewAvatar(nGender, 10000), avatarpc.cpp:404-460): the other
+                    // gender's body in the AvatarDefaultItemMale / Female items alone, palette 10000's first skin, the player's job
                     int gender = pc.Gender();
-                    var (items, skin) = Look.StarterLook.Build(packs, gender, 10, new Dictionary<string, int>(), 0);
-                    other = new Ms2Godot.Net.CharacterLook(0, "", (byte)gender, 10, items, skin ?? default);
+                    var (items, skin) = Look.StarterLook.FromIds(packs, c.OtherBodyItemIds(), gender, 0);
+                    other = new Ms2Godot.Net.CharacterLook(0, "", (byte)gender, pc.Job(), items, skin ?? default);
                 }
+                // m_camChar (ApplyCharCamera, uiugcitemeditdialog.cpp:2270): the target at UgcshopCharCameraLookat, the eye
+                // |UgcshopCharCameraPos| from it; the farthest 1000, the closest, speed and 5 steps are the view's own
+                var cam = c.Camera is { AvatarKind: 1, EyeDistance: > 0f } pcCam ? pcCam : null;
                 var view = AvatarView.Create(packs, nifXml, size, c.Avatar, ShopController.PreviewMinDistance,
-                    own => pc.Dress(own, null), stepsDone: c.Camera?.StepsDone ?? 0, other: other);
+                    own => pc.Dress(own, null), stepsDone: cam?.StepsDone ?? 0, other: other,
+                    targetDrop: cam != null ? AvatarView.CharTargetHeight - cam.Target.Z : 0f, eyeDistance: cam?.EyeDistance ?? 0f);
                 if (view == null) return null;
                 view.StepsDoneOnReset = () => c?.Camera?.StepsDone ?? 0;
                 return view;
             }
             case 2:
-                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size, presetModel) : null;
+                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size, presetModel,
+                    c.Camera is { AvatarKind: 2 } cubeCam ? cubeCam : null) : null;
             case 4:
             {
                 var cam = c.Camera;
