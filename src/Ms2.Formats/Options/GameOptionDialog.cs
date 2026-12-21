@@ -55,6 +55,17 @@ public interface IOptionTab
 }
 
 /// <summary>CKeySettingParam (keytable.cpp LoadKeySettingTable): one row of an input tab's key list.</summary>
+/// <summary>How a saved language change is put to use (<see cref="IGameOptionDialogHost.SwitchLanguage"/>).</summary>
+public enum LanguageSwitch
+{
+    /// <summary>At the next start (the client's way).</summary>
+    Restart,
+    /// <summary>At once: the open UI shows the new language.</summary>
+    Now,
+    /// <summary>When the current scene ends (the field's UI is built once per session).</summary>
+    NextScene,
+}
+
 public sealed record KeySetting(long Action, int Type, int PrimaryLocked, int SecondaryLocked, int ThirdlyLocked);
 
 /// <summary>What the input pages read of CKeyTable.</summary>
@@ -317,6 +328,15 @@ public interface IGameOptionDialogHost
     bool FileExists(string path);
     /// <summary>ShowMessageBox(text, 0, 0, ""): a notice with the given text.</summary>
     void TextNotice(string text);
+    /// <summary>
+    /// Ours (the client asks for a restart, s_gameoption_voice_select_restart): puts a saved language change to use. The
+    /// default keeps the client's restart; a host that switches says whether the open UI took the language at once
+    /// (<see cref="LanguageSwitch.Now"/>) or takes it when its scene ends (<see cref="LanguageSwitch.NextScene"/>).
+    /// </summary>
+    LanguageSwitch SwitchLanguage(int language) => LanguageSwitch.Restart;
+    /// <summary>Ours: the text of one of our own string keys (<see cref="Ms2.Formats.World.GameStrings.OwnFlashText"/>) in the
+    /// language in use; the default reads our English.</summary>
+    string OwnText(string key) => Ms2.Formats.World.GameStrings.OwnFlashText.TryGetValue(key, out var text) ? text : key;
     /// <summary>CMouseController::HasMode: the mouse camera is on (GetCameraFovStep / SetCameraFovStep pick its fov step).</summary>
     bool MouseCameraMode { get; }
     /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's OnMessage.</summary>
@@ -2135,7 +2155,7 @@ public sealed class LanguageOptionPage : OptionPage
         if (Tab.GetSelectedItemIndex("m_voiceSelect") is int v) State.VoiceIndex = v;
     }
 
-    static readonly string[] KorVoiceFiles =
+    internal static readonly string[] KorVoiceFiles =
     {
         "./Data/Sound/MS2Sound_AttackVoice_Kor_def.fsb", "./Data/Sound/MS2Sound_Emotion_Kor_def.fsb",
         "./Data/Sound/MS2Sound_Voice_Kor_def.fsb", "./Data/Sound/MS2Sound_Voice2_Kor_def.fsb",
@@ -2154,12 +2174,16 @@ public sealed class LanguageOptionPage : OptionPage
     }
 
     /// <summary>@0x140cfcb20: a changed language asks for a restart; a changed voice is checked (a missing one goes back with
-    /// s_gameoption_voice_select_warning) and asks for a restart when it differs from the running voice; then stored.</summary>
+    /// s_gameoption_voice_select_warning) and asks for a restart when it differs from the running voice; then stored. Ours:
+    /// a changed language goes to <see cref="IGameOptionDialogHost.SwitchLanguage"/> after the store, and the restart notice
+    /// shows only when the host keeps the restart (or the voice asks for one); a switch at the scene's end says so
+    /// (<see cref="LanguageNextSceneKey"/>).</summary>
     public override void Save()
     {
         base.Save();
         var stored = Host.Options.LanguageOption;
-        bool restart = State.LanguageIndex != stored.LanguageIndex;
+        bool languageChanged = State.LanguageIndex != stored.LanguageIndex;
+        bool restart = false;
         if (State.VoiceIndex != stored.VoiceIndex)
         {
             bool ok = VoiceAvailable(State.VoiceIndex);
@@ -2171,9 +2195,14 @@ public sealed class LanguageOptionPage : OptionPage
             }
             else if (Host.RunningVoice != State.VoiceIndex) restart = true;
         }
-        if (restart) Host.TextNotice(Host.CommonByKey("s_gameoption_voice_select_restart"));
         Host.Options.LanguageOption = Copy(State);
+        var kind = languageChanged ? Host.SwitchLanguage(State.LanguageIndex) : LanguageSwitch.Now;
+        if (restart || kind == LanguageSwitch.Restart) Host.TextNotice(Host.CommonByKey("s_gameoption_voice_select_restart"));
+        else if (kind == LanguageSwitch.NextScene) Host.TextNotice(Host.OwnText(LanguageNextSceneKey));
     }
+
+    /// <summary>Our notice when the new language waits for the field's UI to end (<see cref="LanguageSwitch.NextScene"/>).</summary>
+    public const string LanguageNextSceneKey = "$s_ms2godot_language_next_scene";
 
     /// <summary>@0x140cfce00: reset to the region's values, read the default game document, refill.</summary>
     public override void ResetToDefaults()

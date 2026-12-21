@@ -131,6 +131,9 @@ public class GameOptionDialogTests
         public readonly HashSet<string> Files = new();
         public bool FileExists(string path) => Files.Contains(path);
         public void TextNotice(string text) => Log.Add("text " + text);
+        public LanguageSwitch Switch = LanguageSwitch.Restart;
+        public readonly List<int> Switched = new();
+        public LanguageSwitch SwitchLanguage(int language) { Switched.Add(language); return Switch; }
         public void NextMessageBox() => Log.Add("next box");
         public int PadKind;
         public int GetPadKind() => PadKind;
@@ -1148,6 +1151,66 @@ public class GameOptionDialogTests
         p.Save();
         Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"));
         Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6));
+    }
+
+    [Test]
+    public void LanguageChangeGoesToTheHostAfterTheStore()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 2;   // PT
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.EqualTo(new[] { 6 }), "one switch, to the chosen language");
+        Assert.That(h.Opt.LanguageOption.LanguageIndex, Is.EqualTo(6), "stored");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty, "switched at once: no restart notice");
+    }
+
+    [Test]
+    public void LanguageSwitchAtTheNextSceneSaysSo()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.NextScene };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_languageSelect"] = 1;   // DE
+        p.ReadControls();
+        p.Save();
+        Assert.That(Ms2.Formats.World.GameStrings.OwnFlashText.ContainsKey(LanguageOptionPage.LanguageNextSceneKey),
+            "the notice is one of our own keys (translation file, docs/translations.md)");
+        string own = ((IGameOptionDialogHost)h).OwnText(LanguageOptionPage.LanguageNextSceneKey);
+        Assert.That(own, Is.Not.EqualTo(LanguageOptionPage.LanguageNextSceneKey).And.Not.Empty, "our English for the notice");
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.EqualTo(new[] { "text " + own }), "one notice, ours");
+        Assert.That(h.Log, Does.Not.Contain("text s_gameoption_voice_select_restart"));
+    }
+
+    [Test]
+    public void AVoiceChangeStillAsksForARestartWhenTheLanguageSwitches()
+    {
+        var h = new FakeHost { Region = 3, LocaleData = CnRow, RunningVoice = 3, Switch = LanguageSwitch.Now };
+        h.Opt.LanguageOption.LanguageIndex = 3;
+        h.Opt.LanguageOption.VoiceIndex = 3;
+        h.Files.UnionWith(LanguageOptionPage.KorVoiceFiles);
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        h.T.Index["m_voiceSelect"] = 1;   // kr, its sound files there
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty, "the language did not change");
+        Assert.That(h.Log, Does.Contain("text s_gameoption_voice_select_restart"), "the voice needs the restart");
+        Assert.That(h.Opt.LanguageOption.VoiceIndex, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AnUnchangedLanguageIsNotSwitched()
+    {
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2, Switch = LanguageSwitch.Now };
+        var (d, _) = Open(h);
+        var p = ShowLanguage(d);
+        p.ReadControls();
+        p.Save();
+        Assert.That(h.Switched, Is.Empty);
+        Assert.That(h.Log.Where(l => l.StartsWith("text ", StringComparison.Ordinal)), Is.Empty);
     }
 
     [Test]
