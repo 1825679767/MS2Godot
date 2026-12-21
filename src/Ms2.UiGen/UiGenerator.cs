@@ -64,9 +64,11 @@ public static class UiGenerator
     /// <paramref name="sourceDir"/> the C# is also written there (a developer's local copy; never commit it).
     /// <paramref name="progress"/> gets a phase text and a fraction 0..1. <paramref name="assemblyDirs"/>: where to find
     /// Ms2.Avm2.dll and Ms2.Swf.dll when the host loaded them from memory (Godot does), so they have no location.
+    /// <paramref name="inMemoryReferences"/>: compile against <see cref="InMemoryReferences"/> even where the files are there
+    /// (a desktop check of the set a host without assembly files gets).
     /// </summary>
     public static Result Build(string dataDir, string dllPath, string sourceDir = null, Action<string, double> progress = null,
-                               IEnumerable<string> assemblyDirs = null)
+                               IEnumerable<string> assemblyDirs = null, bool inMemoryReferences = false)
     {
         var res = new Result();
         progress ??= (_, _) => { };
@@ -95,7 +97,7 @@ public static class UiGenerator
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dllPath)));
         string tmp = dllPath + ".tmp";
         HashSet<string> lost;
-        using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs);
+        using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs, inMemoryReferences: inMemoryReferences);
         if (lost == null) { File.Delete(tmp); return res; }
         File.Move(tmp, dllPath, true);      // the finished file appears at once, so a stopped build leaves no half assembly
         res.DllBytes = new FileInfo(dllPath).Length;
@@ -108,10 +110,11 @@ public static class UiGenerator
     /// <summary>
     /// Translates <paramref name="blocks"/> (by hash) and writes the compiled assembly to <paramref name="output"/>; the
     /// statistics go to <paramref name="res"/>. Returns the blocks that lost a body to a file with errors (they run those
-    /// in the interpreter), or null when nothing could be emitted.
+    /// in the interpreter), or null when nothing could be emitted. <paramref name="inMemoryReferences"/>: as in <see cref="Build"/>.
     /// </summary>
     public static HashSet<string> Compile(IReadOnlyDictionary<string, AbcFile> blocks, Stream output, Result res, string sourceDir = null,
-                                          Action<string, double> progress = null, IEnumerable<string> assemblyDirs = null, int version = Version)
+                                          Action<string, double> progress = null, IEnumerable<string> assemblyDirs = null, int version = Version,
+                                          bool inMemoryReferences = false)
     {
         progress ??= (_, _) => { };
         var sw = Stopwatch.StartNew();
@@ -158,7 +161,7 @@ public static class UiGenerator
             sb.AppendLine("    }");
             for (int id = f * PerFile; id < end; id++) { sb.Append(bodies[id].Replace(Translator.NamePlaceholder, "B" + id)); fileOf[id] = f; }
             sb.AppendLine("}");
-            texts.Add(sb.ToString());
+            texts.Add(BodyFileEdit is { } edit ? edit(f, sb.ToString()) : sb.ToString());
         }
         int bodyCount = bodies.Count;
         bodies = null;
@@ -173,7 +176,8 @@ public static class UiGenerator
             sb.AppendLine("    public static void Init()");
             sb.AppendLine("    {");
             sb.AppendLine($"        var T = new CompiledBody[{bodyCount}];");
-            for (int f = 0; f < texts.Count; f++) if (!badFiles.Contains(f)) sb.AppendLine($"        Bodies{f}.Fill(T);");
+            // the body files' count, not texts.Count: the texts are dropped before the compile, and Init is made again after it
+            for (int f = 0; f < res.BodyFiles; f++) if (!badFiles.Contains(f)) sb.AppendLine($"        Bodies{f}.Fill(T);");
             int n = 0;
             foreach (var _ in blockIds.Keys) sb.AppendLine($"        R{n++}(T);");
             sb.AppendLine("    }");
@@ -200,7 +204,7 @@ public static class UiGenerator
         // compile; a body file with errors is left out (its bodies run in the interpreter) and Init is made again
         progress("Compiling the UI code", 0.55);
         var tc = Stopwatch.StartNew();
-        var refs = References(assemblyDirs);
+        var refs = inMemoryReferences ? InMemoryReferences() : References(assemblyDirs);
         var parse = new CSharpParseOptions(LanguageVersion.Latest);
         var trees = texts.Select((t, f) => CSharpSyntaxTree.ParseText(t, parse, Name(f), Encoding.UTF8)).ToList();
         texts = null;
@@ -238,16 +242,23 @@ public static class UiGenerator
         return res;
     }
 
+    /// <summary>Tests: changes body file N's text before the compile (a file that does not compile).</summary>
+    internal static Func<int, string, string> BodyFileEdit;
+
     /// <summary>What the generated code compiles against: the runtime's framework assemblies and Ms2.Avm2 / Ms2.Swf.</summary>
     static List<MetadataReference> References(IEnumerable<string> assemblyDirs)
     {
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
-        if (refs.Count == 0)        // a host without the list: the framework folder of the running runtime
-            refs = Directory.GetFiles(Path.GetDirectoryName(typeof(object).Assembly.Location), "*.dll")
+        // a host without the list: the framework folder of the running runtime (Mono on Android gives a bare file name)
+        string frameworkDir = refs.Count == 0 ? Path.GetDirectoryName(typeof(object).Assembly.Location) : null;
+        if (refs.Count == 0 && !string.IsNullOrEmpty(frameworkDir) && Directory.Exists(frameworkDir))
+            refs = Directory.GetFiles(frameworkDir, "*.dll")
                 .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
                 .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+        if (refs.Count == 0)        // assemblies loaded from memory, with no files (Android: they sit inside the package)
+            return InMemoryReferences();
         foreach (var asm in new[] { typeof(Gen).Assembly, typeof(AbcFile).Assembly })
         {
             string path = asm.Location;
@@ -255,6 +266,35 @@ public static class UiGenerator
                 path = (assemblyDirs ?? Array.Empty<string>()).Select(d => Path.Combine(d, asm.GetName().Name + ".dll")).FirstOrDefault(File.Exists)
                        ?? throw new FileNotFoundException("no file for " + asm.GetName().Name + " to compile the UI code against");
             refs.Add(MetadataReference.CreateFromFile(path));
+        }
+        return refs;
+    }
+
+    /// <summary>
+    /// The references from the metadata of the loaded assemblies themselves: Ms2.Avm2 / Ms2.Swf and every framework
+    /// assembly they reach (loaded by name, so the facades the generated code names are there too), System.Private.CoreLib
+    /// included. The metadata stays mapped while the assembly is loaded, which is for the life of the process.
+    /// </summary>
+    public static unsafe List<MetadataReference> InMemoryReferences()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var todo = new Stack<System.Reflection.Assembly>();
+        var refs = new List<MetadataReference>();
+        foreach (var root in new[] { typeof(Gen).Assembly, typeof(AbcFile).Assembly, typeof(object).Assembly })
+            if (seen.Add(root.GetName().Name)) todo.Push(root);
+        while (todo.Count > 0)
+        {
+            var asm = todo.Pop();
+            if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(asm, out byte* blob, out int length))
+                throw new FileNotFoundException("no metadata for " + asm.GetName().Name + " to compile the UI code against");
+            refs.Add(AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((IntPtr)blob, length)).GetReference());
+            foreach (var name in asm.GetReferencedAssemblies())
+            {
+                string n = name.Name;
+                if (!(n.StartsWith("System.", StringComparison.Ordinal) || n is "System" or "mscorlib" or "netstandard") || !seen.Add(n)) continue;
+                try { todo.Push(System.Reflection.Assembly.Load(name)); }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException) { }
+            }
         }
         return refs;
     }

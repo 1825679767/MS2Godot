@@ -31,6 +31,7 @@ public class OptionGuardTests
         ["TestProjectDir"] = "MS2_TESTHOOKS test-only path override, not a cached setting.",
         ["TestExecutableDir"] = "MS2_TESTHOOKS test-only path override, not a cached setting.",
         ["TestDownloadedNifXml"] = "MS2_TESTHOOKS test-only path override, not a cached setting.",
+        ["androidFilesDir"] = "Android app files folder from the OS, fixed for the process; not a setting and not in the settings file.",
     };
 
     // Mutable static fields in game/scripts/GameOptions.cs that ReloadAfterImport intentionally keeps, with why.

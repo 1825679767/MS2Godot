@@ -60,6 +60,21 @@ public class CrashMarkerTests
     }
 
     [Test]
+    public void ARunEndedInTheBackgroundIsNoCrashButOneEndedAfterItsResumeIs()
+    {
+        CrashMarker.Begin(dir, 100, 5000, None);
+        CrashMarker.Suspend(dir, 100);   // and the system ends the paused app
+        Assert.That(File.Exists(CrashMarker.MarkerPath(dir, 100)), Is.False);
+        Assert.That(CrashMarker.Begin(dir, 200, 9000, None), Is.False, "ended while in the background");
+        CrashMarker.Suspend(dir, 200);
+        CrashMarker.Resume(dir, 200, 9000);   // back in the foreground, and then it crashes
+        Assert.That(File.ReadAllText(CrashMarker.MarkerPath(dir, 200)), Is.EqualTo("9000"));
+        Assert.That(Directory.GetFiles(dir, "running-200.*"), Is.EqualTo(new[] { CrashMarker.MarkerPath(dir, 200) }), "no temp file left");
+        Assert.That(CrashMarker.Begin(dir, 300, 9900, None, out var crashed), Is.True, "ended after its resume");
+        Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(200, 9000) }));
+    }
+
+    [Test]
     public void AnUnreadableMarkerCountsAsACrash()
     {
         File.WriteAllText(CrashMarker.MarkerPath(dir, 100), "");   // the run died while writing it

@@ -132,7 +132,8 @@
     The compiler is copied to crossgen2/ too, for the setup step to compile the per-install UI code.
   -->
   <PropertyGroup>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- not on the Mono runtime (Android, set by the Godot SDK's Android.props): Mono has no ReadyToRun, its JIT runs them -->
+    <PublishReadyToRun Condition="'$(UseMonoRuntime)' != 'true'">true</PublishReadyToRun>
     <Crossgen2Os Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows</Crossgen2Os>
     <Crossgen2Os Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</Crossgen2Os>
     <Crossgen2Os Condition="'$(Crossgen2Os)' == ''">linux</Crossgen2Os>
@@ -215,6 +216,7 @@
     and goes on: the game then runs the JIT for those assemblies.
   -->
   <PropertyGroup>
+    <Ms2Precompile Condition="'$(Ms2Precompile)' == '' And '$(UseMonoRuntime)' == 'true'">false</Ms2Precompile>
     <Ms2Precompile Condition="'$(Ms2Precompile)' == ''">true</Ms2Precompile>
     <Ms2SharedRuntime>$(NetCoreTargetingPackRoot)/../shared/Microsoft.NETCore.App/$(BundledNETCoreAppPackageVersion)</Ms2SharedRuntime>
   </PropertyGroup>

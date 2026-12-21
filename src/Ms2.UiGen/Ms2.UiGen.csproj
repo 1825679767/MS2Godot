@@ -4,7 +4,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <RootNamespace>Ms2.UiGen</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ms2.Ui.Tests" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Ms2.Avm2/Ms2.Avm2.csproj" />
     <ProjectReference Include="../Ms2.Formats/Ms2.Formats.csproj" />

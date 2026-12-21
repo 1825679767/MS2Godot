@@ -15,7 +15,8 @@ namespace Ms2Godot;
 /// <see cref="_ExitTree"/> runs after every other node's, still before Main::cleanup frees anything.
 /// It also writes the worker threads' log lines on the main thread (<see cref="EngineCalls"/>) and closes their queue there,
 /// and frees the shared gamma conversion's render device ids (<see cref="Ms2Bloom.ReleaseGammaOut"/>). Its exit is the clean
-/// quit's mark for the crash report (<see cref="CrashReport.CleanExit"/>).
+/// quit's mark for the crash report (<see cref="CrashReport.CleanExit"/>); on Android the app's pause and resume take the mark
+/// away and back (<see cref="CrashReport.Pause"/>), since the system ends a paused app without a quit.
 /// </summary>
 public partial class QuitFinalizers : Node
 {
@@ -29,6 +30,14 @@ public partial class QuitFinalizers : Node
     }
 
     public override void _Process(double delta) => EngineCalls.Drain();
+
+    // the engine sends the application pause and resume on Android and iOS only; the check keeps the desktop path explicit
+    public override void _Notification(int what)
+    {
+        if (!OperatingSystem.IsAndroid()) return;
+        if (what == NotificationApplicationPaused) CrashReport.Pause();
+        else if (what == NotificationApplicationResumed) CrashReport.Resume();
+    }
 
     // the engine takes the root's first node's focused element as the window's focus when no Control holds the GUI focus
     // (Window::get_focused_accessibility_element): the screen reader's focused control, while it reads a window

@@ -67,6 +67,9 @@ public static class Precompiled
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void Init()
     {
+#if MS2_TESTHOOKS
+        AndroidTestEnv.Load();
+#endif
         Preload();
         DataCache.Init();
     }
