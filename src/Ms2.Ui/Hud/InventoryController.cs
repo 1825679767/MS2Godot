@@ -1788,6 +1788,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>FUN_140633e40 (CanTradeItem) over this inventory's server time and item table.</summary>
     bool CanTradeItem(Item item, out int reason) => ItemTradeRules.CanTrade(item, GemData, Now, out reason);
 
+    /// <summary>TryAddToTrade's CanTradeItem step: the notice it shows for an item that may not be traded
+    /// (s_trade_tradelimit_by_gemstone for reason 2, else GetStringCommon(0x83f)), null for one that may.</summary>
+    public string TradeLimitNotice(Item item) =>
+        CanTradeItem(item, out int reason) ? null
+        : reason == 2 ? Model?.Tables.Common("s_trade_tradelimit_by_gemstone") ?? "" : Model?.Tables.Common(0x83f) ?? "";
+
     /// <summary>The trade box's tag (ShowTradeCountInput @0x14140d200), answered by UIMessageBox::HandleArgTag.</summary>
     public const string TradeInBox = "tradein";
 
@@ -1811,9 +1817,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             ShowBox(box);
             return 0;
         }
-        if (!CanTradeItem(item, out int reason))
+        if (TradeLimitNotice(item) is { } notice)
         {
-            NoticeText?.Invoke(reason == 2 ? Model.Tables.Common("s_trade_tradelimit_by_gemstone") ?? "" : Model.Tables.Common(0x83f));
+            NoticeText?.Invoke(notice);
             return 0;
         }
         if (item.Data.IsScoreItem && PlayingScoreUid() == item.Uid)

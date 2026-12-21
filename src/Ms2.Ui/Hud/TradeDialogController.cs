@@ -10,8 +10,6 @@ namespace Ms2.Ui.Hud;
 /// slot bags of TradeSlots (trademanagerex_2.cpp): "TradeDialogEx_my" (mine) and "TradeDialogEx_target", 5 slots each,
 /// named "%s.%d". The trade state lives in <see cref="TradeBook"/> (CTradeManagerEx); this controller is what the manager
 /// calls through <see cref="ITradeDialog"/>.
-/// <para>STILL-OPEN: the partner's fee reduction (CEquipment::GetAbilityRate(0x40)) and PC::IsVip of the local player are
-/// <see cref="FeeReduceRate"/> / <see cref="IsVip"/>, 0 and false until the host has them.</para>
 /// </summary>
 /// <summary>A trade slot (TradeSlot) as the source of a drop on a bag slot.</summary>
 public interface ITradeSlotOwner
@@ -56,9 +54,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public Func<long, string, string> ProfilePath = (_, _) => "";
     /// <summary>DAT_143ab2898: the mesos the player owns. Unset: the player state's.</summary>
     public Func<long> OwnedMeso;
-    /// <summary>CEquipment::GetAbilityRate(0x40) of the local player (STILL-OPEN: 0).</summary>
+    /// <summary>CEquipment::GetAbilityRate(0x40) of the local player (the host's; 0 without one).</summary>
     public Func<float> FeeReduceRate = () => 0f;
-    /// <summary>PC::IsVip of the local player (STILL-OPEN: false).</summary>
+    /// <summary>PC::IsVip of the local player (the host's; false without one).</summary>
     public Func<bool> IsVip = () => false;
     /// <summary>CInputKeyHandler::IsActionKeyDown(0x49406, 0, 0): the preview key is held (MS2DragSlot::vfunc_19).</summary>
     public Func<int, bool> ActionKeyDown = _ => false;
@@ -77,6 +75,27 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     /// <summary>GetLanguage (@0x1406516a0, localepath.cpp:388): active client language id for GetDigitGroupSize (localepath.cpp:406).</summary>
     public Func<int> Language;
 
+    // ---- the trade summary box (this port's own anti-scam feature, see TradeSummary) -----------------------------------
+
+    /// <summary>The summary box shows before the final confirm (the interface option; on by default). Off: the client's
+    /// OnConfirm, SendTradeMode13 at once.</summary>
+    public Func<bool> SummaryEnabled = () => true;
+    /// <summary>Shows the summary box (html text) and answers true for its Yes, false for its No or Esc; returns the box,
+    /// which <see cref="DropSummaryBox"/> takes when the offer changes or the trade closes while it is up, or null when the
+    /// box did not show (no message box layer, or the layer refused it).</summary>
+    public Func<string, Action<bool>, object> AskSummary = (text, answer) =>
+    {
+        var d = MessageBoxQueue.ShowWithCallback(text, 1, (button, _) => { answer(button == 0); return true; });
+        return MessageBoxQueue.Current() == d ? d : null;
+    };
+    /// <summary>Closes a summary box that <see cref="AskSummary"/> showed, unanswered.</summary>
+    public Action<object> DropSummaryBox = box =>
+    {
+        if (box is not MessageBoxData d) return;
+        if (MessageBoxQueue.Current() == d) MessageBoxQueue.Layer?.CloseBox();
+        else MessageBoxQueue.Remove(d);
+    };
+
     /// <summary>PlaySystemSound(event, ""): "trade_lock", "trade_unlock".</summary>
     public event Action<string> SystemSound;
     /// <summary>TradeSlot::PlayItemSound: the item's material sound (ms2sound/sound/item).</summary>
@@ -93,6 +112,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     readonly Item[] mine = new Item[SlotCount], target = new Item[SlotCount];
     long myMeso;          // m_nMyMeso
     long uidTarget;       // m_uidTarget
+    long? mySideMeso;     // the mesos of mode 10 for each side (SetSideMeso), for the summary
+    long targetSideMeso;
+    TradeSummary.Offer targetAtLock;   // the other side's offer when I first locked in this trade
+    object summaryBox;    // the summary box up, null when none
     string targetName = "", targetChar = "";
     object myInput, myInputText, targetInput, myFee, targetFee, myMesoText, targetMesoText;
     bool closing;
@@ -117,6 +140,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         keys.Give();
         if (closing) return;
         closing = true;
+        DropSummary(restoreButtons: false);
         Book?.SendClose();
         Book?.Reset();
         if (OpenInventory() != null) InventoryTradeClosed?.Invoke();
@@ -132,6 +156,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         if (Host?.Entity == null || slot < 0 || slot >= SlotCount) return;
         (isMine ? mine : target)[slot] = item;
+        DropSummary();
         Host.Push(SlotName(isMine, slot));
     }
 
@@ -143,6 +168,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public void SetSideMeso(int side, long meso)
     {
         if (Host?.Entity == null) return;
+        bool changed = side == 1 ? mySideMeso != meso : targetSideMeso != meso;
+        if (side == 1) mySideMeso = meso; else targetSideMeso = meso;
+        if (changed) DropSummary();
         var input = side == 1 ? myInput : targetInput;
         if (input == null) return;
         Host.Set(input, "text", Group(meso));
@@ -160,6 +188,8 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         if (Host?.Entity == null) return;
         if (isMine) MineLatched = on; else PartnerLatched = on;
+        if (isMine && on && targetAtLock == null) targetAtLock = TargetOffer();
+        if (!on) DropSummary();
         SystemSound?.Invoke(on ? "trade_lock" : "trade_unlock");
         Host.Invoke(on ? "latch" : "unlatch", isMine ? 1 : 0);
     }
@@ -180,6 +210,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         Array.Clear(mine);
         Array.Clear(target);
+        mySideMeso = null;
+        targetSideMeso = 0;
+        targetAtLock = null;
     }
 
     /// <summary>OnLoadComplete @0x141b274f0: UIDialog's, then FUN_141b27580 (initData). The status listener is
@@ -441,10 +474,67 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
                 }
                 return true;
             case "onconfirm":
-                Book?.SendConfirm();
+                if (SummaryEnabled()) AskConfirm();
+                else Book?.SendConfirm();
                 return true;
         }
         return false;
+    }
+
+    // ---- the trade summary box -----------------------------------------------------------------------------------------
+
+    TradeSummary.Offer MyOffer() => TradeSummary.Offer.Of(mine, mySideMeso ?? Book?.LastMesoSent ?? 0);
+    TradeSummary.Offer TargetOffer() => TradeSummary.Offer.Of(target, targetSideMeso);
+
+    /// <summary>The summary box text from the trade state: both offers, the other side's at my first lock, the fee the
+    /// window shows on the other side's mesos with its VIP note (UpdateFee's s_vip_reduce_fee).</summary>
+    public string SummaryText()
+    {
+        var get = TargetOffer();
+        long fee = TradeFee(get.Meso, FeeReduceRate(), Model.Tables.TradeFeePercent);
+        return TradeSummary.Text(MyOffer(), get, targetAtLock, fee, e => Model.Tables.ItemName(e.ItemId),
+            rank => Model.Tables.Items.TextColor(rank), IsVip() ? CommonKey("s_vip_reduce_fee") : null);
+    }
+
+    /// <summary>The summary box is up.</summary>
+    public bool SummaryShown => summaryBox != null;
+
+    /// <summary>The movie's onConfirm already sent OnConfirm and disabled m_btnConfirm and m_btnCancel: the box shows; its Yes
+    /// sends the confirm, its No gives both buttons back and sends nothing, as does a box that fails to show.</summary>
+    void AskConfirm()
+    {
+        DropSummary(restoreButtons: false);
+        object box = null;
+        box = AskSummary(SummaryText(), ok =>
+        {
+            if (box == null || !ReferenceEquals(summaryBox, box)) return;    // dropped or replaced: a late answer does nothing
+            summaryBox = null;
+            if (closing || Host?.Entity == null) return;
+            if (ok) Book?.SendConfirm();
+            else RestoreConfirmButtons();
+        });
+        summaryBox = box;
+        // no box to answer: the buttons come back, so the trade is not left with both off; on the next tick, as the movie's
+        // onConfirm turns them off after this callback returns
+        if (box == null) Host?.Player.Later(() => { if (summaryBox == null && !closing && Host?.Entity != null) RestoreConfirmButtons(); });
+    }
+
+    /// <summary>A change to the offers, an unlock or the close takes the box down unanswered (it would show a stale offer);
+    /// the buttons come back as after a Cancel, and nothing is sent.</summary>
+    void DropSummary(bool restoreButtons = true)
+    {
+        if (summaryBox is not { } box) return;
+        summaryBox = null;
+        DropSummaryBox(box);
+        if (restoreButtons && Host?.Entity != null) RestoreConfirmButtons();
+    }
+
+    /// <summary>The buttons the movie's onConfirm disabled: Cancel back on, Confirm on while both sides are still locked
+    /// (the movie's latch turns it on again once both lock).</summary>
+    void RestoreConfirmButtons()
+    {
+        if (Host.Child("m_btnConfirm") is { } confirm) Host.Set(confirm, "enabled", MineLatched && PartnerLatched);
+        if (Host.Child("m_btnCancel") is { } cancel) Host.Set(cancel, "enabled", true);
     }
 
     // ---- the slots (TradeSlot) -----------------------------------------------------------------------------------------

@@ -7079,16 +7079,26 @@ public partial class LiveSession : Node
                 n++;
             }
         }
-        // MS2_LIVE_TRADE: "ask:<name>[:<mesos>]" waits for that player in the field and asks through the popup menu's Trade;
-        // "answer[:<mesos>]" accepts the request box. Round one: the asker adds its first two bag items and takes the first
-        // back off, the answerer adds its first; both lock with the mesos and confirm after both locks. Round two: the asker
-        // asks again, adds its first item and cancels. The bags and mesos are logged before and after each round.
+        // MS2_LIVE_TRADE: "ask:<name>[:<mesos>[:<item ids>[:<items>]]]" waits for that player in the field and asks through
+        // the popup menu's Trade; "answer[:<mesos>[:<item ids>[:<items>]]]" accepts the request box. The items added are the
+        // held ones of those ids ("a+b+c", taken in turn; any held item without one; one the inventory may not trade is
+        // skipped). Round one: the asker adds two items and takes the first back off, the answerer adds one (with <items>
+        // above 0 each side adds that many: a long offer for the summary's line budget); both lock with the mesos and, once the movie's Confirm is on, click it; the trade summary box is answered OK.
+        // Round two (after the first trade closed): the asker asks again, adds an item and locks; the answerer then adds one
+        // (the server unlocks both) and both lock again, so the asker's summary box warns of the changed offer; the asker
+        // cancels the box, then the trade. The bags and mesos are logged before and after each round, the
+        // box texts and the buttons under them too; MS2_LIVE_TRADE_SHOTS=<dir> shoots the boxes.
         string tradeRun = TestHooks.Env(Hook.LIVE_TRADE);
         if (!string.IsNullOrEmpty(tradeRun) && tree.CurrentScene is Ui.HudScene th)
         {
             var parts = tradeRun.Split(':');
             bool ask = parts[0] == "ask";
             string mesos = parts.Length > (ask ? 2 : 1) ? parts[ask ? 2 : 1] : "0";
+            int[] tradeItems = parts.Length > (ask ? 3 : 2)
+                ? parts[ask ? 3 : 2].Split('+').Select(x => int.TryParse(x, out int ti) ? ti : 0).ToArray() : new[] { 0 };
+            int tradeItem = tradeItems[0];
+            int items = parts.Length > (ask ? 4 : 3) && int.TryParse(parts[ask ? 4 : 3], out int ai) ? ai : 0;
+            int TableCount() => th.TradeTableText().Split(", ", System.StringSplitOptions.RemoveEmptyEntries).Length;
             await Frames(240);
             GD.Print($"live: trade: bag before: {th.BagText()}");
             async Task<bool> Open(string who)
@@ -7112,28 +7122,26 @@ public partial class LiveSession : Node
                 await Frames(120);
                 return th.TradeDialogShown;
             }
-            async Task Add(int n)
+            // the n-th held item, or the next one while an item does not go on the table (a bound or untradable one stays
+            // in the bag with its notice)
+            async Task Add(int n, int itemId = -1)
             {
-                long uid = th.TradeRightClickItem(n);
-                await Frames(60);
-                if (uid != 0 && MessageBoxLayer.Instance?.Shown == true) { GD.Print("live: trade: count box, OK"); MessageBoxLayer.Instance.Click(0); }
-                await Frames(120);
-                GD.Print($"live: trade: table {th.TradeTableText()}");
-            }
-            string who = ask && parts.Length > 1 ? parts[1] : "";
-            if (await Open(who))
-            {
-                if (ask)
+                if (itemId < 0) itemId = tradeItem;
+                string before = th.TradeTableText();
+                for (int k = n; k < n + 16; k++)
                 {
-                    await Add(0);
-                    await Add(0);   // an added item leaves the bag: the next one is the first held again
-                    th.TradeRemoveMine(0);
+                    long uid = th.TradeRightClickItem(k, itemId);
+                    await Frames(60);
+                    if (uid != 0 && MessageBoxLayer.Instance?.Shown == true) { GD.Print("live: trade: box after the right-click, OK"); MessageBoxLayer.Instance.Click(0); }
                     await Frames(120);
-                    GD.Print($"live: trade: took slot 0 back, table {th.TradeTableText()}");
+                    GD.Print($"live: trade: table {th.TradeTableText()}");
+                    if (uid == 0 || th.TradeTableText() != before) return;
                 }
-                else { await Frames(240); await Add(0); await Frames(240); }   // the asker locks first
-                // a change on either side (the other's mesos among them) unlatches both: lock again while mine is off; the
-                // mesos sent last are not sent again (SendTradeMode10), so the relock is the latch alone
+            }
+            // a change on either side (the other's mesos among them) unlatches both: lock again while mine is off; the
+            // mesos sent last are not sent again (SendTradeMode10), so the relock is the latch alone
+            async Task LockBoth()
+            {
                 th.TradeCallback("OnLock", mesos);
                 await Frames(90);
                 for (int tries = 0; tries < 10 && !th.TradeBothLatched; tries++)
@@ -7142,22 +7150,94 @@ public partial class LiveSession : Node
                     if (!th.TradeMineLatched && th.TradeDialogShown) { GD.Print("live: trade: unlatched, locking again"); th.TradeCallback("OnLock", mesos); await Frames(60); }
                 }
                 GD.Print($"live: trade: both latched {th.TradeBothLatched}, mine {Instance?.Trades.Confirmed}, table {th.TradeTableText()}");
+            }
+            string tradeShots = TestHooks.Env(Hook.LIVE_TRADE_SHOTS);
+            if (!string.IsNullOrEmpty(tradeShots)) DirAccess.MakeDirRecursiveAbsolute(tradeShots);
+            void TradeShot(string name)
+            {
+                if (string.IsNullOrEmpty(tradeShots)) return;
+                th.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(tradeShots, name));
+                GD.Print("live: trade: shot " + name);
+            }
+            static string Plain(string html) => html == null ? "" :
+                System.Text.RegularExpressions.Regex.Replace(html.Replace("<br>", " / "), "<[^>]+>", "");
+            // the movie's Confirm; its summary box logged and shot, then answered OK (after a Cancel first: the box gone, the
+            // dialog still open with both buttons back, nothing confirmed, then the Confirm again)
+            async Task ConfirmWithSummary(string tag, bool cancelFirst)
+            {
+                await Until(() => th.TradeButtonsOn().Confirm, 60 * 30);
+                if (!th.TradeClickConfirm()) { GD.Print("live: trade: Confirm never on, not clicked"); return; }
+                await Until(() => th.TradeSummaryShown, 60 * 5);
+                var box = th.TradeSummaryShown ? th.ShownBoxScripted() : null;
+                GD.Print($"live: trade: summary box {(box != null ? "shown" : "not shown")}: {Plain(box?.Msg)}");
+                GD.Print($"live: trade: buttons under the box {th.TradeButtonsOn()}, mine {Instance?.Trades.Confirmed}");
+                await Frames(30);
+                TradeShot($"trade_summary_{tag}.png");
+                if (box == null) return;
+                if (cancelFirst)
+                {
+                    th.BagBoxAnswerScripted(box, 1, box.Extra ?? "");
+                    await Frames(60);
+                    GD.Print($"live: trade: summary cancel: box {(th.TradeSummaryShown ? "still up" : "gone")}, dialog {(th.TradeDialogShown ? "open" : "closed")}, buttons {th.TradeButtonsOn()}, mine {Instance?.Trades.Confirmed}");
+                    TradeShot($"trade_summary_{tag}_cancelled.png");
+                    return;
+                }
+                th.BagBoxAnswerScripted(box, 0, box.Extra ?? "");
+                GD.Print($"live: trade: summary OK: box {(th.TradeSummaryShown ? "still up" : "gone")}");
+            }
+            string who = ask && parts.Length > 1 ? parts[1] : "";
+            if (await Open(who))
+            {
+                if (ask)
+                {
+                    if (items > 0)
+                    {
+                        for (int i = 0; i < items; i++) await Add(0, tradeItems[i % tradeItems.Length]);   // an added item leaves the bag
+                    }
+                    else
+                    {
+                        await Add(0);
+                        await Add(0);
+                        th.TradeRemoveMine(0);
+                        await Frames(120);
+                        GD.Print($"live: trade: took slot 0 back, table {th.TradeTableText()}");
+                    }
+                }
+                else if (items > 0) { await Frames(240); for (int i = 0; i < items; i++) await Add(0, tradeItems[i % tradeItems.Length]); await Frames(240); }
+                else { await Frames(240); await Add(0); await Frames(240); }   // the asker locks first
+                await LockBoth();
                 await Frames(60);
-                th.TradeCallback("OnConfirm");
+                await ConfirmWithSummary(ask ? "asker" : "answerer", cancelFirst: false);
                 await Until(() => !th.TradeDialogShown, 60 * 30);
                 GD.Print($"live: trade: dialog {(th.TradeDialogShown ? "still open" : "closed")}");
                 await Frames(180);
                 GD.Print($"live: trade: bag after the trade: {th.BagText()}");
                 // round two: the cancel
                 if (ask) await Frames(60 * 8);
-                if (await Open(who))
+                if (!th.TradeDialogShown && await Open(who))
                 {
                     if (ask)
                     {
                         await Add(0);
+                        int mineOnly = TableCount();
+                        th.TradeCallback("OnLock", mesos);     // my first lock: the partner offers nothing yet
+                        await Frames(90);
+                        await Until(() => TableCount() > mineOnly || !th.TradeDialogShown, 60 * 90);
+                        GD.Print($"live: trade: the partner's item came, table {th.TradeTableText()}");
+                        await Frames(120);
+                        await LockBoth();
+                        await Frames(60);
+                        if (th.TradeBothLatched) await ConfirmWithSummary("changed", cancelFirst: true);
                         await Frames(120);
                         GD.Print("live: trade: cancel");
                         th.TradeCallback("OnCancel");
+                    }
+                    else
+                    {
+                        await Until(() => th.TradePartnerLatched, 60 * 30);
+                        GD.Print($"live: trade: the asker locked {th.TradePartnerLatched}, adding an item");
+                        await Add(0);
+                        await LockBoth();
                     }
                     await Until(() => !th.TradeDialogShown, 60 * 30);
                     GD.Print($"live: trade: dialog {(th.TradeDialogShown ? "still open" : "closed")}");

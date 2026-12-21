@@ -1066,6 +1066,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
                 "Alerts when your character dies. Applies at once.", def: true),
         }),
+        (OwnOptionTab.Community, "Trade", new[]
+        {
+            B("trade_summary", "m_tradeSummary", "Trade summary before confirm",
+                "Shows what you give and get first. Applies at once.", def: true),
+        }),
         (OwnOptionTab.Community, "Privacy", new[]
         {
             B("streamer_mode", "m_streamerMode", "Streamer mode",

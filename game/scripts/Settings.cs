@@ -1732,6 +1732,14 @@ public static class Settings
     }
     static bool? alertTradeRequest;
 
+    /// <summary>The trade summary box before the final trade confirm (TradeSummary); on by default.</summary>
+    public static bool TradeSummary
+    {
+        get => tradeSummary ??= CfgFlag("trade", "trade_summary", true);
+        set => tradeSummary = value;
+    }
+    static bool? tradeSummary;
+
     public static bool AlertReadyCheck
     {
         get => alertReadyCheck ??= CfgFlag("alerts", "alert_ready_check", true);
@@ -1885,6 +1893,7 @@ public static class Settings
         alertWhisper = null;
         alertPartyInvite = null;
         alertTradeRequest = null;
+        tradeSummary = null;
         alertReadyCheck = null;
         alertGuildInvite = null;
         alertOwnDeath = null;

@@ -76,6 +76,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "void_fall_fade" => "movement",
         "pad_radial" => "gamepad",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
+        "trade_summary" => "trade",
         _ => "render",
     };
 
@@ -105,6 +106,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_whisper" => Settings.AlertWhisper,
         "alert_party_invite" => Settings.AlertPartyInvite,
         "alert_trade_request" => Settings.AlertTradeRequest,
+        "trade_summary" => Settings.TradeSummary,
         "alert_ready_check" => Settings.AlertReadyCheck,
         "alert_guild_invite" => Settings.AlertGuildInvite,
         "alert_own_death" => Settings.AlertOwnDeath,
@@ -221,6 +223,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_whisper": Settings.AlertWhisper = on; break;
             case "alert_party_invite": Settings.AlertPartyInvite = on; break;
             case "alert_trade_request": Settings.AlertTradeRequest = on; break;
+            case "trade_summary": Settings.TradeSummary = on; break;
             case "alert_ready_check": Settings.AlertReadyCheck = on; break;
             case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
             case "alert_own_death": Settings.AlertOwnDeath = on; break;

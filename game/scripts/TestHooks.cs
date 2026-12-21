@@ -152,6 +152,7 @@ public static class Hook
     public const string LIVE_TAG_NAMES = "MS2_LIVE_TAG_NAMES";
     public const string LIVE_TAG_WATCH = "MS2_LIVE_TAG_WATCH";
     public const string LIVE_TRADE = "MS2_LIVE_TRADE";
+    public const string LIVE_TRADE_SHOTS = "MS2_LIVE_TRADE_SHOTS";
     public const string LIVE_TURN = "MS2_LIVE_TURN";
     public const string LIVE_TURN_STOP = "MS2_LIVE_TURN_STOP";
     public const string LIVE_WALK_ONLY = "MS2_LIVE_WALK_ONLY";
@@ -307,6 +308,7 @@ public static class Hook
     public const string LIVE_TAG_NAMES = null;
     public const string LIVE_TAG_WATCH = null;
     public const string LIVE_TRADE = null;
+    public const string LIVE_TRADE_SHOTS = null;
     public const string LIVE_TURN = null;
     public const string LIVE_TURN_STOP = null;
     public const string LIVE_WALK_ONLY = null;
