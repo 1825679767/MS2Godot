@@ -27,6 +27,9 @@ public interface IInstrumentSound
     void SetTrack(int key, ReadOnlySpan<(uint TimeMs, uint Message)> events) { }
     /// <summary>CMidiOutput::SetTrackEnabled (midimessage.cpp:360): enables or mutes percussion performer <paramref name="key"/>.</summary>
     void SetTrackEnabled(int key, bool enabled) { }
+    /// <summary>The note velocity gain (0..1) of percussion performer <paramref name="key"/>: the drums of every player
+    /// share channel 9 and its CC 7, so another player's drums take the "other players' volume" per track (a port option).</summary>
+    void SetTrackGain(int key, float gain) { }
     /// <summary>CMidiMessage::SetVolume + CMidiOutput::SendMessage (instrumentmanager.cpp:1310-1324): CC 7 channel volume (0..127).</summary>
     void SetVolume(int slot, int volume) { }
     /// <summary>CMidiOutput::StartTimer (midimessage.cpp:267).</summary>
@@ -93,12 +96,15 @@ public sealed partial class InstrumentManager
         public Vector3 Position;
         public bool Active = true;
         public bool HasPerfRef;
+        /// <summary>The track gain last sent (<see cref="IInstrumentSound.SetTrackGain"/>).</summary>
+        public float Gain = 1f;
 
         public void Init(in Voice v)
         {
             Channel = v.Channel; Owner = v.Owner; Position = v.Position; Program = v.Program; Percussion = v.Percussion;
             Active = true;
             HasPerfRef = false;
+            Gain = 1f;
         }
     }
 
@@ -218,6 +224,9 @@ public sealed partial class InstrumentManager
     public Action<bool> MusicDuck = _ => { };
     /// <summary>FUN_141260310 (gameoptionstruct.cpp:2794): instrument MIDI volume (0..127) from GameOption.Sound.</summary>
     public Func<int> BaseInstrumentVolume = () => 127;
+    /// <summary>The "other players' volume" option (0..1, <c>SoundMix.OtherPlayersScale</c>): scales the instruments of
+    /// every performer that is not the local player (a port option; 1 = the client's volume).</summary>
+    public Func<float> OtherPlayersScale = () => 1f;
     /// <summary>WorldService::FUN_141bcb150 (instrumentmanager.cpp:1291,1337): true in the music concert field (no distance rolloff).</summary>
     public Func<bool> InMusicConcert = () => false;
     /// <summary>ClientConstants MusicListenInRadius / MusicListenOutRadius (defaults 900 / 2200, unit_1402ab440_constantsblocks.cpp:1506-1507).</summary>
@@ -539,6 +548,8 @@ public sealed partial class InstrumentManager
         int baseVol = BaseInstrumentVolume();
         bool concert = InMusicConcert();
         Vector3 me = LocalPosition();
+        int self = LocalObjectId();
+        float other = Math.Clamp(OtherPlayersScale(), 0f, 1f);
         float inR = ListenInRadius, outR = ListenOutRadius;
         float range = outR - inR;
 
@@ -559,6 +570,7 @@ public sealed partial class InstrumentManager
                     else vol = (int)(vol * ((range - (dist - inR)) / range));
                 }
             }
+            if (other < 1f && slots[i].Owner != self) vol = (int)(vol * other);
             if (!force && slots[i].Volume == vol) continue;
             slots[i].Volume = vol;
             Sound.SetVolume(i, ScaleVolume(vol, slots[i].Program));
@@ -583,6 +595,12 @@ public sealed partial class InstrumentManager
                 {
                     rv.Active = active;
                     Sound.SetTrackEnabled(key, active);
+                }
+                float gain = rv.Owner == self ? 1f : other;
+                if (force || rv.Gain != gain)
+                {
+                    rv.Gain = gain;
+                    Sound.SetTrackGain(key, gain);
                 }
             }
         }

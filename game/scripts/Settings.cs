@@ -1509,6 +1509,23 @@ public static class Settings
     static bool? nightMode;
 
     /// <summary>
+    /// The volume percentage (0..100) of the sounds other players make (<see cref="SoundMix.OtherPlayersPercent"/>).
+    /// Default 100 (the client's mix); [render] other_volume or MS2_OTHER_VOLUME overrides.
+    /// </summary>
+    public static int OtherVolume
+    {
+        get => otherVolume ??= ParseOtherVolume(Text("MS2_OTHER_VOLUME", "render", "other_volume"));
+        set => otherVolume = System.Math.Clamp(value, Ms2.Formats.Options.SoundMix.MinOtherPlayersVolume, Ms2.Formats.Options.SoundMix.MaxOtherPlayersVolume);
+    }
+    static int ParseOtherVolume(string v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return Ms2.Formats.Options.SoundMix.DefaultOtherPlayersVolume;
+        int pct = Ms2.Formats.Options.FrameLimiter.ParseBackgroundVolume(v, out bool known);
+        return known ? pct : Unknown("other_volume", v, "0..100", Ms2.Formats.Options.SoundMix.DefaultOtherPlayersVolume, pct);
+    }
+    static int? otherVolume;
+
+    /// <summary>
     /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
     /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
     /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
@@ -1777,6 +1794,7 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
@@ -1967,6 +1985,7 @@ public static class Settings
         combatVolume = null;
         nightMode = null;
         headphoneSpatialAudio = null;
+        otherVolume = null;
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
@@ -2066,6 +2085,7 @@ public static class Settings
         SoundBuses.ApplyBackgroundAudio();
         AudioOutput.Apply();
         SoundBuses.ApplySpatialAudio();
+        SoundBuses.ApplyOtherPlayersAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();

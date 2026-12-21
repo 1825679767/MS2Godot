@@ -80,6 +80,37 @@ public sealed class MidiSynthTests
     }
 
     [Test]
+    public void TrackGainScalesOnlyThatTracksNoteOnVelocity()
+    {
+        var sent = new List<uint>();
+        var output = new MidiOutput(customSink: m => sent.Add(m));
+        uint hit = MidiMessage.NoteOn(9, 38, 100), off = MidiMessage.NoteOff(9, 38, 0);
+        output.SetTrack(7, new[] { new MidiEvent(100, hit), new MidiEvent(150, off) });
+        output.SetTrack(8, new[] { new MidiEvent(100, hit) });
+        output.SetTrackGain(7, 0.5f);
+        Assert.That(output.OnTimer(200), Is.EqualTo(3));
+        Assert.That(sent, Is.EqualTo(new[] { MidiMessage.NoteOn(9, 38, 50), off, hit }), "track 7 at half velocity, its note-off and track 8 unchanged");
+
+        // the gain stays when the track's score is replaced; a removed and re-made track starts at 1
+        sent.Clear();
+        output.SetTrack(7, new[] { new MidiEvent(300, hit) });
+        output.OnTimer(300);
+        Assert.That(sent, Is.EqualTo(new[] { MidiMessage.NoteOn(9, 38, 50) }));
+        sent.Clear();
+        output.RemoveTrack(7);
+        output.SetTrack(7, new[] { new MidiEvent(400, hit) });
+        output.OnTimer(400);
+        Assert.That(sent, Is.EqualTo(new[] { hit }));
+
+        // a scaled velocity below 1 is not sent (a velocity 0 note-on would be a note-off); 1 = as scored
+        Assert.That(MidiOutput.ScaleNoteOn(hit, 0f), Is.EqualTo(0u));
+        Assert.That(MidiOutput.ScaleNoteOn(hit, 0.005f), Is.EqualTo(0u));
+        Assert.That(MidiOutput.ScaleNoteOn(hit, 1f), Is.EqualTo(hit));
+        Assert.That(MidiOutput.ScaleNoteOn(off, 0.5f), Is.EqualTo(off));
+        Assert.That(MidiOutput.ScaleNoteOn(MidiMessage.SetVolume(9, 100), 0.5f), Is.EqualTo(MidiMessage.SetVolume(9, 100)));
+    }
+
+    [Test]
     public void PolyphonyIsBoundedAndClearAllFreesEveryVoice()
     {
         var output = new MidiOutput();

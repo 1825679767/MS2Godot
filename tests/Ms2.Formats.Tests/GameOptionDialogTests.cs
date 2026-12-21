@@ -3206,6 +3206,7 @@ public class GameOptionDialogTests
             ["headphone_spatial_audio"] = OwnOptionTab.Sound,
             ["audio_mono"] = OwnOptionTab.Sound,
             ["audio_device"] = OwnOptionTab.Sound,
+            ["other_volume"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,

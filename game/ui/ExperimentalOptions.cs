@@ -184,6 +184,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
+        "other_volume" => Settings.OtherVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -359,6 +360,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "combat_volume":
                 Settings.CombatVolume = value;
                 SoundBuses.ApplyCombatVolume();
+                break;
+            case "other_volume":
+                Settings.OtherVolume = value;
+                SoundBuses.ApplyOtherPlayersAudio();
                 break;
             case "ui_scale":
                 Settings.UiScale = value;

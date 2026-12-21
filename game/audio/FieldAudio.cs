@@ -66,6 +66,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     Ms2.Formats.World.EffectSkipTable effectSkip => dataPacks != null ? EffectSkip(dataPacks) : null;
     Ms2.Formats.World.CooltimeTable cooltimes;
     float volumeOtherPc = Ms2.Formats.World.EffectSkipTable.VolumeOtherPcDefine;
+    /// <summary>VolumeOtherPc times the "other players' volume" option (<see cref="Ms2.Formats.Options.SoundMix.OtherPlayersScale"/>), the
+    /// relation-3 factor of every sound event at a place (CEffectService::FUN_1411a5110, effectservice.cpp:1336).</summary>
+    float OtherPcVolume => volumeOtherPc * Ms2.Formats.Options.SoundMix.Shared.OtherPlayersScale;
     public SoundLibrary Library => library;
     public MusicController MusicState { get; private set; }
     public BossBgmTracker BossBgm { get; private set; }
@@ -1020,7 +1023,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (id == 0) return false;
         var status = GameOptions.Current?.StatusOption;
         float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(effectSkip, kind, ToNumerics(position), viewer is { } e ? ToNumerics(e) : null,
-            volume, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+            volume, OtherPcVolume, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
         if (v < 0 || !PlayEventAt(HitSoundTable.EventPath(id), position, 0, v)) return false;
         HitSoundsPlayed++;
         return true;
@@ -1037,7 +1040,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         var status = GameOptions.Current?.StatusOption;
         float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(effectSkip, kind, ToNumerics(position), viewer is { } e ? ToNumerics(e) : null,
-            1f, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+            1f, OtherPcVolume, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
         return v >= 0 && PlayEventAt(path, position, 0, v);
     }
 
@@ -1051,7 +1054,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         var status = GameOptions.Current?.StatusOption;
         float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(null, kind, System.Numerics.Vector3.Zero, null,
-            1f, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+            1f, OtherPcVolume, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
         return v >= 0 && PlayEventAt(path, Viewer?.Invoke() ?? Vector3.Zero, 0, v);
     }
 
@@ -1074,7 +1077,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (path == null) return null;
         var status = GameOptions.Current?.StatusOption;
         float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(effectSkip, objectKind, ToNumerics(position), viewer is { } e ? ToNumerics(e) : null,
-            1f, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+            1f, OtherPcVolume, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
         float rate = soundPitch == 0 || pitchSounds == null ? 1f
             : PitchSoundTable.Factor(pitchSounds.ForVoice(soundPitch, path.Substring(0, Math.Max(path.LastIndexOf('/'), 0))));
         bool played = v >= 0 && PlayEventVoice(path, position, 0, v, null, rate) != 0;
@@ -1747,7 +1750,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (clip == null) return 0;
         var status = GameOptions.Current?.StatusOption;
         float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(effectSkip, 1, ToNumerics(at), ToNumerics(at),
-            1f, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+            1f, OtherPcVolume, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
         if (v < 0) return 0;
         int voice = PlayClipVoice(clip, at, 0, v, null, keep: false);   // a voice line is long and mostly played once: decoded for this play, not kept
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: trigger voice {key} -> {tag} ({clip.Name}, {library.VoiceTagLength(tag)} ms, {library.LanguageName}) voice {voice}");
@@ -1968,7 +1971,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         // no world transform of its own (Unk_EffectTarget::m_pXform, effectparam.h:37), so the sound starts at that node
         if (follow != null && follow != actor && part.ApplyNodeTransform) at = follow.GlobalPosition;
         string path = part.SoundGroup == null ? ev : part.SoundGroup + "/" + ev;
-        int voice = PlayEventVoice(path, at, part.SoundStartDelayFor(owner.JobCode), 1, follow, rate);
+        // the client plays an effect part's sound at full volume for every owner (no VolumeOtherPc here); only the
+        // "other players' volume" option scales another player's (1 at its default, so the default is the client's)
+        int voice = PlayEventVoice(path, at, part.SoundStartDelayFor(owner.JobCode), Ms2.Formats.Options.SoundMix.Shared.OwnerScale(owner.Kind), follow, rate);
         if (voice != 0) EffectSoundsPlayed++;
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogEffectSound(path, owner.Kind, at, voice);
         return voice;

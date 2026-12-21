@@ -331,6 +331,7 @@ public partial class InstrumentAudio : Node, IInstrumentSound
     }
 
     public void SetTrackEnabled(int key, bool enabled) => output.SetTrackEnabled(key, enabled);
+    public void SetTrackGain(int key, float gain) => output.SetTrackGain(key, gain);
 
     public void SetVolume(int slot, int volume) =>
         output.SendMessage(slot, Ms2.Audio.MidiMessage.SetVolume(slot, Math.Clamp(volume, 0, 127)));

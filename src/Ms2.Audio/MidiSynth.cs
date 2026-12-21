@@ -623,6 +623,8 @@ public sealed class MidiOutput
         public int Count;
         public int Cursor;
         public bool Enabled = true;
+        /// <summary>Note-on velocity gain (<see cref="SetTrackGain"/>); kept across <see cref="Load"/>.</summary>
+        public float Gain = 1f;
 
         public void Load(ReadOnlySpan<MidiEvent> src)
         {
@@ -761,6 +763,7 @@ public sealed class MidiOutput
             if (!tracks.TryGetValue(key, out var tb))
             {
                 tb = pool.Count > 0 ? pool.Pop() : new TrackBuffer();
+                tb.Gain = 1f;
                 tracks[key] = tb;
                 trackKeys.Add(key);
             }
@@ -775,6 +778,29 @@ public sealed class MidiOutput
         {
             if (tracks.TryGetValue(key, out var tb)) tb.Enabled = enabled;
         }
+    }
+
+    /// <summary>Scales percussion track <paramref name="key"/>'s note-on velocities by <paramref name="gain"/> (0..1; 1 =
+    /// as scored). The drums of every performer share channel 9 and its CC 7, so a per-track volume is a velocity scale
+    /// (a port option: the "other players' volume"). A new track starts at 1.</summary>
+    public void SetTrackGain(int key, float gain)
+    {
+        lock (gate)
+        {
+            if (tracks.TryGetValue(key, out var tb)) tb.Gain = Math.Clamp(gain, 0f, 1f);
+        }
+    }
+
+    /// <summary><paramref name="message"/> with its note-on velocity scaled by <paramref name="gain"/>; 0 when the scaled
+    /// velocity is below 1 (the note is not sent: a velocity 0 note-on would be a note-off). Other messages pass unchanged.</summary>
+    public static uint ScaleNoteOn(uint message, float gain)
+    {
+        if (gain >= 1f || (message & 0xF0) != 0x90) return message;
+        uint vel = (message >> 16) & 0x7F;
+        if (vel == 0) return message;
+        uint scaled = (uint)(vel * gain);
+        if (scaled < 1) return 0;
+        return (message & ~0x7F0000u) | (scaled << 16);
     }
 
     /// <summary>Clears every channel and percussion track and silences all voices.</summary>
@@ -820,9 +846,14 @@ public sealed class MidiOutput
             {
                 var tb = tracks[trackKeys[i]];
                 bool enabled = tb.Enabled;
+                float gain = tb.Gain;
                 while (tb.Cursor < tb.Count && tb.Events[tb.Cursor].TimeMs <= nowMs)
                 {
-                    if (enabled) { Emit(tb.Events[tb.Cursor].Message); sent++; }
+                    if (enabled)
+                    {
+                        uint msg = gain < 1f ? ScaleNoteOn(tb.Events[tb.Cursor].Message, gain) : tb.Events[tb.Cursor].Message;
+                        if (msg != 0) { Emit(msg); sent++; }
+                    }
                     tb.Cursor++;
                 }
             }
