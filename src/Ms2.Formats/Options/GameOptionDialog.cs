@@ -54,7 +54,6 @@ public interface IOptionTab
     int GetResolution(int tabType);
 }
 
-/// <summary>CKeySettingParam (keytable.cpp LoadKeySettingTable): one row of an input tab's key list.</summary>
 /// <summary>How a saved language change is put to use (<see cref="IGameOptionDialogHost.SwitchLanguage"/>).</summary>
 public enum LanguageSwitch
 {
@@ -66,6 +65,7 @@ public enum LanguageSwitch
     NextScene,
 }
 
+/// <summary>CKeySettingParam (keytable.cpp LoadKeySettingTable): one row of an input tab's key list.</summary>
 public sealed record KeySetting(long Action, int Type, int PrimaryLocked, int SecondaryLocked, int ThirdlyLocked);
 
 /// <summary>What the input pages read of CKeyTable.</summary>
