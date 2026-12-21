@@ -10,6 +10,9 @@ public static class EffectNif
 {
     public const string EffectArchive = "Resource/Model/Effect";
 
+    /// <summary>The "Model" child ModelBuilder.Build puts under a built model's root.</summary>
+    static readonly NodePath ModelPath = "Model";
+
     /// <summary>The turn from Gamebryo's Z-up file space to Godot's Y-up that a built model's root carries.</summary>
     public static readonly Transform3D ZUp = new(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero);
 
@@ -25,7 +28,7 @@ public static class EffectNif
         var tags = model.LodTags;
         if (tags == null) return;
         var md = model.Md;
-        var parent = root.GetNode<Node3D>("Model");
+        var parent = root.GetNode<Node3D>(ModelPath);
         var list = new List<(int Lod, Node3D[] Nodes)>();
         for (int i = 0; i < tags.Length; i++)
         {
