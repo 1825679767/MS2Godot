@@ -2030,12 +2030,16 @@ public sealed class ModelBuilder
     internal static void UseInstanceParams(GeometryInstance3D g)
     {
         UseInstanceParamsCalls++;
-        if (g.MaterialOverride is ShaderMaterial o && InstanceCopy(o) is { } oc) g.MaterialOverride = oc;
+        // a copy replaces a material a colour boost may hold (and carries its value at the copy): the boost gathers again
+        if (g.MaterialOverride is ShaderMaterial o && InstanceCopy(o) is { } oc) { g.MaterialOverride = oc; BoostMaterials.Swapped(g); }
         if (g is not MeshInstance3D mi || mi.Mesh == null) return;
         int n = mi.Mesh.GetSurfaceCount();
         for (int i = 0; i < n; i++)
             if ((mi.GetSurfaceOverrideMaterial(i) ?? mi.Mesh.SurfaceGetMaterial(i)) is ShaderMaterial sm && InstanceCopy(sm) is { } c)
+            {
                 mi.SetSurfaceOverrideMaterial(i, c);
+                BoostMaterials.Swapped(mi);
+            }
     }
 
     /// <summary>The <see cref="UseInstanceParams"/> calls made (for the checks: NodeFade makes one when a fade starts).</summary>

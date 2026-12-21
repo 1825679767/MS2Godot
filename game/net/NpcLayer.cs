@@ -180,6 +180,8 @@ public sealed partial class NpcLayer
         public int FaceKeySeq = -1;               // sequence id FaceKeys is tracking (-1: none)
         public Ms2.Net.Replay.PcEffectKeys EffectKeys; // PCBase::TextKeyEvent effect_ / ani_eff_ keys (m_vecD28), made by the first one
         public List<ShaderMaterial> BoostMaterials;                // the body's character-shader materials, gathered on the first boost
+        public readonly BoostMaterials.Watch BoostWatch = new();   // swaps under the body (and unattributed ones)
+        public int BoostSwaps;                    // BoostWatch.Stamp when BoostMaterials was gathered (a later swap gathers again)
         public int[] AnchorBones;                 // the skeleton's bone per <nodeCollisions> row (-1: none), found on the first hit
         public Ms2.Ui.Skills.HitBox[] PartBoxes;  // the <nodeCollisions> rows' posed boxes for the area pick (CNpc m_arrE68)
         public Ms2.Net.Replay.NpcGroundPoint GroundPoint; // PCBase::FUN_141678710 (m_pos9ac): the ground under the npc, read again when it moves
@@ -1438,6 +1440,8 @@ public sealed partial class NpcLayer
             {
                 i.BoostMaterials.Clear();
                 GatherBoostMaterials(i.Visual, i.BoostMaterials);
+                BoostMaterials.Add(i.BoostWatch, i.Visual);
+                i.BoostSwaps = i.BoostWatch.Stamp;
                 foreach (var m in i.BoostMaterials) m.SetShaderParameter(ShaderParam.ColorBoost, i.Boost.Scale);
             }
             BakedBodies++;
@@ -2245,6 +2249,9 @@ public sealed partial class NpcLayer
 
     /// <summary>The npc's character-shader materials the boost writes to (gathered on the first boost); null before it.</summary>
     public IReadOnlyList<ShaderMaterial> BoostMaterialsOf(int id) => inst.TryGetValue(id, out var i) ? i.BoostMaterials : null;
+
+    /// <summary>The scratch list <see cref="BoostMaterials.Refresh"/> takes the npcs' old boost materials into.</summary>
+    readonly List<ShaderMaterial> boostLeft = new();
 
     /// <summary>
     /// SetColorScale (util.cpp:717): the scale goes to the "ColorBoost" float of every render object under the actor, the
@@ -3964,9 +3971,16 @@ public sealed partial class NpcLayer
             // the CNpc update's ride (:2425): at the owner's Ride_A node each frame, after the shake
             if (i.RideOwner != 0) RideStep(i);
             // PCBase::vfunc_53 (pcbase.cpp:3733): UpdateBoosts, which writes the scale only when it changed
-            if (i.Boost.Count > 0 && i.Boost.Update(Now) && i.Visual != null)
+            // (SetColorScale walks the body at each write: a list gathered before a material swap or free is gathered again)
+            if (i.Boost.Count > 0 && (i.Boost.Update(Now) | (i.BoostMaterials != null && i.BoostSwaps != i.BoostWatch.Stamp)) && i.Visual != null)
             {
-                if (i.BoostMaterials == null) GatherBoostMaterials(i.Visual, i.BoostMaterials = new List<ShaderMaterial>());
+                if (i.BoostMaterials == null)
+                {
+                    BoostMaterials.Add(i.BoostWatch, i.Visual);   // the first write of a boost: swaps under the body count from here
+                    GatherBoostMaterials(i.Visual, i.BoostMaterials = new List<ShaderMaterial>());
+                }
+                else if (i.BoostSwaps != i.BoostWatch.Stamp) BoostMaterials.Refresh(i.BoostMaterials, boostLeft, i.Visual, null);
+                i.BoostSwaps = i.BoostWatch.Stamp;
                 foreach (var m in i.BoostMaterials) m.SetShaderParameter(ShaderParam.ColorBoost, i.Boost.Scale);
             }
         }

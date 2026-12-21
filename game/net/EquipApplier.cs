@@ -513,6 +513,7 @@ public sealed partial class EquipApplier
         PlayIdleEffects(visual, look, items);
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // a body dressed again after its casters were cleared
+        BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on
     }
 
     /// <summary>
@@ -554,6 +555,7 @@ public sealed partial class EquipApplier
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)
+            BoostMaterials.Swapped(visual);
             return true;
         }
         var model = visual.GetNodeOrNull<Node3D>("Model");
@@ -584,6 +586,7 @@ public sealed partial class EquipApplier
         look.Worn = items as List<EquipItem> ?? items.ToList();
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // the rebuilt parts out of the sun's shadow too, where the model's casters are off
+        BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on and lets the freed ones go
         return true;
     }
 
@@ -1188,7 +1191,7 @@ public sealed partial class EquipApplier
             copy.SetShaderParameter(ShaderParam.DecalColor[1], V(c.Secondary));
             copy.SetShaderParameter(ShaderParam.DecalColor[2], V(c.Tertiary));
         }
-        if (over == null) mesh.SetSurfaceOverrideMaterial(0, copy);
+        if (over == null) { mesh.SetSurfaceOverrideMaterial(0, copy); BoostMaterials.Swapped(mesh); }   // a colour boost gathers the copy
         // a fade running on the mesh draws its blended copy of the surface's material: the decal goes on it too
         NodeFade.Resync(mesh);
     }
@@ -1343,7 +1346,7 @@ public sealed partial class EquipApplier
             }
             var copy = over ?? MaterialCopy.Of(sm);
             WriteDecal(copy, tex, null);
-            if (over == null) n.SetSurfaceOverrideMaterial(s, copy);
+            if (over == null) { n.SetSurfaceOverrideMaterial(s, copy); BoostMaterials.Swapped(n); }
         }
         // a fade running on an opaque mesh draws its blended copy of the surface's material over every surface
         // (NodeFade.SwapOverride): the look goes on that copy too, so it shows at once. The client's fade (SetNodeAlpha
@@ -2044,7 +2047,7 @@ public sealed partial class EquipApplier
         if (c0 is { } a) copy.SetShaderParameter(ShaderParam.Color0, V(a));
         if (c1 is { } b) copy.SetShaderParameter(ShaderParam.Color1, V(b));
         if (c2 is { } c) copy.SetShaderParameter(ShaderParam.Color2, V(c));
-        if (over == null) n.SetSurfaceOverrideMaterial(0, copy);
+        if (over == null) { n.SetSurfaceOverrideMaterial(0, copy); BoostMaterials.Swapped(n); }
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the colours
         // the surface shows go on it too (SetNodeAlpha leaves the dye as it is); those under a texture override do not show
         NodeFade.Resync(n);

@@ -182,6 +182,9 @@ public sealed class ShapeDraw
 
     static readonly Color[] polyColor = new Color[1];
 
+    /// <summary>The rectangle a fill's polygon is drawn as, or null where it is drawn as a polygon.</summary>
+    internal static Rect2? FillRect(Vector2[] poly) => MaskShape.AxisRect(poly, MaskShape.BoxSlack);
+
     /// <summary>
     /// Issues the shape's paths and grid pieces into <paramref name="ci"/> (the plain fills are left to the caller: a node
     /// shape's sprite children, or <see cref="EmitFills"/>). <paramref name="clearShows"/> is asked once, at the first fill
@@ -208,7 +211,7 @@ public sealed class ShapeDraw
                 if (clearFills == 0) continue;
             }
             var poly = nine == null ? pts : pts.Select(nine.MapPoint).ToArray();
-            if (MaskShape.AxisRect(poly) is { } r) RenderingServer.CanvasItemAddRect(ci, r.Abs(), color, false);
+            if (FillRect(poly) is { } r) RenderingServer.CanvasItemAddRect(ci, r.Abs(), color, false);
             else if (Geometry2D.TriangulatePolygon(poly).Length > 0) { polyColor[0] = color; RenderingServer.CanvasItemAddPolygon(ci, poly, polyColor); }
         }
         if (nine == null || Pieces.Count == 0) return clearFills;

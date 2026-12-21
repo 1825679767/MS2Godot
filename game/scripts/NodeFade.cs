@@ -122,6 +122,7 @@ public static class NodeFade
             g.SetInstanceShaderParameter(ShaderParam.NodeAlpha, 1f);
         }
         if (!ReferenceEquals(old, m)) old?.Dispose();
+        BoostMaterials.Swapped(g);
     }
 
     /// <summary>Sets a parameter of the glow twin's material outside the fade (<see cref="GlowBase"/>) and of the fade's copy
@@ -287,6 +288,7 @@ public static class NodeFade
                 mi.RemoveMeta(Override);
                 mi.MaterialOverride = null;
                 CharacterAlphaSort.Leave(mi);
+                BoostMaterials.Swapped(mi);
             }
             return;
         }
@@ -295,6 +297,7 @@ public static class NodeFade
             mi.MaterialOverride = MakeCopy(mi, own);
             mi.SetMeta(Override, true);
             CharacterAlphaSort.Join(mi);
+            BoostMaterials.Swapped(mi);   // a colour boost writes the fade's copy now
         }
         // a blended mesh keeps its own material: its instance form (the default form declares no node_alpha), kept after the
         // restore; put in it when the fade starts
