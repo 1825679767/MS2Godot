@@ -375,14 +375,14 @@ public sealed class ModelBuilder
     /// floria fairy mantle's 11850083_c_mtfloriafairy_s.dds: DXT5 with alpha in the effect textures, DXT1 without in
     /// item_mantle), so the builder's archive order alone could take the wrong one. A name in neither falls back to that order.
     /// </summary>
-    public Node3D BuildEffect(ModelData md, string name, string nifEntry)
+    public Node3D BuildEffect(ModelData md, string name, string nifEntry, Dictionary<ModelMesh, ArrayMesh> meshes = null)
     {
         var was = effectNifDir;
         int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
         effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
         try
         {
-            var root = Build(md, name);
+            var root = meshes == null ? Build(md, name) : Build(md, name, meshes);
             root.SetMeta(EffectNodeMeta, true);
             return root;
         }
