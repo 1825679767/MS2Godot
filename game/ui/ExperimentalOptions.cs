@@ -370,6 +370,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     /// <summary>The headphone row's note on an engine without our patch 0039 (stock Godot, or an older build).</summary>
     public const string SpatialAudioUnsupportedNote = "Needs the game's own engine build.";
+    public const string PacketLossUnsupportedNote = "Not available on this system.";
     /// <summary>The headphone row's note when the output is surround: the engine applies the cues to stereo only.</summary>
     public const string SpatialAudioStereoOnlyNote = "Works with stereo output (headphones).";
 
@@ -450,7 +451,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 Settings.Source.Environment => "Set by the environment (MS2_FRAME_RATE_LOSS).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
-                _ => null,
+                _ => Ms2.Net.TcpInfoReader.Supported ? null : PacketLossUnsupportedNote,   // macOS, Android, a Windows without SIO_TCP_INFO: no counters to read
             };
         }
         if (key is "msgbox_close_fade" or "msgbox_key_hints")

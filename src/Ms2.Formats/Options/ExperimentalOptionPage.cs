@@ -818,8 +818,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         // ---- Graphics (GraphicOptionPage) ----
         (OwnOptionTab.Graphics, "Frame rate", new[]
         {
-            B("frame_rate_loss", "m_frameRateLoss", "Packet loss in frame rate",
-                "Adds packet loss (resent data). Applies at once.", def: true),
+            B("frame_rate_loss", "m_frameRateLoss", "Show packet loss on the frame rate meter",
+                "Share of sent data that was resent. Applies at once.", def: true),
             Drop("frame_limit", "m_frameLimit", "Frame limit",
                 "Foreground FPS cap (Custom 10-1000). Applies at once.",
                 0, FrameLimiter.PresetLabels, FrameLimiter.Presets, "m_frameLimitCustom"),
