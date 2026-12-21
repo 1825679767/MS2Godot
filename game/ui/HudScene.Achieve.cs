@@ -23,6 +23,13 @@ public partial class HudScene
     static AchieveCategoryTable achieveCategories;      // s_aCategory, read once
     GameMenuController gameMenu;        // the game menu's C++ side of this layout, for its notify counts
     bool achievesWatched;
+    bool achieveCountQueued;   // a trophy badge count is deferred to the end of this frame (WatchAchieves)
+
+    void FlushAchieveCount()
+    {
+        achieveCountQueued = false;
+        gameMenu?.UpdateNotifyCount(0x4e73);
+    }
 
     bool AchieveOpen => achieve != null && !achieve.IsClosed;
 
@@ -86,7 +93,14 @@ public partial class HudScene
     {
         if (achievesWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         achievesWatched = true;
-        void Changed() => gameMenu?.UpdateNotifyCount(0x4e73);
+        // one badge count per frame: a burst of kills sends an Achieve mode 2 per trophy step, each of which would walk the
+        // book and redraw the badge; the deferred call still lands before this frame draws
+        void Changed()
+        {
+            if (achieveCountQueued) return;
+            achieveCountQueued = true;
+            CallDeferred(MethodName.FlushAchieveCount);
+        }
         void Collection() { if (AchieveOpen) achieve.Refresh(); }
         live.AchievesChanged += Changed;
         live.CollectionChanged += Collection;
