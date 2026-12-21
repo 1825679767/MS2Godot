@@ -97,6 +97,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
         "camera_pad_invert_y" => Settings.CameraPadInvertY,
         "hdr_output" => Settings.HdrOutput,
+        "ui_native_res" => Settings.UiNativeRes,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
         "rt_ao" => Settings.RtAo,
@@ -221,6 +222,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "hdr_output":
                 Settings.HdrOutput = on;
                 HdrOutput.Apply();
+                break;
+            case "ui_native_res":
+                Settings.UiNativeRes = on;
+                ScreenMode.ApplyUiNativeRes();
                 break;
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)
             case "rt_shadows": Settings.RtShadows = on; break;

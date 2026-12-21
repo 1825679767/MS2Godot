@@ -983,6 +983,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Drop("hud_max_aspect", "m_hudMaxAspect", "HUD aspect limit",
                 "Centers HUD on 21:9/32:9 ultrawide. Applies at once.",
                 0, CameraOptions.HudAspectLabels, CameraOptions.HudAspectValues),
+            B("ui_native_res", "m_uiNativeRes", "Sharp UI at screen resolution",
+                "Crisp text and icons in full window. Applies at once.", true),
         }),
         (OwnOptionTab.Interface, "Interface", new[]
         {

@@ -254,6 +254,12 @@ public partial class HudScene : Node, IUiStageHost
         MouseCursorLayer.SetPlaying(playGate);     // the cursor's idle hide runs while a field is played
 #if MS2_TESTHOOKS
         Tests.GpuCensus.Init();     // MS2_CENSUS only (tools/perfgate/census.sh)
+        // --full-window WxH: a full window of w x h, as the options file's full window would make it through the setup screen
+        // (this scene started on its own keeps the window it was launched with); for shots and perf runs at a screen's size
+        var args = TestHooks.Args();
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (args[i] == Flag.FULL_WINDOW && args[i + 1].Split('x') is [var fw, var fh] && int.TryParse(fw, out int w) && int.TryParse(fh, out int h))
+                ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(false, true, w, h));
 #endif
         restoreScale = ScreenMode.UseWindowPixels(GetWindow());
         MovieDialog.SceneResizer = this;    // the HUD resizes every movie, the message box, tooltip and cursor layers' too

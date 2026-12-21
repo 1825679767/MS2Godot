@@ -276,7 +276,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "audio_mono" or "audio_device" or "tooltip_delay" or "streamer_mode"
+                "fsr" or "hdr_output" or "ui_native_res" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "audio_mono" or "audio_device" or "tooltip_delay" or "streamer_mode"
                     or "bg_frame_limit_on" or "night_mode"
                     or "headphone_spatial_audio"
                     or "frame_rate_loss"
@@ -2922,6 +2922,7 @@ public class GameOptionDialogTests
             "NotifyCombatOptionsChanged();",
             "NotifyWorldMapZoomGlideChanged();",
             "DiscordPresence.ApplySettings();",
+            "ScreenMode.ApplyUiNativeRes();",
         };
         foreach (string call in requiredLiveApplies)
             Assert.That(reloadBody, Does.Contain(call), $"Settings.ReloadFromDisk() must re-apply live option via {call}");
@@ -2935,6 +2936,7 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
         Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
         Assert.That(reloadBody, Does.Contain("worldMapZoomGlide = null;"), "ReloadFromDisk clears cached world_map_zoom_glide");
+        Assert.That(reloadBody, Does.Contain("uiNativeRes = null;"), "ReloadFromDisk clears cached ui_native_res");
     }
 
     sealed class CountingStore : IExperimentalStore
@@ -3082,6 +3084,7 @@ public class GameOptionDialogTests
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
+            ["ui_native_res"] = OwnOptionTab.Interface,
             ["remember_utility_panels"] = OwnOptionTab.Interface,
             ["classic_system_banners"] = OwnOptionTab.Interface,
             ["menu_button_labels"] = OwnOptionTab.Interface,

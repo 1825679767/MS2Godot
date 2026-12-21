@@ -738,6 +738,10 @@ void main() {
         if (sceneBuffers is not RenderSceneBuffersRD buffers) return;
         var size = buffers.GetInternalSize();
         var window = buffers.GetTargetSize();   // the window; larger than size while FSR draws the world smaller
+        // in layout units while the UI is drawn at the screen's pixels (the root's target is the screen's then, ScreenMode)
+        var stretched = ScreenMode.StretchedTarget;
+        var (bw, bh) = Ms2.Formats.Options.UiRaster.BlurWindow(window.X, window.Y, stretched.X, stretched.Y, ScreenMode.ContentRatio);
+        window = new Vector2I(bw, bh);
         if (window.X < size.X || window.Y < size.Y) window = size;
         var mask = size.X > 0 && size.Y > 0 ? OutlineMask(size) : default;
         bool dof = Dof && size.X >= 4 && size.Y >= 4 && DofReady() && DofSetup(renderData);

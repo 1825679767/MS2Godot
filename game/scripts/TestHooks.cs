@@ -371,6 +371,7 @@ public static class Flag
     public const string FLOW_SHOTS = "--flow-shots";
     public const string FRAMES = "--frames";
     public const string FRAMETIME = "--frametime";
+    public const string FULL_WINDOW = "--full-window";
     public const string GAMEPAD = "--gamepad";
     public const string GEN = "--gen";
     public const string GENDER = "--gender";
@@ -454,6 +455,7 @@ public static class Flag
     public const string FLOW_SHOTS = null;
     public const string FRAMES = null;
     public const string FRAMETIME = null;
+    public const string FULL_WINDOW = null;
     public const string GAMEPAD = null;
     public const string GEN = null;
     public const string GENDER = null;

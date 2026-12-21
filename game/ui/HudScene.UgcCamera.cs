@@ -58,10 +58,18 @@ public partial class HudScene
     {
         using var img = GetViewport().GetTexture().GetImage();   // disposed on every return, the empty rect's included
         if (img == null) return false;
-        int l = Math.Clamp(left, 0, img.GetWidth()), t = Math.Clamp(top, 0, img.GetHeight());
-        int r = Math.Clamp(right, 0, img.GetWidth()), b = Math.Clamp(bottom, 0, img.GetHeight());
+        // the rect is in the movie's pixels; the image is the screen's while the UI is drawn there (ScreenMode.UiRasterScale),
+        // so the rect is cut at that scale and the cut brought back to the movie's pixels (the client's file size)
+        var visible = GetViewport().GetVisibleRect().Size;
+        int iw = visible.X > 0 ? (int)visible.X : img.GetWidth(), ih = visible.Y > 0 ? (int)visible.Y : img.GetHeight();
+        int l = Math.Clamp(left, 0, iw), t = Math.Clamp(top, 0, ih);
+        int r = Math.Clamp(right, 0, iw), b = Math.Clamp(bottom, 0, ih);
         if (r <= l || b <= t) return false;
-        using var crop = img.GetRegion(new Rect2I(l, t, r - l, b - t));
+        float sx = (float)img.GetWidth() / iw, sy = (float)img.GetHeight() / ih;
+        int il = Math.Clamp((int)MathF.Round(l * sx), 0, img.GetWidth() - 1), it = Math.Clamp((int)MathF.Round(t * sy), 0, img.GetHeight() - 1);
+        int irw = Math.Clamp((int)MathF.Round((r - l) * sx), 1, img.GetWidth() - il), irh = Math.Clamp((int)MathF.Round((b - t) * sy), 1, img.GetHeight() - it);
+        using var crop = img.GetRegion(new Rect2I(il, it, irw, irh));
+        if (irw != r - l || irh != b - t) crop.Resize(r - l, b - t, Image.Interpolation.Trilinear);
         string file = Net.UgcFileService.GlobalUnderRoot(path);
         if (file.Length == 0) return false;   // not a Custom path, or one that leaves the folder
         try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)); }

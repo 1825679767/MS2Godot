@@ -2971,7 +2971,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// </summary>
     protected void RasterOrigin()
     {
-        float h = GetViewport().GetTexture().GetHeight();
+        // the chosen resolution's pixels: the emulated content's on the root (its render target is the screen's while the UI
+        // is drawn at the screen's pixels, ScreenMode.ContentRatio), else the viewport's own
+        var vp = GetViewport();
+        float h = vp == GetTree().Root && ScreenMode.Emulated is { } emulated ? emulated.Y : vp.GetTexture().GetHeight();
         if (h <= 0) return;
         float size = 2f * camera.Near * Mathf.Tan(Mathf.DegToRad(camera.Fov) * 0.5f);   // the near-plane height (keep height)
         float px = size / h;

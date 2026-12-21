@@ -78,6 +78,8 @@ public partial class HudScene
         var xf = v.GetGlobalTransformWithCanvas();
         var a = xf * p.Position; var b = xf * (p.Position + p.Size);
         var img = GetViewport().GetTexture().GetImage();
+        var shown = GetViewport().GetVisibleRect().Size;   // the image is the screen's while the UI is drawn there
+        if (shown.X > 0 && shown.Y > 0) { var px = new Vector2(img.GetWidth() / shown.X, img.GetHeight() / shown.Y); a *= px; b *= px; }
         int x0 = Mathf.Clamp((int)Mathf.Min(a.X, b.X), 0, img.GetWidth() - 1), x1 = Mathf.Clamp((int)Mathf.Max(a.X, b.X), 1, img.GetWidth());
         int y0 = Mathf.Clamp((int)Mathf.Min(a.Y, b.Y), 0, img.GetHeight() - 1), y1 = Mathf.Clamp((int)Mathf.Max(a.Y, b.Y), 1, img.GetHeight());
         double sum = 0, sum2 = 0; int n = 0;

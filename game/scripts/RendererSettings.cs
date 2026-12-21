@@ -90,7 +90,9 @@ public static class RendererSettings
     {
         var window = (Vector2I)parent.GetVisibleRect().Size;
         if (parent.Scaling3DMode != Viewport.Scaling3DModeEnum.Fsr) return window;
-        var (w, h) = Ms2.Formats.Options.FsrScaling.InternalSize(window.X, window.Y, parent.Scaling3DScale);
+        // the root's scale carries the content ratio (ScreenMode.ContentRatio) while its visible rect is in layout units
+        float scale = parent == Root ? UiRaster.ChosenScale(parent.Scaling3DScale, ScreenMode.ContentRatio) : parent.Scaling3DScale;
+        var (w, h) = Ms2.Formats.Options.FsrScaling.InternalSize(window.X, window.Y, scale);
         return new Vector2I(w, h);
     }
 
@@ -114,16 +116,18 @@ public static class RendererSettings
             fsrIgnoredLogged = true;
             want = false;
         }
+        // the root's 3D buffers follow its render target, the screen's pixels while the UI is drawn there (ScreenMode.ContentRatio)
+        float ratio = vp == Root ? ScreenMode.ContentRatio : 1f;
         if (want)
         {
             vp.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
-            vp.Scaling3DScale = scale;
+            vp.Scaling3DScale = scale * ratio;
             vp.FsrSharpness = Settings.FsrSharpness;
         }
         else if (vp.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr)
         {
             vp.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
-            vp.Scaling3DScale = 1f;
+            vp.Scaling3DScale = ratio;
         }
     }
     static bool fsrIgnoredLogged;
@@ -181,7 +185,7 @@ public static class RendererSettings
         ApplyEffectOpacity();
         GD.Print($"renderer: multisampling {g.MultisamplingIndex} ({root.Msaa3D}), vsync {(g.Vsync ? "on" : "off")}, " +
                  $"anisotropic {root.AnisotropicFilteringLevel}, screen aa {root.ScreenSpaceAA}, " +
-                 $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}, " +
+                 $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(UiRaster.ChosenScale(root.Scaling3DScale, ScreenMode.ContentRatio))} sharpness {root.FsrSharpness}" : "off")}, " +
                  $"hdr {(HdrOutput.Active ? $"on (maxLinear {HdrOutput.MaxLinear:F2})" : Settings.HdrOutput ? "requested (sdr fallback)" : "off")}, " +
                  $"max fps {(Engine.MaxFps > 0 ? Engine.MaxFps.ToString() : "off")}");
     }

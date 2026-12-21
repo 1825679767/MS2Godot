@@ -126,7 +126,7 @@ void sky() {
         readonly Variant oldLayers;
         readonly bool oldTaa;
         readonly Viewport.Scaling3DModeEnum oldScaleMode;
-        readonly float oldScale;
+        readonly float oldScale, oldRatio;
         readonly Godot.Environment.AmbientSource oldAmbientSource;
         readonly Godot.Environment.ReflectionSource oldReflected;
         readonly float oldAmbientEnergy, oldSkyContribution;
@@ -166,7 +166,9 @@ void sky() {
             oldLayers = ProjectSettings.GetSetting(TransparencyLayers);
             oldTaa = vp.UseTaa;
             oldScaleMode = vp.Scaling3DMode;
+            // the root's scale carries ScreenMode.ContentRatio; one that changes while the trace runs is put back rescaled
             oldScale = vp.Scaling3DScale;
+            oldRatio = ScreenMode.ContentRatio;
             oldAmbientSource = env.AmbientLightSource;
             oldReflected = env.ReflectedLightSource;
             oldAmbientEnergy = env.AmbientLightEnergy;
@@ -190,10 +192,10 @@ void sky() {
             vp.UseTaa = denoiser == PathTracer.DenoiserRayReconstruction && !rrUpscale;
             // the traced image is drawn at the window size: the upscaler (FSR 1, RendererSettings.ApplyFsr) is off while it runs
             // (Ray Reconstruction upscaling sets its own scale below)
-            if (!rrUpscale && (oldScaleMode != Viewport.Scaling3DModeEnum.Bilinear || oldScale != 1f))
+            if (!rrUpscale && (oldScaleMode != Viewport.Scaling3DModeEnum.Bilinear || oldScale != oldRatio))
             {
                 vp.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
-                vp.Scaling3DScale = 1f;
+                vp.Scaling3DScale = ScreenMode.ContentRatio;
             }
             env.FogEnabled = false;
             encode = new PtEncode();
@@ -207,7 +209,7 @@ void sky() {
             if (rrUpscale)
             {
                 vp.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr2;
-                vp.Scaling3DScale = 0.5f;
+                vp.Scaling3DScale = 0.5f * ScreenMode.ContentRatio;
             }
             PathTracer.Enable(env, true, denoiser: denoiser);
             if (denoiser != PathTracer.DenoiserNone) PathTracer.ResetDenoiser();
@@ -384,7 +386,7 @@ void sky() {
             ProjectSettings.SetSetting(TransparencyLayers, oldLayers);
             f.GetViewport().UseTaa = oldTaa;
             f.GetViewport().Scaling3DMode = oldScaleMode;
-            f.GetViewport().Scaling3DScale = oldScale;
+            f.GetViewport().Scaling3DScale = Ms2.Formats.Options.UiRaster.Rescale3D(oldScale, oldRatio, ScreenMode.ContentRatio);
             env.FogEnabled = oldFog;
             env.Sky = oldSky;
             env.AmbientLightSource = oldAmbientSource;

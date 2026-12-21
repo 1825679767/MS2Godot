@@ -595,9 +595,9 @@ public static class Settings
     }
     static int? textSize;
 
-    /// <summary>Incremented whenever <see cref="ReadableFont"/> or <see cref="TextSize"/> changes so open UI text fields
-    /// rebuild with the new font or size at once.</summary>
-    public static int UiFontRevision { get; private set; }
+    /// <summary>Incremented whenever <see cref="ReadableFont"/>, <see cref="TextSize"/> or the UI's raster scale
+    /// (<see cref="ScreenMode.UiRasterScale"/>) changes so open UI text fields rebuild with the new font or size at once.</summary>
+    public static int UiFontRevision { get; internal set; }
 
     /// <summary>Caps bright full-screen flashes (ScreenMaskingEffect, TalkCinematic white flashes, ChaosLightEffect
     /// strobes, sudden effect light bursts) to a gentle luminance change per frame without hiding telegraphs or damage.
@@ -658,6 +658,20 @@ public static class Settings
         set => hdrOutput = value;
     }
     static bool? hdrOutput;
+
+    /// <summary>
+    /// Not the client's: draws the UI (the movies' shapes, text and glyphs) at the screen's pixels while the game window shows
+    /// a smaller emulated resolution (<see cref="ScreenMode.Emulated"/>, the full window), the layout staying in the chosen
+    /// resolution's units (<see cref="ScreenMode.ApplyUiNativeRes"/>). On by default; off = the chosen resolution's image
+    /// stretched to the screen, as before. MS2_UI_NATIVE_RES, or [render] ui_native_res in res://local.cfg or
+    /// user://settings.cfg. Applies live.
+    /// </summary>
+    public static bool UiNativeRes
+    {
+        get => uiNativeRes ??= RenderFlag("ui_native_res", true);
+        set => uiNativeRes = value;
+    }
+    static bool? uiNativeRes;
 
     /// <summary>
     /// HDR peak highlight brightness in nits (<see cref="Ms2.Formats.Options.HdrDisplay.PeakMinNits"/>..
@@ -1739,6 +1753,7 @@ public static class Settings
     {
         "day_night" => "MS2_DAY_NIGHT",
         "hdr_output" => "MS2_HDR_OUTPUT",
+        "ui_native_res" => "MS2_UI_NATIVE_RES",
         "hdr_peak_nits" => "MS2_HDR_PEAK_NITS",
         "hdr_paper_white_nits" => "MS2_HDR_PAPER_WHITE_NITS",
         "path_tracing" => "MS2_PATH_TRACING",
@@ -1968,6 +1983,7 @@ public static class Settings
         lampShadows = null;
         nightBrightness = null;
         hdrOutput = null;
+        uiNativeRes = null;
         hdrPeakNits = null;
         hdrPaperWhiteNits = null;
         monitor = null;
@@ -2045,6 +2061,7 @@ public static class Settings
         global::Ms2Godot.HdrOutput.Apply();
         SoundBuses.ApplyCombatVolume();
         global::Ms2Godot.NightMode.Apply();
+        ScreenMode.ApplyUiNativeRes();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
         AudioOutput.Apply();
