@@ -327,6 +327,46 @@ public class HouseBlueprintTests
         }
     }
 
+    [Test]
+    public void AFileThatChangesBetweenItsSizeAndTheReadIsRefused()
+    {
+        string dir = Path.Combine(TestContext.CurrentContext.WorkDirectory, "house-layout-change-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, "layout.ms2house");
+            byte[] content = Encoding.UTF8.GetBytes(File(""));
+            System.IO.File.WriteAllBytes(path, content);
+            int length = (int)new FileInfo(path).Length;
+
+            // the size as taken before the read, the file as it is when read
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                Assert.That(HouseBlueprint.ReadExact(fs, length, out var bytes), Is.Null);
+                Assert.That(bytes, Is.EqualTo(content));
+            }
+
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                using (var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) writer.Write("\n<x/>"u8);
+                Assert.That(HouseBlueprint.ReadExact(fs, length, out var bytes), Is.EqualTo("the file changed while it was read"), "grown");
+                Assert.That(bytes, Is.Null);
+            }
+
+            System.IO.File.WriteAllBytes(path, content);
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) writer.SetLength(length - 3);
+                Assert.That(HouseBlueprint.ReadExact(fs, length, out var bytes), Is.EqualTo("the file changed while it was read"), "shrunk");
+                Assert.That(bytes, Is.Null);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     static extern int MakeFifo(string path, uint mode);
 

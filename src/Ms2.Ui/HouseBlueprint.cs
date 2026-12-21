@@ -196,8 +196,8 @@ public sealed class HouseBlueprint
     /// Reads the file at <paramref name="path"/> into <paramref name="bytes"/>; null when read, else the reason for the
     /// player. The file is untrusted: a link is followed to its target, which has to be a regular file with a size from 1 to
     /// <see cref="MaxFileBytes"/> (a device, a pipe and a /proc file report no size and are refused before they are opened),
-    /// opened for seeking, and read into a buffer of its size plus one, so a file that grows while it is read is refused and
-    /// nothing reads past the bound.
+    /// opened for seeking, and read by <see cref="ReadExact"/>, so a file that grows or shrinks while it is read is refused
+    /// and nothing reads past the bound.
     /// </summary>
     public static string ReadFile(string path, out byte[] bytes)
     {
@@ -215,10 +215,22 @@ public sealed class HouseBlueprint
         if (length > MaxFileBytes) return $"the file is larger than {MaxFileBytes / (1024 * 1024)} MB";
         using var fs = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.None);
         if (!fs.CanSeek || fs.Length != length) return "the file is not a regular file";
-        var buf = new byte[length + 1];
-        int n = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
-        if (n != length) return "the file changed while it was read";
-        bytes = n == buf.Length ? buf : buf[..n];
+        return ReadExact(fs, (int)length, out bytes);
+    }
+
+    /// <summary>
+    /// Reads exactly <paramref name="length"/> bytes of <paramref name="stream"/> into a buffer of that size, then probes
+    /// one byte more: null when the stream held exactly that many, else the reason. A stream that ends early (the file
+    /// shrank) or has a byte left (the file grew after its size was taken) is refused, and <paramref name="bytes"/> stays
+    /// null.
+    /// </summary>
+    internal static string ReadExact(Stream stream, int length, out byte[] bytes)
+    {
+        bytes = null;
+        var buf = new byte[length];
+        int n = stream.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
+        if (n != length || stream.ReadByte() != -1) return "the file changed while it was read";
+        bytes = buf;
         return null;
     }
 

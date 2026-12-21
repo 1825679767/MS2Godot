@@ -344,6 +344,28 @@ public partial class HouseLayoutCheck : Node3D
             }
         }
         GD.Print($"house layout: {checkedCopies} mesh copies checked");
+        VerifySlots();
+    }
+
+    // every cell to place reads its own slot at the placed cube's transform, and no other cell holds a slot: a swap-remove
+    // that moves the last slot down must rewrite it (a stale slot stands on the cell just built, where a placed one stood)
+    void VerifySlots()
+    {
+        var plan = HouseLayout.Plan;
+        int slots = 0;
+        for (int i = 0; i < (plan?.Count ?? 0); i++)
+        {
+            var c = plan.CubeAt(i);
+            int k = plan.KeyAt(i);
+            bool has = cubes.TryPlanCopy(c.ItemId, k, out var xf, out var local);
+            var state = plan.StateAt(i);
+            if (state != BlueprintCellState.Pending) { Expect(!has, $"Plan{c.ItemId} {state} cell {k} holds no slot"); continue; }
+            if (!has) continue;   // an item drawn as a mark
+            var e = cubes.EntityOf(k, c.ItemId, c.Rotation, out _, count: false);
+            Expect(e != null && Near(ModelBuilder.ToGodot(e.Transform) * local, xf), $"Plan{c.ItemId} slot of cell {k}: {xf}");
+            slots++;
+        }
+        Expect(slots == cubes.PlanModelCopies, $"{slots} cells to place hold a slot, {cubes.PlanModelCopies} copies drawn");
     }
 
     void PerfSteps()
