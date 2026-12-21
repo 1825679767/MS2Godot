@@ -3209,6 +3209,7 @@ public class GameOptionDialogTests
         var d = new GameOptionDialog(h);
         d.AddOwnPage(new AccessibilityOptionPage(store));
         d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPage(new SoundOutputOptionPage(store));
         d.OnLoadComplete();
 
         var expectedTabs = new Dictionary<string, OwnOptionTab>
@@ -3234,9 +3235,9 @@ public class GameOptionDialogTests
             ["bg_volume"] = OwnOptionTab.Sound,
             ["combat_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
-            ["headphone_spatial_audio"] = OwnOptionTab.Sound,
-            ["audio_mono"] = OwnOptionTab.Sound,
-            ["audio_device"] = OwnOptionTab.Sound,
+            ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,
+            ["audio_mono"] = OwnOptionTab.SoundOutput,
+            ["audio_device"] = OwnOptionTab.SoundOutput,
             ["other_volume"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
@@ -3378,7 +3379,17 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Output", "Background audio", "Volume mix", "Headphones" }));
+        // Sound and its Output entry are laid out as the client's Sound page: no headers and no notes, a line between
+        // sections, each row's description in its tooltip
+        foreach (var tab in new[] { OwnOptionTab.Sound, OwnOptionTab.SoundOutput })
+        {
+            Assert.That(HeadersOf(tab), Is.Empty, $"{tab} has no section headers");
+            Assert.That(d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Note), Is.Empty, $"{tab} has no notes");
+            Assert.That(d.ExtrasOf(tab).Rows.Where(r => OwnOptionSlice.IsValueRow(r.Kind)).All(r => !string.IsNullOrEmpty(r.Tip)),
+                Is.True, $"every {tab} row has a tooltip");
+        }
+        Assert.That(d.ExtrasOf(OwnOptionTab.SoundOutput).Rows.Where(r => OwnOptionSlice.IsValueRow(r.Kind)).Select(r => r.Name),
+            Is.EqualTo(new[] { "m_audioDevice", "m_audioMono", "m_headphoneSpatialAudio" }), "Output: device, mono, then headphones");
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Screenshots", "Client", "Housing" }),
             "no Movement or Accessibility section left on Interface, and its client rows under one Client header");

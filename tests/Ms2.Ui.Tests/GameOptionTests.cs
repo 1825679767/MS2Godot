@@ -364,6 +364,10 @@ public class GameOptionTests
         foreach (var nav in tabNav)
         {
             Select(nav.Opt, nav.Cat);
+            // a client-style tab (Sound) shows a row's description as its control's hover tooltip, not a note under it
+            bool clientStyle = ExperimentalOptionPage.ClientStyle(nav.Tab);
+            string TipOf(string control) => h.Get(h.Invoke(h.Entity, "getTabChild", control, -1), "_tooltipData") is AsObject t
+                ? Rt.ToString(h.Get(t, "text")) : null;   // the component keeps what set tooltipData was given here
             Assert.That(host.Dialog.Tab, Is.EqualTo(nav.MovieIdx), $"selected {nav.Tab}");
             var slice = host.Dialog.ExtrasOf(nav.Tab);
             Assert.That(slice, Is.Not.Null, $"{nav.Tab} has Extras slice");
@@ -372,23 +376,39 @@ public class GameOptionTests
                 if (ExperimentalOptionPage.TabOf(o.Key) != nav.Tab || !slice.Has(o.Key)) continue;
                 var ctrl = h.Invoke(h.Entity, "getTabChild", o.Control, -1);
                 Assert.That(Rt.IsNullish(ctrl), Is.False, $"{o.Key} on {nav.Tab}");
-                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
-                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                if (clientStyle) Assert.That(TipOf(o.Control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), o.Key + " tooltip");
+                else
+                {
+                    var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
+                    Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                }
                 Assert.That(Rt.ToString(h.Get(ctrl, "label")), Is.EqualTo(o.Label));
             }
             foreach (var s in ExperimentalOptionPage.Sliders)
             {
                 if (ExperimentalOptionPage.TabOf(s.Key) != nav.Tab || !slice.Has(s.Key)) continue;
-                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
-                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
+                if (clientStyle) Assert.That(TipOf(s.Control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), s.Key + " tooltip");
+                else
+                {
+                    var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
+                    Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
+                }
                 Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
                 Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
             }
             foreach (var o in ExperimentalOptionPage.IntOptions)
             {
                 if (ExperimentalOptionPage.TabOf(o.Key) != nav.Tab || !slice.Has(o.Key)) continue;
-                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
-                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                // a slider's tooltipData is its value bubble (SliderEx useTooltip), so a client-style slider row has
+                // no description tip yet, only no note under it
+                if (clientStyle && o.Kind == ExperimentalOptionPage.IntKind.Slider)
+                    Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1)), Is.True, o.Key + " has no note");
+                else if (clientStyle) Assert.That(TipOf(o.Control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), o.Key + " tooltip");
+                else
+                {
+                    var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
+                    Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                }
                 Assert.That(h.Invoke(h.Entity, "getTabChild", o.Control, -1), Is.Not.Null, o.Key + " control built");
             }
             foreach (var ch in ExperimentalOptionPage.Choices)
@@ -396,8 +416,12 @@ public class GameOptionTests
                 if (ExperimentalOptionPage.TabOf(ch.Key) != nav.Tab || !slice.Has(ch.Key)) continue;
                 var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
                 Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
-                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
-                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+                if (clientStyle) Assert.That(TipOf(ch.Control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), ch.Key + " tooltip");
+                else
+                {
+                    var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
+                    Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+                }
                 Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
             }
             foreach (var act in ExperimentalOptionPage.AllActions)
@@ -406,8 +430,12 @@ public class GameOptionTests
                 var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
                 Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
                 Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));
-                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
-                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
+                if (clientStyle) Assert.That(TipOf(act.Control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), act.Key + " tooltip");
+                else
+                {
+                    var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
+                    Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
+                }
                 h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
             }
         }
@@ -581,22 +609,20 @@ public class GameOptionTests
             Assert.That(commTabY + Rt.ToNumber(h.Get(box, "y")), Is.InRange(0, 505), $"scrolling brings {ctrl} into view");
         }
 
-        // Sound (option 2): scrolls to the headphone row at the bottom
+        // Sound (option 2): its own rows (no notes on this client-style tab) scroll into view; the output and headphone
+        // rows moved to Sound's Output entry
         Select(2);
         var soundTab = h.Invoke(h.Entity, "getTabComponent", 7);
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Sound");
         h.Set(sb, "position", 10000.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double soundTabY = Rt.ToNumber(h.Get(soundTab, "y"));
-        var nightModeNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_nightMode"), -1);
-        Assert.That(nightModeNote, Is.Not.Null, "m_nightModeNote present on Sound");
-        Assert.That(soundTabY + Rt.ToNumber(h.Get(nightModeNote, "y")), Is.InRange(0, 510), "scrolling brings m_nightModeNote into view");
-        var bgVolNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bgVolume"), -1);
-        Assert.That(bgVolNote, Is.Not.Null, "m_bgVolumeNote present on Sound");
-        Assert.That(soundTabY + Rt.ToNumber(h.Get(bgVolNote, "y")), Is.InRange(0, 510), "scrolling brings m_bgVolumeNote into view");
-        var spatialNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_headphoneSpatialAudio"), -1);
-        Assert.That(spatialNote, Is.Not.Null, "m_headphoneSpatialAudioNote present on Sound");
-        Assert.That(soundTabY + Rt.ToNumber(h.Get(spatialNote, "y")), Is.InRange(0, 510), "scrolling brings m_headphoneSpatialAudioNote into view");
+        foreach (var ctrl in new[] { "m_nightMode", "m_bgVolume" })
+        {
+            var row = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
+            Assert.That(Rt.IsNullish(row), Is.False, $"{ctrl} present on Sound");
+            Assert.That(soundTabY + Rt.ToNumber(h.Get(row, "y")), Is.InRange(0, 510), $"scrolling brings {ctrl} into view");
+        }
+        Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_headphoneSpatialAudio", -1)), Is.True, "headphones not on Sound");
 
         Assert.That(h.RT.Errors, Is.Empty);
     }
@@ -1566,6 +1592,109 @@ public class GameOptionTests
             Assert.That(c.GetSelectedItemIndex(n), Is.EqualTo(0), n);
         }
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True);
+    }
+
+    /// <summary>Sound's Output entry is a second entry in Sound's side list (movie index 8): it shows the output rows
+    /// with hover tooltips and no notes, the client's tabs after it move one index on, and a client tab asked for by its
+    /// own number (the key list tab 9) opens at its moved index with its keys listed.</summary>
+    [Test]
+    [GameData]
+    public void SoundOutputIsASecondEntryOnSoundsList()
+    {
+        var store = new Store();
+        SoundOutputOptionPage output = null;
+        var (h, host) = Load(9, setup: x =>
+        {
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+            x.Dialog.AddOwnPage(output = new SoundOutputOptionPage(store));
+        });
+        var tabs = (AsArray)h.Get(h.Entity, "m_tabInstance");
+        Assert.That(tabs.Items.Select(g => ((AsArray)g).Items.Count), Is.EqualTo(new[] { 5, 1, 2, 4, 1, 1, 1 }));
+        Assert.That(host.Dialog.GetPageByIndex(8), Is.SameAs(output));
+        Assert.That(host.Dialog.MovieIndex(8), Is.EqualTo(9), "the first Controls tab follows the Output entry");
+        Assert.That(host.Dialog.ClientIndex(8), Is.EqualTo(0), "the Output entry is no client tab");
+
+        Assert.That(host.Dialog.Tab, Is.EqualTo(10), "client tab 9 opens at its moved index");
+        Assert.That(host.Dialog.ClientTab, Is.EqualTo(9));
+        var list = h.Invoke(h.Entity, "getTabChild", "m_keyList", 10);
+        Assert.That(Rt.IsNullish(list), Is.False, "m_keyList");
+        int keys = Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+        Assert.That(keys, Is.EqualTo(host.Keys.GetSettingList(host.Dialog.GetPageByIndex(10).Id).Count), "the key list fills");
+        Assert.That(keys, Is.GreaterThan(0));
+
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 2);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        var category = h.Get(h.Entity, "m_category");
+        Assert.That(Rt.ToString(h.Get(h.Invoke(h.Get(category, "dataProvider"), "requestItemAt", 1.0), "label")), Is.EqualTo("Output"));
+        h.Set(category, "selectedIndex", 1);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(8));
+        foreach (var key in new[] { "audio_device", "audio_mono", "headphone_spatial_audio" })
+        {
+            string ctrl = ExperimentalOptionPage.ControlOf(key);
+            var row = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
+            Assert.That(Rt.IsNullish(row), Is.False, ctrl);
+            Assert.That(h.Get(row, "_tooltipData") is AsObject tip ? Rt.ToString(h.Get(tip, "text")) : null, Is.EqualTo(OptionTooltips.Of(key)), ctrl + " tooltip");
+            Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ctrl), -1)), Is.True, ctrl + " has no note");
+        }
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A side-list page (the Output rows under another label), to fill a client button's list in the tests.</summary>
+    sealed class EmptyEntry : OwnOptionPage
+    {
+        readonly int group;
+        public EmptyEntry(int key, int group, IExperimentalStore store) : base(key, OwnOptionTab.SoundOutput, store) => this.group = group;
+        public override string Label => "Entry " + Id;
+        public override string Tooltip => Label;
+        public override int ParentGroup => group;
+    }
+
+    /// <summary>Nine more entries on Game's side list (14 in all) fit in the list above Defaults at 720 and 1080, and
+    /// every client page after them keeps its client number (Controls' key list, the Defaults box's shortcut text).</summary>
+    [TestCase(1282, 722)]
+    [TestCase(1922, 1082)]
+    [GameData]
+    public void GameSideListHoldsFourteenEntriesAboveDefaults(int w, int ht)
+    {
+        var store = new Store();
+        var (h, host) = Load(9, w, ht, setup: x =>
+        {
+            for (int i = 0; i < 9; i++) x.Dialog.AddOwnPage(new EmptyEntry(40 + i, 0, store));
+        });
+        var tabs = (AsArray)h.Get(h.Entity, "m_tabInstance");
+        Assert.That(((AsArray)tabs.Items[0]).Items.Count, Is.EqualTo(14));
+        Assert.That(host.Dialog.MovieIndex(6), Is.EqualTo(15), "Graphics follows the nine entries");
+        Assert.That(host.Dialog.MovieIndex(9), Is.EqualTo(18));
+        Assert.That(host.Dialog.ClientIndex(6), Is.EqualTo(0), "the first entry is no client tab");
+        Assert.That(host.Dialog.Tab, Is.EqualTo(18), "client tab 9 opens at its moved index");
+        Assert.That(host.Dialog.ClientTab, Is.EqualTo(9));
+        var list = h.Invoke(h.Entity, "getTabChild", "m_keyList", 18);
+        Assert.That(Rt.IsNullish(list), Is.False, "m_keyList");
+        Assert.That(Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length")), Is.GreaterThan(0), "the key list fills");
+        host.Dialog.OpenResetBox();
+        Assert.That(host.Log[^1], Does.StartWith("reset ").And.EndWith(",s_gameoption_init_shoutcut"), "the Defaults box names the shortcut page");
+
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 0);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var category = h.Get(h.Entity, "m_category");
+        Assert.That(Rt.ToInt32(h.Get(h.Get(category, "dataProvider"), "length")), Is.EqualTo(14));
+        // the bar draws its buttons 31 tall with no spacing and no scrolling: the 14 fit when the bar is 14 buttons tall
+        Assert.That(Rt.ToNumber(h.Get(category, "height")), Is.GreaterThanOrEqualTo(14 * 31.0), "the list is 14 buttons tall");
+        double bottom = Rt.ToNumber(h.Get(category, "y")) + Rt.ToNumber(h.Get(category, "height"));
+        var init = h.Get(h.Entity, "m_init");
+        TestContext.WriteLine($"list bottom {bottom}, Defaults y {Rt.ToNumber(h.Get(init, "y"))}");
+        Assert.That(bottom, Is.LessThanOrEqualTo(Rt.ToNumber(h.Get(init, "y"))), "the list ends above Defaults");
+        h.Set(category, "selectedIndex", 13);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(14));
+        Assert.That(host.Dialog.GetPageByIndex(14).Id, Is.EqualTo(48));
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>Tab type 9 (page 10) lists keySetting.xml's category 10, feature-filtered, with the default keys (DefaultKey.xml).</summary>

@@ -59,7 +59,7 @@ public static class OptionSearch
 
     /// <summary>The rows matching <paramref name="query"/>: the open tab's first, then the other tabs in page list order;
     /// within a tab the client's rows (<paramref name="clientRows"/>, top to bottom) and then the port-added rows below
-    /// them. A port-added row's description is the note under it; its section's header counts too.</summary>
+    /// them. A port-added row's description is the note under it (on a page without notes, its tooltip); its section's header counts too.</summary>
     public static List<OptionSearchHit> Find(GameOptionDialog dialog, string query,
         IReadOnlyList<ClientOptionRow> clientRows = null)
     {
@@ -99,7 +99,7 @@ public static class OptionSearch
             var row = rows[r];
             if (row.Kind == OwnRowKind.Header) { section = row.Text ?? ""; continue; }
             if (!OwnOptionSlice.IsValueRow(row.Kind) && row.Kind != OwnRowKind.Button) continue;
-            string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : null;
+            string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : row.Tip;
             if (!Matches(query, row.Text, note, section)) continue;
             hits.Add(new OptionSearchHit(tabIndex, pageName ??= PageName(page), section, row.Text, row.Name));
         }

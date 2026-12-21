@@ -17,6 +17,8 @@ public abstract class OwnOptionPage : OptionPage, IOwnOptionTab
 
     public abstract string Label { get; }
     public abstract string Tooltip { get; }
+    /// <inheritdoc cref="IOwnOptionTab.ParentGroup"/>
+    public virtual int ParentGroup => -1;
     public IReadOnlyList<OwnRow> Rows => Extras.Rows;
 
     /// <summary>Whether this tab has a row for <paramref name="key"/>.</summary>
@@ -61,4 +63,18 @@ public sealed class AccessibilityOptionPage : OwnOptionPage
 
     public override string Label => "Accessibility";
     public override string Tooltip => "Text size, speech and vision aids";
+}
+
+/// <summary>Our Output page: one more entry in the Sound page list after the client's Basic Settings (the output device,
+/// mono and headphone rows). The rows keep their settings keys.</summary>
+public sealed class SoundOutputOptionPage : OwnOptionPage
+{
+    public const int Key = ExperimentalOptionPage.Key + 2;
+
+    public SoundOutputOptionPage(IExperimentalStore store) : base(Key, OwnOptionTab.SoundOutput, store) { }
+
+    public override string Label => "Output";
+    public override string Tooltip =>
+        "<FONT color='#FFD200' size='15' >Output</FONT>\n<FONT size='3'> </FONT>\nWhere and how the game's sound plays.";
+    public override int ParentGroup => 2;
 }

@@ -10,8 +10,10 @@ namespace Ms2.Formats.Options;
 /// the label) or a note under the control before it (a text field named <see cref="Name"/>).</summary>
 public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
+/// <remarks><see cref="Tip"/> is the row's hover tooltip (the client's tooltipData text, <see cref="OptionTooltips"/>),
+/// null for none.</remarks>
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text,
-    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null);
+    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null, string Tip = null);
 
 /// <summary>Which options tab displays a port-added setting: one of the client's original pages (by its
 /// <see cref="OptionPage.Id"/>) or <see cref="Experimental"/> (<see cref="ExperimentalOptionPage.Key"/>).</summary>
@@ -25,6 +27,7 @@ public enum OwnOptionTab
     Sound = 7,
     Experimental = ExperimentalOptionPage.Key,
     Accessibility = AccessibilityOptionPage.Key,
+    SoundOutput = SoundOutputOptionPage.Key,
 }
 
 /// <summary>A page the client does not have, added to the options dialog as one more entry of its page list with one
@@ -37,6 +40,9 @@ public interface IOwnOptionTab
     /// <summary>The entry's tooltip.</summary>
     string Tooltip { get; }
     IReadOnlyList<OwnRow> Rows { get; }
+    /// <summary>The page list button (0 = Game, 1 = Graphics, 2 = Sound, ...) whose side list this page joins as one
+    /// more entry after the client's; -1 = a page list button of its own.</summary>
+    int ParentGroup => -1;
 }
 
 /// <summary>Where our port-added options are kept: the game's own settings (not the client's option file).</summary>
@@ -840,6 +846,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         OwnOptionTab.Sound,
         OwnOptionTab.Experimental,
         OwnOptionTab.Accessibility,
+        OwnOptionTab.SoundOutput,
     };
 
     /// <summary>A check-box choice: its settings key, check box control name, label, note, and Reset default.</summary>
@@ -1009,7 +1016,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }),
 
         // ---- Sound (SoundOptionPage) ----
-        (OwnOptionTab.Sound, "Output", new[]
+        (OwnOptionTab.SoundOutput, "Output", new[]
         {
             B("audio_mono", "m_audioMono", "Mono audio",
                 "Plays both channels in each ear. Applies at once."),
@@ -1031,7 +1038,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
         }),
-        (OwnOptionTab.Sound, "Headphones", new[]
+        (OwnOptionTab.SoundOutput, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
                 "3D direction cues (HRTF). Applies at once."),
@@ -1333,7 +1340,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
-        (OwnOptionTab.Sound, "Output", new[]
+        (OwnOptionTab.SoundOutput, "Output", new[]
         {
             ChoiceOption.First("audio_device", "m_audioDevice", "Output device",
                 "Speakers or headphones to play on. Applies at once.", AudioOutputOptions.DefaultDevice),
@@ -1403,6 +1410,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         OwnOptionTab.Sound => 5,
         OwnOptionTab.Experimental => 6,
         OwnOptionTab.Accessibility => 7,
+        OwnOptionTab.SoundOutput => 8,
         _ => throw new ArgumentOutOfRangeException(nameof(tab), tab, null),
     };
 
@@ -1601,7 +1609,9 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     }
 
     /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
-    /// omitted; a section line precedes every section after the first.</summary>
+    /// omitted; a section line precedes every section after the first. On a <see cref="ClientStyle"/> tab the rows are laid
+    /// out as the client's pages lay out theirs: no section headers and no text under a row; what the note said is the
+    /// row's tooltip (<see cref="OptionTooltips"/>, else the note).</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
         bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
         bool lobbyBackup = false)
@@ -1609,6 +1619,13 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
         int kb = 0, ki = 0, sec = 0;
+        bool clientStyle = ClientStyle(tab);
+        void Row(OwnRow row, string key, string note)
+        {
+            if (clientStyle) { rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note }); return; }
+            rows.Add(row);
+            rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), note));
+        }
         for (int i = 0; i < PageSections.Length; i++)
         {
             if (PageSections[i].Tab != tab) continue;
@@ -1645,14 +1662,13 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             if (count == 0) continue;
 
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-            rows.Add(new OwnRow(OwnRowKind.Header, null, header));
+            if (!clientStyle) rows.Add(new OwnRow(OwnRowKind.Header, null, header));
             int bi = startB, ii = startI;
             for (int j = 0; j < inlineChoices.Length; j++)
             {
                 var c = inlineChoices[j];
                 if (!c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
+                Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note);
             }
             for (int j = 0; j < items.Length; j++)
             {
@@ -1660,18 +1676,15 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 {
                     int idx = bi++;
                     if (shown != null && !shown[idx]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Check, o.Control, o.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note));
+                    Row(new OwnRow(OwnRowKind.Check, o.Control, o.Label), o.Key, o.Note);
                 }
                 else if (items[j].Int is { } x)
                 {
                     int idx = ii++;
                     if (shownInts != null && !shownInts[idx]) continue;
-                    if (x.Kind == IntKind.Dropdown)
-                        rows.Add(new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl));
-                    else
-                        rows.Add(new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(x.Control), x.Note));
+                    Row(x.Kind == IntKind.Dropdown
+                        ? new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl)
+                        : new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step), x.Key, x.Note);
                 }
             }
             if (sliders != null)
@@ -1679,23 +1692,21 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 {
                     var s = sliders[j];
                     if (sliderShown != null && !sliderShown[TabSliderIndexOf(meta.Sliders, s.Key)]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(s.Control), SliderNoteText(s, s.Default)));
+                    Row(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step), s.Key,
+                        SliderNoteText(s, s.Default));
                 }
             for (int j = 0; j < inlineChoices.Length; j++)
             {
                 var c = inlineChoices[j];
                 if (c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
+                Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note);
             }
             if (acts != null)
                 for (int j = 0; j < acts.Length; j++)
                 {
                     var a = acts[j];
                     if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note);
                 }
         }
         if (lobbyBackup && BackupActions.Length > 0)
@@ -1749,6 +1760,10 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
 
     /// <summary>The note field under a check box, slider, dropdown or button.</summary>
     public static string NoteName(string control) => control + "Note";
+
+    /// <summary>Tabs laid out as the client lays out its pages (no section headers, no text under a row, tooltips
+    /// instead): the Sound tab and its Output page so far.</summary>
+    public static bool ClientStyle(OwnOptionTab tab) => tab is OwnOptionTab.Sound or OwnOptionTab.SoundOutput;
 
     /// <summary>The label field beside a dropdown or slider.</summary>
     public static string LabelName(string control) => control + "Label";

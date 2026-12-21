@@ -702,7 +702,48 @@ public sealed class GameOptionDialog
     }
 
     /// <summary>SetTab @0x141b15670 (inline in uisystemmenudialog.cpp): m_nTab, the page the next open shows.</summary>
-    public void SetTab(int tab) => Tab = tab;
+    /// <remarks>Callers name the page by the client's number; once the movie has placed our entries the number becomes
+    /// the movie's (<see cref="MovieIndex"/>), at the next load when it has not yet.</remarks>
+    public void SetTab(int tab)
+    {
+        Tab = tab;
+        clientTabPending = true;
+    }
+    bool clientTabPending;
+
+    /// <summary>The movie index of the client's page number <paramref name="clientIndex"/>: our entries placed before it
+    /// (an own entry in a page list, as Sound / Output) push it on by one each.</summary>
+    public int MovieIndex(int clientIndex)
+    {
+        if (clientIndex <= 0) return clientIndex;
+        int movie = clientIndex;
+        // ascending: an entry at or below the index pushes it past itself, which may reach the next entry
+        for (int pass = 0; pass < ownCount; pass++)
+        {
+            int below = 0;
+            for (int i = 0; i < ownCount; i++) if (ownIndices[i] > 0 && ownIndices[i] <= movie) below++;
+            if (clientIndex + below == movie) break;
+            movie = clientIndex + below;
+        }
+        return movie;
+    }
+
+    /// <summary>The client's page number of movie index <paramref name="movieIndex"/> (the one its code compares against),
+    /// 0 for one of our own pages.</summary>
+    public int ClientIndex(int movieIndex)
+    {
+        int below = 0;
+        for (int i = 0; i < ownCount; i++)
+        {
+            if (ownIndices[i] <= 0) continue;
+            if (ownIndices[i] == movieIndex) return 0;
+            if (ownIndices[i] < movieIndex) below++;
+        }
+        return movieIndex - below;
+    }
+
+    /// <summary>The client's page number of the open tab (<see cref="ClientIndex"/>).</summary>
+    public int ClientTab => ClientIndex(Tab);
 
     public IEnumerable<OptionPage> Pages => pages.Values;
     public OptionPage Page(int key) => pages.TryGetValue(key, out var p) ? p : null;
@@ -731,6 +772,16 @@ public sealed class GameOptionDialog
     OptionPage[] ownPages = new OptionPage[2];
     int[] ownIndices = new int[2];
     int ownCount;
+
+    /// <summary>Every page of ours the game shows, in key order, kept in <paramref name="store"/>: Accessibility,
+    /// Experimental and Sound's Output entry. The front end and the field both add them here, so the two dialogs never
+    /// differ in which rows they have.</summary>
+    public void AddOwnPages(IExperimentalStore store)
+    {
+        AddOwnPage(new AccessibilityOptionPage(store));
+        AddOwnPage(new ExperimentalOptionPage(store));
+        AddOwnPage(new SoundOutputOptionPage(store));
+    }
 
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
     /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry, after any
@@ -811,8 +862,16 @@ public sealed class GameOptionDialog
         int gamePad = Host.IsFeatureEnabled(0xb5) ? 1 : 0;
         RemovePage(0x10, newBuild);   // FUN_141944590
         Host.Invoke("initData", Host.Locale, newBuild, gamePad);
+        // entries inside a page list (Sound / Output) first, by page list, so that each later entry's movie index counts
+        // the slots before it; then the page list buttons of our own, which come after every client slot
+        for (int i = 0; i < ownCount; i++) ownIndices[i] = 0;
+        for (int group = 0; group < 16; group++)
+            for (int i = 0; i < ownCount; i++)
+                if (ownPages[i] is IOwnOptionTab t && t.ParentGroup == group) ownIndices[i] = Host.AddOwnTab(t);
         for (int i = 0; i < ownCount; i++)
-            ownIndices[i] = ownPages[i] is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
+            if (ownPages[i] is IOwnOptionTab { ParentGroup: < 0 } t) ownIndices[i] = Host.AddOwnTab(t);
+        if (clientTabPending) Tab = MovieIndex(Tab);
+        clientTabPending = false;
         ApplySimpleMode();
         OpenTab(Tab);
     }
@@ -823,7 +882,7 @@ public sealed class GameOptionDialog
     {
         int scene = Host.SceneId;
         Simple = scene == 0x620000d || scene == 0x6200009 || scene == 0x6200085 || Host.GuideRestricted(1);
-        if (Simple) Tab = 6;
+        if (Simple) Tab = MovieIndex(6);
         foreach (var p in pages.Values)
         {
             p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe;
@@ -954,7 +1013,7 @@ public sealed class GameOptionDialog
     {
         string tab = Host.InvokeString("getCurrentTabName");
         string category = Host.InvokeString("getCurrentCategoryName");
-        if (Tab >= 9 && Tab <= 0xd)
+        if (ClientTab >= 9 && ClientTab <= 0xd)
             category = Host.CommonByKey("s_gameoption_init_shoutcut");
         Host.ResetBox(Host.Common(0x847), Host.Common(0x848), Host.FormatStringId(0x849, tab, category), Host.Common(0x476));
     }
@@ -1888,7 +1947,7 @@ public sealed class InputOptionPage : OptionPage
 
     /// <summary>FUN_141252c10 (@0x141252c10, gameoptioninputdefault.cpp:642-650): pages 9..12 are in their tab when it is the
     /// dialog's; the rest compare with tab 9.</summary>
-    bool InTab() => Id >= 9 && Id <= 12 ? Type == Dialog.Tab : Type == 9;
+    bool InTab() => Id >= 9 && Id <= 12 ? Type == Dialog.ClientTab : Type == 9;
 
     /// <summary>FUN_1412532f0 (@0x1412532f0, :843-848): posts NotifyChangeGameOptionInput(id) while the page is active.</summary>
     void NotifyChanged()
@@ -1944,7 +2003,7 @@ public sealed class InputOptionPage : OptionPage
             Host.QuickSlots?.Refresh();
             NotifyChanged();
         }
-        if (Dialog.Tab == Type) RefreshKeyList(Type);
+        if (Dialog.ClientTab == Type) RefreshKeyList(Type);
         editing = false;
     }
 

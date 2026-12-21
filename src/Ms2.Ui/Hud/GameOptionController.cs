@@ -117,11 +117,14 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     // ---- our own page & per-tab port-added rows (not the client's) -------------------------------------------------
 
-    /// <summary>One of our page list entries: its page, its button (group) and movie index, and its tab once built.</summary>
+    /// <summary>One of our page list entries: its page, its button (group), its place in that button's side list (0 for
+    /// a button of our own), whether it is an entry of a client button's side list, its movie index, and its tab once
+    /// built.</summary>
     sealed class OwnEntry
     {
         public IOwnOptionTab Tab;
-        public int Group, Index;
+        public int Group, Slot, Index;
+        public bool InList;
         public AsObject Built;
     }
 
@@ -182,8 +185,6 @@ public sealed class GameOptionController : UiController, IOptionTab
             return 0;
         int button = Rt.ToInt32(Host.Get(provider, "length"));
         if (button > tabs.Items.Count || button > categories.Items.Count || button > lastSelect.Items.Count) return 0;
-        int index = 1;
-        for (int i = 0; i < button; i++) index += (tabs.Items[i] as AsArray)?.Items.Count ?? 0;
         var entry = new Dictionary<string, object>
         {
             ["label"] = tab.Label,
@@ -192,6 +193,10 @@ public sealed class GameOptionController : UiController, IOptionTab
                 ["className"] = "export_common_tooltip_tooltipText", ["id"] = tab.Tooltip, ["align"] = "topLeft",
             },
         };
+        int index = 1;
+        if (tab.ParentGroup >= 0)
+            return AddListEntry(tab, tabs, categories, entry);
+        for (int i = 0; i < button; i++) index += (tabs.Items[i] as AsArray)?.Items.Count ?? 0;
         Host.Invoke(tabs, "splice", button, 0, new List<object> { null });
         Host.Invoke(categories, "splice", button, 0, new List<object> { entry });
         Host.Invoke(lastSelect, "splice", button, 0, 0);
@@ -203,6 +208,42 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!Rt.IsNullish(b)) Host.Invoke(b, "setNew", false);
         ownEntries.Add(new OwnEntry { Tab = tab, Group = button, Index = index });
         return index;
+    }
+
+    /// <summary>Our page as one more entry of a client button's side list (setupCategory's m_categoryDict list and the
+    /// button's m_tabInstance slots): after the client's entries, before a debug entry (updateCategory drops that one when
+    /// the movie is not in debug, so it has to stay last). The movie's toIndex counts it with the slots before it.</summary>
+    int AddListEntry(IOwnOptionTab tab, AsArray tabs, AsArray categories, Dictionary<string, object> entry)
+    {
+        int group = tab.ParentGroup;
+        if (group >= tabs.Items.Count || group >= categories.Items.Count
+            || tabs.Items[group] is not AsArray slots || categories.Items[group] is not AsArray list)
+            return 0;
+        int slot = slots.Items.Count;
+        if (list.Items.Count > 0 && list.Items[^1] is AsObject last && Rt.ToBoolean(Host.Get(last, "debug"))) slot--;
+        if (slot < 0 || slot > list.Items.Count) return 0;
+        slots.Items.Insert(slot, null);
+        Host.Invoke(list, "splice", slot, 0, entry);
+        int index = 1 + slot;
+        for (int i = 0; i < group; i++) index += (tabs.Items[i] as AsArray)?.Items.Count ?? 0;
+        FitCategoryList(list.Items.Count);
+        ownEntries.Add(new OwnEntry { Tab = tab, Group = group, Slot = slot, InList = true, Index = index });
+        return index;
+    }
+
+    /// <summary>The side list (m_category, buttons of a fixed height, no scrolling) grows to hold
+    /// <paramref name="entries"/> buttons when that is more than it was authored for.</summary>
+    void FitCategoryList(int entries)
+    {
+        var category = Host.Get(Host.Entity, "m_category");
+        if (Rt.IsNullish(category)) return;
+        var b0 = Host.Invoke(category, "getButtonAt", 0);
+        double bh = Rt.IsNullish(b0) ? 31 : Rt.ToNumber(Host.Get(b0, "height"));
+        if (!(bh > 0)) bh = 31;
+        double sp = Rt.ToNumber(Host.Get(category, "spacing"));
+        if (double.IsNaN(sp)) sp = 0;
+        double need = entries * (bh + sp);
+        if (Rt.ToNumber(Host.Get(category, "height")) < need) Host.Set(category, "height", need);
     }
 
     /// <summary>Forgets our entries and every tab built from them (a new movie places them again).</summary>
@@ -231,7 +272,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         if (Host?.Entity == null) return;
         for (int i = 0; i < ownEntries.Count; i++)
-            if (ownEntries[i].Group > 0) Host.Invoke(Host.Entity, "enableTabButton", ownEntries[i].Group, true);
+            if (ownEntries[i].Group > 0 && !ownEntries[i].InList) Host.Invoke(Host.Entity, "enableTabButton", ownEntries[i].Group, true);
     }
     /// <summary>The tab of our Experimental page once built.</summary>
     public AsObject OwnTab => OwnEntryAt(OwnIndex)?.Built;
@@ -241,7 +282,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
     // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. Dropdowns
     // and sliders follow the Graphics tab's templates; the steps follow its spacing.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 34,
+    // NoNoteStep: a client page's rows sit about 32.5 apart (the Sound tab's check boxes); CheckToNote + NoNoteStep is that
+    const double NoNoteStep = 6, FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 34,
         ButtonToNote = 34, NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46,
         DropdownX = 220, ControlRightX = 185, CustomInputX = 395, SliderValueX = 390;
 
@@ -566,6 +608,15 @@ public sealed class GameOptionController : UiController, IOptionTab
         return maxBottom;
     }
 
+    /// <summary>The row's hover tooltip as the client's rows have theirs (tooltipData, the common text tooltip, top left,
+    /// 300 ms on and 5 s off, as the client's Battle check boxes); set before the control is added, as the movies do.</summary>
+    void SetRowTip(AsObject control, string tip)
+    {
+        if (string.IsNullOrEmpty(tip)) return;
+        Host.Set(control, "tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", tip),
+            ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
+    }
+
     /// <summary>Populates <paramref name="rows"/> into <paramref name="tab"/> starting at <paramref name="y"/> using
     /// the Graphics tab's component templates. Returns the ending Y coordinate.</summary>
     double PopulateOwnRows(AsObject tab, Dictionary<string, object> children, IReadOnlyList<OwnRow> rows,
@@ -610,6 +661,9 @@ public sealed class GameOptionController : UiController, IOptionTab
             return f;
         }
 
+        // a row with no note under it (a client-style page) is followed by the client's row step instead
+        double NoNoteGap(int r) => r + 1 < rowArr.Length && rowArr[r + 1].Kind == OwnRowKind.Note ? 0 : NoNoteStep;
+
         for (int r = 0; r < rowArr.Length; r++)
         {
             var row = rowArr[r];
@@ -645,10 +699,11 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(c, "scaleX", Rt.ToNumber(Host.Get(check, "scaleX")));
                         Host.Set(c, "scaleY", Rt.ToNumber(Host.Get(check, "scaleY")));
                         Host.Set(c, "label", row.Text);
+                        SetRowTip(c, row.Tip);
                         HookRowReset(c);
                         Host.Invoke(tab, "addChild", c);
                     }
-                    y += CheckToNote;
+                    y += CheckToNote + NoNoteGap(r);
                     break;
                 case OwnRowKind.Slider:
                     Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y, lastX);
@@ -677,10 +732,12 @@ public sealed class GameOptionController : UiController, IOptionTab
                         sliderChanged ??= _ => { ownSliderDirty = true; return null; };
                         Host.Invoke(s, "addEventListener", "valueChange", sliderChanged, false, 0, false);
                         Host.Invoke(s, "addEventListener", "change", sliderChanged, false, 0, false);
+                        // no row tip here: the client's SliderEx keeps tooltipData for its live value bubble
+                        // (useTooltip, text replaced on every change), so a tip set on it never shows
                         HookRowReset(s);
                         Host.Invoke(tab, "addChild", s);
                     }
-                    y += SliderToNote;
+                    y += SliderToNote + NoNoteGap(r);
                     break;
                 case OwnRowKind.Button:
                     var btnTpl = button ?? (button = GetButtonTemplate());
@@ -695,6 +752,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         double bw = Rt.ToNumber(Host.Get(btnTpl, "width"));
                         if (bw < 190) Host.Set(b, "width", 190.0);
                         Host.Set(b, "label", row.Text);
+                        SetRowTip(b, row.Tip);
                         Host.Invoke(b, "addEventListener", "buttonClick",
                             (Func<object[], object>)(_ => { Dialog.Call("OnOwnAction", actionName); return null; }), false, 0, false);
                         Host.Invoke(tab, "addChild", b);
@@ -749,6 +807,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                             Host.Set(dd, "dataProvider", dp);
                         }
                         Host.Set(dd, "selectedIndex", 0);
+                        SetRowTip(dd, row.Tip);
                         HookRowReset(dd);
                         Host.Invoke(tab, "addChild", dd);
                     }
@@ -876,7 +935,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         var e = Host.Entity;
         if (Host.Get(e, "m_tabInstance") is not AsArray tabs || own.Group >= tabs.Items.Count
-            || tabs.Items[own.Group] is not AsArray group || group.Items.Count == 0)
+            || tabs.Items[own.Group] is not AsArray group || group.Items.Count <= own.Slot)
             return;
         if (!TryGetTemplates(out var tpl)) return;
         var tab = NewMovieControl("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
@@ -890,11 +949,12 @@ public sealed class GameOptionController : UiController, IOptionTab
         // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
         // (height > 524) activates m_scrollBar when rows extend below the viewport.
         Host.Invoke(tab, "setSize", tpl.GraphicWidth, y);
-        group.Items[0] = tab;
+        group.Items[own.Slot] = tab;
         own.Built = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
         // as updateTab would put it
         if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == own.Group
+            && (!own.InList || Rt.ToInt32(Host.Get(Host.Get(e, "m_category"), "selectedIndex")) == own.Slot)
             && Host.Get(e, "m_container") is { } container && Rt.ToInt32(Host.Get(container, "numChildren")) == 0)
             Host.Invoke(container, "addChild", tab);
     }
@@ -1774,9 +1834,10 @@ public sealed class GameOptionController : UiController, IOptionTab
     public bool SetKeyRows(int category, int tabType, IReadOnlyList<KeyRow> rows)
     {
         if (Host?.Entity == null) return false;
-        var list = Host.Invoke(Host.Entity, "getTabChild", "m_keyList", category);
+        // the page's numbers are the client's; the movie counts our side-list entries too
+        var list = Host.Invoke(Host.Entity, "getTabChild", "m_keyList", MovieTab(category));
         if (Rt.IsNullish(list)) return false;
-        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", MovieTab(tabType));
         EnsureKeyFilter(tab, list);
         double scroll = Rt.ToNumber(Host.Get(list, "scrollPosition"));
         var dp = Host.Get(list, "dataProvider");
@@ -1804,7 +1865,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     public void SetKeyFilter(int tabType, string text)
     {
         if (Host?.Entity == null) return;
-        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", MovieTab(tabType));
         if (Rt.IsNullish(tab)) return;
         var filter = Host.Invoke(tab, "getChildByName", "m_keyFilter");
         if (Rt.IsNullish(filter)) return;
@@ -1903,7 +1964,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             Host.Set(clearBtn, "focusable", false);
             Host.Set(clearBtn, "label", "X");
             Host.Set(clearBtn, "tooltipData", Host.Obj(
-                ("className", "export_common_tooltip_tooltipText"), ("id", "Clear filter"), ("align", "topLeft")));
+                ("className", "export_common_tooltip_tooltipText"), ("id", "Clear filter"), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
             Host.Invoke(tab, "addChild", clearBtn);
             Host.Invoke(clearBtn, "validateNow");
             Func<object[], object> onClearFilter = _ =>
@@ -2005,7 +2066,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Set(btn, "focusable", false);
         Host.Set(btn, "label", "X");
         Host.Set(btn, "tooltipData", Host.Obj(
-            ("className", "export_common_tooltip_tooltipText"), ("id", "Unbind"), ("align", "topLeft")));
+            ("className", "export_common_tooltip_tooltipText"), ("id", "Unbind"), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
         Host.Invoke(renderer, "addChild", btn);
         Host.Invoke(btn, "validateNow");
         var row = renderer;
@@ -2044,11 +2105,14 @@ public sealed class GameOptionController : UiController, IOptionTab
         }
     }
 
+    /// <summary>The movie index of the client's page number <paramref name="clientIndex"/>.</summary>
+    int MovieTab(int clientIndex) => clientIndex < 0 || Dialog == null ? clientIndex : Dialog.MovieIndex(clientIndex);
+
     /// <summary>GetTabComponent(type)->Invoke("getResolution") (@0x14124bf20).</summary>
     public int GetResolution(int tabType)
     {
         if (Host?.Entity == null) return -1;
-        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", MovieTab(tabType));
         return Rt.IsNullish(tab) ? -1 : Rt.ToInt32(Host.Invoke(tab, "getResolution"));
     }
 }
