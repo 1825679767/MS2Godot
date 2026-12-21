@@ -171,7 +171,7 @@ public partial class FieldContents : Node3D
         FieldData fd = null;
         try { fd = FieldData.FindByXBlock(packs, fieldName); } catch { }
         fieldId = fd?.Id ?? 0;
-        if (fd?.NoSkipFrame == true || far == false) Animations.SkipFar = false;
+        if (fd?.NoSkipFrame == true || !far) Animations.SkipFar = false;
         try
         {
             var c = Constants(packs);

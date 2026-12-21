@@ -10,10 +10,13 @@ namespace Ms2Godot.Tests;
 /// least SkipDistance from the focus has its pose updated once per SkipInterval (the client's CMeshUpdateGate). No data: each
 /// player moves a node 100 units a second, and a twin that is not registered runs every step beside it. The steps are
 /// driven by hand (1/60 s: the players that run advance, then the gate passes), as the frame does (the gate runs last).
+/// The first player registered with a gate has phase 0 (its updates fall on every 12th step from the one it turns far); the
+/// others' first update comes sooner, by their phase, and the rest every 12 steps (<see cref="Cadence"/>).
 /// <list type="bullet">
 /// <item>Who and how often: players at 1000 and 1999 from the focus, and a live one at 3000 that may not stop, run every
-/// step; players at 2000 and 3000 stop and are updated on every 12th step (0.2 s), when they show their twin's pose (the
+/// step; players at 2000 and 3000 stop and are updated every 12th step (0.2 s), when they show their twin's pose (the
 /// time they owe is paid); between updates they are behind it by the steps since.</item>
+/// <item>Spread: 12 far players registered together are updated every 12 steps each, at most 2 of them on one step.</item>
 /// <item>The seam: a player walked from 2600 to 1400 and back moves forward every step, by no more than one interval of
 /// motion; on the near side it shows its twin's pose each step, and on the step it crosses in it catches up at once.</item>
 /// <item>Off: with the gate off (a field with isNoSkipFrame), during a cut scene, and without a focus, far players run
@@ -35,7 +38,7 @@ public partial class FarUpdateCheck : Node3D
 
     public override void _Ready()
     {
-        try { Who(); Seam(); Off(); Unseen(); }
+        try { Who(); Spread(); Seam(); Off(); Unseen(); }
         catch (Exception e) { fails.Add(e.ToString()); }
         GD.Print($"far update check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -47,17 +50,49 @@ public partial class FarUpdateCheck : Node3D
         var near = Pose(1000, true); var edge = Pose(1999, true); var line = Pose(2000, true); var far = Pose(3000, true);
         var held = Pose(3000, false);
         gate.AddLive(held, (Node3D)held.GetParent(), 10, () => false);
+        var cadence = new Dictionary<AnimationPlayer, (int lag, int updates, int last)>();
         for (int s = 1; s <= 61; s++)
         {
             Step();
             foreach (var (p, what) in new[] { (near, "near 1000"), (edge, "near 1999"), (held, "live held 3000") })
                 Same(p, 0, $"{what} step {s}");
-            int behind = (s - 1) % Every;
-            Same(line, behind, $"far 2000 step {s}");
-            Same(far, behind, $"far 3000 step {s}");
+            Cadence(cadence, line, s, "far 2000");
+            Cadence(cadence, far, s, "far 3000");
             if (!gate.IsFar(line) || !gate.IsFar(far) || gate.IsFar(near) || gate.IsFar(edge) || gate.IsFar(held) || gate.FarCount != 2)
                 fails.Add($"step {s}: far flags line {gate.IsFar(line)} far {gate.IsFar(far)} near {gate.IsFar(near)} edge {gate.IsFar(edge)} held {gate.IsFar(held)} count {gate.FarCount}");
         }
+        foreach (var (p, what) in new[] { (line, "far 2000"), (far, "far 3000") })
+            if (cadence[p].updates < 5) fails.Add($"{what}: {cadence[p].updates} updates in 60 steps");
+        End();
+        // phase 0: the first player of a gate is updated on every 12th step from the one it turns far
+        Begin();
+        var first = Pose(3000, true);
+        for (int s = 1; s <= 30; s++)
+        {
+            Step();
+            Same(first, (s - 1) % Every, $"phase 0 far step {s}");
+        }
+        End();
+    }
+
+    void Spread()
+    {
+        Begin();
+        var all = new List<AnimationPlayer>();
+        for (int i = 0; i < Every; i++) all.Add(Pose(3000 + 10 * i, true));
+        var cadence = new Dictionary<AnimationPlayer, (int lag, int updates, int last)>();
+        int most = 0;
+        for (int s = 1; s <= 61; s++)
+        {
+            Step();
+            int now = 0;
+            for (int i = 0; i < all.Count; i++)
+                if (Cadence(cadence, all[i], s, $"spread {i}")) now++;
+            most = Math.Max(most, now);
+        }
+        if (most > 2) fails.Add($"spread: {most} of {Every} far players updated on one step");
+        foreach (var p in all)
+            if (cadence[p].updates < 5) fails.Add($"spread: {cadence[p].updates} updates in 60 steps");
         End();
     }
 
@@ -126,7 +161,8 @@ public partial class FarUpdateCheck : Node3D
         var hidden = Pose(0, true, -3000);
         var model = (Node3D)hidden.GetParent();
         model.Visible = false;
-        for (int s = 1; s <= 40; s++)
+        var cadence = new Dictionary<AnimationPlayer, (int lag, int updates, int last)>();
+        for (int s = 1; s <= 60; s++)
         {
             if (s == 31) model.Visible = true;
             Step();
@@ -138,10 +174,12 @@ public partial class FarUpdateCheck : Node3D
             }
             else
             {
-                Same(hidden, s - 31, $"shown on step 31, step {s}");
+                if (s == 31) Same(hidden, 0, "shown on step 31");
+                Cadence(cadence, hidden, s, "shown on step 31");
                 if (!gate.IsFar(hidden)) fails.Add($"shown step {s}: not far");
             }
         }
+        if (cadence[hidden].updates < 2) fails.Add($"shown: {cadence[hidden].updates} updates in 29 steps");
         RemoveChild(cam);
         cam.Free();
         End();
@@ -199,6 +237,22 @@ public partial class FarUpdateCheck : Node3D
         p.Play("move");
         p.Advance(0);
         return p;
+    }
+
+    /// <summary>A far player's lag on step <paramref name="s"/>: whole steps of motion behind its twin, below 12, one more than
+    /// on the step before or 0 (an update; the first step it is tracked must be 0); after its first update, updates are
+    /// exactly 12 steps apart. True on an update.</summary>
+    bool Cadence(Dictionary<AnimationPlayer, (int lag, int updates, int last)> seen, AnimationPlayer p, int s, string what)
+    {
+        float steps = (Bone(control) - Bone(p)) / (float)(Dt * Speed);
+        int lag = (int)Math.Round(steps);
+        bool known = seen.TryGetValue(p, out var was);
+        if (Math.Abs(steps - lag) > 1e-3f || lag < 0 || lag >= Every || (known ? lag != 0 && lag != was.lag + 1 : lag != 0))
+            fails.Add($"{what} step {s}: {steps} steps behind (before {(known ? was.lag : -1)})");
+        bool update = known && lag == 0;
+        if (update && was.updates > 0 && s - was.last != Every) fails.Add($"{what} step {s}: updated {s - was.last} steps after the last");
+        seen[p] = (lag, update ? was.updates + 1 : known ? was.updates : 0, update || !known ? s : was.last);
+        return update;
     }
 
     static float Bone(AnimationPlayer p) => p.GetParent().GetNode<Node3D>("Bone").Position.X;

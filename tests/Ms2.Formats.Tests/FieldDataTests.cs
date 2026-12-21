@@ -300,7 +300,10 @@ public class FieldDataTests
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null || f.Id != (int)fd.Attribute("id")) continue;
             rows++;
-            bool want = ((string)env.Element("ui")?.Attribute("isNoSkipFrame"))?.ToLowerInvariant() is "true" or "yes" or "1";
+            var raw = ((string)env.Element("ui")?.Attribute("isNoSkipFrame"))?.ToLowerInvariant();
+            // QueryBoolAttribute's words; any other value would keep the default and must be looked at, not read as false here
+            Assert.That(raw, Is.Null.Or.AnyOf("true", "yes", "1", "false", "no", "0"), "field " + f.Id + " isNoSkipFrame");
+            bool want = raw is "true" or "yes" or "1";
             Assert.That(f.NoSkipFrame, Is.EqualTo(want), "field " + f.Id);
             if (want) set1.Add(f.Id);
         }

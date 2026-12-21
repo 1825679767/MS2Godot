@@ -19,10 +19,15 @@ namespace Ms2Godot.World;
 /// <see cref="SkipDistance"/> on (SkipFrameDistanceGameObject, 2000) its pose is updated once per <see cref="SkipInterval"/>
 /// (1 / SkipFrameGameObject, 5 per second), the time since its last update paid in one Advance; nearer it runs every frame.
 /// The distance is GameObject::FUN_14123daa0's, to the focus WorldService::Update measures from (worldservice_1.cpp:9671-9698):
-/// the camera's target (<see cref="Focus"/>). CMeshUpdateGate::FUN_14176f500 (unit_14176f2a0_meshupdategate.cpp:71-103) is
+/// the camera's target (<see cref="Focus"/>): the own pc, or its mount while it rides (the body's position), as the default mode
+/// (GameObject vfunc_54 mode 0, gameobject.cpp:1111-1135), or the pc or npc the camera follows while observing, on a trigger
+/// camera or a construction guide (mode 1). STILL-OPEN: mode 2 (MyPC::FUN_14152a640, team observe: far from 4000 off the
+/// camera's target) is not ported. CMeshUpdateGate::FUN_14176f500 (unit_14176f2a0_meshupdategate.cpp:71-103) is
 /// the test (far at distance &gt;= the line) and IsUpdateDue (:122-145) the interval (due once the time since the last update
 /// is at least the interval; the update restarts it). Only the drawn pose is spaced out, as only the client's scene graph
 /// update is: a live npc's test (MayStop) still holds it running every frame, so its keys and ends come on time.
+/// Unlike the client, the players' updates are spread over the interval (<see cref="Entry.Phase"/>): the client updates every
+/// far object that turned far on the same frame on one frame together, every 0.2 s, and that frame carries the whole cost.
 ///
 /// "Can be seen" is conservative:
 /// - a sphere around the model that holds every vertex at every pose of its sequence (<see cref="Reach"/>), not the rest pose;
@@ -52,9 +57,11 @@ public sealed partial class OffscreenAnimation : Node
         public bool Far;             // stopped as seen but far: its pose is updated once per SkipInterval
         public double Since;         // the time since its last far update (CMeshUpdateGate m_fLast)
         public Vector3 At;           // where Seen found its model node this frame
+        public float Phase;          // [0, 1): the share of the interval already counted when it turns far (spreads the updates)
     }
 
     readonly List<Entry> entries = new();
+    int added;   // players registered so far: the next one's phase
     readonly Dictionary<AnimationPlayer, Entry> byPlayer = new();
     // the gate each registered player is in, for reads that hold only the skeleton (SettleSkeleton)
     static readonly ConditionalWeakTable<AnimationPlayer, OffscreenAnimation> gateOf = new();
@@ -94,6 +101,10 @@ public sealed partial class OffscreenAnimation : Node
     /// uiscenegame.cpp:780,793): far players update every frame meanwhile.</summary>
     public Func<bool> InCutScene;
 
+    /// <summary>The next registered player's phase: the golden ratio's multiples spread any run of players evenly over the
+    /// interval (12 players at 5 per second and 60 frames: at most 2 update on one frame).</summary>
+    float NextPhase() { double v = added++ * 0.6180339887498949; return (float)(v - Math.Floor(v)); }
+
     // the frame times summed in Since fall short of the interval by rounding (twelve 1/60 s steps below 0.2f)
     const double Eps = 1e-6;
 
@@ -118,7 +129,7 @@ public sealed partial class OffscreenAnimation : Node
     public void Add(AnimationPlayer player, Node3D space, float reach)
     {
         if (player == null || space == null || byPlayer.ContainsKey(player) || !PoseOnly(player)) return;
-        var e = new Entry { Player = player, Space = space, Parent = player.GetParent(), Reach = reach * 1.1f + Margin, Casts = Casts(space) };
+        var e = new Entry { Player = player, Space = space, Parent = player.GetParent(), Reach = reach * 1.1f + Margin, Casts = Casts(space), Phase = NextPhase() };
         entries.Add(e);
         byPlayer[player] = e;
         gateOf.AddOrUpdate(player, this);
@@ -132,7 +143,7 @@ public sealed partial class OffscreenAnimation : Node
     public void AddLive(AnimationPlayer player, Node3D space, float reach, Func<bool> mayStop, bool poseFree = false)
     {
         if (player == null || space == null || mayStop == null || byPlayer.ContainsKey(player)) return;
-        var e = new Entry { Player = player, Space = space, Parent = player.GetParent(), Reach = reach * 1.1f + Margin, Casts = Casts(space), MayStop = mayStop, PoseFree = poseFree };
+        var e = new Entry { Player = player, Space = space, Parent = player.GetParent(), Reach = reach * 1.1f + Margin, Casts = Casts(space), MayStop = mayStop, PoseFree = poseFree, Phase = NextPhase() };
         entries.Add(e);
         byPlayer[player] = e;
         gateOf.AddOrUpdate(player, this);
@@ -327,7 +338,7 @@ public sealed partial class OffscreenAnimation : Node
             }
             bool held = e.MayStop != null && !e.MayStop();
             bool seen = held || ((!e.PoseFree || !Enabled) && (!haveView || Seen(e, shadows, dir)));
-            if (seen && !held && skip && !e.PoseFree && e.Space.IsInsideTree()
+            if (seen && !held && skip && !e.PoseFree && (haveView || e.Space.IsInsideTree())   // Seen checked it with a view
                 && (haveView ? e.At : e.Space.GlobalPosition).DistanceSquaredTo(focus) >= farSq)   // Seen read At when there is a view
             {
                 // seen but far: stopped, its pose updated once per interval
@@ -335,7 +346,7 @@ public sealed partial class OffscreenAnimation : Node
                 {
                     e.Paused = true;   // it has run this frame: that is its update (m_fLast = now)
                     e.Player.ProcessMode = ProcessModeEnum.Disabled;
-                    e.Since = 0;
+                    e.Since = e.Phase * SkipInterval;   // the next one within an interval, spread by its phase
                 }
                 else if (!e.Far || (e.Parent.CanProcess() && (e.Since += delta) >= SkipInterval - Eps))
                 {
@@ -343,7 +354,7 @@ public sealed partial class OffscreenAnimation : Node
                     double owed = e.Owed;
                     e.Owed = 0;
                     e.Started = false;
-                    e.Since = 0;
+                    e.Since = e.Far ? 0 : e.Phase * SkipInterval;
                     e.Player.Advance(owed);
                 }
                 e.Far = true;
@@ -371,7 +382,6 @@ public sealed partial class OffscreenAnimation : Node
         PausedCount = paused;
         FarCount = far;
     }
-
 
     float shadowFloor;   // the lowest world height the view shows within the shadow distance
     // the view's corners at the near plane, the far plane and the shadow distance (left top, right top, right bottom, left bottom)
