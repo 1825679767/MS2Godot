@@ -29,7 +29,7 @@ public partial class FieldAudio
         if (ui != null && ticket == 0) return 0;
         var pcm = PlayDecodes.Decode(clip, "ui handle");
         if (pcm == null) { ui?.EventLimits.Release(ticket); return 0; }
-        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip.Category) };
+        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip) };
         AddChild(player);
         long handle = ++lastUiHandle;
         uiHandles[handle] = (player, System.Environment.TickCount64);

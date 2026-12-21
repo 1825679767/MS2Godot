@@ -64,6 +64,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
+        ("combat_volume", 40, SoundMix.DefaultCombatVolume),
         ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
@@ -155,6 +156,7 @@ public partial class ExperimentalOptionsDriver : Node
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
         "bg_volume" => Settings.BgVolume,
+        "combat_volume" => Settings.CombatVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -400,6 +402,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelectedIndex(Control("view_distance"), 4);
         await Select(o, 2, 0);   // Sound
         c.SetValue(Control("bg_volume"), 25f);
+        c.SetValue(Control("combat_volume"), 40f);
         await Select(o, 0, 0);   // Camera
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
@@ -423,6 +426,7 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("view_distance", c.GetSelectedIndex(Control("view_distance")), changed ? 4 : 0);
         await Select(o, 2, 0);   // Sound
         Eq("bg_volume", (int?)System.MathF.Round(c.GetValue(Control("bg_volume")) ?? -1f), changed ? 25 : FrameLimiter.DefaultBgVolume);
+        Eq("combat_volume", (int?)System.MathF.Round(c.GetValue(Control("combat_volume")) ?? -1f), changed ? 40 : SoundMix.DefaultCombatVolume);
         await Select(o, 0, 0);   // Camera
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
@@ -743,6 +747,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.Load(Settings.UserConfig);
             cfg.SetValue("render", "frame_limit", "75");
             cfg.SetValue("render", "bg_volume", 40);
+            cfg.SetValue("render", "combat_volume", 30);
             cfg.SetValue("render", "ui_scale", 130);
             cfg.SetValue("render", "hdr_peak_nits", 1200f);
             cfg.SetValue("render", "view_distance", 200);
@@ -757,6 +762,8 @@ public partial class ExperimentalOptionsDriver : Node
             Settings.ReloadFromDisk();
             if (Engine.MaxFps != 75) Fail($"reload: Engine.MaxFps is {Engine.MaxFps}, want 75");
             if (SoundMix.Shared.BackgroundVolumePercent != 40) Fail($"reload: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, want 40");
+            if (SoundMix.Shared.CombatVolumePercent != 30) Fail($"reload: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}, want 30");
+            if (AudioServer.GetBusIndex(SoundBuses.Combat) < 0 || System.MathF.Abs(SoundBuses.BusGain(SoundBuses.Combat) - 0.3f) > 0.01f) Fail($"reload: combat bus gain is {SoundBuses.BusGain(SoundBuses.Combat)}, want 0.3");
             if (UiScale.ExtraScalePercent != 130) Fail($"reload: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}, want 130");
             if (UiScale.HudMaxAspect != 16) Fail($"reload: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}, want 16");
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
@@ -770,6 +777,7 @@ public partial class ExperimentalOptionsDriver : Node
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
             cfg.SetValue("render", "frame_limit", "off");
             cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
+            cfg.SetValue("render", "combat_volume", SoundMix.DefaultCombatVolume);
             cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
             cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
@@ -784,6 +792,7 @@ public partial class ExperimentalOptionsDriver : Node
             Settings.ReloadFromDisk();
             if (Engine.MaxFps != 0) Fail($"reload restore: Engine.MaxFps is {Engine.MaxFps}, want 0");
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
+            if (SoundMix.Shared.CombatVolumePercent != SoundMix.DefaultCombatVolume) Fail($"reload restore: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}");
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");

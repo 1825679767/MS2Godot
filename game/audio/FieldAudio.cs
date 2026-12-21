@@ -2478,7 +2478,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         v.PitchScale = rate;   // a reused voice is set back to 1 by the next sound
         LastPitchScale = v.PitchScale;
         v.GlobalPosition = position;
-        v.Bus = SoundBuses.Of(clip.Category);
+        v.Bus = SoundBuses.Of(clip);
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogGain("3d", clip, clip.Volume * volume, v.Bus);
         SetAttenuation(v, slot, clip, clip.Volume * volume, position, sound.Stereo);
         if (Ms2Godot.Net.LiveSession.LiveCheck) LogRolloff(clip, clip.Volume * volume, position, v.VolumeDb);

@@ -2851,6 +2851,7 @@ public class GameOptionDialogTests
             ["rt_ao"] = OwnOptionTab.Graphics,
             // Sound
             ["bg_volume"] = OwnOptionTab.Sound,
+            ["combat_volume"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
@@ -2967,7 +2968,7 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Volume mix" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));

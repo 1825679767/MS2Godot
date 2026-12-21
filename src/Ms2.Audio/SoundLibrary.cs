@@ -57,6 +57,9 @@ public sealed class SoundClip
     /// <summary>The client's category slot the event plays in (<see cref="SoundCategories"/>); -1 for none (a music
     /// segment, which the music system plays).</summary>
     public int Category = -1;
+    /// <summary>Port extension: the clip is a combat sound of the effect category (<see cref="SoundCategories.IsCombat"/>),
+    /// played on the <see cref="SoundCategories.CombatBus"/>, which sends to the effect bus.</summary>
+    public bool Combat;
     /// <summary>The event the clip plays (<see cref="SoundLibrary.ResolveEvent"/>), whose playback limits choose its voice;
     /// null for a clip of no event.</summary>
     public FevEvent Event;
@@ -649,7 +652,8 @@ public sealed class SoundLibrary
     FevEvent triggerVoice;
 
     /// <summary>The event's category on its clip: the options set the top-level category's volume (the clip's bus), the
-    /// authored sub-category volumes stay in the clip's own volume. Resolved once per event.</summary>
+    /// authored sub-category volumes stay in the clip's own volume; a combat event's clip is marked for the combat bus.
+    /// Resolved once per event.</summary>
     void TakeCategory(FevEvent ev, SoundClip clip)
     {
         int slot = System.Threading.Volatile.Read(ref ev.CategorySlot);
@@ -657,9 +661,11 @@ public sealed class SoundLibrary
         {
             slot = SoundCategories.TryResolve(Fev, ev.Category, out int s, out float belowTop) ? s : -1;
             ev.CategoryBelowTop = belowTop;
+            ev.CategoryCombat = SoundCategories.IsCombat(slot, ev.Group);
             System.Threading.Volatile.Write(ref ev.CategorySlot, slot);
         }
         clip.Category = slot;
+        clip.Combat = ev.CategoryCombat;
         if (slot >= 0) clip.Volume *= ev.CategoryBelowTop;
     }
 

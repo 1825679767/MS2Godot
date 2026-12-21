@@ -335,7 +335,7 @@ public partial class UiAudio : Node
         looping[slot] = clip.Loops;   // a looping event plays until the next UI sound takes its player
         player.Stream = wav;
         player.VolumeDb = Mathf.LinearToDb(clip.Volume);
-        player.Bus = SoundBuses.Of(clip.Category);
+        player.Bus = SoundBuses.Of(clip);
         if (Ms2Godot.Net.LiveSession.LiveCheck) FieldAudio.LogGain("ui", clip, clip.Volume, player.Bus);
         player.Play();
         return player;

@@ -47,6 +47,36 @@ public sealed class SoundMix
         Version++;
     }
 
+    /// <summary>Port extension, the Sound tab's combat volume in percent: the gain of the combat bus (skills, hits and
+    /// monsters, <c>SoundCategories.CombatBus</c>), which sends to the effect bus. 100 (the default) is the sound before the
+    /// option.</summary>
+    public int CombatVolumePercent { get; private set; } = DefaultCombatVolume;
+    public const int MinCombatVolume = 0, MaxCombatVolume = 100, DefaultCombatVolume = 100;
+    /// <summary>The combat bus's linear gain, <see cref="CombatVolumePercent"/> / 100.</summary>
+    public float CombatScale => CombatVolumePercent / 100f;
+
+    /// <summary>Sets <see cref="CombatVolumePercent"/> (clamped to 0..100) and bumps <see cref="Version"/> on change.</summary>
+    public void SetCombatVolume(int percent)
+    {
+        int clamped = Math.Clamp(percent, MinCombatVolume, MaxCombatVolume);
+        if (CombatVolumePercent == clamped) return;
+        CombatVolumePercent = clamped;
+        Version++;
+    }
+
+    /// <summary>A combat volume from the settings file or environment: a whole percent 0..100 (a trailing % allowed);
+    /// anything else is not <paramref name="known"/> and gives the default.</summary>
+    public static int ParseCombatVolume(string text, out bool known)
+    {
+        known = true;
+        if (string.IsNullOrWhiteSpace(text)) return DefaultCombatVolume;
+        var s = text.Trim().TrimEnd('%').Trim();
+        if (int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int pct)
+            && pct >= MinCombatVolume && pct <= MaxCombatVolume) return pct;
+        known = false;
+        return DefaultCombatVolume;
+    }
+
     public float Volume(int category) => (uint)category < CategoryCount ? volume[category] : 1f;
     public bool Muted(int category) => (uint)category < CategoryCount && mute[category];
     /// <summary>What a sound of <paramref name="category"/> plays at on top of its own volume: 0 while muted, scaled by

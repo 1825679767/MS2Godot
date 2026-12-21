@@ -110,6 +110,27 @@ public class SoundCategorySweepTests
         Assert.That(voice?.Category, Does.StartWith("EmotionVoice"), "the trigger voices play through Voice/ko/1");
     }
 
+    /// <summary>A resolved clip carries the combat flag of its event (the bus <c>SoundBuses.Of(clip)</c> picks): a skill, a
+    /// hit and a monster sound do, an item and an object sound do not.</summary>
+    [Test, GameData]
+    public void ResolvedClipsCarryTheCombatFlag()
+    {
+        string sound = Path.Combine(DataSets.Dir(), "Sound");
+        var lib = new SoundLibrary(sound, File.Exists(Path.Combine(sound, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : 2);
+        var seen = new List<string>();
+        foreach (var (top, combat) in new[] { ("Skill", true), ("Attack", true), ("Mob", true), ("Item", false), ("Object", false) })
+            foreach (var ev in lib.Fev.AllEvents.Where(e => e.Defs.Length > 0 && TopGroup(e.Group) == top).Take(200))
+            {
+                SoundClip clip;
+                try { clip = lib.ResolveEvent(ev.FullPath, new Random(1)); } catch (FileNotFoundException) { continue; }
+                if (clip == null) continue;
+                Assert.That((clip.Category, clip.Combat), Is.EqualTo((SoundCategories.Effect, combat)), ev.FullPath);
+                seen.Add(top);
+                break;
+            }
+        Assert.That(seen, Is.EqualTo(new[] { "Skill", "Attack", "Mob", "Item", "Object" }));
+    }
+
     // ---- SoundVolumes -> per-category gain -------------------------------------------------------------------
 
     static GameOption.Sound Options() => new()
@@ -226,7 +247,7 @@ public class SoundCategorySweepTests
         static string Name(string v) => v.StartsWith("&\"", StringComparison.Ordinal) ? v[2..^1] : v;
         Assert.That(Name(props["bus/0/name"]), Is.EqualTo("Master"));
         int count = props.Keys.Count(k => k.EndsWith("/name", StringComparison.Ordinal));
-        Assert.That(count, Is.EqualTo(SoundCategories.BusNames.Length + 1), "Master and one bus per name, no more");
+        Assert.That(count, Is.EqualTo(SoundCategories.BusNames.Length + 2), "Master, one bus per name and the combat bus, no more");
         for (int i = 0; i < SoundCategories.BusNames.Length; i++)
         {
             Assert.That(Name(props[$"bus/{i + 1}/name"]), Is.EqualTo(SoundCategories.BusNames[i]), $"bus {i + 1}");
@@ -236,6 +257,90 @@ public class SoundCategorySweepTests
         }
         Assert.That(SoundCategories.BusNames.Take(SoundCategories.Count), Is.EqualTo(SoundCategories.Names), "a slot's bus is its category's");
         Assert.That(SoundCategories.BusNames.Skip(SoundCategories.Count), Is.EqualTo(new[] { "Music", "Movie" }));
+        int combat = SoundCategories.BusNames.Length + 1;
+        Assert.That(Name(props[$"bus/{combat}/name"]), Is.EqualTo(SoundCategories.CombatBus), "the combat bus follows Movie");
+        Assert.That(Name(props[$"bus/{combat}/send"]), Is.EqualTo(SoundCategories.Names[SoundCategories.Effect]),
+            "the combat bus sends to the effect bus, so the effect volume and mute still apply");
+        Assert.That(props[$"bus/{combat}/volume_db"], Is.EqualTo("0.0"));
+        Assert.That(props[$"bus/{combat}/mute"], Is.EqualTo("false"));
+    }
+
+    /// <summary>The combat volume (our Sound tab slider): every event of the project lands on exactly one bus, its slot's,
+    /// or the combat bus for the effect slot's skill, hit, swing and monster groups. The count per group is printed for
+    /// the routed-source list; the UI, ambience and voice slots keep their own buses.</summary>
+    [Test, GameData]
+    public void EveryEventLandsOnOneBus()
+    {
+        var fev = Fev(DataSets.Var);
+        var perBus = new Dictionary<string, int>(StringComparer.Ordinal);
+        var combatGroups = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var effectGroups = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var ev in fev.AllEvents)
+        {
+            Assert.That(SoundCategories.TryResolve(fev, ev.Category, out int slot, out _), Is.True, ev.FullPath);
+            bool combat = SoundCategories.IsCombat(slot, ev.Group);
+            string bus = combat ? SoundCategories.CombatBus : SoundCategories.BusNames[slot];
+            perBus[bus] = perBus.GetValueOrDefault(bus) + 1;
+            string top = TopGroup(ev.Group);
+            if (combat) combatGroups[top] = combatGroups.GetValueOrDefault(top) + 1;
+            else if (slot == SoundCategories.Effect) effectGroups[top] = effectGroups.GetValueOrDefault(top) + 1;
+            if (slot != SoundCategories.Effect) Assert.That(combat, Is.False, $"{ev.FullPath}: only effect sounds move to the combat bus");
+        }
+        TestContext.Progress.WriteLine($"{DataSets.Var}: buses {string.Join(", ", perBus.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"))}");
+        TestContext.Progress.WriteLine($"{DataSets.Var}: combat groups {string.Join(", ", combatGroups.Select(p => $"{p.Key} {p.Value}"))}");
+        TestContext.Progress.WriteLine($"{DataSets.Var}: effect groups left {string.Join(", ", effectGroups.Select(p => $"{p.Key} {p.Value}"))}");
+        Assert.That(perBus.Values.Sum(), Is.EqualTo(fev.EventCount), "each event on exactly one bus");
+        Assert.That(perBus.GetValueOrDefault(SoundCategories.CombatBus), Is.GreaterThan(1000), "skills, hits and monsters");
+        Assert.That(perBus.GetValueOrDefault(SoundCategories.Names[SoundCategories.Effect]), Is.GreaterThan(0), "items, objects and NPCs stay on effect");
+        Assert.That(combatGroups.Keys, Is.SubsetOf(new[] { "Attack", "Mob", "Skill" }));
+        Assert.That(effectGroups.Keys, Has.None.AnyOf("Attack", "Mob", "Skill"));
+        foreach (string slot in new[] { "UISound", "environment", "npcVoice" })
+            Assert.That(perBus.GetValueOrDefault(slot), Is.GreaterThan(0), slot);
+    }
+
+    static string TopGroup(string group)
+    {
+        const string root = "MS2Sound/Sound/";
+        if (string.IsNullOrEmpty(group)) return "";
+        string rest = group.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? group[root.Length..] : group;
+        int slash = rest.IndexOf('/');
+        return slash < 0 ? rest : rest[..slash];
+    }
+
+    [TestCase(SoundCategories.Effect, "MS2Sound/Sound/Attack/Hit", ExpectedResult = true)]
+    [TestCase(SoundCategories.Effect, "MS2Sound/Sound/Skill", ExpectedResult = true)]
+    [TestCase(SoundCategories.Effect, "MS2Sound/Sound/Mob/Boss", ExpectedResult = true)]
+    [TestCase(SoundCategories.Effect, "MS2Sound/Sound/Mobile", ExpectedResult = false)]
+    [TestCase(SoundCategories.Effect, "MS2Sound/Sound/Item", ExpectedResult = false)]
+    [TestCase(SoundCategories.Effect, "", ExpectedResult = false)]
+    [TestCase(SoundCategories.UiSound, "MS2Sound/Sound/Skill", ExpectedResult = false)]
+    [TestCase(SoundCategories.NpcVoice, "MS2Sound/Sound/Mob", ExpectedResult = false)]
+    public bool CombatIsTheEffectSlotsSkillHitAndMonsterGroups(int slot, string group) => SoundCategories.IsCombat(slot, group);
+
+    /// <summary>The combat volume scales the combat bus and bumps the mix version only on a change, so the buses are set
+    /// once per change and never per frame; the text form takes a trailing % and falls back to 100 on junk.</summary>
+    [Test]
+    public void TheCombatVolumeScalesOnlyOnAChange()
+    {
+        var mix = new SoundMix();
+        Assert.That(mix.CombatVolumePercent, Is.EqualTo(SoundMix.DefaultCombatVolume));
+        Assert.That(mix.CombatScale, Is.EqualTo(1f));
+        int v = mix.Version;
+        mix.SetCombatVolume(40);
+        Assert.That((mix.CombatScale, mix.Version > v), Is.EqualTo((0.4f, true)));
+        v = mix.Version;
+        mix.SetCombatVolume(40);
+        Assert.That(mix.Version, Is.EqualTo(v), "no change, no new version");
+        mix.SetCombatVolume(250);
+        Assert.That(mix.CombatVolumePercent, Is.EqualTo(SoundMix.MaxCombatVolume));
+        mix.SetCombatVolume(-5);
+        Assert.That(mix.CombatScale, Is.EqualTo(0f));
+        Assert.That(SoundMix.ParseCombatVolume("35%", out bool known), Is.EqualTo(35));
+        Assert.That(known, Is.True);
+        Assert.That(SoundMix.ParseCombatVolume("", out known), Is.EqualTo(SoundMix.DefaultCombatVolume));
+        Assert.That(known, Is.True, "unset is the default");
+        Assert.That(SoundMix.ParseCombatVolume("loud", out known), Is.EqualTo(SoundMix.DefaultCombatVolume));
+        Assert.That(known, Is.False);
     }
 
     /// <summary>The options save applies the page state before storing it (CGameOptionSoundDefault::vfunc_10,

@@ -29,6 +29,27 @@ public static class SoundCategories
         "effectSpecialSkill", "PCVoice", "Music", "Movie",
     };
 
+    /// <summary>Port extension (the combat volume option): the bus the effect category's combat sounds play on. It sends to
+    /// the effect bus, so the client's sound effects volume and mute still apply on top of the combat volume; it is the
+    /// game's bus layout's last bus, after <see cref="BusNames"/>.</summary>
+    public const string CombatBus = "combat";
+
+    /// <summary>The event groups whose effect-category sounds are combat sounds: weapon swings and hits (Attack), the
+    /// classes' skills (Skill) and the monsters' sounds (Mob: their attacks, skills, hits and deaths; the groups name the
+    /// monster, not the action, so a monster's few other sounds come along).</summary>
+    public static readonly string[] CombatGroups = { "MS2Sound/Sound/Attack", "MS2Sound/Sound/Skill", "MS2Sound/Sound/Mob" };
+
+    /// <summary>Whether an event in <paramref name="group"/> (<see cref="FevEvent.Group"/>) of category
+    /// <paramref name="slot"/> plays on the <see cref="CombatBus"/>: an effect-category event in one of the
+    /// <see cref="CombatGroups"/> or a group below one.</summary>
+    public static bool IsCombat(int slot, string group)
+    {
+        if (slot != Effect || string.IsNullOrEmpty(group)) return false;
+        foreach (var g in CombatGroups)
+            if (group.StartsWith(g, StringComparison.OrdinalIgnoreCase) && (group.Length == g.Length || group[g.Length] == '/')) return true;
+        return false;
+    }
+
     /// <summary>The slot of a top-level category name, -1 for a name the client does not hold (getCategory by a bare name
     /// finds top-level categories only).</summary>
     public static int IndexOf(string topName)
