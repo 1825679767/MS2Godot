@@ -64,9 +64,11 @@ public static class UiGenerator
     /// <paramref name="sourceDir"/> the C# is also written there (a developer's local copy; never commit it).
     /// <paramref name="progress"/> gets a phase text and a fraction 0..1. <paramref name="assemblyDirs"/>: where to find
     /// Ms2.Avm2.dll and Ms2.Swf.dll when the host loaded them from memory (Godot does), so they have no location.
+    /// <paramref name="inMemoryReferences"/>: compile against <see cref="InMemoryReferences"/> even where the files are there
+    /// (a desktop check of the set a host without assembly files gets).
     /// </summary>
     public static Result Build(string dataDir, string dllPath, string sourceDir = null, Action<string, double> progress = null,
-                               IEnumerable<string> assemblyDirs = null)
+                               IEnumerable<string> assemblyDirs = null, bool inMemoryReferences = false)
     {
         var res = new Result();
         progress ??= (_, _) => { };
@@ -95,7 +97,7 @@ public static class UiGenerator
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dllPath)));
         string tmp = dllPath + ".tmp";
         HashSet<string> lost;
-        using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs);
+        using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs, inMemoryReferences: inMemoryReferences);
         if (lost == null) { File.Delete(tmp); return res; }
         File.Move(tmp, dllPath, true);      // the finished file appears at once, so a stopped build leaves no half assembly
         res.DllBytes = new FileInfo(dllPath).Length;
@@ -108,10 +110,11 @@ public static class UiGenerator
     /// <summary>
     /// Translates <paramref name="blocks"/> (by hash) and writes the compiled assembly to <paramref name="output"/>; the
     /// statistics go to <paramref name="res"/>. Returns the blocks that lost a body to a file with errors (they run those
-    /// in the interpreter), or null when nothing could be emitted.
+    /// in the interpreter), or null when nothing could be emitted. <paramref name="inMemoryReferences"/>: as in <see cref="Build"/>.
     /// </summary>
     public static HashSet<string> Compile(IReadOnlyDictionary<string, AbcFile> blocks, Stream output, Result res, string sourceDir = null,
-                                          Action<string, double> progress = null, IEnumerable<string> assemblyDirs = null, int version = Version)
+                                          Action<string, double> progress = null, IEnumerable<string> assemblyDirs = null, int version = Version,
+                                          bool inMemoryReferences = false)
     {
         progress ??= (_, _) => { };
         var sw = Stopwatch.StartNew();
@@ -201,7 +204,7 @@ public static class UiGenerator
         // compile; a body file with errors is left out (its bodies run in the interpreter) and Init is made again
         progress("Compiling the UI code", 0.55);
         var tc = Stopwatch.StartNew();
-        var refs = References(assemblyDirs);
+        var refs = inMemoryReferences ? InMemoryReferences() : References(assemblyDirs);
         var parse = new CSharpParseOptions(LanguageVersion.Latest);
         var trees = texts.Select((t, f) => CSharpSyntaxTree.ParseText(t, parse, Name(f), Encoding.UTF8)).ToList();
         texts = null;
