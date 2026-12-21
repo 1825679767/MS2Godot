@@ -229,6 +229,14 @@ public sealed class TtsSpeaker
         return SpeakInternal(utterance, interrupt: false);
     }
 
+    /// <summary>Reads a screen-reader line (the focused menu control). Independent of <see cref="Enabled"/>: the screen reader
+    /// option is its own switch. A new line cuts off the last one when <paramref name="interrupt"/> is set.</summary>
+    public bool SpeakUi(string text, bool interrupt)
+    {
+        if (string.IsNullOrEmpty(text) || !Available) return false;
+        return SpeakInternal(text, interrupt);
+    }
+
     /// <summary>Stops any active or queued speech started by this speaker; does nothing (and never queries the backend)
     /// when idle or when TTS has not spoken.</summary>
     public void Stop()

@@ -968,6 +968,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Uses Fira Sans for UI text. Applies at once."),
             B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
+            B("screen_reader", "m_screenReader", "Screen reader",
+                "Reads menus aloud as Tab moves the focus. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Client", new[]
         {

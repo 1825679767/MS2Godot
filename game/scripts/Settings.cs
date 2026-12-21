@@ -579,6 +579,16 @@ public static class Settings
     }
     static bool? reduceFlashing;
 
+    /// <summary>Reads menus aloud: Tab moves a focus over the open window's controls, each read on focus (through the
+    /// system screen reader when one runs, else the system voice). Off by default; MS2_SCREEN_READER=1 or
+    /// [accessibility] screen_reader=true turns it on.</summary>
+    public static bool ScreenReader
+    {
+        get => screenReader ??= AccessibilityFlag("screen_reader", false);
+        set => screenReader = value;
+    }
+    static bool? screenReader;
+
     /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
     public static string AccessibilityEnv(string key) => key switch
     {
@@ -590,6 +600,7 @@ public static class Settings
         "readable_font" => "MS2_READABLE_FONT",
         "text_size" => "MS2_TEXT_SIZE",
         "reduce_flashing" => "MS2_REDUCE_FLASHING",
+        "screen_reader" => "MS2_SCREEN_READER",
         _ => null,
     };
 
@@ -1752,6 +1763,7 @@ public static class Settings
         readableFont = null;
         textSize = null;
         reduceFlashing = null;
+        screenReader = null;
         UiFontRevision++;
         discordPresence = null;
         discordHideMap = null;
