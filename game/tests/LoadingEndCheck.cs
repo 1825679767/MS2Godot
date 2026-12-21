@@ -79,8 +79,16 @@ public partial class LoadingEndDriver : Node
         await Frames(30);
         UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
         var open = System.Diagnostics.Stopwatch.StartNew();
-        if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 6000)) { Done("character select never took input"); return; }
-        GD.Print($"loading end: character select took input {open.ElapsedMilliseconds} ms after the login, {Time.GetTicksMsec()} ms after the start");
+        // the list takes input as the scene's crossfade starts, not at its end: the fade only shows the map under the list
+        bool sawFade = false, readyUnderFade = false;
+        if (!await Until(() =>
+            {
+                var cs = GetTree().CurrentScene as CharacterListScene;
+                if (cs?.GetNodeOrNull("Crossfade") != null) { sawFade = true; readyUnderFade |= cs.ListReady; }
+                return cs is { ListReady: true };
+            }, 6000)) { Done("character select never took input"); return; }
+        GD.Print($"loading end: character select took input {open.ElapsedMilliseconds} ms after the login, {Time.GetTicksMsec()} ms after the start (crossfade seen {sawFade}, input under it {readyUnderFade})");
+        if (sawFade && !readyUnderFade) Fail("character select took input only after its crossfade");
         await Frames(30);
         var list = (CharacterListScene)GetTree().CurrentScene;
         int chosen = list.ListIndex;
