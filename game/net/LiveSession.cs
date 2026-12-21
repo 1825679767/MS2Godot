@@ -2156,6 +2156,8 @@ public partial class LiveSession : Node
             else { host = launchHost; port = launchPort; }
             if (string.IsNullOrEmpty(host) || port <= 0) { GD.PushWarning("live: no login server"); return null; }
             NoteServer(host);
+            Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(host, args.Dialect);   // the login, game and reconnect hellos read in it
+            if (Ms2.Net.ServerDialects.Current != Ms2.Net.ServerDialect.Stock) GD.Print($"live: server dialect {Ms2.Net.ServerDialects.Current}");
             string user = id, pass = password ?? "";
             string envAccount = TestHooks.Env(Hook.LIVE_ACCOUNT);
             if (!string.IsNullOrEmpty(envAccount))
@@ -2574,6 +2576,10 @@ public partial class LiveSession : Node
     }
 
     static ItemKinds kinds;
+    /// <summary>The extended server dialect's inventory: its tab rule and its instrument and score tabs (the login server's dialect,
+    /// <see cref="Ms2.Net.ServerDialects.Current"/>); the stock dialect keeps the stock tabs.</summary>
+    public static bool ExtendedTabs => Ms2.Net.ServerDialects.Current == Ms2.Net.ServerDialect.Extended;
+
     static ItemKinds Kinds() => kinds ??= new ItemKinds(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), SharedItemTable());
 
     static Ms2.Quest.QuestKinds.Background questKinds;
@@ -2647,7 +2653,7 @@ public partial class LiveSession : Node
             ItemReader.ExtraOf ??= id => { try { return Kinds().ExtraOf(id); } catch (Exception e) { GD.Print($"live: item kinds unavailable ({e.Message})"); return null; } };
             ItemReader.UgcMode ??= () => ProfileImageService.Images.Mode;      // CUgcManager::GetMode, set by UgcSetMode
             ItemReader.Known ??= id => { try { return Kinds().Known(id); } catch { return true; } };   // data unavailable: read every id
-            Items.TabOf = id => { try { return Kinds().TabOf(id); } catch { return 7; } };
+            Items.TabOf = id => { try { return Kinds().TabOf(id, ExtendedTabs); } catch { return 7; } };
             Items.BaseSlots ??= BaseSlotTable();
             if (Inventory == null) { Inventory = new InventoryView(Items); Inventory.RequestSort = (tab, stack) => Send(new ItemInventorySortRequest((byte) tab, stack)); Inventory.RequestMove = (uid, slot) => Send(new ItemInventoryMoveRequest(uid, slot)); Inventory.RequestEquip = (uid, slot, mode) => Send(new ItemEquipRequest(uid, slot, mode)); Inventory.RequestUnequip = uid => Send(new ItemUnequipRequest(uid)); Inventory.RequestSwapEquip = (uid, slot) => Send(new ItemSwapEquipRequest(uid, slot)); Inventory.RequestEquipGem = (uid, slot) => Send(new GemEquipRequest(uid, slot)); Inventory.RequestUnequipGem = slot => Send(new GemUnequipRequest(slot)); Inventory.RequestUse = (uid, arg) => Send(new ItemUseRequest(uid, arg)); Inventory.RequestDrop = (uid, n) => Send(new ItemInventoryDropRequest(uid, n)); Inventory.RequestDestroy = uid => Send(new ItemInventoryDestroyRequest(uid)); Inventory.RequestExpand = tab => Send(new ItemInventoryExpandRequest((byte) tab)); Inventory.ServerTime = () => GameSession?.ServerTime ?? 0; Inventory.CharacterId = () => CharacterId; Inventory.CanUseItem = CanUseOwnItem; }
             Items.MaxStackOf = id => { try { return Kinds().SlotMax(id); } catch { return uint.MaxValue; } };
@@ -5210,6 +5216,11 @@ public partial class LiveSession : Node
             {
                 bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
+            }
+            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
+            {
+                // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
+                if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
             }
             else
             {

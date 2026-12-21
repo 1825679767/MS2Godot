@@ -378,6 +378,21 @@ public sealed class SkillCooltimes
         SlotRefresh?.Invoke(RefreshFlags);
     }
 
+    /// <summary>
+    /// A recharge refund from a server of the extended dialect (0xE009, <see cref="Ms2.Net.Packets.RechargeRefund"/>): the used count drops by the
+    /// refund (not below its floor); at 0 used the skill's cooldown ends; the slots then refresh as after a cast (<see cref="SlotRefresh"/>).
+    /// That server's client build does the same through the GMS2 client's own calls (get used 0x140c417f0, clear cooldown 0x140c3f410,
+    /// set used 0x140c41640, slot refresh 0x140dbd8e0 with flags 5). A skill the table does not know is left alone.
+    /// </summary>
+    public void Refund(Ms2.Net.Packets.RechargeRefund r)
+    {
+        if (skills((uint)r.SkillId) is not { } s) return;
+        int used = r.UsedAfter(RechargeUses(s));
+        if (used == 0) ClearSkill((uint)r.SkillId);
+        SetRechargeUses((uint)r.SkillId, used);
+        SlotRefresh?.Invoke(RefreshFlags);
+    }
+
     /// <summary>SetRechargeUsesById @0x141768530 / SetRechargeUses @0x1417685c0 (:2645): under the skill's recharge id.</summary>
     public void SetRechargeUses(uint skillId, int count)
     {

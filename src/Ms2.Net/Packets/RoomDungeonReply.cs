@@ -65,8 +65,9 @@ public sealed record DungeonRankRewardEntry(uint Id, int Value, long Time)
     public static DungeonRankRewardEntry Read(ByteReader r) => new((uint) r.ReadInt(), r.ReadInt(), r.ReadLong());
 }
 
-/// <summary>One member's line of the closing photo (UIDungeonClosingPhotoDialog::OnClosingPhotoPacket @0x140e0eb40): character uid, rank, record type, value.</summary>
-public readonly record struct ClosingPhotoEntry(long CharacterId, int Rank, int RecordType, int Value);
+/// <summary>One member's line of the closing photo (UIDungeonClosingPhotoDialog::OnClosingPhotoPacket @0x140e0eb40): character uid, rank, record type,
+/// value. The value is an i32 on the wire (GMS2 reader @0x140774e60), an i64 from a server of the extended dialect (the i32 read at 0x140774f2a widened).</summary>
+public readonly record struct ClosingPhotoEntry(long CharacterId, int Rank, int RecordType, long Value);
 
 /// <summary>
 /// Inbound 0x1A (OnRoomDungeon, scenestategame.cpp:4531): the dungeon room records. u8 mode, then by <see cref="Kind"/> (see
@@ -185,9 +186,10 @@ public sealed record RoomDungeonReply(
             {
                 byte res = r.ReadByte();
                 int count = r.ReadInt();
-                if (count < 0 || count > r.Available / 20) throw new InvalidDataException($"RoomDungeon closing photo count {count}");
+                bool wide = profile.ExtendedValues;   // ServerDialect.Extended: the value is an i64, 24-byte entries
+                if (count < 0 || count > r.Available / (wide ? 24 : 20)) throw new InvalidDataException($"RoomDungeon closing photo count {count}");
                 var list = new List<ClosingPhotoEntry>(count);
-                for (int i = 0; i < count; i++) list.Add(new ClosingPhotoEntry(r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadInt()));
+                for (int i = 0; i < count; i++) list.Add(new ClosingPhotoEntry(r.ReadLong(), r.ReadInt(), r.ReadInt(), wide ? r.ReadLong() : r.ReadInt()));
                 r.ExpectEnd("RoomDungeon closing photo");
                 return Of(kind, mode) with { Result = res, Closing = list };
             }

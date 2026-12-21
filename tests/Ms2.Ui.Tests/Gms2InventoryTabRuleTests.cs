@@ -55,4 +55,41 @@ public class Gms2InventoryTabRuleTests
         Assert.That(box.Type, Is.EqualTo(0x19), "FillBoxType still gives the KMS type");
         Assert.That(box.Gms2WireTab(false), Is.EqualTo(7), "the tab reads the file's own type 10");
     }
+    /// <summary>The extended dialect's rule over the stock result: type 6 to misc, instruments (type 10, subtype 20, category
+    /// "instrument") to 17, music scores (type 12) to 18, fish (type 16, category "fish") to the life tab 4; survival and piece
+    /// are kept, every other item keeps the stock tab.</summary>
+    [Test]
+    public void TheExtendedRuleRefilesInstrumentsScoresAndFish()
+    {
+        static int Ext(int type, int subtype = 0, string category = "", int survival = 0, bool piece = false) =>
+            ItemData.Gms2ExtendedTab(Tab(type, subtype, survival: survival, piece: piece), type, subtype, category);
+        Assert.That(Ext(10, 20, "instrument"), Is.EqualTo(17));
+        Assert.That(Tab(10, 20), Is.EqualTo(4), "the stock rule files it in life");
+        Assert.That(Ext(10, 20, "Instrument"), Is.EqualTo(4), "an exact compare");
+        Assert.That(Ext(10, 20, "instruments"), Is.EqualTo(4));
+        Assert.That(Ext(10, 21, "instrument"), Is.EqualTo(Tab(10, 21)));
+        Assert.That(Ext(12), Is.EqualTo(18));
+        Assert.That(Tab(12), Is.EqualTo(4));
+        Assert.That(Ext(16, category: "fish"), Is.EqualTo(4));
+        Assert.That(Ext(16), Is.EqualTo(9), "a type 16 that is no fish keeps its tab");
+        Assert.That(Ext(6), Is.EqualTo(7));
+        Assert.That(Tab(6), Is.EqualTo(4));
+        Assert.That(Ext(12, survival: 1), Is.EqualTo(14), "survival is kept");
+        Assert.That(Ext(12, piece: true), Is.EqualTo(16), "piece is kept");
+        foreach (int type in new[] { 1, 3, 5, 7, 9, 11, 13, 14, 15, 17, 18, 19, 20, 21 })
+            Assert.That(Ext(type), Is.EqualTo(Tab(type)), $"type {type}");
+    }
+
+    [Test]
+    public void Gms2WireTabTakesTheExtendedRuleOnlyWhenAsked()
+    {
+        var score = new ItemData { Id = 35000001, Type = 12 };
+        score.FillGms2File();
+        Assert.That(score.Gms2WireTab(true), Is.EqualTo(4));
+        Assert.That(score.Gms2WireTab(true, extendedTabs: true), Is.EqualTo(18));
+        var harp = new ItemData { Id = 34000001, Type = 10, Subtype = 20, Category = "instrument" };
+        harp.FillGms2File();
+        Assert.That(harp.Gms2WireTab(true), Is.EqualTo(4));
+        Assert.That(harp.Gms2WireTab(true, extendedTabs: true), Is.EqualTo(17));
+    }
 }

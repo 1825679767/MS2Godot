@@ -254,6 +254,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public bool Gms2TabIds;
 
+    /// <summary>The extended server dialect (with <see cref="Gms2TabIds"/>): its client's tab list hook (@0x180016fd0 of its client
+    /// DLL) adds "instrument" (wire 17) and "score" (wire 18) right after "life", or at the end without a life tab; the labels
+    /// $s_inventory_tab_instrument and $s_inventory_tab_score come from that server's string data. Null or false: the stock list.</summary>
+    public Func<bool> ExtendedTabs;
+
     /// <summary>GetSelectedTab (uiinventorydialog.cpp:1094, m_194) in the client's own tab numbers, the ones the guide's
     /// inventoryTab condition compares its value with (CGuideConditionInventoryTab @0x1413a7a50, unit_1413a76f0.cpp:135-141):
     /// the view's tab on the KMS2 client, its GMS2 number with <see cref="Gms2TabIds"/>; -1 without a view.</summary>
@@ -276,7 +281,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
         tabs.Add(("equip", 0)); tabs.Add(("skin", 1)); tabs.Add(("summon", 2)); tabs.Add(("material", 3));
         if (Feature(0xed)) tabs.Add(("piece", 14));
-        tabs.Add(("mastery", 8)); tabs.Add(("life", 4)); tabs.Add(("quest", 5));
+        tabs.Add(("mastery", 8)); tabs.Add(("life", 4));
+        if (Gms2TabIds && ExtendedTabs?.Invoke() == true) { tabs.Add(("instrument", ItemBook.InstrumentTab)); tabs.Add(("score", ItemBook.ScoreTab)); }
+        tabs.Add(("quest", 5));
         if (Feature(0x2e)) tabs.Add(("gem", 6));
         if (Feature(0x8c)) tabs.Add(("pet", 9));
         if (Feature(0xd3)) tabs.Add(("lapenshard", 13));
@@ -296,6 +303,17 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>FUN_14199ca90: m_tab's dataProvider, per tab {label "$s_inventory_tab_&lt;name&gt;", tooltipData {className
     /// export_common_tooltip_tooltipText, id "$s_tooltip_inven_&lt;name&gt;", align topLeft}, tabIndex}, and its
     /// clikIndexChange handler (ASButtonBar::AddIndexChangeHandler) OnTabChanged.</summary>
+    /// <summary>A tab's label: "$s_inventory_tab_&lt;name&gt;", which the movie translates. Only the extended dialect's server data has
+    /// the instrument and score keys; on other data (<paramref name="translate"/> leaves the key as it is, or gives nothing) those two
+    /// tabs take a plain label instead of showing the key.</summary>
+    internal static string TabLabel(string name, Func<string, string> translate)
+    {
+        string key = "$s_inventory_tab_" + name;
+        if (name is not ("instrument" or "score")) return key;
+        string s = translate(key);
+        return string.IsNullOrEmpty(s) || s == key || s == key[1..] ? (name == "instrument" ? "Instruments" : "Music Scores") : key;
+    }
+
     void BuildTabs()
     {
         var bar = Host.Child("m_tab");
@@ -303,7 +321,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         BuildTabList();
         var items = new List<object>();
         foreach (var (name, tab) in tabs)
-            items.Add(Host.Obj(("label", "$s_inventory_tab_" + name),
+            items.Add(Host.Obj(("label", TabLabel(name, Localize)),
                 ("tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", "$s_tooltip_inven_" + name), ("align", "topLeft"))),
                 ("tabIndex", tab)));
         Host.Set(bar, "dataProvider", DataProvider(items));

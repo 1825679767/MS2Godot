@@ -35,7 +35,7 @@ public abstract record EmoteMessage
     public static EmoteMessage Read(ByteReader r, ProtocolProfile profile)
     {
         byte mode = r.ReadByte();
-        if (profile.IsGms2) return ReadGms2(r, mode);
+        if (profile.IsGms2) return ReadGms2(r, mode, profile.ExtendedValues);
         switch (mode)
         {
             case 0:
@@ -68,18 +68,31 @@ public abstract record EmoteMessage
         return null;
     }
 
-    static EmoteMessage ReadGms2(ByteReader r, byte mode)
+    /// <summary>
+    /// GMS2: 16-byte entries (i32 id, i32 level, i64 expiry) in both the list and the learn. A server of the extended dialect sends the KMS2 form
+    /// instead (list entries of 26 bytes: i32 id, i32 level, u8 permanent, i64 expiry, i64 sort, u8 favorite; the learn with an i64 sort after the
+    /// expiry), which its client build turns back into the 16-byte form, keeping id, level and expiry; that form is taken only when the packet's
+    /// length is exactly it (count * 26 after the count; 24 bytes after the learn's mode), else the stock form is read.
+    /// </summary>
+    static EmoteMessage ReadGms2(ByteReader r, byte mode, bool extended)
     {
         switch (mode)
         {
             case 0:
             {
                 uint n = (uint)r.ReadInt();
+                bool kmsForm = extended && n > 0 && r.Available == (long)n * 26;
                 var list = new List<EmoteEntry>();
-                for (uint i = 0; i < n; i++) list.Add(ReadGms2Entry(r));
+                for (uint i = 0; i < n; i++) list.Add(kmsForm ? ReadKmsFormEntry(r) : ReadGms2Entry(r));
                 return new List(list);
             }
-            case 1: return new Learn(ReadGms2Entry(r));
+            case 1:
+            {
+                if (!extended || r.Available != 24) return new Learn(ReadGms2Entry(r));
+                var e = ReadGms2Entry(r);
+                r.ReadLong();   // the sort tick, dropped
+                return new Learn(e);
+            }
             case 3: return new Result(r.ReadByte());
         }
         return null;
@@ -90,6 +103,16 @@ public abstract record EmoteMessage
         int id = r.ReadInt();
         ushort level = (ushort)r.ReadInt();
         return new EmoteEntry(id, level, false, r.ReadLong(), 0, false);
+    }
+
+    static EmoteEntry ReadKmsFormEntry(ByteReader r)
+    {
+        int id = r.ReadInt();
+        ushort level = (ushort)r.ReadInt();
+        r.ReadByte();                  // permanent, dropped
+        long expire = r.ReadLong();
+        r.ReadLong(); r.ReadByte();    // sort tick, favorite, dropped
+        return new EmoteEntry(id, level, false, expire, 0, false);
     }
 }
 

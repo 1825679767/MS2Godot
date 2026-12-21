@@ -88,4 +88,67 @@ public class Gms2InventoryTests
         Assert.That(c3.Tabs.Select(t => t.Name), Is.EqualTo(c2.Tabs.Select(t => t.Name)));
         h3.Unload();
     }
+    /// <summary>The instrument and score tabs show a plain label when the string data has no key for them; other tabs, and data
+    /// with the keys, keep the key the movie translates.</summary>
+    [Test]
+    public void TheExtendedTabsShowAPlainLabelWithoutTheirKeys()
+    {
+        Func<string, string> none = k => k, stripped = k => k.TrimStart('$'), missing = _ => null;
+        Func<string, string> own = k => k.EndsWith("instrument") ? "Instruments" : k.EndsWith("score") ? "Music Scores" : k;
+        foreach (var t in new[] { none, stripped, missing })
+            Assert.That((InventoryController.TabLabel("instrument", t), InventoryController.TabLabel("score", t)), Is.EqualTo(("Instruments", "Music Scores")));
+        Assert.That(InventoryController.TabLabel("instrument", own), Is.EqualTo("$s_inventory_tab_instrument"));
+        Assert.That(InventoryController.TabLabel("life", none), Is.EqualTo("$s_inventory_tab_life"));
+    }
+
+    /// <summary>The extended dialect's tab list: instrument and score right after life, each holding its items in the movie's bag;
+    /// without the dialect (or on the KMS2 numbers) the stock list, with neither.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheExtendedDialectAddsTheInstrumentAndScoreTabsAfterLife()
+    {
+        var d = DataSets.Dir();
+        var packs = new PackSet(d);
+        var src = TestData.Movies(packs);
+        var model = new UiModel(GameTables.Shared(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+        var book = new ItemBook { TabOf = id => id switch { 34000001 => ItemBook.InstrumentTab, 35000001 => ItemBook.ScoreTab, _ => 7 }, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.Add(new EquipItem { Id = 34000001, Uid = 1, InventorySlot = 3, Amount = 1 }));
+        book.Apply(new ItemMessage.Add(new EquipItem { Id = 35000001, Uid = 2, InventorySlot = 0, Amount = 1 }));
+        var view = new InventoryView(book);
+        (UiHost, InventoryController) Open(bool gms2Ids, Func<bool> extended)
+        {
+            var c = new InventoryController { View = view, Gms2TabIds = gms2Ids, ExtendedTabs = extended };
+            var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            p.Translate = k => k.TrimStart('$');
+            var h = new UiHost(p, c, model);
+            Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 10; i++) { p.Tick(); c.Process(); }
+            return (h, c);
+        }
+
+        var (h1, c1) = Open(true, () => true);
+        var names = c1.Tabs.Select(t => t.Name).ToList();
+        int life = names.IndexOf("life");
+        Assert.That(names.Skip(life).Take(3), Is.EqualTo(new[] { "life", "instrument", "score" }));
+        Assert.That(c1.Tabs[life + 1].Tab, Is.EqualTo(ItemBook.InstrumentTab));
+        Assert.That(c1.Tabs[life + 2].Tab, Is.EqualTo(ItemBook.ScoreTab));
+        Assert.That(view.TabButtons[ItemBook.InstrumentTab], Is.EqualTo(life + 1));
+        Assert.That(view.TabButtons[ItemBook.ScoreTab], Is.EqualTo(life + 2));
+        view.SelectTab(ItemBook.InstrumentTab);
+        Assert.That(c1.SelectedTab, Is.EqualTo(17), "the client's own number");
+        Assert.That(view.Cells(ItemBook.InstrumentTab)[3].Uid, Is.EqualTo(1L));
+        Assert.That(view.Cells(ItemBook.ScoreTab)[0].Uid, Is.EqualTo(2L));
+        Assert.That(view.Capacity(ItemBook.ScoreTab), Is.EqualTo(48));
+        view.SelectTab(0);
+        c1.Close(); h1.Unload();
+
+        foreach (var (gms2Ids, extended) in new (bool, Func<bool>)[] { (true, () => false), (true, null), (false, () => true) })
+        {
+            var (h, c) = Open(gms2Ids, extended);
+            Assert.That(c.Tabs.Select(t => t.Name), Is.EqualTo(names.Where(n => n is not ("instrument" or "score"))), $"gms2 ids {gms2Ids}");
+            Assert.That(view.TabButtons[ItemBook.InstrumentTab], Is.EqualTo(-1));
+            c.Close(); h.Unload();
+        }
+    }
 }

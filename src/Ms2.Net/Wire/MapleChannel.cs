@@ -61,8 +61,9 @@ public sealed class MapleChannel {
             if (Handshake.TryParse(buf.AsSpan(0, have), out var hs, out int used, Profile)) {
                 Consume(used);
                 Hello = hs;
-                if (!profilePinned) profile = ProtocolProfile.ForVersion(hs.Version)
-                    ?? throw new InvalidDataException($"server version {hs.Version} is not supported (known: {ProtocolProfile.KnownVersions})");
+                if (!profilePinned) profile = (ProtocolProfile.ForVersion(hs.Version)
+                    ?? throw new InvalidDataException($"server version {hs.Version} is not supported (known: {ProtocolProfile.KnownVersions})"))
+                    .WithDialect(Dialect ?? ServerDialects.Current);
                 (enc, dec) = hs.CreateCiphers();
                 return hs;
             }
@@ -118,6 +119,9 @@ public sealed class MapleChannel {
     /// hello's version (a version no profile knows is refused). Setting it pins the profile: the hello no longer changes it.
     /// </summary>
     public ProtocolProfile Profile { get => profile; set { profile = value; profilePinned = true; } }
+
+    /// <summary>The server dialect the hello's profile is read in; null takes <see cref="ServerDialects.Current"/> (the login server's).</summary>
+    public ServerDialect? Dialect { get; set; }
 
     /// <summary>CGameSocket::FUN_1412672d0 (@0x1412672d0, gamesocket.cpp:405-412): raised when ResponseKey resets m_sequence and m_out.</summary>
     public event Action SequenceReset;

@@ -61,6 +61,9 @@ public partial class LiveSession
 
         // 2. Front-end login state & account metadata
         r.Register(nameof(keptList), () => { keptList = null; keptUser = null; keptPassword = null; });
+        // the login server's dialect: the next login sets it again (FetchServerListAsync), so a single player game started from
+        // the launcher after a session on an extended server files items by the stock tab rule
+        r.Register("serverDialect", () => Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialect.Stock);
         r.Register(nameof(ChannelLoads), () => { ChannelLoads.Clear(); lastChannelLoadAsk = long.MinValue / 2; });
         r.Register(nameof(LastLoginRefusal), () =>
         {
