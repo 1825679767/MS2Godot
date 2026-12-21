@@ -2936,6 +2936,8 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
+                var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
                 // (m_spViewer->vfunc_12), then an open item design dialog shows its rename box (or blueprint dialog its result box)
                 Action<byte, Ms2.Net.Packets.EquipItem> onItemLook = (mode, e) =>
@@ -2967,6 +2969,7 @@ public partial class HudScene : Node, IUiStageHost
                 unwatchNewItems = () =>
                 {
                     unwatchAutoEquip();
+                    unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;

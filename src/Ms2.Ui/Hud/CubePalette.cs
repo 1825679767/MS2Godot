@@ -54,8 +54,9 @@ public sealed class FurnishingStock
     public event Action<long> Removed;
     /// <summary>The item hub's vfunc_15 (:2794), a listener's slot 16: a stack's amount changed (mode 7).</summary>
     public event Action<long> Changed;
-    /// <summary>The item hub's vfunc_16 (:2783), a listener's slot 17: the purchase notice (mode 5).</summary>
-    public event Action<long, int> Notice;
+    /// <summary>The item hub's vfunc_16 (:2783), a listener's slot 17: the obtained notice of a stored stack (mode 5) with
+    /// the count the packet gives (UIMessengerBrowser::vfunc_17 writes its chat line, <see cref="MessengerBrowser.WatchFurnishing"/>).</summary>
+    public event Action<Stored, int> Notice;
 
     public IEnumerable<Stored> StorageItems => storage.Values;
     public IEnumerable<Stocked> StockItems => stock.Values;
@@ -66,7 +67,7 @@ public sealed class FurnishingStock
     public void Clear() { storage.Clear(); stock.Clear(); }
 
     /// <summary>OnFurnishingStorage (scenestategame.cpp:2734-2815): 1 clears, 3 adds a stack whose item the data knows (an
-    /// unknown id reads no body and is skipped, :2749), 4 removes, 5 is the purchase notice, 7 sets an amount.</summary>
+    /// unknown id reads no body and is skipped, :2749), 4 removes, 5 is the obtained notice, 7 sets an amount.</summary>
     public void Apply(FurnishingStorage m)
     {
         switch (m.Mode)
@@ -81,7 +82,11 @@ public sealed class FurnishingStock
             case 4:
                 if (storage.Remove(m.Uid)) Removed?.Invoke(m.Uid);
                 break;
-            case 5: Notice?.Invoke(m.Uid, m.Amount); break;
+            case 5:
+                // :2771-2785: only for a stack the storage holds (FindItemByUid). STILL-OPEN: MyPC m_n15e4 (FUN_141527eb0, set by
+                // the cube responses 0x20 / 0x21, not ported) also holds the notice back; taken as 0, as ItemInventory mode 0 does
+                if (storage.TryGetValue(m.Uid, out var got)) Notice?.Invoke(got, m.Amount);
+                break;
             case 7:
                 if (storage.TryGetValue(m.Uid, out var st) && st.Item != null) { st.Item.Amount = m.Amount; Changed?.Invoke(m.Uid); }
                 break;
