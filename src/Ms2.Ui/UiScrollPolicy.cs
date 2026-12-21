@@ -68,22 +68,49 @@ public static class UiScrollPolicy
     /// True when <paramref name="target"/> sits on an options dialog page (a GameOptionTab, the client's or one of our
     /// own) or elsewhere on the options dialog (GameOptionDialog: the page's empty space between rows hits the dialog's
     /// own body symbol, not a row) and no scrollable control of its own (a list, scroll bar or text field) lies between it
-    /// and the page or dialog, so the wheel scrolls the page. Off the page (the side lists, the buttons) the movie's
-    /// handleScroll drops each step on its hitTestPoint check, as it drops the client's single step. A slider has no
-    /// wheel handler in the options movie, so the page scrolls over it as well (the wheel never changes its value).
+    /// and the page or dialog, so the wheel scrolls the page. The dialog's own scroll bar beside the page counts as the
+    /// page while the page drives it: its notch takes the page step too. Off the page (the side lists, the buttons) the
+    /// movie's handleScroll drops each step on its hitTestPoint check, as it drops the client's single step. A slider has
+    /// no wheel handler in the options movie, so the page scrolls over it as well (the wheel never changes its value).
     /// </summary>
     public static bool IsOptionsPageTarget(AsDisplayObject target)
     {
         for (AsDisplayObject cur = target; cur != null; cur = cur.Parent)
         {
             // a label has the wheel enabled but nothing to scroll: only a text field that scrolls keeps the wheel
-            if (cur is AsTextField tf ? tf.mouseWheelEnabled && tf.maxScrollV > 1 : IsScrollableControl(cur)) return false;
-            for (var k = cur.Class; k != null; k = k.Super)
-            {
-                var shortName = ShortClassName(k.Name);
-                if (shortName.SequenceEqual("GameOptionTab") || shortName.SequenceEqual("GameOptionDialog")) return true;
-            }
+            if (cur is AsTextField tf ? tf.mouseWheelEnabled && tf.maxScrollV > 1 : IsScrollableControl(cur))
+                return IsOptionsDialogScrollBar(cur);
+            if (IsOptionsPageClass(cur)) return true;
         }
+        return false;
+    }
+
+    // GameOptionTab is a page, GameOptionDialog the dialog around it
+    static bool IsOptionsPageClass(AsDisplayObject node)
+    {
+        for (var k = node.Class; k != null; k = k.Super)
+        {
+            var shortName = ShortClassName(k.Name);
+            if (shortName.SequenceEqual("GameOptionTab") || shortName.SequenceEqual("GameOptionDialog")) return true;
+        }
+        return false;
+    }
+
+    static readonly Name FocusTargetName = Name.Public("focusTarget");
+
+    // The options dialog's own scroll bar (its m_scrollBar, beside the page) moves the page while the page drives it: a
+    // notch over it then takes the page step, as a notch over the page does (riyukuro/MS2Godot#243). The bar's own
+    // MOUSE_WHEEL handler moves it one position per step and the page follows it. The movie hands the same bar to the
+    // Controls key list (its focusTarget is then m_keyList, else the shown GameOptionTab): there it scrolls the list and
+    // keeps the list's step. A scroll bar of any other dialog keeps its client step.
+    static bool IsOptionsDialogScrollBar(AsDisplayObject node) =>
+        node.Parent is { } parent && node.name == "m_scrollBar" && IsScrollBar(node) && HasClass(parent, "GameOptionDialog")
+        && node.Class?.Runtime?.GetProperty(node, FocusTargetName) is AsDisplayObject owner && HasClass(owner, "GameOptionTab");
+
+    static bool HasClass(AsDisplayObject node, string shortClassName)
+    {
+        for (var k = node.Class; k != null; k = k.Super)
+            if (ShortClassName(k.Name).SequenceEqual(shortClassName)) return true;
         return false;
     }
 

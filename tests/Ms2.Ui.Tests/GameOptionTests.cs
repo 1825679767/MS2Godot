@@ -723,9 +723,10 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
-    /// <summary>The options page step stays off the controls that take the wheel themselves: the Controls key list, the
-    /// dialog's own scroll bar and an open dropdown list keep the client's step (and the chosen speed), the page stays put
-    /// under a list; a closed dropdown, like a row, moves the page. Our own pages match like the client's (riyukuro/MS2Godot#243).</summary>
+    /// <summary>The options page step stays off the controls that take the wheel themselves: the Controls key list (and its
+    /// own scroll bar) and an open dropdown list keep the client's step (and the chosen speed), the page stays put under a
+    /// list; a closed dropdown, like a row, moves the page, and so does the dialog's own scroll bar beside the page. Our own
+    /// pages match like the client's (riyukuro/MS2Godot#243).</summary>
     [Test]
     [GameData]
     public void WheelOverOptionsControlsKeepsTheirStep()
@@ -745,6 +746,18 @@ public class GameOptionTests
             Assert.That(Rt.ToNumber(h.Get(list, "scrollPosition")), Is.EqualTo(p + 1), "the list scrolls one row");
             Assert.That(UiScrollPolicy.DispatchWheel(h.Player, -1, 3), Is.EqualTo(3), "3 lines: the list takes the chosen speed");
             Assert.That(Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(y), "the page stays put");
+            // the movie hands the dialog's own scroll bar to the key list: over it the wheel scrolls the list by the
+            // list's step, not the page step
+            var listBar = h.Get(list, "scrollBar") as AsDisplayObject;
+            Assert.That(listBar, Is.SameAs(h.Get(h.Entity, "m_scrollBar")), "the key list drives the dialog's scroll bar");
+            for (int i = 0; i < 5; i++) h.Player.Tick();   // the bar catches up with the list's scroll position on redraw
+            var barBox = listBar.GetBounds(null);
+            h.Player.MouseMove(barBox.X + barBox.W * 0.5, barBox.Y + barBox.H * 0.5);
+            Assert.That(UiScrollPolicy.IsOptionsPageTarget(h.Player.MouseTarget(h.Player.MouseX, h.Player.MouseY)), Is.False, "the bar of the key list is not the page");
+            p = Rt.ToNumber(h.Get(list, "scrollPosition"));
+            Assert.That(UiScrollPolicy.DispatchWheel(h.Player, -1, 1), Is.EqualTo(1), "the bar of the key list: one step");
+            Assert.That(Rt.ToNumber(h.Get(list, "scrollPosition")), Is.EqualTo(p + 1), "the bar scrolls the list one row");
+            Assert.That(Rt.ToNumber(h.Get(tab, "y")), Is.EqualTo(y), "the page stays put under the bar of the key list");
             Assert.That(h.RT.Errors, Is.Empty);
         }
 
@@ -778,16 +791,28 @@ public class GameOptionTests
         double Pos() => Rt.ToNumber(h2.Get(sb, "position"));
         double MaxPos(AsDisplayObject tab) => (Rt.ToNumber(h2.Get(tab, "height")) - 500) / 10;   // setupScrollBar
 
-        // Interface: the dialog's own scroll bar keeps the client's step and the page follows the bar
+        // Interface: a notch over the dialog's own scroll bar moves the page what a notch over the page moves, at each
+        // speed, and the page follows the bar
         Select(0, 1);
         var iface = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabComponent", 2);
         h2.Set(sb, "position", 0.0);
         Tick();
         double y0 = Y(iface);
         Hover(sb);
-        Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(1), "the scroll bar keeps one step");
-        Assert.That(Pos(), Is.GreaterThan(0).And.LessThan(UiScrollPolicy.OptionsPageSteps), "the bar moved by its own step");
-        Assert.That(Y(iface), Is.EqualTo(y0 - 10.0 * Pos()).Within(0.01), "the page follows the bar");
+        Assert.That(UiScrollPolicy.IsOptionsPageTarget(h2.Player.MouseTarget(h2.Player.MouseX, h2.Player.MouseY)), Is.True,
+            "the dialog's scroll bar counts as the page");
+        double pos = 0;
+        foreach (int speed in new[] { 1, 5 })
+        {
+            int want = UiScrollPolicy.OptionsPageNotchSteps(speed);
+            Assert.That(MaxPos(iface), Is.GreaterThanOrEqualTo(pos + want), "Interface is long enough for the step");
+            Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, speed), Is.EqualTo(want), $"speed {speed}: the page step over the bar");
+            pos += want;
+            Assert.That(Pos(), Is.EqualTo(pos), $"speed {speed}: the bar moved by the page step");
+            Assert.That(Y(iface), Is.EqualTo(y0 - 10.0 * pos).Within(0.01), "the page follows the bar");
+        }
+        Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, 1, 5), Is.EqualTo(UiScrollPolicy.OptionsPageNotchSteps(5)), "and back up");
+        Assert.That(Pos(), Is.EqualTo(UiScrollPolicy.OptionsPageNotchSteps(1)), "the bar moved back up by the page step");
 
         // a closed dropdown moves the page like a row; its open list keeps the client's step and the page stays put
         var dd = (AsDisplayObject)h2.Invoke(h2.Entity, "getTabChild", "m_windowAnimation", -1);
@@ -851,6 +876,14 @@ public class GameOptionTests
             TestContext.WriteLine($"own page {opt} (tab {host.Dialog.Tab}): height {Rt.ToNumber(h2.Get(tab, "height")):F0}, scroll bar {scrolls}, moved {y - Y(tab)}");
             if (scrolls) Assert.That(y - Y(tab), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), $"own page {opt}: 3 rows");
             else Assert.That(Y(tab), Is.EqualTo(y), $"own page {opt}: a page that fits does not move");
+            if (!scrolls) continue;
+            // the dialog's scroll bar beside our own page takes the page step as well
+            h2.Set(sb, "position", 0.0);
+            Tick();
+            y = Y(tab);
+            Hover(sb);
+            Assert.That(UiScrollPolicy.DispatchWheel(h2.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), $"own page {opt}: the bar");
+            Assert.That(y - Y(tab), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), $"own page {opt}: the bar moves 3 rows");
         }
 
         // the page match runs on every notch and step: no allocation
