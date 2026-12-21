@@ -616,6 +616,9 @@ public partial class FieldContents : Node3D
     void OnLoadingClosed()
     {
         GD.Print($"loading screen closed (process frame {Engine.GetProcessFrames()})");
+        // the field takes input during the fade, so a move can start before it ends: that move owns the cover and its own screen
+        // fades later; this fade's end neither lowers the cover nor runs the field entry's notifies on the field being left
+        if (moving) return;
         Ms2.Ui.FieldMoveCover.Lower();      // the field takes input since StopProgress; a stop without the fade comes here at once
         (GetTree()?.CurrentScene as HudScene)?.QuestFieldFadeIn();   // UISceneGamePlay::vfunc_58's FUN_1416ca670: the dungeon clear mark cleared, before the notify
         talk?.OnFadeInComplete();       // UIPopupNpcTalkDialog's NotifyFadeInComplete

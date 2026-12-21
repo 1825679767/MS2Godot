@@ -55,8 +55,12 @@ public partial class HudHideKeyDriver : Node
         m.Invoke(o, null);
     }
     void Fail(string what) { failures++; GD.Print("hud hide key: FAIL " + what); }
+    /// <summary>The cursor's idle time before the run held it off (-1: not yet changed); given back at the finish.</summary>
+    double savedIdleSeconds = -1;
+
     void Finish(string what)
     {
+        if (savedIdleSeconds >= 0) MouseCursorLayer.IdleSeconds = savedIdleSeconds;
         GD.Print("hud hide key: " + (failures == 0 ? "OK " : "FAIL ") + what);
         GetTree().Quit(failures == 0 ? 0 : 1);
         SetProcess(false);
@@ -109,8 +113,15 @@ public partial class HudHideKeyDriver : Node
     static Key? GodotKeyOf(int dik) =>
         typeof(HudScene).GetMethod("GodotKeyOfId", BindingFlags.Static | BindingFlags.NonPublic)?.Invoke(null, new object[] { dik }) as Key?;
 
+    bool inactiveSaid;
+
     async Task Tap(Key key)
     {
+        if (!Ms2Godot.Movement.MoveInput.IsAppActive && !inactiveSaid)
+        {
+            inactiveSaid = true;
+            GD.Print($"hud hide key: a press while the window is not active (sound {Ms2.Formats.Options.SoundMix.Shared.AppActive}, focused {DisplayServer.WindowIsFocused()}): the HUD reads no key");
+        }
         Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
         await Frames(1);
         Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
@@ -138,8 +149,13 @@ public partial class HudHideKeyDriver : Node
         // the cursor's idle hide (3 s without the mouse on the keyboard control type) would hide the cursor movie through a step
         // that sends no mouse input, so the field move's check of the HUD hide on the cursor would see the idle hide instead:
         // it is held off for this run and a cursor already hidden for idling is drawn again (SetPlaying restarts the idle time)
+        savedIdleSeconds = MouseCursorLayer.IdleSeconds;
         MouseCursorLayer.IdleSeconds = 1e6;
         MouseCursorLayer.SetPlaying(Get(hud, "playGate") as System.Func<bool>);
+        // the HUD reads no key while the window is not active (MoveInput.IsAppActive): a run where every press did nothing says so
+        if (!Ms2Godot.Movement.MoveInput.IsAppActive)
+            GD.Print($"hud hide key: the window is not active before the presses (sound {Ms2.Formats.Options.SoundMix.Shared.AppActive}, focused {DisplayServer.WindowIsFocused()})");
+        Ms2Godot.Movement.MoveInput.WindowFocused = true;
         var layers = MovieLayerHost.Layers;
         var table = (Get(hud, "hudModel") as UiModel)?.Keys;
         if (table == null) { Fail("no key table"); Finish("no keys"); return; }
@@ -222,7 +238,15 @@ public partial class HudHideKeyDriver : Node
         else if (tip.Visible) Fail("move: the tooltip layer is drawn while the HUD is hidden");
         if (cursorDrawn && cursor.Visible) Fail("move: the cursor movie is drawn while the HUD is hidden");
         layers.EnterSubScene(SubSceneId.MiniGame);
+        var left = FieldContents.Current;
         FieldContents.ServerMove(GetTree(), Route[0]);
+        // the field takes input during the loading screen's fade-out, so a move can start before the fade ends: the old
+        // screen's fade end (OnLoadingClosed) comes in during the move and must leave the move's cover up
+        if (left != null && IsInstanceValid(left))
+        {
+            Call(left, "OnLoadingClosed");
+            if (!Ms2.Ui.FieldMoveCover.Up) Fail("move: the fade end of the screen before lowered the cover of a move that had started");
+        }
         await Frames(5);
         if (!await Until(Settled, 3600)) Fail("move: the field did not load");
         await Frames(30);
