@@ -107,6 +107,20 @@ public class ServerExtensionTests {
         Assert.Throws<InvalidDataException>(() => ChannelLoadAnswer.Read(new ByteReader(new byte[] { 2, 0, 0 })), "another command");
     }
 
+    // A ChannelLoad answer is taken only on a connection that agreed on ChannelLoad: a stray one on a connection that did not
+    // (a stock server, or one whose offer the client did not take) is dropped unread, and so is another command.
+    [Test] public void AStrayAnswerOnAConnectionThatDidNotAgreeIsNotTaken() {
+        var a = new ByteWriter();
+        a.WriteByte(1); a.WriteShort(1); a.WriteShort(1); a.WriteByte(90);
+        var load = new RawPacket(0x7E00, a.ToArray());
+        Assert.That(ChannelLoadAnswer.Accept(ExtensionSet.Empty, load), Is.Null, "not agreed");
+        Assert.That(ChannelLoadAnswer.Accept(new ExtensionSet(2), load), Is.Null, "agreed on another bit only");
+        Assert.That(ChannelLoadAnswer.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), load)?.Percent,
+            Is.EqualTo(new Dictionary<int, int> { [1] = 90 }));
+        Assert.That(ChannelLoadAnswer.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), new RawPacket(0x7E00, new byte[] { 0xEE, 0, 0 })), Is.Null, "another command");
+        Assert.Catch(() => ChannelLoadAnswer.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), new RawPacket(0x7E00, new byte[] { 1, 0, 0, 9 })), "bytes past the answer");
+    }
+
     // The login flow to the server list on loopback: hello, ResponseVersion, RequestLogin, ResponseLogin, LoginResult, ServerList.
     static async Task<(ServerListAnswer answer, byte[] responseVersion, long ms, ExtensionSet agreed)> ServerListFrom(FakeServer srv, Action<NetworkStream> afterList) {
         var l = new TcpListener(IPAddress.Loopback, 0); l.Start();

@@ -73,6 +73,9 @@ public partial class LiveSession
     /// UIServerListDialog's own set at EnterGame is <see cref="BeginEnterGame"/>.</summary>
     public event Action ChannelsChanged;
 
+    /// <summary>Raised after a server extension ChannelLoad answer: the channel lists rebuild with the load words.</summary>
+    public event Action ChannelLoadsChanged;
+
     /// <summary>A notice by common string id and its {0} argument (-1: none), shown by the HUD (FUN_141275260 /
     /// FUN_1412751b0 with a formatted string).</summary>
     public Action<int, int> ChannelNoticeSink;
@@ -121,16 +124,16 @@ public partial class LiveSession
         if (LogPackets) GD.Print("live: extension channel load asked");
     }
 
-    /// <summary>An Extension packet: the server sends one only on a connection that agreed on its command; unknown commands are dropped.</summary>
+    /// <summary>An Extension packet: taken only for a command this game connection agreed on; a stray one and unknown commands are dropped.</summary>
     void OnExtension(Ms2.Net.Wire.RawPacket p)
     {
-        if (ChannelLoadAnswer.CommandOf(p) != ExtensionCommand.ChannelLoad) return;
         ChannelLoadAnswer answer;
-        try { answer = ChannelLoadAnswer.Read(p.Reader()); }
+        try { answer = ChannelLoadAnswer.Accept(game?.Session?.Extensions ?? Ms2.Net.Wire.ExtensionSet.Empty, p); }
         catch (Exception ex) { GD.PushWarning("live: extension channel load does not read: " + ex.Message); return; }
+        if (answer == null) return;
         ChannelLoads.Set(answer.Percent);
         if (LogPackets) GD.Print($"live: extension channel load {DescribeLoad(answer.Percent)}");
-        ChannelsChanged?.Invoke();
+        ChannelLoadsChanged?.Invoke();
     }
 
     /// <summary>MS2_LIVE_PACKETS: the hello's offer and the agreed set of a connection, as bit masks.</summary>

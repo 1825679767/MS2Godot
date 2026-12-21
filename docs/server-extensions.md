@@ -82,10 +82,14 @@ yet. Should a server ever enforce a wait, it delays its own answer for every cli
 
 ## Channel load (bit 0)
 
-- Client to server: extension command 1, no body, sent on the game connection when a channel list opens or changes (minimap,
-  system menu). At most one answer per second per connection.
+- Client to server: extension command 1, no body, sent on the game connection when the channel list changes, when the system
+  menu opens and when the minimap's channel list opens. At most one answer per second per connection; the server waits at most
+  500 ms for the World's counts and sends nothing when they are late.
 - Server to client: extension command 1, `u16 count`, then per channel `i16 channel, u8 load percent` (characters on the channel
-  over its capacity, 0 to 100). The login server also sends it after the server list.
+  over its capacity, 0 to 100). The login server also sends it after the server list of the server list login, not after the
+  list at the return to the character list. The client takes it only on a connection that agreed on bit 0.
+- The minimap movie's channel list closes on each rebuild; the rebuild for a load answer opens it again when the player had it
+  open, so the words appear in the list the player opened.
 - The client shows a word after the channel in the open list: quiet below 34 %, normal below 67 %, busy from 67 %. A channel the
   answer leaves out, or no answer at all, keeps today's label. The word goes in the row's dropdown label; the minimap movie keeps
   the row label as it is, the system menu movie builds its row label from the dropdown label, so there the picked channel shows

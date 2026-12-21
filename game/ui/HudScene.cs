@@ -201,6 +201,7 @@ public partial class HudScene : Node, IUiStageHost
             livePortals.LackMeratAskSink = LackMeratAsk;
             livePortals.ChannelNoticeSink = ChannelNotice;
             livePortals.ChannelsChanged += ChannelsChanged;
+            livePortals.ChannelLoadsChanged += ChannelLoadsChanged;
             livePortals.GameToGameFailed += OnGameToGameFailed;
             livePortals.CastingBar = CastingBar;
             sinks.Own(v => livePortals.ItemRank = v, () => livePortals.ItemRank, (Func<int, int>)(id => hudModel?.Tables?.Items?.Get(id)?.Rank ?? 0));
@@ -424,7 +425,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchMinimapNpcs = null;
         unwatchMinimapPortals?.Invoke();
         unwatchMinimapPortals = null;
-        if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
+        if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.ChannelLoadsChanged -= ChannelLoadsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
         UnwatchReconnect();
         RevivalUnwatch();
         UnwatchDungeonReviveCounter();
@@ -982,7 +983,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>The server event listeners' Notify (UIServerEventDispatcher::vfunc_1, after a DynamicChannel): the open system menu and the minimap rebuild their channel lists.</summary>
-    void ChannelsChanged()
+    void ChannelsChanged() => RebuildChannelLists(keepMinimapListOpen: false);
+
+    /// <summary>Server extension ChannelLoad answer: the lists rebuild with the load words; the minimap's list stays open when the
+    /// player opened it (its buildChannelList closes it, and the ask went out on that open).</summary>
+    void ChannelLoadsChanged() => RebuildChannelLists(keepMinimapListOpen: true);
+
+    void RebuildChannelLists(bool keepMinimapListOpen)
     {
         if (systemMenu is { IsClosed: false } menu)
         {
@@ -998,7 +1005,7 @@ public partial class HudScene : Node, IUiStageHost
             minimapSide.Model.Field.Channel = LiveChannel();
             minimapSide.Model.Field.Channels = ids.Length > 0 ? ids : new[] { LiveChannel() };
             minimapSide.ChannelGroupName = menuGroup;
-            minimapSide.Notify();
+            minimapSide.Notify(keepMinimapListOpen);
         }
     }
 
@@ -2143,6 +2150,7 @@ public partial class HudScene : Node, IUiStageHost
             LocalPlayer = LocalMinimapPlayer,
             ChangeChannel = ChangeChannel,
             ChannelLoad = LiveChannelLoad,
+            ChannelListOpened = () => Ms2Godot.Net.LiveSession.Instance?.RequestChannelLoad(),
             ChannelGroupName = menuGroup,
             PingAllowed = pingAllowed,
             Send = live != null ? live.SendMinimapPing : null,

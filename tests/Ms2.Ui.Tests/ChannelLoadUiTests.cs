@@ -116,4 +116,55 @@ public class ChannelLoadUiTests
             Assert.That(rtMm.Errors, Is.Empty);
         }
     }
+
+    // Opening the minimap's channel list asks for the load (m_channel's "select" with selected true); the answer rebuilds the
+    // list with the words and keeps it open, without asking again. A DynamicChannel rebuild closes it as the client's does.
+    [Test]
+    [GameData]
+    public void OpeningTheMinimapChannelListAsksForTheLoadAndTheAnswerKeepsItOpen()
+    {
+        var dir = DataSets.Dir();
+        using var packs = new PackSet(dir);
+        string lang = packs.Exists("Xml", "string/kr/stringcommon.xml") ? "kr" : "en";
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, lang);
+        var model = new UiModel(tables);
+        model.Field.Name = "Tria";
+        model.Field.MapId = 2000001;
+        model.Field.Channel = 2;
+        model.Field.Channels = new[] { 1, 2, 3 };
+        int? load1 = null;
+        int asks = 0;
+        var mm = new MinimapController { ChannelLoad = c => c == 1 ? load1 : null };
+        mm.ChannelListOpened = () => asks++;
+        var (rt, p) = src.Open(mm.Movie, r => r.Budget = 25_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, mm, model);
+        object[] rows = null;
+        h.Invoked += (_, method, a) => { if (method == "buildChannelList") rows = a; };
+        Assert.That(h.Load(), Is.True, "minimap: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 6; i++) p.Tick();
+        mm.Notify();
+        var list = h.Get(h.Entity, "m_channel");
+        Assert.That(list, Is.Not.Null, "m_channel");
+        bool Open() => h.Get(list, "selected") is true;
+        Assert.That((asks, Open()), Is.EqualTo((0, false)), "no ask before the list opens");
+
+        h.Invoke(list, "open");
+        Assert.That((asks, Open()), Is.EqualTo((1, true)), "opening the list asks once");
+
+        load1 = 90;
+        rows = null;
+        mm.Notify(keepListOpen: true);
+        Assert.That(rows, Is.Not.Null, "the answer rebuilds the list");
+        Assert.That(Rows(rows).Dropdown[0].TrimStart(), Does.EndWith("(Busy)"));
+        Assert.That((asks, Open()), Is.EqualTo((1, true)), "the list stays open and the reopen does not ask again");
+
+        h.Invoke(list, "close");
+        Assert.That(asks, Is.EqualTo(1), "closing does not ask");
+        h.Invoke(list, "open");
+        mm.Notify();
+        Assert.That((asks, Open()), Is.EqualTo((2, false)), "a DynamicChannel rebuild closes the open list");
+        Assert.That(rt.Errors, Is.Empty);
+    }
 }

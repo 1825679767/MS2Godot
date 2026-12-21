@@ -26,6 +26,14 @@ public sealed record ChannelLoadAnswer(IReadOnlyDictionary<int, int> Percent) {
     /// <summary>The command of an Extension packet body; null for an empty body.</summary>
     public static ExtensionCommand? CommandOf(RawPacket p) => p.Body.Length > 0 ? (ExtensionCommand) p.Body[0] : null;
 
+    /// <summary>
+    /// The load an Extension packet carries for a connection that agreed on <paramref name="agreed"/>: null for another command, and
+    /// null unread when the connection did not agree on ChannelLoad (a stray 0x7E00 from a server that never offered it is not
+    /// taken). Throws when an agreed answer does not read.
+    /// </summary>
+    public static ChannelLoadAnswer Accept(ExtensionSet agreed, RawPacket p) =>
+        agreed.Has(ServerExtension.ChannelLoad) && CommandOf(p) == ExtensionCommand.ChannelLoad ? Read(p.Reader()) : null;
+
     /// <summary>Reads an Extension packet body that starts with the ChannelLoad command.</summary>
     public static ChannelLoadAnswer Read(ByteReader r) {
         if (r.ReadByte() != (byte) ExtensionCommand.ChannelLoad) throw new InvalidDataException("not an extension ChannelLoad");

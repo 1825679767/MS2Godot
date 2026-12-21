@@ -189,7 +189,8 @@ public sealed class LoginClient {
     /// connection is dropped after the list, so the packets this reads past are not wanted by anyone.
     /// </summary>
     async Task<IReadOnlyDictionary<int, int>> ChannelLoadAfterListAsync(CancellationToken ct) {
-        if (transport.Session?.Extensions.Has(ServerExtension.ChannelLoad) != true) return null;
+        var agreed = transport.Session?.Extensions ?? ExtensionSet.Empty;
+        if (!agreed.Has(ServerExtension.ChannelLoad)) return null;
         var deadline = Environment.TickCount64 + ChannelLoadWaitMs;
         while (Environment.TickCount64 <= deadline) {
             ct.ThrowIfCancellationRequested();
@@ -198,8 +199,8 @@ public sealed class LoginClient {
                 await Task.Delay(5, ct);
                 continue;
             }
-            if (transport.OpOf(p) is Inbound.Extension && ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.ChannelLoad) {
-                try { return ChannelLoadAnswer.Read(p.Reader()).Percent; }
+            if (transport.OpOf(p) is Inbound.Extension) {
+                try { if (ChannelLoadAnswer.Accept(agreed, p) is { } load) return load.Percent; }
                 catch (Exception) { return null; }   // a body that does not read leaves the list as it is
             }
         }
