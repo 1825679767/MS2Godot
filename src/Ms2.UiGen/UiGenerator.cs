@@ -244,10 +244,14 @@ public static class UiGenerator
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
-        if (refs.Count == 0)        // a host without the list: the framework folder of the running runtime
-            refs = Directory.GetFiles(Path.GetDirectoryName(typeof(object).Assembly.Location), "*.dll")
+        // a host without the list: the framework folder of the running runtime (Mono on Android gives a bare file name)
+        string frameworkDir = refs.Count == 0 ? Path.GetDirectoryName(typeof(object).Assembly.Location) : null;
+        if (refs.Count == 0 && !string.IsNullOrEmpty(frameworkDir) && Directory.Exists(frameworkDir))
+            refs = Directory.GetFiles(frameworkDir, "*.dll")
                 .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
                 .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+        if (refs.Count == 0)        // assemblies loaded from memory, with no files (Android: they sit inside the package)
+            return InMemoryReferences();
         foreach (var asm in new[] { typeof(Gen).Assembly, typeof(AbcFile).Assembly })
         {
             string path = asm.Location;
@@ -255,6 +259,35 @@ public static class UiGenerator
                 path = (assemblyDirs ?? Array.Empty<string>()).Select(d => Path.Combine(d, asm.GetName().Name + ".dll")).FirstOrDefault(File.Exists)
                        ?? throw new FileNotFoundException("no file for " + asm.GetName().Name + " to compile the UI code against");
             refs.Add(MetadataReference.CreateFromFile(path));
+        }
+        return refs;
+    }
+
+    /// <summary>
+    /// The references from the metadata of the loaded assemblies themselves: Ms2.Avm2 / Ms2.Swf and every framework
+    /// assembly they reach (loaded by name, so the facades the generated code names are there too), System.Private.CoreLib
+    /// included. The metadata stays mapped while the assembly is loaded, which is for the life of the process.
+    /// </summary>
+    public static unsafe List<MetadataReference> InMemoryReferences()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var todo = new Stack<System.Reflection.Assembly>();
+        var refs = new List<MetadataReference>();
+        foreach (var root in new[] { typeof(Gen).Assembly, typeof(AbcFile).Assembly, typeof(object).Assembly })
+            if (seen.Add(root.GetName().Name)) todo.Push(root);
+        while (todo.Count > 0)
+        {
+            var asm = todo.Pop();
+            if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(asm, out byte* blob, out int length))
+                throw new FileNotFoundException("no metadata for " + asm.GetName().Name + " to compile the UI code against");
+            refs.Add(AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((IntPtr)blob, length)).GetReference());
+            foreach (var name in asm.GetReferencedAssemblies())
+            {
+                string n = name.Name;
+                if (!(n.StartsWith("System.", StringComparison.Ordinal) || n is "System" or "mscorlib" or "netstandard") || !seen.Add(n)) continue;
+                try { todo.Push(System.Reflection.Assembly.Load(name)); }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException) { }
+            }
         }
         return refs;
     }
