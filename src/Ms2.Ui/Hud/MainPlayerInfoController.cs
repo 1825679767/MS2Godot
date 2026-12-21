@@ -964,6 +964,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// page (vfunc_16).</summary>
     public Ms2.Net.Packets.QuickSlotEntry ShownEntry(int i) => i >= 0 && i < SlotCount ? Shown(i) : default;
 
+    /// <summary>Port extension (the pad radial menu): the icon slot <paramref name="i"/> shows, as <see cref="GetBinding"/>
+    /// picks it (the replacement's own icon first), "" for none.</summary>
+    public string SlotIconName(int i)
+    {
+        if (i < 0 || i >= SlotCount) return "";
+        var e = Shown(i);
+        var s = new Skills.SkillSlotState(World(), (uint)e.SkillId, e.ItemId, e.ItemUid);
+        return s.Replacement() is { } r && r.Icon.Length != 0 ? r.Icon : s.IconName() ?? "";
+    }
+
     Ms2.Net.Packets.QuickSlotEntry Shown(int i)
     {
         if (SlotFieldsPage < 0 && Model.ServerKeys is { } t)

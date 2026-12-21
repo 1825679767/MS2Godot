@@ -283,6 +283,7 @@ public class GameOptionDialogTests
                     or MovementOptions.OriginalStickDeadzoneKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
+                "pad_radial" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -674,6 +675,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { key + "=False" }));
+    }
+
+    [Test]
+    public void InterfaceTabPadRadialOptionDefaultOnSavesAndResets()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("pad_radial"), Is.False, "an Interface tab option, not the Experimental page's");
+        Assert.That(iface.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
+        Assert.That(h.T.Selected["m_padRadial"], Is.True);
+        Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("mount"),
+            "the note carries the search words");
+        h.T.Selected["m_padRadial"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "pad_radial=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "pad_radial=True" }));
     }
 
     [Test]
@@ -2939,6 +2964,7 @@ public class GameOptionDialogTests
             ["system_cursor"] = OwnOptionTab.Interface,
             ["tooltip_delay"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
+            ["pad_radial"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
             ["tts_chat"] = OwnOptionTab.Interface,

@@ -1765,6 +1765,7 @@ public static class Settings
         originalHitShake = null;
         responsiveRope = null;
         voidFallFade = null;
+        padRadial = null;
         alertFlash = null;
         alertDesktop = null;
         alertWhisper = null;
@@ -2282,6 +2283,16 @@ public static class Settings
         set => responsiveRope = value;
     }
     static bool? responsiveRope;
+
+    /// <summary>Pad radial menu ([gamepad] pad_radial in local.cfg or user://settings.cfg; on by default; not in the client):
+    /// holding the left stick press outside the pad's cursor mode opens a radial menu of the quick slots past the first bar, emotes and mount
+    /// and pet calls (HudScene.PadRadial). Off, the press does what the key table binds it to, as the client.</summary>
+    public static bool PadRadial
+    {
+        get => padRadial ??= CfgBool("gamepad", "pad_radial", true);
+        set => padRadial = value;
+    }
+    static bool? padRadial;
 
     /// <summary>Void fall fade ([movement] void_fall_fade in local.cfg or user://settings.cfg; off by default): a fall off
     /// the map darkens the picture over the last 0.3 s before the fall return's line and clears it after the return warp
