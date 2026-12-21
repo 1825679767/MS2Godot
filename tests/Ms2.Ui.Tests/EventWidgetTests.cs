@@ -140,6 +140,31 @@ public class EventWidgetTests
         Assert.That(model.ItemSlots.Keys, Is.EqualTo(new[] { "LevelUpPackageWidget_2" }));
     }
 
+    /// <summary>A package quest whose reward rows suit no job (here an item id with no item data), and one with no condition:
+    /// the client read a null reward / m_conditions[0] and crashed (vfunc_85 @0x140c59830, FUN_140c59bd0 @0x140c59bd0). The
+    /// widget gives no data and closes; the quest without a condition is skipped.</summary>
+    [Test]
+    [GameData]
+    public void LevelUpWidgetWithoutAUsableRewardClosesInsteadOfThrowing()
+    {
+        var t = new QuestTable("", null);
+        t.AddQuests(XDocument.Parse(@"<ms2>
+            <quest id=""1""><basic questType=""3"" /><guide guideType=""level"" /></quest>
+            <quest id=""2""><basic questType=""3"" /><guide guideType=""level"" /><condition type=""level"" target=""10"" />
+              <completeReward><v code=""99999901"" rank=""1"" count=""1"" /></completeReward></quest>
+            </ms2>"));
+        t.BuildIndexes();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        model.Player.Level = 5;
+        model.Player.JobGroup = 10;
+        var w = new LevelUpPackageWidgetController(model) { Table = t, State = new Rewarded() };
+        Assert.That(w.FindQuest(out int low, out int high), Is.EqualTo(2));
+        Assert.That((low, high), Is.EqualTo((0, 10)));
+        Assert.That(w.Data(), Is.Null);
+        Assert.That(model.ItemSlots.Keys.Where(k => k.StartsWith("LevelUpPackageWidget", StringComparison.Ordinal)), Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void LevelUpWidgetClickSendsTheClaimOfItsPackageQuest()
