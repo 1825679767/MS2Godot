@@ -857,6 +857,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Volume when unfocused (Play in background on). Live.",
                 FrameLimiter.DefaultBgVolume, FrameLimiter.MinBgVolume, FrameLimiter.MaxBgVolume, 5, "%"),
         }),
+        (OwnOptionTab.Sound, "Headphones", new[]
+        {
+            B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
+                "3D direction cues (HRTF). Applies at once."),
+        }),
 
         // ---- Camera (CameraOptionPage) ----
         (OwnOptionTab.Camera, "Camera", new[]
