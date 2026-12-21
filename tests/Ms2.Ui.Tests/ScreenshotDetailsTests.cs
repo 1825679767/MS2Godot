@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -191,5 +192,28 @@ public sealed class ScreenshotDetailsTests
         Assert.That(SceneGameHotkeys.TryHandle(0xb7, false, false, true, 0, 0, isBound, null, null, () => shots++,
             shiftDown: true, takeScreenshotWithoutUi: () => sceneShots++), Is.False);
         Assert.That((shots, sceneShots), Is.EqualTo((2, 1)));
+    }
+
+    // the cost per shot (once per key press, on the pool thread): a 1920x1080 PNG's worth of IDAT
+    [Test]
+    public void DetailsCostOneCopyOfTheFilePerShot()
+    {
+        var b = new List<byte> { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Chunk(b, "IHDR", new byte[] { 0, 0, 7, 0x80, 0, 0, 4, 0x38, 8, 2, 0, 0, 0 });
+        Chunk(b, "IDAT", new byte[3 * 1024 * 1024]);
+        Chunk(b, "IEND", Array.Empty<byte>());
+        byte[] png = b.ToArray();
+        var place = new ScreenshotPlace("Tria", 2000001, 3, new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        ScreenshotDetails.WithDetails(png, true, place);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int shots = 20;
+        byte[] last = null;
+        for (int i = 0; i < shots; i++) last = ScreenshotDetails.WithDetails(png, true, place);
+        double ms = sw.Elapsed.TotalMilliseconds / shots;
+        long perShot = (GC.GetAllocatedBytesForCurrentThread() - before) / shots;
+        TestContext.Out.WriteLine($"details on a {png.Length} B PNG: {ms:F2} ms, {perShot} B per shot");
+        Assert.That(Chunks(last).Count(c => c.Type == "iTXt"), Is.EqualTo(6));
+        Assert.That(perShot, Is.LessThan(2L * png.Length + 64 * 1024), "the output file and the stream's buffer, nothing per byte");
     }
 }

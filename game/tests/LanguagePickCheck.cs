@@ -223,6 +223,15 @@ public partial class LanguagePickCheck : Node
             GameOptions.SwitchLanguageLater(5 == GameOptions.Language ? 6 : 5);
             Use(gms2);
             Expect(GameOptions.PendingLanguage == -1 && GameOptions.Language == 6, $"a reload drops the waiting language and reads the file's ({GameOptions.Language})");
+
+            // the scene change's hook with nothing waiting (every GameFlow.Change): no allocation, a few ns
+            const int calls = 100_000;
+            long bytes = CheckAlloc.Least(() => { for (int i = 0; i < calls; i++) GameOptions.ApplyPendingLanguage(); });
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < calls; i++) GameOptions.ApplyPendingLanguage();
+            double ns = sw.Elapsed.TotalMilliseconds * 1e6 / calls;
+            GD.Print($"language pick: idle scene-change hook {bytes} B per {calls} calls, {ns:F1} ns per call");
+            Expect(bytes == 0, $"the scene change's language hook allocates nothing with no language waiting ({bytes} B)");
         }
         finally { GameOptions.LanguageSwitched -= count; }
     }
