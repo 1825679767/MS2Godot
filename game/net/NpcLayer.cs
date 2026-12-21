@@ -109,6 +109,18 @@ public sealed partial class NpcLayer
         public readonly Ms2.Ui.Skills.NpcRegenState Regen = new();   // StateRegen (0x17): the hide, Regen_A, the regen effect and line, then idle
         public float AniSpeed = 1f, TurnCap;      // the Run_ speed (the row's anispeed times ScaleRateOf) and rotationSpeed (the turn cap, degrees per second)
         public bool Placeholder, Dead;
+        /// <summary>In play, a row with no model yet: its prep's workers read and decode the model while the npc waits hidden
+        /// (<see cref="BodyLoadingHideReason"/>) with an empty stand-in body; <see cref="ArrivedBodies"/> builds the body.</summary>
+        public ModelPrep Pending;
+        /// <summary>The last named play asked while the body was pending (a spawn point's, a regen or a cast sequence), played
+        /// when the body comes.</summary>
+        public string PendingPlay;
+        public float PendingSpeed = 1f;
+        public bool PendingForce;
+        /// <summary>When the npc's add came (timestamp and the layer's frame), for the wait's measure.</summary>
+        public long PendingSince, PendingFrame;
+        /// <summary>The row's keep and create effects, started with the body rather than on the hidden stand-in.</summary>
+        public bool PendingRowEffects;
         public bool QuestMasked;                  // m_nEB8: the field's quest mask table has a mask for the npc (CNpc init, :2106)
         public bool OptionHidden;                 // CPet::vfunc_53 (:293-297): FUN_140b10150 held at the last once-a-second check (the pet options)
         public double NextOptionCheck;            // CPet m_timer1030 (:291): the next check, in Now seconds
@@ -570,7 +582,10 @@ public sealed partial class NpcLayer
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
         string kfm = n.ModelKfm(row.Kfm);           // a boss's model name from the packet over the row's kfm
-        var model = ModelFor(row, kfm);
+        // in play, a row no prep had (an npc the field's list does not name: a summon, a script's spawn) or whose workers
+        // still run: the workers read and decode its model and the body comes when they are done (ArrivedBodies)
+        var pending = ArrivalPrep(row, kfm);
+        var model = pending == null ? ModelFor(row, kfm) : null;
         var root = new Node3D { Name = $"Npc{n.ObjectId}" };
         float scaleAc = e.Pet?.ScaleAc(row.Scale) ?? row.Scale;
         var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, RowScale = row.Scale, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
@@ -586,6 +601,16 @@ public sealed partial class NpcLayer
             FieldShadows.Character(root, i.Visual, FieldShadows.NpcKind(row), row.ShadowScale, 1f);
             var idle = model.Kfm.ByName("Idle_A");
             if (idle != null) Play(i, idle.Id);
+            // a player added this frame first processes in the next one: posed now, the body is never drawn in its rest pose
+            if (i.Player.IsPlaying()) i.Player.Advance(0);
+        }
+        else if (pending != null)
+        {
+            // an empty stand-in until the body comes: what attaches to the body meanwhile moves over to it
+            i.Placeholder = true; i.Pending = pending; i.PendingSince = System.Diagnostics.Stopwatch.GetTimestamp(); i.PendingFrame = frame; BodiesDeferred++;
+            i.Visual = new Node3D { Name = "Pending" };
+            root.AddChild(i.Visual);
+            pendingBodies.Add((n.ObjectId, i));
         }
         else
         {
@@ -611,6 +636,7 @@ public sealed partial class NpcLayer
         parent.AddChild(root);
         root.Position = i.Target;
         Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet, false, n.MaidUid);
+        if (i.Pending != null) SetHideReason(i, BodyLoadingHideReason, true);   // root, name tag and shadow until the body comes
         UpdateQuestVisibility(i);
         if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
         // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688): the spawn's pose, in the field beside the npc
@@ -668,7 +694,8 @@ public sealed partial class NpcLayer
         Added?.Invoke(i.Talk);
         TrackForTargetBar(n.ObjectId, i, row);
         // CNpc::vfunc_10 at OnObjectCreated, after the packet's vfunc_125(0): a hidden (dead) npc gets neither row effect
-        if (!n.Hidden) StartRowEffects(i, row);
+        // (a pending body's start with it: the spawn's effects play on the body, not hidden on its stand-in)
+        if (!n.Hidden) { if (i.Pending != null) i.PendingRowEffects = true; else StartRowEffects(i, row); }
         if (n.Hidden) Die(n.ObjectId, false);      // OnFieldAddNpc (scenestategame.cpp:3556-3558): vfunc_125(0)
         TargetBar?.Invoke()?.Spawned(n.ObjectId);  // CNpc init (unit_14108e1e0_npcactorandvibrate.cpp:578-580): a living tag-4 npc's bar
     }
@@ -1891,7 +1918,9 @@ public sealed partial class NpcLayer
     public string PlaySequence(int id, string name)
     {
         FlushMoves(id);   // the blocks sent before this play first
-        if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
+        if (!inst.TryGetValue(id, out var i) || i.Dead) return null;
+        if (i.Pending != null) { PendPlay(i, name, 1f, false); return null; }
+        if (i.Model == null) return null;
         var seq = i.Model.Kfm.ByName(name);
         if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id);
@@ -1913,7 +1942,13 @@ public sealed partial class NpcLayer
     public string PlayCastSequence(int id, Ms2.Formats.World.SkillMotion motion, bool immediateActive)
     {
         FlushMoves(id);   // the blocks sent before this play first
-        if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead || motion == null) return null;
+        if (!inst.TryGetValue(id, out var i) || i.Dead || motion == null) return null;
+        if (i.Pending != null)
+        {
+            PendPlay(i, motion.SequenceName, Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType), true);
+            return null;
+        }
+        if (i.Model == null) return null;
         string name = motion.SequenceName;
         bool force = motion.StartsForced(i.LastCastSequence, immediateActive);
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
@@ -3239,6 +3274,7 @@ public sealed partial class NpcLayer
     /// <paramref name="force"/> nothing when it is the sequence playing.</summary>
     bool PlayNamed(Inst i, string name, float speed, bool force)
     {
+        if (i.Pending != null) { PendPlay(i, name, speed, force); return false; }
         var seq = i.Model?.Kfm.ByName(name);
         if (seq == null) { i.LiftDropped = i.Model != null; LiftSet(i); return false; }   // animationmanager.cpp:266-271: the height is 0 first
         if (!force && seq.Id == i.Sequence) return false;
@@ -3815,6 +3851,7 @@ public sealed partial class NpcLayer
     {
         frame++;
         PrepFrame();
+        ArrivedBodies();
         if (resync.Count > 0) Resync();
         if (pendingBake.Count > 0) MoveToBake();
         Now += dt;

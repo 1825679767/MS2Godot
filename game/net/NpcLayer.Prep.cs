@@ -15,7 +15,10 @@ namespace Ms2Godot.Net;
 /// <see cref="Model.Meshes"/>, which every later body of the row draws) and frees that body, and asks for its bake. The
 /// loading screen waits for them as for the npcs' bakes (one hold, one cap). A row spawned before its turn takes its prep
 /// as it is (the spawn waits for a worker still on it) and builds its body itself; after the loading screen no model is
-/// built ahead.
+/// built ahead. In a live session (<see cref="BodiesOnWorkers"/>) an npc arriving in play whose row has no model yet (one
+/// the list does not name, or whose workers still run) gets a prep of its own and waits hidden for it
+/// (<see cref="ArrivalPrep"/>, <see cref="ArrivedBodies"/>): its reads and decodes leave the packet's frame, and the body
+/// shows a few frames later.
 /// </summary>
 public sealed partial class NpcLayer
 {
@@ -365,6 +368,129 @@ public sealed partial class NpcLayer
             GD.Print($"MS2Godot npc model prep: workers read {PrepReadOff} models with {PrepClipsRead} clips and decoded {PrepDecodedOff} textures; {PrepBuilt} bodies built and {PrepClipsMade} clips made under the loading screen in {PrepMs:0} ms (longest body {PrepMaxStepMs:0} ms, clip {PrepClipMaxMs:0.0} ms), {PrepTakenBySpawn} rows taken by a spawn first; their text keys listed {KeyEffectFiles} effect files");
     }
 
+    /// <summary>Whether an npc arriving in play whose row has no model yet waits for its prep's workers (<see cref="ArrivalPrep"/>)
+    /// instead of reading and decoding its model in the packet's frame; null or false: the body is built at once.</summary>
+    public Func<bool> BodiesOnWorkers;
+    /// <summary>Ours, not the client's (it uses 1, 2, 5 and 10): the npc is hidden while its body is pending, as by the
+    /// client's reasons (root, name tag, simple shadow).</summary>
+    public const int BodyLoadingHideReason = 30;
+    /// <summary>The main thread time a frame gives the arrived bodies' builds (at least one a frame).</summary>
+    public const double ArrivalBodyMs = 4.0;
+    /// <summary>Npcs whose body waited for workers, those built, and the longest wait from the packet to the body (ms and
+    /// layer frames; also logged per npc in a live check).</summary>
+    public static int BodiesDeferred, BodiesArrived;
+    public static double BodyWaitMaxMs;
+    public static long BodyWaitMaxFrames;
+    readonly List<(int ObjectId, Inst I)> pendingBodies = new();
+
+    /// <summary>The prep an npc arriving in play waits for: its row's (started now when it has none), or null when the body is
+    /// built at once (not asked, under the loading screen, a kfm other than the row's, the model there, or the prep's workers done).</summary>
+    ModelPrep ArrivalPrep(NpcRow row, string kfm)
+    {
+        if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered() || models.ContainsKey(row.Id)) return null;
+        if (!string.Equals(kfm, row.Kfm, StringComparison.OrdinalIgnoreCase)) return null;
+        if (prepByRow.TryGetValue(row.Id, out var p)) return Prepare(p, false) ? null : p;
+        p = new ModelPrep(row);
+        prepByRow[row.Id] = p;
+        prepQueue.Enqueue(p);
+        prepLeft++;
+        Prepare(p, false);
+        return p;
+    }
+
+    /// <summary>A named play asked while the body is pending: the last one plays when it comes.</summary>
+    static void PendPlay(Inst i, string name, float speed, bool force)
+    {
+        if (string.IsNullOrEmpty(name)) return;
+        i.PendingPlay = name; i.PendingSpeed = speed; i.PendingForce = force;
+    }
+
+    /// <summary>The pending npcs whose prep's workers are done get their body, <see cref="ArrivalBodyMs"/> a frame (at least
+    /// one); npcs gone meanwhile are dropped.</summary>
+    void ArrivedBodies()
+    {
+        if (pendingBodies.Count == 0) return;
+        long t0 = Stopwatch.GetTimestamp();
+        bool any = false;
+        for (int k = 0; k < pendingBodies.Count; k++)
+        {
+            var (id, i) = pendingBodies[k];
+            if (inst.TryGetValue(id, out var cur) && cur == i && i.Pending != null)
+            {
+                var p = i.Pending;
+                var row = i.Talk?.Row ?? p.Row;
+                if (!models.ContainsKey(row.Id) && !p.Taken && !Prepare(p, false)) continue;   // its workers still run
+                if (any && Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= ArrivalBodyMs) break;
+                var m = models.TryGetValue(row.Id, out var have) ? have : p.Taken ? ModelFor(row) : TakePrep(p, false);
+                BodyArrived(i, m, row);
+                any = true;
+            }
+            pendingBodies.RemoveAt(k--);
+        }
+    }
+
+    /// <summary>
+    /// The body of a pending npc (<see cref="ArrivalPrep"/>) in place of its empty stand-in, as <see cref="ChangeModel"/> puts
+    /// a new one over a placeholder: turned to its yaw, its shadow, name tag, talk body and kept effects on it, what attached to
+    /// the stand-in meanwhile moved over; then shown (<see cref="BodyLoadingHideReason"/> off) with the spawn fade, and the
+    /// named play asked meanwhile (or its death, or Idle_A) started. A row with no model after all gets the capsule marker.
+    /// </summary>
+    void BodyArrived(Inst i, Model model, NpcRow row)
+    {
+        var stand = i.Visual;
+        i.Pending = null;
+        if (model != null)
+        {
+            i.Model = model;
+            i.Placeholder = false;
+            i.Sequence = -1; i.Playing = "";
+            int decodes0 = mb.Decodes;
+            BuildBody(i, model, row);
+            SpawnDecodes += mb.Decodes - decodes0;
+            ReleaseStaged();
+            i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
+            FieldShadows.Character(i.Root, i.Visual, FieldShadows.NpcKind(row), row.ShadowScale, 1f);
+        }
+        else
+        {
+            NoModel++;
+            i.Visual = new MeshInstance3D { Mesh = new CapsuleMesh { Radius = 30, Height = 120 }, Position = new Godot.Vector3(0, 60, 0) };
+            i.Root.AddChild(i.Visual);
+        }
+        if (stand != null && GodotObject.IsInstanceValid(stand))
+        {
+            for (int n = stand.GetChildCount(); n > 0; n--) { var c = stand.GetChild(0); stand.RemoveChild(c); i.Visual.AddChild(c); }
+            i.Root.RemoveChild(stand);
+            stand.QueueFree();
+        }
+        i.VisualBase = i.Visual.Position;
+        if (i.Talk != null) i.Talk.Body = i.Visual;
+        int kind = row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
+        if (i.KeepEffectId != 0) { StopKeepEffect(i); i.KeepEffectId = SpawnKept(row.KeepEffect, i.Visual, kind); }
+        if (i.CorpseEffectId != 0) { StopCorpseEffect(i); StartCorpseEffect(i, row); }
+        if (i.PendingRowEffects && !i.Dead) StartRowEffects(i, row);
+        i.PendingRowEffects = false;
+        if (Tags != null && model != null) { Tags.AddNpc(i.Root, i.Visual, row, i.PetAdd, i.TamingMax, i.Talk?.MaidUid ?? 0); if (i.Dead) Tags.Died(i.Root); }
+        SetHideReason(i, BodyLoadingHideReason, false);
+        if (model != null)
+        {
+            if (!i.Dead && Ms2.Net.Replay.NpcSpawnFade.Fades(row.SpawnAlphaAnimation)) StartFade(i, Ms2.Net.Replay.AlphaFade.In(Now));
+            var asked = i.PendingPlay != null ? model.Kfm.ByName(i.PendingPlay) : null;
+            if (i.Dead) PlayDeadSequence(i, row);
+            else if (asked != null) Play(i, asked.Id, i.PendingSpeed, i.PendingForce);
+            else if (model.Kfm.ByName("Idle_A") is { } idle) Play(i, idle.Id);
+            // a player added this frame first processes in the next one: posed now, the body is never drawn in its rest pose
+            if (i.Player != null && i.Player.IsPlaying()) i.Player.Advance(0);
+        }
+        i.PendingPlay = null;
+        BodiesArrived++;
+        double waitMs = Stopwatch.GetElapsedTime(i.PendingSince).TotalMilliseconds;
+        long waitFrames = frame - i.PendingFrame;
+        BodyWaitMaxMs = Math.Max(BodyWaitMaxMs, waitMs);
+        BodyWaitMaxFrames = Math.Max(BodyWaitMaxFrames, waitFrames);
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} body after {waitFrames} frames, {waitMs:0} ms");
+    }
+
     /// <summary>The field left: the workers' pixels are let go, and those of the preps not taken.</summary>
     public void DropModelPrep()
     {
@@ -373,6 +499,7 @@ public sealed partial class NpcLayer
         prepQueue.Clear();
         prepByRow.Clear();
         clipWarm.Clear();
+        pendingBodies.Clear();
         prepLeft = 0;
         ReleaseStaged();
     }
