@@ -128,7 +128,7 @@ public class SpawnedPortalModelTests
         var unnamedOx = Spawned(portals, 23, 0x10, "Eff_Com_Portal_E", out _, targetMap: 2000001, ownerName: "");
         Assert.That(SpawnedPortalModel.ResolveMinimapImage(packs, unnamedOx), Is.Null);
         var namedOx = Spawned(portals, 24, 0x10, "Eff_Com_Portal_E", out _, targetMap: 2000001, ownerName: "Host");
-        // Tria's minimap image is the one its map block names: 02000001.dds on the KMS data, a holiday variant on the Lith data
+        // Tria's minimap image is the one its map block names: 02000001.dds on the KMS data, a holiday variant on the later GMS2 build
         var triaImage = MinimapInfo.Parse(MapXBlock.Load(packs, FieldData.XBlockOf(packs, 2000001))).ImageEntry;
         Assert.That(triaImage, Does.StartWith("map/minimap/02000001"));
         Assert.That(packs.Exists(SpawnedPortalModel.ImageArchive, triaImage), Is.True);

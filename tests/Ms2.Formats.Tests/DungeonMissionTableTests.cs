@@ -95,8 +95,16 @@ public class DungeonMissionTableTests
         var used = new SortedSet<uint>();
         foreach (var room in rooms.RoomList)
             foreach (uint id in room.Missions()) used.Add(id);
-        // the later GMS2 build gates the rooms that name missions off by feature (DungeonOpenNA1810 and others are off): the 45 rooms it loads name none
-        if (used.Count == 0) Assert.Ignore("the rooms this data set loads name no missions");
+        // the later GMS2 build gates the rooms that name missions off by feature (DungeonOpenNA1810 and others are off): the 45 rooms it loads name none.
+        // Skipped there only, and only when the same table read without the feature pick still has rooms that name missions (else the reader lost them)
+        if (used.Count == 0 && DataSets.IsLaterGms2Build(packs))
+        {
+            var unpicked = new DungeonRoomTable(file => TablePath.Resolve(packs, file) is { } entry ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", entry))?.Root : null,
+                null, null, new ClientConstants(Array.Empty<KeyValuePair<string, string>>()));
+            Assert.That(unpicked.RoomList.Count(r => r.HasMissions), Is.GreaterThan(0), "no room of the table names a mission: the reader lost them");
+            Assert.Ignore("the rooms this data set's features load name no missions");
+        }
+        Assert.That(used, Is.Not.Empty, "a data set whose rooms name missions");
         var missing = used.Where(id => missions.GetMission(id) == null).ToList();
         var typeless = used.Where(id => missions.GetMission(id) is { Type: "" }).ToList();
         Assert.That(missing, Is.Empty, "mission ids a room names that the table lacks");

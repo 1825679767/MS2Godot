@@ -154,7 +154,7 @@ public class EffectFlipSlotCensusTests
         // data set is told by its locale, not by the variable that named it (a run may point MS2_DATA at the GMS2 data)
         bool gms2 = Ms2.Ui.LobbyFeatures.LocaleOf(packs) == "NA";
         // the later GMS2 build (Steam depot) is the GMS2 set with 15205 effect xmls (14780 in the 2021 set); it has 8 inactive system base flips
-        bool laterBuild = gms2 && packs.List("Xml").Count(e => e.StartsWith("effect/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)) == 15205;
+        bool laterBuild = DataSets.IsLaterGms2Build(packs);
         var inactive = new Dictionary<string, int>
         {
             ["inactive mesh base"] = 18, ["inactive mesh detail"] = 1, ["inactive mesh glow"] = 8,

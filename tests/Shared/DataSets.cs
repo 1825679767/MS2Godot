@@ -86,6 +86,12 @@ public static class DataSets
     /// condition for an assertion on KMS rows inside a test that runs on both sets.</summary>
     public static bool HoldsKmsData => Name == All[0].Name && !KmsSlotHoldsGms2Data;
 
+    /// <summary>True when <paramref name="packs"/> is the later GMS2 build (the Steam depot, after the 2021 GMS2 set): NA data whose feature
+    /// list turns LithBalance_01 on (table/feature.xml NA="47"; the 2021 set and the KMS data have no such row, so it is off there). The one
+    /// switch for an expected value that differs on that build only, told by the data, not by the variable that named it.</summary>
+    public static bool IsLaterGms2Build(Ms2.Formats.Pack.PackSet packs) =>
+        Ms2.Ui.LobbyFeatures.LocaleOf(packs) == "NA" && Ms2.Ui.LobbyFeatures.IsEnabledByName(packs, "LithBalance_01");
+
     /// <summary>For a test of what the KMS data holds: ignored when the KMS slot (MS2_DATA) names the same folder as the GMS2 slot
     /// (MS2_GMS2_DATA), the "GMS2 env" some runs use. Its expectations are KMS rows, tables or files that GMS2 data does not have, and the
     /// GMS2 build of the same fixture covers that data. A no-op in the GMS2 build and when the two slots differ.</summary>

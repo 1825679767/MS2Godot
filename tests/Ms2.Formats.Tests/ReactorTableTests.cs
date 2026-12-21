@@ -115,7 +115,7 @@ public class ReactorTableTests
             Assert.That(table.Get(10000004), Is.Null, "CN row excluded on KR");
             Assert.That(table.Get(10000005), Is.Null, "CN/NA row excluded on KR");
         }
-        else if (locale == "NA" && table.Get(10000000) != null)
+        else if (locale == "NA" && DataSets.IsLaterGms2Build(packs))
         {
             // the later GMS2 build gives the flower pot rows (10000000, 10000001) the NA locale too
             Assert.That(table.Count, Is.EqualTo(4), "only NA rows 10000000, 10000001, 10000002 and 10000005");

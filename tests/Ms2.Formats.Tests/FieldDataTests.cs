@@ -273,7 +273,7 @@ public class FieldDataTests
         TestContext.WriteLine($"{DataSets.Var}: {rows} fields; cameraExtraDistance {string.Join(", ", extra.Select(e => $"{e.Key}={e.Value}"))}; "
             + $"useFileSetting {string.Join(", ", fileSetting)}");
         // the later GMS2 build (Steam depot, 1204 fields) has none of the test/event fields; 2000207, 2000426 and 9090001 read the camera file
-        if (set == "MS2_GMS2_DATA" && rows == 1204) (extraRows, extraSum, fileSettings) = (1, 1000f, "2000207,2000426,9090001");
+        if (DataSets.IsLaterGms2Build(packs)) (extraRows, extraSum, fileSettings) = (1, 1000f, "2000207,2000426,9090001");
         Assert.That(extra[62000000], Is.EqualTo(1000f));                       // the house field
         Assert.That(extra.Count, Is.EqualTo(extraRows));
         Assert.That(extra.Values.Sum(), Is.EqualTo(extraSum));

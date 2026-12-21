@@ -149,7 +149,7 @@ public class DayNightTests
     }
 
     [Test] [GameData("kms")] public void KmsFields() => Census("MS2_DATA", 150);
-    [Test] [GameData("gms2")] public void Gms2Fields() => Census("MS2_GMS2_DATA", 140);   // the 2021 set takes 151 or more fields, the later Steam build 149: the floor is a sanity bound, not a pin
+    [Test] [GameData("gms2")] public void Gms2Fields() => Census("MS2_GMS2_DATA", 150);
 
     /// <summary>Every field of the table through the rule: the home towns are in, no dungeon, home, pvp or shadow world field
     /// is, and every misfit is a field the rest of the rule takes (so the table holds no stale row).</summary>
@@ -175,6 +175,8 @@ public class DayNightTests
         TestContext.Progress.WriteLine($"{variable}: {taken.Count} of {fields} fields; by continent "
             + string.Join(", ", taken.GroupBy(f => f.ContinentCode).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
             + "; by map type " + string.Join(", ", taken.GroupBy(f => f.MapType).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
+        // the later GMS2 build (Steam depot) takes 149: its feature list gates more fields off
+        if (DataSets.IsLaterGms2Build(packs)) atLeast = 140;
         Assert.That(taken.Count, Is.GreaterThan(atLeast));
         Assert.That(taken.Select(f => f.Id), Does.Contain(2000001));                         // Tria
         Assert.That(taken.All(f => f.MapType is 1 or 2 or 4 && f.ContinentCode != 202), Is.True);

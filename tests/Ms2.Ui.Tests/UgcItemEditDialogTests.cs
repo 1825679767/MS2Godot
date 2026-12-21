@@ -351,7 +351,7 @@ public class UgcItemEditDialogTests
     /// <summary>The design sale event (GameEventSaleUGCDesign, CGameRule::GetSaleUgcDesignRate): every visible design row of the
     /// table (SetDesignPrice, uiugcitemeditdialog.cpp:1000-1016) prices its sale price under the rate, FUN_14088df20(rate, 10000,
     /// sale price), shows the list price once that differs and carries eventSale; the make (GetDesignPrice :1628) charges the
-    /// same number. At the KMS server table's last rate (8000): 130 KMS rows, 126 GMS2 rows.</summary>
+    /// same number. At the KMS server table's last rate (8000): 130 KMS rows, 126 GMS2 rows (127 on the later GMS2 build).</summary>
     [GameData]
     [Test] public void ADesignSaleEventPricesEveryDesignRowAndTheMake() {
         var r = new Rig();
@@ -370,7 +370,7 @@ public class UgcItemEditDialogTests
             Assert.That((string)row["salePrice"], Does.Contain(sale.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)), "design " + d.ItemId);
             Assert.That(row["price"], Is.EqualTo(d.Price != sale ? AchieveTexts.Group(d.Price) : ""), "design " + d.ItemId);
         }
-        Assert.That(rows, Is.EqualTo(DataSets.HoldsKmsData ? 130 : 126), "visible designs with a row: the data changed");
+        Assert.That(rows, Is.EqualTo(DataSets.HoldsKmsData ? 130 : DataSets.IsLaterGms2Build(packs) ? 127 : 126), "visible designs with a row: the data changed");
 
         r.Ready();
         int count = r.Count;

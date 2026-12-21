@@ -41,8 +41,8 @@ public class EffectBirdLerpTests
         int parts = 0, xmls = 0, bad = 0, delayed = 0;
         var report = new List<string>();
         var effectXmls = packs.List("Xml").Where(e => e.StartsWith("effect/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(e => e, StringComparer.Ordinal).ToList();
-        // the later GMS2 build (Steam depot, 15205 effect xmls, 14780 in the 2021 set) has five more lerp parts in five more xmls
-        if (variable == "MS2_GMS2_DATA" && effectXmls.Count == 15205) (expectParts, expectXmls) = (94, 39);
+        // the later GMS2 build (Steam depot, 15205 effect xmls, 14780 in the 2021 set) has five more lerp parts in five more xmls, whichever variable names it
+        if (DataSets.IsLaterGms2Build(packs)) (expectParts, expectXmls) = (94, 39);
         foreach (var entry in effectXmls)
         {
             XDocument x;

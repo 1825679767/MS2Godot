@@ -171,7 +171,7 @@ public class ItemIdleParticleSweepTests
         // unlimited set does not draw (the dagger's and throwing star's numbered shapes)
         Assert.That(missingGlow.Where(m => m.Contains(" shape 1:", StringComparison.Ordinal) || m.Contains("limit break 0", StringComparison.Ordinal)), Is.Empty);
         // the later build (Steam depot) names five the data lacks: three fishing rod nifs its effect package does not hold and two effect files that do not exist
-        Assert.That(gaps.Count, Is.LessThanOrEqualTo(5), "the fishing rods' rod nifs and the effect files the data names but does not hold");
+        Assert.That(gaps.Count, Is.LessThanOrEqualTo(DataSets.IsLaterGms2Build(packs) ? 5 : 4), "the fishing rods' rod nifs and the effect files the data names but does not hold");
         Assert.That(count.GetValueOrDefault("glow nif part emits"), Is.GreaterThan(0));
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
     }
