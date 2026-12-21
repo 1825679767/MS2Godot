@@ -1373,6 +1373,16 @@ public static class Settings
     }
     static int? combatVolume;
 
+    /// <summary>Port extension, the Sound tab's night mode: a compressor on the Master bus (<see cref="Ms2Godot.NightMode"/>),
+    /// so loud hits do not drown speech at a low volume. Off by default (the sound before the option);
+    /// [render] night_mode=true or MS2_NIGHT_MODE=1 turns it on.</summary>
+    public static bool NightMode
+    {
+        get => nightMode ??= RenderFlag(Ms2.Formats.Options.NightModeOptions.Key, false);
+        set => nightMode = value;
+    }
+    static bool? nightMode;
+
     /// <summary>
     /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
     /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
@@ -1562,6 +1572,7 @@ public static class Settings
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
+        "night_mode" => "MS2_NIGHT_MODE",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
@@ -1730,6 +1741,7 @@ public static class Settings
         bgFrameLimit = null;
         bgVolume = null;
         combatVolume = null;
+        nightMode = null;
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
@@ -1806,6 +1818,7 @@ public static class Settings
         RendererSettings.ApplyEffectOpacity();
         global::Ms2Godot.HdrOutput.Apply();
         SoundBuses.ApplyCombatVolume();
+        global::Ms2Godot.NightMode.Apply();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
         Ui.UiScale.SetExtraScale(UiScale);

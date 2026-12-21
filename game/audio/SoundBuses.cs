@@ -57,6 +57,7 @@ public static class SoundBuses
         mix.SetCombatVolume(Settings.CombatVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
+        NightMode.Apply();
     }
 
     /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume and background volume scale) on the buses when it

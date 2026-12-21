@@ -272,7 +272,7 @@ public class GameOptionDialogTests
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
                 "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
-                    or "bg_frame_limit_on"
+                    or "bg_frame_limit_on" or "night_mode"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
@@ -2852,6 +2852,7 @@ public class GameOptionDialogTests
             // Sound
             ["bg_volume"] = OwnOptionTab.Sound,
             ["combat_volume"] = OwnOptionTab.Sound,
+            ["night_mode"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,

@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -146,6 +146,7 @@ public partial class ExperimentalOptionsDriver : Node
         "rt_shadows" => Settings.RtShadows,
         "screenshot_png" => Settings.ScreenshotPng,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        "night_mode" => Settings.NightMode,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
         _ => Settings.RtAo,
@@ -362,6 +363,13 @@ public partial class ExperimentalOptionsDriver : Node
             if (InForce(key) != on) Fail($"{where}: {key} in force is {InForce(key)}, not {on}");
             if (!Stored(key, out bool s) || s != on) Fail($"{where}: settings.cfg [render] {key} is {(Stored(key, out _) ? s.ToString() : "missing")}, not {on}");
         }
+    }
+
+    // night mode is the compressor first on the Master bus while on, and no compressor of ours while off
+    void NightModeOnMaster(string where, bool want)
+    {
+        if (NightMode.On != want) Fail($"{where}: night mode compressor on Master is {NightMode.On}, want {want}");
+        else if (want && NightMode.Index() != 0) Fail($"{where}: night mode compressor at Master effect {NightMode.Index()}, want 0");
     }
 
     void CheckStoredInts(string where, bool changed)
@@ -615,6 +623,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (Settings.HdrPaperWhiteNits != 260f || !hasPw || pw != 260f)
             Fail($"OK: hdr_paper_white_nits in force={Settings.HdrPaperWhiteNits}, stored={(hasPw ? pw.ToString() : "missing")}, want 260");
         CheckStoredInts("OK", true);
+        NightModeOnMaster("OK", true);
         PathTracingStays("OK", true);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("OK with only our settings changed rewrote the option file with other bytes");
         string xmlText = System.Text.Encoding.UTF8.GetString(OptionFile());
@@ -637,10 +646,13 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(SliderControl("hdr_peak_nits"), 1800f);
         await Select(o, 0, 0);
         c.SetValue(Control("camera_fov"), 5f);
+        await Select(o, 2, 0);   // Sound
+        c.SetSelected(Control("night_mode"), false);
         await Close("cancel", o);
         CheckStored("cancel", allOn);
         if (Settings.HdrPeakNits != 1400f) Fail($"cancel: hdr_peak_nits changed to {Settings.HdrPeakNits}, want 1400");
         CheckStoredInts("cancel", true);
+        NightModeOnMaster("cancel", true);
 
         // Reset all pages (ResetPages(0)), OK: all off and sliders/ints back to defaults
         o = await OpenDialog("reset");
@@ -660,6 +672,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (Settings.HdrPeakNits != HdrDisplay.DefaultPeakNits || Settings.HdrPaperWhiteNits != HdrDisplay.DefaultPaperWhiteNits)
             Fail($"reset save: peak={Settings.HdrPeakNits} paperWhite={Settings.HdrPaperWhiteNits}");
         CheckStoredInts("reset", false);
+        NightModeOnMaster("reset", false);
         PathTracingStays("reset", false);
         await Close("reset", o);
 
@@ -748,6 +761,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "frame_limit", "75");
             cfg.SetValue("render", "bg_volume", 40);
             cfg.SetValue("render", "combat_volume", 30);
+            cfg.SetValue("render", "night_mode", true);
             cfg.SetValue("render", "ui_scale", 130);
             cfg.SetValue("render", "hdr_peak_nits", 1200f);
             cfg.SetValue("render", "view_distance", 200);
@@ -764,6 +778,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (SoundMix.Shared.BackgroundVolumePercent != 40) Fail($"reload: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, want 40");
             if (SoundMix.Shared.CombatVolumePercent != 30) Fail($"reload: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}, want 30");
             if (AudioServer.GetBusIndex(SoundBuses.Combat) < 0 || System.MathF.Abs(SoundBuses.BusGain(SoundBuses.Combat) - 0.3f) > 0.01f) Fail($"reload: combat bus gain is {SoundBuses.BusGain(SoundBuses.Combat)}, want 0.3");
+            NightModeOnMaster("reload", true);
             if (UiScale.ExtraScalePercent != 130) Fail($"reload: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}, want 130");
             if (UiScale.HudMaxAspect != 16) Fail($"reload: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}, want 16");
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
@@ -778,6 +793,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "frame_limit", "off");
             cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
             cfg.SetValue("render", "combat_volume", SoundMix.DefaultCombatVolume);
+            cfg.SetValue("render", "night_mode", false);
             cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
             cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
@@ -793,6 +809,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (Engine.MaxFps != 0) Fail($"reload restore: Engine.MaxFps is {Engine.MaxFps}, want 0");
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
             if (SoundMix.Shared.CombatVolumePercent != SoundMix.DefaultCombatVolume) Fail($"reload restore: CombatVolumePercent is {SoundMix.Shared.CombatVolumePercent}");
+            NightModeOnMaster("reload restore", false);
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");

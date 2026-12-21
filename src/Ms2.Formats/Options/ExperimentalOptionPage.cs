@@ -862,6 +862,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Slide("combat_volume", "m_combatVolume", "Combat volume",
                 "Skills, hits and monsters. Applies at once.",
                 SoundMix.DefaultCombatVolume, SoundMix.MinCombatVolume, SoundMix.MaxCombatVolume, 5, "%"),
+            B(NightModeOptions.Key, "m_nightMode", "Night mode",
+                "Softens loud hits so speech stays clear. Applies at once."),
         }),
 
         // ---- Camera (CameraOptionPage) ----
