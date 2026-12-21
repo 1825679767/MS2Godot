@@ -593,6 +593,27 @@ public class BlackMarketDialogTests
         Assert.That(r.Sent, Is.Empty, "the confirms send nothing before a yes");
     }
 
+    /// <summary>FUN_140f12d40 (uiblackmarketpage.cpp:1380-1396): a new own product plays the ready sound even when its row data
+    /// does not build (no item), and shows the item message 0x943 only with an item.</summary>
+    [GameData]
+    [Test]
+    public void ANewOwnProductPlaysTheReadySoundEvenWithoutItsRow()
+    {
+        var r = new Rig();
+        var sounds = new List<string>();
+        var messages = new List<string>();
+        r.C.Sound = sounds.Add;
+        r.C.ItemMessage = (_, m) => messages.Add(m);
+        r.C.OnCallback("onChangeTab", new object[] { 1 });
+        var bare = r.Product(4, seller: 77);
+        bare.Item = null;
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnAdded(bare));
+        Assert.That((sounds.ToArray(), messages.Count), Is.EqualTo((new[] { "BlackMarket_Ready" }, 0)), "no row, no item: the sound only");
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnAdded(r.Product(5, seller: 77)));
+        Assert.That((sounds.Count, messages.ToArray()), Is.EqualTo((2, new[] { "#943" })));
+        Assert.That(r.Sent, Is.Empty);
+    }
+
     [GameData]
     [Test]
     public void ASlotDropAsksForItsReferencePriceOnce()

@@ -1792,13 +1792,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             Host.Invoke("buildOwnerItemList", OwnRows(own));
         }
 
-        /// <summary>FUN_140f12d40: registItemComplete of the row, the item message 0x943, the ready sound.</summary>
+        /// <summary>FUN_140f12d40 (uiblackmarketpage.cpp:1380-1396): registItemComplete of the row when its data builds, then
+        /// whether it did or not the item message 0x943, the ready sound and the filled flag. A product without an item gets
+        /// no message here: the client's ShowItemMessageBox would take its null item.</summary>
         public void OwnAdded(BlackMarketEntry e)
         {
             if (Host?.Entity == null || e == null || !shown) return;
             var obj = new Dictionary<string, object>();
-            if (!d.Row(obj, e, true)) return;
-            e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
+            if (d.Row(obj, e, true)) e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
             if (e.Item != null) d.ItemMessage(e.Item, ClientFormat.Format(d.Common(0x943), d.SellEndDay()));
             d.Sound("BlackMarket_Ready");
             filled = true;
