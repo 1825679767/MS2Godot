@@ -304,7 +304,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on" or "night_mode"
                     or "headphone_spatial_audio"
                     or "frame_rate_loss"
-                    or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" or "screen_reader"
+                    or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" or "screen_reader" or "reduce_ui_motion"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y" or "pad_dead_zone" or "pad_rumble_strength" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "meso_pickup_sum"
@@ -3293,6 +3293,7 @@ public class GameOptionDialogTests
             ["tts_voice"] = OwnOptionTab.Accessibility,
             ["tts_rate"] = OwnOptionTab.Accessibility,
             ["reduce_flashing"] = OwnOptionTab.Accessibility,
+            ["reduce_ui_motion"] = OwnOptionTab.Accessibility,
             ["colour_blind"] = OwnOptionTab.Accessibility,
             // Community
             ["chat_timestamps"] = OwnOptionTab.Community,
@@ -3346,7 +3347,7 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Screenshots", "Client", "Housing" }),
             "no Movement or Accessibility section left on Interface, and its client rows under one Client header");
-        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-speech", "Vision" }));
+        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-speech", "Vision", "Motion" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(d.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == ExperimentalOptionPage.ControlOf("damage_text_scale")), Is.True, "Battle keeps the damage text size");
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
@@ -3442,6 +3443,38 @@ public class GameOptionDialogTests
         d.Call("OnSave");
         foreach (var s in tabSamples)
             Assert.That(s.IsChanged(), Is.False, $"ResetPages(0) restored {s.Tab} ({s.Key}) to default");
+    }
+
+    /// <summary>Accessibility > Motion: Reduce UI motion is off by default, saves on, and the page reset puts it back
+    /// to off; cancel leaves the store untouched.</summary>
+    [Test]
+    public void ReduceUiMotionSavesCancelsAndResetsToOff()
+    {
+        var store = new FullTabStore();
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new AccessibilityOptionPage(store));
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+        Assert.That(store.Get("reduce_ui_motion"), Is.False, "default off");
+
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        h.T.Selected["m_reduceUiMotion"] = true;
+        d.Call("OnCloseTab");
+        d.DropAllChanges();
+        Assert.That(store.Get("reduce_ui_motion"), Is.False, "cancel does not write");
+        Assert.That(store.Saves, Is.Empty);
+
+        d.Call("OnOpenTab", 13);
+        h.T.Selected["m_reduceUiMotion"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Get("reduce_ui_motion"), Is.True, "save writes on");
+
+        d.Call("OnOpenTab", 13);
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Get("reduce_ui_motion"), Is.False, "Accessibility page reset restores off");
     }
 
     /// <summary>Hidden bools, float sliders, and int controls with non-zero defaults stay clean on Reset and never

@@ -57,6 +57,46 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     /// </summary>
     public bool OriginalToasts;
 
+    /// <summary>Reduce UI motion (our option, the client has none), read as each toast starts: true starts the toast at
+    /// <see cref="TitleSettledFrame"/>, so its scale-in and fade-in are skipped and it shows at its end state at once. The
+    /// rest of its timeline (the glow behind it, the fade-out, the end frame's onRewardComplete) plays as before.</summary>
+    public Func<bool> ReduceMotion;
+
+    /// <summary>
+    /// The 0-based frame a toast clip's content has come in by: the frame after the first run of timeline moves of its
+    /// "title" placement (UIRewardNotify_icon and _exp: moves on frames 6-19, so 20; the merat, skill, stamp, fishing and
+    /// achievement toasts: 1-14, so 15). -1 when the clip has no title placement, the title never moves, or the run ends
+    /// past the first half of the clip: the box opening and the skill point notice have no title, their motion is the toast.
+    /// Every frame script of the toasts is on a later frame (frame 99 and 120), so none is skipped.
+    /// </summary>
+    public static int TitleSettledFrame(IReadOnlyList<System.Text.Json.Nodes.JsonObject> placements, int frames)
+    {
+        if (placements == null) return -1;
+        for (int i = 0; i < placements.Count; i++)
+        {
+            var pl = placements[i];
+            if (!(pl["name"] is System.Text.Json.Nodes.JsonValue nv && nv.TryGetValue<string>(out var n) && n == "title") || pl["moves"] is not System.Text.Json.Nodes.JsonArray moves || moves.Count == 0)
+                continue;
+            int end = -1;
+            for (int j = 0; j < moves.Count; j++)
+            {
+                int f = Ms2.Avm2.Flash.J.Iv(moves[j]?["frame"]);
+                if (end >= 0 && f != end + 1) break;
+                end = f;
+            }
+            return end >= 0 && end + 1 < frames / 2 ? end + 1 : -1;
+        }
+        return -1;
+    }
+
+    /// <summary>The shown toast jumps to <see cref="TitleSettledFrame"/> when it is still before it.</summary>
+    void SkipToastIntro()
+    {
+        if (Host?.Entity == null || Host.Get(Host.Entity, "m_notify") is not Ms2.Avm2.Flash.AsMovieClip clip || clip.TL == null) return;
+        int f = TitleSettledFrame(clip.TL.Placements, clip.TL.Frames);
+        if (f > clip.Frame) Host.Invoke(clip, "gotoAndPlay", (double)(f + 1));
+    }
+
     /// <summary>How long a toast shows before a waiting one replaces it; the movie's own toasts run about 2 s.</summary>
     public const int QuickShowMs = 1000, BusyShowMs = 600, SkillLevelUpShowMs = 3000;
 
@@ -483,11 +523,13 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
 
     string Key(string key, long count) => ClientFormat.Format(Model.Tables.Common(key), count);
 
-    /// <summary>vfunc_28: "onReward" with type "achieve" plays system_Trophy_Hero; "onSkillLevelUp" opens 0x4f2d.</summary>
+    /// <summary>vfunc_28: "onReward" with type "achieve" plays system_Trophy_Hero; "onSkillLevelUp" opens 0x4f2d. With
+    /// <see cref="ReduceMotion"/> the toast "onReward" names is started at its end state first.</summary>
     public override bool OnCallback(string name, object[] args)
     {
         if (string.Equals(name, "onReward", StringComparison.OrdinalIgnoreCase))
         {
+            if (ReduceMotion?.Invoke() == true) SkipToastIntro();   // the movie calls this right after m_notify.play()
             if (args is { Length: > 0 } && args[0] as string == "achieve") Sound?.Invoke("system_Trophy_Hero");
             return true;
         }

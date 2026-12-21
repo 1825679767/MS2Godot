@@ -136,6 +136,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts_chat" => Settings.TtsChat,
         "readable_font" => Settings.ReadableFont,
         "reduce_flashing" => Settings.ReduceFlashing,
+        "reduce_ui_motion" => Settings.ReduceUiMotion,
         "screen_reader" => Settings.ScreenReader,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
@@ -291,6 +292,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
             case "readable_font": Settings.ReadableFont = on; break;
             case "reduce_flashing": Settings.ReduceFlashing = on; break;
+            case "reduce_ui_motion": Settings.ReduceUiMotion = on; break;
             case "screen_reader": Settings.ScreenReader = on; ScreenReaderLayer.Sync(); break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;

@@ -241,6 +241,36 @@ public partial class UiWindowMotionScrollDriver : Node
             }
             Settings.WindowAnimation = WindowAnimationMode.Classic;
 
+            // ---- 3b. Reduce UI motion: Classic chosen, but windows open and close at their end state ----
+            Settings.ReduceUiMotion = true;
+            Invoke(hud, "OpenQuestLog", 0);
+            var qReduce = (MovieDialog)GetField(hud, "questLog");
+            if (qReduce == null || !qReduce.Loaded) Fail("Reduce UI motion: quest log failed to open");
+            else
+            {
+                if (!Rt.IsNullish(Slot(qReduce.Host.Entity, "m_openTween"))) Fail("Reduce UI motion created m_openTween under Classic");
+                double alpha = Rt.ToNumber(qReduce.Host.Get(qReduce.Host.Entity, "alpha"));
+                if (Math.Abs(alpha - 1.0) > 0.01) Fail($"Reduce UI motion alpha expected 1, got {alpha}");
+                await Frames(1);
+                await Shot("reduce_motion_frame0");
+                qReduce.Host.Controller.Close();
+                if (!qReduce.Host.Controller.IsClosed) Fail("Reduce UI motion Close was not synchronous");
+                await Frames(2);
+            }
+            Settings.ReduceUiMotion = false;
+            Invoke(hud, "OpenQuestLog", 0);
+            var qBack = (MovieDialog)GetField(hud, "questLog");
+            if (qBack == null || !qBack.Loaded) Fail("Reduce UI motion off: quest log failed to open");
+            else
+            {
+                var tb = Slot(qBack.Host.Entity, "m_openTween");
+                double db = Rt.IsNullish(tb) ? -1 : Rt.ToNumber(qBack.Host.Get(tb, "duration"));
+                if (Math.Abs(db - 160.0) > 0.1) Fail($"Reduce UI motion off: Classic m_openTween.duration expected 160, got {db}");
+                await Frames(20);
+                qBack.Host.Controller.CloseAtOnce();
+                await Frames(2);
+            }
+
             // ---- 4. P11: Uniform UI scroll speed & faster held scrollbar arrows ----
             Settings.WindowAnimation = WindowAnimationMode.Instant;
             Invoke(hud, "OpenInventory");

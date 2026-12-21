@@ -77,4 +77,12 @@ public static class WindowMotionOptions
                 return WindowAnimationMode.Classic;
         }
     }
+
+    /// <summary>The Accessibility key that makes every window open and close at its end state.</summary>
+    public const string ReduceMotionKey = "reduce_ui_motion";
+
+    /// <summary>The window animation in use: Instant while Reduce UI motion is on, else the chosen preset (the
+    /// preset itself stays stored, so turning Reduce UI motion off brings it back).</summary>
+    public static WindowAnimationMode Effective(WindowAnimationMode chosen, bool reduceMotion) =>
+        reduceMotion ? WindowAnimationMode.Instant : chosen;
 }

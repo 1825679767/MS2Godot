@@ -609,6 +609,16 @@ public static class Settings
     }
     static bool? reduceFlashing;
 
+    /// <summary>Windows open and close at their end state (no slide or fade), the native menu list appears at once and the
+    /// native skill list skips its slide-in, reward toasts start with their content in place. msgbox_close_fade stays its own option. Off by default;
+    /// MS2_REDUCE_UI_MOTION=1 or [accessibility] reduce_ui_motion=true turns it on.</summary>
+    public static bool ReduceUiMotion
+    {
+        get => reduceUiMotion ??= AccessibilityFlag("reduce_ui_motion", false);
+        set => reduceUiMotion = value;
+    }
+    static bool? reduceUiMotion;
+
     /// <summary>Reads menus aloud: Tab moves a focus over the open window's controls, each read on focus (through the
     /// system screen reader when one runs, else the system voice). Off by default; MS2_SCREEN_READER=1 or
     /// [accessibility] screen_reader=true turns it on.</summary>
@@ -630,6 +640,7 @@ public static class Settings
         "readable_font" => "MS2_READABLE_FONT",
         "text_size" => "MS2_TEXT_SIZE",
         "reduce_flashing" => "MS2_REDUCE_FLASHING",
+        "reduce_ui_motion" => "MS2_REDUCE_UI_MOTION",
         "screen_reader" => "MS2_SCREEN_READER",
         _ => null,
     };
@@ -2035,6 +2046,7 @@ public static class Settings
         readableFont = null;
         textSize = null;
         reduceFlashing = null;
+        reduceUiMotion = null;
         screenReader = null;
         UiFontRevision++;
         discordPresence = null;

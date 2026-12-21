@@ -41,7 +41,8 @@ public partial class MovieDialog : Node2D
     public static readonly System.Collections.Generic.List<UiController> Live = new();
 
     static bool ReadWindowEdgeSnap() => Settings.WindowEdgeSnap;
-    static Ms2.Formats.Options.WindowAnimationMode ReadWindowAnimation() => Settings.WindowAnimation;
+    static Ms2.Formats.Options.WindowAnimationMode ReadWindowAnimation() =>
+        Ms2.Formats.Options.WindowMotionOptions.Effective(Settings.WindowAnimation, Settings.ReduceUiMotion);
     static int ReadUiScrollSpeed() => Settings.UiScrollSpeed;
 
     static void CollectSiblingDialogs(UiController self, System.Collections.Generic.List<DialogRect> dst)

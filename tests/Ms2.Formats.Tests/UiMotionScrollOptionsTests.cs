@@ -81,6 +81,25 @@ public class UiMotionScrollOptionsTests
     }
 
     [Test]
+    public void ReduceUiMotionForcesInstantAndDefaultsOffOnAccessibility()
+    {
+        foreach (var m in new[] { WindowAnimationMode.Classic, WindowAnimationMode.Snappy, WindowAnimationMode.Instant })
+        {
+            Assert.That(WindowMotionOptions.Effective(m, false), Is.EqualTo(m), $"off keeps {m}");
+            Assert.That(WindowMotionOptions.Effective(m, true), Is.EqualTo(WindowAnimationMode.Instant), $"on forces Instant over {m}");
+        }
+        Assert.That(ExperimentalOptionPage.DefaultOf(WindowMotionOptions.ReduceMotionKey), Is.False, "Reduce UI motion defaults to off");
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.ReduceMotionKey), Is.EqualTo(OwnOptionTab.Accessibility));
+        var store = new StubStore();
+        var expPage = new ExperimentalOptionPage(store);
+        var slice = new OwnOptionSlice(OwnOptionTab.Accessibility, store);
+        Assert.That(expPage.Has(WindowMotionOptions.ReduceMotionKey), Is.False, "reduce_ui_motion belongs on Accessibility, not Experimental");
+        Assert.That(slice.Has(WindowMotionOptions.ReduceMotionKey), Is.True);
+        Assert.That(slice.Value(WindowMotionOptions.ReduceMotionKey), Is.False);
+        Assert.That(slice.Has("msgbox_close_fade"), Is.False, "msgbox_close_fade stays its own row, not under Motion");
+    }
+
+    [Test]
     public void UiScrollOptionsRoundTripAndPageHasClassicDefault()
     {
         Assert.That(UiScrollOptions.Parse("1", out bool k1), Is.EqualTo(1));

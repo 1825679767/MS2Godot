@@ -59,6 +59,7 @@ public partial class NativeHudScene : Node
             var track = NativeUi.Art.Track(movie, sym, $"__id{4 + i}_", 1, 15);
             if (track.Count == 0) continue;
             var slot = slots[i];
+            if (Settings.ReduceUiMotion) { slot.Position = track[^1].Item1.Origin; slot.Modulate = new Color(1, 1, 1, track[^1].Item2); continue; }
             var tw = slot.CreateTween().SetIgnoreTimeScale();
             foreach (var (xf, a) in track)
             {

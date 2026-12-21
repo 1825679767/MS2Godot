@@ -1199,6 +1199,11 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
         }),
+        (OwnOptionTab.Accessibility, "Motion", new[]
+        {
+            B("reduce_ui_motion", "m_reduceUiMotion", "Reduce UI motion",
+                "Windows and toasts skip slides and fades. Applies at once."),
+        }),
 
         // ---- Community (CommunityOptionPage) ----
         (OwnOptionTab.Community, "Chat", new[]
