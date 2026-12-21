@@ -121,15 +121,14 @@ public class CombatOptionsTests
         var store = new Store { Choices = { ["low_hp_urgency"] = 2 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        dialog.AddOwnPages(store);
         dialog.OnLoadComplete();
-        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
+        var battle = dialog.ExtrasOf(OwnOptionTab.Combat);
 
         Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_lowHpUrgency"), Is.True);
 
-        dialog.Call("OnOpenTab", 4);
-        dialog.Call("OnTabInit", 4);
+        GameOptionDialogTests.Show(dialog, OwnOptionTab.Combat);
         Assert.That(host.T.Index["m_lowHpUrgency"], Is.EqualTo(2));
         host.T.Index["m_lowHpUrgency"] = 1;
         dialog.Call("OnSave");
@@ -164,17 +163,16 @@ public class CombatOptionsTests
         var store = new Store { Bools = { ["buff_expiring_pulse"] = true }, Choices = { ["boss_debuff_filter"] = 3 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        dialog.AddOwnPages(store);
         dialog.OnLoadComplete();
-        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
+        var battle = dialog.ExtrasOf(OwnOptionTab.Combat);
 
         // Check boxes and dropdowns in the Combat group merge under ONE "Combat" header on Battle
         Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Check && r.Name == "m_buffExpiringPulse"), Is.True);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_bossDebuffFilter"), Is.True);
 
-        dialog.Call("OnOpenTab", 4);
-        dialog.Call("OnTabInit", 4);
+        GameOptionDialogTests.Show(dialog, OwnOptionTab.Combat);
         Assert.That(host.T.Selected["m_buffExpiringPulse"], Is.True);
         Assert.That(host.T.Index["m_bossDebuffFilter"], Is.EqualTo(3));
 
@@ -190,10 +188,10 @@ public class CombatOptionsTests
     }
 
     [Test]
-    public void BattleTabGroupsCombatOptionsUnderOneCombatHeaderDefaultOff()
+    public void CombatPageGroupsCombatOptionsUnderOneCombatHeaderDefaultOff()
     {
         var store = new FakeStore();
-        var slice = new OwnOptionSlice(OwnOptionTab.Battle, store);
+        var slice = new OwnOptionSlice(OwnOptionTab.Combat, store);
 
         // Single "Combat" header containing both checkboxes and the cooldown-ready dropdown
         var headers = slice.Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToList();

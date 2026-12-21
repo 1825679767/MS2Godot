@@ -211,37 +211,65 @@ public class GameOptionDialogTests
         }
     }
 
-    static (GameOptionDialog, FakeHost, ExperimentalOptionPage, Store) OpenWithOwn(int movieIndex, Store store = null)
+    /// <summary>The Graphics list's Lighting entry (the path tracing rows) on its own, as one page of ours.</summary>
+    internal static OwnOptionPage LightingPage(IExperimentalStore store) =>
+        new OwnEntryPage(OwnPages.Entries.Single(e => e.Tab == OwnOptionTab.Lighting), store);
+
+    /// <summary>The game's pages of ours (<see cref="GameOptionDialog.AddOwnPages"/>) on one store; the page returned is
+    /// the Lighting entry.</summary>
+    static (GameOptionDialog, FakeHost, OwnOptionPage, Store) OpenWithOwn(int movieIndex, Store store = null)
     {
         var h = new FakeHost { OwnTabIndex = movieIndex };
         var d = new GameOptionDialog(h);
-        var page = new ExperimentalOptionPage(store ??= new Store());
+        d.AddOwnPages(store ??= new Store());
+        d.OnLoadComplete();
+        return (d, h, (OwnOptionPage)d.PageOf(OwnOptionTab.Lighting), store);
+    }
+
+    /// <summary>As <see cref="OpenWithOwn"/>, with the Accessibility page too.</summary>
+    static (GameOptionDialog, FakeHost, AccessibilityOptionPage, OwnOptionPage, Store) OpenWithBoth(int movieIndex, Store store = null)
+    {
+        var (d, h, lighting, s) = OpenWithOwn(movieIndex, store);
+        return (d, h, (AccessibilityOptionPage)d.PageOf(OwnOptionTab.Accessibility), lighting, s);
+    }
+
+    /// <summary>Opens the page that shows <paramref name="tab"/>'s rows, by its movie index, and returns that index.</summary>
+    internal static int Show(GameOptionDialog d, OwnOptionTab tab)
+    {
+        int index = d.MovieIndexOf(d.PageOf(tab));
+        d.Call("OnOpenTab", index);
+        d.Call("OnTabInit", index);
+        return index;
+    }
+
+    /// <summary>Opens <paramref name="tab"/>'s page again without its first fill (OnOpenTab only).</summary>
+    internal static int Reopen(GameOptionDialog d, OwnOptionTab tab)
+    {
+        int index = d.MovieIndexOf(d.PageOf(tab));
+        d.Call("OnOpenTab", index);
+        return index;
+    }
+
+    /// <summary>Our own page sits at the movie index the host gives it; the client's pages keep theirs (the account tab
+    /// after it moves up one), and the store is not read until the page fills.</summary>
+    static (GameOptionDialog, FakeHost, OwnOptionPage, Store) OpenWithLighting(int movieIndex)
+    {
+        var h = new FakeHost { OwnTabIndex = movieIndex };
+        var d = new GameOptionDialog(h);
+        var store = new Store();
+        var page = LightingPage(store);
         d.AddOwnPage(page);
         d.OnLoadComplete();
         return (d, h, page, store);
     }
 
-    /// <summary>The game's order: our Accessibility page, then Experimental, on one store.</summary>
-    static (GameOptionDialog, FakeHost, AccessibilityOptionPage, ExperimentalOptionPage, Store) OpenWithBoth(int movieIndex, Store store = null)
-    {
-        var h = new FakeHost { OwnTabIndex = movieIndex };
-        var d = new GameOptionDialog(h);
-        var acc = new AccessibilityOptionPage(store ??= new Store());
-        var exp = new ExperimentalOptionPage(store);
-        d.AddOwnPage(acc);
-        d.AddOwnPage(exp);
-        d.OnLoadComplete();
-        return (d, h, acc, exp, store);
-    }
-
-    /// <summary>Our own page sits at the movie index the host gives it; the client's pages keep theirs (the account tab
-    /// after it moves up one), and the store is not read until the page fills.</summary>
     [Test]
     public void OwnPageTakesTheMovieIndex()
     {
-        var (d, h, page, store) = OpenWithOwn(13);
-        Assert.That(h.Log, Does.Contain("owntab Experimental"));
-        Assert.That(d.OwnIndex, Is.EqualTo(13));
+        var (d, h, page, store) = OpenWithLighting(13);
+        Assert.That(h.Log, Does.Contain("owntab Lighting"));
+        Assert.That(d.OwnIndexOf(page.Id), Is.EqualTo(13));
+        Assert.That(d.MovieIndexOf(page), Is.EqualTo(13));
         Assert.That(d.GetPageByIndex(13), Is.SameAs(page));
         Assert.That(d.GetPageByIndex(6), Is.InstanceOf<GraphicOptionPage>());
         Assert.That(d.GetPageByIndex(12), Is.SameAs(d.Page(14)));
@@ -256,8 +284,8 @@ public class GameOptionDialogTests
     [Test]
     public void OwnPageWithoutAnEntryStaysOut()
     {
-        var (d, h, page, store) = OpenWithOwn(0);
-        Assert.That(d.OwnIndex, Is.Zero);
+        var (d, h, page, store) = OpenWithLighting(0);
+        Assert.That(d.OwnIndexOf(page.Id), Is.Zero);
         Assert.That(d.GetPageByIndex(13), Is.SameAs(d.Page(16)));
         Assert.That(d.GetPageByIndex(14), Is.Null);
         d.Call("OnSave");
@@ -280,18 +308,14 @@ public class GameOptionDialogTests
     {
         var store = new Store { Values = { ["rt_ao"] = true, ["path_tracing"] = true }, Locks = { ["path_tracing"] = "Set by the environment (MS2_PATH_TRACING)." } };
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        var gfx = d.ExtrasOf(OwnOptionTab.Lighting);
         var t = h.T;
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        Show(d, OwnOptionTab.Lighting);
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(t.Selected["m_rtAo"], Is.True);
         Assert.That(t.Enabled["m_dayNight"], Is.True);
         Assert.That(t.Text["m_rtShadowsNote"], Does.EndWith("Applies on the next map."));
         Assert.That(t.Text["m_dayNightNote"], Does.EndWith("Applies on the next map."));
-
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
         Assert.That(t.Selected["m_pathTracing"], Is.True);
         Assert.That(t.Enabled["m_pathTracing"], Is.False);
         Assert.That(t.Text["m_pathTracingNote"], Is.EqualTo("Set by the environment (MS2_PATH_TRACING)."));
@@ -319,8 +343,8 @@ public class GameOptionDialogTests
                 _ => "Applies on the next map.",
             }), o.Key);
 
-        // Cancel on Graphics
-        d.Call("OnOpenTab", 6);
+        // Cancel on Lighting
+        Reopen(d, OwnOptionTab.Lighting);
         t.Selected["m_dayNight"] = true;
         t.Selected["m_pathTracing"] = false;   // greyed: not read back
         d.Call("OnCloseTab");
@@ -328,7 +352,7 @@ public class GameOptionDialogTests
         d.DropAllChanges();
         Assert.That(gfx.Value("day_night"), Is.False);
         Assert.That(store.Saves, Is.Empty);
-        d.Call("OnOpenTab", 6);   // the page shows the stored values again
+        Reopen(d, OwnOptionTab.Lighting);   // the page shows the stored values again
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(d.IsNoPageChanged(), Is.True);
 
@@ -340,7 +364,7 @@ public class GameOptionDialogTests
         Assert.That(page.Value("path_tracing"), Is.True);
         Assert.That(d.IsNoPageChanged(), Is.True);
 
-        // Reset this page (Graphics), then OK; locked path_tracing on Experimental stays untouched
+        // Reset this page (Lighting), then OK; the locked path_tracing stays untouched
         store.Saves.Clear();
         d.ResetPages(1);
         Assert.That(t.Selected["m_dayNight"], Is.False);
@@ -353,7 +377,8 @@ public class GameOptionDialogTests
         int reads = store.Reads;
         store.Values["rt_shadows"] = true;
         d.OnLoadComplete();
-        d.Call("OnOpenTab", 6);
+        Reopen(d, OwnOptionTab.Lighting);
+
         Assert.That(store.Reads, Is.GreaterThan(reads));
         Assert.That(t.Selected["m_rtShadows"], Is.True);
     }
@@ -367,7 +392,7 @@ public class GameOptionDialogTests
         var store = new Store { Values = { ["pt_ray_reconstruction"] = true, ["pt_effect_glow"] = true } };
         foreach (var k in rr) store.Hidden.Add(k);
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var full = new ExperimentalOptionPage(new Store());
+        var full = new OwnOptionSlice(OwnOptionTab.Lighting, new Store());
         var names = page.Rows.Select(r => r.Name ?? r.Text ?? "-").ToList();
         var fullNames = full.Rows.Select(r => r.Name ?? r.Text ?? "-").ToList();
         Assert.That(fullNames, Does.Contain("m_ptRayReconstruction").And.Contain("m_ptRrUpscaleNote"));
@@ -376,8 +401,8 @@ public class GameOptionDialogTests
         Assert.That(page.Has("pt_effect_glow"), Is.True);
 
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        Show(d, OwnOptionTab.Lighting);
+
         Assert.That(t.Selected.Keys, Has.None.StartsWith("m_ptR"));
         Assert.That(t.Selected["m_ptEffectGlow"], Is.True);
         Assert.That(page.Value("pt_ray_reconstruction"), Is.False);
@@ -400,10 +425,9 @@ public class GameOptionDialogTests
             Locks = { ["hdr_paper_white_nits"] = "Set by the environment (MS2_HDR_PAPER_WHITE_NITS)." },
         };
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        var gfx = d.ExtrasOf(OwnOptionTab.HdrMonitor);
         var t = h.T;
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        Show(d, OwnOptionTab.HdrMonitor);
         Assert.That(t.Selected["m_hdrOutput"], Is.True);
         Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(1400f));
         Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
@@ -430,8 +454,9 @@ public class GameOptionDialogTests
         Assert.That(store.NumberSaves, Is.Empty);
 
         // Save snaps and persists free slider only
-        d.Call("OnOpenTab", 6);
-        t.Values["m_hdrPeakNits"] = 1626f;   // snaps to 1650 (step 50)
+        Reopen(d, OwnOptionTab.HdrMonitor);
+        t.Values["m_hdrPeakNits"] = 1626f;
+   // snaps to 1650 (step 50)
         t.Values["m_hdrPaperWhiteNits"] = 120f;
         d.Call("OnSave");
         Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1650" }));
@@ -460,15 +485,17 @@ public class GameOptionDialogTests
     {
         var store = new Store { Values = { ["hdr_output"] = !monitorHdr } };
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        var gfx = d.ExtrasOf(OwnOptionTab.HdrMonitor);
         h.Opt.GraphicOption.DisplayHdr = !graphicHdr;
         d.OnLoadComplete();
 
-        // Set Graphics -> m_hdr and m_hdrOutput on the same tab
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        // Graphics -> m_hdr, then HDR Monitor -> m_hdrOutput
+        Show(d, OwnOptionTab.Graphics);
         h.T.Selected["m_hdr"] = graphicHdr;
+        d.Call("OnCloseTab");
+        Show(d, OwnOptionTab.HdrMonitor);
         h.T.Selected["m_hdrOutput"] = monitorHdr;
+
         d.Call("OnSave");
 
         Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
@@ -490,8 +517,7 @@ public class GameOptionDialogTests
         var store = FsrStore("off");
         var (d, h, _, _) = OpenWithOwn(13, store);
         var t = h.T;
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        Show(d, OwnOptionTab.Performance);
         Assert.That(t.Index["m_fsr"], Is.EqualTo(0));
         Assert.That(t.Items["m_fsr"].Select(r => r.Label), Is.EqualTo(new[] { "Off", "Quality", "Balanced", "Performance", "Ultra performance" }));
         Assert.That(t.Enabled["m_fsr"], Is.True);
@@ -525,8 +551,7 @@ public class GameOptionDialogTests
         var store = FsrStore("0.6");
         var (d, h, _, _) = OpenWithOwn(13, store);
         var t = h.T;
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        Show(d, OwnOptionTab.Performance);
         Assert.That(t.Items["m_fsr"].Count, Is.EqualTo(6));
         Assert.That(t.Items["m_fsr"][5].Label, Is.EqualTo("Custom (60%)"));
         Assert.That(t.Index["m_fsr"], Is.EqualTo(5), "the custom entry is the selected one");
@@ -548,8 +573,7 @@ public class GameOptionDialogTests
         var store = FsrStore("performance");
         var (d, h, _, _) = OpenWithOwn(13, store);
         var t = h.T;
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        Show(d, OwnOptionTab.Performance);
         Assert.That(t.Index["m_fsr"], Is.EqualTo(3));
         Assert.That(t.Enabled["m_fsrSharpness"], Is.True, "Performance is on, so the sharpness slider is awake");
         d.ResetPages(1);
@@ -561,8 +585,9 @@ public class GameOptionDialogTests
     [Test]
     public void FsrDropdownIsStillTheFirstRowOfThePerformanceSection()
     {
-        var rows = ExperimentalOptionPage.BuildLayoutFor(OwnOptionTab.Graphics);
-        int header = Array.FindIndex(rows, r => r.Kind == OwnRowKind.Header && r.Text == "Performance");
+        var rows = ExperimentalOptionPage.BuildLayoutFor(OwnOptionTab.Performance);
+        int header = Array.FindIndex(rows, r => r.Kind == OwnRowKind.Header && r.Text == "Quality");
+
         Assert.That(header, Is.GreaterThanOrEqualTo(0));
         Assert.That(rows[header + 1].Name, Is.EqualTo("m_fsr"));
         Assert.That(rows[header + 1].Kind, Is.EqualTo(OwnRowKind.Choice));
@@ -586,8 +611,7 @@ public class GameOptionDialogTests
         var (d, h, _, _, _) = OpenWithBoth(13, store);
         var iface = d.ExtrasOf(OwnOptionTab.Accessibility);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        Show(d, OwnOptionTab.Accessibility);
         Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
         Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
         Assert.That(t.Enabled["m_ttsVoice"], Is.True);
@@ -602,7 +626,7 @@ public class GameOptionDialogTests
         Assert.That(store.Saves, Is.Empty);
 
         // OK saves changed dropdown choices
-        d.Call("OnOpenTab", 13);
+        Reopen(d, OwnOptionTab.Accessibility);
         t.Index["m_ttsVoice"] = 2;
         t.Index["m_ttsRate"] = 2;
         d.Call("OnSave");
@@ -626,8 +650,7 @@ public class GameOptionDialogTests
             },
         };
         var (d2, h2, _, _, _) = OpenWithBoth(13, locked);
-        d2.Call("OnOpenTab", 13);
-        d2.Call("OnTabInit", 13);
+        Show(d2, OwnOptionTab.Accessibility);
         Assert.That(h2.T.Enabled["m_tts"], Is.False);
         Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
         Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
@@ -642,10 +665,9 @@ public class GameOptionDialogTests
         const string noAppId = "Needs [discord] app_id in settings.cfg.";
         var store = new Store { Locks = { ["discord_presence"] = noAppId } };
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var comm = d.ExtrasOf(OwnOptionTab.Community);
+        var comm = d.ExtrasOf(OwnOptionTab.Privacy);
         var t = h.T;
-        d.Call("OnOpenTab", 5);
-        d.Call("OnTabInit", 5);
+        Show(d, OwnOptionTab.Privacy);
 
         Assert.That(comm.Has("discord_presence"), Is.True);
         Assert.That(comm.Has("discord_hide_map"), Is.True);
@@ -668,9 +690,8 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
+        var iface = d.ExtrasOf(OwnOptionTab.Screenshots);
+        Show(d, OwnOptionTab.Screenshots);
         Assert.That(iface.Has("screenshot_png"), Is.True);
         Assert.That(iface.Value("screenshot_png"), Is.False, "default is JPEG (off)");
         Assert.That(h.T.Selected["m_screenshotPng"], Is.False);
@@ -689,9 +710,8 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
+        var iface = d.ExtrasOf(OwnOptionTab.Screenshots);
+        Show(d, OwnOptionTab.Screenshots);
         // off: the file and its name as before; Shift+screenshot hides the UI unless turned off
         Assert.That(iface.Value("screenshot_details"), Is.False);
         Assert.That(iface.Value("screenshot_map_name"), Is.False);
@@ -717,15 +737,14 @@ public class GameOptionDialogTests
 
     [TestCase("talk_single_click", "m_talkSingleClick")]
     [TestCase("talk_fast", "m_talkFast")]
-    public void InterfaceTabNpcTalkOptionDefaultOffSavesAndResets(string key, string slot)
+    public void WindowsPageNpcTalkOptionDefaultOffSavesAndResets(string key, string slot)
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "NPC talk" && s.Options.Any(o => o.Key == key)), Is.True);
-        Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Interface));
+        var iface = d.ExtrasOf(OwnOptionTab.Windows);
+        Show(d, OwnOptionTab.Windows);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "NPC Talk" && s.Options.Any(o => o.Key == key)), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Windows));
         Assert.That(page.Has(key), Is.False, "an original tab's option, not the Experimental page's");
         Assert.That(iface.Has(key), Is.True);
         Assert.That(iface.Value(key), Is.False, "default off = the original talk");
@@ -741,16 +760,15 @@ public class GameOptionDialogTests
     }
 
     [Test]
-    public void CameraTabPadRadialOptionDefaultOnSavesAndResets()
+    public void GamepadPadRadialOptionDefaultOnSavesAndResets()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var cam = d.ExtrasOf(OwnOptionTab.Camera);
-        d.Call("OnOpenTab", 1);
-        d.Call("OnTabInit", 1);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Controller" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
-        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.Camera));
-        Assert.That(page.Has("pad_radial"), Is.False, "a Camera tab option, not the Experimental page's");
+        var cam = d.ExtrasOf(OwnOptionTab.GamePad);
+        Show(d, OwnOptionTab.GamePad);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Gamepad" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.GamePad));
+        Assert.That(page.Has("pad_radial"), Is.False, "a Gamepad page option, not the Experimental page's");
         Assert.That(cam.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
         Assert.That(h.T.Selected["m_padRadial"], Is.True);
         Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("calls"),
@@ -772,7 +790,7 @@ public class GameOptionDialogTests
         var iface = d.ExtrasOf(OwnOptionTab.Interface);
         d.Call("OnOpenTab", 2);
         d.Call("OnTabInit", 2);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "original_reward_toasts")), Is.True);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Display" && s.Options.Any(o => o.Key == "original_reward_toasts")), Is.True);
         Assert.That(ExperimentalOptionPage.TabOf("original_reward_toasts"), Is.EqualTo(OwnOptionTab.Interface));
         Assert.That(page.Has("original_reward_toasts"), Is.False);
         Assert.That(iface.Has("original_reward_toasts"), Is.True);
@@ -796,7 +814,7 @@ public class GameOptionDialogTests
         var battle = d.ExtrasOf(OwnOptionTab.Battle);
         d.Call("OnOpenTab", 4);
         d.Call("OnTabInit", 4);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "meso_pickup_sum")), Is.True);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Damage text" && s.Options.Any(o => o.Key == "meso_pickup_sum")), Is.True);
         Assert.That(ExperimentalOptionPage.TabOf("meso_pickup_sum"), Is.EqualTo(OwnOptionTab.Battle));
         Assert.That(page.Has("meso_pickup_sum"), Is.False);
         Assert.That(battle.Has("meso_pickup_sum"), Is.True);
@@ -817,9 +835,8 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var battle = d.ExtrasOf(OwnOptionTab.Battle);
-        d.Call("OnOpenTab", 4);
-        d.Call("OnTabInit", 4);
+        var battle = d.ExtrasOf(OwnOptionTab.Combat);
+        Show(d, OwnOptionTab.Combat);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "original_hit_shake")), Is.True);
         Assert.That(battle.Has("original_hit_shake"), Is.True);
         Assert.That(battle.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
@@ -842,7 +859,7 @@ public class GameOptionDialogTests
         var iface = d.ExtrasOf(OwnOptionTab.Interface);
         d.Call("OnOpenTab", 2);
         d.Call("OnTabInit", 2);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "classic_system_banners")), Is.True);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Display" && s.Options.Any(o => o.Key == "classic_system_banners")), Is.True);
         Assert.That(ExperimentalOptionPage.TabOf("classic_system_banners"), Is.EqualTo(OwnOptionTab.Interface));
         Assert.That(page.Has("classic_system_banners"), Is.False);
         Assert.That(iface.Has("classic_system_banners"), Is.True);
@@ -870,7 +887,7 @@ public class GameOptionDialogTests
         var iface = d.ExtrasOf(OwnOptionTab.Interface);
         d.Call("OnOpenTab", 2);
         d.Call("OnTabInit", 2);
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "menu_button_labels" && o.Label == "Show button labels")), Is.True);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Display" && s.Options.Any(o => o.Key == "menu_button_labels" && o.Label == "Show button labels")), Is.True);
         Assert.That(page.Has("menu_button_labels"), Is.False);
         Assert.That(iface.Has("menu_button_labels"), Is.True);
         Assert.That(h.T.Selected["m_menuButtonLabels"], Is.EqualTo(dataShowsLabels));
@@ -952,24 +969,23 @@ public class GameOptionDialogTests
     }
 
     [Test]
-    public void InterfaceTabIncludesWindowDragMotionAndScrollOptionsWithClassicDefaults()
+    public void WindowsPageIncludesWindowDragMotionAndScrollOptionsWithClassicDefaults()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
-        var iface = d.ExtrasOf(OwnOptionTab.Interface);
-        d.Call("OnOpenTab", 2);
-        d.Call("OnTabInit", 2);
+        var iface = d.ExtrasOf(OwnOptionTab.Windows);
+        Show(d, OwnOptionTab.Windows);
 
-        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Interface));
-        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
-        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Windows));
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Windows));
+        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Windows));
         Assert.That(page.Has("window_edge_snap"), Is.False);
         Assert.That(page.Has(WindowMotionOptions.Key), Is.False);
         Assert.That(page.Has(UiScrollOptions.Key), Is.False);
         Assert.That(iface.Has("window_edge_snap"), Is.True);
         Assert.That(iface.HasChoice(WindowMotionOptions.Key), Is.True);
         Assert.That(iface.HasChoice(UiScrollOptions.Key), Is.True);
-        Assert.That(iface.Has("classic_system_banners"), Is.True);
+        Assert.That(iface.Has("classic_system_banners"), Is.False, "stays on Interface");
 
         Assert.That(iface.Value("window_edge_snap"), Is.False);
         Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
@@ -1016,23 +1032,30 @@ public class GameOptionDialogTests
         Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
     }
 
-    /// <summary>Two pages of ours (Accessibility, then Experimental) take the next movie indices; every client page
+    /// <summary>Two pages of ours (Accessibility, then Lighting) take the next movie indices; every client page
     /// keeps its index and the movie list maps past both.</summary>
     [Test]
     public void TwoOwnPagesTakeConsecutiveIndicesAndClientPagesKeepTheirs()
     {
-        var (d, h, acc, exp, _) = OpenWithBoth(13);
-        Assert.That(h.Log.Where(l => l.StartsWith("owntab ", StringComparison.Ordinal)), Is.EqualTo(new[] { "owntab Accessibility", "owntab Experimental" }));
-        Assert.That(d.OwnIndexOf(AccessibilityOptionPage.Key), Is.EqualTo(13));
-        Assert.That(d.OwnIndexOf(ExperimentalOptionPage.Key), Is.EqualTo(14));
-        Assert.That(d.OwnIndex, Is.EqualTo(14), "OwnIndex stays the Experimental page");
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var store = new Store();
+        var acc = new AccessibilityOptionPage(store);
+        var exp = LightingPage(store);
+        d.AddOwnPage(acc);
+        d.AddOwnPage(exp);
+        d.OnLoadComplete();
+        Assert.That(h.Log.Where(l => l.StartsWith("owntab ", StringComparison.Ordinal)), Is.EqualTo(new[] { "owntab Lighting", "owntab Accessibility" }),
+            "the side-list entry first, then the top button");
+        Assert.That(d.OwnIndexOf(exp.Id), Is.EqualTo(13));
+        Assert.That(d.OwnIndexOf(AccessibilityOptionPage.Key), Is.EqualTo(14));
         Assert.That(d.IsOwnIndex(13) && d.IsOwnIndex(14) && !d.IsOwnIndex(12), Is.True);
-        Assert.That(d.GetPageByIndex(13), Is.SameAs(acc));
-        Assert.That(d.GetPageByIndex(14), Is.SameAs(exp));
+        Assert.That(d.GetPageByIndex(13), Is.SameAs(exp));
+        Assert.That(d.GetPageByIndex(14), Is.SameAs(acc));
         Assert.That(d.GetPageByIndex(2), Is.InstanceOf<InterfaceOptionPage>());
         Assert.That(d.GetPageByIndex(12), Is.Not.Null.And.Not.SameAs(acc).And.Not.SameAs(exp));
 
-        var (d1, _, _, _) = OpenWithOwn(13);
+        var (d1, _, _, _) = OpenWithLighting(13);
         for (int i = 0; i < 13; i++)
             Assert.That(d.GetPageByIndex(i)?.Id, Is.EqualTo(d1.GetPageByIndex(i)?.Id), $"client page at movie index {i}");
 
@@ -1042,28 +1065,33 @@ public class GameOptionDialogTests
     }
 
     [Test]
-    public void CameraTabIncludesMovementAndControllerOptionsDefaultOff()
+    public void MovementAndGamepadPagesIncludeTheirOptionsDefaultOff()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
         var iface = d.ExtrasOf(OwnOptionTab.Interface);
         var cam = d.ExtrasOf(OwnOptionTab.Camera);
-        d.Call("OnOpenTab", 1);
-        d.Call("OnTabInit", 1);
         var keys = new[]
         {
-            (MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Movement"),
-            (MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Movement"),
-            (MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Controller"),
+            (MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Movement", OwnOptionTab.Movement),
+            (MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Movement", OwnOptionTab.Movement),
+            (MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Gamepad", OwnOptionTab.GamePad),
         };
-        foreach (var (key, ctrl, header) in keys)
+        foreach (var (key, ctrl, header, tab) in keys)
         {
+            if (d.Tab != d.MovieIndexOf(d.PageOf(tab)))
+            {
+                d.Call("OnCloseTab");
+                Show(d, tab);
+            }
+            var x = d.ExtrasOf(tab);
             Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == header && s.Options.Any(o => o.Key == key)), Is.True, key);
-            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Camera), key);
+            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(tab), key);
             Assert.That(page.Has(key), Is.False, $"{key} must not live on Experimental");
             Assert.That(iface.Has(key), Is.False, $"{key} left Interface");
-            Assert.That(cam.Has(key), Is.True, $"{key} must live on Camera");
-            Assert.That(cam.Value(key), Is.False, $"{key} defaults off");
+            Assert.That(cam.Has(key), Is.False, $"{key} left Camera");
+            Assert.That(x.Has(key), Is.True, $"{key} must live on {tab}");
+            Assert.That(x.Value(key), Is.False, $"{key} defaults off");
             Assert.That(h.T.Selected[ctrl], Is.False, ctrl);
             h.T.Selected[ctrl] = true;
         }
@@ -1075,7 +1103,8 @@ public class GameOptionDialogTests
             $"{MovementOptions.OriginalStickDeadzoneKey}=True",
         }));
         store.Saves.Clear();
-        d.ResetPages(1);
+        d.ResetPages(0);
+
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EquivalentTo(new[]
         {
@@ -1090,9 +1119,8 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var battle = d.ExtrasOf(OwnOptionTab.Battle);
-        d.Call("OnOpenTab", 4);
-        d.Call("OnTabInit", 4);
+        var battle = d.ExtrasOf(OwnOptionTab.Combat);
+        Show(d, OwnOptionTab.Combat);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "instant_hit_feedback")), Is.True);
         Assert.That(battle.Has("instant_hit_feedback"), Is.True);
         Assert.That(battle.Value("instant_hit_feedback"), Is.False, "default off = the hit feedback waits for the server's reply, as in the original");
@@ -1110,13 +1138,12 @@ public class GameOptionDialogTests
     /// <summary>The Movement section's stair snap is on by default (a feel fix with no reach or timing gain); off is the
     /// original's walk, which leaves the ground on most steps down.</summary>
     [Test]
-    public void CameraTabIncludesGroundSnapInMovementGroupDefaultOn()
+    public void MovementPageIncludesGroundSnapInMovementGroupDefaultOn()
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var cam = d.ExtrasOf(OwnOptionTab.Camera);
-        d.Call("OnOpenTab", 1);
-        d.Call("OnTabInit", 1);
+        var cam = d.ExtrasOf(OwnOptionTab.Movement);
+        Show(d, OwnOptionTab.Movement);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "ground_snap")), Is.True);
         Assert.That(ExperimentalOptionPage.DefaultOf("ground_snap"), Is.True);
         Assert.That(cam.Has("ground_snap"), Is.True);
@@ -1134,13 +1161,12 @@ public class GameOptionDialogTests
     /// <summary>The Movement section's ceiling bump is off by default: off is the original, where a jump under a low ceiling
     /// presses on it until the curve's apex time.</summary>
     [Test]
-    public void CameraTabIncludesCeilingBumpInMovementGroupDefaultOff()
+    public void MovementPageIncludesCeilingBumpInMovementGroupDefaultOff()
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var cam = d.ExtrasOf(OwnOptionTab.Camera);
-        d.Call("OnOpenTab", 1);
-        d.Call("OnTabInit", 1);
+        var cam = d.ExtrasOf(OwnOptionTab.Movement);
+        Show(d, OwnOptionTab.Movement);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "ceiling_bump")), Is.True);
         Assert.That(ExperimentalOptionPage.DefaultOf("ceiling_bump"), Is.False);
         Assert.That(cam.Has("ceiling_bump"), Is.True);
@@ -1158,13 +1184,12 @@ public class GameOptionDialogTests
     /// <summary>The Movement section's stair smoothing is on by default (visual only: the body and its collision are
     /// untouched); off is the original, where the model jumps each step's height in one frame.</summary>
     [Test]
-    public void CameraTabIncludesStairSmoothInMovementGroupDefaultOn()
+    public void MovementPageIncludesStairSmoothInMovementGroupDefaultOn()
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var cam = d.ExtrasOf(OwnOptionTab.Camera);
-        d.Call("OnOpenTab", 1);
-        d.Call("OnTabInit", 1);
+        var cam = d.ExtrasOf(OwnOptionTab.Movement);
+        Show(d, OwnOptionTab.Movement);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "stair_smooth")), Is.True);
         Assert.That(ExperimentalOptionPage.DefaultOf("stair_smooth"), Is.True);
         Assert.That(cam.Has("stair_smooth"), Is.True);
@@ -1184,9 +1209,8 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, _, _) = OpenWithOwn(13, store);
-        var battle = d.ExtrasOf(OwnOptionTab.Battle);
-        d.Call("OnOpenTab", 4);
-        d.Call("OnTabInit", 4);
+        var battle = d.ExtrasOf(OwnOptionTab.Combat);
+        Show(d, OwnOptionTab.Combat);
         Assert.That(battle.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
         Assert.That(battle.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
         Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
@@ -1594,7 +1618,7 @@ public class GameOptionDialogTests
         var store = new DisconnectedMonitorStore { Monitor = MonitorChoice.Primary };
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
         var page = ShowGraphics(d);
         var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
@@ -2974,7 +2998,7 @@ public class GameOptionDialogTests
         var store = new DisconnectedMonitorStore { Monitor = 1 };
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
         var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
         d.Call("OnOpenTab", 6);
@@ -3131,8 +3155,8 @@ public class GameOptionDialogTests
         var store = new CountingStore();
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        var page = new ExperimentalOptionPage(store);
-        d.AddOwnPage(page);
+        d.AddOwnPages(store);
+        var page = (OwnOptionPage)d.PageOf(OwnOptionTab.Lighting);
         d.OnLoadComplete();
         // Opening the dialog must not touch any tab's Shown/Choices or layout before that tab is opened.
         Assert.That(store.ShownCalls, Is.Zero, "Shown is not queried before a tab is opened");
@@ -3143,7 +3167,7 @@ public class GameOptionDialogTests
 
         // Accessing Experimental Rows queries only Experimental's keys (never Graphics' monitor list).
         Assert.That(page.Rows.Count, Is.GreaterThan(0));
-        Assert.That(store.ShownCalls, Is.EqualTo(4), "Experimental queries Shown only for its 4 path-tracing keys");
+        Assert.That(store.ShownCalls, Is.EqualTo(7), "the Lighting page queries Shown only for its 7 keys");
         Assert.That(store.ChoicesCalls, Is.Zero, "opening Experimental never enumerates monitors");
         int shownAfterExp = store.ShownCalls;
         Assert.That(page.Has("path_tracing"), Is.True);
@@ -3154,12 +3178,12 @@ public class GameOptionDialogTests
         Assert.That(gfx.Rows.Count, Is.GreaterThan(0));
         Assert.That(store.ChoicesCalls, Is.EqualTo(1), "Graphics queries dynamic monitor Choices once");
         int shownAfterGfx = store.ShownCalls;
-        Assert.That(gfx.Has("day_night"), Is.True);
+        Assert.That(gfx.Has("frame_rate_loss"), Is.True);
         Assert.That(store.ShownCalls, Is.EqualTo(shownAfterGfx), "Graphics layout is cached after first build");
         Assert.That(store.ChoicesCalls, Is.EqualTo(1));
     }
 
-    sealed class FullTabStore : IExperimentalStore
+    internal sealed class FullTabStore : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Bools = new();
         public readonly Dictionary<string, int> Ints = new();
@@ -3207,119 +3231,162 @@ public class GameOptionDialogTests
         var h = new FakeHost { OwnTabIndex = 13 };
         h.Features.Add(0xb5);   // the pad buttons entry shows only with the pad feature
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new AccessibilityOptionPage(store));
-        d.AddOwnPage(new ExperimentalOptionPage(store));
-        d.AddOwnPage(new SoundOutputOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
 
         var expectedTabs = new Dictionary<string, OwnOptionTab>
         {
-            // Graphics
-            ["frame_limit"] = OwnOptionTab.Graphics,
-            ["bg_frame_limit_on"] = OwnOptionTab.Graphics,
-            ["frame_rate_loss"] = OwnOptionTab.Graphics,
-            ["bg_frame_limit"] = OwnOptionTab.Graphics,
-            ["fsr"] = OwnOptionTab.Graphics,
-            ["fsr_sharpness"] = OwnOptionTab.Graphics,
-            ["anisotropic"] = OwnOptionTab.Graphics,
-            ["screen_aa"] = OwnOptionTab.Graphics,
-            ["view_distance"] = OwnOptionTab.Graphics,
-            ["day_night"] = OwnOptionTab.Graphics,
-            ["hdr_output"] = OwnOptionTab.Graphics,
-            ["hdr_peak_nits"] = OwnOptionTab.Graphics,
-            ["hdr_paper_white_nits"] = OwnOptionTab.Graphics,
-            ["monitor"] = OwnOptionTab.Graphics,
-            ["rt_shadows"] = OwnOptionTab.Graphics,
-            ["rt_ao"] = OwnOptionTab.Graphics,
-            // Sound
-            ["bg_volume"] = OwnOptionTab.Sound,
-            ["combat_volume"] = OwnOptionTab.Sound,
-            ["night_mode"] = OwnOptionTab.Sound,
-            ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,
-            ["audio_mono"] = OwnOptionTab.SoundOutput,
-            ["audio_device"] = OwnOptionTab.SoundOutput,
-            ["other_volume"] = OwnOptionTab.Sound,
-            // Camera
+            // Game > Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
             ["quick_prop_fade"] = OwnOptionTab.Camera,
             ["smooth_camera_switch"] = OwnOptionTab.Camera,
             ["smooth_camera_cuts"] = OwnOptionTab.Camera,
             ["mount_glide_camera"] = OwnOptionTab.Camera,
+            ["void_fall_fade"] = OwnOptionTab.Camera,
             ["camera_smooth_collision"] = OwnOptionTab.Camera,
             ["camera_smooth_follow"] = OwnOptionTab.Camera,
             ["camera_zoom_no_stop"] = OwnOptionTab.Camera,
             ["camera_mouse_sensitivity"] = OwnOptionTab.Camera,
             ["camera_mouse_invert_y"] = OwnOptionTab.Camera,
-            ["camera_pad_sensitivity"] = OwnOptionTab.Camera,
-            ["camera_pad_invert_y"] = OwnOptionTab.Camera,
-            ["pad_dead_zone"] = OwnOptionTab.Camera,
-            ["pad_rumble_strength"] = OwnOptionTab.Camera,
-            ["pad_keys"] = OwnOptionTab.Camera,
-            ["ground_snap"] = OwnOptionTab.Camera,
-            ["ceiling_bump"] = OwnOptionTab.Camera,
-            ["stair_smooth"] = OwnOptionTab.Camera,
-            ["void_fall_fade"] = OwnOptionTab.Camera,
-            [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Camera,
-            [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Camera,
-            ["responsive_rope"] = OwnOptionTab.Camera,
-            [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Camera,
-            [PadPromptOptions.Key] = OwnOptionTab.Camera,
-            ["pad_radial"] = OwnOptionTab.Camera,
-            // Interface
+            // Game > Movement
+            ["ground_snap"] = OwnOptionTab.Movement,
+            ["ceiling_bump"] = OwnOptionTab.Movement,
+            ["stair_smooth"] = OwnOptionTab.Movement,
+            ["opposite_keys_last_wins"] = OwnOptionTab.Movement,
+            ["crisp_diagonal_release"] = OwnOptionTab.Movement,
+            ["responsive_rope"] = OwnOptionTab.Movement,
+            // Controls > Gamepad Settings
+            ["camera_pad_sensitivity"] = OwnOptionTab.GamePad,
+            ["camera_pad_invert_y"] = OwnOptionTab.GamePad,
+            ["pad_dead_zone"] = OwnOptionTab.GamePad,
+            ["original_stick_deadzone"] = OwnOptionTab.GamePad,
+            ["pad_rumble_strength"] = OwnOptionTab.GamePad,
+            ["pad_radial"] = OwnOptionTab.GamePad,
+            ["pad_prompt_style"] = OwnOptionTab.GamePad,
+            ["pad_keys"] = OwnOptionTab.GamePad,
+            // Game > Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
             ["ui_native_res"] = OwnOptionTab.Interface,
-            ["remember_utility_panels"] = OwnOptionTab.Interface,
+            // Game > Windows
+            ["remember_utility_panels"] = OwnOptionTab.Windows,
+            // Game > Interface
             ["classic_system_banners"] = OwnOptionTab.Interface,
             ["menu_button_labels"] = OwnOptionTab.Interface,
-            ["minimap_tab_toggle"] = OwnOptionTab.Interface,
-            ["minimap_wheel_zoom"] = OwnOptionTab.Interface,
-            ["window_edge_snap"] = OwnOptionTab.Interface,
-            ["window_animation"] = OwnOptionTab.Interface,
-            ["ui_scroll_speed"] = OwnOptionTab.Interface,
-            ["world_map_zoom_glide"] = OwnOptionTab.Interface,
+            // Game > Windows
+            ["minimap_tab_toggle"] = OwnOptionTab.Windows,
+            ["minimap_wheel_zoom"] = OwnOptionTab.Windows,
+            ["window_edge_snap"] = OwnOptionTab.Windows,
+            // Game > Interface
             ["original_reward_toasts"] = OwnOptionTab.Interface,
-            ["talk_single_click"] = OwnOptionTab.Interface,
-            ["talk_fast"] = OwnOptionTab.Interface,
-            ["msgbox_close_fade"] = OwnOptionTab.Interface,
-            ["msgbox_key_hints"] = OwnOptionTab.Interface,
+            // Game > Windows
+            ["world_map_zoom_glide"] = OwnOptionTab.Windows,
+            ["msgbox_close_fade"] = OwnOptionTab.Windows,
+            ["msgbox_key_hints"] = OwnOptionTab.Windows,
+            // Game > Interface
             ["system_cursor"] = OwnOptionTab.Interface,
-            ["tooltip_delay"] = OwnOptionTab.Interface,
             ["cursor_size"] = OwnOptionTab.Interface,
-            ["screenshot_png"] = OwnOptionTab.Interface,
-            ["screenshot_details"] = OwnOptionTab.Interface,
-            ["screenshot_map_name"] = OwnOptionTab.Interface,
-            ["screenshot_shift_no_ui"] = OwnOptionTab.Interface,
-            ["update_check"] = OwnOptionTab.Interface,
-            ["export_settings"] = OwnOptionTab.Interface,
-            ["import_settings"] = OwnOptionTab.Interface,
-            ["bug_report_copy"] = OwnOptionTab.Interface,
-            ["open_screenshot_folder"] = OwnOptionTab.Interface,
-            ["open_log_folder"] = OwnOptionTab.Interface,
-            ["quick_setup"] = OwnOptionTab.Interface,
-            ["export_house_layout"] = OwnOptionTab.Interface,
-            ["import_house_layout"] = OwnOptionTab.Interface,
-            ["clear_house_layout"] = OwnOptionTab.Interface,
-            // Battle
-            ["original_hit_shake"] = OwnOptionTab.Battle,
-            ["instant_hit_feedback"] = OwnOptionTab.Battle,
-            ["buff_expiring_pulse"] = OwnOptionTab.Battle,
+            // Game > Windows
+            ["tooltip_delay"] = OwnOptionTab.Windows,
+            ["window_animation"] = OwnOptionTab.Windows,
+            ["ui_scroll_speed"] = OwnOptionTab.Windows,
+            ["talk_single_click"] = OwnOptionTab.Windows,
+            ["talk_fast"] = OwnOptionTab.Windows,
+            // Game > Screenshots
+            ["screenshot_png"] = OwnOptionTab.Screenshots,
+            ["screenshot_details"] = OwnOptionTab.Screenshots,
+            ["screenshot_map_name"] = OwnOptionTab.Screenshots,
+            ["screenshot_shift_no_ui"] = OwnOptionTab.Screenshots,
+            // Game > Backup & Support
+            ["update_check"] = OwnOptionTab.Backup,
+            ["export_settings"] = OwnOptionTab.Backup,
+            ["import_settings"] = OwnOptionTab.Backup,
+            ["bug_report_copy"] = OwnOptionTab.Backup,
+            // Game > Screenshots
+            ["open_screenshot_folder"] = OwnOptionTab.Screenshots,
+            // Game > Backup & Support
+            ["open_log_folder"] = OwnOptionTab.Backup,
+            ["quick_setup"] = OwnOptionTab.Backup,
+            // Game > Housing
+            ["export_house_layout"] = OwnOptionTab.Housing,
+            ["import_house_layout"] = OwnOptionTab.Housing,
+            ["clear_house_layout"] = OwnOptionTab.Housing,
+            // Game > Combat
+            ["original_hit_shake"] = OwnOptionTab.Combat,
+            ["instant_hit_feedback"] = OwnOptionTab.Combat,
+            ["buff_expiring_pulse"] = OwnOptionTab.Combat,
+            // Game > Battle Text
             ["damage_number_spread"] = OwnOptionTab.Battle,
             ["meso_pickup_sum"] = OwnOptionTab.Battle,
-            ["aoe_telegraph_projection"] = OwnOptionTab.Battle,
-            [CombatOptions.QuickslotUnusableCuesKey] = OwnOptionTab.Battle,
-            [CombatOptions.InactiveBarCooldownsKey] = OwnOptionTab.Battle,
-            ["low_hp_urgency"] = OwnOptionTab.Battle,
-            ["boss_debuff_filter"] = OwnOptionTab.Battle,
-            ["boss_hp_format"] = OwnOptionTab.Battle,
+            // Game > Combat
+            ["aoe_telegraph_projection"] = OwnOptionTab.Combat,
+            ["quickslot_unusable_cues"] = OwnOptionTab.Combat,
+            ["inactive_bar_cooldowns"] = OwnOptionTab.Combat,
+            ["low_hp_urgency"] = OwnOptionTab.Combat,
+            ["boss_debuff_filter"] = OwnOptionTab.Combat,
+            ["boss_hp_format"] = OwnOptionTab.Combat,
+            // Game > Battle Text
             ["damage_number_format"] = OwnOptionTab.Battle,
-            [CombatOptions.CooldownReadyAlertKey] = OwnOptionTab.Battle,
-            ["party_effect_opacity"] = OwnOptionTab.Battle,
-            ["other_effect_opacity"] = OwnOptionTab.Battle,
-            ["party_support_zones"] = OwnOptionTab.Battle,
+            // Game > Combat
+            ["cooldown_ready_alert"] = OwnOptionTab.Combat,
+            ["party_effect_opacity"] = OwnOptionTab.Combat,
+            ["other_effect_opacity"] = OwnOptionTab.Combat,
+            ["party_support_zones"] = OwnOptionTab.Combat,
+            // Game > Battle Text
             ["damage_text_scale"] = OwnOptionTab.Battle,
-            // Accessibility
+            // Game > Chat
+            ["chat_timestamps"] = OwnOptionTab.Chat,
+            ["chat_timestamp_seconds"] = OwnOptionTab.Chat,
+            ["chat_copy"] = OwnOptionTab.Chat,
+            ["chat_log_file"] = OwnOptionTab.Chat,
+            // Game > Notifications
+            ["alert_flash"] = OwnOptionTab.Notifications,
+            ["alert_desktop"] = OwnOptionTab.Notifications,
+            ["alert_whisper"] = OwnOptionTab.Notifications,
+            ["alert_party_invite"] = OwnOptionTab.Notifications,
+            ["alert_trade_request"] = OwnOptionTab.Notifications,
+            ["alert_ready_check"] = OwnOptionTab.Notifications,
+            ["alert_guild_invite"] = OwnOptionTab.Notifications,
+            ["alert_own_death"] = OwnOptionTab.Notifications,
+            // Game > Community
+            ["trade_summary"] = OwnOptionTab.Community,
+            // Game > Privacy
+            ["streamer_mode"] = OwnOptionTab.Privacy,
+            ["discord_presence"] = OwnOptionTab.Privacy,
+            ["discord_hide_map"] = OwnOptionTab.Privacy,
+            // Graphics > Basic Settings
+            ["frame_rate_loss"] = OwnOptionTab.Graphics,
+            ["monitor"] = OwnOptionTab.Graphics,
+            // Graphics > Performance
+            ["frame_limit"] = OwnOptionTab.Performance,
+            ["bg_frame_limit_on"] = OwnOptionTab.Performance,
+            ["bg_frame_limit"] = OwnOptionTab.Performance,
+            ["fsr"] = OwnOptionTab.Performance,
+            ["fsr_sharpness"] = OwnOptionTab.Performance,
+            ["anisotropic"] = OwnOptionTab.Performance,
+            ["screen_aa"] = OwnOptionTab.Performance,
+            ["view_distance"] = OwnOptionTab.Performance,
+            // Graphics > Lighting
+            ["day_night"] = OwnOptionTab.Lighting,
+            // Graphics > HDR Monitor
+            ["hdr_output"] = OwnOptionTab.HdrMonitor,
+            ["hdr_peak_nits"] = OwnOptionTab.HdrMonitor,
+            ["hdr_paper_white_nits"] = OwnOptionTab.HdrMonitor,
+            // Graphics > Lighting
+            ["rt_shadows"] = OwnOptionTab.Lighting,
+            ["rt_ao"] = OwnOptionTab.Lighting,
+            // Sound > Output
+            ["audio_device"] = OwnOptionTab.SoundOutput,
+            ["audio_mono"] = OwnOptionTab.SoundOutput,
+            // Sound > Basic Settings
+            ["bg_volume"] = OwnOptionTab.Sound,
+            ["combat_volume"] = OwnOptionTab.Sound,
+            ["other_volume"] = OwnOptionTab.Sound,
+            ["night_mode"] = OwnOptionTab.Sound,
+            // Sound > Output
+            ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,
+            // Accessibility > Accessibility
             ["readable_font"] = OwnOptionTab.Accessibility,
             ["text_size"] = OwnOptionTab.Accessibility,
             ["tts"] = OwnOptionTab.Accessibility,
@@ -3329,30 +3396,13 @@ public class GameOptionDialogTests
             ["tts_voice"] = OwnOptionTab.Accessibility,
             ["tts_rate"] = OwnOptionTab.Accessibility,
             ["reduce_flashing"] = OwnOptionTab.Accessibility,
-            ["reduce_ui_motion"] = OwnOptionTab.Accessibility,
             ["colour_blind"] = OwnOptionTab.Accessibility,
-            // Community
-            ["chat_timestamps"] = OwnOptionTab.Community,
-            ["chat_timestamp_seconds"] = OwnOptionTab.Community,
-            ["chat_copy"] = OwnOptionTab.Community,
-            ["chat_log_file"] = OwnOptionTab.Community,
-            ["alert_flash"] = OwnOptionTab.Community,
-            ["alert_desktop"] = OwnOptionTab.Community,
-            ["alert_whisper"] = OwnOptionTab.Community,
-            ["alert_party_invite"] = OwnOptionTab.Community,
-            ["alert_trade_request"] = OwnOptionTab.Community,
-            ["alert_ready_check"] = OwnOptionTab.Community,
-            ["alert_guild_invite"] = OwnOptionTab.Community,
-            ["alert_own_death"] = OwnOptionTab.Community,
-            ["trade_summary"] = OwnOptionTab.Community,
-            ["streamer_mode"] = OwnOptionTab.Community,
-            ["discord_presence"] = OwnOptionTab.Community,
-            ["discord_hide_map"] = OwnOptionTab.Community,
-            // Experimental
-            ["path_tracing"] = OwnOptionTab.Experimental,
-            ["pt_ray_reconstruction"] = OwnOptionTab.Experimental,
-            ["pt_rr_upscale"] = OwnOptionTab.Experimental,
-            ["pt_effect_glow"] = OwnOptionTab.Experimental,
+            ["reduce_ui_motion"] = OwnOptionTab.Accessibility,
+            // Graphics > Lighting
+            ["path_tracing"] = OwnOptionTab.Lighting,
+            ["pt_ray_reconstruction"] = OwnOptionTab.Lighting,
+            ["pt_rr_upscale"] = OwnOptionTab.Lighting,
+            ["pt_effect_glow"] = OwnOptionTab.Lighting,
         };
 
         // Every defined key must be in expectedTabs and vice versa (a dropped or unmapped key fails)
@@ -3378,7 +3428,7 @@ public class GameOptionDialogTests
 
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
-        Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
+        Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Display" }));
         // Sound and its Output entry are laid out as the client's Sound page: no headers and no notes, a line between
         // sections, each row's description in its tooltip
         foreach (var tab in new[] { OwnOptionTab.Sound, OwnOptionTab.SoundOutput })
@@ -3390,38 +3440,46 @@ public class GameOptionDialogTests
         }
         Assert.That(d.ExtrasOf(OwnOptionTab.SoundOutput).Rows.Where(r => OwnOptionSlice.IsValueRow(r.Kind)).Select(r => r.Name),
             Is.EqualTo(new[] { "m_audioDevice", "m_audioMono", "m_headphoneSpatialAudio" }), "Output: device, mono, then headphones");
-        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Screenshots", "Client", "Housing" }),
-            "no Movement or Accessibility section left on Interface, and its client rows under one Client header");
-        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-speech", "Vision", "Motion" }));
-        Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
+        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display" }), "Interface keeps only its display rows");
+        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-Speech", "Vision and Motion" }));
+        Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Damage text" }));
         Assert.That(d.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == ExperimentalOptionPage.ControlOf("damage_text_scale")), Is.True, "Battle keeps the damage text size");
-        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
-        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }), "only work-in-progress rows stay on Experimental");
+        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Trade" }));
+        Assert.That(HeadersOf(OwnOptionTab.Lighting), Is.EqualTo(new[] { "Lighting", "Path Tracing" }));
+        Assert.That(HeadersOf(OwnOptionTab.Combat), Is.EqualTo(new[] { "Combat", "Skill Effects" }));
+        Assert.That(HeadersOf(OwnOptionTab.Windows), Is.EqualTo(new[] { "Windows", "NPC Talk" }));
+        Assert.That(HeadersOf(OwnOptionTab.Notifications), Is.EqualTo(new[] { "Notifications", "Alert On" }));
+        Assert.That(HeadersOf(OwnOptionTab.Performance), Is.EqualTo(new[] { "Frame rate", "Quality" }));
         Assert.That(ExperimentalOptionPage.LabelOf("frame_rate_loss"), Is.EqualTo("Show packet loss on the frame rate meter"));
         Assert.That(ExperimentalOptionPage.NoteOf("frame_rate_loss"), Is.EqualTo("Share of sent data that was resent. Applies at once."));
 
-        // Lobby (simple mode, Interface unreachable): the settings backup is its own last section on Graphics, never on
-        // Experimental and never on two tabs at once; outside the lobby it is back under Interface > Client only.
+        // Lobby (simple mode, the own pages unreachable): the settings backup is its own last section on Graphics, never
+        // on two pages at once; outside the lobby it is back on Backup & Support (the screenshot folder: Screenshots).
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
         var backup = new[] { "m_exportSettings", "m_importSettings" };
         var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
         var setupButtons = new[] { "m_quickSetup" };
-        foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
+        var simpleTabs = new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Lighting, OwnOptionTab.Backup, OwnOptionTab.Screenshots, OwnOptionTab.Housing };
+        foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(true);
         Assert.That(HeadersOf(OwnOptionTab.Graphics).TakeLast(3), Is.EqualTo(new[] { "Settings backup", "Bug report", "Setup" }));
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup.Concat(bugReport).Concat(setupButtons)), "lobby: backup and bug report on Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "lobby: not on Interface");
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Experimental)), Is.Empty, "lobby: not on Experimental");
-        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }));
-        foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Lighting)), Is.Empty, "lobby: not on Lighting");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Backup)), Is.Empty, "lobby: not on Backup & Support");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Screenshots)), Is.Empty, "lobby: not on Screenshots");
+        foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(false);
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Settings backup"), "in game: back off Graphics");
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Bug report"), "in game: bug report off Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)),
-            Is.EqualTo(backup.Concat(bugReport).Concat(setupButtons).Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
-            "in game: Interface > Client, then the Housing buttons");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "in game: none on Interface");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Backup)),
+            Is.EqualTo(backup.Concat(new[] { "m_bugReportCopy", "m_openLogFolder" }).Concat(setupButtons)), "in game: Backup & Support");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Screenshots)), Is.EqualTo(new[] { "m_openScreenshotFolder" }), "in game: Screenshots");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Housing)), Is.EqualTo(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" }));
+
     }
 
     /// <summary>Save, Cancel, tab-only Reset (ResetPages(1)), and Reset-All (ResetPages(0)) round-trip cleanly on
@@ -3432,20 +3490,23 @@ public class GameOptionDialogTests
         var store = new FullTabStore();
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new AccessibilityOptionPage(store));
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
 
+        int At(OwnOptionTab tab) => d.MovieIndexOf(d.PageOf(tab));
         var tabSamples = new (OwnOptionTab Tab, int MovieIndex, string Key, Action SetChanged, Func<bool> IsChanged)[]
         {
             (OwnOptionTab.Camera, 1, "camera_fov", () => h.T.Values["m_cameraFov"] = 20f, () => store.GetInt("camera_fov") == 20),
-            (OwnOptionTab.Interface, 2, "screenshot_png", () => h.T.Selected["m_screenshotPng"] = true, () => store.Get("screenshot_png")),
-            (OwnOptionTab.Battle, 4, "instant_hit_feedback", () => h.T.Selected["m_instantHitFeedback"] = true, () => store.Get("instant_hit_feedback")),
-            (OwnOptionTab.Community, 5, "streamer_mode", () => h.T.Selected["m_streamerMode"] = true, () => store.Get("streamer_mode")),
-            (OwnOptionTab.Graphics, 6, "day_night", () => h.T.Selected["m_dayNight"] = true, () => store.Get("day_night")),
+            (OwnOptionTab.Interface, 2, "classic_system_banners", () => h.T.Selected["m_classicSystemBanners"] = true, () => store.Get("classic_system_banners")),
+            (OwnOptionTab.Battle, 4, "meso_pickup_sum", () => h.T.Selected["m_mesoPickupSum"] = true, () => store.Get("meso_pickup_sum")),
+            (OwnOptionTab.Community, 5, "trade_summary", () => h.T.Selected["m_tradeSummary"] = !ExperimentalOptionPage.DefaultOf("trade_summary"),
+                () => store.Get("trade_summary") != ExperimentalOptionPage.DefaultOf("trade_summary")),
             (OwnOptionTab.Sound, 7, "bg_volume", () => h.T.Values["m_bgVolume"] = 35f, () => store.GetInt("bg_volume") == 35),
-            (OwnOptionTab.Accessibility, 13, "readable_font", () => h.T.Selected["m_readableFont"] = true, () => store.Get("readable_font")),
-            (OwnOptionTab.Experimental, 14, "path_tracing", () => h.T.Selected["m_pathTracing"] = true, () => store.Get("path_tracing")),
+            (OwnOptionTab.Screenshots, At(OwnOptionTab.Screenshots), "screenshot_png", () => h.T.Selected["m_screenshotPng"] = true, () => store.Get("screenshot_png")),
+            (OwnOptionTab.Combat, At(OwnOptionTab.Combat), "instant_hit_feedback", () => h.T.Selected["m_instantHitFeedback"] = true, () => store.Get("instant_hit_feedback")),
+            (OwnOptionTab.Privacy, At(OwnOptionTab.Privacy), "streamer_mode", () => h.T.Selected["m_streamerMode"] = true, () => store.Get("streamer_mode")),
+            (OwnOptionTab.Accessibility, At(OwnOptionTab.Accessibility), "readable_font", () => h.T.Selected["m_readableFont"] = true, () => store.Get("readable_font")),
+            (OwnOptionTab.Lighting, At(OwnOptionTab.Lighting), "path_tracing", () => h.T.Selected["m_pathTracing"] = true, () => store.Get("path_tracing")),
         };
 
         // 1. Per-tab Cancel drops changes without saving
@@ -3477,14 +3538,16 @@ public class GameOptionDialogTests
 
         // 3. Per-tab Reset (ResetPages(1)) resets ONLY the active tab, leaving other tabs' values intact
         store.Saves.Clear();
-        d.Call("OnOpenTab", 6);   // Graphics
+        d.Call("OnOpenTab", At(OwnOptionTab.Lighting));
         d.ResetPages(1);
         d.Call("OnSave");
-        Assert.That(store.Get("day_night"), Is.False, "Graphics reset cleared day_night");
-        Assert.That(store.Get("streamer_mode"), Is.True, "Graphics reset did not touch Community");
-        Assert.That(store.Get("path_tracing"), Is.True, "Graphics reset did not touch Experimental");
-        Assert.That(store.GetInt("bg_volume"), Is.EqualTo(35), "Graphics reset did not touch Sound");
-        Assert.That(store.Get("readable_font"), Is.True, "Graphics reset did not touch Accessibility");
+        Assert.That(store.Get("path_tracing"), Is.False, "Lighting reset cleared path_tracing");
+        Assert.That(store.Get("streamer_mode"), Is.True, "Lighting reset did not touch Privacy");
+        Assert.That(store.Get("instant_hit_feedback"), Is.True, "Lighting reset did not touch Combat");
+        Assert.That(store.GetInt("bg_volume"), Is.EqualTo(35), "Lighting reset did not touch Sound");
+        Assert.That(store.Get("readable_font"), Is.True, "Lighting reset did not touch Accessibility");
+        Assert.That(store.Get("classic_system_banners"), Is.True, "Lighting reset did not touch Interface");
+
 
         // 4. Reset All (ResetPages(0)) resets every tab back to defaults
         store.Saves.Clear();
@@ -3502,25 +3565,23 @@ public class GameOptionDialogTests
         var store = new FullTabStore();
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new AccessibilityOptionPage(store));
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
         Assert.That(store.Get("reduce_ui_motion"), Is.False, "default off");
 
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        Show(d, OwnOptionTab.Accessibility);
         h.T.Selected["m_reduceUiMotion"] = true;
         d.Call("OnCloseTab");
         d.DropAllChanges();
         Assert.That(store.Get("reduce_ui_motion"), Is.False, "cancel does not write");
         Assert.That(store.Saves, Is.Empty);
 
-        d.Call("OnOpenTab", 13);
+        Reopen(d, OwnOptionTab.Accessibility);
         h.T.Selected["m_reduceUiMotion"] = true;
         d.Call("OnSave");
         Assert.That(store.Get("reduce_ui_motion"), Is.True, "save writes on");
 
-        d.Call("OnOpenTab", 13);
+        Reopen(d, OwnOptionTab.Accessibility);
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Get("reduce_ui_motion"), Is.False, "Accessibility page reset restores off");
@@ -3538,7 +3599,7 @@ public class GameOptionDialogTests
 
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
 
         var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
@@ -3570,18 +3631,20 @@ public class GameOptionDialogTests
     [TestCase(0x620000d)]
     public void SettingsBackupButtonsMoveToGraphicsInLobbySimpleModeOnly(int lobbyScene)
     {
-        // In-game (field mode): Interface has export/import; Experimental does not.
+        // In-game (field mode): Backup & Support has export/import; Lighting does not.
         var gameStore = new FullTabStore();
         var gameHost = new FakeHost { OwnTabIndex = 13, Scene = 0 };
         var gameDlg = new GameOptionDialog(gameHost);
-        var gameExp = new ExperimentalOptionPage(gameStore);
-        gameDlg.AddOwnPage(gameExp);
+        gameDlg.AddOwnPages(gameStore);
+        var gameExp = (OwnOptionPage)gameDlg.PageOf(OwnOptionTab.Lighting);
         gameDlg.OnLoadComplete();
 
         Assert.That(gameDlg.Simple, Is.False);
         var gameIface = gameDlg.ExtrasOf(OwnOptionTab.Interface);
-        Assert.That(gameIface.Has("export_settings"), Is.True, "in-game: Interface shows export_settings");
-        Assert.That(gameIface.Has("import_settings"), Is.True, "in-game: Interface shows import_settings");
+        var gameBackup = gameDlg.ExtrasOf(OwnOptionTab.Backup);
+        Assert.That(gameIface.Has("export_settings"), Is.False, "in-game: Interface leaves export_settings to Backup & Support");
+        Assert.That(gameBackup.Has("export_settings"), Is.True, "in-game: Backup & Support shows export_settings");
+        Assert.That(gameBackup.Has("import_settings"), Is.True, "in-game: Backup & Support shows import_settings");
         Assert.That(gameExp.Has("export_settings"), Is.False, "in-game: Experimental hides export_settings");
         Assert.That(gameExp.Has("import_settings"), Is.False, "in-game: Experimental hides import_settings");
         Assert.That(gameExp.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
@@ -3590,8 +3653,8 @@ public class GameOptionDialogTests
         var lobbyStore = new FullTabStore();
         var lobbyHost = new FakeHost { OwnTabIndex = 13, Scene = lobbyScene };
         var lobbyDlg = new GameOptionDialog(lobbyHost);
-        var lobbyExp = new ExperimentalOptionPage(lobbyStore);
-        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.AddOwnPages(lobbyStore);
+        var lobbyExp = (OwnOptionPage)lobbyDlg.PageOf(OwnOptionTab.Lighting);
         lobbyDlg.OnLoadComplete();
 
         Assert.That(lobbyDlg.Simple, Is.True);
@@ -3612,10 +3675,14 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
 
-        // the bug report buttons: Interface > Client in game, their own "Bug report" section on Graphics in the lobby
+        // the bug report buttons: Backup & Support (the screenshot folder: Screenshots) in game, their own "Bug report"
+        // section on Graphics in the lobby
         foreach (var key in new[] { "bug_report_copy", "open_screenshot_folder", "open_log_folder" })
         {
-            Assert.That(gameIface.Has(key), Is.True, "in-game: Interface shows " + key);
+            var gameTab = gameDlg.ExtrasOf(key == "open_screenshot_folder" ? OwnOptionTab.Screenshots : OwnOptionTab.Backup);
+            Assert.That(gameTab.Has(key), Is.True, "in-game: its page shows " + key);
+            Assert.That(gameIface.Has(key), Is.False, "in-game: Interface does not also show " + key);
+
             Assert.That(lobbyIface.Has(key), Is.False, "lobby: Interface does not also show " + key);
             Assert.That(lobbyGfx.Has(key), Is.True, "lobby: Graphics shows " + key);
         }
@@ -3650,16 +3717,17 @@ public class GameOptionDialogTests
         var h = new FakeHost { OwnTabIndex = 13 };
         if (padFeature) h.Features.Add(0xb5);
         var d = new GameOptionDialog(h);
-        d.AddOwnPage(new ExperimentalOptionPage(new FullTabStore()));
+        d.AddOwnPages(new FullTabStore());
         d.OnLoadComplete();
 
-        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        var cam = d.ExtrasOf(OwnOptionTab.GamePad);
         var rows = cam.Rows.ToList();
-        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Controller");
-        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Camera tab has a Controller section");
+        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Gamepad");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Gamepad page has a Gamepad section");
+        Assert.That(d.ExtrasOf(OwnOptionTab.Camera).Rows.Any(r => r.Name == "m_padDeadZone"), Is.False, "the pad rows left Camera");
         var controller = rows.Skip(header + 1).TakeWhile(r => r.Kind != OwnRowKind.Header).Select(r => r.Name).ToList();
         Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength" }),
-            "the pad rows sit in the Controller section with or without the pad feature");
+            "the pad rows sit on the Gamepad page with or without the pad feature");
         Assert.That(controller.Contains(ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature), "the pad buttons entry needs the pad key page");
         Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature));
         Assert.That(rows.Any(r => r.Name == ExperimentalOptionPage.NoteName(ExperimentalOptionPage.PadKeysControl)), Is.EqualTo(padFeature), "no orphan note either");
@@ -3667,10 +3735,8 @@ public class GameOptionDialogTests
         Assert.That(ExperimentalOptionPage.Actions.Select(a => a.Key), Has.No.Member(ExperimentalOptionPage.PadKeysAction), "no settings backup button");
 
         Assert.That(d.Page(12) != null, Is.EqualTo(padFeature));
-        int camIndex = 1;
-        while (d.GetPageByIndex(camIndex) is { } p && !ReferenceEquals(p, d.Page((int)OwnOptionTab.Camera))) camIndex++;
-        d.Call("OnOpenTab", camIndex);
-        d.Call("OnTabInit", camIndex);
+        Show(d, OwnOptionTab.GamePad);
+
         bool took = d.Call("OnOwnAction", ExperimentalOptionPage.PadKeysControl);
         Assert.That(took, Is.EqualTo(padFeature));
         if (padFeature)
@@ -3683,8 +3749,8 @@ public class GameOptionDialogTests
         // lobby simple mode: the backup buttons on Experimental, never the pad buttons entry
         var lh = new FakeHost { OwnTabIndex = 13, Scene = 0x620000d };
         var ld = new GameOptionDialog(lh);
-        var lexp = new ExperimentalOptionPage(new FullTabStore());
-        ld.AddOwnPage(lexp);
+        ld.AddOwnPages(new FullTabStore());
+        var lexp = (OwnOptionPage)ld.PageOf(OwnOptionTab.Lighting);
         ld.OnLoadComplete();
         Assert.That(ld.Simple, Is.True);
         Assert.That(lexp.Rows.Any(r => r.Name == ExperimentalOptionPage.PadKeysControl), Is.False, "lobby: Experimental has no pad buttons entry");
@@ -3694,17 +3760,18 @@ public class GameOptionDialogTests
     /// (no house to stand in) shows them on no tab, and its Graphics settings backup section keeps only the backup
     /// buttons.</summary>
     [Test]
-    public void HouseLayoutButtonsShowInGameInterfaceOnly()
+    public void HouseLayoutButtonsShowOnTheInGameHousingPageOnly()
     {
         var store = new FullTabStore();
         var dlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0 });
-        var exp = new ExperimentalOptionPage(store);
-        dlg.AddOwnPage(exp);
+        dlg.AddOwnPages(store);
+        var exp = (OwnOptionPage)dlg.PageOf(OwnOptionTab.Lighting);
         dlg.OnLoadComplete();
-        var iface = dlg.ExtrasOf(OwnOptionTab.Interface);
+        var iface = dlg.ExtrasOf(OwnOptionTab.Housing);
         var rows = iface.Rows.ToList();
         int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Housing");
-        Assert.That(header, Is.GreaterThanOrEqualTo(0), "Interface has a Housing section");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Housing page has a Housing section");
+        Assert.That(dlg.ExtrasOf(OwnOptionTab.Interface).Has("import_house_layout"), Is.False, "the house buttons left Interface");
         foreach (var (key, control) in new[] { ("export_house_layout", "m_exportHouseLayout"), ("import_house_layout", "m_importHouseLayout"), ("clear_house_layout", "m_clearHouseLayout") })
         {
             Assert.That(iface.Has(key), Is.True, key);
@@ -3715,11 +3782,13 @@ public class GameOptionDialogTests
         Assert.That(store.Actions, Is.EqualTo(new[] { "import_house_layout" }));
 
         var lobbyDlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0x6200009 });
-        var lobbyExp = new ExperimentalOptionPage(new FullTabStore());
-        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.AddOwnPages(new FullTabStore());
+        var lobbyExp = (OwnOptionPage)lobbyDlg.PageOf(OwnOptionTab.Lighting);
         lobbyDlg.OnLoadComplete();
-        var lobbyIface = lobbyDlg.ExtrasOf(OwnOptionTab.Interface);
-        Assert.That(lobbyIface.Has("import_house_layout"), Is.False);
+        Assert.That(lobbyDlg.ExtrasOf(OwnOptionTab.Interface).Has("import_house_layout"), Is.False);
+        Assert.That(lobbyDlg.PageOf(OwnOptionTab.Housing).Enabled, Is.False, "the lobby cannot open the Housing page");
+
+
         Assert.That(lobbyExp.Has("import_house_layout"), Is.False);
         Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
         Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.False, "lobby backup is on Graphics");
@@ -3739,8 +3808,7 @@ public class GameOptionDialogTests
         var store = new Store { Values = { ["readable_font"] = !fontDefault }, Locks = { ["tts"] = "No voices." } };
         var (d, h, _, _, _) = OpenWithBoth(13, store);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        Show(d, OwnOptionTab.Accessibility);
         Assert.That(t.Selected["m_readableFont"], Is.EqualTo(!fontDefault));
         t.Selected["m_ttsNotices"] = !ttsDefault;   // an edit not yet applied
         h.Log.Clear();
@@ -3759,8 +3827,7 @@ public class GameOptionDialogTests
         // Close drops a reset like any other edit
         var store2 = new Store { Values = { ["readable_font"] = !fontDefault } };
         var (d2, h2, _, _, _) = OpenWithBoth(13, store2);
-        d2.Call("OnOpenTab", 13);
-        d2.Call("OnTabInit", 13);
+        Show(d2, OwnOptionTab.Accessibility);
         d2.Call("OnOwnRowReset", "m_readableFont");
         d2.Call("OnCloseTab");
         d2.DropAllChanges();
@@ -3783,14 +3850,13 @@ public class GameOptionDialogTests
         };
         var (d, h, acc, _, _) = OpenWithBoth(13, store);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        Show(d, OwnOptionTab.Accessibility);
 
-        Assert.That(d.Call("OnOwnSectionReset", "Text-to-speech"), Is.True);
+        Assert.That(d.Call("OnOwnSectionReset", "Text-to-Speech"), Is.True);
         Assert.That(h.TextBoxes, Has.Count.EqualTo(1));
         var box = h.TextBoxes[0];
         Assert.That(box.Type, Is.EqualTo(1), "a yes/no box");
-        Assert.That(box.Text, Does.Contain("Text-to-speech"));
+        Assert.That(box.Text, Does.Contain("Text-to-Speech"));
         Assert.That(box.Listener, Is.SameAs(acc));
         Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!notices), "nothing changes before the answer");
 
@@ -3864,17 +3930,20 @@ public class GameOptionDialogTests
     public void OptionSearchFindsRowsOnEveryPageOpenPageFirst()
     {
         var (d, _, _, _, _) = OpenWithBoth(13);
-        d.Call("OnOpenTab", 13);
+        int acc = Reopen(d, OwnOptionTab.Accessibility);
+        int perf = d.MovieIndexOf(d.PageOf(OwnOptionTab.Performance));
         var hits = OptionSearch.Find(d, "readable font");
         Assert.That(hits, Has.Count.EqualTo(1));
-        Assert.That(hits[0], Is.EqualTo(new OptionSearchHit(13, "Accessibility", "Text", "Readable UI font", "m_readableFont")));
+        Assert.That(hits[0], Is.EqualTo(new OptionSearchHit(acc, "Accessibility", "Text", "Readable UI font", "m_readableFont")));
 
         var speech = OptionSearch.Find(d, "speech");
         Assert.That(speech.Select(x => x.Control), Does.Contain("m_ttsNotices"), "the section name counts");
 
         var frame = OptionSearch.Find(d, "frame rate");
         Assert.That(frame, Is.Not.Empty);
-        Assert.That(frame.All(x => x.TabIndex == 6 && x.Page == "Graphics"), Is.True);
+        Assert.That(frame.All(x => (x.TabIndex == 6 && x.Page == "Graphics") || (x.TabIndex == perf && x.Page == "Performance")), Is.True);
+        Assert.That(frame.Select(x => x.TabIndex).Distinct(), Is.EquivalentTo(new[] { 6, perf }), "the frame rate rows sit on Graphics and Performance");
+
 
         d.Call("OnOpenTab", 6);
         var open = OptionSearch.Find(d, "a");

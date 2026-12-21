@@ -49,10 +49,11 @@ public static class OptionSearch
         {
             OwnOptionTab.Camera => "Camera",
             OwnOptionTab.Interface => "Interface",
-            OwnOptionTab.Battle => "Battle",
+            OwnOptionTab.Battle => "Battle Text",
             OwnOptionTab.Community => "Community",
             OwnOptionTab.Graphics => "Graphics",
             OwnOptionTab.Sound => "Sound",
+            OwnOptionTab.GamePad => "Gamepad Settings",
             _ => "",
         },
     };

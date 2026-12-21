@@ -49,11 +49,10 @@ public class RenderFilterOptionsTests
         var store = new MemStore();
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
-        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        var gfx = d.ExtrasOf(OwnOptionTab.Performance);
+        GameOptionDialogTests.Show(d, OwnOptionTab.Performance);
 
         Assert.That(gfx.Has("anisotropic"), Is.True);
         Assert.That(gfx.Has("screen_aa"), Is.True);
@@ -138,7 +137,8 @@ public class RenderFilterOptionsTests
         public bool IsClosed => false;
         public bool IsFeatureEnabled(int f) => false;
         public int BuildNumber => 0;
-        public int AddOwnTab(IOwnOptionTab tab) => 13;
+        int nextOwnTab = 13;
+        public int AddOwnTab(IOwnOptionTab tab) => nextOwnTab++;   // each own page takes the next movie index
         public string Locale => "EN";
         public int SceneId => 0;
         public bool GuideRestricted(int n) => false;

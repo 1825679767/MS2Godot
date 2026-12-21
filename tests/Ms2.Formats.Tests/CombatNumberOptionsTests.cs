@@ -114,16 +114,19 @@ public class CombatNumberOptionsTests
     }
 
     [Test]
-    public void BattleOptionTabHasCombatSectionWithBossHpFormat()
+    public void BattleAndCombatPagesSplitDamageTextAndBossHpFormat()
     {
         var store = new FakeStore();
         var slice = new OwnOptionSlice(OwnOptionTab.Battle, store);
+        var combat = new OwnOptionSlice(OwnOptionTab.Combat, store);
         Assert.That(ExperimentalOptionPage.Options.Any(o => o.Key == "damage_number_spread"), Is.True);
         Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "boss_hp_format"), Is.True);
         Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "damage_number_format"), Is.True);
-        Assert.That(slice.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1), "single unified Combat group on Battle tab");
+        Assert.That(slice.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Damage text"), Is.EqualTo(1), "one Damage text group on Battle");
+        Assert.That(combat.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1), "one Combat group on the Combat page");
         Assert.That(slice.Value("damage_number_spread"), Is.False, "spread defaults off");
-        Assert.That(slice.ChoiceValue("boss_hp_format"), Is.EqualTo(0), "index 0 = Compact + % default-on");
+        Assert.That(combat.ChoiceValue("boss_hp_format"), Is.EqualTo(0), "index 0 = Compact + % default-on");
+
         Assert.That(slice.ChoiceValue("damage_number_format"), Is.EqualTo(0), "index 0 = Original default");
     }
 

@@ -742,6 +742,16 @@ public sealed class GameOptionDialog
         return movieIndex - below;
     }
 
+    /// <summary>The movie index of <paramref name="page"/> (one of the client's or ours), 0 when the dialog does not show it.</summary>
+    public int MovieIndexOf(OptionPage page)
+    {
+        if (page == null) return 0;
+        for (int i = 0; i < ownCount; i++) if (ReferenceEquals(ownPages[i], page)) return ownIndices[i];
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        for (int i = 0; i < snap.Length; i++) if (ReferenceEquals(snap[i], page)) return MovieIndex(i + 1);
+        return 0;
+    }
+
     /// <summary>The client's page number of the open tab (<see cref="ClientIndex"/>).</summary>
     public int ClientTab => ClientIndex(Tab);
 
@@ -773,14 +783,17 @@ public sealed class GameOptionDialog
     int[] ownIndices = new int[2];
     int ownCount;
 
-    /// <summary>Every page of ours the game shows, in key order, kept in <paramref name="store"/>: Accessibility,
-    /// Experimental and Sound's Output entry. The front end and the field both add them here, so the two dialogs never
-    /// differ in which rows they have.</summary>
+    /// <summary>Every page of ours the game shows, kept in <paramref name="store"/>: the Accessibility button, then the
+    /// side-list entries (<see cref="OwnPages.Entries"/>, Sound's Output among them) in list order. The Gamepad Settings
+    /// entry comes only without the client's pad page (feature 0xb5): with it the pad rows sit on that page. The front end
+    /// and the field both add them here, so the two dialogs never differ in which rows they have.</summary>
     public void AddOwnPages(IExperimentalStore store)
     {
         AddOwnPage(new AccessibilityOptionPage(store));
-        AddOwnPage(new ExperimentalOptionPage(store));
         AddOwnPage(new SoundOutputOptionPage(store));
+        bool padPage = pages.ContainsKey((int)OwnOptionTab.GamePad);
+        foreach (var e in OwnPages.Entries)
+            if (e.Key != OwnPages.GamePadKey || !padPage) AddOwnPage(new OwnEntryPage(e, store));
     }
 
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
@@ -806,6 +819,8 @@ public sealed class GameOptionDialog
         ownIndices[ownCount++] = 0;
         if (page is OwnOptionPage own && own.Store != null)
         {
+            // its own rows' buttons follow the host as the client pages' do (Pad buttons... needs the pad page)
+            own.Extras.SetActionAvailable(ActionAvailable);
             for (int i = 0; i < ExperimentalOptionPage.AllTabs.Length; i++)
             {
                 var tab = ExperimentalOptionPage.AllTabs[i];
@@ -840,11 +855,24 @@ public sealed class GameOptionDialog
         return false;
     }
 
-    /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
-    public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;
+    /// <summary>The port-added option slice of <paramref name="tab"/> (on its client page, or on the own page that holds
+    /// its rows, as Gamepad Settings does without the client's pad page), or null when there is none.</summary>
+    public OwnOptionSlice ExtrasOf(OwnOptionTab tab)
+    {
+        if (pages.TryGetValue((int)tab, out var p)) return p.Extras;
+        for (int i = 0; i < ownCount; i++)
+            if (ownPages[i].Extras is { } x && x.Tab == tab) return x;
+        return null;
+    }
 
-    /// <summary>The movie index of our Experimental page, 0 while the movie has not placed it.</summary>
-    public int OwnIndex => OwnIndexOf(ExperimentalOptionPage.Key);
+    /// <summary>The page that shows <paramref name="tab"/>'s rows (see <see cref="ExtrasOf"/>), or null.</summary>
+    public OptionPage PageOf(OwnOptionTab tab)
+    {
+        if (pages.TryGetValue((int)tab, out var p)) return p;
+        for (int i = 0; i < ownCount; i++)
+            if (ownPages[i].Extras is { } x && x.Tab == tab) return ownPages[i];
+        return null;
+    }
 
     /// <summary>The window was resized: an open Interface tab takes the new UI scale range.</summary>
     public void RefreshScaleRange() => (GetPageByIndex(2) as InterfaceOptionPage)?.RefreshScaleRange();
@@ -864,10 +892,13 @@ public sealed class GameOptionDialog
         Host.Invoke("initData", Host.Locale, newBuild, gamePad);
         // entries inside a page list (Sound / Output) first, by page list, so that each later entry's movie index counts
         // the slots before it; then the page list buttons of our own, which come after every client slot
+        // (a list-first entry of a list before its other entries, as the host puts it at the list's top)
         for (int i = 0; i < ownCount; i++) ownIndices[i] = 0;
         for (int group = 0; group < 16; group++)
-            for (int i = 0; i < ownCount; i++)
-                if (ownPages[i] is IOwnOptionTab t && t.ParentGroup == group) ownIndices[i] = Host.AddOwnTab(t);
+            for (int first = 1; first >= 0; first--)
+                for (int i = 0; i < ownCount; i++)
+                    if (ownPages[i] is IOwnOptionTab t && t.ParentGroup == group && t.ListFirst == (first == 1))
+                        ownIndices[i] = Host.AddOwnTab(t);
         for (int i = 0; i < ownCount; i++)
             if (ownPages[i] is IOwnOptionTab { ParentGroup: < 0 } t) ownIndices[i] = Host.AddOwnTab(t);
         if (clientTabPending) Tab = MovieIndex(Tab);
@@ -877,7 +908,8 @@ public sealed class GameOptionDialog
     }
 
     /// <summary>UIGameOptionDialog::FUN_141943480 (@0x141943480): simple mode in scenes 0x620000d / 0x6200009 / 0x6200085 or under guide restriction 1, where
-    /// only the pages of type 6, 7 and 0xe are enabled and the graphics tab opens.</summary>
+    /// only the pages of type 6, 7 and 0xe are enabled and the graphics tab opens. Our entries in the Graphics and Sound
+    /// lists stay enabled with them.</summary>
     public void ApplySimpleMode()
     {
         int scene = Host.SceneId;
@@ -885,7 +917,7 @@ public sealed class GameOptionDialog
         if (Simple) Tab = MovieIndex(6);
         foreach (var p in pages.Values)
         {
-            p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe || p is IOwnOptionTab { ParentGroup: < 0 or 1 or 2 };
             p.Extras?.SetSimpleMode(Simple);
             p.Open(0);
         }
@@ -942,6 +974,10 @@ public sealed class GameOptionDialog
         if (Is(method, "OnSave")) { OnSave(); return true; }
         if (Is(method, "OnTabInit")) { if (args.Length > 0) GetPageByIndex(Convert.ToInt32(args[0]))?.OnTabInit(); return false; }
         if (Is(method, "OnSecondaryPassword")) { Host.OpenSecondaryPassword(); return true; }
+        // the Gamepad page's "Pad buttons..." button (ExperimentalOptionPage.PadKeysAction) opens the pad key page
+        if (Is(method, "OnOwnAction") && args is { Length: > 0 }
+            && args[0]?.ToString() is ExperimentalOptionPage.PadKeysControl or ExperimentalOptionPage.PadKeysAction)
+            return ShowPadKeyPage();
         var page = GetPageByIndex(Tab);
         return page != null && page.OnMovieCall(method, args) != 0;
     }
@@ -1145,16 +1181,6 @@ public sealed class CameraOptionPage : OptionPage
     int savedShakeStrength = CameraOptions.DefaultVibrateStrength;
 
     public CameraOptionPage(int id, int type) : base(id, type) { }
-
-    /// <summary>The Controller section's "Pad buttons..." button (<see cref="ExperimentalOptionPage.PadKeysAction"/>): opens the
-    /// game pad key page (<see cref="GameOptionDialog.ShowPadKeyPage"/>).</summary>
-    public override int OnMovieCall(string method, object[] args)
-    {
-        if (string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 }
-            && args[0]?.ToString() is ExperimentalOptionPage.PadKeysControl or ExperimentalOptionPage.PadKeysAction)
-            return Dialog != null && Dialog.ShowPadKeyPage() ? 1 : 0;
-        return base.OnMovieCall(method, args);
-    }
 
     /// <summary>@0x1412488c0.</summary>
     public override void Open(int n)
@@ -2267,6 +2293,7 @@ public sealed class GamePadOptionPage : OptionPage
         Tab.SetSelected("m_bVibration", State.Vibration);
         Tab.SetValue("m_sensitivityH", State.SensitivityH * 100f);
         Tab.SetValue("m_sensitivityV", State.SensitivityV * 100f);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x140a57730: the left stick (feature 0xd6) and vibration (0xc3) read as 0 / false without their feature; the
@@ -2279,6 +2306,7 @@ public sealed class GamePadOptionPage : OptionPage
         if (Tab.IsSelected("m_bVibration") is bool vibration) State.Vibration = Host.IsFeatureEnabled(0xc3) && vibration;
         if (Tab.GetValue("m_sensitivityH") is float h) State.SensitivityH = Math.Max(h / 100f, 0.01f);
         if (Tab.GetValue("m_sensitivityV") is float v) State.SensitivityV = Math.Max(v / 100f, 0.01f);
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x140a57c20: the stored block takes the state, then SetGamepadEnabled(state.Use, notify), then with the input
@@ -2289,6 +2317,7 @@ public sealed class GamePadOptionPage : OptionPage
         Host.GamePad.CopyFrom(State);
         Host.SetGamepadEnabled(Host.GamePad, State.Use, true);
         Host.ResetPadCursorIfCursorMode();
+        Extras?.Save();
     }
 
     /// <summary>@0x140a57d00: the defaults, then the default game document's gamepad section (FUN_1412442a0).</summary>
@@ -2297,6 +2326,7 @@ public sealed class GamePadOptionPage : OptionPage
         State.Reset();
         var d = Host.DefaultGameDocument;
         if (d != null) State.Load(d, Host.IsFeatureEnabled(0xc3), Host.IsFeatureEnabled(0xd6));
+        base.ResetToDefaults();
         FillControls();
     }
 
@@ -2309,7 +2339,7 @@ public sealed class GamePadOptionPage : OptionPage
     protected override void RestoreClient(object saved) => State.CopyFrom((GameOption.GamePad)saved);
 
     /// <summary>@0x140a57db0 (a memcmp).</summary>
-    public override int HasChanges() => State.SameAs(Host.GamePad) ? 0 : 1;
+    public override int HasChanges() => State.SameAs(Host.GamePad) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
 
 /// <summary>CGameOptionPersonalInfoAgreement (gameoptionpersonalinfoagreement.cpp): the agree / deny radio buttons of the log

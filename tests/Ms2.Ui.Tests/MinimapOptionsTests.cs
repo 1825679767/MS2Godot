@@ -95,10 +95,11 @@ public class MinimapOptionsTests
     {
         Assert.That(ExperimentalOptionPage.DefaultOf("minimap_tab_toggle"), Is.False);
         Assert.That(ExperimentalOptionPage.DefaultOf("minimap_wheel_zoom"), Is.False);
-        var iface = ExperimentalOptionPage.Sections.FirstOrDefault(s => s.Header == "Interface");
-        Assert.That(iface.Options, Is.Not.Null);
-        Assert.That(iface.Options.Any(o => o.Key == "minimap_tab_toggle"), Is.True);
-        Assert.That(iface.Options.Any(o => o.Key == "minimap_wheel_zoom"), Is.True);
+        var windows = ExperimentalOptionPage.Sections.FirstOrDefault(s => s.Header == "Windows");
+        Assert.That(windows.Options, Is.Not.Null);
+        Assert.That(windows.Options.Any(o => o.Key == "minimap_tab_toggle"), Is.True);
+        Assert.That(windows.Options.Any(o => o.Key == "minimap_wheel_zoom"), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("minimap_tab_toggle"), Is.EqualTo(OwnOptionTab.Windows));
     }
 
     [GameData]

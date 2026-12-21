@@ -33,14 +33,14 @@ public class OptionPageEmptyArrayTests
     }
 
     [Test]
-    public void LobbySimpleModeInterfaceTabHasTheSharedEmptyActions()
+    public void LobbySimpleModeBackupTabHasTheSharedEmptyActions()
     {
-        var slice = new OwnOptionSlice(OwnOptionTab.Interface, null);
+        var slice = new OwnOptionSlice(OwnOptionTab.Backup, null);
         slice.SetSimpleMode(true);
         var active = typeof(OwnOptionSlice).GetProperty("ActiveActions", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.That(active, Is.Not.Null, "OwnOptionSlice.ActiveActions");
         Assert.That(active.GetValue(slice), Is.SameAs(ExperimentalOptionPage.NoActions));
         slice.SetSimpleMode(false);
-        Assert.That(((ExperimentalOptionPage.ActionItem[])active.GetValue(slice)).Length, Is.GreaterThan(0), "the Interface tab's actions outside Simple Mode");
+        Assert.That(((ExperimentalOptionPage.ActionItem[])active.GetValue(slice)).Length, Is.GreaterThan(0), "the Backup & Support tab's actions outside Simple Mode");
     }
 }

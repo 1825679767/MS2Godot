@@ -212,7 +212,9 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     /// <summary>Our page as one more entry of a client button's side list (setupCategory's m_categoryDict list and the
     /// button's m_tabInstance slots): after the client's entries, before a debug entry (updateCategory drops that one when
-    /// the movie is not in debug, so it has to stay last). The movie's toIndex counts it with the slots before it.</summary>
+    /// the movie is not in debug, so it has to stay last); a <see cref="IOwnOptionTab.ListFirst"/> entry goes before the
+    /// client's entries instead, after the list-first entries already there. The movie's toIndex counts it with the slots
+    /// before it.</summary>
     int AddListEntry(IOwnOptionTab tab, AsArray tabs, AsArray categories, Dictionary<string, object> entry)
     {
         int group = tab.ParentGroup;
@@ -220,7 +222,13 @@ public sealed class GameOptionController : UiController, IOptionTab
             || tabs.Items[group] is not AsArray slots || categories.Items[group] is not AsArray list)
             return 0;
         int slot = slots.Items.Count;
-        if (list.Items.Count > 0 && list.Items[^1] is AsObject last && Rt.ToBoolean(Host.Get(last, "debug"))) slot--;
+        if (tab.ListFirst)
+        {
+            slot = 0;
+            for (int i = 0; i < ownEntries.Count; i++)
+                if (ownEntries[i].InList && ownEntries[i].Group == group && ownEntries[i].Tab.ListFirst) slot++;
+        }
+        else if (list.Items.Count > 0 && list.Items[^1] is AsObject last && Rt.ToBoolean(Host.Get(last, "debug"))) slot--;
         if (slot < 0 || slot > list.Items.Count) return 0;
         slots.Items.Insert(slot, null);
         Host.Invoke(list, "splice", slot, 0, entry);
@@ -242,7 +250,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!(bh > 0)) bh = 31;
         double sp = Rt.ToNumber(Host.Get(category, "spacing"));
         if (double.IsNaN(sp)) sp = 0;
-        double need = entries * (bh + sp);
+        // drawButtons places a button only while _height > its y + height + spacing, so the last one needs one more pixel
+        double need = entries * (bh + sp) + 1;
         if (Rt.ToNumber(Host.Get(category, "height")) < need) Host.Set(category, "height", need);
     }
 
@@ -261,11 +270,6 @@ public sealed class GameOptionController : UiController, IOptionTab
         return null;
     }
 
-    /// <summary>The movie index of our Experimental tab, 0 when there is none.</summary>
-    public int OwnIndex => Dialog?.OwnIndex ?? 0;
-    /// <summary>Our Experimental page's button index in the page list, -1 when there is none.</summary>
-    public int OwnButton => OwnEntryAt(OwnIndex)?.Group ?? -1;
-
     /// <summary>Enables our own pages' buttons (the movie's enableTabButton(index, enabled)); setLobbyTab in simple mode
     /// greys every button but 1, 2 and 4, and ours hold graphics and reading settings like Graphics does.</summary>
     public void EnableOwnTab()
@@ -274,8 +278,6 @@ public sealed class GameOptionController : UiController, IOptionTab
         for (int i = 0; i < ownEntries.Count; i++)
             if (ownEntries[i].Group > 0 && !ownEntries[i].InList) Host.Invoke(Host.Entity, "enableTabButton", ownEntries[i].Group, true);
     }
-    /// <summary>The tab of our Experimental page once built.</summary>
-    public AsObject OwnTab => OwnEntryAt(OwnIndex)?.Built;
     /// <summary>The tab of our own page at movie index <paramref name="index"/> once built, null otherwise.</summary>
     public AsObject OwnTabAt(int index) => OwnEntryAt(index)?.Built;
 

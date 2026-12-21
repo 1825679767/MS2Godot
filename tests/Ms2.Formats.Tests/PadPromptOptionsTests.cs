@@ -59,25 +59,27 @@ public class PadPromptOptionsTests
     }
 
     [Test]
-    public void CameraControllerSectionHasThePromptStyleDefaultOriginal()
+    public void GamepadSectionHasThePromptStyleDefaultOriginal()
     {
         var choice = ExperimentalOptionPage.Choices.FirstOrDefault(c => c.Key == PadPromptOptions.Key);
         Assert.That(choice.Key, Is.EqualTo(PadPromptOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo((int)PadPromptStyle.Original), "default = what the client does");
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        Assert.That(ExperimentalOptionPage.TabOf(PadPromptOptions.Key), Is.EqualTo(OwnOptionTab.Camera));
+        Assert.That(ExperimentalOptionPage.TabOf(PadPromptOptions.Key), Is.EqualTo(OwnOptionTab.GamePad));
         var section = ExperimentalOptionPage.ChoiceSections.First(s => s.Options.Any(c => c.Key == PadPromptOptions.Key));
-        Assert.That(section.Header, Is.EqualTo("Controller"), "beside the other pad option (the stick dead zone)");
-        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Controller" && s.Options.Any(o => o.Key == MovementOptions.OriginalStickDeadzoneKey)), Is.True);
+        Assert.That(section.Header, Is.EqualTo("Gamepad"), "beside the other pad option (the stick dead zone)");
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Gamepad" && s.Options.Any(o => o.Key == MovementOptions.OriginalStickDeadzoneKey)), Is.True);
 
         var store = new StubStore();
-        var expPage = new ExperimentalOptionPage(store);
-        var slice = new OwnOptionSlice(OwnOptionTab.Camera, store);
+        var expPage = new OwnOptionSlice(OwnOptionTab.Lighting, store);
+        var slice = new OwnOptionSlice(OwnOptionTab.GamePad, store);
         Assert.That(new OwnOptionSlice(OwnOptionTab.Interface, store).HasChoice(PadPromptOptions.Key), Is.False, "left the Interface tab");
-        Assert.That(expPage.Has(PadPromptOptions.Key), Is.False, "belongs on the Camera tab, not Experimental");
+        Assert.That(new OwnOptionSlice(OwnOptionTab.Camera, store).HasChoice(PadPromptOptions.Key), Is.False, "left the Camera tab");
+        Assert.That(expPage.Has(PadPromptOptions.Key), Is.False, "belongs on the Gamepad page, not Lighting");
+
         Assert.That(slice.HasChoice(PadPromptOptions.Key), Is.True);
         Assert.That(slice.ChoiceValue(PadPromptOptions.Key), Is.EqualTo(0));
         store.Choices[PadPromptOptions.Key] = 5;
-        Assert.That(new OwnOptionSlice(OwnOptionTab.Camera, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(5));
+        Assert.That(new OwnOptionSlice(OwnOptionTab.GamePad, store).ChoiceValue(PadPromptOptions.Key), Is.EqualTo(5));
     }
 }
