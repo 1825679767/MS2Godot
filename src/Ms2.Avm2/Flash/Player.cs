@@ -1012,16 +1012,19 @@ namespace Ms2.Avm2.Flash
         /// <summary>
         /// MovieImpl::Advance (sfr_gfx_01i.cpp:3986-4070) for a host on real time: the time the game frame took first, which
         /// runs the interval timers once (<see cref="AdvanceTime"/>), then <paramref name="frames"/> movie frames
-        /// (<see cref="Frame"/>; 0 when the time has not reached the next frame).
+        /// (0 when the time has not reached the next frame), then the render events once (<see cref="SendRender"/>).
+        /// <paramref name="tweenStep"/>: one more enterFrame-only step in the same game frame (As3View.StepTweensFor).
         /// </summary>
-        public void Advance(double ms, int frames)
+        public void Advance(double ms, int frames, bool tweenStep = false)
         {
             AdvanceTime(ms);
-            for (int i = 0; i < frames; i++) Frame();
-            // a game frame that reaches no movie frame still ends with MovieRoot::AdvanceFrame(false) (sfr_gfx_01i.cpp:4120),
-            // so a stage.invalidate() from its timers or from a host call since the last frame gets its render events before
-            // the draw (UpdateAllRenderNodes, :4123)
-            if (frames == 0) SendRender();
+            // the catch-up loop (sfr_gfx_01i.cpp:4069-4104) runs each frame's AdvanceFrame(true, ...) with no render events in
+            // between; MovieRoot::AdvanceFrame runs once after it (:4108), or once with no new frame (:4120), and the movie
+            // is drawn once (UpdateAllRenderNodes, :4123). So a stage invalidated by any of the frames, by the timers or by a
+            // host call since the last game frame gets one render event chain per game frame, however far the movie caught up.
+            for (int i = 0; i < frames; i++) StepFrame(true);
+            if (tweenStep) StepFrame(false);
+            SendRender();
         }
 
         /// <summary>
@@ -1032,8 +1035,21 @@ namespace Ms2.Avm2.Flash
         /// </summary>
         public void AdvanceTime(double ms) => RT.AdvanceClock(ms, 1000.0 / FrameRate);
 
-        /// <summary>One movie frame: deferred loads, enterFrame, timeline advance, frame scripts, exitFrame, scroll events, render.</summary>
+        /// <summary>
+        /// One movie frame as its own Advance, for a host that steps frames one by one (tests, tools, a shot's steps):
+        /// <see cref="StepFrame"/>, then the render events (<see cref="SendRender"/>).
+        /// </summary>
         public void Frame(bool advanceTimelines = true)
+        {
+            StepFrame(advanceTimelines);
+            SendRender();
+        }
+
+        /// <summary>
+        /// One movie frame (MovieImpl::AdvanceFrame, one pass of the catch-up loop, sfr_gfx_01i.cpp:4075): deferred loads,
+        /// enterFrame, timeline advance, frame scripts, exitFrame, scroll events. No render events: those end the Advance.
+        /// </summary>
+        void StepFrame(bool advanceTimelines)
         {
             FrameCount++;
             if (later.Count > 0)
@@ -1062,7 +1078,6 @@ namespace Ms2.Avm2.Flash
                 var fs = scrollWatch.ToArray(); scrollWatch.Clear();
                 foreach (var f in fs) RT.Guard("scroll", null, f, static t => t.CheckScroll());
             }
-            SendRender();
         }
 
         /// <summary>
