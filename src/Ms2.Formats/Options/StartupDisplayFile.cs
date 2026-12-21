@@ -75,22 +75,9 @@ public static class StartupDisplayFile
     public const string PathTracingLine = "pathtracing/enabled=true\n";
 
     /// <summary>Puts <paramref name="text"/> in <paramref name="path"/> so that a reader (the engine of a second client starting
-    /// while this one saves) sees the old file or the new one whole, never an empty or half-written one: the text goes to a file of
-    /// its own beside it and replaces the file in one rename. The file of its own is removed when the write fails.</summary>
-    public static void WriteAtomic(string path, string text)
-    {
-        var tmp = path + "." + Environment.ProcessId + ".tmp";
-        try
-        {
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch
-        {
-            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            throw;
-        }
-    }
+    /// while this one saves) sees the old file or the new one whole, never an empty or half-written one
+    /// (<see cref="AtomicFile"/>).</summary>
+    public static void WriteAtomic(string path, string text) => AtomicFile.Write(path, text);
 
     /// <summary>The engine's 3D multisampling setting (0 off, 1 2x, 2 4x, 3 8x) of a framebuffer mode
     /// (<see cref="GraphicOptionTable.MultisampleCount"/>).</summary>
