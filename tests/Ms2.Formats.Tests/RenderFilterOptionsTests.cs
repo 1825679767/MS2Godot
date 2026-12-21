@@ -49,11 +49,10 @@ public class RenderFilterOptionsTests
         var store = new MemStore();
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
-        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
-        d.Call("OnOpenTab", 6);
-        d.Call("OnTabInit", 6);
+        var gfx = d.ExtrasOf(OwnOptionTab.Performance);
+        GameOptionDialogTests.Show(d, OwnOptionTab.Performance);
 
         Assert.That(gfx.Has("anisotropic"), Is.True);
         Assert.That(gfx.Has("screen_aa"), Is.True);
@@ -63,7 +62,7 @@ public class RenderFilterOptionsTests
         Assert.That(gfx.IntValue("fsr_sharpness"), Is.EqualTo(2));
         Assert.That(host.T.SelectedIndex["m_anisotropic"], Is.EqualTo(2)); // 4x
         Assert.That(host.T.SelectedIndex["m_screenAa"], Is.EqualTo(0));    // Off
-        Assert.That(host.T.Text[ExperimentalOptionPage.ValueName("m_fsrSharpness")], Is.EqualTo("0.2"));
+        Assert.That(host.T.Text[ExperimentalOptionPage.LabelName("m_fsrSharpness")], Does.EndWith(": 0.2"));
 
         // Change all three and save
         host.T.SelectedIndex["m_anisotropic"] = 4;       // 16x
@@ -71,7 +70,7 @@ public class RenderFilterOptionsTests
         host.T.Value["m_fsrSharpness"] = 7f;             // 0.7
         d.Call("OnSave");
 
-        Assert.That(host.T.Text[ExperimentalOptionPage.ValueName("m_fsrSharpness")], Is.EqualTo("0.7"));
+        Assert.That(host.T.Text[ExperimentalOptionPage.LabelName("m_fsrSharpness")], Does.EndWith(": 0.7"));
         Assert.That(store.Ints["anisotropic"], Is.EqualTo(16));
         Assert.That(store.Ints["screen_aa"], Is.EqualTo(RenderFilterOptions.ScreenAaSmaa));
         Assert.That(store.Ints["fsr_sharpness"], Is.EqualTo(7));
@@ -138,7 +137,8 @@ public class RenderFilterOptionsTests
         public bool IsClosed => false;
         public bool IsFeatureEnabled(int f) => false;
         public int BuildNumber => 0;
-        public int AddOwnTab(IOwnOptionTab tab) => 13;
+        int nextOwnTab = 13;
+        public int AddOwnTab(IOwnOptionTab tab) => nextOwnTab++;   // each own page takes the next movie index
         public string Locale => "EN";
         public int SceneId => 0;
         public bool GuideRestricted(int n) => false;

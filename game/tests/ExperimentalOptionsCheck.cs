@@ -9,18 +9,19 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Check on a display (res://tests/experimental_options.tscn, in a user folder of its own: it writes the [render] keys of
 /// user://settings.cfg). It works on a copy of the file --options-file names (user://eo-options), so the file it is given and
-/// the account and character files beside it are never written: our Experimental page of the options dialog. On the login scene it opens the
+/// the account and character files beside it are never written: our pages of the options dialog. On the login scene it opens the
 /// options dialog as a field opens it (not simple) and checks:
-/// the page list has one more entry, whose tab is built only when it is first opened, from the Graphics tab's parts;
+/// the page list has our Accessibility button and our side-list entries, a tab built only when it is first opened, from the
+/// Graphics tab's parts;
 /// each choice toggled and OK puts it in force (Settings) and in user://settings.cfg, the client's option file stays
 /// byte-same; reopened, the page shows the stored values; a change closed with Cancel (Escape, then Escape on the modified
 /// box) is dropped; Reset gives every row off, which OK stores; path tracing chosen there is for the next start only (the
-/// run keeps its state, the startup file's text carries it); the login scene's own dialog (simple mode) keeps our tab
-/// button usable and a row toggled there is stored; with a store whose device has no ray tracing (and
+/// run keeps its state, the startup file's text carries it); the login scene's own dialog (simple mode) keeps our Graphics
+/// entries usable and a row toggled there is stored; with a store whose device has no ray tracing (and
 /// MS2_DAY_NIGHT set) every such row is greyed with its reason and OK stores none of them; without a denoiser plugin
 /// the Ray Reconstruction rows are left out.
-/// --eo-shots DIR saves the Graphics and Experimental pages and every client tab with and without our page.
-/// Quits with 0 when all of that holds, else 1. With no Experimental page the check fails.
+/// --eo-shots DIR saves every page and every client tab with and without our pages.
+/// Quits with 0 when all of that holds, else 1. With no Lighting page the check fails.
 /// </summary>
 public partial class ExperimentalOptionsCheck : Node
 {
@@ -220,7 +221,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (o == null) return;
         var c = o.Host.Movie;
         var h = c.Host;
-        await Select(o, 1, 0);   // Graphics
+        await To(o, "fsr");
         await ScrollToRow(o, "fsr");
         Shot("20_fsr_closed.png");
         // the FSR dropdown lines up with the other dropdowns of its section (its longer label does not push it right)
@@ -262,7 +263,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (o == null) return;
         c = o.Host.Movie;
         h = c.Host;
-        await Select(o, 1, 0);
+        await To(o, "fsr");
         await ScrollToRow(o, "fsr");
         var dd2 = h.Invoke(h.Entity, "getTabChild", Control("fsr"), -1);
         int count = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(dd2, "dataProvider"), "length"));
@@ -310,22 +311,41 @@ public partial class ExperimentalOptionsDriver : Node
         return true;
     }
 
-    static readonly (OwnOptionTab Tab, int Opt, int Cat, int MovieIdx, string ShotTag)[] AllTabNav =
+    static readonly (OwnOptionTab Tab, string ShotTag)[] AllTabNav =
     {
-        (OwnOptionTab.Camera, 0, 0, 1, "camera"),
-        (OwnOptionTab.Interface, 0, 1, 2, "interface"),
-        (OwnOptionTab.Battle, 0, 3, 4, "battle"),
-        (OwnOptionTab.Community, 0, 4, 5, "community"),
-        (OwnOptionTab.Graphics, 1, 0, 6, "graphics"),
-        (OwnOptionTab.Sound, 2, 0, 7, "sound"),
-        (OwnOptionTab.Accessibility, 5, 0, 13, "accessibility"),
-        (OwnOptionTab.Experimental, 6, 0, 14, "experimental"),
+        (OwnOptionTab.Camera, "camera"), (OwnOptionTab.Interface, "interface"), (OwnOptionTab.Battle, "battle"),
+        (OwnOptionTab.Community, "community"), (OwnOptionTab.Movement, "movement"), (OwnOptionTab.Combat, "combat"),
+        (OwnOptionTab.Windows, "windows"), (OwnOptionTab.Chat, "chat"), (OwnOptionTab.Notifications, "notifications"),
+        (OwnOptionTab.Privacy, "privacy"), (OwnOptionTab.Screenshots, "screenshots"), (OwnOptionTab.Housing, "housing"),
+        (OwnOptionTab.Backup, "backup"), (OwnOptionTab.Graphics, "graphics"), (OwnOptionTab.Performance, "performance"),
+        (OwnOptionTab.HdrMonitor, "hdr"), (OwnOptionTab.Lighting, "lighting"), (OwnOptionTab.Sound, "sound"),
+        (OwnOptionTab.SoundOutput, "sound_output"), (OwnOptionTab.GamePad, "gamepad"), (OwnOptionTab.Accessibility, "accessibility"),
     };
 
-    static (int Opt, int Cat, int MovieIdx) NavOf(OwnOptionTab tab)
+    /// <summary>The page list button, its side-list entry and the movie index of the page that shows
+    /// <paramref name="tab"/>'s rows, from the movie's m_tabInstance slots (a button without a list is one slot).</summary>
+    static (int Opt, int Cat, int MovieIdx) NavOf(FrontEndOptions o, OwnOptionTab tab)
     {
-        foreach (var n in AllTabNav) if (n.Tab == tab) return (n.Opt, n.Cat, n.MovieIdx);
-        throw new System.ArgumentException("unknown tab " + tab);
+        int idx = o.Dialog.MovieIndexOf(o.Dialog.PageOf(tab));
+        var h = o.Host.Movie.Host;
+        if (idx > 0 && h.Get(h.Entity, "m_tabInstance") is Ms2.Avm2.AsArray groups)
+        {
+            int before = 0;
+            for (int g = 0; g < groups.Items.Count; g++)
+            {
+                int n = (groups.Items[g] as Ms2.Avm2.AsArray)?.Items.Count ?? 1;
+                if (idx <= before + n) return (g, idx - before - 1, idx);
+                before += n;
+            }
+        }
+        throw new System.ArgumentException("the dialog does not show tab " + tab);
+    }
+
+    /// <summary>Opens the page that holds <paramref name="key"/>'s row.</summary>
+    async System.Threading.Tasks.Task To(FrontEndOptions o, string key)
+    {
+        var (opt, cat, _) = NavOf(o, ExperimentalOptionPage.TabOf(key));
+        await Select(o, opt, cat);
     }
 
     static string SliderControl(string key) => ExperimentalOptionPage.ControlOf(key);
@@ -559,7 +579,7 @@ public partial class ExperimentalOptionsDriver : Node
     async System.Threading.Tasks.Task SetIntsAcrossTabs(FrontEndOptions o)
     {
         var c = o.Host.Movie;
-        await Select(o, 1, 0);   // Graphics
+        await To(o, "frame_limit");   // Graphics / Performance
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
         c.SetSelectedIndex(Control("fsr"), 3);   // Performance
@@ -575,21 +595,23 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
         c.SetValue(Control("camera_mouse_sensitivity"), 150f);
+        await To(o, "camera_pad_sensitivity");   // Controls / Gamepad Settings
         c.SetValue(Control("camera_pad_sensitivity"), 50f);
         c.SetValue(Control("pad_dead_zone"), 30f);
         c.SetValue(Control("pad_rumble_strength"), 40f);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
-        c.SetSelectedIndex(Control("tooltip_delay"), 2);
         c.SetSelectedIndex(Control("cursor_size"), 2);
+        await To(o, "tooltip_delay");   // Game / Windows
+        c.SetSelectedIndex(Control("tooltip_delay"), 2);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
     {
         var c = o.Host.Movie;
         void Eq(string key, int? got, int want) { if (got != want) Fail($"{where}: {key} shows {got}, not {want}"); }
-        await Select(o, 1, 0);   // Graphics
+        await To(o, "frame_limit");   // Graphics / Performance
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
         Eq("fsr", c.GetSelectedIndex(Control("fsr")), changed ? 3 : 0);
@@ -605,21 +627,23 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
         Eq("camera_mouse_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_mouse_sensitivity")) ?? -1f), changed ? 150 : CameraSensitivity.DefaultPercent);
+        await To(o, "camera_pad_sensitivity");   // Controls / Gamepad Settings
         Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
         Eq("pad_dead_zone", (int?)System.MathF.Round(c.GetValue(Control("pad_dead_zone")) ?? -1f), changed ? 30 : PadOptions.DeadZoneDefaultPercent);
         Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
-        Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
         Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
+        await To(o, "tooltip_delay");   // Game / Windows
+        Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
     {
         foreach (var group in want.GroupBy(kv => ExperimentalOptionPage.TabOf(kv.Key)))
         {
-            var nav = NavOf(group.Key);
+            var nav = NavOf(o, group.Key);
             await Select(o, nav.Opt, nav.Cat);
             foreach (var (key, on) in group)
                 if (o.Host.Movie.IsSelected(Control(key)) != on) Fail($"{where}: {key} on {group.Key} shows {o.Host.Movie.IsSelected(Control(key))}, not {on}");
@@ -630,7 +654,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         foreach (var group in keys.GroupBy(ExperimentalOptionPage.TabOf))
         {
-            var nav = NavOf(group.Key);
+            var nav = NavOf(o, group.Key);
             await Select(o, nav.Opt, nav.Cat);
             foreach (var k in group) o.Host.Movie.SetSelected(Control(k), on);
         }
@@ -705,25 +729,20 @@ public partial class ExperimentalOptionsDriver : Node
         var d = o.Dialog;
         var c = o.Host.Movie;
         var h = c.Host;
-        var page = d.Pages.OfType<ExperimentalOptionPage>().FirstOrDefault();
-        if (page == null || d.OwnIndex == 0) { Done("the dialog has no Experimental page"); return; }
+        var page = d.PageOf(OwnOptionTab.Lighting) as OwnOptionPage;
+        int lightingIdx = page == null ? 0 : d.OwnIndexOf(page.Id);
+        if (lightingIdx == 0) { Done("the dialog has no Lighting page"); return; }
         int entries = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(h.Get(h.Entity, "m_option"), "dataProvider"), "length"));
-        GD.Print($"experimental options: page list entries {entries}, our tab index {d.OwnIndex}");
-        if (entries != 7) Fail($"the page list has {entries} entries, not 7");
-        if (c.OwnTab != null) Fail("our tab was built before it was opened");
+        GD.Print($"experimental options: page list entries {entries}, Lighting index {lightingIdx}");
+        if (entries != 6) Fail($"the page list has {entries} entries, not 6");
+        if (c.OwnTabAt(lightingIdx) != null) Fail("our Lighting tab was built before it was opened");
 
         // Verify every target tab renders its mapped rows, labels, notes, locks and scrolls when taller than 524px
         var sb = h.Get(h.Entity, "m_scrollBar");
         foreach (var nav in AllTabNav)
         {
-            await Select(o, nav.Opt, nav.Cat);
-            int ownKey = nav.Tab switch
-            {
-                OwnOptionTab.Accessibility => AccessibilityOptionPage.Key,
-                OwnOptionTab.Experimental => ExperimentalOptionPage.Key,
-                _ => 0,
-            };
-            int expectedIdx = ownKey != 0 ? d.OwnIndexOf(ownKey) : nav.MovieIdx;
+            var (navOpt, navCat, expectedIdx) = NavOf(o, nav.Tab);
+            await Select(o, navOpt, navCat);
             if (d.Tab != expectedIdx) Fail($"tab {nav.Tab}: expected index {expectedIdx}, got {d.Tab}");
             Shot($"tab_{nav.ShotTag}_top.png");
             var slice = d.ExtrasOf(nav.Tab);
@@ -762,7 +781,7 @@ public partial class ExperimentalOptionsDriver : Node
                     await Frames(5);
                     Shot(file);
                 }
-                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("screenshot_details"))
+                if (shotDir != null && nav.Tab == ExperimentalOptionPage.TabOf("screenshot_details") && slice.Has("screenshot_details"))
                 {
                     // the Screenshots rows in view, scrolled the same way as the tooltip delay rows
                     double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_screenshotDetails", -1), "y"));
@@ -803,7 +822,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (Ms2.Avm2.Rt.IsNullish(search) || Ms2.Avm2.Rt.IsNullish(hitList)) Fail("search: the search bar is missing");
             else
             {
-                var (accOpt, accCat, _) = NavOf(OwnOptionTab.Accessibility);
+                var (accOpt, accCat, _) = NavOf(o, OwnOptionTab.Accessibility);
                 await Select(o, accOpt, accCat);
                 h.Set(search, "text", "text");
                 h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
@@ -842,7 +861,11 @@ public partial class ExperimentalOptionsDriver : Node
                 await Frames(5);
             }
         }
-        if (c.OwnTab == null || !page.Active) { Done($"Experimental tab did not open (built {c.OwnTab != null}, active {page.Active})"); return; }
+        {
+            var (lo, lc, _) = NavOf(o, OwnOptionTab.Lighting);
+            await Select(o, lo, lc);
+        }
+        if (c.OwnTabAt(lightingIdx) == null || !page.Active) { Done($"Lighting tab did not open (built {c.OwnTabAt(lightingIdx) != null}, active {page.Active})"); return; }
         if (shotsOnly)
         {
             await Close("shots-only", o);
@@ -862,7 +885,7 @@ public partial class ExperimentalOptionsDriver : Node
         // every choice on + HDR sliders & int settings changed across their new tabs, OK
         var allOn = Keys.ToDictionary(k => k, _ => true);
         await SetBoolsAcrossTabs(o, Keys, true);
-        await Select(o, 1, 0);   // Graphics: HDR sliders
+        await To(o, "hdr_peak_nits");   // Graphics / HDR Monitor
         c.SetValue(SliderControl("hdr_peak_nits"), 1400f);
         c.SetValue(SliderControl("hdr_paper_white_nits"), 260f);
         await SetIntsAcrossTabs(o);
@@ -889,12 +912,13 @@ public partial class ExperimentalOptionsDriver : Node
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
         await CheckShownAcrossTabs("reopen", o, allOn);
-        await Select(o, 1, 0);
+        await To(o, "hdr_peak_nits");
         if (c.GetValue(SliderControl("hdr_peak_nits")) != 1400f) Fail($"reopen: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want 1400");
         if (c.GetValue(SliderControl("hdr_paper_white_nits")) != 260f) Fail($"reopen: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want 260");
         await CheckShownIntsAcrossTabs("reopen", o, true);
-        await Select(o, 1, 0);
+        await To(o, "rt_shadows");
         c.SetSelected(Control("rt_shadows"), false);
+        await To(o, "hdr_peak_nits");
         c.SetValue(SliderControl("hdr_peak_nits"), 1800f);
         await Select(o, 0, 0);
         c.SetValue(Control("camera_fov"), 5f);
@@ -915,7 +939,7 @@ public partial class ExperimentalOptionsDriver : Node
         o.Dialog.ResetPages(0);
         var allOff = Keys.ToDictionary(k => k, _ => false);
         await CheckShownAcrossTabs("reset", o, allOff);
-        await Select(o, 1, 0);
+        await To(o, "hdr_peak_nits");
         if (c.GetValue(SliderControl("hdr_peak_nits")) != HdrDisplay.DefaultPeakNits) Fail($"reset: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want {HdrDisplay.DefaultPeakNits}");
         if (c.GetValue(SliderControl("hdr_paper_white_nits")) != HdrDisplay.DefaultPaperWhiteNits) Fail($"reset: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want {HdrDisplay.DefaultPaperWhiteNits}");
         await CheckShownIntsAcrossTabs("reset", o, false);
@@ -928,7 +952,7 @@ public partial class ExperimentalOptionsDriver : Node
         PathTracingStays("reset", false);
         await Close("reset", o);
 
-        // the login scene's own dialog (simple mode): Graphics, Sound, Language and Experimental stay usable
+        // the login scene's own dialog (simple mode): Graphics with our entries, Sound, Language and Accessibility stay usable
         o = await OpenDialog("simple", scene: GameFlow.SceneIdFor(GameFlow.State.Login));
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
@@ -939,7 +963,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (!ButtonOn(5) || !ButtonOn(6)) Fail("simple: one of our tab buttons is greyed");
         if (ButtonOn(0) || ButtonOn(3)) Fail("simple: a client button the lobby greys is usable");
         // Graphics tab (opened by default in simple mode) holds the settings backup and saves rt_shadows cleanly
-        if (o.Dialog.Tab != 6) Fail($"simple: the dialog did not open on Graphics (tab {o.Dialog.Tab})");
+        if (o.Dialog.Tab != o.Dialog.MovieIndex(6)) Fail($"simple: the dialog did not open on Graphics (tab {o.Dialog.Tab})");
         if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
             || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
             Fail("simple: settings backup buttons missing on the Graphics tab in lobby mode");
@@ -953,13 +977,16 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelected(Control("rt_shadows"), false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple off", allOff);
-        await Select(o, 6);
-        Shot("14_experimental_simple.png");
-        if (o.Dialog.Tab != o.Dialog.OwnIndex || !o.Dialog.Pages.OfType<ExperimentalOptionPage>().First().Active) Fail($"simple: our tab did not open (tab {o.Dialog.Tab})");
+        {
+            var (lo, lc, li) = NavOf(o, OwnOptionTab.Lighting);
+            await Select(o, lo, lc);
+            Shot("14_lighting_simple.png");
+            if (o.Dialog.Tab != li || o.Dialog.PageOf(OwnOptionTab.Lighting)?.Active != true) Fail($"simple: the Lighting page did not open (tab {o.Dialog.Tab})");
+        }
         if (!Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1)))
-            Fail("simple: settings backup buttons should not appear on the Experimental tab");
-        if (o.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
-            Fail("simple: Interface slice should not also expose export_settings in lobby mode");
+            Fail("simple: settings backup buttons should not appear on the Lighting page");
+        if (o.Dialog.ExtrasOf(OwnOptionTab.Backup)?.Has("export_settings") != false)
+            Fail("simple: Backup & Support should not also expose export_settings in lobby mode");
         await Close("simple", o);
 
         // a GPU without ray tracing, day and night set by the environment, empty Discord app_id: every locked row greyed on its tab
@@ -979,9 +1006,9 @@ public partial class ExperimentalOptionsDriver : Node
         };
         foreach (var group in reasons.GroupBy(kv => ExperimentalOptionPage.TabOf(kv.Key)))
         {
-            var nav = NavOf(group.Key);
+            var nav = NavOf(o, group.Key);
             await Select(o, nav.Opt, nav.Cat);
-            if (group.Key == OwnOptionTab.Experimental) Shot("12_experimental_greyed.png");
+            if (group.Key == OwnOptionTab.Lighting) Shot("12_lighting_greyed.png");
             foreach (var (k, reason) in group)
             {
                 bool enabled = Ms2.Avm2.Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", Control(k), -1), "enabled"));

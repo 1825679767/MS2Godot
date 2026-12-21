@@ -10,11 +10,15 @@ namespace Ms2.Formats.Options;
 /// the label) or a note under the control before it (a text field named <see cref="Name"/>).</summary>
 public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
+/// <remarks><see cref="Tip"/> is the row's hover tooltip (the client's tooltipData text, <see cref="OptionTooltips"/>),
+/// null for none. <see cref="Section"/> is the section the row belongs to (its group label, shown or not), null for
+/// lines, notes and labels.</remarks>
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text,
-    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null);
+    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null, string Tip = null,
+    string Section = null);
 
 /// <summary>Which options tab displays a port-added setting: one of the client's original pages (by its
-/// <see cref="OptionPage.Id"/>) or <see cref="Experimental"/> (<see cref="ExperimentalOptionPage.Key"/>).</summary>
+/// <see cref="OptionPage.Id"/>) or one of ours (by its page key).</summary>
 public enum OwnOptionTab
 {
     Camera = 1,
@@ -23,8 +27,24 @@ public enum OwnOptionTab
     Community = 5,
     Graphics = 6,
     Sound = 7,
-    Experimental = ExperimentalOptionPage.Key,
+    /// <summary>The client's Gamepad Settings page (8, only with the pad feature 0xb5); without it our
+    /// <see cref="OwnPages.GamePadKey"/> entry holds the same rows.</summary>
+    GamePad = 8,
     Accessibility = AccessibilityOptionPage.Key,
+    SoundOutput = SoundOutputOptionPage.Key,
+    // our side list entries (<see cref="OwnPages.Entries"/>), each one page keyed by its value
+    Movement = 20,
+    Combat = 21,
+    Windows = 22,
+    Chat = 23,
+    Notifications = 24,
+    Privacy = 25,
+    Screenshots = 26,
+    Housing = 27,
+    Backup = 28,
+    Performance = 29,
+    HdrMonitor = 30,
+    Lighting = 31,
 }
 
 /// <summary>A page the client does not have, added to the options dialog as one more entry of its page list with one
@@ -37,6 +57,11 @@ public interface IOwnOptionTab
     /// <summary>The entry's tooltip.</summary>
     string Tooltip { get; }
     IReadOnlyList<OwnRow> Rows { get; }
+    /// <summary>The page list button (0 = Game, 1 = Graphics, 2 = Sound, ...) whose side list this page joins as one
+    /// more entry after the client's; -1 = a page list button of its own.</summary>
+    int ParentGroup => -1;
+    /// <summary>The entry goes before the client's entries of its side list instead of after them.</summary>
+    bool ListFirst => false;
 }
 
 /// <summary>Where our port-added options are kept: the game's own settings (not the client's option file).</summary>
@@ -90,6 +115,16 @@ public sealed class OwnOptionSlice
     public readonly OwnOptionTab Tab;
     readonly IExperimentalStore store;
     readonly ExperimentalOptionPage.Option[] bools;
+    ExperimentalOptionPage.OptionApplies savedApplies;
+
+    /// <summary>The latest a change stored since the last call takes effect (<see cref="ExperimentalOptionPage.OptionApplies.Now"/>
+    /// when none waits for a map or a restart); the next call starts over.</summary>
+    public ExperimentalOptionPage.OptionApplies TakeSavedApplies()
+    {
+        var a = savedApplies;
+        savedApplies = ExperimentalOptionPage.OptionApplies.Now;
+        return a;
+    }
     readonly ExperimentalOptionPage.IntOption[] ints;
     readonly ExperimentalOptionPage.SliderOption[] sliders;
     readonly ExperimentalOptionPage.ChoiceOption[] choices;
@@ -110,7 +145,14 @@ public sealed class OwnOptionSlice
     string[] choiceLocks;
     IReadOnlyList<(string Label, int Index)>[] choiceLists;
     bool[] actionShown;
-    readonly Func<string, bool> actionAvailable;
+    Func<string, bool> actionAvailable;
+
+    /// <summary>An own page's slice is made before the page joins a dialog: the dialog gives it the host's check then.</summary>
+    internal void SetActionAvailable(Func<string, bool> available)
+    {
+        actionAvailable = available;
+        layout = null;
+    }
     OwnRow[] layout;
     bool loaded;
     bool simpleMode;
@@ -130,23 +172,27 @@ public sealed class OwnOptionSlice
         actions = meta.Actions;
     }
 
-    /// <summary>Updates lobby Simple Mode placement for Settings Export/Import: in lobby Simple Mode (where the native
-    /// Game tab is disabled by <c>setLobbyTab</c>), Export/Import move from Interface to their own "Settings backup"
-    /// section on Graphics (the page the lobby opens on) so they stay reachable without ever being shown on both tabs at once.</summary>
+    /// <summary>Updates lobby Simple Mode placement for the lobby buttons: in lobby Simple Mode (where the native Game tab is
+    /// disabled by <c>setLobbyTab</c>), settings backup, bug report, the folders and quick setup move from Backup & Support and
+    /// Screenshots to their own sections on Graphics (the page the lobby opens on) so they stay reachable without ever being
+    /// shown on two tabs at once.</summary>
     public void SetSimpleMode(bool simple)
     {
         if (simpleMode == simple) return;
         simpleMode = simple;
-        if (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Graphics)
+        if (HasLobbyActions || Tab == OwnOptionTab.Graphics)
             layout = null;
     }
 
+    bool HasLobbyActions => Tab is OwnOptionTab.Backup or OwnOptionTab.Screenshots;
+
     ExperimentalOptionPage.ActionItem[] ActiveActions =>
-        Tab == OwnOptionTab.Interface ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
+        HasLobbyActions ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
         : Tab == OwnOptionTab.Graphics ? (simpleMode ? ExperimentalOptionPage.BackupActions : actions)
         : actions;
 
-    /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
+    /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/>,
+    /// <see cref="IExperimentalStore.Lock"/> (a greyed row gets its reason under it) and dynamic
     /// <see cref="IExperimentalStore.Choices"/> once on first use, so opening another tab never triggers layout or
     /// monitor/voice enumeration for this tab.</summary>
     void EnsureLayout()
@@ -169,9 +215,12 @@ public sealed class OwnOptionSlice
         bool isDefault = true;
         actionShown = new bool[actions.Length];
         for (int i = 0; i < actions.Length; i++) isDefault &= actionShown[i] = actionAvailable?.Invoke(actions[i].Key) ?? true;
-        for (int i = 0; i < bools.Length; i++) isDefault &= shown[i] = store.Shown(bools[i].Key);
-        for (int i = 0; i < ints.Length; i++) isDefault &= intShown[i] = store.Shown(ints[i].Key);
-        for (int i = 0; i < sliders.Length; i++) isDefault &= sliderShown[i] = store.Shown(sliders[i].Key);
+        for (int i = 0; i < bools.Length; i++)
+            if (!(shown[i] = store.Shown(bools[i].Key)) || (locks[i] = store.Lock(bools[i].Key)) != null) isDefault = false;
+        for (int i = 0; i < ints.Length; i++)
+            if (!(intShown[i] = store.Shown(ints[i].Key)) || (intLocks[i] = store.Lock(ints[i].Key)) != null) isDefault = false;
+        for (int i = 0; i < sliders.Length; i++)
+            if (!(sliderShown[i] = store.Shown(sliders[i].Key)) || (sliderLocks[i] = store.Lock(sliders[i].Key)) != null) isDefault = false;
         for (int i = 0; i < choices.Length; i++)
         {
             var c = choices[i];
@@ -187,13 +236,15 @@ public sealed class OwnOptionSlice
             {
                 isDefault &= choiceShown[i] = store.Shown(c.Key);
             }
+            if (choiceShown[i] && (choiceLocks[i] = store.Lock(c.Key)) != null) isDefault = false;
         }
-        bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Graphics);
+        bool customActions = simpleMode && (HasLobbyActions || Tab == OwnOptionTab.Graphics);
         layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
             : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown, actionShown,
-                includeActions: !(simpleMode && Tab == OwnOptionTab.Interface),
-                lobbyBackup: simpleMode && Tab == OwnOptionTab.Graphics);
+                includeActions: !(simpleMode && HasLobbyActions),
+                lobbyBackup: simpleMode && Tab == OwnOptionTab.Graphics,
+                boolLocks: locks, intLocks: intLocks, sliderLocks: sliderLocks, choiceLocks: choiceLocks);
     }
 
     public IReadOnlyList<OwnRow> Rows { get { EnsureLayout(); return layout; } }
@@ -403,6 +454,9 @@ public sealed class OwnOptionSlice
         : o.Unit == "0.1" ? RenderFilterOptions.FsrSharpnessConfigText(value)
         : string.IsNullOrEmpty(o.Unit) ? value.ToString() : value + o.Unit;
 
+    /// <summary>An integer slider's label with its value ("Scroll speed: 3").</summary>
+    public static string IntSliderLabelText(in ExperimentalOptionPage.IntOption o, int value) => o.Label + ": " + FormatSliderValue(o, value);
+
     public void FillControls(IOptionTab tab)
     {
         Load();
@@ -412,7 +466,7 @@ public sealed class OwnOptionSlice
             var o = bools[i];
             tab.SetSelected(o.Control, values[i]);
             tab.SetEnabled(o.Control, locks[i] == null);
-            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), locks[i] ?? o.Note);
+            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), locks[i] ?? "");
         }
         for (int i = 0; i < sliders.Length; i++)
         {
@@ -421,7 +475,8 @@ public sealed class OwnOptionSlice
             tab.SetRange(s.Control, s.Min, s.Max);
             tab.SetValue(s.Control, sliderValues[i]);
             tab.SetEnabled(s.Control, sliderLocks[i] == null);
-            tab.SetText(ExperimentalOptionPage.NoteName(s.Control), sliderLocks[i] ?? ExperimentalOptionPage.SliderNoteText(s, sliderValues[i]));
+            tab.SetText(ExperimentalOptionPage.LabelName(s.Control), ExperimentalOptionPage.SliderLabelText(s, sliderValues[i]));
+            tab.SetText(ExperimentalOptionPage.NoteName(s.Control), sliderLocks[i] ?? "");
         }
         for (int i = 0; i < ints.Length; i++)
         {
@@ -444,9 +499,9 @@ public sealed class OwnOptionSlice
                 tab.SetRange(o.Control, o.Min, o.Max);
                 tab.SetValue(o.Control, intValues[i]);
                 tab.SetEnabled(o.Control, enabled);
-                tab.SetText(ExperimentalOptionPage.ValueName(o.Control), FormatSliderValue(o, intValues[i]));
+                tab.SetText(ExperimentalOptionPage.LabelName(o.Control), IntSliderLabelText(o, intValues[i]));
             }
-            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), intLocks[i] ?? o.Note);
+            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), intLocks[i] ?? "");
         }
         tab.TakeOwnSliderChanged();
         for (int i = 0; i < choices.Length; i++)
@@ -465,7 +520,7 @@ public sealed class OwnOptionSlice
                     tab.SetSelectedIndex(c.Control, sel);
                 }
                 tab.SetEnabled(c.Control, choiceLocks[i] == null);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
             else if (c.IsDynamicString)
             {
@@ -486,13 +541,13 @@ public sealed class OwnOptionSlice
                     tab.SetSelectedIndex(c.Control, sel);
                 }
                 tab.SetEnabled(c.Control, choiceLocks[i] == null && count > 0);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
             else
             {
                 tab.SetSelectedIndex(c.Control, choiceValues[i]);
                 tab.SetEnabled(c.Control, choiceLocks[i] == null);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
         }
         SyncDependents(tab);
@@ -543,7 +598,7 @@ public sealed class OwnOptionSlice
         }
     }
 
-    /// <summary>Refreshes slider readout/note text live while the player drags a thumb (0 allocations when idle), and the
+    /// <summary>Refreshes the slider labels' values live while the player drags a thumb (0 allocations when idle), and the
     /// rows that depend on a dropdown when one of its entries is picked.</summary>
     public void Update(IOptionTab tab, bool isCurrentTab)
     {
@@ -580,7 +635,7 @@ public sealed class OwnOptionSlice
                 if (snapped != sliderValues[i])
                 {
                     sliderValues[i] = snapped;
-                    tab.SetText(ExperimentalOptionPage.NoteName(s.Control), ExperimentalOptionPage.SliderNoteText(s, snapped));
+                    tab.SetText(ExperimentalOptionPage.LabelName(s.Control), ExperimentalOptionPage.SliderLabelText(s, snapped));
                 }
             }
         }
@@ -596,7 +651,7 @@ public sealed class OwnOptionSlice
                 if (clamped != intValues[i])
                 {
                     intValues[i] = clamped;
-                    tab.SetText(ExperimentalOptionPage.ValueName(o.Control), FormatSliderValue(o, clamped));
+                    tab.SetText(ExperimentalOptionPage.LabelName(o.Control), IntSliderLabelText(o, clamped));
                 }
             }
         }
@@ -700,31 +755,6 @@ public sealed class OwnOptionSlice
         return false;
     }
 
-    /// <summary>Resets every row under section header <paramref name="header"/> of this tab's layout (up to the next
-    /// header) to its default; greyed rows keep their value. Returns the number of rows reset.</summary>
-    public int ResetSection(string header)
-    {
-        var rows = Rows;
-        int count = 0;
-        bool inSection = false;
-        for (int r = 0; r < rows.Count; r++)
-        {
-            var row = rows[r];
-            if (row.Kind == OwnRowKind.Header) { inSection = row.Text == header; continue; }
-            if (inSection && IsValueRow(row.Kind) && ResetRow(row.Name)) count++;
-        }
-        return count;
-    }
-
-    /// <summary>True when the section under <paramref name="headerRow"/> of <paramref name="rows"/> holds a row with a
-    /// value (a check box, slider or dropdown), so a section reset has something to do.</summary>
-    public static bool SectionHasValues(IReadOnlyList<OwnRow> rows, int headerRow)
-    {
-        for (int r = headerRow + 1; r < rows.Count && rows[r].Kind != OwnRowKind.Header; r++)
-            if (IsValueRow(rows[r].Kind)) return true;
-        return false;
-    }
-
     /// <summary>A row the player sets: a check box, slider or dropdown.</summary>
     public static bool IsValueRow(OwnRowKind kind) =>
         kind == OwnRowKind.Check || kind == OwnRowKind.Slider || kind == OwnRowKind.Choice;
@@ -751,14 +781,18 @@ public sealed class OwnOptionSlice
         return 0;
     }
 
-    /// <summary>OK / Apply: stores only changed unlocked rows of this tab; unchanged ones are never written.</summary>
+    /// <summary>OK / Apply: stores only changed unlocked rows of this tab; unchanged ones are never written. The latest
+    /// a stored change takes effect is kept for <see cref="TakeSavedApplies"/>.</summary>
     public void Save()
     {
         if (!loaded) return;
         List<KeyValuePair<string, bool>> changed = null;
         for (int i = 0; i < bools.Length; i++)
             if (shown[i] && locks[i] == null && values[i] != stored[i])
+            {
                 (changed ??= new()).Add(new(bools[i].Key, values[i]));
+                if (bools[i].Applies > savedApplies) savedApplies = bools[i].Applies;
+            }
         List<KeyValuePair<string, int>> changedInts = null;
         for (int i = 0; i < ints.Length; i++)
             if (intShown[i] && intLocks[i] == null && intValues[i] != intStored[i])
@@ -825,11 +859,12 @@ public sealed class OwnOptionSlice
 /// settings (<see cref="IExperimentalStore"/>); nothing here touches the client's option file. Each tab reads the store
 /// lazily when that tab is first filled, not when the dialog opens.
 /// </summary>
-public sealed class ExperimentalOptionPage : OwnOptionPage
+public static class ExperimentalOptionPage
 {
+    /// <summary>The first key of our own pages (the client's keys end at 16).</summary>
     public const int Key = 17;
 
-    /// <summary>Every options tab that carries port-added rows (original client tabs + Experimental).</summary>
+    /// <summary>Every options tab that carries port-added rows (original client tabs + ours).</summary>
     public static readonly OwnOptionTab[] AllTabs =
     {
         OwnOptionTab.Camera,
@@ -838,12 +873,31 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         OwnOptionTab.Community,
         OwnOptionTab.Graphics,
         OwnOptionTab.Sound,
-        OwnOptionTab.Experimental,
+        OwnOptionTab.GamePad,
         OwnOptionTab.Accessibility,
+        OwnOptionTab.SoundOutput,
+        OwnOptionTab.Movement,
+        OwnOptionTab.Combat,
+        OwnOptionTab.Windows,
+        OwnOptionTab.Chat,
+        OwnOptionTab.Notifications,
+        OwnOptionTab.Privacy,
+        OwnOptionTab.Screenshots,
+        OwnOptionTab.Housing,
+        OwnOptionTab.Backup,
+        OwnOptionTab.Performance,
+        OwnOptionTab.HdrMonitor,
+        OwnOptionTab.Lighting,
     };
 
-    /// <summary>A check-box choice: its settings key, check box control name, label, note, and Reset default.</summary>
-    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false);
+    /// <summary>When a saved change takes effect: at once, on the next map (the field reads it when it builds), or after a
+    /// restart (read once at start). OK / Apply says so for the last two (<see cref="GameOptionDialog.SaveAll"/>).</summary>
+    public enum OptionApplies { Now, NextMap, Restart }
+
+    /// <summary>A check-box choice: its settings key, check box control name, label, note, Reset default and when a change
+    /// takes effect.</summary>
+    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false,
+        OptionApplies Applies = OptionApplies.Now);
 
     /// <summary>An action button (invokes <see cref="IExperimentalStore.InvokeAction"/> when clicked).</summary>
     public readonly record struct ActionItem(string Key, string Control, string Label, string Note);
@@ -851,7 +905,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// <summary>Action buttons grouped under their owning tab and section header.</summary>
     public static readonly (OwnOptionTab Tab, string Header, ActionItem[] Items)[] ActionSections =
     {
-        (OwnOptionTab.Interface, "Client", new[]
+        (OwnOptionTab.Backup, "Backup & Support", new[]
         {
             new ActionItem("export_settings", "m_exportSettings", "Export settings...",
                 "Save keybinds, UI layout, options and settings.cfg."),
@@ -859,14 +913,17 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Restore backup after saving a copy of current files."),
             new ActionItem("bug_report_copy", "m_bugReportCopy", "Copy info for a bug report",
                 "Version, system and display; no names or paths."),
-            new ActionItem("open_screenshot_folder", "m_openScreenshotFolder", "Open screenshot folder",
-                "Opens the folder screenshots are saved to."),
             new ActionItem("open_log_folder", "m_openLogFolder", "Open log folder",
                 "Opens the folder with the game's log files."),
             new ActionItem("quick_setup", "m_quickSetup", "Quick setup",
                 "Display, controls and text size in three short pages."),
         }),
-        (OwnOptionTab.Interface, "Housing", new[]
+        (OwnOptionTab.Screenshots, "Screenshots", new[]
+        {
+            new ActionItem("open_screenshot_folder", "m_openScreenshotFolder", "Open screenshot folder",
+                "Opens the folder screenshots are saved to."),
+        }),
+        (OwnOptionTab.Housing, "Housing", new[]
         {
             new ActionItem("export_house_layout", "m_exportHouseLayout", "Export house layout...",
                 "Save the cubes of the house you are in to a file."),
@@ -875,30 +932,47 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             new ActionItem("clear_house_layout", "m_clearHouseLayout", "Clear house layout plan",
                 "Remove the plan's guide cubes."),
         }),
-        (OwnOptionTab.Camera, "Controller", new[]
+        (OwnOptionTab.GamePad, "Gamepad", new[]
         {
             new ActionItem(PadKeysAction, PadKeysControl, "Pad buttons...",
                 "Opens the game pad's key settings."),
         }),
     };
 
-    /// <summary>The "Client" section buttons (settings backup and bug report): the ones lobby Simple Mode shows on Graphics.</summary>
-    public static readonly ActionItem[] BackupActions = ActionSections[0].Items;
+    /// <summary>The Backup & Support buttons and the screenshot folder button (settings backup, bug report, folders, setup):
+    /// the ones lobby Simple Mode shows on Graphics, where the Game pages are not reachable.</summary>
+    public static readonly ActionItem[] BackupActions = LobbyActions();
 
-    /// <summary>The settings backup buttons; in lobby Simple Mode they keep their own "Settings backup" section on Graphics
-    /// and the other Client buttons go under "Bug report".</summary>
+    static ActionItem[] LobbyActions()
+    {
+        int n = 0;
+        for (int i = 0; i < ActionSections.Length; i++) if (IsBackupSection(i)) n += ActionSections[i].Items.Length;
+        var all = new ActionItem[n];
+        // in the order they had in the one Client section: export, import, bug report, screenshot folder, log folder, setup
+        string[] order = { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup" };
+        n = 0;
+        for (int k = 0; k < order.Length; k++)
+            for (int i = 0; i < ActionSections.Length; i++)
+                if (IsBackupSection(i))
+                    for (int j = 0; j < ActionSections[i].Items.Length; j++)
+                        if (ActionSections[i].Items[j].Key == order[k]) all[n++] = ActionSections[i].Items[j];
+        return n == all.Length ? all : throw new InvalidOperationException("a lobby button is missing from the order");
+    }
+
+    /// <summary>The settings backup buttons; in lobby Simple Mode they come first on Graphics, then the support buttons,
+    /// quick setup last.</summary>
     public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
 
-    /// <summary>The lobby Graphics section of Interface button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
+    /// <summary>The lobby Graphics place of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
     public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;
-    static readonly string[] LobbyHeaders = { "Settings backup", "Bug report", "Setup" };
+    const int LobbyPasses = 3;
 
-    /// <summary>The Interface "Client" buttons (settings backup, bug report, quick setup): lobby Simple Mode moves these, and only
-    /// these, to Graphics. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
-    public static readonly ActionItem[] Actions = FlattenActions();
+    /// <summary>The lobby buttons (<see cref="BackupActions"/>): lobby Simple Mode moves these, and only these, to Graphics.
+    /// The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
+    public static ActionItem[] Actions => BackupActions;
 
     /// <summary>Every action button across all tabs (the key lookups).</summary>
-    static readonly ActionItem[] AllActionItems = FlattenActions(backupOnly: false);
+    static readonly ActionItem[] AllActionItems = FlattenActions();
 
     /// <summary>Every action button across all tabs (backup, house layout, pad buttons), for the guards that check each one.</summary>
     public static IReadOnlyList<ActionItem> AllActions => AllActionItems;
@@ -922,8 +996,9 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// <summary>One entry inside a section: either a boolean check box or an integer control.</summary>
     public readonly record struct SectionItem(Option? Bool, IntOption? Int);
 
-    static SectionItem B(string key, string control, string label, string note, bool def = false) =>
-        new(new Option(key, control, label, note, def), null);
+    static SectionItem B(string key, string control, string label, string note, bool def = false,
+        OptionApplies applies = OptionApplies.Now) =>
+        new(new Option(key, control, label, note, def, applies), null);
     static SectionItem Drop(string key, string control, string label, string note, int def, string[] choices, int[] values, string customControl = null) =>
         new(null, new IntOption(key, control, label, note, IntKind.Dropdown, def, choices, values, customControl));
     static SectionItem Slide(string key, string control, string label, string note, int def, int min, int max, int step, string unit = "") =>
@@ -959,11 +1034,16 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// <see cref="ActionSections"/> under the same <c>(Tab, Header)</c>.</summary>
     public static readonly (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections =
     {
-        // ---- Graphics (GraphicOptionPage) ----
+        // ---- Graphics: Basic Settings (GraphicOptionPage) ----
         (OwnOptionTab.Graphics, "Frame rate", new[]
         {
             B("frame_rate_loss", "m_frameRateLoss", "Show packet loss on the frame rate meter",
                 "Share of sent data that was resent. Applies at once.", def: true),
+        }),
+        (OwnOptionTab.Graphics, "Display", NoItems),
+        // ---- Graphics: Performance, HDR Monitor, Lighting (own entries) ----
+        (OwnOptionTab.Performance, "Frame rate", new[]
+        {
             Drop("frame_limit", "m_frameLimit", "Frame limit",
                 "Foreground FPS cap (Custom 10-1000). Applies at once.",
                 0, FrameLimiter.PresetLabels, FrameLimiter.Presets, "m_frameLimitCustom"),
@@ -973,7 +1053,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Background FPS cap (default 30). Applies at once.",
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
         }),
-        (OwnOptionTab.Graphics, "Performance", new[]
+        (OwnOptionTab.Performance, "Quality", new[]
         {
             Slide("fsr_sharpness", "m_fsrSharpness", "FSR 1 sharpness",
                 "0.0 sharpest to 2.0 softest. Applies at once.",
@@ -989,27 +1069,33 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Draws effects, tags and shadows further. Applies at once.",
                 ViewDistanceOptions.DefaultPercent, ViewDistanceOptions.Labels, ViewDistanceOptions.Values),
         }),
-        (OwnOptionTab.Graphics, "Lighting", new[]
-        {
-            B("day_night", "m_dayNight", "Day and night cycle",
-                "Time of day on towns and fields. Applies on the next map."),
-        }),
-        (OwnOptionTab.Graphics, "HDR monitor", new[]
+        (OwnOptionTab.HdrMonitor, "HDR Monitor", new[]
         {
             B("hdr_output", "m_hdrOutput", "HDR monitor output",
                 "Needs HDR display (Windows/Wayland). Applies at once."),
         }),
-        (OwnOptionTab.Graphics, "Display", NoItems),
-        (OwnOptionTab.Graphics, "Ray tracing", new[]
+        (OwnOptionTab.Lighting, "Lighting", new[]
         {
+            B("day_night", "m_dayNight", "Day and night cycle",
+                "Time of day on towns and fields. Applies on the next map.", applies: OptionApplies.NextMap),
             B("rt_shadows", "m_rtShadows", "Ray traced shadows",
-                "Traced sun shadows. Applies on the next map."),
+                "Traced sun shadows. Applies on the next map.", applies: OptionApplies.NextMap),
             B("rt_ao", "m_rtAo", "Ray traced ambient occlusion",
-                "Traced shade in corners. Applies on the next map."),
+                "Traced shade in corners. Applies on the next map.", applies: OptionApplies.NextMap),
         }),
-
-        // ---- Sound (SoundOptionPage) ----
-        (OwnOptionTab.Sound, "Output", new[]
+        (OwnOptionTab.Lighting, "Path Tracing", new[]
+        {
+            B("path_tracing", "m_pathTracing", "Path tracing",
+                "Traced light, shadows and bounces. Applies after a restart.", applies: OptionApplies.Restart),
+            B("pt_ray_reconstruction", "m_ptRayReconstruction", "DLSS Ray Reconstruction",
+                "Your plugin denoises the trace. Applies on the next map.", applies: OptionApplies.NextMap),
+            B("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
+                "Needs Ray Reconstruction on. Applies on the next map.", applies: OptionApplies.NextMap),
+            B("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
+                "Skill glows light the scene. Applies on the next map.", applies: OptionApplies.NextMap),
+        }),
+        // ---- Sound: Basic Settings (SoundOptionPage) and Output ----
+        (OwnOptionTab.SoundOutput, "Output", new[]
         {
             B("audio_mono", "m_audioMono", "Mono audio",
                 "Plays both channels in each ear. Applies at once."),
@@ -1031,13 +1117,12 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
         }),
-        (OwnOptionTab.Sound, "Headphones", new[]
+        (OwnOptionTab.SoundOutput, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
                 "3D direction cues (HRTF). Applies at once."),
         }),
-
-        // ---- Camera (CameraOptionPage) ----
+        // ---- Game: the client pages (Camera, Interface, Battle Text, Community) ----
         (OwnOptionTab.Camera, "Camera", new[]
         {
             Slide("camera_fov", "m_cameraFov", "Field of view",
@@ -1068,7 +1153,43 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B("camera_mouse_invert_y", "m_cameraMouseInvertY", "Invert mouse Y",
                 "Free and photo camera look up and down. Applies at once."),
         }),
-        (OwnOptionTab.Camera, "Movement", new[]
+        (OwnOptionTab.Interface, "Display", new[]
+        {
+            Slide("ui_scale", "m_uiScale", "UI scale",
+                "Scales crisp vector UI (100-200%). Applies at once.",
+                GameOption.Interface.DefaultExperimentalScale,
+                GameOption.Interface.MinExperimentalScale, GameOption.Interface.MaxExperimentalScale, 10, "%"),
+            Drop("hud_max_aspect", "m_hudMaxAspect", "HUD aspect limit",
+                "Centers HUD on 21:9/32:9 ultrawide. Applies at once.",
+                0, CameraOptions.HudAspectLabels, CameraOptions.HudAspectValues),
+            B("ui_native_res", "m_uiNativeRes", "Sharp UI at screen resolution",
+                "Crisp text and icons in full window. Applies at once.", true),
+            B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
+                "Original banner timers and repeats. Applies at once."),
+            B("menu_button_labels", "m_menuButtonLabels", "Show button labels",
+                "Captions under menu buttons. Applies at once.", true),
+            B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
+                "Full-length toasts, no repeat count. Applies at once."),
+            B("system_cursor", "m_systemCursor", "System cursor",
+                "OS draws the game cursor (no lag). Applies at once."),
+            Drop("cursor_size", "m_cursorSize", "Cursor size",
+                "Game and system cursor size. Applies at once.",
+                CursorSizeOptions.DefaultPercent, CursorSizeOptions.Labels, CursorSizeOptions.Percents),
+        }),
+        (OwnOptionTab.Battle, "Damage text", new[]
+        {
+            B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
+                "Alternates rapid hits left and right. Applies at once."),
+            B("meso_pickup_sum", "m_mesoPickupSum", "Add up meso pickups",
+                "Sums nearby meso pickups into one. Applies at once."),
+        }),
+        (OwnOptionTab.Community, "Trade", new[]
+        {
+            B("trade_summary", "m_tradeSummary", "Trade summary before confirm",
+                "Shows what you give and get first. Applies at once.", def: true),
+        }),
+        // ---- Game: own entries ----
+        (OwnOptionTab.Movement, "Movement", new[]
         {
             B("ground_snap", "m_groundSnap", "Stick to stairs and slopes",
                 "Feet stay on steps running down. Applies at once.", true),
@@ -1083,7 +1204,111 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B("responsive_rope", "m_responsiveRope", "Responsive rope",
                 "Turn at once; held Up takes a rope. Applies at once."),
         }),
-        (OwnOptionTab.Camera, "Controller", new[]
+        (OwnOptionTab.Combat, "Combat", new[]
+        {
+            B("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
+                "Original per-frame enemy jitter. Applies at once."),
+            B("instant_hit_feedback", "m_instantHitFeedback", "Instant hit feedback",
+                "Cosmetic local hit spark and flash. Applies at once."),
+            B("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
+                "Gently pulses icons under 3s left. Applies at once."),
+            B("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
+                "Project enemy AoEs on terrain. Applies at once."),
+            B(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
+                "Tints unusable slots by reason. Applies at once."),
+            B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
+                "Shows cooldowns from other pages. Applies at once."),
+        }),
+        (OwnOptionTab.Combat, "Skill Effects", NoItems),
+        (OwnOptionTab.Windows, "Windows", new[]
+        {
+            B("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
+                "Keep DPS, quest guide and minimap state. Applies at once."),
+            B("minimap_tab_toggle", "m_minimapTabToggle", "Toggle large minimap with Tab",
+                "Tab toggles large map (Esc closes). Applies at once."),
+            B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
+                "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
+            B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
+                "Windows snap to edges (Alt off). Applies at once."),
+            B("world_map_zoom_glide", "m_worldMapZoomGlide", "World map zoom animation",
+                "Glide between world map zoom levels. Applies at once.", def: true),
+            B("msgbox_close_fade", "m_msgboxCloseFade", "Message box close fade",
+                "Boxes fade out as they close. Applies at once.", true),
+            B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
+                "Buttons show [Enter] or [Esc]. Applies at once."),
+            Drop("tooltip_delay", "m_tooltipDelay", "Tooltip delay",
+                "How long tooltips wait to show. Applies at once.",
+                0, new[] { "Classic", "Instant", "Smooth" }, new[] { 0, 1, 2 }),
+        }),
+        (OwnOptionTab.Windows, "NPC Talk", new[]
+        {
+            B("talk_single_click", "m_talkSingleClick", "Single-click talk choices",
+                "One click picks a talk choice. Applies at once."),
+            B("talk_fast", "m_talkFast", "Fast NPC talk",
+                "Faster talk; hold key through pages. Applies at once."),
+        }),
+        (OwnOptionTab.Chat, "Chat", new[]
+        {
+            B("chat_timestamps", "m_chatTimestamps", "Chat timestamps",
+                "Show local [HH:MM] time on chat lines. Applies at once."),
+            B("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
+                "Show [HH:MM:SS] when timestamps are on. Applies at once."),
+            B("chat_copy", "m_chatCopy", "Copy chat lines",
+                "Right-click chat lines or names to copy. Applies at once."),
+            B("chat_log_file", "m_chatLogFile", "Save chat log to file",
+                "Write chat to disk (user://chatlogs). Applies at once."),
+        }),
+        (OwnOptionTab.Notifications, "Notifications", new[]
+        {
+            B("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
+                "Flashes the taskbar when unfocused. Applies at once.", def: false),
+            B("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
+                "Shows an OS notice when unfocused. Applies at once.", def: false),
+        }),
+        (OwnOptionTab.Notifications, "Alert On", new[]
+        {
+            B("alert_whisper", "m_alertWhisper", "Alert on whisper",
+                "Alerts on incoming whispers. Applies at once.", def: true),
+            B("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
+                "Alerts on party invitations. Applies at once.", def: true),
+            B("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
+                "Alerts on incoming trade requests. Applies at once.", def: true),
+            B("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
+                "Alerts on party or dungeon ready checks. Applies at once.", def: true),
+            B("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
+                "Alerts on guild invitations. Applies at once.", def: true),
+            B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
+                "Alerts when your character dies. Applies at once.", def: true),
+        }),
+        (OwnOptionTab.Privacy, "Privacy", new[]
+        {
+            B("streamer_mode", "m_streamerMode", "Streamer mode",
+                "Hides names, whispers, guild and server. Applies at once.", def: false),
+            B("discord_presence", "m_discordPresence", "Discord Rich Presence",
+                "Show status, level and job in Discord. Applies at once."),
+            B("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
+                "Hide map and dungeon names in Discord. Applies at once."),
+        }),
+        (OwnOptionTab.Screenshots, "Screenshots", new[]
+        {
+            B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
+                "Saves PNG instead of JPEG. Applies at once."),
+            B("screenshot_details", "m_screenshotDetails", "Map and channel in screenshots",
+                "Saves map, channel and time in the file. Applies at once."),
+            B("screenshot_map_name", "m_screenshotMapName", "Map name in screenshot file names",
+                "Adds the map name to the file name. Applies at once."),
+            B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
+                "Scene only; noisier with path tracing. Applies at once.", def: true),
+        }),
+        (OwnOptionTab.Housing, "Housing", NoItems),
+        (OwnOptionTab.Backup, "Backup & Support", new[]
+        {
+            B("update_check", "m_updateCheck", "Check for client updates",
+                "Fetches release list once a day. Applies after a restart.", def: false,
+                applies: OptionApplies.Restart),
+        }),
+        // ---- Controls: Gamepad Settings (GamePadOptionPage, or our entry without the pad feature) ----
+        (OwnOptionTab.GamePad, "Gamepad", new[]
         {
             Slide("camera_pad_sensitivity", "m_cameraPadSensitivity", "Pad camera speed",
                 "Right stick zoom. Applies at once.",
@@ -1101,105 +1326,13 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B("pad_radial", "m_padRadial", "Pad radial menu",
                 "Hold L stick: slots, emotes, calls. Applies at once.", true),
         }),
-
-        // ---- Interface (InterfaceOptionPage) ----
-        (OwnOptionTab.Interface, "Display", new[]
-        {
-            Slide("ui_scale", "m_uiScale", "UI scale",
-                "Scales crisp vector UI (100-200%). Applies at once.",
-                GameOption.Interface.DefaultExperimentalScale,
-                GameOption.Interface.MinExperimentalScale, GameOption.Interface.MaxExperimentalScale, 10, "%"),
-            Drop("hud_max_aspect", "m_hudMaxAspect", "HUD aspect limit",
-                "Centers HUD on 21:9/32:9 ultrawide. Applies at once.",
-                0, CameraOptions.HudAspectLabels, CameraOptions.HudAspectValues),
-            B("ui_native_res", "m_uiNativeRes", "Sharp UI at screen resolution",
-                "Crisp text and icons in full window. Applies at once.", true),
-        }),
-        (OwnOptionTab.Interface, "Interface", new[]
-        {
-            B("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
-                "Keep DPS, quest guide and minimap state. Applies at once."),
-            B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
-                "Original banner timers and repeats. Applies at once."),
-            B("menu_button_labels", "m_menuButtonLabels", "Show button labels",
-                "Captions under menu buttons. Applies at once.", true),
-            B("minimap_tab_toggle", "m_minimapTabToggle", "Toggle large minimap with Tab",
-                "Tab toggles large map (Esc closes). Applies at once."),
-            B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
-                "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
-            B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
-                "Windows snap to edges (Alt off). Applies at once."),
-            B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
-                "Full-length toasts, no repeat count. Applies at once."),
-            B("world_map_zoom_glide", "m_worldMapZoomGlide", "World map zoom animation",
-                "Glide between world map zoom levels. Applies at once.", def: true),
-            B("msgbox_close_fade", "m_msgboxCloseFade", "Message box close fade",
-                "Boxes fade out as they close. Applies at once.", true),
-            B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
-                "Buttons show [Enter] or [Esc]. Applies at once."),
-            B("system_cursor", "m_systemCursor", "System cursor",
-                "OS draws the game cursor (no lag). Applies at once."),
-            Drop("cursor_size", "m_cursorSize", "Cursor size",
-                "Game and system cursor size. Applies at once.",
-                CursorSizeOptions.DefaultPercent, CursorSizeOptions.Labels, CursorSizeOptions.Percents),
-            Drop("tooltip_delay", "m_tooltipDelay", "Tooltip delay",
-                "How long tooltips wait to show. Applies at once.",
-                0, new[] { "Classic", "Instant", "Smooth" }, new[] { 0, 1, 2 }),
-        }),
-        (OwnOptionTab.Interface, "NPC talk", new[]
-        {
-            B("talk_single_click", "m_talkSingleClick", "Single-click talk choices",
-                "One click picks a talk choice. Applies at once."),
-            B("talk_fast", "m_talkFast", "Fast NPC talk",
-                "Faster talk; hold key through pages. Applies at once."),
-        }),
-        (OwnOptionTab.Interface, "Screenshots", new[]
-        {
-            B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
-                "Saves PNG instead of JPEG. Applies at once."),
-            B("screenshot_details", "m_screenshotDetails", "Map and channel in screenshots",
-                "Saves map, channel and time in the file. Applies at once."),
-            B("screenshot_map_name", "m_screenshotMapName", "Map name in screenshot file names",
-                "Adds the map name to the file name. Applies at once."),
-            B("screenshot_shift_no_ui", "m_screenshotShiftNoUi", "Shift+screenshot key hides UI",
-                "Scene only; noisier with path tracing. Applies at once.", def: true),
-        }),
-        (OwnOptionTab.Interface, "Client", new[]
-        {
-            B("update_check", "m_updateCheck", "Check for client updates",
-                "Fetches release list once a day. Applies after a restart.", def: false),
-        }),
-        (OwnOptionTab.Interface, "Housing", NoItems),
-
-        // ---- Battle (BattleOptionPage) ----
-        (OwnOptionTab.Battle, "Combat", new[]
-        {
-            B("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
-                "Original per-frame enemy jitter. Applies at once."),
-            B("instant_hit_feedback", "m_instantHitFeedback", "Instant hit feedback",
-                "Cosmetic local hit spark and flash. Applies at once."),
-            B("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
-                "Gently pulses icons under 3s left. Applies at once."),
-            B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
-                "Alternates rapid hits left and right. Applies at once."),
-            B("meso_pickup_sum", "m_mesoPickupSum", "Add up meso pickups",
-                "Sums nearby meso pickups into one. Applies at once."),
-            B("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
-                "Project enemy AoEs on terrain. Applies at once."),
-            B(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
-                "Tints unusable slots by reason. Applies at once."),
-            B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
-                "Shows cooldowns from other pages. Applies at once."),
-        }),
-        (OwnOptionTab.Battle, "Combat readability", NoItems),
-
-        // ---- Accessibility (AccessibilityOptionPage, our own page) ----
+        // ---- Accessibility ----
         (OwnOptionTab.Accessibility, "Text", new[]
         {
             B("readable_font", "m_readableFont", "Readable UI font",
                 "Uses Fira Sans for UI text. Applies at once."),
         }),
-        (OwnOptionTab.Accessibility, "Text-to-speech", new[]
+        (OwnOptionTab.Accessibility, "Text-to-Speech", new[]
         {
             B("tts", "m_tts", "Text-to-speech",
                 "Reads NPC talk pages aloud. Applies at once."),
@@ -1210,84 +1343,19 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             B("screen_reader", "m_screenReader", "Screen reader",
                 "Reads menus aloud as Tab moves the focus. Applies at once."),
         }),
-        (OwnOptionTab.Accessibility, "Vision", new[]
+        (OwnOptionTab.Accessibility, "Vision and Motion", new[]
         {
             B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
-        }),
-        (OwnOptionTab.Accessibility, "Motion", new[]
-        {
             B("reduce_ui_motion", "m_reduceUiMotion", "Reduce UI motion",
-                "Windows and toasts skip slides and fades. Applies at once."),
-        }),
-
-        // ---- Community (CommunityOptionPage) ----
-        (OwnOptionTab.Community, "Chat", new[]
-        {
-            B("chat_timestamps", "m_chatTimestamps", "Chat timestamps",
-                "Show local [HH:MM] time on chat lines. Applies at once."),
-            B("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
-                "Show [HH:MM:SS] when timestamps are on. Applies at once."),
-            B("chat_copy", "m_chatCopy", "Copy chat lines",
-                "Right-click chat lines or names to copy. Applies at once."),
-            B("chat_log_file", "m_chatLogFile", "Save chat log to file",
-                "Write chat to disk (user://chatlogs). Applies at once."),
-        }),
-        (OwnOptionTab.Community, "Tab-out alerts", new[]
-        {
-            B("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
-                "Flashes the taskbar when unfocused. Applies at once.", def: false),
-            B("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
-                "Shows an OS notice when unfocused. Applies at once.", def: false),
-            B("alert_whisper", "m_alertWhisper", "Alert on whisper",
-                "Alerts on incoming whispers. Applies at once.", def: true),
-            B("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
-                "Alerts on party invitations. Applies at once.", def: true),
-            B("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
-                "Alerts on incoming trade requests. Applies at once.", def: true),
-            B("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
-                "Alerts on party or dungeon ready checks. Applies at once.", def: true),
-            B("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
-                "Alerts on guild invitations. Applies at once.", def: true),
-            B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
-                "Alerts when your character dies. Applies at once.", def: true),
-        }),
-        (OwnOptionTab.Community, "Trade", new[]
-        {
-            B("trade_summary", "m_tradeSummary", "Trade summary before confirm",
-                "Shows what you give and get first. Applies at once.", def: true),
-        }),
-        (OwnOptionTab.Community, "Privacy", new[]
-        {
-            B("streamer_mode", "m_streamerMode", "Streamer mode",
-                "Hides names, whispers, guild and server. Applies at once.", def: false),
-        }),
-        (OwnOptionTab.Community, "Discord", new[]
-        {
-            B("discord_presence", "m_discordPresence", "Discord Rich Presence",
-                "Show status, level and job in Discord. Applies at once."),
-            B("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
-                "Hide map and dungeon names in Discord. Applies at once."),
-        }),
-
-        // ---- Experimental (ExperimentalOptionPage) ----
-        (OwnOptionTab.Experimental, "Path tracing", new[]
-        {
-            B("path_tracing", "m_pathTracing", "Path tracing",
-                "Traced light, shadows and bounces. Applies after a restart."),
-            B("pt_ray_reconstruction", "m_ptRayReconstruction", "DLSS Ray Reconstruction",
-                "Your plugin denoises the trace. Applies on the next map."),
-            B("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
-                "Needs Ray Reconstruction on. Applies on the next map."),
-            B("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
-                "Skill glows light the scene. Applies on the next map."),
+                "Windows and toasts skip slides, fades. Applies at once."),
         }),
     };
 
     /// <summary>Dropdown choices per <c>(Tab, Header)</c>, placed after that section's check boxes / ints.</summary>
     public static readonly (OwnOptionTab Tab, string Header, ChoiceOption[] Options)[] ChoiceSections =
     {
-        (OwnOptionTab.Battle, "Combat", new[]
+        (OwnOptionTab.Combat, "Combat", new[]
         {
             new ChoiceOption("low_hp_urgency", "m_lowHpUrgency", "Low-HP urgency",
                 "Ramps red pulse below 15% HP. Applies at once.", CombatOptions.LowHpUrgencyLabels),
@@ -1295,10 +1363,11 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Choose which debuffs show on bosses. Applies at once.", CombatOptions.BossDebuffFilterLabels),
             new ChoiceOption("boss_hp_format", "m_bossHpFormat", "Boss HP format",
                 "Formats upper HP bar with units and %. Applies at once.", CombatNumberOptions.BossHpFormatLabels),
-            new ChoiceOption("damage_number_format", "m_damageNumberFormat", "Damage number format",
-                "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
             new ChoiceOption(CombatOptions.CooldownReadyAlertKey, "m_cooldownReadyAlert", "Cooldown-ready alert",
                 "Chime and icon on ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
+        }),
+        (OwnOptionTab.Combat, "Skill Effects", new[]
+        {
             new ChoiceOption("party_effect_opacity", "m_partyEffectOpacity", "Party effect opacity",
                 "Dims party skill effects (0% hides). Applies at once.", EffectOpacityOptions.OpacityLabels),
             new ChoiceOption("other_effect_opacity", "m_otherEffectOpacity", "Other player effect opacity",
@@ -1306,34 +1375,36 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             new ChoiceOption("party_support_zones", "m_partySupportZones", "Party heal & buff zones",
                 "Keeps heals & party buffs bright. Applies at once.", EffectOpacityOptions.SupportZoneLabels),
         }),
+        (OwnOptionTab.Battle, "Damage text", new[]
+        {
+            new ChoiceOption("damage_number_format", "m_damageNumberFormat", "Damage number format",
+                "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
+            new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",
+                "Overrides Interface slider (up to 200%). Applies at once.", ReadabilityOptions.DamageTextScaleLabels),
+        }),
         (OwnOptionTab.Accessibility, "Text", new[]
         {
             new ChoiceOption("text_size", "m_textSize", "UI text size",
                 "Scales reading text (not fixed HUD). Applies at once.", null, "100"),
         }),
-        (OwnOptionTab.Accessibility, "Text-to-speech", new[]
+        (OwnOptionTab.Accessibility, "Text-to-Speech", new[]
         {
             new ChoiceOption("tts_voice", "m_ttsVoice", "Speech voice",
                 "Voice for text-to-speech. Applies at once.", null, "auto"),
             new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
                 "Speaking speed for text-to-speech. Applies at once.", null, "1.0"),
         }),
-        (OwnOptionTab.Accessibility, "Vision", new[]
+        (OwnOptionTab.Accessibility, "Vision and Motion", new[]
         {
             new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
                 "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
         }),
-        (OwnOptionTab.Battle, "Combat readability", new[]
-        {
-            new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",
-                "Overrides Interface slider (up to 200%). Applies at once.", ReadabilityOptions.DamageTextScaleLabels),
-        }),
-        (OwnOptionTab.Graphics, "Performance", new[]
+        (OwnOptionTab.Performance, "Quality", new[]
         {
             ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
-        (OwnOptionTab.Sound, "Output", new[]
+        (OwnOptionTab.SoundOutput, "Output", new[]
         {
             ChoiceOption.First("audio_device", "m_audioDevice", "Output device",
                 "Speakers or headphones to play on. Applies at once.", AudioOutputOptions.DefaultDevice),
@@ -1343,12 +1414,12 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
                 "Monitor for full screen and window. Applies at once.", null, MonitorChoice.Primary),
         }),
-        (OwnOptionTab.Camera, "Controller", new[]
+        (OwnOptionTab.GamePad, "Gamepad", new[]
         {
             new ChoiceOption(PadPromptOptions.Key, "m_padPromptStyle", "Game pad button prompts",
                 "Button art for the pad prompts. Applies at once.", PadPromptOptions.Labels),
         }),
-        (OwnOptionTab.Interface, "Interface", new[]
+        (OwnOptionTab.Windows, "Windows", new[]
         {
             new ChoiceOption(WindowMotionOptions.Key, "m_windowAnimation", "Window animation",
                 "Window open and close motion speed. Applies at once.", WindowMotionOptions.Labels),
@@ -1360,7 +1431,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// <summary>Float slider choices attached to their owning <c>(Tab, Header)</c>.</summary>
     public static readonly (OwnOptionTab Tab, string Header, SliderOption[] Sliders)[] SectionSliders =
     {
-        (OwnOptionTab.Graphics, "HDR monitor", new[]
+        (OwnOptionTab.HdrMonitor, "HDR Monitor", new[]
         {
             new SliderOption("hdr_peak_nits", "m_hdrPeakNits", "HDR peak brightness",
                 "Highlight ceiling. Applies at once.",
@@ -1393,18 +1464,11 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
 
     static readonly TabMetadata[] MetaByTab = BuildAllTabMetadata();
 
-    static int TabSlot(OwnOptionTab tab) => tab switch
+    static int TabSlot(OwnOptionTab tab)
     {
-        OwnOptionTab.Camera => 0,
-        OwnOptionTab.Interface => 1,
-        OwnOptionTab.Battle => 2,
-        OwnOptionTab.Community => 3,
-        OwnOptionTab.Graphics => 4,
-        OwnOptionTab.Sound => 5,
-        OwnOptionTab.Experimental => 6,
-        OwnOptionTab.Accessibility => 7,
-        _ => throw new ArgumentOutOfRangeException(nameof(tab), tab, null),
-    };
+        for (int i = 0; i < AllTabs.Length; i++) if (AllTabs[i] == tab) return i;
+        throw new ArgumentOutOfRangeException(nameof(tab), tab, null);
+    }
 
     internal static TabMetadata TabMetaOf(OwnOptionTab tab) => MetaByTab[TabSlot(tab)];
 
@@ -1473,17 +1537,16 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         return arr;
     }
 
-    static bool IsBackupSection(int i) => ActionSections[i].Tab == OwnOptionTab.Interface && ActionSections[i].Header == "Client";
+    static bool IsBackupSection(int i) => ActionSections[i].Tab is OwnOptionTab.Backup or OwnOptionTab.Screenshots;
 
-    static ActionItem[] FlattenActions(bool backupOnly = true)
+    static ActionItem[] FlattenActions()
     {
         int n = 0;
-        for (int i = 0; i < ActionSections.Length; i++) if (!backupOnly || IsBackupSection(i)) n += ActionSections[i].Items.Length;
+        for (int i = 0; i < ActionSections.Length; i++) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         n = 0;
         for (int i = 0; i < ActionSections.Length; i++)
-            if (!backupOnly || IsBackupSection(i))
-                for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
+            for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
         return all;
     }
 
@@ -1561,6 +1624,26 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         return keys.ToArray();
     }
 
+    /// <summary>The controls of the section <paramref name="header"/> on <paramref name="tab"/> (check boxes, dropdowns,
+    /// sliders, buttons), shown or not: the section a row belongs to once only the listed sections draw a group label.</summary>
+    internal static HashSet<string> SectionControls(OwnOptionTab tab, string header)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < PageSections.Length; i++)
+        {
+            if (PageSections[i].Tab != tab || PageSections[i].Header != header) continue;
+            foreach (var it in PageSections[i].Items)
+            {
+                if (it.Bool is { } b) set.Add(b.Control);
+                else if (it.Int is { } x) set.Add(x.Control);
+            }
+        }
+        if (SlidersForSection(tab, header) is { } sl) foreach (var o in sl) set.Add(o.Control);
+        foreach (var c in ChoicesForSection(tab, header)) set.Add(c.Control);
+        if (ActionsForSection(tab, header) is { } ac) foreach (var a in ac) set.Add(a.Control);
+        return set;
+    }
+
     static SliderOption[] SlidersForSection(OwnOptionTab tab, string header)
     {
         for (int i = 0; i < SectionSliders.Length; i++)
@@ -1600,126 +1683,160 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         return -1;
     }
 
-    /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
-    /// omitted; a section line precedes every section after the first.</summary>
+    /// <summary>Builds the row list for <paramref name="tab"/> as the client lays out its pages (the Sound tab's Basic
+    /// Settings): a section is a run of check boxes, then its dropdowns, then each slider, buttons last; one line between
+    /// two neighbouring blocks (a check run, a dropdown run, a slider, a button); a group label only where
+    /// <see cref="IsGroupLabel"/> lists the section. Rows carry their tooltip (<see cref="OptionTooltips"/>, else the
+    /// note); a row greyed when the layout is built (<paramref name="boolLocks"/> and the other lock arrays, indexed as the
+    /// tab's options) gets the client's grey one-line text with the reason under it. Sections with no shown options are
+    /// omitted.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
         bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
-        bool lobbyBackup = false)
+        bool lobbyBackup = false, string[] boolLocks = null, string[] intLocks = null, string[] sliderLocks = null,
+        string[] choiceLocks = null)
     {
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
-        int kb = 0, ki = 0, sec = 0;
+        int kb = 0, ki = 0;
+        bool started = false, afterLabel = false;
+        void Block()
+        {
+            if (started && !afterLabel) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+            started = true;
+            afterLabel = false;
+        }
+        string section = null;
+        void Row(OwnRow row, string key, string note, string lockText)
+        {
+            rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note, Section = section });
+            if (lockText != null) rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), lockText));
+        }
+        bool ChoiceShown(in ChoiceOption c) =>
+            choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)];
+        string ChoiceLock(in ChoiceOption c) => choiceLocks?[TabChoiceIndexOf(meta.Choices, c.Key)];
         for (int i = 0; i < PageSections.Length; i++)
         {
             if (PageSections[i].Tab != tab) continue;
             string header = PageSections[i].Header;
-            int startB = kb, startI = ki, count = 0;
+            section = header;
+            int startB = kb, startI = ki, nChecks = 0, nChoices = 0, nSliders = 0, nButtons = 0;
             var items = PageSections[i].Items;
             for (int j = 0; j < items.Length; j++)
             {
                 if (items[j].Bool.HasValue)
                 {
-                    if (shown == null || shown[kb]) count++;
+                    if (shown == null || shown[kb]) nChecks++;
                     kb++;
                 }
-                else if (items[j].Int.HasValue)
+                else if (items[j].Int is { } x)
                 {
-                    if (shownInts == null || shownInts[ki]) count++;
+                    if (shownInts == null || shownInts[ki]) { if (x.Kind == IntKind.Dropdown) nChoices++; else nSliders++; }
                     ki++;
                 }
             }
             var sliders = SlidersForSection(tab, header);
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
-                    if (sliderShown == null || sliderShown[TabSliderIndexOf(meta.Sliders, sliders[j].Key)]) count++;
+                    if (sliderShown == null || sliderShown[TabSliderIndexOf(meta.Sliders, sliders[j].Key)]) nSliders++;
             var inlineChoices = ChoicesForSection(tab, header);
             for (int j = 0; j < inlineChoices.Length; j++)
-            {
-                var c = inlineChoices[j];
-                if (choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) count++;
-            }
+                if (ChoiceShown(inlineChoices[j])) nChoices++;
             var acts = includeActions ? ActionsForSection(tab, header) : null;
             if (acts != null)
                 for (int j = 0; j < acts.Length; j++)
-                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) count++;
-            if (count == 0) continue;
+                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) nButtons++;
+            if (nChecks + nChoices + nSliders + nButtons == 0) continue;
 
-            if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-            rows.Add(new OwnRow(OwnRowKind.Header, null, header));
-            int bi = startB, ii = startI;
-            for (int j = 0; j < inlineChoices.Length; j++)
+            if (IsGroupLabel(tab, header))
             {
-                var c = inlineChoices[j];
-                if (!c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
+                if (started) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+                rows.Add(new OwnRow(OwnRowKind.Header, null, header));
+                started = afterLabel = true;
             }
-            for (int j = 0; j < items.Length; j++)
+            if (nChecks > 0)
             {
-                if (items[j].Bool is { } o)
+                Block();
+                for (int j = 0, bi = startB; j < items.Length; j++)
                 {
+                    if (items[j].Bool is not { } o) continue;
                     int idx = bi++;
                     if (shown != null && !shown[idx]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Check, o.Control, o.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note));
+                    Row(new OwnRow(OwnRowKind.Check, o.Control, o.Label), o.Key, o.Note, boolLocks?[idx]);
                 }
-                else if (items[j].Int is { } x)
+            }
+            if (nChoices > 0)
+            {
+                Block();
+                for (int j = 0; j < inlineChoices.Length; j++)
                 {
-                    int idx = ii++;
-                    if (shownInts != null && !shownInts[idx]) continue;
-                    if (x.Kind == IntKind.Dropdown)
-                        rows.Add(new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl));
-                    else
-                        rows.Add(new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(x.Control), x.Note));
+                    var c = inlineChoices[j];
+                    if (!c.Leading || !ChoiceShown(c)) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note, ChoiceLock(c));
                 }
+                for (int j = 0, ii = startI; j < items.Length; j++)
+                {
+                    if (items[j].Int is not { } x) continue;
+                    int idx = ii++;
+                    if (x.Kind != IntKind.Dropdown || (shownInts != null && !shownInts[idx])) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl),
+                        x.Key, x.Note, intLocks?[idx]);
+                }
+                for (int j = 0; j < inlineChoices.Length; j++)
+                {
+                    var c = inlineChoices[j];
+                    if (c.Leading || !ChoiceShown(c)) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note, ChoiceLock(c));
+                }
+            }
+            for (int j = 0, ii = startI; j < items.Length; j++)
+            {
+                if (items[j].Int is not { } x) continue;
+                int idx = ii++;
+                if (x.Kind == IntKind.Dropdown || (shownInts != null && !shownInts[idx])) continue;
+                Block();
+                Row(new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step),
+                    x.Key, x.Note, intLocks?[idx]);
             }
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
                 {
                     var s = sliders[j];
-                    if (sliderShown != null && !sliderShown[TabSliderIndexOf(meta.Sliders, s.Key)]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(s.Control), SliderNoteText(s, s.Default)));
+                    int idx = TabSliderIndexOf(meta.Sliders, s.Key);
+                    if (sliderShown != null && !sliderShown[idx]) continue;
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step), s.Key, s.Note,
+                        sliderLocks?[idx]);
                 }
-            for (int j = 0; j < inlineChoices.Length; j++)
-            {
-                var c = inlineChoices[j];
-                if (c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
-            }
             if (acts != null)
                 for (int j = 0; j < acts.Length; j++)
                 {
                     var a = acts[j];
                     if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
-                    rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         }
-        if (lobbyBackup && BackupActions.Length > 0)
-        {
-            for (int pass = 0; pass < LobbyHeaders.Length; pass++)
-            {
-                bool started = false;
+        if (lobbyBackup)
+            for (int pass = 0; pass < LobbyPasses; pass++)
                 for (int j = 0; j < BackupActions.Length; j++)
                 {
                     var a = BackupActions[j];
                     if (LobbyPass(a.Key) != pass) continue;
-                    if (!started)
-                    {
-                        if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-                        rows.Add(new OwnRow(OwnRowKind.Header, null, LobbyHeaders[pass]));
-                        started = true;
-                    }
-                    rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
-            }
-        }
         return rows.ToArray();
     }
+
+    /// <summary>The own sections that keep a group label above their rows, as the client's Battle Text page labels its
+    /// Damage Text and Damage Taken groups; every other section is set apart by a line only.</summary>
+    public static bool IsGroupLabel(OwnOptionTab tab, string header) => (tab, header) switch
+    {
+        (OwnOptionTab.Combat, "Skill Effects") or (OwnOptionTab.Windows, "NPC Talk") or (OwnOptionTab.Notifications, "Alert On")
+            or (OwnOptionTab.Lighting, "Path Tracing") or (OwnOptionTab.Accessibility, "Text")
+            or (OwnOptionTab.Accessibility, "Text-to-Speech") or (OwnOptionTab.Accessibility, "Vision and Motion") => true,
+        _ => false,
+    };
 
     /// <summary>A growing OwnRow array: a List&lt;OwnRow&gt; is a CoreLib generic over this assembly's value type, which
     /// no precompiled image holds (its first use JIT-compiled 8 methods in the first options open).</summary>
@@ -1747,18 +1864,14 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }
     }
 
-    /// <summary>The note field under a check box, slider, dropdown or button.</summary>
+    /// <summary>The grey one-line text under a row greyed by a lock, with the reason.</summary>
     public static string NoteName(string control) => control + "Note";
 
-    /// <summary>The label field beside a dropdown or slider.</summary>
+    /// <summary>The label field beside a dropdown or above a slider.</summary>
     public static string LabelName(string control) => control + "Label";
 
-    /// <summary>The value readout field beside an integer slider.</summary>
-    public static string ValueName(string control) => control + "Value";
-
-    /// <summary>Formatted note text for a float slider showing its current value and unit.</summary>
-    public static string SliderNoteText(in SliderOption s, float value) =>
-        $"{(int)MathF.Round(value)}{s.Unit}. {s.Note}";
+    /// <summary>A float slider's label with its value, as the client's sliders show theirs ("Background volume: 40%").</summary>
+    public static string SliderLabelText(in SliderOption s, float value) => $"{s.Label}: {(int)MathF.Round(value)}{s.Unit}";
 
     /// <summary>Default numeric value of a float slider key.</summary>
     public static float DefaultNumber(string key)
@@ -1852,8 +1965,5 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// <summary>Every multi-value choice across all tabs, shown or not.</summary>
     public static IReadOnlyList<ChoiceOption> Choices => AllChoices;
 
-    public ExperimentalOptionPage(IExperimentalStore store) : base(Key, OwnOptionTab.Experimental, store) { }
 
-    public override string Label => "Experimental";
-    public override string Tooltip => "Experimental rendering options";
 }

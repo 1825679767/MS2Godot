@@ -39,11 +39,7 @@ public sealed partial class FrontEndOptions : Node
             MenuButtonLabelsDefault = () => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs),
             CloseOptions = () => { dialog.DropAllChanges(); Close(); },
         };
-        if (experimentalPage)
-        {
-            dialog.AddOwnPage(new AccessibilityOptionPage(Experimental));
-            dialog.AddOwnPage(new ExperimentalOptionPage(Experimental));
-        }
+        if (experimentalPage) dialog.AddOwnPages(Experimental);
     }
 
     /// <summary>The Experimental page's store: the one given, or the game's settings with this data set's defaults.</summary>

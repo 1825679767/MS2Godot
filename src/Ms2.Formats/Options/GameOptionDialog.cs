@@ -495,8 +495,7 @@ public class OptionPage
     }
 
     /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.
-    /// The port-added rows' calls (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default,
-    /// <c>OnOwnSectionReset</c>(header) asks first, then puts the section's rows back.</summary>
+    /// The port-added rows' call (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default.</summary>
     public virtual int OnMovieCall(string method, object[] args)
     {
         if (string.Equals(method, "OnClientRowReset", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 })
@@ -505,39 +504,13 @@ public class OptionPage
             foreach (var a in args) if (a?.ToString() is { Length: > 0 } n) names.Add(n);
             return ResetClientRow(names) ? 1 : 0;
         }
-        if (Extras != null && args is { Length: > 0 })
-        {
-            if (string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
-                return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
-            if (string.Equals(method, "OnOwnSectionReset", StringComparison.OrdinalIgnoreCase))
-            {
-                string header = args[0]?.ToString() ?? "";
-                Host.PageTextBox(SectionResetQuestion(header), 1, SectionResetTag + header, this);
-                return 1;
-            }
-        }
+        if (Extras != null && args is { Length: > 0 } && string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
+            return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
         return Extras?.OnMovieCall(method, args) ?? 0;
     }
 
-    /// <summary>The tag of the section reset question (its header follows).</summary>
-    public const string SectionResetTag = "ownSectionReset:";
-
-    /// <summary>The section reset question for section <paramref name="header"/>.</summary>
-    public static string SectionResetQuestion(string header) =>
-        $"Reset the \"{header}\" settings on this page to their defaults?";
-
-    /// <summary>A box this page opened was answered: the section reset question is ours, the rest go to
-    /// <see cref="OnMessage"/>. The host's listener calls this.</summary>
-    public void Answer(string tag, int answer)
-    {
-        if (tag != null && tag.StartsWith(SectionResetTag, StringComparison.Ordinal))
-        {
-            Host.NextMessageBox();
-            if (answer == 0) ResetOwnSection(tag.Substring(SectionResetTag.Length));
-            return;
-        }
-        OnMessage(tag, answer);
-    }
+    /// <summary>A box this page opened was answered (<see cref="OnMessage"/>). The host's listener calls this.</summary>
+    public void Answer(string tag, int answer) => OnMessage(tag, answer);
 
     /// <summary>Puts the port-added row of <paramref name="control"/> back to its default as a pending change (OK or
     /// Apply keep it, Close drops it). The page's other edits are read first and stay.</summary>
@@ -549,18 +522,6 @@ public class OptionPage
         Extras.FillControls(Tab);
         Host.SetApplyEnabled(true);
         return true;
-    }
-
-    /// <summary>Puts the port-added rows under <paramref name="header"/> back to their defaults as pending changes.</summary>
-    public int ResetOwnSection(string header)
-    {
-        if (Extras == null || !Active) return 0;
-        ReadControls();
-        int n = Extras.ResetSection(header);
-        if (n == 0) return 0;
-        Extras.FillControls(Tab);
-        Host.SetApplyEnabled(true);
-        return n;
     }
 
     /// <summary>Puts the client row of <paramref name="controls"/> (a check box, a radio group, a slider or a dropdown of the
@@ -702,7 +663,58 @@ public sealed class GameOptionDialog
     }
 
     /// <summary>SetTab @0x141b15670 (inline in uisystemmenudialog.cpp): m_nTab, the page the next open shows.</summary>
-    public void SetTab(int tab) => Tab = tab;
+    /// <remarks>Callers name the page by the client's number; once the movie has placed our entries the number becomes
+    /// the movie's (<see cref="MovieIndex"/>), at the next load when it has not yet.</remarks>
+    public void SetTab(int tab)
+    {
+        Tab = tab;
+        clientTabPending = true;
+    }
+    bool clientTabPending;
+
+    /// <summary>The movie index of the client's page number <paramref name="clientIndex"/>: our entries placed before it
+    /// (an own entry in a page list, as Sound / Output) push it on by one each.</summary>
+    public int MovieIndex(int clientIndex)
+    {
+        if (clientIndex <= 0) return clientIndex;
+        int movie = clientIndex;
+        // ascending: an entry at or below the index pushes it past itself, which may reach the next entry
+        for (int pass = 0; pass < ownCount; pass++)
+        {
+            int below = 0;
+            for (int i = 0; i < ownCount; i++) if (ownIndices[i] > 0 && ownIndices[i] <= movie) below++;
+            if (clientIndex + below == movie) break;
+            movie = clientIndex + below;
+        }
+        return movie;
+    }
+
+    /// <summary>The client's page number of movie index <paramref name="movieIndex"/> (the one its code compares against),
+    /// 0 for one of our own pages.</summary>
+    public int ClientIndex(int movieIndex)
+    {
+        int below = 0;
+        for (int i = 0; i < ownCount; i++)
+        {
+            if (ownIndices[i] <= 0) continue;
+            if (ownIndices[i] == movieIndex) return 0;
+            if (ownIndices[i] < movieIndex) below++;
+        }
+        return movieIndex - below;
+    }
+
+    /// <summary>The movie index of <paramref name="page"/> (one of the client's or ours), 0 when the dialog does not show it.</summary>
+    public int MovieIndexOf(OptionPage page)
+    {
+        if (page == null) return 0;
+        for (int i = 0; i < ownCount; i++) if (ReferenceEquals(ownPages[i], page)) return ownIndices[i];
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        for (int i = 0; i < snap.Length; i++) if (ReferenceEquals(snap[i], page)) return MovieIndex(i + 1);
+        return 0;
+    }
+
+    /// <summary>The client's page number of the open tab (<see cref="ClientIndex"/>).</summary>
+    public int ClientTab => ClientIndex(Tab);
 
     public IEnumerable<OptionPage> Pages => pages.Values;
     public OptionPage Page(int key) => pages.TryGetValue(key, out var p) ? p : null;
@@ -732,6 +744,19 @@ public sealed class GameOptionDialog
     int[] ownIndices = new int[2];
     int ownCount;
 
+    /// <summary>Every page of ours the game shows, kept in <paramref name="store"/>: the Accessibility button, then the
+    /// side-list entries (<see cref="OwnPages.Entries"/>, Sound's Output among them) in list order. The Gamepad Settings
+    /// entry comes only without the client's pad page (feature 0xb5): with it the pad rows sit on that page. The front end
+    /// and the field both add them here, so the two dialogs never differ in which rows they have.</summary>
+    public void AddOwnPages(IExperimentalStore store)
+    {
+        AddOwnPage(new AccessibilityOptionPage(store));
+        AddOwnPage(new SoundOutputOptionPage(store));
+        bool padPage = pages.ContainsKey((int)OwnOptionTab.GamePad);
+        foreach (var e in OwnPages.Entries)
+            if (e.Key != OwnPages.GamePadKey || !padPage) AddOwnPage(new OwnEntryPage(e, store));
+    }
+
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
     /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry, after any
     /// own page added before it. The first <see cref="OwnOptionPage"/> with a store also supplies the port-added sections
@@ -755,6 +780,8 @@ public sealed class GameOptionDialog
         ownIndices[ownCount++] = 0;
         if (page is OwnOptionPage own && own.Store != null)
         {
+            // its own rows' buttons follow the host as the client pages' do (Pad buttons... needs the pad page)
+            own.Extras.SetActionAvailable(ActionAvailable);
             for (int i = 0; i < ExperimentalOptionPage.AllTabs.Length; i++)
             {
                 var tab = ExperimentalOptionPage.AllTabs[i];
@@ -789,11 +816,24 @@ public sealed class GameOptionDialog
         return false;
     }
 
-    /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
-    public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;
+    /// <summary>The port-added option slice of <paramref name="tab"/> (on its client page, or on the own page that holds
+    /// its rows, as Gamepad Settings does without the client's pad page), or null when there is none.</summary>
+    public OwnOptionSlice ExtrasOf(OwnOptionTab tab)
+    {
+        if (pages.TryGetValue((int)tab, out var p)) return p.Extras;
+        for (int i = 0; i < ownCount; i++)
+            if (ownPages[i].Extras is { } x && x.Tab == tab) return x;
+        return null;
+    }
 
-    /// <summary>The movie index of our Experimental page, 0 while the movie has not placed it.</summary>
-    public int OwnIndex => OwnIndexOf(ExperimentalOptionPage.Key);
+    /// <summary>The page that shows <paramref name="tab"/>'s rows (see <see cref="ExtrasOf"/>), or null.</summary>
+    public OptionPage PageOf(OwnOptionTab tab)
+    {
+        if (pages.TryGetValue((int)tab, out var p)) return p;
+        for (int i = 0; i < ownCount; i++)
+            if (ownPages[i].Extras is { } x && x.Tab == tab) return ownPages[i];
+        return null;
+    }
 
     /// <summary>The window was resized: an open Interface tab takes the new UI scale range.</summary>
     public void RefreshScaleRange() => (GetPageByIndex(2) as InterfaceOptionPage)?.RefreshScaleRange();
@@ -811,22 +851,34 @@ public sealed class GameOptionDialog
         int gamePad = Host.IsFeatureEnabled(0xb5) ? 1 : 0;
         RemovePage(0x10, newBuild);   // FUN_141944590
         Host.Invoke("initData", Host.Locale, newBuild, gamePad);
+        // entries inside a page list (Sound / Output) first, by page list, so that each later entry's movie index counts
+        // the slots before it; then the page list buttons of our own, which come after every client slot
+        // (a list-first entry of a list before its other entries, as the host puts it at the list's top)
+        for (int i = 0; i < ownCount; i++) ownIndices[i] = 0;
+        for (int group = 0; group < 16; group++)
+            for (int first = 1; first >= 0; first--)
+                for (int i = 0; i < ownCount; i++)
+                    if (ownPages[i] is IOwnOptionTab t && t.ParentGroup == group && t.ListFirst == (first == 1))
+                        ownIndices[i] = Host.AddOwnTab(t);
         for (int i = 0; i < ownCount; i++)
-            ownIndices[i] = ownPages[i] is IOwnOptionTab t ? Host.AddOwnTab(t) : 0;
+            if (ownPages[i] is IOwnOptionTab { ParentGroup: < 0 } t) ownIndices[i] = Host.AddOwnTab(t);
+        if (clientTabPending) Tab = MovieIndex(Tab);
+        clientTabPending = false;
         ApplySimpleMode();
         OpenTab(Tab);
     }
 
     /// <summary>UIGameOptionDialog::FUN_141943480 (@0x141943480): simple mode in scenes 0x620000d / 0x6200009 / 0x6200085 or under guide restriction 1, where
-    /// only the pages of type 6, 7 and 0xe are enabled and the graphics tab opens.</summary>
+    /// only the pages of type 6, 7 and 0xe are enabled and the graphics tab opens. Our entries in the Graphics and Sound
+    /// lists stay enabled with them.</summary>
     public void ApplySimpleMode()
     {
         int scene = Host.SceneId;
         Simple = scene == 0x620000d || scene == 0x6200009 || scene == 0x6200085 || Host.GuideRestricted(1);
-        if (Simple) Tab = 6;
+        if (Simple) Tab = MovieIndex(6);
         foreach (var p in pages.Values)
         {
-            p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe || p is IOwnOptionTab { ParentGroup: < 0 or 1 or 2 };
             p.Extras?.SetSimpleMode(Simple);
             p.Open(0);
         }
@@ -883,6 +935,10 @@ public sealed class GameOptionDialog
         if (Is(method, "OnSave")) { OnSave(); return true; }
         if (Is(method, "OnTabInit")) { if (args.Length > 0) GetPageByIndex(Convert.ToInt32(args[0]))?.OnTabInit(); return false; }
         if (Is(method, "OnSecondaryPassword")) { Host.OpenSecondaryPassword(); return true; }
+        // the Gamepad page's "Pad buttons..." button (ExperimentalOptionPage.PadKeysAction) opens the pad key page
+        if (Is(method, "OnOwnAction") && args is { Length: > 0 }
+            && args[0]?.ToString() is ExperimentalOptionPage.PadKeysControl or ExperimentalOptionPage.PadKeysAction)
+            return ShowPadKeyPage();
         var page = GetPageByIndex(Tab);
         return page != null && page.OnMovieCall(method, args) != 0;
     }
@@ -954,7 +1010,7 @@ public sealed class GameOptionDialog
     {
         string tab = Host.InvokeString("getCurrentTabName");
         string category = Host.InvokeString("getCurrentCategoryName");
-        if (Tab >= 9 && Tab <= 0xd)
+        if (ClientTab >= 9 && ClientTab <= 0xd)
             category = Host.CommonByKey("s_gameoption_init_shoutcut");
         Host.ResetBox(Host.Common(0x847), Host.Common(0x848), Host.FormatStringId(0x849, tab, category), Host.Common(0x476));
     }
@@ -966,14 +1022,27 @@ public sealed class GameOptionDialog
         else SaveAll();
     }
 
-    /// <summary>UIGameOptionDialog::FUN_141943ec0 (@0x141943ec0): every page saves, the option file is written, then every page's vfunc_11.</summary>
+    /// <summary>UIGameOptionDialog::FUN_141943ec0 (@0x141943ec0): every page saves, the option file is written, then every page's vfunc_11.
+    /// Ours: a stored row of ours that takes effect only after a restart raises the client's restart notice (0x84e
+    /// s_gameoption_restart_warning, which the client raises on Apply for its own restart rows, gameoption.cpp:1344); one
+    /// that takes effect on the next map, and none needing a restart, raises <see cref="NextMapNoticeKey"/> in the same
+    /// notice box. A row that applies at once says nothing, as the client's rows do.</summary>
     public void SaveAll()
     {
         foreach (var p in pages.Values.ToList()) p.Save();
         Host.SaveGameSettings();
         foreach (var p in pages.Values.ToList()) p.AfterSave();
+        var applies = ExperimentalOptionPage.OptionApplies.Now;
+        foreach (var p in pages.Values)
+            if (p.Extras?.TakeSavedApplies() is { } a && a > applies) applies = a;
+        if (applies == ExperimentalOptionPage.OptionApplies.Restart) Host.Notice(0x84e);
+        else if (applies == ExperimentalOptionPage.OptionApplies.NextMap) Host.TextNotice(Host.OwnText(NextMapNoticeKey));
         Host.SendBuddyMode20();
     }
+
+    /// <summary>Our notice when a stored row of ours takes effect on the next map (the client has no such notice: its
+    /// shadow level change took effect on the next field without a word).</summary>
+    public const string NextMapNoticeKey = "$s_ms2godot_options_next_map";
 
     /// <summary>UIGameOptionDialog::FUN_141943d80 (@0x141943d80): every page drops its changes.</summary>
     public void DropAllChanges()
@@ -1086,16 +1155,6 @@ public sealed class CameraOptionPage : OptionPage
     int savedShakeStrength = CameraOptions.DefaultVibrateStrength;
 
     public CameraOptionPage(int id, int type) : base(id, type) { }
-
-    /// <summary>The Controller section's "Pad buttons..." button (<see cref="ExperimentalOptionPage.PadKeysAction"/>): opens the
-    /// game pad key page (<see cref="GameOptionDialog.ShowPadKeyPage"/>).</summary>
-    public override int OnMovieCall(string method, object[] args)
-    {
-        if (string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 }
-            && args[0]?.ToString() is ExperimentalOptionPage.PadKeysControl or ExperimentalOptionPage.PadKeysAction)
-            return Dialog != null && Dialog.ShowPadKeyPage() ? 1 : 0;
-        return base.OnMovieCall(method, args);
-    }
 
     /// <summary>@0x1412488c0.</summary>
     public override void Open(int n)
@@ -1888,7 +1947,7 @@ public sealed class InputOptionPage : OptionPage
 
     /// <summary>FUN_141252c10 (@0x141252c10, gameoptioninputdefault.cpp:642-650): pages 9..12 are in their tab when it is the
     /// dialog's; the rest compare with tab 9.</summary>
-    bool InTab() => Id >= 9 && Id <= 12 ? Type == Dialog.Tab : Type == 9;
+    bool InTab() => Id >= 9 && Id <= 12 ? Type == Dialog.ClientTab : Type == 9;
 
     /// <summary>FUN_1412532f0 (@0x1412532f0, :843-848): posts NotifyChangeGameOptionInput(id) while the page is active.</summary>
     void NotifyChanged()
@@ -1944,7 +2003,7 @@ public sealed class InputOptionPage : OptionPage
             Host.QuickSlots?.Refresh();
             NotifyChanged();
         }
-        if (Dialog.Tab == Type) RefreshKeyList(Type);
+        if (Dialog.ClientTab == Type) RefreshKeyList(Type);
         editing = false;
     }
 
@@ -2208,6 +2267,7 @@ public sealed class GamePadOptionPage : OptionPage
         Tab.SetSelected("m_bVibration", State.Vibration);
         Tab.SetValue("m_sensitivityH", State.SensitivityH * 100f);
         Tab.SetValue("m_sensitivityV", State.SensitivityV * 100f);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x140a57730: the left stick (feature 0xd6) and vibration (0xc3) read as 0 / false without their feature; the
@@ -2220,6 +2280,7 @@ public sealed class GamePadOptionPage : OptionPage
         if (Tab.IsSelected("m_bVibration") is bool vibration) State.Vibration = Host.IsFeatureEnabled(0xc3) && vibration;
         if (Tab.GetValue("m_sensitivityH") is float h) State.SensitivityH = Math.Max(h / 100f, 0.01f);
         if (Tab.GetValue("m_sensitivityV") is float v) State.SensitivityV = Math.Max(v / 100f, 0.01f);
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x140a57c20: the stored block takes the state, then SetGamepadEnabled(state.Use, notify), then with the input
@@ -2230,6 +2291,7 @@ public sealed class GamePadOptionPage : OptionPage
         Host.GamePad.CopyFrom(State);
         Host.SetGamepadEnabled(Host.GamePad, State.Use, true);
         Host.ResetPadCursorIfCursorMode();
+        Extras?.Save();
     }
 
     /// <summary>@0x140a57d00: the defaults, then the default game document's gamepad section (FUN_1412442a0).</summary>
@@ -2238,6 +2300,7 @@ public sealed class GamePadOptionPage : OptionPage
         State.Reset();
         var d = Host.DefaultGameDocument;
         if (d != null) State.Load(d, Host.IsFeatureEnabled(0xc3), Host.IsFeatureEnabled(0xd6));
+        base.ResetToDefaults();
         FillControls();
     }
 
@@ -2250,7 +2313,7 @@ public sealed class GamePadOptionPage : OptionPage
     protected override void RestoreClient(object saved) => State.CopyFrom((GameOption.GamePad)saved);
 
     /// <summary>@0x140a57db0 (a memcmp).</summary>
-    public override int HasChanges() => State.SameAs(Host.GamePad) ? 0 : 1;
+    public override int HasChanges() => State.SameAs(Host.GamePad) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
 
 /// <summary>CGameOptionPersonalInfoAgreement (gameoptionpersonalinfoagreement.cpp): the agree / deny radio buttons of the log

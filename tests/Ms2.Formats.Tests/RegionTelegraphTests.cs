@@ -182,7 +182,7 @@ public class RegionTelegraphTests
         Assert.That(opt.Note, Does.EndWith("Applies at once."));
 
         var store = new FakeStore();
-        var slice = new OwnOptionSlice(OwnOptionTab.Battle, store);
+        var slice = new OwnOptionSlice(OwnOptionTab.Combat, store);
         Assert.That(slice.Value("aoe_telegraph_projection"), Is.False);
     }
 

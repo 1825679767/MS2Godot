@@ -78,6 +78,8 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Hud.QuestDialogController questLogSide;   // its C++ side, kept while it is closed (m_180 / m_184 and the filters)
     int[][] windowShot;                     // --uigen-window FULL,W,H,FRAME[;...]: the options dialog's window requests (screen mode / resolution changes) at those frames
     int optionShot = -1;                    // --uigen-options PAGE: the shot opens the options dialog on that page, as the system menu does
+    double optionScrollShot = -1;           // --uigen-option-scroll POS: then the page's scroll bar at POS (large = the bottom), as a drag does
+    int optionCategoryShot = -1;            // --uigen-option-category N: then picks entry N of the open page's side list (an own entry has no page number)
     long partyMenuShot;                     // --uigen-party-menu ID: the party slot menu of that member
     string hoverShot;                       // --uigen-hover MOVIE:a.b.c (or MOVIE:@x,y): the pointer on that child of a hosted movie, or at that point (its tooltip shows)
     int msgboxShot = -1;                    // --uigen-msgbox KIND: 1 the exit box (Esc, Exit Game); with --uigen-options, 2 the reset box, 3 the unsaved changes box
@@ -160,6 +162,8 @@ public partial class HudScene : Node, IUiStageHost
         }
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.PAD_SHOT_MODEL && Enum.TryParse(args[i + 1], true, out Ms2.Ui.PadModel shotModel)) Ms2Godot.Movement.PadPoll.ShotModel = shotModel;
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_OPTIONS) optionShot = int.Parse(args[i + 1]);
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_OPTION_CATEGORY) optionCategoryShot = int.Parse(args[i + 1]);
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_OPTION_SCROLL) optionScrollShot = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_MSGBOX) msgboxShot = int.Parse(args[i + 1]);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_HOVER) hoverShot = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.UIGEN_PARTY_MENU) long.TryParse(args[i + 1], out partyMenuShot);
@@ -1244,8 +1248,7 @@ public partial class HudScene : Node, IUiStageHost
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
         };
-        optionDialog.AddOwnPage(new Ms2.Formats.Options.AccessibilityOptionPage(ownOptions));
-        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(ownOptions));
+        optionDialog.AddOwnPages(ownOptions);
     }
 
     void ApplyRememberUtilityPanels(bool on)
@@ -1334,6 +1337,33 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>A scripted click on one of the system menu movie's named children (the centre of its bounds), for proof
     /// runs; <paramref name="row"/> clicks that row of a list's renderers instead.</summary>
     public void ClickSystemMenu(string name, int row = -1) => ClickMovie(systemMenuMovie, name, row);
+
+    /// <summary>The open options dialog's movie for the option shots, null (with a warning) when it is not open.</summary>
+    MovieDialog OptionDialogMovie(string shot)
+    {
+        foreach (var m in FindMovies(GetTree().Root))
+            if (m.Host.Id == "uigameoptiondialog") return m;
+        GD.PushWarning($"{shot}: the options dialog is not open");
+        return null;
+    }
+
+    /// <summary>The --uigen-option-category shot: entry <paramref name="index"/> of the options dialog's side list picked,
+    /// as a click on it does (the movie's onCategory).</summary>
+    void PickOptionCategory(int index)
+    {
+        if (OptionDialogMovie("option category") is not { } movie) return;
+        var h = movie.Host;
+        h.Set(h.Get(h.Entity, "m_category"), "selectedIndex", index);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+    }
+
+    /// <summary>The --uigen-option-scroll shot: the options page's scroll bar set to <paramref name="position"/> (clamped by
+    /// the bar), as dragging it does.</summary>
+    void ScrollOptionPage(double position)
+    {
+        if (OptionDialogMovie("option scroll") is not { } movie) return;
+        movie.Host.Set(movie.Host.Get(movie.Host.Entity, "m_scrollBar"), "position", position);
+    }
 
     /// <summary>A shot's click on the movie's named child (a list's row when <paramref name="row"/> is set), the pointer then leaving.</summary>
     static void ClickMovie(MovieDialog movie, string name, int row = -1)
@@ -7987,6 +8017,8 @@ public partial class HudScene : Node, IUiStageHost
             foreach (var w in windowShot)
                 if (frames == w[3]) global::Ms2Godot.ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(w[0] == 1, false, w[1], w[2]));
         if (optionShot >= 0 && frames == 200) OpenGameOption(optionShot);
+        if (optionCategoryShot >= 0 && frames == 240) PickOptionCategory(optionCategoryShot);
+        if (optionScrollShot >= 0 && frames == 250) ScrollOptionPage(optionScrollShot);
         if (sysmenuShot >= 1 && frames == 230) ClickSystemMenu("m_selectChannel");
         if (sysmenuShot >= 2 && frames == 240) ClickSystemMenu("m_channel");
         if (channelLoadFixture == 1 && frames == 240) ClickMovie(minimap, "m_channel");

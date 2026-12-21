@@ -29,19 +29,19 @@ public class UiMotionScrollOptionsTests
     }
 
     [Test]
-    public void InterfaceTabHasWindowEdgeSnapDefaultOff()
+    public void WindowsPageHasWindowEdgeSnapDefaultOff()
     {
-        var iface = ExperimentalOptionPage.Sections.FirstOrDefault(s => s.Header == "Interface");
+        var iface = ExperimentalOptionPage.Sections.FirstOrDefault(s => s.Header == "Windows");
         Assert.That(iface.Options, Is.Not.Null.And.Not.Empty);
         var opt = iface.Options.FirstOrDefault(o => o.Key == "window_edge_snap");
         Assert.That(opt.Key, Is.EqualTo("window_edge_snap"));
         Assert.That(opt.Default, Is.False, "window edge snapping defaults to off (retail)");
         Assert.That(opt.Note.Length, Is.LessThanOrEqualTo(60));
-        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Windows));
 
         var store = new StubStore();
-        var expPage = new ExperimentalOptionPage(store);
-        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        var expPage = new OwnOptionSlice(OwnOptionTab.Lighting, store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Windows, store);
         Assert.That(expPage.Has("window_edge_snap"), Is.False, "window_edge_snap belongs on the Interface tab, not Experimental");
         Assert.That(ifaceSlice.Has("window_edge_snap"), Is.True);
         Assert.That(ifaceSlice.Value("window_edge_snap"), Is.False);
@@ -71,10 +71,10 @@ public class UiMotionScrollOptionsTests
         Assert.That(choice.Key, Is.EqualTo(WindowMotionOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo(0));
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Windows));
         var store = new StubStore();
-        var expPage = new ExperimentalOptionPage(store);
-        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        var expPage = new OwnOptionSlice(OwnOptionTab.Lighting, store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Windows, store);
         Assert.That(expPage.Has(WindowMotionOptions.Key), Is.False, "window_animation belongs on the Interface tab, not Experimental");
         Assert.That(ifaceSlice.HasChoice(WindowMotionOptions.Key), Is.True);
         Assert.That(ifaceSlice.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
@@ -91,7 +91,7 @@ public class UiMotionScrollOptionsTests
         Assert.That(ExperimentalOptionPage.DefaultOf(WindowMotionOptions.ReduceMotionKey), Is.False, "Reduce UI motion defaults to off");
         Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.ReduceMotionKey), Is.EqualTo(OwnOptionTab.Accessibility));
         var store = new StubStore();
-        var expPage = new ExperimentalOptionPage(store);
+        var expPage = new OwnOptionSlice(OwnOptionTab.Lighting, store);
         var slice = new OwnOptionSlice(OwnOptionTab.Accessibility, store);
         Assert.That(expPage.Has(WindowMotionOptions.ReduceMotionKey), Is.False, "reduce_ui_motion belongs on Accessibility, not Experimental");
         Assert.That(slice.Has(WindowMotionOptions.ReduceMotionKey), Is.True);
@@ -127,10 +127,10 @@ public class UiMotionScrollOptionsTests
         Assert.That(choice.Key, Is.EqualTo(UiScrollOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo(0));
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Windows));
         var store = new StubStore();
-        var expPage = new ExperimentalOptionPage(store);
-        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        var expPage = new OwnOptionSlice(OwnOptionTab.Lighting, store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Windows, store);
         Assert.That(expPage.Has(UiScrollOptions.Key), Is.False, "ui_scroll_speed belongs on the Interface tab, not Experimental");
         Assert.That(ifaceSlice.HasChoice(UiScrollOptions.Key), Is.True);
         Assert.That(ifaceSlice.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));

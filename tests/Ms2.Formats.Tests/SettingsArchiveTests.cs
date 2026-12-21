@@ -202,10 +202,11 @@ public sealed class SettingsArchiveTests
     }
 
     [Test]
-    public void InterfaceTabDispatchesBackupButtonActions()
+    public void BackupAndScreenshotsPagesDispatchTheirButtonActions()
     {
         var store = new ActionStore();
-        var slice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        var slice = new OwnOptionSlice(OwnOptionTab.Backup, store);
+        var shots = new OwnOptionSlice(OwnOptionTab.Screenshots, store);
         Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
         Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
 
@@ -214,7 +215,9 @@ public sealed class SettingsArchiveTests
         Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_unknown" }), Is.EqualTo(0));
         Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings" }));
         Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_bugReportCopy" }), Is.EqualTo(1));
-        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_openScreenshotFolder" }), Is.EqualTo(1));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_openScreenshotFolder" }), Is.EqualTo(0), "the screenshot folder is on Screenshots");
+        Assert.That(shots.OnMovieCall("OnOwnAction", new object[] { "m_openScreenshotFolder" }), Is.EqualTo(1));
+
         Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_openLogFolder" }), Is.EqualTo(1));
         Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder" }));
     }

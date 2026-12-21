@@ -29,6 +29,7 @@ public partial class OptionStoreCheck : Node
         "UseTestNifPaths",
         "TestProjectDir",
         "TestExecutableDir",
+        "androidFilesDir", // the OS path, fixed for the process
         "TestDownloadedNifXml",
     };
 

@@ -154,23 +154,27 @@ public class FrameLimiterTests
     }
 
     [Test]
-    public void GraphicsAndSoundTabsSaveAndResetFrameLimitAndBgVolumeControls()
+    public void GraphicsPerformanceAndSoundSaveAndResetFrameLimitAndBgVolumeControls()
     {
         var store = new IntStore();
         store.Bools["frame_rate_loss"] = ExperimentalOptionPage.DefaultOf("frame_rate_loss");   // the real store answers a key with its default
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
-        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.AddOwnPages(store);
         d.OnLoadComplete();
 
-        // Graphics tab (6): frame_limit, bg_frame_limit_on, bg_frame_limit
+        // Graphics tab (6): the frame rate line's packet loss
         d.Call("OnOpenTab", 6);
         d.Call("OnTabInit", 6);
+        Assert.That(host.T.Selected["m_frameRateLoss"], Is.True, "the packet loss in the frame rate line is on until switched off");
+        host.T.Selected["m_frameRateLoss"] = false;
+        d.Call("OnCloseTab");
+
+        // Performance: frame_limit, bg_frame_limit_on, bg_frame_limit
+        GameOptionDialogTests.Show(d, OwnOptionTab.Performance);
         Assert.That(host.T.SelectedIndex["m_frameLimit"], Is.EqualTo(0));
         Assert.That(host.T.SelectedIndex["m_bgFrameLimit"], Is.EqualTo(3)); // 30 FPS
         Assert.That(host.T.Selected["m_bgFrameLimitOn"], Is.False);
-        Assert.That(host.T.Selected["m_frameRateLoss"], Is.True, "the packet loss in the frame rate line is on until switched off");
-        host.T.Selected["m_frameRateLoss"] = false;
         host.T.SelectedIndex["m_frameLimit"] = FrameLimiter.CustomPresetIndex;
         host.T.Text["m_frameLimitCustom"] = "90";
         host.T.Selected["m_bgFrameLimitOn"] = true;
@@ -193,7 +197,8 @@ public class FrameLimiterTests
         Assert.That(store.Bools["bg_frame_limit_on"], Is.True);
         Assert.That(store.Bools["frame_rate_loss"], Is.False);
 
-        // Reset all pages restores defaults on both Graphics and Sound
+        // Reset all pages restores defaults on Graphics, Performance and Sound
+
         d.ResetPages(0);
         d.Call("OnSave");
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(0));
@@ -258,7 +263,8 @@ public class FrameLimiterTests
         public bool IsClosed => false;
         public bool IsFeatureEnabled(int f) => false;
         public int BuildNumber => 0;
-        public int AddOwnTab(IOwnOptionTab tab) => 13;
+        int nextOwnTab = 13;
+        public int AddOwnTab(IOwnOptionTab tab) => nextOwnTab++;   // each own page takes the next movie index
         public string Locale => "EN";
         public int SceneId => 0;
         public bool GuideRestricted(int n) => false;

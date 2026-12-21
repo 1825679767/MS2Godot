@@ -113,11 +113,12 @@ public class ReadabilityOptionsTests
         var store = new ChoiceStore { Choices = { ["damage_text_scale"] = 4 } };   // 200%
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        dialog.AddOwnPages(store);
         dialog.OnLoadComplete();
         var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat readability"), Is.True);
+        Assert.That(GameOptionDialogTests.SectionRows(battle.Rows, OwnOptionTab.Battle, "Damage text")
+            .Any(r => r.Name == "m_damageTextScale"), Is.True, "in the Damage text section");
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_damageTextScale"), Is.True);
 
         var tab = host.T;
@@ -125,7 +126,8 @@ public class ReadabilityOptionsTests
         dialog.Call("OnTabInit", 4);
         Assert.That(tab.Index["m_damageTextScale"], Is.EqualTo(4));
         Assert.That(tab.Enabled["m_damageTextScale"], Is.True);
-        Assert.That(tab.Text["m_damageTextScaleNote"], Does.EndWith("Applies at once."));
+        Assert.That(tab.Text.GetValueOrDefault("m_damageTextScaleNote"), Is.Null.Or.Empty, "a free row has no note");
+        Assert.That(battle.Rows.First(r => r.Name == "m_damageTextScale").Tip, Is.EqualTo(OptionTooltips.Of("damage_text_scale")).And.Not.Null);
         Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel
@@ -192,15 +194,13 @@ public class ReadabilityOptionsTests
         var store = new ChoiceStore { Choices = { ["colour_blind"] = 1 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        dialog.AddOwnPage(new AccessibilityOptionPage(store));
-        dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        dialog.AddOwnPages(store);
         dialog.OnLoadComplete();
         var battle = dialog.ExtrasOf(OwnOptionTab.Accessibility);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_colourBlind"), Is.True);
         Assert.That(dialog.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == "m_colourBlind"), Is.False);
-        Assert.That(ExperimentalOptionPage.ChoiceSections.Single(c => c.Options.Any(o => o.Key == "colour_blind")).Header, Is.EqualTo("Vision"));
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.ChoiceSections.Single(c => c.Options.Any(o => o.Key == "colour_blind")).Header, Is.EqualTo("Vision and Motion"));
+        GameOptionDialogTests.Show(dialog, OwnOptionTab.Accessibility);
         Assert.That(host.T.Index["m_colourBlind"], Is.EqualTo(1));
         host.T.Index["m_colourBlind"] = 4;
         dialog.Call("OnSave");

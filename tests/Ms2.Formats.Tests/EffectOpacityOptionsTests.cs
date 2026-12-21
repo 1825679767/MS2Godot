@@ -173,22 +173,23 @@ public class EffectOpacityOptionsTests
         };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        dialog.AddOwnPages(store);
         dialog.OnLoadComplete();
-        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
+        var battle = dialog.ExtrasOf(OwnOptionTab.Combat);
 
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Skill Effects"), Is.True);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partyEffectOpacity"), Is.True);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_otherEffectOpacity"), Is.True);
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partySupportZones"), Is.True);
 
         var tab = host.T;
-        dialog.Call("OnOpenTab", 4);
-        dialog.Call("OnTabInit", 4);
+        GameOptionDialogTests.Show(dialog, OwnOptionTab.Combat);
         Assert.That(tab.Index["m_partyEffectOpacity"], Is.EqualTo(3));
         Assert.That(tab.Index["m_otherEffectOpacity"], Is.EqualTo(5));
         Assert.That(tab.Index["m_partySupportZones"], Is.EqualTo(1));
-        Assert.That(tab.Text["m_partyEffectOpacityNote"], Does.EndWith("Applies at once."));
+        Assert.That(battle.Rows.First(r => r.Name == "m_partyEffectOpacity").Tip,
+            Is.EqualTo(OptionTooltips.Of("party_effect_opacity")).And.Not.Null, "the tooltip replaces the note");
+        Assert.That(tab.Text.GetValueOrDefault("m_partyEffectOpacityNote"), Is.Null.Or.Empty);
         Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel
@@ -200,7 +201,7 @@ public class EffectOpacityOptionsTests
         Assert.That(store.SavedChoices, Is.Empty);
 
         // Change and save
-        dialog.Call("OnOpenTab", 4);
+        GameOptionDialogTests.Reopen(dialog, OwnOptionTab.Combat);
         tab.Index["m_partyEffectOpacity"] = 4;   // 10%
         tab.Index["m_partySupportZones"] = 0;    // Full opacity
         dialog.Call("OnSave");
@@ -225,7 +226,7 @@ public class EffectOpacityOptionsTests
         store.Locks["party_effect_opacity"] = "Set by the environment (MS2_PARTY_EFFECT_OPACITY).";
         store.Choices["party_effect_opacity"] = 3;
         dialog.OnLoadComplete();
-        dialog.Call("OnOpenTab", 4);
+        GameOptionDialogTests.Reopen(dialog, OwnOptionTab.Combat);
         Assert.That(tab.Enabled["m_partyEffectOpacity"], Is.False);
         Assert.That(tab.Text["m_partyEffectOpacityNote"], Is.EqualTo("Set by the environment (MS2_PARTY_EFFECT_OPACITY)."));
     }

@@ -438,6 +438,8 @@ public static class Flag
     public const string UIGEN_MSGBOX = "--uigen-msgbox";
     public const string UIGEN_OPEN = "--uigen-open";
     public const string UIGEN_OPTIONS = "--uigen-options";
+    public const string UIGEN_OPTION_CATEGORY = "--uigen-option-category";
+    public const string UIGEN_OPTION_SCROLL = "--uigen-option-scroll";
     public const string UIGEN_PARTY_MENU = "--uigen-party-menu";
     public const string UIGEN_SYSMENU = "--uigen-sysmenu";
     public const string UIGEN_WINDOW = "--uigen-window";
@@ -524,6 +526,8 @@ public static class Flag
     public const string UIGEN_MSGBOX = null;
     public const string UIGEN_OPEN = null;
     public const string UIGEN_OPTIONS = null;
+    public const string UIGEN_OPTION_CATEGORY = null;
+    public const string UIGEN_OPTION_SCROLL = null;
     public const string UIGEN_PARTY_MENU = null;
     public const string UIGEN_SYSMENU = null;
     public const string UIGEN_WINDOW = null;
