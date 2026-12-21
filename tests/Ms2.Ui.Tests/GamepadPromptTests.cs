@@ -63,6 +63,15 @@ public class GamepadPromptTests
     /// movie's next button label.</summary>
     static string NextLabel(KeyTable keys, bool ownModelKeys = true)
     {
+        var (h, _) = Talk(keys, ownModelKeys);
+        return Rt.ToString(h.Get(Button(h, "m_next"), "label"));
+    }
+
+    static object Button(UiHost h, string name) =>
+        h.Get(h.Get(h.Invoke(h.Get(h.Entity, "m_container"), "getChildByName", "m_script"), "m_buttons"), name);
+
+    static (UiHost, Ms2.Avm2.Flash.Player) Talk(KeyTable keys, bool ownModelKeys = true)
+    {
         Packs();
         var c = new TalkCinematicController
         {
@@ -78,8 +87,41 @@ public class GamepadPromptTests
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 60 && !c.IsLoaded; i++) p.Tick();
         Assert.That(rt.Errors, Is.Empty);
-        var script = h.Invoke(h.Get(h.Entity, "m_container"), "getChildByName", "m_script");
-        return Rt.ToString(h.Get(h.Get(h.Get(script, "m_buttons"), "m_next"), "label"));
+        return (h, p);
+    }
+
+    static void TextColours(AsDisplayObject d, List<uint> into)
+    {
+        if (d is AsTextField tf) into.Add(tf.textColor);
+        if (d is AsContainer c) foreach (var child in c.Children) TextColours(child, into);
+    }
+
+    // The talk window's Close and Next buttons (CLIK Buttons on light grounds, uitalkcinematic): the label colour their up, down and disabled frames give
+    // (#303030, #000000, #909090) is one a Kenney pad glyph beside it takes (PadPrompts.GlyphFollowsText), so the glyph never turns the pack's white
+    // on the light button, a disabled one included
+    [Test]
+    [GameData]
+    public void ThePadGlyphOnATalkButtonTakesItsLabelsColourInEveryState()
+    {
+        pad = true;
+        var (h, p) = Talk(PadKeys());
+        foreach (string name in new[] { "m_next", "m_end" })
+        {
+            var b = (AsMovieClip)Button(h, name);
+            foreach (var (state, colour) in new[] { ("up", 0x303030u), ("down", 0x000000u), ("disabled", 0x909090u) })
+            {
+                b.gotoAndStop(state);
+                var colours = new List<uint>();
+                TextColours(b, colours);
+                Assert.That(colours, Is.Not.Empty.And.All.EqualTo(colour), $"{name} {state}");
+                Assert.That(PadPrompts.GlyphFollowsText(((colour >> 16) & 255) / 255f, ((colour >> 8) & 255) / 255f, (colour & 255) / 255f), Is.True, $"{name} {state}");
+            }
+            // the button's own route to its disabled look: enabled = false -> setState("disabled"), the label html in that frame's colour
+            h.Set(b, "enabled", Rt.Box(false));
+            p.Tick();
+            Assert.That(Rt.ToNumber(h.Get(h.Get(b, "textField"), "textColor")), Is.EqualTo(0x909090), $"{name} disabled");
+            Assert.That(Rt.ToString(h.Get(h.Get(b, "textField"), "htmlText")), Does.Contain("COLOR=\"#909090\""), $"{name} disabled label");
+        }
     }
 
     [Test]

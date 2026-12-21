@@ -103,8 +103,13 @@ public partial class LineFace : Node2D
             x = (toScreen.AffineInverse() * new Vector2(MathF.Floor(p.X + 0.5f), p.Y)).X;
         }
         var rect = new Rect2(x, baseline - img.Ascent / k.Y, img.W / k.X, img.H / k.Y);
-        // a Kenney pad glyph is white: next to dark text (a light button) it is drawn in the text's colour, no new texture
-        if (img.Pad && Ms2.Ui.PadPrompts.GlyphFollowsText(textColor.R, textColor.G, textColor.B)) DrawTextureRectRegion(img.Tex, rect, img.Region, textColor);
+        // a Kenney pad glyph is white: next to dark text (a light button) it is drawn in the text's colour, no new texture; its
+        // colour part (a d-pad's red arm) goes over in its own colour, at the text's alpha, so the direction still shows
+        if (img.Pad && Ms2.Ui.PadPrompts.GlyphFollowsText(textColor.R, textColor.G, textColor.B))
+        {
+            DrawTextureRectRegion(img.Tex, rect, img.Region, textColor);
+            if (img.Accent != null) DrawTextureRectRegion(img.Accent, rect, img.Region, new Color(1, 1, 1, textColor.A));
+        }
         else DrawTextureRectRegion(img.Tex, rect, img.Region);
     }
 

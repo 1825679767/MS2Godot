@@ -238,26 +238,53 @@ public static class PadPrompts
 
     /// <summary>
     /// The colour a Kenney glyph is drawn in next to text of colour (<paramref name="r"/>, <paramref name="g"/>, <paramref name="b"/>)
-    /// (our addition; the SVGs are white, drawn through a modulate, not a copy per colour): the text's own colour when it is dark, so a
-    /// glyph on a light button (the talk window's yellow Next, the grey Close) takes the label's dark tone as the client's own pad
-    /// icons do there; white, the file's own colour, for any other text (a light label on a dark background). False = draw white.
-    /// A disabled button's grey label is a mid grey, which keeps its glyph the same grey as the label.
+    /// (our addition; the SVGs are white, drawn through a modulate, not a copy per colour): the text's own colour when it is not a
+    /// light one, so a glyph on a light button (the talk window's yellow Next, the grey Close) takes the label's tone as the client's
+    /// own pad icons do there; white, the file's own colour, beside a light label (on a dark background). False = draw white.
+    /// The labels the movies give (uitalkcinematic, uipopupnpctalkdialog buttons): #303030 up, #000000 down and #909090 (luma 0.565)
+    /// disabled, all on the light ground; the light labels a glyph sits beside on a dark ground start at #aaaaaa (luma 0.667,
+    /// uidynamicaction) and run to white and #bdff64. <see cref="DarkTextLuma"/> lies between the two, so a disabled button's grey
+    /// glyph stays as grey as its label instead of turning white again.
     /// </summary>
     public static bool GlyphFollowsText(float r, float g, float b) => 0.2126f * r + 0.7152f * g + 0.0722f * b < DarkTextLuma;
 
     /// <summary>The text luma (sRGB values, linear weights) under which a Kenney glyph follows the text's colour (<see cref="GlyphFollowsText"/>).</summary>
-    public const float DarkTextLuma = 0.5f;
+    public const float DarkTextLuma = 0.6f;
 
     /// <summary>The glyph file an exported image name of the Kenney layouts ("export_icon_key_kxbox_xbox_button_a") is drawn from
     /// (<see cref="KenneyDir"/>xbox/xbox_button_a.svg); null for any other name. Not per frame: the asset lookup caches the answer.</summary>
     public static string KenneyResource(string exportName)
+        => KenneySplit(exportName, out string folder, out int stem) ? $"{KenneyDir}{folder}/{exportName.AsSpan(stem)}.svg" : null;
+
+    /// <summary>True when <see cref="KenneyResource"/> names a file for <paramref name="exportName"/>, without making the path.</summary>
+    public static bool IsKenney(string exportName) => KenneySplit(exportName, out _, out _);
+
+    /// <summary>The folder of the colour parts of the Kenney glyphs (<see cref="KenneyAccentResource"/>).</summary>
+    public const string KenneyAccentDir = KenneyDir + "accent/";
+
+    /// <summary>
+    /// The colour part of a Kenney glyph, drawn over the glyph in its own colour when the glyph takes a dark label's colour
+    /// (<see cref="GlyphFollowsText"/>): a d-pad glyph's pressed arm is red (#E73246), the one non-white fill of the set, which the
+    /// dark modulate would turn into the body's near-black. <see cref="KenneyAccentDir"/>&lt;folder&gt;/&lt;glyph&gt;.svg holds that
+    /// path alone on the same 64 unit canvas, imported at the same size. Null for a glyph that is all white or any other name.
+    /// </summary>
+    public static string KenneyAccentResource(string exportName)
+        => KenneySplit(exportName, out string folder, out int stem) && exportName.AsSpan(stem).Contains("_dpad_", StringComparison.Ordinal)
+            ? $"{KenneyAccentDir}{folder}/{exportName.AsSpan(stem)}.svg" : null;
+
+    // a Kenney layout's export name: its folder and where the glyph's file name starts
+    static bool KenneySplit(string exportName, out string folder, out int stem)
     {
         const string prefix = "export_icon_key_";
-        if (exportName == null || !exportName.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        folder = null; stem = 0;
+        if (exportName == null || !exportName.StartsWith(prefix, StringComparison.Ordinal)) return false;
         var rest = exportName.AsSpan(prefix.Length);
-        foreach (var (layout, folder) in KenneyLayouts)
+        foreach (var (layout, f) in KenneyLayouts)
             if (rest.Length > layout.Length + 1 && rest[layout.Length] == '_' && rest.StartsWith(layout.AsSpan(), StringComparison.Ordinal))
-                return $"{KenneyDir}{folder}/{rest.Slice(layout.Length + 1)}.svg";
-        return null;
+            {
+                folder = f; stem = prefix.Length + layout.Length + 1;
+                return true;
+            }
+        return false;
     }
 }
