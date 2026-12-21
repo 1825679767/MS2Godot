@@ -156,9 +156,9 @@ public partial class HudScene
             int region = LobbyFeatures.RegionOf(assets.Packs);
             c.Region = () => region;   // ShowUgcTerms: GetRegion
             c.TermsGuide = NewUgcTermsGuide;   // OnUgcTermsConfirm: FUN_141900c80
-        c.PlotMode = () => live?.CubeMap?.PlotMode ?? 0;   // ShowModelHouse: FUN_1410c3650
-        c.MoveToModelHouse = () => live?.SendRequestMoveFieldMode(6);   // OnAskMoveToModelHouse: MyPC::SendRequestMoveFieldMode6
-        c.SaveBlueprintQuery = (uid, name) => blueprintMarket?.SetSavedQuery(uid, name);   // UIBlueprintMarketDialog::SetSavedQuery
+            c.PlotMode = () => live.CubeMap?.PlotMode ?? 0;   // ShowModelHouse: FUN_1410c3650
+            c.MoveToModelHouse = () => live.SendRequestMoveFieldMode(6);   // OnAskMoveToModelHouse: MyPC::SendRequestMoveFieldMode6
+            c.SaveBlueprintQuery = (uid, name) => blueprintMarket?.SetSavedQuery(uid, name);   // UIBlueprintMarketDialog::SetSavedQuery
             c.ProductIcons = Net.ProfileImageService.ProductIcons;
             // OnGameEventChanged (NotifyGameEventChanged): the star shop button
             gameEventChanged = (_, name, type) => { if (!c.IsClosed) c.OnGameEventChanged(name, type); };
