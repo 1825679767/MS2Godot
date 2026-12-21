@@ -810,6 +810,27 @@ public partial class ExperimentalOptionsDriver : Node
                 await Frames(10);
                 Shot("search_hits.png");
                 h.Invoke(hitList, "close");
+                // the client's own rows are found too (their labels are the tab movies' text fields)
+                // (typed right after the close, so the list reopens while its close tween still runs)
+                // "volume": the Sound tab's own master volume slider is a client row, this port's background volume slider is not
+                h.Set(search, "text", "volume");
+                h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+                await Frames(5);
+                var clientDp = h.Get(hitList, "dataProvider");
+                int clientHits = Ms2.Avm2.Rt.ToInt32(h.Get(clientDp, "length")) - 1;
+                var clientLabels = new System.Text.StringBuilder();
+                for (int i = 1; i <= clientHits; i++)
+                    clientLabels.Append(i > 1 ? " | " : "").Append(Ms2.Avm2.Rt.ToString(h.Get(h.Invoke(clientDp, "requestItemAt", i), "label")));
+                int ownClientHits = c.SearchClientHitCount;
+                GD.Print($"experimental options: search 'volume' hits {clientHits} ({ownClientHits} client rows): {clientLabels}");
+                if (ownClientHits < 1 || clientHits <= ownClientHits) Fail($"search: 'volume' found {ownClientHits} client rows of {clientHits}, the client's Sound rows or ours are missing");
+                h.Invoke(hitList, "open");
+                await Frames(10);
+                var shown = Ms2.Avm2.Rt.IsNullish(h.Get(hitList, "m_dropdownAni")) ? null
+                    : h.Get(h.Get(hitList, "m_dropdownAni"), "m_dummy") as Ms2.Avm2.Flash.AsContainer;
+                if (shown != null && shown.Children.Count != 1) Fail($"search: {shown.Children.Count} hit lists drawn after a quick reopen");
+                Shot("search_client_hits.png");
+                h.Invoke(hitList, "close");
                 h.Set(search, "text", "");
                 h.Invoke(search, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
                 await Frames(5);

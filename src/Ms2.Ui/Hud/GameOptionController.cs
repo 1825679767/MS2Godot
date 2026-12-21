@@ -278,6 +278,12 @@ public sealed class GameOptionController : UiController, IOptionTab
             Host.Set(dd, "menuDirection", DropdownMenuDirection(viewY));
         }
         var ani = Host.Get(dd, "m_dropdownAni");
+        // AnimationDropDownMenu.hideDropdown() plays "_hide" and only drops the old list when the clip's HIDE event fires
+        // (onHideComplete). A reopen during that tween (open() raises select before showDropdown()) would leave the old
+        // list drawn under the new one, and the late HIDE would then take the new list away. Fire the pending HIDE now,
+        // as the tween's last frame would.
+        if (ani is AsEventDispatcher pending && pending.hasEventListener("hide"))
+            pending.dispatchEvent((AsEvent)Host.RT.Construct(Host.RT.GetClass("scaleform.clik.events.ComponentEvent"), new object[] { "hide" }));
         if (!Rt.IsNullish(ani) && Host.Get(ani, "parent") is { } parent && !Rt.IsNullish(parent))
         {
             int top = Rt.ToInt32(Host.Get(parent, "numChildren")) - 1;
@@ -904,6 +910,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     Func<object[], object> rowResetClick, rowResetKey, searchChanged, searchKey, searchPicked, searchFrame;
     AsObject searchInput, searchHits;
     readonly List<OptionSearchHit> searchResults = new();
+    /// <summary>How many of the current search hits are the client tabs' own rows (the options check reads it).</summary>
+    public int SearchClientHitCount
+    {
+        get { int n = 0; foreach (var h in searchResults) if (h.Client) n++; return n; }
+    }
     string searchQuery = "";
     bool suppressSearchEvent;
     int pendingJumpTab;
@@ -939,6 +950,11 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Dialog == null || args is not { Length: > 0 } || Rt.IsNullish(args[0])) return;
         var target = Host.Get(args[0], "currentTarget");
         if (Rt.IsNullish(target) || !Rt.ToBoolean(Host.Get(target, "enabled"))) return;
+        if (clientResetNames.TryGetValue(target, out var clientNames))
+        {
+            Host.RT.Guard("options client row reset", () => Dialog.Call("OnClientRowReset", clientNames));
+            return;
+        }
         string name = Rt.ToString(Host.Get(target, "name"));
         Host.RT.Guard("options row reset", () => Dialog.Call("OnOwnRowReset", name));
         ownSliderDirty = true;   // the page re-reads what depends on the row (Update -> TakeOwnSliderChanged)
@@ -981,9 +997,11 @@ public sealed class GameOptionController : UiController, IOptionTab
             searchInput = built;
             searchHits = Host.Invoke(e, "getChildByName", SearchHitsName) as AsObject;
             searchQuery = (Rt.ToString(Host.Get(built, "text")) ?? "").Trim();
+            BuildClientRows();
             FillSearchHits();
             return;
         }
+        BuildClientRows();
         var reset = Host.Child("m_init");
         var apply = Host.Child("m_apply");
         if (reset == null || apply == null || !TryGetTemplates(out var tpl) || tpl.Dropdown == null) return;
@@ -1042,6 +1060,11 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     void ForgetSearch()
     {
+        clientRows.Clear();
+        clientRowData.Clear();
+        clientResetNames.Clear();
+        hookedClientControls.Clear();
+        dimmedClient.Clear();
         searchInput = null;
         searchHits = null;
         searchResults.Clear();
@@ -1098,7 +1121,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (searchHits == null || Dialog == null) return;
         if (searchQuery.Length > 0)
         {
-            var found = OptionSearch.Find(Dialog, searchQuery);
+            BuildClientRows();   // a tab shown since fills its dropdowns, the client shows and hides rows
+            var found = OptionSearch.Find(Dialog, searchQuery, clientRowData);
             for (int i = 0; i < found.Count; i++)
                 if (TabReachable(found[i].TabIndex)) searchResults.Add(found[i]);
         }
@@ -1121,11 +1145,13 @@ public sealed class GameOptionController : UiController, IOptionTab
         SetSearchIndex(0);
     }
 
-    /// <summary>Dims the port-added rows of tab <paramref name="tabIndex"/> that do not match the search (a header with them
-    /// when none of its section's rows match); an empty search shows them all.</summary>
+    /// <summary>Dims the rows of tab <paramref name="tabIndex"/> that do not match the search: the client's rows
+    /// (<see cref="DimClientRows"/>) and the port-added ones (a header with them when none of its section's rows match); an
+    /// empty search shows them all.</summary>
     void DimSearchRows(int tabIndex)
     {
         if (Host?.Entity == null || Dialog == null || tabIndex <= 0) return;
+        DimClientRows(tabIndex);
         if (!ownChildrenByTab.TryGetValue(tabIndex, out var children) || Dialog.GetPageByIndex(tabIndex)?.Extras is not { } extras) return;
         var rows = extras.Rows;
         bool all = searchQuery.Length == 0;
@@ -1160,6 +1186,324 @@ public sealed class GameOptionController : UiController, IOptionTab
     void SetAlpha(Dictionary<string, object> children, string name, double alpha)
     {
         if (name != null && children.TryGetValue(name, out var o)) Host.Set(o, "alpha", alpha);
+    }
+
+    // ---- the client tabs' own rows in the search, their per-row reset ------------------------------------------------
+
+    /// <summary>A client row as the tab movie draws it: its search data, the objects drawing it (its heading and its
+    /// controls), the control the jump focuses and its y in the tab.</summary>
+    sealed class ClientRowView
+    {
+        public ClientOptionRow Row;
+        public object Focus;
+        public double Y;
+        public readonly List<object> Drawn = new();
+    }
+
+    enum ClientItemKind { Heading, Separator, Check, Radio, Button, Unlabelled }
+
+    struct ClientItem
+    {
+        public ClientItemKind Kind;
+        public object Obj;
+        public string Name, Text;
+        public double Y;
+        public int Block, Heading;
+    }
+
+    readonly List<ClientRowView> clientRows = new();
+    readonly List<ClientOptionRow> clientRowData = new();
+    readonly Dictionary<object, string[]> clientResetNames = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<object> hookedClientControls = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<object> dimmedClient = new(ReferenceEqualityComparer.Instance);
+    readonly List<ClientItem> clientItems = new();
+    readonly Dictionary<object, double> clientAlpha = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Reads the client tabs (every group of m_tabInstance but our own pages) into rows for the search: a check box,
+    /// a radio button or a button is a row under its label; a slider, dropdown, text input or a check box without a label
+    /// belongs to the heading text above it in its block (blocks are split by the separator lines), and so does a radio
+    /// group. The rows' controls also get the per-row reset (right-click or Delete) when the page's reset writes them
+    /// (<see cref="OptionPage.ResetClientRow"/>); buttons only jump.</summary>
+    void BuildClientRows()
+    {
+        clientRows.Clear();
+        clientRowData.Clear();
+        clientResetNames.Clear();
+        if (Host?.Entity == null || Dialog == null || Host.Get(Host.Entity, "m_tabInstance") is not AsArray tabs) return;
+        int start = 1;
+        for (int g = 0; g < tabs.Items.Count; g++)
+        {
+            var group = tabs.Items[g] as AsArray;
+            int n = group?.Items.Count ?? 0;
+            for (int t = 0; t < n; t++)
+            {
+                int tabIndex = start + t;
+                if (OwnEntryAt(tabIndex) != null || Dialog.GetPageByIndex(tabIndex) is not { } page || page is OwnOptionPage) continue;
+                if (group.Items[t] is not AsObject tab) continue;
+                ownChildrenByTab.TryGetValue(tabIndex, out var own);
+                clientItems.Clear();
+                CollectClientItems(tab, "", 0, own);
+                if (clientItems.Count > 0) AddClientRows(tabIndex, ClientPageName(page, g, t));
+            }
+            start += n;
+        }
+        clientItems.Clear();
+    }
+
+    void CollectClientItems(AsObject parent, string prefix, double y0, Dictionary<string, object> own)
+    {
+        int count = Rt.ToInt32(Host.Get(parent, "numChildren"));
+        for (int i = 0; i < count; i++)
+        {
+            if (Host.Invoke(parent, "getChildAt", (double)i) is not AsObject c || !Rt.ToBoolean(Host.Get(c, "visible"))) continue;
+            if (own != null && IsOwnChild(own, c)) continue;
+            string name = Rt.ToString(Host.Get(c, "name")) ?? "";
+            double y = y0 + Rt.ToNumber(Host.Get(c, "y"));
+            if (double.IsNaN(y)) continue;
+            var item = new ClientItem { Obj = c, Name = name.Length > 0 ? prefix + name : "", Y = y, Heading = -1 };
+            if (c is AsTextField)
+            {
+                if (name == "textField") continue;
+                item.Kind = ClientItemKind.Heading;
+                item.Text = ClientText(Str(Host.Get(c, "text")));
+                if (item.Text.Length == 0) continue;
+                clientItems.Add(item);
+                continue;
+            }
+            string cls = c.Class?.Name ?? "";
+            if (Has(cls, "line")) { item.Kind = ClientItemKind.Separator; clientItems.Add(item); continue; }
+            if (name.Length == 0 || Has(cls, "scrolling")) continue;
+            if (Has(cls, "radio") || Has(cls, "checkbox") || Has(cls, "btn") || Has(cls, "button"))
+            {
+                item.Text = ClientText(Str(Host.Get(c, "label")));
+                item.Kind = Has(cls, "radio") ? ClientItemKind.Radio
+                    : Has(cls, "checkbox") ? (item.Text.Length > 0 ? ClientItemKind.Check : ClientItemKind.Unlabelled)
+                    : ClientItemKind.Button;
+                if (item.Kind == ClientItemKind.Button && item.Text.Length == 0) continue;
+                clientItems.Add(item);
+                continue;
+            }
+            if (Has(cls, "slider") || Has(cls, "dropdown") || Has(cls, "input"))
+            {
+                item.Kind = ClientItemKind.Unlabelled;
+                if (Has(cls, "dropdown")) item.Text = DropdownItems(c);
+                clientItems.Add(item);
+                continue;
+            }
+            if (c is AsContainer) CollectClientItems(c, item.Name + ".", y, own);   // a clip of controls ("clip.child")
+        }
+    }
+
+    /// <summary>A movie value as text; null and undefined are no text (not "null").</summary>
+    static string Str(object value) => Rt.IsNullish(value) ? null : Rt.ToString(value);
+
+    static bool Has(string cls, string part) => cls.Contains(part, StringComparison.OrdinalIgnoreCase);
+
+    static bool IsOwnChild(Dictionary<string, object> own, object c)
+    {
+        foreach (var v in own.Values) if (ReferenceEquals(v, c)) return true;
+        return false;
+    }
+
+    /// <summary>The items of a client dropdown as it lists them (filled once its tab has been shown), for the search.</summary>
+    string DropdownItems(AsObject dropdown)
+    {
+        var dp = Host.Get(dropdown, "dataProvider");
+        if (Rt.IsNullish(dp)) return null;
+        int n = Rt.ToInt32(Host.Get(dp, "length"));
+        if (n <= 0) return null;
+        var sb = new System.Text.StringBuilder();
+        for (int k = 0; k < n; k++)
+        {
+            string label = Str(Host.Get(Host.Invoke(dp, "requestItemAt", (double)k), "label"));
+            if (string.IsNullOrEmpty(label) || label[0] == '#') continue;   // the resolution rows' own format
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(ClientText(label));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A movie text as the player reads it: a string key translated (the tab movies hold their keys until
+    /// shown), markup and repeated spaces removed.</summary>
+    string ClientText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        if (text[0] == '$') text = Host.Player?.Translate?.Invoke(text) ?? text;
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool tag = false, space = false;
+        foreach (char ch in text)
+        {
+            if (ch == '<') { tag = true; continue; }
+            if (tag) { if (ch == '>') tag = false; continue; }
+            if (char.IsWhiteSpace(ch)) { space = sb.Length > 0; continue; }
+            if (space) sb.Append(' ');
+            space = false;
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The page list name of client tab <paramref name="category"/> of group <paramref name="group"/>: the name the
+    /// port-added rows of that page show (<see cref="OptionSearch.PageName"/>), else its category (m_categoryDict), else the
+    /// group's page list entry.</summary>
+    string ClientPageName(OptionPage page, int group, int category)
+    {
+        string known = OptionSearch.PageName(page);
+        if (!string.IsNullOrEmpty(known)) return known;
+        var e = Host.Entity;
+        object entry = Host.Get(e, "m_categoryDict") is AsArray cats && group < cats.Items.Count ? cats.Items[group] : null;
+        string label = null;
+        if (entry is AsArray list)
+        {
+            if (list.Items.Count > 1 && category < list.Items.Count && list.Items[category] is AsObject c)
+                label = Str(Host.Get(c, "label"));
+        }
+        if (string.IsNullOrEmpty(label))
+        {
+            var provider = Host.Get(Host.Get(e, "m_option"), "dataProvider");
+            if (!Rt.IsNullish(provider) && group < Rt.ToInt32(Host.Get(provider, "length")))
+                label = Str(Host.Get(Host.Invoke(provider, "requestItemAt", (double)group), "label"));
+        }
+        return ClientText(label);
+    }
+
+    void AddClientRows(int tabIndex, string page)
+    {
+        clientItems.Sort((a, b) => a.Y.CompareTo(b.Y));
+        int block = 0;
+        for (int i = 0; i < clientItems.Count; i++)
+        {
+            var it = clientItems[i];
+            if (it.Kind == ClientItemKind.Separator) block++;
+            it.Block = block;
+            clientItems[i] = it;
+        }
+        // a control's heading: the lowest heading of its block at most 10 px below its top (a dropdown sits a little above
+        // the text naming it)
+        for (int i = 0; i < clientItems.Count; i++)
+        {
+            var it = clientItems[i];
+            if (it.Kind is ClientItemKind.Heading or ClientItemKind.Separator) continue;
+            int best = -1;
+            for (int h = 0; h < clientItems.Count; h++)
+            {
+                var hd = clientItems[h];
+                if (hd.Kind != ClientItemKind.Heading || hd.Block != it.Block || hd.Y > it.Y + 10) continue;
+                if (best < 0 || hd.Y >= clientItems[best].Y) best = h;
+            }
+            it.Heading = best;
+            clientItems[i] = it;
+        }
+        for (int i = 0; i < clientItems.Count; i++)
+        {
+            var it = clientItems[i];
+            switch (it.Kind)
+            {
+                case ClientItemKind.Check or ClientItemKind.Radio or ClientItemKind.Button:
+                {
+                    string section = it.Heading >= 0 ? clientItems[it.Heading].Text : "";
+                    var view = AddClientRow(tabIndex, page, section, it.Text, null, new[] { it.Name }, it.Obj, it.Y);
+                    if (it.Heading >= 0) view.Drawn.Add(clientItems[it.Heading].Obj);
+                    view.Drawn.Add(it.Obj);
+                    if (it.Kind == ClientItemKind.Check) SetClientReset(it.Obj, new[] { it.Name });
+                    else if (it.Kind == ClientItemKind.Radio) SetClientReset(it.Obj, RadioGroup(it.Heading, it.Block));
+                    break;
+                }
+                case ClientItemKind.Heading:
+                {
+                    var names = new List<string>();
+                    string note = null;
+                    object focus = null;
+                    for (int k = 0; k < clientItems.Count; k++)
+                        if (clientItems[k].Heading == i && clientItems[k].Kind == ClientItemKind.Unlabelled)
+                        {
+                            names.Add(clientItems[k].Name);
+                            focus ??= clientItems[k].Obj;
+                            if (!string.IsNullOrEmpty(clientItems[k].Text)) note = note == null ? clientItems[k].Text : note + " " + clientItems[k].Text;
+                        }
+                    bool radios = false;
+                    if (names.Count == 0)
+                    {
+                        var group = RadioGroup(i, it.Block);
+                        names.AddRange(group);
+                        radios = group.Length > 0;
+                        for (int k = 0; k < clientItems.Count && focus == null; k++)
+                            if (clientItems[k].Heading == i && clientItems[k].Kind == ClientItemKind.Radio) focus = clientItems[k].Obj;
+                    }
+                    if (names.Count == 0) break;
+                    var arr = names.ToArray();
+                    var view = AddClientRow(tabIndex, page, "", it.Text, note, arr, focus, it.Y);
+                    view.Drawn.Add(it.Obj);
+                    for (int k = 0; k < clientItems.Count; k++)
+                        if (clientItems[k].Heading == i && clientItems[k].Kind is ClientItemKind.Unlabelled or ClientItemKind.Radio)
+                        {
+                            view.Drawn.Add(clientItems[k].Obj);
+                            if (!radios) SetClientReset(clientItems[k].Obj, arr);
+                        }
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>The radio buttons sharing heading <paramref name="heading"/> in block <paramref name="block"/>: one setting,
+    /// reset together.</summary>
+    string[] RadioGroup(int heading, int block)
+    {
+        int n = 0;
+        for (int k = 0; k < clientItems.Count; k++)
+            if (clientItems[k].Kind == ClientItemKind.Radio && clientItems[k].Block == block && clientItems[k].Heading == heading) n++;
+        var names = new string[n];
+        n = 0;
+        for (int k = 0; k < clientItems.Count; k++)
+            if (clientItems[k].Kind == ClientItemKind.Radio && clientItems[k].Block == block && clientItems[k].Heading == heading)
+                names[n++] = clientItems[k].Name;
+        return names;
+    }
+
+    ClientRowView AddClientRow(int tabIndex, string page, string section, string label, string note, string[] controls,
+        object focus, double y)
+    {
+        var row = new ClientOptionRow(tabIndex, page, section, label, note, controls);
+        var view = new ClientRowView { Row = row, Focus = focus, Y = y };
+        clientRows.Add(view);
+        clientRowData.Add(row);
+        return view;
+    }
+
+    void SetClientReset(object control, string[] names)
+    {
+        if (control is not AsObject c || names.Length == 0) return;
+        clientResetNames[c] = names;
+        if (hookedClientControls.Add(c)) HookRowReset(c);
+    }
+
+    /// <summary>Dims the client rows of tab <paramref name="tabIndex"/> that do not match the search (an object drawing
+    /// rows that match stays lit); an empty search lights again what it dimmed.</summary>
+    void DimClientRows(int tabIndex)
+    {
+        if (searchQuery.Length == 0)
+        {
+            foreach (var o in dimmedClient) Host.Set(o, "alpha", 1.0);
+            dimmedClient.Clear();
+            return;
+        }
+        clientAlpha.Clear();
+        for (int i = 0; i < clientRows.Count; i++)
+        {
+            var v = clientRows[i];
+            if (v.Row.TabIndex != tabIndex) continue;
+            bool hit = OptionSearch.Matches(searchQuery, v.Row.Label, v.Row.Note, v.Row.Section);
+            double alpha = hit ? 1.0 : DimmedAlpha;
+            for (int k = 0; k < v.Drawn.Count; k++)
+                if (!clientAlpha.TryGetValue(v.Drawn[k], out var a) || a < alpha) clientAlpha[v.Drawn[k]] = alpha;
+        }
+        foreach (var (o, a) in clientAlpha)
+        {
+            Host.Set(o, "alpha", a);
+            if (a < 1) dimmedClient.Add(o);
+        }
+        clientAlpha.Clear();
     }
 
     /// <summary>The page list button (group) and category of movie tab <paramref name="tabIndex"/>: the movie counts every
@@ -1231,10 +1575,24 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// scroll position runs 0 to its maximum over the tab's height past the view), and focuses the control.</summary>
     void ScrollToRow(int tabIndex, string control)
     {
-        if (tabIndex != Dialog?.Tab || !ownChildrenByTab.TryGetValue(tabIndex, out var children)
-            || !children.TryGetValue(control, out var ctrl)) return;
+        if (tabIndex != Dialog?.Tab) return;
+        object ctrl = null;
+        double rowY = double.NaN;
+        if (ownChildrenByTab.TryGetValue(tabIndex, out var children) && children.TryGetValue(control, out var own))
+        {
+            ctrl = own;
+            rowY = Rt.ToNumber(Host.Get(own, "y"));
+        }
+        else
+            for (int i = 0; i < clientRows.Count; i++)
+                if (clientRows[i].Row.TabIndex == tabIndex && clientRows[i].Row.Controls[0] == control)
+                {
+                    ctrl = clientRows[i].Focus;
+                    rowY = clientRows[i].Y;
+                    break;
+                }
+        if (ctrl == null) return;
         var e = Host.Entity;
-        double rowY = Rt.ToNumber(Host.Get(ctrl, "y"));
         double tabH = Rt.ToNumber(Host.Get(Host.Invoke(e, "getTabComponent", tabIndex), "height"));
         var sb = Host.Get(e, "m_scrollBar");
         if (!Rt.IsNullish(sb) && tabH > 524 && !double.IsNaN(rowY))

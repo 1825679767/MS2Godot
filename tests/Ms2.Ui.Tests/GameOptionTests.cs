@@ -887,6 +887,200 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The search finds the client tabs' own rows too (a check box under its label, a slider or dropdown under the
+    /// heading above it, a radio group under its heading, a control inside a clip): the hit list names them, a pick opens
+    /// their page, and the open page's client rows that do not match are dimmed.</summary>
+    [Test]
+    [GameData]
+    public void SearchFindsTheClientRows()
+    {
+        var store = new Store();
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Features.Add(10);   // the instrument volume clip
+            x.Dialog.AddOwnPage(new AccessibilityOptionPage(store));
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        });
+        var names = new Dictionary<string, string>
+        {
+            ["$s_gameoption_BgTransparency"] = "Transparent <b>backgrounds</b>",
+            ["$s_gameoption_instrumentStep_isOffBgm"] = "Mute music while playing",
+            ["$s_gameoption_instrumentStep"] = "Instrument volume",
+            ["$s_gameoption_giveDamage"] = "Damage dealt shown",
+            ["$s_gameoption_cameraFovStep"] = "Field of view",
+        };
+        h.Player.Translate = k => names.TryGetValue(k, out var v) ? v : null;
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        object Child(string name) => h.Invoke(h.Entity, "getTabChild", name, -1);
+        var evCls = h.RT.GetClass("flash.events.Event");
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var hits = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+        var dp = h.Get(hits, "dataProvider");
+        void Type(string text)
+        {
+            h.Set(input, "text", text);
+            h.Invoke(input, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+            Tick(2);
+        }
+        List<string> Labels()
+        {
+            var l = new List<string>();
+            for (int i = 1; i < Rt.ToInt32(h.Get(dp, "length")); i++) l.Add(Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", i), "label")));
+            return l;
+        }
+        int cameraTab = 1;
+        host.Dialog.Call("OnOpenTab", cameraTab);
+        Tick();
+
+        Type("transparent backgrounds");
+        Assert.That(Labels(), Has.Exactly(1).EqualTo("Camera: Transparent backgrounds"), string.Join(" | ", Labels()));
+        Assert.That(Rt.ToNumber(h.Get(Child("m_enableBgTransparency"), "alpha")), Is.EqualTo(1.0));
+        Assert.That(Rt.ToNumber(h.Get(Child("m_cameraFovStep"), "alpha")), Is.LessThan(1.0), "a client row that does not match is dimmed");
+
+        Type("field of view");
+        Assert.That(Labels(), Has.Some.Matches<string>(l => l.EndsWith(": Field of view")), "a slider is found under its heading");
+        Assert.That(Rt.ToNumber(h.Get(Child("m_cameraFovStep"), "alpha")), Is.EqualTo(1.0));
+
+        Type("damage dealt");
+        Assert.That(Labels(), Has.Some.Matches<string>(l => l.EndsWith(": Damage dealt shown")), "a radio group is found under its heading");
+
+        // a row inside a clip on another page: the pick opens that page
+        Type("mute music");
+        var l = Labels();
+        TestContext.WriteLine("hits: " + string.Join(" | ", l));
+        int at = l.FindIndex(x => x.EndsWith(": Mute music while playing"));
+        Assert.That(at, Is.GreaterThanOrEqualTo(0));
+        h.Set(hits, "selectedIndex", at + 1);
+        h.Invoke(hits, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+        Tick();
+        Assert.That(host.Dialog.GetPageByIndex(host.Dialog.Tab), Is.InstanceOf<SoundOptionPage>(), "the Sound page opened");
+
+        Type("");
+        h.Set(h.Get(h.Entity, "m_option"), "selectedIndex", 0);   // back to Camera the way a player does (page list)
+        h.Invoke(h.Entity, "onOption", (object)null);
+        Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(cameraTab));
+        Assert.That(Rt.ToNumber(h.Get(Child("m_cameraFovStep"), "alpha")), Is.EqualTo(1.0), "a cleared search dims nothing");
+        Assert.That(host.Log, Has.None.EqualTo("apply True"), "searching does not enable Apply");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The hit list reopened while its close tween still runs (a new query typed right after closing it) shows
+    /// only the new hits: AnimationDropDownMenu drops the old list only when its "_hide" ends, so without ending that
+    /// hide first the old rows stay drawn under the new ones and the late end then takes the new list away.</summary>
+    [Test]
+    [GameData]
+    public void SearchHitListReopenedDuringItsCloseShowsOnlyTheNewHits()
+    {
+        var store = new Store();
+        var (h, _) = Load(0, setup: x => { x.Dialog.AddOwnPage(new AccessibilityOptionPage(store)); x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)); });
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        var evCls = h.RT.GetClass("flash.events.Event");
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var hits = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+        void Type(string t) { h.Set(input, "text", t); h.Invoke(input, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" })); Tick(2); }
+        var dummy = (AsContainer)h.Get(h.Get(hits, "m_dropdownAni"), "m_dummy");
+
+        Type("e");
+        h.Invoke(hits, "open");
+        Tick();
+        Assert.That(Rt.ToInt32(h.Get(dummy.Children[0], "rowCount")), Is.EqualTo(10));
+        h.Invoke(hits, "close");
+        Tick(3);   // the "_hide" tween still runs (it ends ~15 frames later)
+        Assert.That(dummy.Children.Count, Is.EqualTo(1), "precondition: the old list is still up while the close plays");
+
+        Type("speech");
+        int rows = Rt.ToInt32(h.Get(h.Get(hits, "dataProvider"), "length"));
+        Assert.That(rows, Is.InRange(2, 9));
+        h.Invoke(hits, "open");
+        Tick();
+        Assert.That(dummy.Children.Count, Is.EqualTo(1), "only the new list is drawn");
+        Assert.That(Rt.ToInt32(h.Get(dummy.Children[0], "rowCount")), Is.EqualTo(rows));
+        Tick(40);   // past where the old close would have ended
+        Assert.That(dummy.Children.Count, Is.EqualTo(1), "the old close does not take the new list away");
+        Assert.That(Rt.ToBoolean(h.Get(h.Get(hits, "m_dropdownAni"), "visible")), Is.True);
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>Right-click (or Delete) on a client row puts only that row back to the client's default (what the page's own
+    /// reset writes, from the default game document): a check box, a radio group as one setting, a slider inside a clip.
+    /// The page's other rows keep their edits; the pages without per-row defaults (key lists, agreement) say no.</summary>
+    [Test]
+    [GameData]
+    public void ClientRowResetPutsOneRowBack()
+    {
+        var (h, host) = Load(4);
+        var c = host.Movie;
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        object Child(string name) => h.Invoke(h.Entity, "getTabChild", name, -1);
+        object Right() => h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "rightClick", true });
+        object Delete() => h.RT.Construct(h.RT.GetClass("flash.events.KeyboardEvent"), new object[] { "keyDown", true, false, 0, 46 });
+        var page = host.Dialog.GetPageByIndex(4);
+        Assert.That(page, Is.InstanceOf<BattleOptionPage>());
+
+        // the defaults, from the page's full reset; then back to what was shown
+        bool meso0 = c.IsSelected("m_displayGetMeso") == true, size0 = c.IsSelected("m_diffSize") == true;
+        bool giveAll0 = c.IsSelected("m_giveDamageAll") == true, giveMine0 = c.IsSelected("m_giveDamageMine") == true;
+        bool takeMine0 = c.IsSelected("m_takeDamageMine") == true;
+        page.ResetToDefaults();
+        bool mesoD = c.IsSelected("m_displayGetMeso") == true;
+        bool giveAllD = c.IsSelected("m_giveDamageAll") == true, giveMineD = c.IsSelected("m_giveDamageMine") == true;
+        bool takeMineD = c.IsSelected("m_takeDamageMine") == true, takeAllD = c.IsSelected("m_takeDamageAll") == true;
+
+        // edits on several rows; one row reset
+        c.SetSelected("m_displayGetMeso", !mesoD);
+        c.SetSelected("m_diffSize", !size0);
+        c.SetSelected("m_giveDamageAll", !giveAllD);
+        c.SetSelected("m_giveDamageMine", !giveMineD);
+        c.SetSelected("m_takeDamageMine", !takeMineD);
+        c.SetSelected("m_takeDamageAll", !takeAllD);
+        host.Log.Clear();
+        h.Invoke(Child("m_displayGetMeso"), "dispatchEvent", Right());
+        Tick(2);
+        Assert.That(c.IsSelected("m_displayGetMeso"), Is.EqualTo(mesoD), "right-click put the check box back to its default");
+        Assert.That(c.IsSelected("m_diffSize"), Is.EqualTo(!size0), "another row keeps its edit");
+        Assert.That(c.IsSelected("m_giveDamageAll"), Is.EqualTo(!giveAllD), "the radio groups keep their edits");
+        Assert.That(host.Log, Does.Contain("apply True"), "a reset row is a pending change");
+
+        // a radio group: every button of the group, the other group untouched
+        h.Invoke(Child("m_giveDamageParty"), "dispatchEvent", Delete());
+        Tick(2);
+        Assert.That(c.IsSelected("m_giveDamageAll"), Is.EqualTo(giveAllD));
+        Assert.That(c.IsSelected("m_giveDamageMine"), Is.EqualTo(giveMineD));
+        Assert.That(c.IsSelected("m_takeDamageMine"), Is.EqualTo(!takeMineD), "the other radio group keeps its edit");
+        Assert.That(c.IsSelected("m_diffSize"), Is.EqualTo(!size0));
+        Assert.That(page.ResetClientRow(new[] { "m_noSuchControl" }), Is.False, "a control the reset does not write");
+        TestContext.WriteLine($"shown before: meso {meso0} give all {giveAll0} mine {giveMine0} take mine {takeMine0}");
+        Assert.That(h.RT.Errors, Is.Empty);
+
+        // a slider inside a clip (Sound's instrument row): "clip.child"
+        var (h2, host2) = Load(7, setup: x => x.Features.Add(10));
+        var c2 = host2.Movie;
+        var sound = host2.Dialog.GetPageByIndex(7);
+        Assert.That(sound, Is.InstanceOf<SoundOptionPage>());
+        sound.ResetToDefaults();
+        float? slD = c2.GetValue("m_playInstrumentStep.m_slider");
+        bool? offD = c2.IsSelected("m_playInstrumentStep.m_isOffBgm");
+        float? mainD = c2.GetValue("m_mainSoundStep");
+        Assert.That(slD, Is.Not.Null);
+        c2.SetValue("m_playInstrumentStep.m_slider", slD.Value > 5 ? 1 : 9);
+        c2.SetSelected("m_playInstrumentStep.m_isOffBgm", offD != true);
+        c2.SetValue("m_mainSoundStep", mainD > 5 ? 1 : 9);
+        var clip = h2.Invoke(h2.Entity, "getTabChild", "m_playInstrumentStep", -1);
+        h2.Invoke(h2.Invoke(clip, "getChildByName", "m_slider"), "dispatchEvent",
+            h2.RT.Construct(h2.RT.GetClass("flash.events.MouseEvent"), new object[] { "rightClick", true }));
+        for (int i = 0; i < 2; i++) h2.Player.Tick();
+        Assert.That(c2.GetValue("m_playInstrumentStep.m_slider"), Is.EqualTo(slD), "the slider in the clip is back");
+        Assert.That(c2.IsSelected("m_playInstrumentStep.m_isOffBgm"), Is.EqualTo(offD != true), "the check box beside it keeps its edit");
+        Assert.That(c2.GetValue("m_mainSoundStep"), Is.Not.EqualTo(mainD), "the other sliders keep their edits");
+        Assert.That(h2.RT.Errors, Is.Empty);
+
+        // the key lists keep no per-row defaults
+        var (_, host3) = Load(8);
+        Assert.That(host3.Dialog.GetPageByIndex(8), Is.InstanceOf<InputOptionPage>());
+        Assert.That(host3.Dialog.GetPageByIndex(8).ResetClientRow(new[] { "m_keyList" }), Is.False);
+    }
+
     /// <summary>At login and character select both of our pages stay usable beside the client's lobby buttons.</summary>
     [TestCase(0x6200009)]
     [TestCase(0x620000d)]

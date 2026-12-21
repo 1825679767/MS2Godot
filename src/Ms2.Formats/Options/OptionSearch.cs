@@ -1,11 +1,18 @@
 namespace Ms2.Formats.Options;
 
-/// <summary>A port-added row the options search found: the movie index of its tab, the page's name, its section, its
-/// label and its control's instance name.</summary>
-public readonly record struct OptionSearchHit(int TabIndex, string Page, string Section, string Label, string Control);
+/// <summary>A row the options search found: the movie index of its tab, the page's name, its section, its label and its
+/// control's instance name; <paramref name="Client"/> = a row of the client's own tab movie, else a port-added row.</summary>
+public readonly record struct OptionSearchHit(int TabIndex, string Page, string Section, string Label, string Control,
+    bool Client = false);
 
-/// <summary>The options dialog's search (ours, not the client's): finds the port-added rows whose label or description
-/// holds every word of the query, on every page that has them.</summary>
+/// <summary>A row of a client tab as its movie shows it: the movie index of its tab, the page's name, the section heading
+/// above it, its label (translated, as shown), the text that also finds it (the items of its dropdown) and the instance
+/// names of its controls, the first one the row's place ("clip.child" for a control inside a clip).</summary>
+public sealed record ClientOptionRow(int TabIndex, string Page, string Section, string Label, string Note,
+    IReadOnlyList<string> Controls);
+
+/// <summary>The options dialog's search (ours, not the client's): finds the rows whose label or description holds every
+/// word of the query, on every page: the port-added rows and the client tabs' own rows.</summary>
 public static class OptionSearch
 {
     /// <summary>The highest movie tab index looked at (the client's pages and ours fit well below it).</summary>
@@ -50,17 +57,35 @@ public static class OptionSearch
         },
     };
 
-    /// <summary>The port-added rows matching <paramref name="query"/>: the open tab's first, then the other tabs in page
-    /// list order, top to bottom within a tab. A row's description is the note under it; its section's header counts too.</summary>
-    public static List<OptionSearchHit> Find(GameOptionDialog dialog, string query)
+    /// <summary>The rows matching <paramref name="query"/>: the open tab's first, then the other tabs in page list order;
+    /// within a tab the client's rows (<paramref name="clientRows"/>, top to bottom) and then the port-added rows below
+    /// them. A port-added row's description is the note under it; its section's header counts too.</summary>
+    public static List<OptionSearchHit> Find(GameOptionDialog dialog, string query,
+        IReadOnlyList<ClientOptionRow> clientRows = null)
     {
         var hits = new List<OptionSearchHit>();
         if (dialog == null || string.IsNullOrWhiteSpace(query)) return hits;
         int current = dialog.Tab;
+        AddClientHits(clientRows, current, query, hits);
         AddHits(dialog, current, query, hits);
         for (int idx = 1; idx <= MaxTabIndex; idx++)
-            if (idx != current) AddHits(dialog, idx, query, hits);
+            if (idx != current)
+            {
+                AddClientHits(clientRows, idx, query, hits);
+                AddHits(dialog, idx, query, hits);
+            }
         return hits;
+    }
+
+    static void AddClientHits(IReadOnlyList<ClientOptionRow> rows, int tabIndex, string query, List<OptionSearchHit> hits)
+    {
+        if (rows == null) return;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            if (r.TabIndex != tabIndex || r.Controls.Count == 0 || !Matches(query, r.Label, r.Note, r.Section)) continue;
+            hits.Add(new OptionSearchHit(tabIndex, r.Page, r.Section ?? "", r.Label, r.Controls[0], Client: true));
+        }
     }
 
     static void AddHits(GameOptionDialog dialog, int tabIndex, string query, List<OptionSearchHit> hits)
