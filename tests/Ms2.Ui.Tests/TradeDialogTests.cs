@@ -410,6 +410,13 @@ public class TradeDialogTests
         Assert.That(text, Does.Contain("1,000 mesos (fee 100)"), "the fee the window shows on the partner's mesos");
         r.C.FeeReduceRate = () => 0.5f;     // my reduce_meso_trade_fee (500): the server takes half the fee, so does the box
         Assert.That(r.C.SummaryText(), Does.Contain("1,000 mesos (fee 50)"));
+        // the window's UpdateFee adds s_vip_reduce_fee for a VIP; the box's fee line carries the same note, and only then
+        string vipNote = model.Tables.Common("s_vip_reduce_fee");
+        Assert.That(vipNote, Is.Not.Null.And.Not.Empty, "the data has the premium note");
+        Assert.That(r.C.SummaryText(), Does.Not.Contain(vipNote), "no premium note without the premium state");
+        r.C.IsVip = () => true;
+        Assert.That(r.C.SummaryText(), Does.Contain("1,000 mesos (fee 50) " + vipNote), "the premium note after the fee, as the window");
+        r.C.IsVip = () => false;
 
         // the server unlocks both on a change; the partner swaps the stack and I lock again: still against my first lock
         r.C.SetLatch(true, false);

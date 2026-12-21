@@ -216,10 +216,14 @@ public class TradeSummaryBoxTests
         }
         static TradeSummary.Entry E(int id, long uid) => new(id, 1, 15, 5, 5, uid);
         var give = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11300073 + i, 100 + i)).ToList(), 999_999_999);
-        var get = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11400048 + i, 200 + i)).ToList(), 0);
+        var get = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11400048 + i, 200 + i)).ToList(), 999_999_999);
         var atLock = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11500048 + i, 300 + i)).ToList(), 888_888_888);
-        string text = TradeSummary.Text(give, get, atLock, 0, _ => itemName, r => 0xffe5a300u, "(Premium Discount)");
-        Assert.That(text, Does.Contain(TradeSummary.ChangedWarning).And.Contain(TradeSummary.RemovedHeader));
+        // the longest meso line too: a fee (with the premium note, shown only with a fee) and the mesos at the first lock
+        string text = TradeSummary.Text(give, get, atLock, 99_999_999, _ => itemName, r => 0xffe5a300u, "(Premium Discount)");
+        Assert.That(text, Does.Contain(TradeSummary.ChangedWarning).And.Contain(TradeSummary.RemovedHeader)
+            .And.Contain("(fee 99,999,999) (Premium Discount)").And.Contain("(was 888,888,888)"));
+        Assert.That(text.Split("<br>").Sum(TradeSummary.Lines), Is.LessThanOrEqualTo(TradeSummary.MaxLines),
+            "the budget counts every line, the long meso line too (the stage has room past the budget, so the box alone would not show it)");
         MessageBoxQueue.ShowWithCallback(text, 1, (_, _) => true);
         Ticks(60);
         var mb = box.MovieBox();
