@@ -2606,6 +2606,88 @@ public sealed class ModelBuilder
         return n;
     }
 
+    /// <summary>Texture entries a worker reads and decodes for <see cref="TextureEntryLoaded"/>, by their
+    /// <see cref="TextureKey"/> (main thread).</summary>
+    readonly Dictionary<string, System.Threading.Tasks.Task<Image>> preloads = new();
+    /// <summary>How many texture entries <see cref="TextureEntryLoaded"/> handed to a worker (tests).</summary>
+    internal int Preloads;
+
+    /// <summary>
+    /// Whether a texture entry's texture is loaded (Unk_TextureFrame::AreTexturesLoaded, textureanimationdata.cpp:239-250):
+    /// in the texture cache, or its worker's pixels done, made into the texture here (main thread). One that is not starts
+    /// its read and decode on a worker (PreloadTextures, :477-482), so an actor that waits for its frames does not read them
+    /// on the main thread when it shows them. An entry the archive lacks, or one the worker failed on (the main thread's
+    /// <see cref="TextureEntry"/> reads it then, and warns), counts as loaded.
+    /// </summary>
+    internal bool TextureEntryLoaded(string archive, string entry, string key)
+    {
+        if (NifCache.HasTexture(packs, key) || staged.ContainsKey(key)) return true;
+        if (preloads.TryGetValue(key, out var task))
+        {
+            if (!task.IsCompleted) return false;
+            preloads.Remove(key);
+            if (task.IsCompletedSuccessfully && task.Result is { } img) Stage(key, img);
+            TextureEntry(archive, entry);
+            return true;
+        }
+        if (string.IsNullOrEmpty(entry) || !packs.Exists(archive, entry)) return true;
+        if (preloads.Count >= PreloadSweepAt) SweepPreloads();
+        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry));
+        Preloads++;
+        return false;
+    }
+
+    /// <summary>The preloads kept before the done ones nobody asked for again are let go (<see cref="SweepPreloads"/>; tests
+    /// lower it).</summary>
+    internal int PreloadSweepAt = 64;
+    /// <summary>The preloads held: (all, done) (tests).</summary>
+    internal (int Held, int Done) PreloadsHeld
+    {
+        get { int d = 0; foreach (var t in preloads.Values) if (t.IsCompleted) d++; return (preloads.Count, d); }
+    }
+    readonly List<string> sweptKeys = new();
+
+    /// <summary>Lets go of the done preloads: an actor waiting for its frames asks again within its wait and takes them, so a
+    /// done one still here belongs to an actor that left (or stopped its emotion) before then; its pixels would stay held.
+    /// One that is asked for again after this starts its worker again.</summary>
+    void SweepPreloads()
+    {
+        foreach (var (k, t) in preloads) if (t.IsCompleted) sweptKeys.Add(k);
+        foreach (var k in sweptKeys)
+        {
+            if (preloads.Remove(k, out var t) && t.IsCompletedSuccessfully) t.Result?.Dispose();
+        }
+        sweptKeys.Clear();
+    }
+
+    /// <summary>
+    /// The field left: its actors' preloads are let go, so none waits for the next sweep (<see cref="PreloadSweepAt"/>) holding
+    /// its pixels: a done one's now, one still decoding as its worker ends (under <see cref="EngineCalls.Gate"/> as the worker
+    /// made them, unless the quit closed it: the engine frees them then). Once per field leave, no frame cost; an actor of the
+    /// next field asks again and starts its worker again.
+    /// </summary>
+    internal void DropPreloads()
+    {
+        foreach (var t in preloads.Values)
+        {
+            if (!t.IsCompleted)
+                t.ContinueWith(static t =>
+                {
+                    lock (EngineCalls.Gate)
+                    {
+                        if (EngineCalls.Closed || !t.IsCompletedSuccessfully || t.Result is not { } img) return;
+                        img.Dispose();
+                        System.Threading.Interlocked.Increment(ref PreloadsLetGo);
+                    }
+                }, System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously);
+            else if (t.IsCompletedSuccessfully && t.Result is { } img) { img.Dispose(); System.Threading.Interlocked.Increment(ref PreloadsLetGo); }
+        }
+        preloads.Clear();
+    }
+
+    /// <summary>Preload pixels let go by <see cref="DropPreloads"/>, at once or as their worker ended (tests).</summary>
+    internal static int PreloadsLetGo;
+
     /// <summary>The archive entry of a NIF's texture name, for a worker: <see cref="Texture"/>'s lookup without its warning
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
     internal (string Archive, string Entry) FindQuiet(string fileName) => FindTexture(fileName, false, null);

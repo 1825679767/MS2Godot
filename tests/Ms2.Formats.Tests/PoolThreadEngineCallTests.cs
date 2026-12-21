@@ -249,6 +249,14 @@ public class PoolThreadEngineCallTests
             "a field npc model's texture pixels ahead of its prep step or spawn: ModelBuilder.DecodeOffThread reads the entry, then " +
             "builds and loads the Image under EngineCalls.Gate while the quit has not closed it; a layer whose field left has the " +
             "worker dispose its images under the same gate; the textures are made on the main thread (ModelBuilder.Dds)"),
+        new("scripts/ModelBuilder.cs", "Task.Run(() => DecodeOffThread(archive, entry))", null,
+            "a texture entry an actor waits for (an npc face's emotion frames, TextureEntryLoaded): ModelBuilder.DecodeOffThread " +
+            "reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed it; the main " +
+            "thread takes the done task, makes the texture (Stage, TextureEntry) or disposes a done one nobody asked for again " +
+            "(SweepPreloads)"),
+        new("scripts/ModelBuilder.cs", "ContinueWith(static t =>\n", "EngineCalls.Gate",
+            "DropPreloads, a texture entry still decoding when the field leaves: once its worker ends, its Image is disposed " +
+            "under EngineCalls.Gate while the quit has not closed it, and an Interlocked count; nothing else"),
         new("scripts/FieldBuilder.Prep.cs", "Task.Run(() => PrepLoop(decoded))", null,
             "the field build's model prep, two workers a bounded window ahead of the build: FieldBuilder.ReadAsset (NifFile, " +
             "ModelData, KfAnimation, EffectScene, PhysXCollision from PackSet reads, Ms2.Formats, and Godot structs only: the " +

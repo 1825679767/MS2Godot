@@ -390,8 +390,16 @@ public sealed class AchieveBook
     /// <summary>GetFirstList (@0x140935ee0) = GetList(2, 0, 0, 0).</summary>
     public List<Achieve> GetFirstList() => GetList(2, 0, false, false);
 
-    /// <summary>GetRewardTotal (@0x1409364d0): the reward counts of the type's trophies whose grade is reached.</summary>
-    public int GetRewardTotal(int type) => GetList(type, 0, false, true).Sum(a => a.RewardCount);
+    /// <summary>GetRewardTotal (@0x1409364d0): the reward counts of the type's trophies whose grade is reached. Summed in
+    /// place, not over GetList: the game menu's badge asks for it on every Achieve mode 2, so a burst of kills would copy
+    /// the whole book into a new list per packet.</summary>
+    public int GetRewardTotal(int type)
+    {
+        int total = 0;
+        foreach (var a in map.Values)
+            if (Passes(a, type, 0, false, true)) total += a.RewardCount;
+        return total;
+    }
 
     /// <summary>IsGradeCleared (@0x140936640).</summary>
     public bool IsGradeCleared(int id, int grade) =>

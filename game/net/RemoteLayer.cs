@@ -923,6 +923,8 @@ public sealed partial class RemoteLayer : Node3D
             SelfObjectId = () => Tracker.SelfObjectId,
             CastKeySink = this,
             GateOf = () => field.GetNodeOrNull<World.FieldContents>(FieldContentsPath)?.Animations,
+            // in a live session an npc no prep had (a summon, a script's spawn) waits for its model's workers, not the frame
+            BodiesOnWorkers = () => LiveSession.Active,
         };
         npcTable = table;
         combat = new CombatLayer(packs, mb, EffectTable.For(packs), this) { Lease = field.ModelLease };

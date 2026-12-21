@@ -1,5 +1,6 @@
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
+using Ms2.Quest;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -53,6 +54,42 @@ public class AchieveTests
     }
 
     [Test]
+    public void RewardTotalSumsTheReachedGradesWithoutCopyingTheBook()
+    {
+        // 2000 trophies of two types, each grade with a typed reward; every third one reached at grade 2 of state 2
+        // (one grade counted), every fifth at state 3 (both counted)
+        var t = new Dictionary<int, AchieveData>();
+        for (int i = 0; i < 2000; i++)
+        {
+            int id = (i % 2 == 0 ? 21100000 : 11100000) + i;
+            var grades = new Dictionary<int, AchieveGrade>
+            {
+                [1] = new(1, new QuestCondition { Type = 1 }, new AchieveReward { Type = 1 }),
+                [2] = new(2, new QuestCondition { Type = 1 }, new AchieveReward { Type = 1 }),
+            };
+            t[id] = new AchieveData(id, i % 2 == 0 ? 2 : 1, 1, 1, new Dictionary<int, int> { [1] = 41, [2] = 41 }) { MaxGrade = 2, Grades = grades };
+        }
+        var book = new AchieveBook(t);
+        book.Apply(new AchieveMessage.Reload());
+        var rows = t.Keys.Select((id, i) => i % 5 == 0 ? (id, 1, P(3, 2, 2, (1, 1), (2, 1))) : i % 3 == 0 ? (id, 1, P(2, 2, 1, (1, 1))) : (id, 1, P(1, 1, 0)))
+            .ToArray();
+        book.Apply(Rows(rows));
+
+        foreach (int type in new[] { 0, 1, 2 })
+        {
+            int expected = book.GetList(type, 0, false, true).Sum(a => a.RewardCount);
+            Assert.That(expected, Is.GreaterThan(0));
+            Assert.That(book.GetRewardTotal(type), Is.EqualTo(expected), $"type {type}");
+        }
+
+        book.GetRewardTotal(0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) book.GetRewardTotal(0);
+        long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        Assert.That(perCall, Is.LessThan(1024), "the game menu badge asks per Achieve packet: no list of the book per call");
+    }
+
+        [Test]
     public void HasCompletedOfTypeSkipsAccountTrophiesAndFiltersByType()
     {
         var t = Table();

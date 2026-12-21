@@ -146,6 +146,8 @@ public partial class RemoteLayer
     /// body (scenestategame.cpp:3604-3612).</summary>
     void DropNpcBuffs(int objectId)
     {
+        // the inserts its pending body still held go with it, never onto a later npc of the same id
+        if (pendingInserts.Count > 0) pendingInserts.RemoveAll(e => e.OwnerId == objectId);
         if (!npcBuffs.TryGetValue(objectId, out var old)) return;
         // cleared while it is still the npc's list (ClearAll empties m_spShield last, additionalcli_2.cpp:470): the target bar's
         // RemoveBuff of the shield effect finds it through GetShield and ends the lapenshard shield bar (uiupperhpbar.cpp:160-170)
@@ -205,12 +207,31 @@ public partial class RemoteLayer
     /// npcs' state frames (<see cref="NpcLayer.Process"/>), in PCBase::vfunc_53's order (<see cref="NpcFrame"/>).</summary>
     void TickNpcBuffs(float dt)
     {
+        if (pendingInserts.Count > 0) FlushPendingInserts();
         if (npcBuffs.Count == 0) return;
         foreach (var (id, l) in npcBuffs)
         {
-            l.UpdateEffects();
+            // a body still with its workers (NpcLayer.ArrivalPrep): its keep effects start in the frame it comes (the npcs'
+            // state frames run first), not on the hidden stand-in, where the effect parsed in the packet's frame showed nothing
+            if (!npcs.BodyPending(id)) l.UpdateEffects();
             if (l.UpdateStun(npcs.BuffStunMayEnter(id), false) is { } s) npcs.BuffStun(id, s.Stun, s.Sub, s.Animation);
             l.UpdateBody(dt);   // FUN_140972770, after the stun steps (:453)
+        }
+    }
+
+    /// <summary>The start, stop, invoke and overlap inserts on an npc whose body was pending (<see cref="BuffEffectService.Insert"/>),
+    /// in their order: each plays in the frame its body comes, with its keep effects.</summary>
+    readonly List<(string Effect, int OwnerId, int CasterId, bool OwnerHidden, bool Support)> pendingInserts = new();
+
+    void FlushPendingInserts()
+    {
+        var fx = (BuffEffectService)BuffEffects;
+        for (int k = 0; k < pendingInserts.Count; k++)
+        {
+            var e = pendingInserts[k];
+            if (npcs.BodyPending(e.OwnerId)) continue;
+            pendingInserts.RemoveAt(k--);
+            fx.Insert(e.Effect, e.OwnerId, e.CasterId, e.OwnerHidden, e.Support);   // none when the npc left meanwhile
         }
     }
 
@@ -277,6 +298,8 @@ public partial class RemoteLayer
 
         public int Keep(string effect, int ownerId, int casterId, bool ownerHidden, bool support)
         {
+            // an npc whose body is pending: none yet, so the list's next update after the body comes plays it (TickNpcBuffs)
+            if (layer.npcs.BodyPending(ownerId)) return 0;
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return 0;
             int kind = KindOf(casterId);
@@ -293,6 +316,7 @@ public partial class RemoteLayer
 
         public void Insert(string effect, int ownerId, int casterId, bool ownerHidden, bool support)
         {
+            if (layer.npcs.BodyPending(ownerId)) { layer.pendingInserts.Add((effect, ownerId, casterId, ownerHidden, support)); return; }
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return;
             int kind = KindOf(casterId);

@@ -163,6 +163,8 @@ public class EffectCasterKindSiteTests
             "the caster's GetObjectKind (WorldService::FUN_141bd19d0, 0 for no object): a buff's keep or overlap keep effect kept on its owner, m_b30 set (AdditionalCli::Update, additionalcli_1.cpp:347, :403)"),
         new("net/RemoteLayer.Buffs.cs", "int inserted = layer.SpawnKeptEffect(effect, actor, kind, ownerHidden: ownerHidden, danger: HostileOf(casterId),", "kind",
             "the caster's GetObjectKind (FUN_141bd19d0, 0 for no object): a buff's start, stop, invoke or overlap start / end effect inserted on its owner (additionalcli_1.cpp)"),
+        new("net/RemoteLayer.Buffs.cs", "fx.Insert(e.Effect, e.OwnerId, e.CasterId, e.OwnerHidden, e.Support)", "e.CasterId",
+            "the caster's GetObjectKind, taken by the Insert above when it runs: a buff's start effect applied while its npc's body was pending, inserted when the body comes"),
         // tombs and field markers
         new("net/RemoteLayer.cs", "FieldAudio.Instance?.PlayHitSound(1, soundMaterial, 1, at,", "soundMaterial, 1, at",
             "1: FUN_140ade030(1, 1) for the local player's tag hit on a tomb or marker (breakableobject.cpp:233, worldservice_1.cpp:9367)"),
