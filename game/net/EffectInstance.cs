@@ -2162,7 +2162,12 @@ void fragment() {
         if (finite)
         {
             ms.Node.Transform = w;
-            if (ms.Keyed && !KeysPaused) Key(ms, w, ms.Bones ? w * World(ms.Def.SkinRoot, t, camLocalFx).AffineInverse() : node);
+            if (ms.Keyed && !KeysPaused)
+            {
+                // a skin root keyed to scale 0 has no usable inverse (Invert): its bound keeps the last key
+                if (!ms.Bones) Key(ms, w, node);
+                else if (Invert(World(ms.Def.SkinRoot, t, camLocalFx)) is var ri && ri.IsFinite()) Key(ms, w, w * ri);
+            }
         }
         ms.NotFinite = !finite;
         Show(ms, finite && !hide);
@@ -2201,7 +2206,7 @@ void fragment() {
     {
         if (hide) { Show(ms, false); ms.Repose = true; return; }
         var em = ms.Def;
-        var frame = node * ms.SkinFrame * World(em.SkinRoot, t, camLocalFx).AffineInverse();
+        var frame = node * ms.SkinFrame * Invert(World(em.SkinRoot, t, camLocalFx));
         bool finite = frame.IsFinite();
         for (int k = 0; k < em.SkinNodes.Length && finite; k++) finite = World(em.SkinNodes[k], t, camLocalFx).IsFinite();
         if (finite)
@@ -2412,16 +2417,22 @@ void fragment() {
         bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && inTree;
         var zg = cam != null || zIn ? z.GlobalTransform : Transform3D.Identity;
         if (anyWorld && zIn) KeepWorld(zg);
-        var camLocal = cam != null ? zg.AffineInverse() * cam.GlobalPosition : new Vector3(0, -1000, 300);
-        // the camera's right and up in this effect's space (file space), for the facing particle quads
-        Vector3 camRight = new(1, 0, 0), camUp = new(0, 0, 1), camDir = new(0, 1, 0);
-        if (cam != null)
+        // A collapsed world transform (the effect or a node above it at scale 0) has no inverse: the client's NiTransform::Invert
+        // (NiTransform.cpp:40-45) takes 1/scale there and gets an infinite one, so nothing under z draws; Godot's inverse
+        // throws instead and the whole step was lost. Such a frame keeps the camera's place and axes in this effect's space
+        // from the last usable one (all of z draws at scale 0 through it) and runs the rest of the step: time, keys, particles.
+        bool collapsed = (cam != null || needAxes && zIn) && !Usable(zg);
+        if (cam != null && !collapsed)
         {
-            var inv = zg.Basis.Inverse();
-            camRight = (inv * cam.GlobalBasis.X).Normalized(); camUp = (inv * cam.GlobalBasis.Y).Normalized();
-            camDir = (inv * -cam.GlobalBasis.Z).Normalized();   // Godot's camera looks along -Z
+            // the camera's place, right and up in this effect's space (file space), for the facing particle quads
+            var inv = zg.AffineInverse();
+            camLocalFx = inv * cam.GlobalPosition;
+            camRightFx = (inv.Basis * cam.GlobalBasis.X).Normalized(); camUpFx = (inv.Basis * cam.GlobalBasis.Y).Normalized();
+            camDirFx = (inv.Basis * -cam.GlobalBasis.Z).Normalized();   // Godot's camera looks along -Z
         }
-        camRightFx = camRight; camUpFx = camUp; camDirFx = camDir; camLocalFx = camLocal; zWorld = zg;
+        else if (cam == null) { camLocalFx = new Vector3(0, -1000, 300); camRightFx = new(1, 0, 0); camUpFx = new(0, 0, 1); camDirFx = new(0, 1, 0); }
+        zWorld = zg;
+        Vector3 camLocal = camLocalFx, camRight = camRightFx, camUp = camUpFx;
         // the file's world X and Z axes (Z goes to Godot's up) in this effect's space, for the aligned quads of world-space
         // systems (AlignedQuad: the kernels' UNIT_X / UNIT_Z defaults) and the world frame of a world-space mesh-particle
         // system (DrawClones)
@@ -2429,7 +2440,7 @@ void fragment() {
         {
             // (the first step runs in the constructor, before the effect is in the tree: its own transform until then)
             var zb = zIn ? zg.Basis : Transform.Basis * z.Transform.Basis;
-            if (!haveAxes || zb != lastAxesBasis)
+            if ((!haveAxes || zb != lastAxesBasis) && !collapsed && Mathf.Abs(zb.Determinant()) > 1e-12f)
             {
                 lastAxesBasis = zb; haveAxes = true;
                 var zi = zb.Inverse();
@@ -2508,6 +2519,14 @@ void fragment() {
         }
         lastZg = zg; haveZg = true;
     }
+
+    /// <summary>
+    /// <paramref name="m"/>'s inverse as the client's NiTransform::Invert (NiTransform.cpp:40-45) gives it: a transform
+    /// collapsed to scale 0 (or not finite) gets 1/0 there, a non-finite inverse, where Godot's AffineInverse throws. The
+    /// callers treat a non-finite result as the client's draw does: the mesh is hidden and keeps its last transform.
+    /// </summary>
+    static Transform3D Invert(in Transform3D m) => Usable(m) ? m.AffineInverse() : NotFinite;
+    static readonly Transform3D NotFinite = new(new Basis(new Vector3(float.NaN, float.NaN, float.NaN), new Vector3(float.NaN, float.NaN, float.NaN), new Vector3(float.NaN, float.NaN, float.NaN)), new Vector3(float.NaN, float.NaN, float.NaN));
 
     /// <summary>Finite and not a collapsed basis (a node keyed to scale 0, or a NaN key as Magic Claw's): its inverse is
     /// finite, so the particles carried by it keep their places.</summary>
