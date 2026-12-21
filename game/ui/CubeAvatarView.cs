@@ -28,16 +28,35 @@ public sealed partial class CubeAvatarView : Node
     /// <summary>The render target texture shown by the preview movie.</summary>
     public Texture2D Image => view?.GetTexture();
 
-    /// <summary>Builds a 3D cube preview view for <paramref name="data"/> at <paramref name="size"/>, or null if the
-    /// install asset cannot be resolved or built.</summary>
-    public static CubeAvatarView Create(PackSet packs, string nifXml, ItemData data, AvatarControl control, Vector2I size)
+    /// <summary>Builds a 3D cube preview view for <paramref name="data"/> at <paramref name="size"/>, or null if its model
+    /// cannot be resolved or built. CloneCube::vfunc_58 (@0x141084d80, clonecube.cpp:156-161) loads install.preset when the
+    /// item has one (m_str88, the preset's field model) and install.asset only when it has none: a preset item's model comes
+    /// from <paramref name="presetModel"/> (the field's preset model maker, <see cref="World.FieldCubes.PresetGuideModel"/>),
+    /// null without a field.</summary>
+    public static CubeAvatarView Create(PackSet packs, string nifXml, ItemData data, AvatarControl control, Vector2I size,
+        Func<int, Node3D> presetModel = null)
     {
         if (packs == null || string.IsNullOrEmpty(nifXml) || data == null || control == null) return null;
-        if (ItemData.ModelPackEntry(data.InstallAsset) is not var (pack, file)) return null;
-        string entry = packs.Exists(pack, file.ToLowerInvariant())
-            ? file.ToLowerInvariant()
-            : packs.FindByFileName(pack, System.IO.Path.GetFileName(file));
-        if (entry == null) return null;
+        Node3D preset = null;
+        string pack = null, entry = null;
+        if (!string.IsNullOrEmpty(data.InstallPreset))
+        {
+            preset = presetModel?.Invoke(data.Id);
+            if (preset == null)
+            {
+                GD.Print($"cube avatar {data.Id}: the preset {data.InstallPreset} has no model here");
+                return null;
+            }
+        }
+        else
+        {
+            if (ItemData.ModelPackEntry(data.InstallAsset) is not var (p, file)) return null;
+            pack = p;
+            entry = packs.Exists(pack, file.ToLowerInvariant())
+                ? file.ToLowerInvariant()
+                : packs.FindByFileName(pack, System.IO.Path.GetFileName(file));
+            if (entry == null) return null;
+        }
 
         var v = new CubeAvatarView { Name = "CubeAvatarView", control = control };
         try
@@ -48,9 +67,15 @@ public sealed partial class CubeAvatarView : Node
             };
             v.AddChild(v.view);
 
-            var builder = ModelBuilder.Ui(packs, nifXml);
-            if (Array.IndexOf(builder.TextureArchives, pack) < 0) builder.TextureArchives = [pack, .. builder.TextureArchives];
-            var model = builder.Build(builder.LoadModel(pack, entry), "CubePreview");
+            Node3D model = preset;
+            if (model == null)
+            {
+                var builder = ModelBuilder.Ui(packs, nifXml);
+                if (Array.IndexOf(builder.TextureArchives, pack) < 0) builder.TextureArchives = [pack, .. builder.TextureArchives];
+                model = builder.Build(builder.LoadModel(pack, entry), "CubePreview");
+            }
+            else model.Name = "CubePreview";
+            preset = null;
             v.turn = new Node3D { Name = "Turn" };
             v.turn.AddChild(model);
             v.view.AddChild(v.turn);
@@ -82,6 +107,7 @@ public sealed partial class CubeAvatarView : Node
         catch (Exception ex)
         {
             GD.PushWarning($"cube avatar {data.Id}: {ex.Message}");
+            if (preset != null && IsInstanceValid(preset) && preset.GetParent() == null) preset.QueueFree();
             v.QueueFree();
             return null;
         }

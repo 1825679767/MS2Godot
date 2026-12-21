@@ -123,6 +123,10 @@ public partial class HudScene
         };
     }
 
+    /// <summary>A preset cube item's model for the item avatars (UIAvatarCube's CloneCube, clonecube.cpp:158-161): the field's
+    /// preset model (the construction guide's maker, <see cref="World.FieldCubes.PresetGuideModel"/>); null off a field.</summary>
+    static Node3D CubePresetModel(int itemId) => Net.LiveSession.Instance?.GuideModels.Preset?.Invoke(itemId);
+
     Node BuildItemPreviewView(ItemPreviewController c, Vector2I size)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -150,7 +154,7 @@ public partial class HudScene
                 break;
             case ItemPreviewController.AvatarKind.Cube:
                 if (c.Data != null && c.AvatarControl != null)
-                    built = CubeAvatarView.Create(assets.Packs, Settings.NifXml, c.Data, c.AvatarControl, size);
+                    built = CubeAvatarView.Create(assets.Packs, Settings.NifXml, c.Data, c.AvatarControl, size, CubePresetModel);
                 break;
             case ItemPreviewController.AvatarKind.Pet:
                 if (c.PetAvatar != null)

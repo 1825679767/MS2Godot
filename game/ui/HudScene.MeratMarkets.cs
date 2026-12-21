@@ -307,7 +307,8 @@ public partial class HudScene
             {
                 if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || c.AvatarPreview == null) return null;
                 if (views == null && AvatarView.SizeOf(url) is { } size
-                    && (views = MeratPreviewViews.Create(c, assets.Packs, Settings.NifXml, hudModel.Tables, size, PlayShopAction)) != null)
+                    && (views = MeratPreviewViews.Create(c, assets.Packs, Settings.NifXml, hudModel.Tables, size, PlayShopAction,
+                        CubePresetModel)) != null)
                 {
                     m.AddChild(views);
                     MeratPreviewViewsScripted = views;

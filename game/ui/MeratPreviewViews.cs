@@ -28,6 +28,7 @@ public sealed partial class MeratPreviewViews : Node
     string nifXml;
     GameTables tables;
     Action<AvatarView, ItemPreviewAction> playAction;
+    Func<int, Node3D> presetModel;
     SubViewport output;
     TextureRect shownImage;
     readonly Node[] views = new Node[Count];
@@ -49,10 +50,13 @@ public sealed partial class MeratPreviewViews : Node
     public int Shown => shown;
 
     public static MeratPreviewViews Create(MeratMarketDialogController c, PackSet packs, string nifXml, GameTables tables, Vector2I size,
-        Action<AvatarView, ItemPreviewAction> playAction)
+        Action<AvatarView, ItemPreviewAction> playAction, Func<int, Node3D> presetModel = null)
     {
         if (c == null || string.IsNullOrEmpty(nifXml)) return null;
-        var v = new MeratPreviewViews { Name = "MeratPreviewViews", c = c, packs = packs, nifXml = nifXml, tables = tables, playAction = playAction };
+        var v = new MeratPreviewViews
+        {
+            Name = "MeratPreviewViews", c = c, packs = packs, nifXml = nifXml, tables = tables, playAction = playAction, presetModel = presetModel,
+        };
         v.output = new SubViewport { Size = size, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
         v.shownImage = new TextureRect
         {
@@ -135,7 +139,7 @@ public sealed partial class MeratPreviewViews : Node
                 return view;
             }
             case 2:
-                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size) : null;
+                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size, presetModel) : null;
             case 4:
             {
                 var cam = c.Camera;
