@@ -19,10 +19,13 @@ public class MoveReadyPollTests
         var field = File.ReadAllText(Path.Combine(dir!.FullName, "game", "scripts", "world", "FieldContents.cs"));
         Assert.That(field, Does.Contain("if (moveReady != null && !moveReady()) { TreeTimers.NextFrame(GetTree(), Fire); return; }"),
             "the loading screen's wait for the new server's entry checks again next frame");
-        Assert.That(field, Does.Contain("TreeTimers.NextFrame(tree, () => ServerMove(tree, map, ready, abandoned));"),
+        Assert.That(field, Does.Contain("WaitForEntry(tree, map, ready, abandoned);"),
+            "the field entry's wait for the new server goes through its own poll");
+        Assert.That(field, Does.Contain("else TreeTimers.NextFrame(tree, poll);"),
             "the field entry's wait for the new server checks again next frame");
         Assert.That(field, Does.Not.Contain("0.05, Fire"), "no fixed step on the move wait");
         Assert.That(field, Does.Not.Contain("0.05, () => ServerMove("), "no fixed step on the entry wait");
+        Assert.That(field, Does.Not.Contain("0.05, poll"), "no fixed step on the entry poll");
         var timers = File.ReadAllText(Path.Combine(dir.FullName, "game", "scripts", "TreeTimers.cs"));
         Assert.That(timers, Does.Contain("NextFrame(SceneTree tree, Action then) => After(tree, 0, then, ignoreTimeScale: true)"));
     }

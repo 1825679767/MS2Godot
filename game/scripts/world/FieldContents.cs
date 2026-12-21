@@ -837,6 +837,24 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
+    /// The wait of <see cref="ServerMove"/> for the next server's field entry: each frame it asks only whether the move was given
+    /// up, the entry is there, or a field came up to take the move, and runs the whole move again once one holds. One closure
+    /// for the whole wait; the move's setup (cover, packs, the move's builder) is not redone each frame.
+    /// </summary>
+    static void WaitForEntry(SceneTree tree, int map, Func<bool> ready, Func<bool> abandoned)
+    {
+        Action poll = null;
+        poll = () =>
+        {
+            if (abandoned != null && abandoned()) return;   // the session went back to the login scene
+            if (ready() || tree.GetFirstNodeInGroup(Group) is FieldContents { started: true, player: not null } here && here.IsInsideTree())
+                ServerMove(tree, map, ready, abandoned);
+            else TreeTimers.NextFrame(tree, poll);
+        };
+        TreeTimers.NextFrame(tree, poll);
+    }
+
+    /// <summary>
     /// The server's field entry in game (LiveSession, RequestFieldEnter error 0): the same move a portal walk takes, to the
     /// entry's map, arriving where the entry says (LiveSession.Decorate), no portal of ours. The login entry builds its
     /// field through the same scene and Travel.Pending (GameFlow.BeginLoading). A map the data does not have loads the
@@ -863,7 +881,7 @@ public partial class FieldContents : Node3D
         }
         if (ready != null && !ready())
         {
-            TreeTimers.NextFrame(tree, () => ServerMove(tree, map, ready, abandoned));
+            WaitForEntry(tree, map, ready, abandoned);
             return;
         }
         Travel.LoadingImage = null;
