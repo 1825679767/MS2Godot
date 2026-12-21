@@ -495,8 +495,7 @@ public class OptionPage
     }
 
     /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.
-    /// The port-added rows' calls (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default,
-    /// <c>OnOwnSectionReset</c>(header) asks first, then puts the section's rows back.</summary>
+    /// The port-added rows' call (not the client's): <c>OnOwnRowReset</c>(control) puts one row back to its default.</summary>
     public virtual int OnMovieCall(string method, object[] args)
     {
         if (string.Equals(method, "OnClientRowReset", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 })
@@ -505,39 +504,13 @@ public class OptionPage
             foreach (var a in args) if (a?.ToString() is { Length: > 0 } n) names.Add(n);
             return ResetClientRow(names) ? 1 : 0;
         }
-        if (Extras != null && args is { Length: > 0 })
-        {
-            if (string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
-                return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
-            if (string.Equals(method, "OnOwnSectionReset", StringComparison.OrdinalIgnoreCase))
-            {
-                string header = args[0]?.ToString() ?? "";
-                Host.PageTextBox(SectionResetQuestion(header), 1, SectionResetTag + header, this);
-                return 1;
-            }
-        }
+        if (Extras != null && args is { Length: > 0 } && string.Equals(method, "OnOwnRowReset", StringComparison.OrdinalIgnoreCase))
+            return ResetOwnRow(args[0]?.ToString()) ? 1 : 0;
         return Extras?.OnMovieCall(method, args) ?? 0;
     }
 
-    /// <summary>The tag of the section reset question (its header follows).</summary>
-    public const string SectionResetTag = "ownSectionReset:";
-
-    /// <summary>The section reset question for section <paramref name="header"/>.</summary>
-    public static string SectionResetQuestion(string header) =>
-        $"Reset the \"{header}\" settings on this page to their defaults?";
-
-    /// <summary>A box this page opened was answered: the section reset question is ours, the rest go to
-    /// <see cref="OnMessage"/>. The host's listener calls this.</summary>
-    public void Answer(string tag, int answer)
-    {
-        if (tag != null && tag.StartsWith(SectionResetTag, StringComparison.Ordinal))
-        {
-            Host.NextMessageBox();
-            if (answer == 0) ResetOwnSection(tag.Substring(SectionResetTag.Length));
-            return;
-        }
-        OnMessage(tag, answer);
-    }
+    /// <summary>A box this page opened was answered (<see cref="OnMessage"/>). The host's listener calls this.</summary>
+    public void Answer(string tag, int answer) => OnMessage(tag, answer);
 
     /// <summary>Puts the port-added row of <paramref name="control"/> back to its default as a pending change (OK or
     /// Apply keep it, Close drops it). The page's other edits are read first and stay.</summary>
@@ -549,18 +522,6 @@ public class OptionPage
         Extras.FillControls(Tab);
         Host.SetApplyEnabled(true);
         return true;
-    }
-
-    /// <summary>Puts the port-added rows under <paramref name="header"/> back to their defaults as pending changes.</summary>
-    public int ResetOwnSection(string header)
-    {
-        if (Extras == null || !Active) return 0;
-        ReadControls();
-        int n = Extras.ResetSection(header);
-        if (n == 0) return 0;
-        Extras.FillControls(Tab);
-        Host.SetApplyEnabled(true);
-        return n;
     }
 
     /// <summary>Puts the client row of <paramref name="controls"/> (a check box, a radio group, a slider or a dropdown of the

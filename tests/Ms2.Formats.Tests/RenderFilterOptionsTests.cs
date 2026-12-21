@@ -62,7 +62,7 @@ public class RenderFilterOptionsTests
         Assert.That(gfx.IntValue("fsr_sharpness"), Is.EqualTo(2));
         Assert.That(host.T.SelectedIndex["m_anisotropic"], Is.EqualTo(2)); // 4x
         Assert.That(host.T.SelectedIndex["m_screenAa"], Is.EqualTo(0));    // Off
-        Assert.That(host.T.Text[ExperimentalOptionPage.ValueName("m_fsrSharpness")], Is.EqualTo("0.2"));
+        Assert.That(host.T.Text[ExperimentalOptionPage.LabelName("m_fsrSharpness")], Does.EndWith(": 0.2"));
 
         // Change all three and save
         host.T.SelectedIndex["m_anisotropic"] = 4;       // 16x
@@ -70,7 +70,7 @@ public class RenderFilterOptionsTests
         host.T.Value["m_fsrSharpness"] = 7f;             // 0.7
         d.Call("OnSave");
 
-        Assert.That(host.T.Text[ExperimentalOptionPage.ValueName("m_fsrSharpness")], Is.EqualTo("0.7"));
+        Assert.That(host.T.Text[ExperimentalOptionPage.LabelName("m_fsrSharpness")], Does.EndWith(": 0.7"));
         Assert.That(store.Ints["anisotropic"], Is.EqualTo(16));
         Assert.That(store.Ints["screen_aa"], Is.EqualTo(RenderFilterOptions.ScreenAaSmaa));
         Assert.That(store.Ints["fsr_sharpness"], Is.EqualTo(7));

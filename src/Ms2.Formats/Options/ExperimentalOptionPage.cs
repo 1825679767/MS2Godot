@@ -179,7 +179,8 @@ public sealed class OwnOptionSlice
         : Tab == OwnOptionTab.Graphics ? (simpleMode ? ExperimentalOptionPage.BackupActions : actions)
         : actions;
 
-    /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
+    /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/>,
+    /// <see cref="IExperimentalStore.Lock"/> (a greyed row gets its reason under it) and dynamic
     /// <see cref="IExperimentalStore.Choices"/> once on first use, so opening another tab never triggers layout or
     /// monitor/voice enumeration for this tab.</summary>
     void EnsureLayout()
@@ -202,9 +203,12 @@ public sealed class OwnOptionSlice
         bool isDefault = true;
         actionShown = new bool[actions.Length];
         for (int i = 0; i < actions.Length; i++) isDefault &= actionShown[i] = actionAvailable?.Invoke(actions[i].Key) ?? true;
-        for (int i = 0; i < bools.Length; i++) isDefault &= shown[i] = store.Shown(bools[i].Key);
-        for (int i = 0; i < ints.Length; i++) isDefault &= intShown[i] = store.Shown(ints[i].Key);
-        for (int i = 0; i < sliders.Length; i++) isDefault &= sliderShown[i] = store.Shown(sliders[i].Key);
+        for (int i = 0; i < bools.Length; i++)
+            if (!(shown[i] = store.Shown(bools[i].Key)) || (locks[i] = store.Lock(bools[i].Key)) != null) isDefault = false;
+        for (int i = 0; i < ints.Length; i++)
+            if (!(intShown[i] = store.Shown(ints[i].Key)) || (intLocks[i] = store.Lock(ints[i].Key)) != null) isDefault = false;
+        for (int i = 0; i < sliders.Length; i++)
+            if (!(sliderShown[i] = store.Shown(sliders[i].Key)) || (sliderLocks[i] = store.Lock(sliders[i].Key)) != null) isDefault = false;
         for (int i = 0; i < choices.Length; i++)
         {
             var c = choices[i];
@@ -220,13 +224,15 @@ public sealed class OwnOptionSlice
             {
                 isDefault &= choiceShown[i] = store.Shown(c.Key);
             }
+            if (choiceShown[i] && (choiceLocks[i] = store.Lock(c.Key)) != null) isDefault = false;
         }
         bool customActions = simpleMode && (HasLobbyActions || Tab == OwnOptionTab.Graphics);
         layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
             : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown, actionShown,
                 includeActions: !(simpleMode && HasLobbyActions),
-                lobbyBackup: simpleMode && Tab == OwnOptionTab.Graphics);
+                lobbyBackup: simpleMode && Tab == OwnOptionTab.Graphics,
+                boolLocks: locks, intLocks: intLocks, sliderLocks: sliderLocks, choiceLocks: choiceLocks);
     }
 
     public IReadOnlyList<OwnRow> Rows { get { EnsureLayout(); return layout; } }
@@ -436,6 +442,9 @@ public sealed class OwnOptionSlice
         : o.Unit == "0.1" ? RenderFilterOptions.FsrSharpnessConfigText(value)
         : string.IsNullOrEmpty(o.Unit) ? value.ToString() : value + o.Unit;
 
+    /// <summary>An integer slider's label with its value ("Scroll speed: 3").</summary>
+    public static string IntSliderLabelText(in ExperimentalOptionPage.IntOption o, int value) => o.Label + ": " + FormatSliderValue(o, value);
+
     public void FillControls(IOptionTab tab)
     {
         Load();
@@ -445,7 +454,7 @@ public sealed class OwnOptionSlice
             var o = bools[i];
             tab.SetSelected(o.Control, values[i]);
             tab.SetEnabled(o.Control, locks[i] == null);
-            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), locks[i] ?? o.Note);
+            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), locks[i] ?? "");
         }
         for (int i = 0; i < sliders.Length; i++)
         {
@@ -454,7 +463,8 @@ public sealed class OwnOptionSlice
             tab.SetRange(s.Control, s.Min, s.Max);
             tab.SetValue(s.Control, sliderValues[i]);
             tab.SetEnabled(s.Control, sliderLocks[i] == null);
-            tab.SetText(ExperimentalOptionPage.NoteName(s.Control), sliderLocks[i] ?? ExperimentalOptionPage.SliderNoteText(s, sliderValues[i]));
+            tab.SetText(ExperimentalOptionPage.LabelName(s.Control), ExperimentalOptionPage.SliderLabelText(s, sliderValues[i]));
+            tab.SetText(ExperimentalOptionPage.NoteName(s.Control), sliderLocks[i] ?? "");
         }
         for (int i = 0; i < ints.Length; i++)
         {
@@ -477,9 +487,9 @@ public sealed class OwnOptionSlice
                 tab.SetRange(o.Control, o.Min, o.Max);
                 tab.SetValue(o.Control, intValues[i]);
                 tab.SetEnabled(o.Control, enabled);
-                tab.SetText(ExperimentalOptionPage.ValueName(o.Control), FormatSliderValue(o, intValues[i]));
+                tab.SetText(ExperimentalOptionPage.LabelName(o.Control), IntSliderLabelText(o, intValues[i]));
             }
-            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), intLocks[i] ?? o.Note);
+            tab.SetText(ExperimentalOptionPage.NoteName(o.Control), intLocks[i] ?? "");
         }
         tab.TakeOwnSliderChanged();
         for (int i = 0; i < choices.Length; i++)
@@ -498,7 +508,7 @@ public sealed class OwnOptionSlice
                     tab.SetSelectedIndex(c.Control, sel);
                 }
                 tab.SetEnabled(c.Control, choiceLocks[i] == null);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
             else if (c.IsDynamicString)
             {
@@ -519,13 +529,13 @@ public sealed class OwnOptionSlice
                     tab.SetSelectedIndex(c.Control, sel);
                 }
                 tab.SetEnabled(c.Control, choiceLocks[i] == null && count > 0);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
             else
             {
                 tab.SetSelectedIndex(c.Control, choiceValues[i]);
                 tab.SetEnabled(c.Control, choiceLocks[i] == null);
-                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? c.Note);
+                tab.SetText(ExperimentalOptionPage.NoteName(c.Control), choiceLocks[i] ?? "");
             }
         }
         SyncDependents(tab);
@@ -576,7 +586,7 @@ public sealed class OwnOptionSlice
         }
     }
 
-    /// <summary>Refreshes slider readout/note text live while the player drags a thumb (0 allocations when idle), and the
+    /// <summary>Refreshes the slider labels' values live while the player drags a thumb (0 allocations when idle), and the
     /// rows that depend on a dropdown when one of its entries is picked.</summary>
     public void Update(IOptionTab tab, bool isCurrentTab)
     {
@@ -613,7 +623,7 @@ public sealed class OwnOptionSlice
                 if (snapped != sliderValues[i])
                 {
                     sliderValues[i] = snapped;
-                    tab.SetText(ExperimentalOptionPage.NoteName(s.Control), ExperimentalOptionPage.SliderNoteText(s, snapped));
+                    tab.SetText(ExperimentalOptionPage.LabelName(s.Control), ExperimentalOptionPage.SliderLabelText(s, snapped));
                 }
             }
         }
@@ -629,7 +639,7 @@ public sealed class OwnOptionSlice
                 if (clamped != intValues[i])
                 {
                     intValues[i] = clamped;
-                    tab.SetText(ExperimentalOptionPage.ValueName(o.Control), FormatSliderValue(o, clamped));
+                    tab.SetText(ExperimentalOptionPage.LabelName(o.Control), IntSliderLabelText(o, clamped));
                 }
             }
         }
@@ -730,31 +740,6 @@ public sealed class OwnOptionSlice
             else choiceValues[i] = c.DefaultValue;
             return true;
         }
-        return false;
-    }
-
-    /// <summary>Resets every row under section header <paramref name="header"/> of this tab's layout (up to the next
-    /// header) to its default; greyed rows keep their value. Returns the number of rows reset.</summary>
-    public int ResetSection(string header)
-    {
-        var rows = Rows;
-        int count = 0;
-        bool inSection = false;
-        for (int r = 0; r < rows.Count; r++)
-        {
-            var row = rows[r];
-            if (row.Kind == OwnRowKind.Header) { inSection = row.Text == header; continue; }
-            if (inSection && IsValueRow(row.Kind) && ResetRow(row.Name)) count++;
-        }
-        return count;
-    }
-
-    /// <summary>True when the section under <paramref name="headerRow"/> of <paramref name="rows"/> holds a row with a
-    /// value (a check box, slider or dropdown), so a section reset has something to do.</summary>
-    public static bool SectionHasValues(IReadOnlyList<OwnRow> rows, int headerRow)
-    {
-        for (int r = headerRow + 1; r < rows.Count && rows[r].Kind != OwnRowKind.Header; r++)
-            if (IsValueRow(rows[r].Kind)) return true;
         return false;
     }
 
@@ -952,13 +937,13 @@ public static class ExperimentalOptionPage
         return n == all.Length ? all : throw new InvalidOperationException("a lobby button is missing from the order");
     }
 
-    /// <summary>The settings backup buttons; in lobby Simple Mode they keep their own "Settings backup" section on Graphics
-    /// and the other Client buttons go under "Bug report".</summary>
+    /// <summary>The settings backup buttons; in lobby Simple Mode they come first on Graphics, then the support buttons,
+    /// quick setup last.</summary>
     public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
 
-    /// <summary>The lobby Graphics section of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
+    /// <summary>The lobby Graphics place of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
     public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;
-    static readonly string[] LobbyHeaders = { "Settings backup", "Bug report", "Setup" };
+    const int LobbyPasses = 3;
 
     /// <summary>The lobby buttons (<see cref="BackupActions"/>): lobby Simple Mode moves these, and only these, to Graphics.
     /// The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
@@ -1615,6 +1600,26 @@ public static class ExperimentalOptionPage
         return keys.ToArray();
     }
 
+    /// <summary>The controls of the section <paramref name="header"/> on <paramref name="tab"/> (check boxes, dropdowns,
+    /// sliders, buttons), shown or not: the section a row belongs to once only the listed sections draw a group label.</summary>
+    internal static HashSet<string> SectionControls(OwnOptionTab tab, string header)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < PageSections.Length; i++)
+        {
+            if (PageSections[i].Tab != tab || PageSections[i].Header != header) continue;
+            foreach (var it in PageSections[i].Items)
+            {
+                if (it.Bool is { } b) set.Add(b.Control);
+                else if (it.Int is { } x) set.Add(x.Control);
+            }
+        }
+        if (SlidersForSection(tab, header) is { } sl) foreach (var o in sl) set.Add(o.Control);
+        foreach (var c in ChoicesForSection(tab, header)) set.Add(c.Control);
+        if (ActionsForSection(tab, header) is { } ac) foreach (var a in ac) set.Add(a.Control);
+        return set;
+    }
+
     static SliderOption[] SlidersForSection(OwnOptionTab tab, string header)
     {
         for (int i = 0; i < SectionSliders.Length; i++)
@@ -1654,129 +1659,158 @@ public static class ExperimentalOptionPage
         return -1;
     }
 
-    /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
-    /// omitted; a section line precedes every section after the first. On a <see cref="ClientStyle"/> tab the rows are laid
-    /// out as the client's pages lay out theirs: no section headers and no text under a row; what the note said is the
-    /// row's tooltip (<see cref="OptionTooltips"/>, else the note).</summary>
+    /// <summary>Builds the row list for <paramref name="tab"/> as the client lays out its pages (the Sound tab's Basic
+    /// Settings): a section is a run of check boxes, then its dropdowns, then each slider, buttons last; one line between
+    /// two neighbouring blocks (a check run, a dropdown run, a slider, a button); a group label only where
+    /// <see cref="IsGroupLabel"/> lists the section. Rows carry their tooltip (<see cref="OptionTooltips"/>, else the
+    /// note); a row greyed when the layout is built (<paramref name="boolLocks"/> and the other lock arrays, indexed as the
+    /// tab's options) gets the client's grey one-line text with the reason under it. Sections with no shown options are
+    /// omitted.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
         bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
-        bool lobbyBackup = false)
+        bool lobbyBackup = false, string[] boolLocks = null, string[] intLocks = null, string[] sliderLocks = null,
+        string[] choiceLocks = null)
     {
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
-        int kb = 0, ki = 0, sec = 0;
-        bool clientStyle = ClientStyle(tab);
-        void Row(OwnRow row, string key, string note)
+        int kb = 0, ki = 0;
+        bool started = false, afterLabel = false;
+        void Block()
         {
-            if (clientStyle) { rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note }); return; }
-            rows.Add(row);
-            rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), note));
+            if (started && !afterLabel) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+            started = true;
+            afterLabel = false;
         }
+        void Row(OwnRow row, string key, string note, string lockText)
+        {
+            rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note });
+            if (lockText != null) rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), lockText));
+        }
+        bool ChoiceShown(in ChoiceOption c) =>
+            choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)];
+        string ChoiceLock(in ChoiceOption c) => choiceLocks?[TabChoiceIndexOf(meta.Choices, c.Key)];
         for (int i = 0; i < PageSections.Length; i++)
         {
             if (PageSections[i].Tab != tab) continue;
             string header = PageSections[i].Header;
-            int startB = kb, startI = ki, count = 0;
+            int startB = kb, startI = ki, nChecks = 0, nChoices = 0, nSliders = 0, nButtons = 0;
             var items = PageSections[i].Items;
             for (int j = 0; j < items.Length; j++)
             {
                 if (items[j].Bool.HasValue)
                 {
-                    if (shown == null || shown[kb]) count++;
+                    if (shown == null || shown[kb]) nChecks++;
                     kb++;
                 }
-                else if (items[j].Int.HasValue)
+                else if (items[j].Int is { } x)
                 {
-                    if (shownInts == null || shownInts[ki]) count++;
+                    if (shownInts == null || shownInts[ki]) { if (x.Kind == IntKind.Dropdown) nChoices++; else nSliders++; }
                     ki++;
                 }
             }
             var sliders = SlidersForSection(tab, header);
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
-                    if (sliderShown == null || sliderShown[TabSliderIndexOf(meta.Sliders, sliders[j].Key)]) count++;
+                    if (sliderShown == null || sliderShown[TabSliderIndexOf(meta.Sliders, sliders[j].Key)]) nSliders++;
             var inlineChoices = ChoicesForSection(tab, header);
             for (int j = 0; j < inlineChoices.Length; j++)
-            {
-                var c = inlineChoices[j];
-                if (choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) count++;
-            }
+                if (ChoiceShown(inlineChoices[j])) nChoices++;
             var acts = includeActions ? ActionsForSection(tab, header) : null;
             if (acts != null)
                 for (int j = 0; j < acts.Length; j++)
-                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) count++;
-            if (count == 0) continue;
+                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) nButtons++;
+            if (nChecks + nChoices + nSliders + nButtons == 0) continue;
 
-            if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-            if (!clientStyle) rows.Add(new OwnRow(OwnRowKind.Header, null, header));
-            int bi = startB, ii = startI;
-            for (int j = 0; j < inlineChoices.Length; j++)
+            if (IsGroupLabel(tab, header))
             {
-                var c = inlineChoices[j];
-                if (!c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note);
+                if (started) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+                rows.Add(new OwnRow(OwnRowKind.Header, null, header));
+                started = afterLabel = true;
             }
-            for (int j = 0; j < items.Length; j++)
+            if (nChecks > 0)
             {
-                if (items[j].Bool is { } o)
+                Block();
+                for (int j = 0, bi = startB; j < items.Length; j++)
                 {
+                    if (items[j].Bool is not { } o) continue;
                     int idx = bi++;
                     if (shown != null && !shown[idx]) continue;
-                    Row(new OwnRow(OwnRowKind.Check, o.Control, o.Label), o.Key, o.Note);
+                    Row(new OwnRow(OwnRowKind.Check, o.Control, o.Label), o.Key, o.Note, boolLocks?[idx]);
                 }
-                else if (items[j].Int is { } x)
+            }
+            if (nChoices > 0)
+            {
+                Block();
+                for (int j = 0; j < inlineChoices.Length; j++)
                 {
-                    int idx = ii++;
-                    if (shownInts != null && !shownInts[idx]) continue;
-                    Row(x.Kind == IntKind.Dropdown
-                        ? new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl)
-                        : new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step), x.Key, x.Note);
+                    var c = inlineChoices[j];
+                    if (!c.Leading || !ChoiceShown(c)) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note, ChoiceLock(c));
                 }
+                for (int j = 0, ii = startI; j < items.Length; j++)
+                {
+                    if (items[j].Int is not { } x) continue;
+                    int idx = ii++;
+                    if (x.Kind != IntKind.Dropdown || (shownInts != null && !shownInts[idx])) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl),
+                        x.Key, x.Note, intLocks?[idx]);
+                }
+                for (int j = 0; j < inlineChoices.Length; j++)
+                {
+                    var c = inlineChoices[j];
+                    if (c.Leading || !ChoiceShown(c)) continue;
+                    Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note, ChoiceLock(c));
+                }
+            }
+            for (int j = 0, ii = startI; j < items.Length; j++)
+            {
+                if (items[j].Int is not { } x) continue;
+                int idx = ii++;
+                if (x.Kind == IntKind.Dropdown || (shownInts != null && !shownInts[idx])) continue;
+                Block();
+                Row(new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step),
+                    x.Key, x.Note, intLocks?[idx]);
             }
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
                 {
                     var s = sliders[j];
-                    if (sliderShown != null && !sliderShown[TabSliderIndexOf(meta.Sliders, s.Key)]) continue;
-                    Row(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step), s.Key,
-                        SliderNoteText(s, s.Default));
+                    int idx = TabSliderIndexOf(meta.Sliders, s.Key);
+                    if (sliderShown != null && !sliderShown[idx]) continue;
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step), s.Key, s.Note,
+                        sliderLocks?[idx]);
                 }
-            for (int j = 0; j < inlineChoices.Length; j++)
-            {
-                var c = inlineChoices[j];
-                if (c.Leading || (choiceShown == null ? c.IsDynamicInt : !choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)])) continue;
-                Row(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items), c.Key, c.Note);
-            }
             if (acts != null)
                 for (int j = 0; j < acts.Length; j++)
                 {
                     var a = acts[j];
                     if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
-                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note);
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         }
-        if (lobbyBackup && BackupActions.Length > 0)
-        {
-            for (int pass = 0; pass < LobbyHeaders.Length; pass++)
-            {
-                bool started = false;
+        if (lobbyBackup)
+            for (int pass = 0; pass < LobbyPasses; pass++)
                 for (int j = 0; j < BackupActions.Length; j++)
                 {
                     var a = BackupActions[j];
                     if (LobbyPass(a.Key) != pass) continue;
-                    if (!started)
-                    {
-                        if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-                        rows.Add(new OwnRow(OwnRowKind.Header, null, LobbyHeaders[pass]));
-                        started = true;
-                    }
-                    rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
-                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                    Block();
+                    Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
-            }
-        }
         return rows.ToArray();
     }
+
+    /// <summary>The own sections that keep a group label above their rows, as the client's Battle Text page labels its
+    /// Damage Text and Damage Taken groups; every other section is set apart by a line only.</summary>
+    public static bool IsGroupLabel(OwnOptionTab tab, string header) => (tab, header) switch
+    {
+        (OwnOptionTab.Combat, "Skill Effects") or (OwnOptionTab.Windows, "NPC Talk") or (OwnOptionTab.Notifications, "Alert On")
+            or (OwnOptionTab.Lighting, "Path Tracing") or (OwnOptionTab.Accessibility, "Text")
+            or (OwnOptionTab.Accessibility, "Text-to-Speech") or (OwnOptionTab.Accessibility, "Vision and Motion") => true,
+        _ => false,
+    };
 
     /// <summary>A growing OwnRow array: a List&lt;OwnRow&gt; is a CoreLib generic over this assembly's value type, which
     /// no precompiled image holds (its first use JIT-compiled 8 methods in the first options open).</summary>
@@ -1804,22 +1838,14 @@ public static class ExperimentalOptionPage
         }
     }
 
-    /// <summary>The note field under a check box, slider, dropdown or button.</summary>
+    /// <summary>The grey one-line text under a row greyed by a lock, with the reason.</summary>
     public static string NoteName(string control) => control + "Note";
 
-    /// <summary>Tabs laid out as the client lays out its pages (no section headers, no text under a row, tooltips
-    /// instead): the Sound tab and its Output page so far.</summary>
-    public static bool ClientStyle(OwnOptionTab tab) => tab is OwnOptionTab.Sound or OwnOptionTab.SoundOutput;
-
-    /// <summary>The label field beside a dropdown or slider.</summary>
+    /// <summary>The label field beside a dropdown or above a slider.</summary>
     public static string LabelName(string control) => control + "Label";
 
-    /// <summary>The value readout field beside an integer slider.</summary>
-    public static string ValueName(string control) => control + "Value";
-
-    /// <summary>Formatted note text for a float slider showing its current value and unit.</summary>
-    public static string SliderNoteText(in SliderOption s, float value) =>
-        $"{(int)MathF.Round(value)}{s.Unit}. {s.Note}";
+    /// <summary>A float slider's label with its value, as the client's sliders show theirs ("Background volume: 40%").</summary>
+    public static string SliderLabelText(in SliderOption s, float value) => $"{s.Label}: {(int)MathF.Round(value)}{s.Unit}";
 
     /// <summary>Default numeric value of a float slider key.</summary>
     public static float DefaultNumber(string key)

@@ -234,6 +234,14 @@ public class GameOptionDialogTests
     }
 
     /// <summary>Opens the page that shows <paramref name="tab"/>'s rows, by its movie index, and returns that index.</summary>
+    /// <summary>The rows of one section, in page order: the section's controls (most sections draw no group label).</summary>
+    internal static List<OwnRow> SectionRows(IReadOnlyList<OwnRow> rows, OwnOptionTab tab, string header)
+    {
+        var set = ExperimentalOptionPage.SectionControls(tab, header);
+        Assert.That(set, Is.Not.Empty, $"{tab} has a section {header}");
+        return rows.Where(r => r.Kind != OwnRowKind.Note && r.Name != null && set.Contains(r.Name)).ToList();
+    }
+
     internal static int Show(GameOptionDialog d, OwnOptionTab tab)
     {
         int index = d.MovieIndexOf(d.PageOf(tab));
@@ -314,34 +322,12 @@ public class GameOptionDialogTests
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(t.Selected["m_rtAo"], Is.True);
         Assert.That(t.Enabled["m_dayNight"], Is.True);
-        Assert.That(t.Text["m_rtShadowsNote"], Does.EndWith("Applies on the next map."));
-        Assert.That(t.Text["m_dayNightNote"], Does.EndWith("Applies on the next map."));
+        Assert.That(t.Text.GetValueOrDefault("m_rtShadowsNote") + t.Text.GetValueOrDefault("m_dayNightNote"), Is.Empty,
+            "no note under a free row: its text is the tooltip");
+        Assert.That(gfx.Rows.First(r => r.Name == "m_dayNight").Tip, Is.EqualTo(OptionTooltips.Of("day_night")).And.Not.Null);
         Assert.That(t.Selected["m_pathTracing"], Is.True);
         Assert.That(t.Enabled["m_pathTracing"], Is.False);
         Assert.That(t.Text["m_pathTracingNote"], Is.EqualTo("Set by the environment (MS2_PATH_TRACING)."));
-
-        foreach (var o in ExperimentalOptionPage.Options)
-            Assert.That(o.Note, Does.EndWith(o.Key switch
-            {
-                "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "ui_native_res" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "cursor_size" or "audio_mono" or "audio_device" or "tooltip_delay" or "streamer_mode"
-                    or "bg_frame_limit_on" or "night_mode"
-                    or "headphone_spatial_audio"
-                    or "frame_rate_loss"
-                    or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" or "screen_reader" or "reduce_ui_motion"
-                    or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "screenshot_details" or "screenshot_map_name" or "screenshot_shift_no_ui" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "camera_mouse_sensitivity" or "camera_mouse_invert_y" or "camera_pad_sensitivity" or "camera_pad_invert_y" or "pad_dead_zone" or "pad_rumble_strength" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
-                    or "meso_pickup_sum"
-                    or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth" or "responsive_rope" or "void_fall_fade"
-                    or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
-                    or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
-                    or MovementOptions.OriginalStickDeadzoneKey
-                    or "trade_summary"
-                    or "discord_presence" or "discord_hide_map" => "Applies at once.",
-                var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
-                "pad_radial" => "Applies at once.",
-                _ => "Applies on the next map.",
-            }), o.Key);
 
         // Cancel on Lighting
         Reopen(d, OwnOptionTab.Lighting);
@@ -395,8 +381,10 @@ public class GameOptionDialogTests
         var full = new OwnOptionSlice(OwnOptionTab.Lighting, new Store());
         var names = page.Rows.Select(r => r.Name ?? r.Text ?? "-").ToList();
         var fullNames = full.Rows.Select(r => r.Name ?? r.Text ?? "-").ToList();
-        Assert.That(fullNames, Does.Contain("m_ptRayReconstruction").And.Contain("m_ptRrUpscaleNote"));
-        Assert.That(names, Is.EqualTo(fullNames.Where(n => !n.StartsWith("m_ptR")).ToList()));
+        Assert.That(fullNames, Does.Contain("m_ptRayReconstruction").And.Contain("m_ptRrUpscale"));
+        Assert.That(names.Where(n => n != "-"), Is.EqualTo(fullNames.Where(n => n != "-" && !n.StartsWith("m_ptR")).ToList()));
+        for (int i = 1; i < names.Count; i++)
+            Assert.That(names[i] == "-" && names[i - 1] == "-", Is.False, "a hidden block leaves no second line");
         Assert.That(page.Has("pt_ray_reconstruction"), Is.False);
         Assert.That(page.Has("pt_effect_glow"), Is.True);
 
@@ -433,16 +421,17 @@ public class GameOptionDialogTests
         Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
         Assert.That(t.Enabled["m_hdrPeakNits"], Is.True);
         Assert.That(t.Enabled["m_hdrPaperWhiteNits"], Is.False);
-        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+        Assert.That(t.Text["m_hdrPeakNitsLabel"], Is.EqualTo("HDR peak brightness: 1400 nits"));
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Is.EqualTo(""), "a free slider has no note");
         Assert.That(t.Text["m_hdrPaperWhiteNitsNote"], Is.EqualTo("Set by the environment (MS2_HDR_PAPER_WHITE_NITS)."));
 
-        // Live drag updates note text via Update() before OnCloseTab / OnSave
+        // Live drag updates the label's value via Update() before OnCloseTab / OnSave
         t.Values["m_hdrPeakNits"] = 1524f;   // snaps to 1500
         d.Update();
-        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1500 nits."), "slider note refreshes live while dragging");
+        Assert.That(t.Text["m_hdrPeakNitsLabel"], Does.EndWith(": 1500 nits"), "the slider label refreshes live while dragging");
         t.Values["m_hdrPeakNits"] = 1400f;
         d.Update();
-        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+        Assert.That(t.Text["m_hdrPeakNitsLabel"], Does.EndWith(": 1400 nits"));
 
         // Cancel drops slider edit
         t.Values["m_hdrPeakNits"] = 1600f;
@@ -586,12 +575,12 @@ public class GameOptionDialogTests
     public void FsrDropdownIsStillTheFirstRowOfThePerformanceSection()
     {
         var rows = ExperimentalOptionPage.BuildLayoutFor(OwnOptionTab.Performance);
-        int header = Array.FindIndex(rows, r => r.Kind == OwnRowKind.Header && r.Text == "Quality");
+        var quality = SectionRows(rows, OwnOptionTab.Performance, "Quality");
 
-        Assert.That(header, Is.GreaterThanOrEqualTo(0));
-        Assert.That(rows[header + 1].Name, Is.EqualTo("m_fsr"));
-        Assert.That(rows[header + 1].Kind, Is.EqualTo(OwnRowKind.Choice));
-        Assert.That(Array.FindIndex(rows, r => r.Name == "m_fsrSharpness"), Is.GreaterThan(header + 1));
+        Assert.That(quality[0].Name, Is.EqualTo("m_fsr"));
+        Assert.That(quality[0].Kind, Is.EqualTo(OwnRowKind.Choice));
+        int fsr = Array.FindIndex(rows, r => r.Name == "m_fsr");
+        Assert.That(Array.FindIndex(rows, r => r.Name == "m_fsrSharpness"), Is.GreaterThan(fsr));
     }
 
     /// <summary>Accessibility dropdown choices on the Interface tab fill, save changed values only, drop changes on Cancel,
@@ -717,10 +706,11 @@ public class GameOptionDialogTests
         Assert.That(iface.Value("screenshot_map_name"), Is.False);
         Assert.That(iface.Value("screenshot_shift_no_ui"), Is.True);
         Assert.That(ExperimentalOptionPage.DefaultOf("screenshot_shift_no_ui"), Is.True);
-        // the rows sit under the Screenshots header, after the PNG row (each with its note row below it)
-        var names = iface.Rows.Where(r => r.Kind != OwnRowKind.Note).Select(r => r.Kind == OwnRowKind.Header ? "#" + r.Text : r.Name).ToList();
-        int at = names.IndexOf("#Screenshots");
-        Assert.That(names.GetRange(at, 5), Is.EqualTo(new[] { "#Screenshots", "m_screenshotPng", "m_screenshotDetails", "m_screenshotMapName", "m_screenshotShiftNoUi" }));
+        // the rows sit in the Screenshots section's one check run, after the PNG row
+        var names = iface.Rows.Select(r => r.Kind == OwnRowKind.Line ? "-" : r.Name).ToList();
+        int at = names.IndexOf("m_screenshotPng");
+        Assert.That(at, Is.GreaterThanOrEqualTo(0));
+        Assert.That(names.GetRange(at, 4), Is.EqualTo(new[] { "m_screenshotPng", "m_screenshotDetails", "m_screenshotMapName", "m_screenshotShiftNoUi" }));
         h.T.Selected["m_screenshotDetails"] = true;
         h.T.Selected["m_screenshotMapName"] = true;
         h.T.Selected["m_screenshotShiftNoUi"] = false;
@@ -1214,7 +1204,7 @@ public class GameOptionDialogTests
         Assert.That(battle.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
         Assert.That(battle.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
         Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(SectionRows(battle.Rows, OwnOptionTab.Combat, "Combat").Any(r => r.Name == "m_quickslotUnusableCues"), Is.True);
         h.T.Selected["m_quickslotUnusableCues"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { $"{CombatOptions.QuickslotUnusableCuesKey}=True" }));
@@ -3426,9 +3416,23 @@ public class GameOptionDialogTests
                 $"key '{key}' ({ctrl}) must appear on exactly one tab ({expectedTab}), found on [{string.Join(",", owningPages)}]");
         }
 
-        // Verify section header order per tab
+        // Verify the section order per tab; a group label only on the listed sections
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
-        Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Display" }));
+        void SectionsInOrder(OwnOptionTab tab, params string[] headers)
+        {
+            var rows = d.ExtrasOf(tab).Rows;
+            int last = -1;
+            foreach (var header in headers)
+            {
+                var first = SectionRows(rows, tab, header).FirstOrDefault();
+                Assert.That(first.Name, Is.Not.Null, $"{tab}: section {header} has a row");
+                int at = rows.ToList().IndexOf(first);
+                Assert.That(at, Is.GreaterThan(last), $"{tab}: section {header} follows the one before");
+                last = at;
+            }
+            Assert.That(HeadersOf(tab), Is.EqualTo(headers.Where(x => ExperimentalOptionPage.IsGroupLabel(tab, x))), $"{tab}: group labels");
+        }
+        SectionsInOrder(OwnOptionTab.Graphics, "Frame rate", "Display");
         // Sound and its Output entry are laid out as the client's Sound page: no headers and no notes, a line between
         // sections, each row's description in its tooltip
         foreach (var tab in new[] { OwnOptionTab.Sound, OwnOptionTab.SoundOutput })
@@ -3439,18 +3443,22 @@ public class GameOptionDialogTests
                 Is.True, $"every {tab} row has a tooltip");
         }
         Assert.That(d.ExtrasOf(OwnOptionTab.SoundOutput).Rows.Where(r => OwnOptionSlice.IsValueRow(r.Kind)).Select(r => r.Name),
-            Is.EqualTo(new[] { "m_audioDevice", "m_audioMono", "m_headphoneSpatialAudio" }), "Output: device, mono, then headphones");
-        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display" }), "Interface keeps only its display rows");
-        Assert.That(HeadersOf(OwnOptionTab.Accessibility), Is.EqualTo(new[] { "Text", "Text-to-Speech", "Vision and Motion" }));
-        Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Damage text" }));
+            Is.EqualTo(new[] { "m_audioMono", "m_audioDevice", "m_headphoneSpatialAudio" }),
+            "Output: its check box, then the device dropdown, then the Headphones section");
+        SectionsInOrder(OwnOptionTab.Camera, "Camera");
+        SectionsInOrder(OwnOptionTab.Interface, "Display");
+        Assert.That(d.ExtrasOf(OwnOptionTab.Interface).Rows.Where(r => OwnOptionSlice.IsValueRow(r.Kind))
+            .All(r => ExperimentalOptionPage.SectionControls(OwnOptionTab.Interface, "Display").Contains(r.Name)), Is.True,
+            "Interface keeps only its display rows");
+        SectionsInOrder(OwnOptionTab.Accessibility, "Text", "Text-to-Speech", "Vision and Motion");
+        SectionsInOrder(OwnOptionTab.Battle, "Damage text");
         Assert.That(d.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == ExperimentalOptionPage.ControlOf("damage_text_scale")), Is.True, "Battle keeps the damage text size");
-        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Trade" }));
-        Assert.That(HeadersOf(OwnOptionTab.Lighting), Is.EqualTo(new[] { "Lighting", "Path Tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Combat), Is.EqualTo(new[] { "Combat", "Skill Effects" }));
-        Assert.That(HeadersOf(OwnOptionTab.Windows), Is.EqualTo(new[] { "Windows", "NPC Talk" }));
-        Assert.That(HeadersOf(OwnOptionTab.Notifications), Is.EqualTo(new[] { "Notifications", "Alert On" }));
-        Assert.That(HeadersOf(OwnOptionTab.Performance), Is.EqualTo(new[] { "Frame rate", "Quality" }));
+        SectionsInOrder(OwnOptionTab.Community, "Trade");
+        SectionsInOrder(OwnOptionTab.Lighting, "Lighting", "Path Tracing");
+        SectionsInOrder(OwnOptionTab.Combat, "Combat", "Skill Effects");
+        SectionsInOrder(OwnOptionTab.Windows, "Windows", "NPC Talk");
+        SectionsInOrder(OwnOptionTab.Notifications, "Notifications", "Alert On");
+        SectionsInOrder(OwnOptionTab.Performance, "Frame rate", "Quality");
         Assert.That(ExperimentalOptionPage.LabelOf("frame_rate_loss"), Is.EqualTo("Show packet loss on the frame rate meter"));
         Assert.That(ExperimentalOptionPage.NoteOf("frame_rate_loss"), Is.EqualTo("Share of sent data that was resent. Applies at once."));
 
@@ -3463,7 +3471,6 @@ public class GameOptionDialogTests
         var simpleTabs = new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Lighting, OwnOptionTab.Backup, OwnOptionTab.Screenshots, OwnOptionTab.Housing };
         foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(true);
-        Assert.That(HeadersOf(OwnOptionTab.Graphics).TakeLast(3), Is.EqualTo(new[] { "Settings backup", "Bug report", "Setup" }));
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup.Concat(bugReport).Concat(setupButtons)), "lobby: backup and bug report on Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "lobby: not on Interface");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Lighting)), Is.Empty, "lobby: not on Lighting");
@@ -3471,9 +3478,7 @@ public class GameOptionDialogTests
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Screenshots)), Is.Empty, "lobby: not on Screenshots");
         foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(false);
-        Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Settings backup"), "in game: back off Graphics");
-        Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Bug report"), "in game: bug report off Graphics");
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty, "in game: backup and bug report off Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "in game: none on Interface");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Backup)),
             Is.EqualTo(backup.Concat(new[] { "m_bugReportCopy", "m_openLogFolder" }).Concat(setupButtons)), "in game: Backup & Support");
@@ -3687,17 +3692,14 @@ public class GameOptionDialogTests
             Assert.That(lobbyGfx.Has(key), Is.True, "lobby: Graphics shows " + key);
         }
         var gfxRows = lobbyGfx.Rows.ToList();
-        int backup = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Settings backup");
-        int bug = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Bug report");
+        int exportRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings");
         int copyRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_bugReportCopy");
         int importRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings");
-        Assert.That(backup, Is.GreaterThanOrEqualTo(0));
-        Assert.That(bug, Is.GreaterThan(importRow), "Bug report section follows Settings backup");
-        Assert.That(copyRow, Is.GreaterThan(bug));
-        int setup = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Setup");
+        Assert.That(exportRow, Is.GreaterThanOrEqualTo(0));
+        Assert.That(copyRow, Is.GreaterThan(importRow), "the bug report buttons follow the settings backup");
         int quickRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_quickSetup");
-        Assert.That(setup, Is.GreaterThan(copyRow), "Setup section follows Bug report");
-        Assert.That(quickRow, Is.GreaterThan(setup));
+        Assert.That(quickRow, Is.GreaterThan(copyRow), "the setup button follows the bug report");
+        Assert.That(gfxRows.Any(r => r.Kind == OwnRowKind.Header), Is.False, "no group labels on Graphics");
         Assert.That(ExperimentalOptionPage.LobbyPass("quick_setup"), Is.EqualTo(2));
         Assert.That(ExperimentalOptionPage.LobbyPass("import_settings"), Is.EqualTo(0));
         Assert.That(ExperimentalOptionPage.LobbyPass("open_log_folder"), Is.EqualTo(1));
@@ -3722,15 +3724,13 @@ public class GameOptionDialogTests
 
         var cam = d.ExtrasOf(OwnOptionTab.GamePad);
         var rows = cam.Rows.ToList();
-        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Gamepad");
-        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Gamepad page has a Gamepad section");
         Assert.That(d.ExtrasOf(OwnOptionTab.Camera).Rows.Any(r => r.Name == "m_padDeadZone"), Is.False, "the pad rows left Camera");
-        var controller = rows.Skip(header + 1).TakeWhile(r => r.Kind != OwnRowKind.Header).Select(r => r.Name).ToList();
+        var controller = SectionRows(rows, OwnOptionTab.GamePad, "Gamepad").Select(r => r.Name).ToList();
         Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength" }),
             "the pad rows sit on the Gamepad page with or without the pad feature");
         Assert.That(controller.Contains(ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature), "the pad buttons entry needs the pad key page");
         Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature));
-        Assert.That(rows.Any(r => r.Name == ExperimentalOptionPage.NoteName(ExperimentalOptionPage.PadKeysControl)), Is.EqualTo(padFeature), "no orphan note either");
+        Assert.That(rows.Any(r => r.Name == ExperimentalOptionPage.NoteName(ExperimentalOptionPage.PadKeysControl)), Is.False, "a button has no note row");
         Assert.That(cam.Has(ExperimentalOptionPage.PadKeysAction), Is.EqualTo(padFeature));
         Assert.That(ExperimentalOptionPage.Actions.Select(a => a.Key), Has.No.Member(ExperimentalOptionPage.PadKeysAction), "no settings backup button");
 
@@ -3769,14 +3769,14 @@ public class GameOptionDialogTests
         dlg.OnLoadComplete();
         var iface = dlg.ExtrasOf(OwnOptionTab.Housing);
         var rows = iface.Rows.ToList();
-        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Housing");
-        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Housing page has a Housing section");
+        var housing = SectionRows(rows, OwnOptionTab.Housing, "Housing");
+        Assert.That(housing, Is.Not.Empty, "the Housing page has a Housing section");
         Assert.That(dlg.ExtrasOf(OwnOptionTab.Interface).Has("import_house_layout"), Is.False, "the house buttons left Interface");
         foreach (var (key, control) in new[] { ("export_house_layout", "m_exportHouseLayout"), ("import_house_layout", "m_importHouseLayout"), ("clear_house_layout", "m_clearHouseLayout") })
         {
             Assert.That(iface.Has(key), Is.True, key);
             Assert.That(exp.Has(key), Is.False, key + " not on Experimental");
-            Assert.That(rows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == control), Is.GreaterThan(header), control);
+            Assert.That(housing.Any(r => r.Kind == OwnRowKind.Button && r.Name == control), Is.True, control);
         }
         Assert.That(iface.OnMovieCall("OnOwnAction", new object[] { "m_importHouseLayout" }), Is.EqualTo(1));
         Assert.That(store.Actions, Is.EqualTo(new[] { "import_house_layout" }));
@@ -3835,49 +3835,6 @@ public class GameOptionDialogTests
         Assert.That(d2.ExtrasOf(OwnOptionTab.Accessibility).Value("readable_font"), Is.EqualTo(!fontDefault));
     }
 
-    /// <summary>A section's reset asks first; "no" changes nothing, "yes" puts every row of that section (and only that
-    /// section) back to its default as a pending change. Rows of other sections and greyed rows keep their values.</summary>
-    [Test]
-    public void OwnSectionResetAsksThenResetsThatSectionOnly()
-    {
-        bool fontDefault = ExperimentalOptionPage.DefaultOf("readable_font");
-        bool notices = ExperimentalOptionPage.DefaultOf("tts_notices");
-        bool chat = ExperimentalOptionPage.DefaultOf("tts_chat");
-        var store = new Store
-        {
-            Values = { ["readable_font"] = !fontDefault, ["tts_notices"] = !notices, ["tts_chat"] = !chat, ["tts"] = true },
-            Locks = { ["tts_chat"] = "Locked." },
-        };
-        var (d, h, acc, _, _) = OpenWithBoth(13, store);
-        var t = h.T;
-        Show(d, OwnOptionTab.Accessibility);
-
-        Assert.That(d.Call("OnOwnSectionReset", "Text-to-Speech"), Is.True);
-        Assert.That(h.TextBoxes, Has.Count.EqualTo(1));
-        var box = h.TextBoxes[0];
-        Assert.That(box.Type, Is.EqualTo(1), "a yes/no box");
-        Assert.That(box.Text, Does.Contain("Text-to-Speech"));
-        Assert.That(box.Listener, Is.SameAs(acc));
-        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!notices), "nothing changes before the answer");
-
-        h.Log.Clear();
-        acc.Answer(box.Tag, 1);   // no
-        Assert.That(h.Log, Does.Contain("next box"));
-        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(!notices));
-        Assert.That(h.Log, Does.Not.Contain("apply True"));
-
-        acc.Answer(box.Tag, 0);   // yes
-        Assert.That(t.Selected["m_ttsNotices"], Is.EqualTo(notices));
-        Assert.That(t.Selected["m_tts"], Is.EqualTo(ExperimentalOptionPage.DefaultOf("tts")));
-        Assert.That(t.Selected["m_ttsChat"], Is.EqualTo(!chat), "a greyed row keeps its value");
-        Assert.That(t.Selected["m_readableFont"], Is.EqualTo(!fontDefault), "another section keeps its value");
-        Assert.That(h.Log, Does.Contain("apply True"));
-        Assert.That(store.Saves, Is.Empty);
-        d.Call("OnSave");
-        Assert.That(store.Saves, Does.Contain($"tts_notices={notices}"));
-        Assert.That(store.Saves, Does.Not.Contain($"readable_font={fontDefault}"));
-    }
-
     /// <summary>The client's own boxes still answer through the page's OnMessage when they come back via Answer.</summary>
     [Test]
     public void PageAnswerPassesClientTagsToOnMessage()
@@ -3893,22 +3850,6 @@ public class GameOptionDialogTests
         public readonly List<(string, int)> Messages = new();
         public RecordingPage() : base(99, 99) { }
         public override void OnMessage(string tag, int answer) => Messages.Add((tag, answer));
-    }
-
-    /// <summary>Every section with a check box, slider or dropdown offers a reset; button-only sections do not.</summary>
-    [Test]
-    public void SectionResetOnlyWhereTheSectionHasValues()
-    {
-        var rows = new List<OwnRow>
-        {
-            new(OwnRowKind.Header, null, "A"), new(OwnRowKind.Check, "m_a", "a"), new(OwnRowKind.Note, "m_aNote", "n"),
-            new(OwnRowKind.Line, null, null),
-            new(OwnRowKind.Header, null, "B"), new(OwnRowKind.Button, "m_b", "b"),
-            new(OwnRowKind.Header, null, "C"), new(OwnRowKind.Slider, "m_c", "c"),
-        };
-        Assert.That(OwnOptionSlice.SectionHasValues(rows, 0), Is.True);
-        Assert.That(OwnOptionSlice.SectionHasValues(rows, 4), Is.False);
-        Assert.That(OwnOptionSlice.SectionHasValues(rows, 6), Is.True);
     }
 
     /// <summary>The search needs every word somewhere in the label, the note or the section name, ignoring case.</summary>

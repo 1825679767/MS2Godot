@@ -360,7 +360,7 @@ public class GameOptionTests
         Assert.That(c.GetText("m_pathTracingNote"), Is.EqualTo("Needs an NVIDIA GPU with ray tracing."));
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.True);
-        Assert.That(c.GetText("m_dayNightNote"), Does.Contain("next map"));
+        Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_dayNightNote", -1)), Is.True, "no note under a row with no lock");
         Assert.That(h.RT.Errors, Is.Empty, "opening our pages must produce no AS3 runtime errors");
 
         // Every row's label and note fit on one line on its target tab, and the buttons dispatch their actions
@@ -376,13 +376,14 @@ public class GameOptionTests
             if (!map.TryGetValue(index, out var at)) continue;   // a page the dialog does not show here
             SelectAt(h, at.Opt, at.Cat);
             Assert.That(d.Tab, Is.EqualTo(index), $"selected {tab}");
-            // a client-style tab (Sound) shows a row's description as its control's hover tooltip, not a note under it
-            bool clientStyle = ExperimentalOptionPage.ClientStyle(tab);
+            // every row shows its description as the client's hover tooltip (a slider's on the hover area over its
+            // label); a note sits under a locked row only, on one line
             string TipOf(string control) => h.Get(h.Invoke(h.Entity, "getTabChild", control, -1), "_tooltipData") is AsObject t
                 ? Rt.ToString(h.Get(t, "text")) : null;   // the component keeps what set tooltipData was given here
-            void Fits(string key, string control)
+            void Fits(string key, string control, bool slider = false)
             {
-                if (clientStyle) { Assert.That(TipOf(control), Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), key + " tooltip"); return; }
+                Assert.That(TipOf(slider ? GameOptionController.TipAreaName(control) : control),
+                    Is.Not.Null.And.Not.Empty.And.Not.EqualTo("null"), key + " tooltip");
                 var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(control), -1);
                 if (Rt.IsNullish(note)) return;
                 Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), key + " note fits");
@@ -398,18 +399,14 @@ public class GameOptionTests
             foreach (var s in ExperimentalOptionPage.Sliders)
             {
                 if (ExperimentalOptionPage.TabOf(s.Key) != tab || !slice.Has(s.Key)) continue;
-                Fits(s.Key, s.Control);
-                Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
+                Fits(s.Key, s.Control, slider: true);
+                Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(ExperimentalOptionPage.SliderLabelText(s, s.Default)));
                 Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
             }
             foreach (var o in ExperimentalOptionPage.IntOptions)
             {
                 if (ExperimentalOptionPage.TabOf(o.Key) != tab || !slice.Has(o.Key)) continue;
-                // a slider's tooltipData is its value bubble (SliderEx useTooltip), so a client-style slider row has
-                // no description tip yet, only no note under it
-                if (clientStyle && o.Kind == ExperimentalOptionPage.IntKind.Slider)
-                    Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1)), Is.True, o.Key + " has no note");
-                else Fits(o.Key, o.Control);
+                Fits(o.Key, o.Control, slider: o.Kind == ExperimentalOptionPage.IntKind.Slider);
                 Assert.That(h.Invoke(h.Entity, "getTabChild", o.Control, -1), Is.Not.Null, o.Key + " control built");
             }
             foreach (var ch in ExperimentalOptionPage.Choices)
@@ -477,7 +474,7 @@ public class GameOptionTests
         long idleBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
         Assert.That(idleBytes, Is.Zero, "idle Update() on the open HDR Monitor page allocates 0 bytes");
 
-        // Dragging the real Flash slider thumb fires its change event and refreshes the note live
+        // Dragging the real Flash slider thumb fires its change event and refreshes the label's value live
         var slider = h.Invoke(h.Entity, "getTabChild", "m_hdrPeakNits", -1) as AsDisplayObject;
         Assert.That(slider, Is.Not.Null);
         // Scroll m_hdrPeakNits into the visible 524px viewport so m_container's mask does not clip mouse input
@@ -511,7 +508,7 @@ public class GameOptionTests
         Assert.That(draggedVal, Is.GreaterThan(HdrDisplay.DefaultPeakNits), "dragging thumb moved slider value");
         host.Dialog.Update();
         float snapped = HdrDisplay.Snap(draggedVal, HdrDisplay.PeakMinNits, HdrDisplay.PeakMaxNits, HdrDisplay.PeakStepNits, HdrDisplay.DefaultPeakNits);
-        Assert.That(c.GetText("m_hdrPeakNitsNote"), Does.StartWith($"{(int)snapped} nits."), "live slider note refreshed on Flash event");
+        Assert.That(c.GetText("m_hdrPeakNitsLabel"), Does.EndWith($": {(int)snapped} nits"), "live slider label refreshed on Flash event");
 
         // Once settled, idle Update() returns to 0 bytes
         long settledBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
@@ -519,7 +516,8 @@ public class GameOptionTests
     }
 
     /// <summary>Every tab that grows past 524px activates m_scrollBar and scrolls its bottommost port-added rows cleanly
-    /// into the visible viewport across Interface, Battle, Community, Graphics and Sound.</summary>
+    /// into the visible viewport across Interface, Battle, Community, Graphics and Sound; Combat and Community, at the
+    /// client's row pitch, have the scrollbar only when they overflow.</summary>
     [Test]
     [GameData]
     public void EnhancedTabsEnableScrollbarAndScrollToBottomSection()
@@ -554,16 +552,14 @@ public class GameOptionTests
         Assert.That(ifaceTabY + Rt.ToNumber(h.Get(lastRow, "y")), Is.InRange(0, 505), "scrolling brings the last Interface row into view");
         Assert.That(h.Invoke(h.Entity, "getTabChild", "m_windowAnimation", -1), Is.Null, "the window rows moved to Windows");
 
-        // Windows (Game -> cat 7): taller than the view, the dropdown right of its label
+        // Windows (Game -> cat 7): the dropdown right of its label
         Select(0, 7);
         int windowsAt = host.Dialog.MovieIndexOf(host.Dialog.PageOf(OwnOptionTab.Windows));
         Assert.That(host.Dialog.Tab, Is.EqualTo(windowsAt));
-        var windowsTab = h.Invoke(h.Entity, "getTabComponent", windowsAt);
-        Assert.That(Rt.ToNumber(h.Get(windowsTab, "height")), Is.GreaterThan(524), "Windows exceeds 524px");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Windows");
         var motionDd = h.Invoke(h.Entity, "getTabChild", "m_windowAnimation", -1);
-        var snapBox = h.Invoke(h.Entity, "getTabChild", "m_windowEdgeSnap", -1);
-        Assert.That(Rt.ToNumber(h.Get(motionDd, "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(snapBox, "x")) + 120.0),
+        var motionLabel = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.LabelName("m_windowAnimation"), -1);
+        Assert.That(Rt.ToNumber(h.Get(motionDd, "x")),
+            Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(motionLabel, "x")) + Rt.ToNumber(h.Get(motionLabel, "textWidth"))),
             "choice dropdown sits to the right of its left label");
 
 
@@ -582,11 +578,7 @@ public class GameOptionTests
         host.Movie.OnCallback("OnSave", Array.Empty<object>());
         Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Battle).ChoiceValue("damage_text_scale"), Is.EqualTo(2));
         Assert.That(h.Invoke(h.Entity, "getTabChild", "m_bossHpFormat", -1), Is.Null, "boss HP format moved to Combat");
-        var dmgFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberFormat"), -1);
-        Assert.That(Rt.ToNumber(h.Get(dmgFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(dmgFmtNote, "width")) - 4), "m_damageNumberFormat note fits");
         Assert.That(host.Movie.GetSelectedIndex("m_damageNumberFormat"), Is.EqualTo(0));
-        var spreadNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberSpread"), -1);
-        Assert.That(Rt.ToNumber(h.Get(spreadNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(spreadNote, "width")) - 4), "m_damageNumberSpread note fits");
         Assert.That(host.Movie.IsSelected("m_damageNumberSpread"), Is.False);
 
         // Combat (Game -> cat 6): scrolls to its last rows; boss HP format defaults to its first entry
@@ -594,17 +586,15 @@ public class GameOptionTests
         int combatAt = host.Dialog.MovieIndexOf(host.Dialog.PageOf(OwnOptionTab.Combat));
         Assert.That(host.Dialog.Tab, Is.EqualTo(combatAt));
         var combatTab = h.Invoke(h.Entity, "getTabComponent", combatAt);
-        Assert.That(Rt.ToNumber(h.Get(combatTab, "height")), Is.GreaterThan(524), "Combat exceeds 524px");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Combat");
-        var bossFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bossHpFormat"), -1);
-        Assert.That(Rt.ToNumber(h.Get(bossFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(bossFmtNote, "width")) - 4), "m_bossHpFormat note fits");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.EqualTo(Rt.ToNumber(h.Get(combatTab, "height")) > 524),
+            "m_scrollBar on Combat exactly when the page is taller than the pane");
         Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0));
 
         // Community (Game -> cat 4): scrolls to Trade summary at the bottom
         Select(0, 4);
         var commTab = h.Invoke(h.Entity, "getTabComponent", 5);
-        Assert.That(Rt.ToNumber(h.Get(commTab, "height")), Is.GreaterThan(524), "Community tab exceeds 524px");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Community");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.EqualTo(Rt.ToNumber(h.Get(commTab, "height")) > 524),
+            "m_scrollBar on Community exactly when the page is taller than the pane");
         h.Set(sb, "position", 10000.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double commTabY = Rt.ToNumber(h.Get(commTab, "y"));
@@ -925,7 +915,7 @@ public class GameOptionTests
 
     [Test]
     [GameData]
-    public void CombatPageNotesFitOnOneLine()
+    public void CombatPageRowsCarryTooltipsAndNoNotes()
     {
         var store = new Store();
         var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPages(store));
@@ -936,9 +926,9 @@ public class GameOptionTests
 
         foreach (var ctrl in new[] { "m_quickslotUnusableCues", "m_inactiveBarCooldowns", "m_cooldownReadyAlert" })
         {
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ctrl), -1);
-            Assert.That(Rt.IsNullish(note), Is.False, ctrl + " note exists");
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ctrl + " note fits");
+            Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ctrl), -1)), Is.True,
+                ctrl + " has no note: its text is the tooltip");
+            Assert.That(battle.Rows.First(r => r.Name == ctrl).Tip, Is.Not.Empty, ctrl + " tooltip");
         }
         Assert.That(battle.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
         Assert.That(battle.Has(CombatOptions.InactiveBarCooldownsKey), Is.True);
@@ -978,8 +968,8 @@ public class GameOptionTests
         SelectAt(h, 1, 0);   // the list keeps the last entry MapTabs opened, so pick Graphics itself
         Assert.That(host.Dialog.Tab, Is.EqualTo(host.Dialog.MovieIndex(6)), "Graphics");
 
-        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Graphics).Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Settings backup"),
-            Is.True, "lobby: Graphics has a Settings backup section");
+        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Graphics).Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"),
+            Is.True, "lobby: Graphics has the settings backup rows");
         var apply = h.Get(h.Entity, "m_apply");
         h.Set(apply, "enabled", false);
         var expBtn = h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1) as AsDisplayObject;
@@ -1083,7 +1073,9 @@ public class GameOptionTests
             Assert.That(dd, Is.Not.Null, ddName);
             Assert.That(Rt.ToNumber(h.Get(h.Get(dd, "m_dropdownAni"), "y")), Is.GreaterThan(Rt.ToNumber(h.Get(dd, "y"))), $"{ddName} list parked below the rows");
         }
-        Assert.That(Rt.ToNumber(h.Get(Child("m_textSize"), "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(Child("m_readableFont"), "x")) + 120.0),
+        var textSizeLabel = Child(ExperimentalOptionPage.LabelName("m_textSize"));
+        Assert.That(Rt.ToNumber(h.Get(Child("m_textSize"), "x")),
+            Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(textSizeLabel, "x")) + Rt.ToNumber(h.Get(textSizeLabel, "textWidth"))),
             "choice dropdown sits to the right of its left label");
         Assert.That(Child("m_pathTracing"), Is.Null, "Lighting rows stay on Lighting");
         var textSizeDd = Child("m_textSize");
@@ -1104,11 +1096,10 @@ public class GameOptionTests
     }
 
     /// <summary>The search bar sits between Defaults and Apply; it lists the matching rows of every page, dims the open
-    /// page's other rows and opens a picked row's page. Right-click or Delete on a row resets that row; a section's Reset
-    /// asks first.</summary>
+    /// page's other rows and opens a picked row's page. Right-click or Delete on a row resets that row.</summary>
     [Test]
     [GameData]
-    public void SearchBarAndRowAndSectionResets()
+    public void SearchBarAndRowResets()
     {
         var store = new Store();
         AccessibilityOptionPage acc = null;
@@ -1183,23 +1174,6 @@ public class GameOptionTests
         Tick(2);
         Assert.That(c.IsSelected("m_readableFont"), Is.False, "Delete put the row back to its default");
 
-        // section reset: a button on headers with values only; it asks first
-        var rows = acc.Rows;
-        int tts = -1, buttons = 0;
-        for (int r = 0; r < rows.Count; r++)
-        {
-            if (rows[r].Kind != OwnRowKind.Header) continue;
-            bool has = !Rt.IsNullish(Child("m_sectionReset" + r));
-            Assert.That(has, Is.EqualTo(OwnOptionSlice.SectionHasValues(rows, r)), rows[r].Text);
-            if (has) buttons++;
-            if (rows[r].Text == "Text-to-Speech") tts = r;
-        }
-        Assert.That(buttons, Is.GreaterThan(0));
-        Assert.That(tts, Is.GreaterThanOrEqualTo(0));
-        host.Log.Clear();
-        h.Invoke(Child("m_sectionReset" + tts), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
-        Tick(2);
-        Assert.That(host.Log, Does.Contain("pagetextbox 1 " + OptionPage.SectionResetTag + "Text-to-Speech"));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
@@ -2158,9 +2132,9 @@ public class GameOptionTests
         var gfxExtras = host.Dialog.ExtrasOf(OwnOptionTab.Graphics);
         Assert.That(gfxTab, Is.Not.Null);
         Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(MonitorChoice.Primary));
-        var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_monitor"), -1);
-        Assert.That(Rt.IsNullish(note), Is.False);
-        Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), "monitor note fits");
+        Assert.That(Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_monitor"), -1)), Is.True,
+            "no note: the monitor row's text is its tooltip");
+        Assert.That(gfxExtras.Rows.First(r => r.Name == "m_monitor").Tip, Is.Not.Empty);
 
         // Select Monitor 2 (row index 2 -> item index 1) and Apply.
         c.SetSelectedIndex("m_monitor", 2);

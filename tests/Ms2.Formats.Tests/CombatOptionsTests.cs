@@ -125,8 +125,9 @@ public class CombatOptionsTests
         dialog.OnLoadComplete();
         var battle = dialog.ExtrasOf(OwnOptionTab.Combat);
 
-        Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_lowHpUrgency"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.False, "no group label");
+        Assert.That(GameOptionDialogTests.SectionRows(battle.Rows, OwnOptionTab.Combat, "Combat")
+            .Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_lowHpUrgency"), Is.True);
 
         GameOptionDialogTests.Show(dialog, OwnOptionTab.Combat);
         Assert.That(host.T.Index["m_lowHpUrgency"], Is.EqualTo(2));
@@ -167,10 +168,13 @@ public class CombatOptionsTests
         dialog.OnLoadComplete();
         var battle = dialog.ExtrasOf(OwnOptionTab.Combat);
 
-        // Check boxes and dropdowns in the Combat group merge under ONE "Combat" header on Battle
-        Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Check && r.Name == "m_buffExpiringPulse"), Is.True);
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_bossDebuffFilter"), Is.True);
+        // Check boxes and dropdowns of the Combat group share one section (no group label): the checks first
+        var combat = GameOptionDialogTests.SectionRows(battle.Rows, OwnOptionTab.Combat, "Combat");
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.False);
+        int check = combat.FindIndex(r => r.Kind == OwnRowKind.Check && r.Name == "m_buffExpiringPulse");
+        int choice = combat.FindIndex(r => r.Kind == OwnRowKind.Choice && r.Name == "m_bossDebuffFilter");
+        Assert.That(check, Is.GreaterThanOrEqualTo(0));
+        Assert.That(choice, Is.GreaterThan(check), "check boxes before dropdowns");
 
         GameOptionDialogTests.Show(dialog, OwnOptionTab.Combat);
         Assert.That(host.T.Selected["m_buffExpiringPulse"], Is.True);
@@ -188,22 +192,15 @@ public class CombatOptionsTests
     }
 
     [Test]
-    public void CombatPageGroupsCombatOptionsUnderOneCombatHeaderDefaultOff()
+    public void CombatPageGroupsCombatOptionsInOneSectionDefaultOff()
     {
         var store = new FakeStore();
         var slice = new OwnOptionSlice(OwnOptionTab.Combat, store);
 
-        // Single "Combat" header containing both checkboxes and the cooldown-ready dropdown
-        var headers = slice.Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToList();
-        Assert.That(headers.Count(h => h == "Combat"), Is.EqualTo(1), "Combat checks and choices merge under one Combat header");
-
-        int combatIdx = -1, nextHeaderIdx = slice.Rows.Count;
-        for (int i = 0; i < slice.Rows.Count; i++)
-        {
-            if (slice.Rows[i].Kind == OwnRowKind.Header && slice.Rows[i].Text == "Combat") combatIdx = i;
-            else if (combatIdx >= 0 && slice.Rows[i].Kind == OwnRowKind.Header) { nextHeaderIdx = i; break; }
-        }
-        var combatControls = slice.Rows.Skip(combatIdx + 1).Take(nextHeaderIdx - combatIdx - 1)
+        // One Combat section (no group label) holding both check boxes and the cooldown-ready dropdown, with no line
+        // inside its check run
+        Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.False);
+        var combatControls = GameOptionDialogTests.SectionRows(slice.Rows, OwnOptionTab.Combat, "Combat")
             .Where(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice)
             .Select(r => r.Name)
             .ToList();
@@ -213,6 +210,10 @@ public class CombatOptionsTests
             "m_inactiveBarCooldowns",
             "m_cooldownReadyAlert",
         }));
+        var rows = slice.Rows.ToList();
+        int a = rows.FindIndex(r => r.Name == "m_quickslotUnusableCues"), b = rows.FindIndex(r => r.Name == "m_inactiveBarCooldowns");
+        Assert.That(rows.Skip(Math.Min(a, b)).Take(Math.Abs(b - a)).Any(r => r.Kind == OwnRowKind.Line), Is.False,
+            "one check run");
 
         // All default to off / index 0
         Assert.That(slice.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False);

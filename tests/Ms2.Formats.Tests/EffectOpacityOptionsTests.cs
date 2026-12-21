@@ -187,7 +187,9 @@ public class EffectOpacityOptionsTests
         Assert.That(tab.Index["m_partyEffectOpacity"], Is.EqualTo(3));
         Assert.That(tab.Index["m_otherEffectOpacity"], Is.EqualTo(5));
         Assert.That(tab.Index["m_partySupportZones"], Is.EqualTo(1));
-        Assert.That(tab.Text["m_partyEffectOpacityNote"], Does.EndWith("Applies at once."));
+        Assert.That(battle.Rows.First(r => r.Name == "m_partyEffectOpacity").Tip,
+            Is.EqualTo(OptionTooltips.Of("party_effect_opacity")).And.Not.Null, "the tooltip replaces the note");
+        Assert.That(tab.Text.GetValueOrDefault("m_partyEffectOpacityNote"), Is.Null.Or.Empty);
         Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel

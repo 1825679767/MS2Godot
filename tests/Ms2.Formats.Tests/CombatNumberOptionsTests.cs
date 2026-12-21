@@ -122,8 +122,12 @@ public class CombatNumberOptionsTests
         Assert.That(ExperimentalOptionPage.Options.Any(o => o.Key == "damage_number_spread"), Is.True);
         Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "boss_hp_format"), Is.True);
         Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "damage_number_format"), Is.True);
-        Assert.That(slice.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Damage text"), Is.EqualTo(1), "one Damage text group on Battle");
-        Assert.That(combat.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1), "one Combat group on the Combat page");
+        Assert.That(GameOptionDialogTests.SectionRows(slice.Rows, OwnOptionTab.Battle, "Damage text")
+            .Any(r => r.Name == "m_damageNumberSpread"), Is.True, "the Damage text section is on Battle");
+        Assert.That(GameOptionDialogTests.SectionRows(combat.Rows, OwnOptionTab.Combat, "Combat")
+            .Any(r => r.Name == "m_bossHpFormat"), Is.True, "the boss HP format is in the Combat section of the Combat page");
+        Assert.That(slice.Rows.Concat(combat.Rows).Any(r => r.Kind == OwnRowKind.Header && r.Text is "Damage text" or "Combat"),
+            Is.False, "neither section draws a group label");
         Assert.That(slice.Value("damage_number_spread"), Is.False, "spread defaults off");
         Assert.That(combat.ChoiceValue("boss_hp_format"), Is.EqualTo(0), "index 0 = Compact + % default-on");
 

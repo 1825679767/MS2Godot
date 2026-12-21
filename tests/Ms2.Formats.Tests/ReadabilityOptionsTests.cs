@@ -117,7 +117,8 @@ public class ReadabilityOptionsTests
         dialog.OnLoadComplete();
         var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Damage text"), Is.True);
+        Assert.That(GameOptionDialogTests.SectionRows(battle.Rows, OwnOptionTab.Battle, "Damage text")
+            .Any(r => r.Name == "m_damageTextScale"), Is.True, "in the Damage text section");
         Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_damageTextScale"), Is.True);
 
         var tab = host.T;
@@ -125,7 +126,8 @@ public class ReadabilityOptionsTests
         dialog.Call("OnTabInit", 4);
         Assert.That(tab.Index["m_damageTextScale"], Is.EqualTo(4));
         Assert.That(tab.Enabled["m_damageTextScale"], Is.True);
-        Assert.That(tab.Text["m_damageTextScaleNote"], Does.EndWith("Applies at once."));
+        Assert.That(tab.Text.GetValueOrDefault("m_damageTextScaleNote"), Is.Null.Or.Empty, "a free row has no note");
+        Assert.That(battle.Rows.First(r => r.Name == "m_damageTextScale").Tip, Is.EqualTo(OptionTooltips.Of("damage_text_scale")).And.Not.Null);
         Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel
