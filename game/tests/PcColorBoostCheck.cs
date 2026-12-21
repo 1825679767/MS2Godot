@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Ui.Skills;
+using Ms2Godot.Net;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/pc_color_boost.tscn, game data) of a PC's colour boost (<see cref="PcColorBoost"/>) on a body
+/// whose materials a texture override (<see cref="TextureOverrideEffect"/>, the freeze keep's part) swaps and frees while the
+/// boost runs. SetColorScale (util.cpp:717) writes every render object drawn at the time of the write, so:
+/// - a hit while the override is on, then the override's end before the boost's (it frees its copies): the next ticks write
+///   no freed material, the material put back shows the running scale, and the boost's end leaves every drawn material at 1;
+/// - a hit, then the override's start before the boost's end and its end after it: the override's copies show the running
+///   scale, the boost's end leaves them at 1, and the material put back at the override's end is at 1 too;
+/// - a tick with no swap allocates nothing.
+/// Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class PcColorBoostCheck : Node3D
+{
+    const string Items = "Resource/Model/Item", Freeze = "additional/freeze/eff_additional_freeze_keep.xml";
+    readonly List<string> fails = new();
+    void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    public override void _Ready() => Run();
+
+    /// <summary>The colour boost of every character-shader material the actor draws now (a pass chain counts each pass).</summary>
+    static void Drawn(Node n, List<(string Where, ShaderMaterial M)> into)
+    {
+        if (n is MeshInstance3D mi && mi.Mesh != null && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+                for (var p = mi.GetActiveMaterial(s) as ShaderMaterial; p != null; p = p.NextPass as ShaderMaterial)
+                    if (ModelBuilder.IsCharacterShader(p.Shader)) into.Add(($"{mi.Name}/{s}", p));
+        for (int c = 0; c < n.GetChildCount(); c++) Drawn(n.GetChild(c), into);
+    }
+
+    static float BoostOf(ShaderMaterial m)
+    {
+        using var v = m.GetShaderParameter(ShaderParam.ColorBoost);
+        return v.VariantType == Variant.Type.Nil ? 1f : (float)v.AsDouble();
+    }
+
+    /// <summary>Every drawn character material carries <paramref name="want"/>.</summary>
+    void AllAt(Node3D actor, float want, string when)
+    {
+        var drawn = new List<(string Where, ShaderMaterial M)>();
+        Drawn(actor, drawn);
+        Check(drawn.Count > 0, $"{when}: no drawn character material");
+        foreach (var (where, m) in drawn)
+            Check(Mathf.Abs(BoostOf(m) - want) < 1e-4f, $"{when}: {where} color_boost {BoostOf(m)}, want {want}");
+    }
+
+    /// <summary>A tick that throws (a freed material written) is a failure, not the end of the check.</summary>
+    bool Tick(PcColorBoost boost, double now, string when)
+    {
+        try { boost.Tick(now); return true; }
+        catch (ObjectDisposedException e) { Check(false, $"{when}: the tick wrote a freed material ({e.Message})"); return false; }
+    }
+
+    void NoneFreed(PcColorBoost boost, string when)
+    {
+        foreach (var m in boost.Materials) Check(GodotObject.IsInstanceValid(m), $"{when}: the boost still lists a freed material");
+    }
+
+    void Run()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var spec = ModelBuilder.SharedSpec(Settings.NifXml);
+        var builder = new ModelBuilder(spec, packs);
+        var effects = new EffectTable(packs);
+        EffectPart part = null;
+        var list = effects.Get(Freeze);
+        if (list != null) foreach (var p in list) if (p.TypeId == EffectSkipTable.TypeTextureOverride) { part = p; break; }
+        Check(part != null, $"{Freeze}: no texture override part");
+
+        // an item with character meshes as the body
+        Node3D actor = null;
+        foreach (var entry in packs.List(Items))
+        {
+            if (!entry.StartsWith("1/") || !entry.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)) continue;
+            ModelData md;
+            try { md = ModelData.Load(NifFile.Load(spec, packs.Read(Items, entry))); } catch { continue; }
+            var a = builder.Build(md, "Actor");
+            AddChild(a);
+            var probe = new List<(string, ShaderMaterial)>();
+            Drawn(a, probe);
+            if (probe.Count > 0) { actor = a; GD.Print($"pc color boost: the body is {entry} ({probe.Count} character materials)"); break; }
+            RemoveChild(a); a.Free();
+        }
+        Check(actor != null, "no item with a character mesh");
+        if (actor == null || part == null) { Done(); return; }
+        const double mid = PcHitFeedback.BoostDuration * 0.3, late = PcHitFeedback.BoostDuration * 0.6, end = 5.0;
+
+        // 1. the override is on at the hit and ends before the boost: its copies are freed while the boost lists them
+        {
+            var boost = new PcColorBoost();
+            var fx = TextureOverrideEffect.Make(part, actor, builder);
+            actor.AddChild(fx);
+            Check(fx.Swapped > 0, "1: the override swapped nothing");
+            boost.Hit(0, actor, null);
+            Tick(boost, mid, "1 mid");
+            Check(boost.Scale != 1f, "1: the boost is not running");
+            AllAt(actor, boost.Scale, "1 mid, override on");
+            actor.RemoveChild(fx);   // the part's end (Stop): its copies are freed
+            fx.Free();
+            Tick(boost, late, "1 after the override");
+            Tick(boost, late + 0.01, "1 after the override, again");
+            NoneFreed(boost, "1 after the override");
+            Check(boost.Scale != 1f, "1: the boost ended early");
+            AllAt(actor, boost.Scale, "1 after the override");
+            Tick(boost, end, "1 end");
+            Check(boost.Scale == 1f && boost.Materials.Count == 0, "1: the boost did not end");
+            AllAt(actor, 1f, "1 end");
+        }
+
+        // 2. the override starts during the boost and ends after it
+        {
+            var boost = new PcColorBoost();
+            boost.Hit(10, actor, null);
+            Tick(boost, 10 + mid * 0.5, "2 first");
+            var fx = TextureOverrideEffect.Make(part, actor, builder);
+            actor.AddChild(fx);
+            Tick(boost, 10 + mid, "2 override on");
+            Check(boost.Scale != 1f, "2: the boost is not running");
+            AllAt(actor, boost.Scale, "2 override on");
+            Tick(boost, 10 + end, "2 end");
+            AllAt(actor, 1f, "2 end, override on");
+            actor.RemoveChild(fx);
+            fx.Free();
+            AllAt(actor, 1f, "2 override off");
+        }
+
+        // 3. a running boost's tick with no swap allocates nothing
+        {
+            var boost = new PcColorBoost();
+            boost.Hit(20, actor, null);
+            Tick(boost, 20.001, "3 warm");
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 2; i < 50; i++) boost.Tick(20 + i * 0.001);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+            Check(bytes == 0, $"3: {bytes} B over 48 ticks");
+            boost.Tick(20 + end);
+        }
+        Done();
+    }
+
+    void Done()
+    {
+        foreach (var f in fails) GD.PrintErr("pc color boost: " + f);
+        GD.Print(fails.Count == 0 ? "pc color boost: PASS" : $"pc color boost: FAIL ({fails.Count})");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+}

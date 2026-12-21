@@ -164,7 +164,7 @@ public sealed partial class TextureOverrideEffect : Node3D
         started = true;
         // a null texture still makes the layers (the client's layer takes a null base texture): the mesh shows no texture
         if (owner != null && IsInstanceValid(owner)) { RemoteBakes.Leave(owner); Walk(owner); }
-        if (swaps.Count > 0) Active.Add(this);
+        if (swaps.Count > 0) { Active.Add(this); BoostMaterials.Swapped(); }   // a running colour boost writes our copies now
     }
 
     void Walk(Node n)
@@ -285,6 +285,8 @@ public sealed partial class TextureOverrideEffect : Node3D
             }
             if (disposeMine) s.Mine?.Dispose();
         }
+        // a colour boost gathered our copies: it gathers what is drawn now before its next write
+        if (swaps.Count > 0) BoostMaterials.Swapped();
         swaps.Clear();
         // the face frames that went under this override: the new top layer is applied (LayerEntry::RemoveLayer :101-103)
         if (under != null)

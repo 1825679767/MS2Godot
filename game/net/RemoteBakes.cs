@@ -723,7 +723,7 @@ public sealed partial class RemoteBakes : Node
         s.Gone = true;
         slots.Remove(s);
         byVisual.Remove(s.Visual.GetInstanceId());
-        if (s.Player != null) { BakedPlayer.Unbind(s.Skel); ReleaseRefs(s); s.Player = null; }
+        if (s.Player != null) { BakedPlayer.Unbind(s.Skel); ReleaseRefs(s); s.Player = null; BoostMaterials.Swapped(); }
         DropSkinKeys(s, null);
     }
 
@@ -959,6 +959,7 @@ public sealed partial class RemoteBakes : Node
             if (sv.HadFade && ModelBuilder.BakedForm(sv.Fade.As<Shader>()) is { } fade) mi.SetMeta(NodeFade.Meta, fade);
             rids[j] = mi.GetInstance();
         }
+        BoostMaterials.Swapped();   // a colour boost writes the baked copies now
         Lap(4, ref tl);
         var p = s.Pc.Anim;
         p.RemoveAnimationLibrary(DefaultLib);
@@ -1081,6 +1082,7 @@ public sealed partial class RemoteBakes : Node
         if (alpha is { } al && al < 1f) NodeFade.Set(s.Visual, al, false);
         s.Face?.Restore();
         ReleaseRefs(s);
+        BoostMaterials.Swapped();   // the baked copies went (freed when no body uses them): a colour boost gathers again
         s.Player = null;
         s.Atts.Clear();
         s.SkelChildren = -1;

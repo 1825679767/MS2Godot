@@ -467,6 +467,7 @@ public sealed partial class ActorSeqEffects : Node
         int prevMask = slot.OwnMat != null ? slot.MeshMask : 0;
         if (slot.OwnMat != null) slot.OwnMat.Dispose();
         slot.OwnMat = copy;
+        BoostMaterials.Swapped();   // a colour boost that gathered the old material gathers the copy
         slot.MeshMask = PreserveSeqUvMask(copy, slot, prevMask, MeshMaskBit);
         MaterialCopies++;
         return copy;
@@ -497,6 +498,7 @@ public sealed partial class ActorSeqEffects : Node
         slot.GlowSrc = cur;
         if (slot.OwnGlowMat != null) slot.OwnGlowMat.Dispose();
         slot.OwnGlowMat = copy;
+        BoostMaterials.Swapped();
         MaterialCopies++;
         return copy;
     }
@@ -579,6 +581,7 @@ public sealed partial class ActorSeqEffects : Node
         Unhook();
         if (uvSlots != null)
         {
+            BoostMaterials.Swapped();   // the copies below are freed: a colour boost that gathered them gathers again
             for (int i = 0; i < uvSlots.Length; i++)
             {
                 var s = uvSlots[i];
