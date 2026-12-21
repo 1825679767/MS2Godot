@@ -71,6 +71,27 @@ public class TextAppendHtmlTests
         }
     }
 
+    /// <summary>StyledText::AppendString (sfr_render_01c.cpp:959 / :1015): a CR or LF in the html content ends a paragraph and is
+    /// stored as the document's own new line; a CR LF pair is two (NLP_ReplaceCRLF).</summary>
+    [TestCase('\n')]
+    [TestCase('\r')]
+    public void ALineBreakInTheContentIsTheDocumentsNewLine(char newLine)
+    {
+        var (text, _) = HtmlText.Parse("One\rTwo\nThree\r\nFour", true, newLine);
+        string n = newLine.ToString();
+        Assert.That(text, Is.EqualTo("One" + n + "Two" + n + "Three" + n + n + "Four"));
+    }
+
+    [Test]
+    public void AFieldCountsTheLinesOfLineBreaksInItsHtmlContent()
+    {
+        var tf = Field();
+        tf.wordWrap = false;
+        tf.htmlText = "One\rTwo\nThree";
+        Assert.That(tf.text, Is.EqualTo("One\rTwo\rThree"));
+        Assert.That(tf.numLines, Is.EqualTo(3));
+    }
+
     [Test]
     public void ATagOrEntityOpenAtTheEndCannotGoOn()
     {
