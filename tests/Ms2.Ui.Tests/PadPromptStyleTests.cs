@@ -654,4 +654,17 @@ public class PadPromptStyleTests
         Assert.That(least, Is.EqualTo(0));
         Assert.That(sink, Is.EqualTo("ok"));
     }
+
+    // A glyph beside dark text (the Close / Next labels on the grey and yellow dialog buttons) is drawn in the text's colour, one beside light text (the HUD hints
+    // on dark ground, a disabled grey label) stays white like the pack's art; the tint costs nothing per draw, the same texture is used
+    [TestCase(48 / 255f, 48 / 255f, 48 / 255f, true)]
+    [TestCase(0f, 0f, 0f, true)]
+    [TestCase(0.45f, 0.45f, 0.45f, true)]
+    [TestCase(0.55f, 0.55f, 0.55f, false)]
+    [TestCase(1f, 1f, 1f, false)]
+    [TestCase(1f, 0.9f, 0.2f, false)]
+    public void AGlyphBesideDarkTextTakesTheTextColour(float r, float g, float b, bool follows)
+    {
+        Assert.That(PadPrompts.GlyphFollowsText(r, g, b), Is.EqualTo(follows));
+    }
 }

@@ -68,7 +68,7 @@ public partial class LineFace : Node2D
                     if (hoverOnly) continue;
                     if (face && text.ImageAt(g.Index) is TextNode.ImageBox img)
                     {
-                        if (img.Tex != null && !overFace) { Scale(ref scale, 1); Image(img, pen, baseline); }
+                        if (img.Tex != null && !overFace) { Scale(ref scale, 1); Image(img, pen, baseline, color); }
                         continue;
                     }
                     if (g.Glyph != 0)
@@ -91,7 +91,7 @@ public partial class LineFace : Node2D
     /// less its ascent, the pen x snapped to the nearest screen pixel (snapX: the text has no 3D and no free rotation),
     /// drawn at its size from its texture, clamped and filtered linearly. Label pixels.
     /// </summary>
-    void Image(TextNode.ImageBox img, float pen, float baseline)
+    void Image(TextNode.ImageBox img, float pen, float baseline, Color textColor)
     {
         var k = text.Label.Scale;
         var toScreen = GetGlobalTransformWithCanvas();
@@ -103,7 +103,9 @@ public partial class LineFace : Node2D
             x = (toScreen.AffineInverse() * new Vector2(MathF.Floor(p.X + 0.5f), p.Y)).X;
         }
         var rect = new Rect2(x, baseline - img.Ascent / k.Y, img.W / k.X, img.H / k.Y);
-        DrawTextureRectRegion(img.Tex, rect, img.Region);
+        // a Kenney pad glyph is white: next to dark text (a light button) it is drawn in the text's colour, no new texture
+        if (img.Pad && Ms2.Ui.PadPrompts.GlyphFollowsText(textColor.R, textColor.G, textColor.B)) DrawTextureRectRegion(img.Tex, rect, img.Region, textColor);
+        else DrawTextureRectRegion(img.Tex, rect, img.Region);
     }
 
     /// <summary>Draws what follows scaled by <paramref name="to"/> (the label's own pixels at 1).</summary>

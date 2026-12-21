@@ -1194,7 +1194,7 @@ public partial class TextNode : Node2D
     /// that is not found keeps the tag's size and an identity matrix (ascent 0). ParagraphFormatter (sfr_render_03b.cpp:2124):
     /// the glyph is IRound(ScreenWidth) wide and advances 40 twips (2 px) more.
     /// </summary>
-    public readonly record struct ImageBox(Texture2D Tex, Rect2 Region, float W, float H, float Ascent)
+    public readonly record struct ImageBox(Texture2D Tex, Rect2 Region, float W, float H, float Ascent, bool Pad = false)
     {
         public float Advance => W + 2;
     }
@@ -1220,7 +1220,7 @@ public partial class TextNode : Node2D
     ImageBox Box(HtmlImage im)
     {
         if (ExportedImage(im.Src) is { } found && found.Region.Size.X > 0 && found.Region.Size.Y > 0)
-            return Box(im, found.Tex, found.Region);
+            return Box(im, found.Tex, found.Region) with { Pad = Ms2.Ui.PadPrompts.KenneyResource(im.Src) != null };   // a Kenney pad glyph: LineFace tints it by the text
         if (LoadedImage(im.Src) is { } loaded && loaded.GetWidth() > 0 && loaded.GetHeight() > 0)
             return Box(im, loaded, new Rect2(Vector2.Zero, loaded.GetSize()));
         return new ImageBox(null, default, im.Width, im.Height, 0);

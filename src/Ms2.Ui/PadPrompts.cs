@@ -236,6 +236,18 @@ public static class PadPrompts
         }
     }
 
+    /// <summary>
+    /// The colour a Kenney glyph is drawn in next to text of colour (<paramref name="r"/>, <paramref name="g"/>, <paramref name="b"/>)
+    /// (our addition; the SVGs are white, drawn through a modulate, not a copy per colour): the text's own colour when it is dark, so a
+    /// glyph on a light button (the talk window's yellow Next, the grey Close) takes the label's dark tone as the client's own pad
+    /// icons do there; white, the file's own colour, for any other text (a light label on a dark background). False = draw white.
+    /// A disabled button's grey label is a mid grey, which keeps its glyph the same grey as the label.
+    /// </summary>
+    public static bool GlyphFollowsText(float r, float g, float b) => 0.2126f * r + 0.7152f * g + 0.0722f * b < DarkTextLuma;
+
+    /// <summary>The text luma (sRGB values, linear weights) under which a Kenney glyph follows the text's colour (<see cref="GlyphFollowsText"/>).</summary>
+    public const float DarkTextLuma = 0.5f;
+
     /// <summary>The glyph file an exported image name of the Kenney layouts ("export_icon_key_kxbox_xbox_button_a") is drawn from
     /// (<see cref="KenneyDir"/>xbox/xbox_button_a.svg); null for any other name. Not per frame: the asset lookup caches the answer.</summary>
     public static string KenneyResource(string exportName)
