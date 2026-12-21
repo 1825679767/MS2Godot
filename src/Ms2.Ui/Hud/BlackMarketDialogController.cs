@@ -15,7 +15,6 @@ namespace Ms2.Ui.Hud;
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
 /// Mode 6 has nothing to port: CBlackMarketMan keeps its flag and two times, which nothing reads, and its send
 /// (SendBlackMarketMode6) has no caller (blackmarketman.cpp:117-126, :163).
-/// STILL-OPEN: the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
 {
@@ -1664,10 +1663,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return true;
         }
 
-        /// <summary>FUN_140f14900: the fee text 0x92a (sale days, the cost rate, the deposit percent, the deposit max).</summary>
-        string FeeText() => ClientFormat.Format(d.Common(0x92a), d.SellEndDay(),
-            (d.Book.CostRatePermyriad() / 100.0).ToString("0.##", CultureInfo.InvariantCulture),
-            BlackMarketBook.RegisterDepositPercent, Grp(BlackMarketBook.RegisterDepositMax));
+        /// <summary>FUN_140f14900 (uiblackmarketpage.cpp:1643-1654): the fee text 0x92a (sale days, the cost rate through
+        /// FormatPercent, the deposit percent, the deposit max: with feature 0xc5 its GetNumberText words, else grouped).</summary>
+        string FeeText()
+        {
+            long max = BlackMarketBook.RegisterDepositMax;
+            return ClientFormat.Format(d.Common(0x92a), d.SellEndDay(), FormatPercent(d.Book.CostRatePermyriad()),
+                BlackMarketBook.RegisterDepositPercent, d.FeatureEnabled(0xc5) ? d.NumberWord(max) : Grp(max));
+        }
 
         /// <summary>OnInit (uiblackmarketpage.cpp:1219-1244): m_registerPage, initData (the price limits, their tooltip 0x94a, the
         /// fee), m_counter; m_registerControl's m_totalprice and its m_totalpriceNumberString: with feature 0xc5 the number
@@ -1789,13 +1792,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             Host.Invoke("buildOwnerItemList", OwnRows(own));
         }
 
-        /// <summary>FUN_140f12d40: registItemComplete of the row, the item message 0x943, the ready sound.</summary>
+        /// <summary>FUN_140f12d40 (uiblackmarketpage.cpp:1380-1396): registItemComplete of the row when its data builds, then
+        /// whether it did or not the item message 0x943, the ready sound and the filled flag. A product without an item gets
+        /// no message: ShowItemMessageBox (@0x141349ba0) returns at once on a null item.</summary>
         public void OwnAdded(BlackMarketEntry e)
         {
             if (Host?.Entity == null || e == null || !shown) return;
             var obj = new Dictionary<string, object>();
-            if (!d.Row(obj, e, true)) return;
-            e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
+            if (d.Row(obj, e, true)) e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
             if (e.Item != null) d.ItemMessage(e.Item, ClientFormat.Format(d.Common(0x943), d.SellEndDay()));
             d.Sound("BlackMarket_Ready");
             filled = true;
@@ -1850,7 +1854,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return true;
         }
 
-        /// <summary>OnClickCancelSell: the stop-sale confirm (0x11) of the own product; the request kept as action 3.</summary>
+        /// <summary>OnClickCancelSell (uiblackmarketpage.cpp:1318-1342): the stop-sale confirm (0x11) of the own product, its
+        /// text by state (5 hidden, 3 expired, else on sale) each formatted with the remaining price grouped; the request
+        /// kept as action 3.</summary>
         void OnClickCancelSell(long id)
         {
             if (d.Book.FindOwnProduct(id) is not { Item: not null } e) return;
@@ -1858,8 +1864,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             long price = e.Product.PriceFor(e.Remain);
             string msg = e.GetState(true, d.ServerTime()) switch
             {
-                5 => d.CommonKey("s_msg_blackmarket_ask_stopsale_hide"),
-                3 => d.CommonKey("s_msg_blackmarket_ask_stopsale_expired"),
+                5 => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale_hide"), Grp(price)),
+                3 => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale_expired"), Grp(price)),
                 _ => ClientFormat.Format(d.CommonKey("s_msg_blackmarket_ask_stopsale"), Grp(price)),
             };
             var box = new MessageBoxData(0x11) { Msg = msg };
@@ -1897,10 +1903,24 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     return;
                 case BlackMarketBook.RegisterCheck.Terms:
                     request.SetKeyword(2, $"{uid},{price},{count}");
-                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), d.Common(0x9d9), TermsAnswer);
+                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), TermsAnswer);
                     return;
             }
         }
+
+        /// <summary>The terms text 0x9d9 of OnClickRegister (uiblackmarketpage.cpp:1597-1606): the sale days, the deposit percent,
+        /// the deposit max grouped, the cost rate, the mail expiry days, then CMesoMarketMan's limits (the sale days m_n24,
+        /// the tax and range rates as percents, the daily register and monthly buy limits); the limits stay zero until the
+        /// server's limits packet arrives, as in the client.</summary>
+        string TermsText()
+        {
+            var l = d.MesoBook?.Limits ?? NoLimits;
+            return ClientFormat.Format(d.Common(0x9d9), d.SellEndDay(), BlackMarketBook.RegisterDepositPercent,
+                Grp(BlackMarketBook.RegisterDepositMax), FormatPercent(d.Book.CostRatePermyriad()), d.Tables?.MailExpiryDays ?? 30,
+                l.SaleDays, l.TaxPercent, l.RangePercent, l.DailyRegisterLimit, l.MonthlyBuyLimit);
+        }
+
+        static readonly MesoMarketLimits NoLimits = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
         /// <summary>FUN_140f13a10: yes → terms bit 6 agreed; with a fee discount the notice 0x949 first, whose close sends;
         /// else SendRegisterRequest at once.</summary>
