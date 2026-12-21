@@ -1268,6 +1268,78 @@ public partial class MeratMarketDialogTests
         Assert.That((catReq.Mode, catReq.Cond.A), Is.EqualTo(((byte)0x1b, 40600)));
     }
 
+    /// <summary>The bag room check of both markets (FUN_140ebcc20, uimeratmarketcommon.cpp:426-455) covers every category tab: the
+    /// instrument (16) and score (17) tabs of an extended bag too, not the survival tab (15) or an item without one.</summary>
+    [TestCase(0, true)]
+    [TestCase(14, true)]
+    [TestCase(15, false)]
+    [TestCase(16, true)]
+    [TestCase(17, true)]
+    [TestCase(18, false)]
+    [TestCase(-1, false)]
+    [GameData]
+    public void MarketBuysNeedRoomInTheItemsOwnTab(int tab, bool needsRoom)
+    {
+        var (_, model) = Tables();
+        foreach (int room in new[] { 1, 2 })
+        {
+            // merat market: two rows in the same tab need two slots
+            var buys = new List<MeretMarketBuy>();
+            var boxes = new List<MessageBoxData>();
+            MarketBillParam bill = null;
+            var c = new MeratMarketDialogController
+            {
+                OpenTab = 6, Send = _ => { }, CloseRegisterDialog = () => { }, BlueBalance = () => 10_000, AccountId = () => 10,
+                CharacterId = () => 20, OpenMarketBill = p => bill = p, ShowData = boxes.Add, ItemTab = _ => tab, EmptySlotCount = _ => room,
+                Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 30, LevelCap = () => 99, ServerTime = () => 1500 },
+            };
+            c.Purchases.Send = b => { buys.Add(b); return true; };
+            c.Held.BasketAdded += c.OnBasketAdded;
+            var (host, _, tick) = Load(c, model);
+            var arr = host.RT.Construct(host.RT.GetClass("Array"), Array.Empty<object>());
+            for (int i = 0; i < 2; i++)
+            {
+                c.Held.AddBasketLine(new MeratBasketEntry
+                {
+                    Currency = 1,
+                    Product = new MeratProduct
+                    {
+                        Kind = 0, Key = new MeratKey(8101 + i, 0),
+                        Premium = new MeratPremiumProduct { Id = 8101 + i, Type = 1, ItemId = 11400003, Grade = 1, JobFlags = 0xfff, Currency = 1, Price = 100, SalePrice = 100, Name = "P" },
+                    },
+                });
+                host.Invoke(arr, "push", host.Obj(("index", i)));
+            }
+            tick();
+            Assert.That(c.OnCallback("onClickBuyBasketItemAll", new object[] { arr }), Is.True);
+            Assert.That(bill.Rows, Has.Count.EqualTo(2));
+            bill.Buy(bill, new Dictionary<int, long>());
+            bool refused = needsRoom && room < 2;
+            Assert.That((buys.Count, boxes.Count), Is.EqualTo(refused ? (0, 1) : (1, 0)), $"merat market, tab {tab}, {room} free");
+
+            // blueprint market: one row
+            var bpBuys = new List<MeretMarketBuy>();
+            var bpBoxes = new List<MessageBoxData>();
+            MarketBillParam bpBill = null;
+            var b = new BlueprintMarketDialogController
+            {
+                Send = _ => { }, ShowData = bpBoxes.Add, OpenMarketBill = p => bpBill = p, PlayerName = () => "Hero", AccountId = () => 10,
+                CharacterId = () => 20, BlueBalance = () => 5000, ItemTab = _ => tab, EmptySlotCount = _ => room - 1,
+            };
+            b.Purchases.Send = p => { bpBuys.Add(p); return true; };
+            var (bh, _, _) = Load(b, model);
+            var product = Blueprint(500);
+            product.Ugc.ItemId = 11400003;
+            product.Ugc.Price = 300;
+            product.Ugc.State = 2;
+            product.Ugc.User = new MeratUgcUser(0, 99, 88, "", "Architect");
+            BlueprintAnswer(b, new MeretMarketBrowse { Mode = 0x1c, Page = 1, PerPage = 8, Count = 1, Total = 1, Products = new List<MeratProduct> { product } });
+            Assert.That(b.OnCallback("OnClickBuy", new object[] { bh.Obj(("productOID", "U_500")) }), Is.True);
+            bpBill.Buy(bpBill, new Dictionary<int, long>());
+            Assert.That((bpBuys.Count, bpBoxes.Count), Is.EqualTo(refused ? (0, 1) : (1, 0)), $"blueprint market, tab {tab}, {room - 1} free");
+        }
+    }
+
     [Test, GameData]
     public void BlueprintMarketBuyCalculateSavedQueryReportSelfCheckAndTooltip()
     {

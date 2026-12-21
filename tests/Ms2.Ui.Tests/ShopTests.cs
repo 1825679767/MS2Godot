@@ -837,6 +837,31 @@ public class ShopTests
         Assert.That(new ShopSaleEvents().SalePrice(new PremiumProduct { Type = 3, SalePrice = 400, RandomSaleRate = 50 }), Is.EqualTo(400L));
     }
 
+    /// <summary>The bag room check (FUN_140ebcc20) covers every category tab: the instrument (16) and score (17) tabs of an extended bag
+    /// too, not the survival tab (15) or an item without one.</summary>
+    [TestCase(0, true)]
+    [TestCase(14, true)]
+    [TestCase(15, false)]
+    [TestCase(16, true)]
+    [TestCase(17, true)]
+    [TestCase(18, false)]
+    [TestCase(-1, false)]
+    [GameData]
+    public void MeratBuyNeedsRoomInTheItemsOwnTab(int tab, bool needsRoom)
+    {
+        foreach (int room in new[] { 0, 1 })
+        {
+            var asked = new List<int>();
+            var (c, _, _, bill, sent, _, _) = MeratBill(setup: s => { s.ItemTab = _ => tab; s.EmptySlotCount = t => { asked.Add(t); return room; }; });
+            var shown = new List<object>();
+            c.ShowBox = shown.Add;
+            bill.Buy(bill, new Dictionary<int, long>());
+            bool refused = needsRoom && room == 0;
+            Assert.That((sent.Count, shown.Count), Is.EqualTo(refused ? (0, 1) : (1, 0)), $"tab {tab}, {room} free");
+            Assert.That(asked.Distinct(), Is.EqualTo(needsRoom ? new[] { tab } : Array.Empty<int>()));
+        }
+    }
+
     [Test]
     [GameData]
     public void MeratConfirmRefusesWhatTheClientRefuses()
