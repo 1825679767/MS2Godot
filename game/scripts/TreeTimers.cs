@@ -16,4 +16,10 @@ public static class TreeTimers
         using var t = tree.CreateTimer(seconds, ignoreTimeScale: ignoreTimeScale);
         t.Timeout += then;
     }
+
+    /// <summary>
+    /// <paramref name="then"/> on the next process frame: a poll on data (a server's answer, a load) that goes on as soon as
+    /// the data is there, not on a fixed step. A zero timer fires at the next frame's timer pass.
+    /// </summary>
+    public static void NextFrame(SceneTree tree, Action then) => After(tree, 0, then, ignoreTimeScale: true);
 }

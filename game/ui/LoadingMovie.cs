@@ -59,7 +59,7 @@ public partial class LoadingMovie : Node2D
     public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false)
     {
         stopGen++;
-        if (view != null) view.MaxAdvanceDelta = 0;
+        if (view != null) { view.MaxAdvanceDelta = 0; view.SetProcessUnhandledInput(true); }
         ScreenShot = picture == null ? screenShot : null;
         Active = true;
         Stopping = false;
@@ -98,6 +98,9 @@ public partial class LoadingMovie : Node2D
     {
         if (IsInsideTree()) await DrawnFrame.Next(GetTree());
         if (gen != stopGen || !IsInstanceValid(this) || !IsInsideTree() || !Active || !Stopping) return;
+        // the field under the fading screen takes the mouse too: the fading movie no longer covers the HUD or the field
+        // (the client's movie keeps its hit shapes until the fade ends; ours lets the clicks through at once)
+        if (view != null) view.SetProcessUnhandledInput(false);
         Controller.StopProgress(1);
     }
 
