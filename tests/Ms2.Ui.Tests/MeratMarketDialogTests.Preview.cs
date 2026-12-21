@@ -171,6 +171,30 @@ public partial class MeratMarketDialogTests
         Assert.That(r.Host.RT.Errors, Is.Empty);
     }
 
+    /// <summary>OnModelReset (@0x141306ff0) -> SetModelTime (:6823-6828): a slider dragged inside the second the time already
+    /// shows snaps back to that whole second.</summary>
+    [Test, GameData]
+    public void DraggingTheSliderInsideTheShownSecondSnapsItToThatSecond()
+    {
+        var m = LoadMusic();
+        var r = m.R;
+        var p = MusicProduct(ScoreItem(r));
+        p.Ugc.Music = p.Ugc.Music with { Instrument = m.Cat.Id, Mml = "C4D4E4F4G4A4B4>C4" };
+        r.C.PreviewProduct(p);
+        Click(r, "m_play", true);
+        m.Tick += 1500;
+        r.C.Tick();
+        Assume.That(TimeText(r), Is.EqualTo("00:01"));
+        var slider = Music(r, "m_slider");
+        r.Host.Set(slider, "position", 1.4);
+        Assume.That(Rt.ToNumber(r.Host.Get(slider, "value")), Is.EqualTo(1.4).Within(1e-6), "the slider keeps a fractional value");
+        r.Host.Invoke(slider, "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.SliderEvent"), new object[] { "valueChange" }));
+        Assert.That(r.C.MusicPlaying, Is.False, "moving the slider stops the preview");
+        Assert.That(TimeText(r), Is.EqualTo("00:01"));
+        Assert.That(Rt.ToNumber(r.Host.Get(slider, "position")), Is.EqualTo(1), "SetModelTime puts the slider on the whole second");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
     [Test, GameData]
     public void AnInstrumentPlaysItsDefaultOctaveAndTheSampleAndGoToStartStopsIt()
     {
