@@ -9,7 +9,8 @@ namespace Ms2Godot.Tests;
 /// A tone on the left channel only goes through Master into a capture: with mono off (the default) Master has no added effect
 /// and the right channel stays silent; with mono on both channels carry the same signal at half the left level; mono off
 /// again takes the effect away and the tone is left-only again. The device rows start with the system default, and a saved
-/// device that is not in the engine's list plays on the system default. Quits with 0 when every step holds, else 1.
+/// device that is not in the engine's list plays on the system default, stays in the rows as "not connected" and is looked
+/// at again on window focus. Quits with 0 when every step holds, else 1.
 /// </summary>
 public partial class AudioOutputCheck : Node
 {
@@ -37,8 +38,15 @@ public partial class AudioOutputCheck : Node
         Settings.AudioDevice = "No such device";
         AudioOutput.ApplyDevice();
         if (AudioOutput.Device != AudioOutputOptions.DefaultDevice) Fail($"a gone device plays on '{AudioOutput.Device}'");
+        var missing = AudioOutput.Choices();
+        if (missing.Length == 0 || missing[^1] != ("No such device", "No such device" + AudioOutputOptions.NotConnectedSuffix))
+            Fail($"a saved device that is gone is not the last row as not connected: {string.Join(", ", missing)}");
+        AudioOutput.OnWindowFocus();   // focus with the device still missing: the system default stays
+        if (AudioOutput.Device != AudioOutputOptions.DefaultDevice) Fail($"focus with the device missing plays on '{AudioOutput.Device}'");
         Settings.AudioDevice = AudioOutputOptions.DefaultDevice;
         AudioOutput.ApplyDevice();
+        AudioOutput.OnWindowFocus();
+        if (AudioOutput.Choices().Length != choices.Length) Fail("the not connected row stays after the system default is picked");
 
         player = new AudioStreamPlayer { Stream = new AudioStreamGenerator { MixRate = Rate, BufferLength = 0.25f }, Bus = "Master" };
         AddChild(player);

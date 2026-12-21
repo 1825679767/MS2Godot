@@ -30,6 +30,33 @@ public static class AudioOutputOptions
         return rows.ToArray();
     }
 
+    /// <summary>The label of a saved device the engine does not list now.</summary>
+    public const string NotConnectedSuffix = " (not connected)";
+
+    /// <summary><see cref="Choices(IReadOnlyList{string})"/> plus the saved device when it is not listed, as "name (not
+    /// connected)" with the saved name as its value: the row stays selected while the device is unplugged, and picking another
+    /// row is the only thing that forgets it.</summary>
+    public static (string Value, string Label)[] Choices(IReadOnlyList<string> devices, string saved)
+    {
+        var rows = Choices(devices);
+        if (IsDefault(saved)) return rows;
+        foreach (var (v, _) in rows) if (v == saved) return rows;
+        var withGone = new (string, string)[rows.Length + 1];
+        rows.CopyTo(withGone, 0);
+        withGone[rows.Length] = (saved, saved + NotConnectedSuffix);
+        return withGone;
+    }
+
+    /// <summary>What to do about the output device when the window gets focus (or the saved device changes): the device to
+    /// play on for <paramref name="saved"/> (<see cref="Resolve"/>), whether the engine's <paramref name="current"/> differs from
+    /// it, and whether the saved device is missing. A device that comes back is played on again, one that went away drops to
+    /// the system default, and nothing changes while the engine already plays where it should.</summary>
+    public static (string Target, bool Change, bool Gone) Plan(string saved, IReadOnlyList<string> devices, string current)
+    {
+        string target = Resolve(saved, devices, out bool gone);
+        return (target, !string.Equals(target, IsDefault(current) ? DefaultDevice : current, StringComparison.Ordinal), gone);
+    }
+
     public static bool IsDefault(string device) =>
         string.IsNullOrWhiteSpace(device) || string.Equals(device.Trim(), DefaultDevice, StringComparison.OrdinalIgnoreCase);
 

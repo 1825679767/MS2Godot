@@ -21,18 +21,33 @@ public static class AudioOutput
     }
 
     /// <summary>The device rows for the option: the system default first.</summary>
-    public static (string Value, string Label)[] Choices() => AudioOutputOptions.Choices(AudioServer.GetOutputDeviceList());
+    public static (string Value, string Label)[] Choices() => AudioOutputOptions.Choices(AudioServer.GetOutputDeviceList(), Settings.AudioDevice);
 
     /// <summary>The device in force now (the engine's name).</summary>
     public static string Device => AudioServer.OutputDevice;
 
-    /// <summary>Plays on the saved device, or on the system default when it is gone.</summary>
+    static bool goneLogged;
+
+    /// <summary>Plays on the saved device, or on the system default while it is missing (the saved name is kept, so the device
+    /// is used again once it is back: see <see cref="OnWindowFocus"/>).</summary>
     public static void ApplyDevice()
     {
-        string saved = Settings.AudioDevice;
-        string device = AudioOutputOptions.Resolve(saved, AudioServer.GetOutputDeviceList(), out bool gone);
-        if (gone) GD.PushWarning($"audio: output device '{saved}' not found, playing on the system default");
-        if (AudioServer.OutputDevice != device) AudioServer.OutputDevice = device;
+        var (device, change, gone) = AudioOutputOptions.Plan(Settings.AudioDevice, AudioServer.GetOutputDeviceList(), AudioServer.OutputDevice);
+        if (gone != goneLogged)
+        {
+            goneLogged = gone;
+            if (gone) GD.PushWarning($"audio: output device '{Settings.AudioDevice}' not found, playing on the system default");
+            else if (!AudioOutputOptions.IsDefault(Settings.AudioDevice)) GD.Print($"audio: output device '{Settings.AudioDevice}' is back");
+        }
+        if (change) AudioServer.OutputDevice = device;
+    }
+
+    /// <summary>The window got focus: a device picked in the options that was unplugged (or plugged in since) is looked at
+    /// again. Once per focus-in, never per frame; with the system default saved it asks the engine nothing.</summary>
+    public static void OnWindowFocus()
+    {
+        if (AudioOutputOptions.IsDefault(Settings.AudioDevice) && !goneLogged) return;
+        ApplyDevice();
     }
 
     /// <summary>The downmix on Master while the option is on, and gone from it when off.</summary>

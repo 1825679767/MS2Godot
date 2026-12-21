@@ -29,4 +29,34 @@ public class AudioOutputOptionsTests
         Assert.That(AudioOutputOptions.Resolve("headphones", devices, out bool g5), Is.EqualTo("Default"), "device names match exactly");
         Assert.That(g5, Is.True);
     }
+
+    [Test]
+    public void AMissingSavedDeviceStaysAsANotConnectedRow()
+    {
+        var devices = new[] { "Default", "Speakers" };
+        var rows = AudioOutputOptions.Choices(devices, "USB headset");
+        Assert.That(rows, Is.EqualTo(new[] { ("Default", "System default"), ("Speakers", "Speakers"), ("USB headset", "USB headset (not connected)") }));
+        Assert.That(AudioOutputOptions.Choices(devices, "Speakers"), Is.EqualTo(AudioOutputOptions.Choices(devices)), "a listed device is a plain row");
+        Assert.That(AudioOutputOptions.Choices(devices, ""), Is.EqualTo(AudioOutputOptions.Choices(devices)), "the system default needs no row");
+        Assert.That(AudioOutputOptions.Choices(devices, "default"), Is.EqualTo(AudioOutputOptions.Choices(devices)));
+        Assert.That(AudioOutputOptions.Choices(null, "USB headset"), Has.Length.EqualTo(2));
+    }
+
+    [Test]
+    public void TheDeviceIsLookedAtAgainOnFocusAndFollowsItsComingAndGoing()
+    {
+        var with = new[] { "Default", "Speakers", "USB headset" };
+        var without = new[] { "Default", "Speakers" };
+        // playing on the headset, which is unplugged: back to the system default, shown as missing
+        Assert.That(AudioOutputOptions.Plan("USB headset", without, "USB headset"), Is.EqualTo(("Default", true, true)));
+        // still unplugged at the next focus: nothing to change, still missing
+        Assert.That(AudioOutputOptions.Plan("USB headset", without, "Default"), Is.EqualTo(("Default", false, true)));
+        // plugged in again: played on again
+        Assert.That(AudioOutputOptions.Plan("USB headset", with, "Default"), Is.EqualTo(("USB headset", true, false)));
+        // and left alone while it plays there
+        Assert.That(AudioOutputOptions.Plan("USB headset", with, "USB headset"), Is.EqualTo(("USB headset", false, false)));
+        // the system default saved: never a change while the engine is on it, whatever the list holds
+        Assert.That(AudioOutputOptions.Plan("", with, "Default"), Is.EqualTo(("Default", false, false)));
+        Assert.That(AudioOutputOptions.Plan("Default", without, ""), Is.EqualTo(("Default", false, false)), "an empty engine name is the default");
+    }
 }
