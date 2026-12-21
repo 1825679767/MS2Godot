@@ -42,6 +42,37 @@ public class TcpLossTests {
         Assert.That(w.Count, Is.LessThanOrEqualTo(12));
     }
 
+    [Test] public void AnIdleWindowKeepsTheLastShareUntilSomethingIsSent() {
+        var w = new LossWindow();
+        w.Add(0, 0, 0);
+        w.Add(1000, 1000, 10);                  // 1%
+        Assert.That(w.Tenths, Is.EqualTo(10));
+        for (int s = 2; s <= 15; s++) w.Add(s * 1000L, 1000, 10);   // idle: the sending second leaves the window
+        Assert.That(w.Tenths, Is.EqualTo(10), "nothing sent since: the last share stays (no flicker back to the client's line)");
+        w.Add(16_000, 2000, 10);                // sending again, clean
+        Assert.That(w.Tenths, Is.EqualTo(0));
+        w.Add(17_000, 100, 0);                  // a new connection still clears it
+        Assert.That(w.Tenths, Is.EqualTo(-1));
+    }
+
+    /// <summary>A Windows without SIO_TCP_INFO answers once with "not supported" or "invalid argument": that is kept, the system
+    /// counts as unsupported (no timer, the option row locked), while an error of one socket (a reset) changes nothing.</summary>
+    [Test] public void AMissingWindowsCallIsKeptAndTurnsTheSystemUnsupported() {
+        TcpInfoReader.ClearWindowsCheck();
+        try {
+            Assert.That(TcpInfoReader.SupportedOn(linux: false, windows: true), Is.True);
+            Assert.That(TcpInfoReader.NoteWindowsError(SocketError.ConnectionReset), Is.False, "one socket's error");
+            Assert.That(TcpInfoReader.SupportedOn(linux: false, windows: true), Is.True);
+            Assert.That(TcpInfoReader.NoteWindowsError(SocketError.OperationNotSupported), Is.True);
+            Assert.That(TcpInfoReader.SupportedOn(linux: false, windows: true), Is.False, "no SIO_TCP_INFO: nothing to read, stop asking");
+            Assert.That(TcpInfoReader.NoteWindowsError(SocketError.ConnectionReset), Is.True, "kept");
+            Assert.That(TcpInfoReader.SupportedOn(linux: true, windows: false), Is.True, "Linux reads TCP_INFO either way");
+            Assert.That(TcpInfoReader.SupportedOn(linux: false, windows: false), Is.False, "macOS, Android");
+            TcpInfoReader.ClearWindowsCheck();
+            Assert.That(TcpInfoReader.NoteWindowsError(SocketError.InvalidArgument), Is.True, "an old Windows answers WSAEINVAL");
+        } finally { TcpInfoReader.ClearWindowsCheck(); }
+    }
+
     [Test] public void ACounterThatWrapsIsContinuous() {
         var w = new LossWindow(32, 32);
         w.Add(0, 0xFFFFFF00u, 0xFFFFFFFEu);
@@ -166,6 +197,26 @@ public class TcpLossTests {
         m.Reset();
         Assert.That(m.Tenths, Is.EqualTo(-1), "a new connection shows nothing until it has two readings");
         m.Dispose();
+    }
+
+    /// <summary>TcpTransport.Attach (every connect: login, world, game, a reconnect) starts the loss again: the last socket's share never shows for the new one.</summary>
+    [Test] public async Task ConnectingTheTransportResetsTheLoss() {
+        if (!OperatingSystem.IsLinux()) Assert.Ignore("TCP_INFO is Linux");
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var before = new TcpClient(); before.Connect(IPAddress.Loopback, port);
+        using var sb = listener.AcceptTcpClient();
+        using var t = new TcpTransport(lossTimer: false);
+        t.Loss.Sampling = true;
+        var chunk = new byte[1000];
+        t.Loss.SampleNow(before.Client, 1000);
+        for (int i = 0; i < 20; i++) before.GetStream().Write(chunk);
+        t.Loss.SampleNow(before.Client, 2000);
+        Assert.That(t.Loss.Tenths, Is.EqualTo(0), "the earlier socket's share shows");
+        await t.ConnectAsync("127.0.0.1", port);
+        using var sa = listener.AcceptTcpClient();
+        Assert.That(t.Loss.Tenths, Is.EqualTo(-1), "a new socket shows nothing until it has two readings");
     }
 
     /// <summary>The real 1 s timer: on a loopback link that keeps sending, a value (0) shows after about two ticks, and stops with Sampling off.</summary>

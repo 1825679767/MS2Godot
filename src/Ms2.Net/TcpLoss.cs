@@ -8,7 +8,9 @@ namespace Ms2.Net;
 /// (ours, not the original client's: TCP hides loss from the application, so it is read from the socket's own statistics).
 /// A fixed ring of samples, no allocation. <see cref="Add"/> takes one reading of (all sent, retransmitted) and the time;
 /// <see cref="Tenths"/> is the retransmitted share of what was sent between the oldest and the newest sample kept, in tenths
-/// of a percent, or -1 while there is nothing to say (fewer than two samples, or nothing sent in the window).
+/// of a percent, or -1 while there is nothing to say yet (fewer than two samples since the start or a new connection). A window
+/// in which nothing was sent keeps the last share shown until a later sample has sent something (an idle link does not flicker
+/// between the line with and without the loss).
 /// A counter that went backwards by more than half its range is a new connection, not a wrap: the window starts again.
 /// </summary>
 public sealed class LossWindow
@@ -21,6 +23,7 @@ public sealed class LossWindow
     readonly ulong[] total = new ulong[Capacity], retrans = new ulong[Capacity];
     readonly ulong totalMask, retransMask;
     int first, count;
+    int shown = -1;
 
     /// <param name="totalBits">Width of the "all sent" counter (32 for a Linux segment count, 64 for a Windows byte count).</param>
     /// <param name="retransBits">Width of the "retransmitted" counter.</param>
@@ -39,7 +42,7 @@ public sealed class LossWindow
     public int Count => count;
 
     /// <summary>Forgets every sample (a new connection).</summary>
-    public void Clear() { first = 0; count = 0; }
+    public void Clear() { first = 0; count = 0; shown = -1; }
 
     int At(int i) => (first + i) % Capacity;
 
@@ -59,23 +62,25 @@ public sealed class LossWindow
         time[at] = nowMs; total[at] = totalSent; retrans[at] = retransmitted;
         // keep one baseline at or beyond the window: drop the oldest while the next one is already old enough
         while (count > 2 && nowMs - time[At(1)] >= WindowMs) { first = (first + 1) % Capacity; count--; }
+        int share = Share();
+        if (share >= 0 || count < 2) shown = share;                      // nothing sent in the window: the last share stays
     }
 
     static ulong Delta(ulong now, ulong before, ulong mask) => (now - before) & mask;
 
-    /// <summary>The retransmitted share in tenths of a percent (0..1000), or -1 for no value.</summary>
-    public int Tenths
+    /// <summary>The retransmitted share in tenths of a percent (0..1000), or -1 for no value. While nothing was sent in the window
+    /// it is the last share shown since the window started.</summary>
+    public int Tenths => shown;
+
+    int Share()
     {
-        get
-        {
-            if (count < 2) return -1;
-            int o = At(0), n = At(count - 1);
-            ulong sent = Delta(total[n], total[o], totalMask);
-            if (sent == 0) return -1;
-            ulong lost = Delta(retrans[n], retrans[o], retransMask);
-            if (lost >= sent) return 1000;
-            return (int)((lost * 1000 + sent / 2) / sent);
-        }
+        if (count < 2) return -1;
+        int o = At(0), n = At(count - 1);
+        ulong sent = Delta(total[n], total[o], totalMask);
+        if (sent == 0) return -1;
+        ulong lost = Delta(retrans[n], retrans[o], retransMask);
+        if (lost >= sent) return 1000;
+        return (int)((lost * 1000 + sent / 2) / sent);
     }
 }
 
@@ -84,6 +89,8 @@ public sealed class LossWindow
 /// counts: <c>tcpi_total_retrans</c> at 100, <c>tcpi_segs_out</c> at 136, and with kernel 4.6+ <c>tcpi_data_segs_out</c> at 156,
 /// which is used instead as it leaves the pure ACKs out). Windows 10 1703+: SIO_TCP_INFO, TCP_INFO_v0 (<c>BytesOut</c> at 48,
 /// <c>BytesRetrans</c> at 68). Other systems and a failed call give no reading. Buffers are made once; a read allocates nothing.
+/// A Windows that does not know SIO_TCP_INFO (before 10 1703, Server 2016, Wine) answers with an error once; that is kept, so
+/// the call (and its exception) is not repeated each second and <see cref="Supported"/> turns false.
 /// </summary>
 public sealed class TcpInfoReader
 {
@@ -95,8 +102,24 @@ public sealed class TcpInfoReader
     readonly byte[] buffer = new byte[256];
     readonly byte[] request = new byte[4];                             // TCP_INFO_v0: version 0
 
-    /// <summary>This system can be asked (Linux, Windows); false means no loss text at all.</summary>
-    public static bool Supported => OperatingSystem.IsLinux() || OperatingSystem.IsWindows();
+    static volatile bool windowsCallMissing;
+
+    /// <summary>This system can be asked (Linux, Windows that knows SIO_TCP_INFO); false means no loss text at all.</summary>
+    public static bool Supported => SupportedOn(OperatingSystem.IsLinux(), OperatingSystem.IsWindows());
+
+    /// <summary><see cref="Supported"/> for the given system (tests).</summary>
+    public static bool SupportedOn(bool linux, bool windows) => linux || (windows && !windowsCallMissing);
+
+    /// <summary>A SIO_TCP_INFO call failed with <paramref name="code"/>: true when that means the system has no such call
+    /// (kept from then on), false for an error of this one socket.</summary>
+    public static bool NoteWindowsError(SocketError code)
+    {
+        if (code is SocketError.OperationNotSupported or SocketError.InvalidArgument or SocketError.ProtocolOption) windowsCallMissing = true;
+        return windowsCallMissing;
+    }
+
+    /// <summary>Forgets a missing SIO_TCP_INFO (tests).</summary>
+    public static void ClearWindowsCheck() => windowsCallMissing = false;
 
     /// <summary>Counter widths of the last successful read, for <see cref="LossWindow"/>.</summary>
     public int TotalBits { get; private set; } = 32;
@@ -116,7 +139,7 @@ public sealed class TcpInfoReader
                 TotalBits = 32; RetransBits = 32;
                 return true;
             }
-            if (OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows() && !windowsCallMissing)
             {
                 int len = socket.IOControl(SioTcpInfo, request, buffer);
                 if (!ParseWindows(buffer.AsSpan(0, len), out total, out retrans)) return false;
@@ -125,6 +148,7 @@ public sealed class TcpInfoReader
             }
         }
         catch (ObjectDisposedException) { }
+        catch (SocketException e) when (OperatingSystem.IsWindows()) { NoteWindowsError(e.SocketErrorCode); }
         catch (SocketException) { }
         catch (PlatformNotSupportedException) { }
         return false;
@@ -216,7 +240,12 @@ public sealed class TcpLossMonitor : IDisposable
         lock (gate)
         {
             if (!sampling || disposed) return;
-            if (!reader.TryRead(socket, out ulong total, out ulong retrans)) { ResetLocked(); return; }
+            if (!reader.TryRead(socket, out ulong total, out ulong retrans))
+            {
+                ResetLocked();
+                if (!TcpInfoReader.Supported) timer?.Change(Timeout.Infinite, Timeout.Infinite);   // the system has no such call: stop asking
+                return;
+            }
             if (window == null || reader.TotalBits != window.TotalBitsOf || reader.RetransBits != window.RetransBitsOf)
                 window = new LossWindow(reader.TotalBits, reader.RetransBits);
             window.Add(nowMs, total, retrans);
