@@ -79,7 +79,14 @@ one-use ticket, and only the ticket goes into the login packet.
   connection that agreed on bit 8. The client takes it only then, and only an `https:` address.
 - The client answers RequestLogin by posting `{"version": 1, "id": <the login id as it would go into ResponseLogin>,
   "password": ...}` (JSON) to the address, with .NET's HttpClient: the system's certificate store and its default checks,
-  nothing overridden. `version` is the highest answer version the client reads (none means 1).
+  nothing overridden. `version` is the highest answer version the client reads (none means 1). The client does not follow
+  redirects (a redirect would post the password again, to an address the login server did not send: it is a refusal with its
+  status), reads answers up to 64 KB and waits up to 15 s.
+- The address's host need not be the login server's host. The login server that sends it would get the password in the retail
+  form if it offered nothing, so an address elsewhere tells it nothing it could not have, and a server reached by IP address
+  usually has its certificate on a domain name. The game socket is plain, so someone on the path can still drop bit 8 and get
+  the password form; closing that needs the client to remember, per server, that it offered the web login (or game TLS), which
+  is later work.
 - The answer is a versioned object with a status: `{"version": 1, "status": "ok", "ticket": ..., "account": ...}`, or
   `{"version": 1, "status": "refused", "code": n, "message": ...}` with the login server's own refusal code (3 for a wrong
   password or an id that cannot log in, the same answer either way). The client ignores fields it does not know, and takes a
@@ -90,11 +97,11 @@ one-use ticket, and only the ticket goes into the login packet.
   machine value, i32 client value`, no language. On a GMS2 profile it goes into the launcher ticket form with the account. Each
   login connection (the server list one and the character list one) gets its own ticket.
 - Tickets on the fork: `m2t.` and 32 random bytes in base64url, bound to the account, good for one login within 60 s. Failed
-  tries are limited per id and per address (HTTP 429). A bad, used or expired ticket gets LoginResult 16 (the passport notice).
+  tries are limited per id from one address, per id overall and per address (HTTP 429). A bad, used or expired ticket gets LoginResult 16 (the passport notice).
   `PASSWORD_LOGIN=false` refuses the password form, so only tickets log in; it is on by default for the original client.
 - Failures are refused logins with the existing notices, and the password is never sent in their place: a refusal code from the
-  endpoint is that LoginResult; an HTTP error, a TLS failure, a timeout, an answer without a ticket, a non-https address or an
-  offer without an address is LoginResult 16 with the HTTP status (0 for none) as its error number; a connection the network
+  endpoint is that LoginResult; an HTTP error or redirect, a TLS failure, a timeout, an answer without a ticket or over 64 KB, a
+  non-https address or an offer without an address is LoginResult 16 with the HTTP status (0 for none) as its error number; a connection the network
   refuses is the login's connect error box with its socket error.
 - A server without bit 8 (every stock server) gets the retail password form, byte for byte. The launcher ticket (`--ticket`) is
   unchanged.

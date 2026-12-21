@@ -47,26 +47,31 @@ public class WebLoginTests {
 
     [OneTimeTearDown] public void Dispose() { ca?.Dispose(); serverCert?.Dispose(); }
 
-    /// <summary>The test's HttpClient: the system's validation with the test CA as its only trusted root.</summary>
+    /// <summary>
+    /// The test's HttpClient: the web login's client (no redirects, the answer size limit) with the system's validation and the
+    /// test CA as its only trusted root.
+    /// </summary>
     static HttpClient TrustingClient() {
         var policy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck };
         policy.CustomTrustStore.Add(ca);
-        var handler = new SocketsHttpHandler { SslOptions = new SslClientAuthenticationOptions { CertificateChainPolicy = policy } };
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        return WebLogin.NewClient(new SocketsHttpHandler { SslOptions = new SslClientAuthenticationOptions { CertificateChainPolicy = policy } });
     }
 
-    /// <summary>A one-request https server: keeps the posted body and answers with <paramref name="status"/> and <paramref name="json"/>.</summary>
+    /// <summary>
+    /// A one-request https server: keeps the posted body and answers with <paramref name="status"/>, <paramref name="headers"/>
+    /// (each line ending in CRLF) and <paramref name="json"/>.
+    /// </summary>
     sealed class TicketServer : IDisposable {
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         public readonly Task<string> Body;
         public string Url => $"https://127.0.0.1:{((IPEndPoint) listener.LocalEndpoint).Port}/login/ticket";
 
-        public TicketServer(int status, string json) {
+        public TicketServer(int status, string json, string headers = "") {
             listener.Start();
-            Body = Serve(status, json);
+            Body = Serve(status, json, headers);
         }
 
-        async Task<string> Serve(int status, string json) {
+        async Task<string> Serve(int status, string json, string headers) {
             using var client = await listener.AcceptTcpClientAsync();
             using var ssl = new SslStream(client.GetStream());
             try { await ssl.AuthenticateAsServerAsync(serverCert); }
@@ -84,7 +89,7 @@ public class WebLoginTests {
             await ssl.ReadExactlyAsync(body);
             byte[] answer = Encoding.UTF8.GetBytes(json);
             string reason = status == 200 ? "OK" : "Error";
-            await ssl.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {answer.Length}\r\nConnection: close\r\n\r\n"));
+            await ssl.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\n{headers}Content-Type: application/json\r\nContent-Length: {answer.Length}\r\nConnection: close\r\n\r\n"));
             await ssl.WriteAsync(answer);
             await ssl.FlushAsync();
             return Encoding.UTF8.GetString(body);
@@ -234,6 +239,30 @@ public class WebLoginTests {
         var (login, answer, _) = await ServerList(Offered, web.Url, http);
         Assert.That(login, Is.Null);
         Assert.That((answer.Refusal.State, answer.Refusal.Const1), Is.EqualTo((WebLogin.TicketRefused, status)));
+    }
+
+    // A redirect would post the password again, to an address the login server did not send: it is a refusal with its status.
+    [TestCase(307)]
+    [TestCase(308)]
+    public async Task ARedirectIsARefusalAndIsNotFollowed(int status) {
+        using var http = TrustingClient();
+        using var elsewhere = new TicketServer(200, OkAnswer);
+        using var web = new TicketServer(status, "{}", $"Location: {elsewhere.Url}\r\n");
+        var (login, answer, _) = await ServerList(Offered, web.Url, http);
+        Assert.That(login, Is.Null, "no ResponseLogin, so no password");
+        Assert.That((answer.Refusal.State, answer.Refusal.Const1), Is.EqualTo((WebLogin.TicketRefused, status)));
+        await Task.Delay(200);
+        Assert.That(elsewhere.Body.IsCompleted, Is.False, "nothing was posted to the redirect's address");
+    }
+
+    // An answer longer than the client reads is a refusal (an endpoint that streams without end cannot fill the memory).
+    [Test] public async Task ATooLongAnswerIsARefusal() {
+        using var http = TrustingClient();
+        string padded = $"{{\"version\":1,\"status\":\"ok\",\"ticket\":\"{Ticket}\",\"account\":7,\"pad\":\"{new string('x', WebLogin.MaxAnswerBytes)}\"}}";
+        using var web = new TicketServer(200, padded);
+        var (login, answer, _) = await ServerList(Offered, web.Url, http);
+        Assert.That(login, Is.Null, "no ResponseLogin, so no password");
+        Assert.That(answer.Refusal.State, Is.EqualTo(WebLogin.TicketRefused));
     }
 
     [Test] public async Task APlainHttpAddressIsRefusedWithoutAPost() {

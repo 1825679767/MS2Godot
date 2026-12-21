@@ -33,8 +33,21 @@ public static class WebLogin {
     /// <summary>How long the post may take.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>The largest answer read; a longer one is a refusal (an answer is a few hundred bytes).</summary>
+    public const int MaxAnswerBytes = 64 * 1024;
+
     // One client for the process: HttpClient keeps its connections, and the handler's defaults are the system's trust and checks.
-    static readonly HttpClient Shared = new() { Timeout = Timeout };
+    static readonly HttpClient Shared = NewClient(new SocketsHttpHandler());
+
+    /// <summary>
+    /// The web login's HttpClient on <paramref name="handler"/>: no redirects (a redirect would post the password again to an
+    /// address the login server did not send; it is a refusal with its status), answers up to <see cref="MaxAnswerBytes"/> and
+    /// the <see cref="Timeout"/>. The handler's TLS settings are kept.
+    /// </summary>
+    public static HttpClient NewClient(SocketsHttpHandler handler) {
+        handler.AllowAutoRedirect = false;
+        return new HttpClient(handler) { Timeout = Timeout, MaxResponseContentBufferSize = MaxAnswerBytes };
+    }
 
     /// <summary>A ticket (and the account it is for), or the refusal to show.</summary>
     public sealed record Answer(string Ticket, long AccountId, LoginResult Refusal) {
@@ -52,7 +65,7 @@ public static class WebLogin {
     /// Posts <c>{"version", "id", "password"}</c> to <paramref name="url"/> and reads the versioned answer:
     /// <c>{"version", "status": "ok", "ticket", "account"}</c>, or <c>{"version", "status": "refused", "code", "message"}</c> with
     /// the login server's own refusal (3 for a wrong password). An HTTP error, an answer without a version, a status this client
-    /// does not know, an ok without a ticket, a TLS failure or a timeout is <see cref="TicketRefused"/>. A connection the network refused throws its SocketException, as a failed login
+    /// does not know, an ok without a ticket, a redirect, an answer over <see cref="MaxAnswerBytes"/>, a TLS failure or a timeout is <see cref="TicketRefused"/>. A connection the network refused throws its SocketException, as a failed login
     /// connect does. <paramref name="http"/> null is the process's client.
     /// </summary>
     public static async Task<Answer> FetchAsync(string url, string user, string password, HttpClient http = null, CancellationToken ct = default) {
