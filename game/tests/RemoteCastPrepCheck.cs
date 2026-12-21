@@ -180,6 +180,11 @@ public partial class RemoteCastPrepCheck : Node3D
         Check(layer.CastFilesPrefetched <= RemoteLayer.RemoteFileBudget,
             $"the prefetch took {layer.CastFilesPrefetched} files, past the field's {RemoteLayer.RemoteFileBudget} (chained files counted)");
 
+        // the texture overrides the preload made stay in the cache until the field goes: before the cast no material holds
+        // one, so the preload's own reference is what the cache's sweep sees (else it drops them after their lifetime)
+        int overridesUnheld = preload.OverrideKeys.Count(k => NifCache.Texture(packs, k, NifCache.CacheClass.DependTime, () => null) is not { } t || t.GetReferenceCount() <= 1);
+        Check(preload.Overrides == 0 || preload.OverrideKeys.Count > 0, $"the preload made {preload.Overrides} texture overrides and held none");
+        Check(overridesUnheld == 0, $"{overridesUnheld} of the {preload.OverrideKeys.Count} texture overrides the preload made are held by nothing before the cast (the cache's sweep drops them)");
         // the first cast: its own files, then the chained skills' and additional effects' files
         var ownDecodes = await Play(best.Own);
         var chainDecodes = await Play(best.Chain);
@@ -188,12 +193,6 @@ public partial class RemoteCastPrepCheck : Node3D
         foreach (var k in chainDecodes.Take(8)) GD.Print($"remote cast prep: chain decode on the main thread: {k}");
         Check(ownDecodes.Count == 0, $"the cast's own files decoded {ownDecodes.Count} textures on the main thread");
         Check(chainDecodes.Count == 0, $"the chained skills' and additional effects' files decoded {chainDecodes.Count} textures on the main thread (first {string.Join(", ", chainDecodes.Take(3))})");
-        // the texture overrides the preload made stay through the cache's sweeps until the field goes (a material holds one
-        // only from its cast): a sweep past their lifetime keeps them
-        NifCache.Sweep(NifCache.Clock() + NifCache.LifetimeSec * 3);
-        int overridesGone = preload.OverrideKeys.Count(k => !NifCache.HasTexture(packs, k));
-        Check(preload.Overrides == 0 || preload.OverrideKeys.Count > 0, $"the preload made {preload.Overrides} texture overrides and held none");
-        Check(overridesGone == 0, $"{overridesGone} of the {preload.OverrideKeys.Count} texture overrides the preload made left the cache at a sweep");
 
         // the same job and skills on the other gender: its casts are new keys, the skills are walked already
         layer.Tracker.AddUser(new UserAddedEvent(0, User(11, 1 - gender, best.Job, levelled), false));
