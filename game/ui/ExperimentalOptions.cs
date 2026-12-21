@@ -74,6 +74,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "stair_smooth" => "movement",
         "responsive_rope" => "movement",
         "void_fall_fade" => "movement",
+        "pad_radial" => "gamepad",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -147,6 +148,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screenshot_details" => Settings.ScreenshotDetails,
         "screenshot_map_name" => Settings.ScreenshotMapName,
         "screenshot_shift_no_ui" => Settings.ScreenshotShiftNoUi,
+        "pad_radial" => Settings.PadRadial,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
         "meso_pickup_sum" => Settings.MesoPickupSum,
@@ -281,6 +283,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "screenshot_details": Settings.ScreenshotDetails = on; break;
             case "screenshot_map_name": Settings.ScreenshotMapName = on; break;
             case "screenshot_shift_no_ui": Settings.ScreenshotShiftNoUi = on; break;
+            case "pad_radial": Settings.PadRadial = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
             case "meso_pickup_sum": Settings.MesoPickupSum = on; break;

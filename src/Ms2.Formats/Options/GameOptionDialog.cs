@@ -491,6 +491,8 @@ public class OptionPage
     public virtual bool IsEditing => false;
     /// <summary>A keyboard key went down while <see cref="IsEditing"/> (the client polls it in vfunc_8); true when the page took it.</summary>
     public virtual bool CaptureKey(int key) => false;
+    /// <summary>A keyboard key went up while <see cref="IsEditing"/>; true when the page took it.</summary>
+    public virtual bool CaptureKeyUp(int key) => false;
     /// <summary>The pad's held keys while <see cref="IsEditing"/>: the shoulder key held (FindActiveComboPrefixKey(0)) and the key
     /// held (FindActiveKey(0)); true when the page took a key.</summary>
     public virtual bool CapturePadKeys(int prefix, int active) => false;
@@ -748,6 +750,15 @@ public sealed class GameOptionDialog
         if (Host.IsClosed) return false;
         var snap = frameSnapshot ??= pages.Values.ToArray();
         for (int i = 0; i < snap.Length; i++) if (snap[i].IsEditing && snap[i].CaptureKey(key)) return true;
+        return false;
+    }
+
+    /// <summary>A keyboard key (a client key id) went up: the editing page takes it when it waited for that release.</summary>
+    public bool OnKeyUpId(int key)
+    {
+        if (Host.IsClosed) return false;
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        for (int i = 0; i < snap.Length; i++) if (snap[i].IsEditing && snap[i].CaptureKeyUp(key)) return true;
         return false;
     }
 
@@ -1433,7 +1444,9 @@ public sealed class CommunityOptionPage : OptionPage
 /// no name), FindActiveKey(0) polls all of them through IsKeyDownGated and IsKeyDown reads a mouse id as button id - 200
 /// (keytable.cpp:622, :1646; ms2inputservice.cpp:415-423). The editor takes any id its host passes to <see cref="GameOptionDialog.OnKeyId"/>;
 /// the game feeds it the middle and the two side buttons as ids 0xca..0xcc (Ms2.Ui.MouseKeys), and reads them back as held
-/// and as key events like a keyboard key. Ids 0xcd..0xcf (buttons 5..7) stay unbound: Godot has no button for them.</summary>
+/// and as key events like a keyboard key. Ids 0xcd..0xcf (buttons 5..7) stay unbound: Godot has no button for them. The wheel under
+/// Ctrl, Shift or Alt is a key too (our addition, <see cref="WheelKeys"/>): the game feeds a notch as its id, and a modifier pressed
+/// in the edit binds on its release so the notch can come first.</summary>
 public sealed class InputOptionPage : OptionPage
 {
     public InputOptionPage(int id, int type) : base(id, type) { }
@@ -1469,6 +1482,9 @@ public sealed class InputOptionPage : OptionPage
     bool editing, confirm, changed, released = true;
     long editAction, timerEnd = -1;
     int editType, editPriority, oldKey, heldKey;
+    /// <summary>A Ctrl, Shift or Alt pressed during the edit (our addition for the wheel keys, <see cref="WheelKeys"/>): a wheel
+    /// notch while it is held binds the wheel key, its release binds the modifier itself.</summary>
+    int heldModifier;
 
     public override bool IsEditing => editing;
 
@@ -1517,6 +1533,7 @@ public sealed class InputOptionPage : OptionPage
         {
             oldKey = keys.FindKeyByActionAndPriority(action, priority);
             editing = true;
+            heldModifier = 0;
             editAction = action;
             editType = param.Type;
             editPriority = priority;
@@ -1570,17 +1587,30 @@ public sealed class InputOptionPage : OptionPage
         if (keys.IsShoulderKey(key) && keys.IsPrefixOnlyAction(keys.GetKeyAction(key)) && !prefixOnly) { CancelEdit(0x853); return false; }
         if (editPriority == 2)
         {
-            if (key < 0x91) { CancelEdit(0x855); return false; }
+            if (key < 0x91 || WheelKeys.IsWheelKey(key)) { CancelEdit(0x855); return false; }   // a wheel key is no pad key
         }
         else if (keys.IsGamepadKey(key)) { CancelEdit(0x854); return false; }
         return true;
     }
 
-    /// <summary>A keyboard key goes down (the client polls FindActiveKey(0)): nothing is held, so the key is the capture.</summary>
+    /// <summary>A keyboard key goes down (the client polls FindActiveKey(0)): nothing is held, so the key is the capture. A Ctrl, Shift
+    /// or Alt waits for its release instead (<see cref="CaptureKeyUp"/>), so a wheel notch with it held binds the wheel key; any
+    /// other key pressed meanwhile is the capture.</summary>
     public override bool CaptureKey(int key)
     {
         if (!editing || confirm || Host.IsClosed) return false;
         heldKey = 0;
+        if (WheelKeys.IsModifierKey(key)) { heldModifier = key; return true; }
+        heldModifier = 0;
+        return Take(key);
+    }
+
+    /// <summary>A keyboard key goes up: the waiting modifier is the capture (<see cref="CaptureKey"/>).</summary>
+    public override bool CaptureKeyUp(int key)
+    {
+        if (heldModifier == 0 || key != heldModifier) return false;
+        heldModifier = 0;
+        if (!editing || confirm || Host.IsClosed) return false;
         return Take(key);
     }
 

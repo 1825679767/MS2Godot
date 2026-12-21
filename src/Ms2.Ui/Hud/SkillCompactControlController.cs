@@ -292,7 +292,8 @@ public sealed class SkillCompactControlController : UiController, IMessageBoxLis
 
     /// <summary>FUN_140fa2180 (uiskillcompactcontroldialog.cpp:815-829): sets m_hotKey's label to the key name, unfocuses it,
     /// and sets its textField's vertical alignment via FUN_140d01340 / ASTextFieldEx::SetVerticalAlign ("top" for keys &gt; 0x91,
-    /// "center" otherwise; astextfieldex.cpp:16-65).</summary>
+    /// "center" otherwise; astextfieldex.cpp:16-65). A wheel key (our addition, Ms2.Formats.Options.WheelKeys, ids past 0x91)
+    /// is a text name, not a pad icon: it aligns center like the keyboard keys.</summary>
     void ShowHotKey(string name)
     {
         int key = Keys.FindKeyByActionAndPriority(GetTabKeyId(name), KeySet);
@@ -300,7 +301,7 @@ public sealed class SkillCompactControlController : UiController, IMessageBoxLis
         Host.Set(hot, "label", Keys.GetKeyName(key));       // FUN_1422cdfb0
         Host.Set(hot, "focused", 0);                         // SetFocused(0)
         if (Host.Get(hot, "textField") is AsTextField tf)
-            tf.VerticalAlign = key > 0x91 ? "top" : "center";   // FUN_140d01340 -> ASTextFieldEx::SetVerticalAlign
+            tf.VerticalAlign = key > 0x91 && !Ms2.Formats.Options.WheelKeys.IsWheelKey(key) ? "top" : "center";   // FUN_140d01340 -> ASTextFieldEx::SetVerticalAlign
     }
 
     /// <summary>DAT_143acbd08: the shoulder key held alone during the capture, taken when it is let go.</summary>

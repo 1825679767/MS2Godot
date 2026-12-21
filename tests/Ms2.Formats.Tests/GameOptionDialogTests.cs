@@ -287,6 +287,7 @@ public class GameOptionDialogTests
                     or MovementOptions.OriginalStickDeadzoneKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
+                "pad_radial" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -709,6 +710,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { key + "=False" }));
+    }
+
+    [Test]
+    public void InterfaceTabPadRadialOptionDefaultOnSavesAndResets()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "pad_radial")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("pad_radial"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("pad_radial"), Is.False, "an Interface tab option, not the Experimental page's");
+        Assert.That(iface.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
+        Assert.That(h.T.Selected["m_padRadial"], Is.True);
+        Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("calls"),
+            "the note carries the search words");
+        h.T.Selected["m_padRadial"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "pad_radial=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "pad_radial=True" }));
     }
 
     [Test]
@@ -2396,6 +2421,55 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void AModifierWaitsAndAWheelNotchUnderItBindsTheWheelKey()
+    {
+        var (d, _, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1d), Is.True, "Ctrl down is taken but binds nothing yet");
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.Zero);
+        Assert.That(d.OnKeyId(WheelKeys.IdOf(WheelKeys.Modifier.Ctrl, up: true)), Is.True, "Ctrl+wheel up");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0xb3));
+        Assert.That(page.IsEditing, Is.False);
+        Assert.That(d.OnKeyUpId(0x1d), Is.False, "the Ctrl release after the bind changes nothing");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0xb3));
+    }
+
+    [Test]
+    public void AModifierAloneBindsWhenItIsReleased()
+    {
+        var (d, _, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x2a);
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(d.OnKeyUpId(0x2a), Is.True, "Shift released with no notch: Shift itself is the key");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x2a));
+        Assert.That(page.IsEditing, Is.False);
+    }
+
+    [Test]
+    public void AKeyPressedUnderAModifierBindsThatKey()
+    {
+        var (d, _, _, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x38);
+        Assert.That(d.OnKeyId(0x20), Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x20));
+        Assert.That(d.OnKeyUpId(0x38), Is.False, "the Alt release binds nothing more");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x20));
+    }
+
+    [Test]
+    public void AWheelKeyIntoThePadSlotIsRefused()
+    {
+        var (d, h, _, keys) = OpenKeyEdit();
+        d.Call("onFocusInThirdly", "200001");
+        d.OnKeyId(WheelKeys.IdOf(WheelKeys.Modifier.Alt, up: false));
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#855"));
+        Assert.That(keys.Bound.ContainsKey(0xb8), Is.False);
+    }
+
+    [Test]
     public void ACapturedKeyBindsTheSlotAndFreesTheKeysAfter300Ms()
     {
         var (d, h, page, keys) = OpenKeyEdit();
@@ -3015,6 +3089,7 @@ public class GameOptionDialogTests
             ["screenshot_details"] = OwnOptionTab.Interface,
             ["screenshot_map_name"] = OwnOptionTab.Interface,
             ["screenshot_shift_no_ui"] = OwnOptionTab.Interface,
+            ["pad_radial"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
             ["tts_chat"] = OwnOptionTab.Interface,

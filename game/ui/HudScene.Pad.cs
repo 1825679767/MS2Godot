@@ -34,7 +34,8 @@ public partial class HudScene
         var shared = PadInput.Shared;
         if (!PadPoll.Enabled && !shared.Present && !shared.CursorMode && !shared.ClickPending
             && !PadRumble.Shared.Active && !PadRumble.Shared.Rumbling
-            && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)) return;
+            && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)
+            && !padRadial.IsOpen) return;
         var pad = PadPoll.Poll(hudModel?.Keys);
         bool photoBlocked = Ms2.Ui.InputBlock.PhotoModeActive;
         bool cursorBlocked = photoBlocked || !MoveInput.IsAppActive;
@@ -46,6 +47,7 @@ public partial class HudScene
         }
         bool cursor = pad.Present && pad.CursorMode && !photoBlocked;
         if (cursor != padCursorShown) ShowPadCursor(cursor);
+        TickPadRadial(pad, delta);   // before the pressed keys go out: the menu's keys reach nothing else
         if (pad.Present && !FieldMoveCover.Up && hudModel?.Keys != null)
         {
             pad.PressedKeys(padPressed);
@@ -77,6 +79,7 @@ public partial class HudScene
     void ExitPad()
     {
         PadPoll.StopRumble();
+        ClosePadRadial();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         if (padCursorShown) ShowPadCursor(false);
         var pad = PadInput.Shared;
@@ -107,6 +110,7 @@ public partial class HudScene
             SendPadKey(Key.Escape);
             return true;
         }
+        if (padRadial.IsOpen && keys.GetKeyAction(id) == CancelAction) { ClosePadRadial(); return true; }   // the radial menu's cancel
         if (GamePadMenuShown && gamePadMenu.KeyPressed(id)) return true;
         if (ScreenReaderLayer.Instance?.PadKey(id) == true) return true;   // the screen reader's window (option)
         if (MessageBoxLayer.Instance is { Drawn: true } mb && mb.PadAction(keys.GetKeyAction(id))) return true;

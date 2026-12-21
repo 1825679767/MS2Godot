@@ -256,7 +256,7 @@ public sealed class LapenshardShieldBarController : UiController, ILapenshardShi
         d.Add(("itemCount", s.ItemCount(false)));
         d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
         d.Add(("itemLock", 0));                                                // FUN_14175cc60 returns 0
-        d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
+        d.Add(("shortcutKey", Model.Keys.GetSlotKeyLabel(hotkey)));
         d.Add(("itemVIP", s.IsVipItem ? 1 : 0));
         d.Add(("disableDrag", 1));
         if (s.RechargeMax > 0) d.Add(("rechargeRemainCount", s.RechargeRemaining));

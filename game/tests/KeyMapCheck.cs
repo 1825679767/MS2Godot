@@ -76,6 +76,7 @@ public partial class KeyMapCheck : Node
         for (int id = 0; id < 0xd2; id++)
         {
             if (id is >= 0xca and < 0xd0) continue;       // the mouse keys: checked below
+            if (Ms2.Formats.Options.WheelKeys.IsWheelKey(id)) continue;   // the wheel keys: checked below
             string label = table.GetKeyName(id);
             Key? want = id is > 0 and < KeyboardIds ? KeyOfLabel(label) : null;
             Key? got = Call<Key?>("GodotKeyOfId", id);
@@ -117,6 +118,40 @@ public partial class KeyMapCheck : Node
         for (int id = 1; id < KeyboardIds; id++)
             if (Call<Key?>("GodotKeyOfId", id) is { } kk && Call<bool>("IsMousePseudoKey", kk))
                 fails.Add($"keyboard id {id} maps to {kk}, which reads as a mouse pseudo key");
+        // the modifier + wheel keys (WheelKeys, ids 0xb3..0xb8): each maps to its own pseudo key, reads back as its id, is no typed key,
+        // is named in the key table, and a notch reads as one only under exactly one of Ctrl, Shift and Alt
+        var wheelKeys = new HashSet<Key>();
+        for (int id = Ms2.Formats.Options.WheelKeys.FirstId; id < Ms2.Formats.Options.WheelKeys.EndId; id++)
+        {
+            if (Call<Key?>("GodotKeyOfId", id) is not { } wk) { fails.Add($"wheel key 0x{id:x} maps to no key"); continue; }
+            if (!wheelKeys.Add(wk) || Call<int>("IdOfGodotKey", wk) != id || !Call<bool>("IsMousePseudoKey", wk))
+                fails.Add($"wheel key 0x{id:x} maps to {wk}: shared, read back as 0x{Call<int>("IdOfGodotKey", wk):x}, or a typed key");
+            if (table.GetKeyName(id) != Ms2.Formats.Options.WheelKeys.Name(id))
+                fails.Add($"wheel key 0x{id:x} is named \"{table.GetKeyName(id)}\" in the key table (want \"{Ms2.Formats.Options.WheelKeys.Name(id)}\")");
+            if (Call<bool>("GuideKeyDown", id)) fails.Add($"wheel key 0x{id:x} reads held with no notch");
+        }
+        foreach (var (up, ctrl, shift, alt, want) in new[] { (true, true, false, false, 0xb3), (false, true, false, false, 0xb4), (true, false, true, false, 0xb5),
+            (false, false, true, false, 0xb6), (true, false, false, true, 0xb7), (false, false, false, true, 0xb8), (true, false, false, false, 0), (true, true, true, false, 0) })
+        {
+            var notch = new InputEventMouseButton { ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, CtrlPressed = ctrl, ShiftPressed = shift, AltPressed = alt };
+            if (Call<int>("WheelKeyIdOf", notch) is var got && got != want)
+                fails.Add($"a wheel {(up ? "up" : "down")} notch with ctrl {ctrl} shift {shift} alt {alt} reads as 0x{got:x} (want 0x{want:x})");
+        }
+        // the per-frame wheel key tick with no wheel key down (every frame of play): 0 B
+        var probe = new HudScene();
+        try
+        {
+            var tick = (Action)Delegate.CreateDelegate(typeof(Action), probe,
+                typeof(HudScene).GetMethod("TickWheelKey", BindingFlags.NonPublic | BindingFlags.Instance)!);
+            tick();
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) tick();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            GD.Print($"key map: idle wheel key tick {bytes} B over 10000, {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds * 100:0.000} us each");
+            if (bytes != 0) fails.Add($"the idle wheel key tick allocated {bytes} B over 10000 frames");
+        }
+        finally { probe.Free(); }
         if (Call<InputEventKey>("MouseKeyEvent", new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true }) != null)
             fails.Add("the left mouse button reads as a key (0xc8 has no name)");
         // NiInputKeyboard's KEY_LCONTROL/KEY_RCONTROL, KEY_LSHIFT/KEY_RSHIFT, KEY_LMENU/KEY_RMENU, KEY_LWIN/KEY_RWIN
