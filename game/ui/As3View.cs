@@ -1878,7 +1878,7 @@ public partial class MaskShape : Node2D
 
     readonly Rid target;
 
-    readonly List<Vector2[]> scratch = new(), spare = new();
+    readonly List<Vector2[]> scratch = new(), spare = new(), ownPolys = new();
 
     /// <summary>The scale-9 contexts the mask's shapes are mapped through, one per object of the mask and of the grid sprites
     /// above it, kept while their values hold: a refresh with the same grids makes none.</summary>
@@ -1895,9 +1895,11 @@ public partial class MaskShape : Node2D
         if (!Same(scratch))
         {
             spare.AddRange(polys);          // the replaced polygons' arrays are the next frame's scratch
-            var p = new List<Vector2[]>(scratch);
+            // into the mask's own list (a list given to Set is never written to): a moving mask allocates no list
+            ownPolys.Clear();
+            ownPolys.AddRange(scratch);
             scratch.Clear();
-            return Apply(p);
+            return Apply(ownPolys);
         }
         spare.AddRange(scratch);
         scratch.Clear();
