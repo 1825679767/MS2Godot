@@ -78,7 +78,7 @@ Each window records:
 - `gpu_avg_ms`, `gpu_max_ms`: the GPU time of the viewport's frame. They are recorded only.
 - `render_cpu_avg_ms`, `render_cpu_max_ms`: the render thread's CPU time for culling and draw submission. They are recorded only.
 
-The baseline's 10 runs (one gpu session each, on an RTX 3060 shared with other jobs) gave the same count rows in every run: every draw call, primitive, object drawn and memory row is exact. The times move a lot. The GPU's own work is about 2.5 ms a frame when the GPU is free, and other jobs on the GPU add the rest. The rows below are from the 10 runs made after the opaque field meshes were split in compact groups (one MultiMesh per mesh before: 805 draw calls and 1,442,178 primitives in `idle`, 3.3-5.5 ms GPU); those runs shared the GPU with more jobs, so their worst times are higher. The times are recorded only.
+The baseline's 10 runs (one gpu session each, on an RTX 3060 shared with other jobs) gave the same count rows in every run: every draw call, primitive, object drawn and memory row is exact. The times move a lot. The GPU's own work is about 2.5 ms a frame when the GPU is free, and other jobs on the GPU add the rest. The rows below are from the 10 runs made after the opaque field meshes were split in compact groups (one MultiMesh per mesh before: 805 draw calls and 1,442,178 primitives in `idle`, 3.3-5.5 ms GPU); those runs shared the GPU with more jobs, so their worst times are higher. The times are recorded only. The `open.options` row (and the baseline's `open.options.*` and `gpu.open.options.*`) is from 3 `--full` runs made after the options dialog's own rows moved onto its side list; its count rows were the same in all three.
 
 | Window | Draw calls | Primitives | Objects drawn | Video / texture / buffer MB | GPU ms avg (worst frame) | Render CPU ms avg |
 |---|---|---|---|---|---|---|
@@ -93,7 +93,7 @@ The baseline's 10 runs (one gpu session each, on an RTX 3060 shared with other j
 | `open.quest` | 905 | 1,113,375 | 2,929 | 359.2 / 229.1 / 56.2 | 2.4-11.8 (2.6-20.9) | 1.6-2.3 |
 | `open.worldmap` | 1,527 | 1,126,453 | 7,868 | 397.2 / 267.0 / 56.4 | 2.5-14.3 (2.7-25.7) | 2.6-4.3 |
 | `open.shop` | 1,029 | 1,115,539 | 3,903 | 409.2 / 279.1 / 56.2 | 2.4-12.7 (2.9-22.5) | 1.2-2.9 |
-| `open.options` | 1,002 | 1,115,270 | 2,951 | 409.4 / 279.3 / 56.3 | 3.2-12.2 (5.0-19.7) | 1.6-4.3 |
+| `open.options` | 995 | 1,115,958 | 3,378 | 311.6 / 197.2 / 56.3 | 3.3-3.5 (5.7-6.8) | 1.4-1.7 |
 
 The gpu rows were added to the baseline from their own 10 runs (`PerfGate baseline-add tools/perfgate/baseline.json gpu. RUN...`). That command makes only the rows that start with the prefix, and keeps every other row and its limit as it is. The runs' inputs must be the baseline's. It records the prefix and the run count under `added`, and the runs' device as `gpu_device`.
 
