@@ -7,8 +7,9 @@ namespace Ms2.Ui;
 
 /// <summary>One cube of a <see cref="HouseBlueprint"/>: the item, its cell relative to the house area's low corner (the
 /// area box's MinX / MinY and the map cubes' MinZ, <see cref="HomeAreaBounds"/>), its rotation about z in degrees (0, 90,
-/// 180 or 270), the cell of the cube it hangs on when it is attached, and whether the exported cube had a custom (UGC) look,
-/// which the file does not carry.</summary>
+/// 180 or 270), the cell of the cube it hangs on when it is attached (a cell, not checked to be next to the cube: the
+/// server rules the attach when the player places it), and whether the exported cube had a custom (UGC) look, which the
+/// file does not carry.</summary>
 public readonly record struct BlueprintCube(int ItemId, int X, int Y, int Z, int Rotation, bool Attached = false,
     int OnX = 0, int OnY = 0, int OnZ = 0, bool CustomLook = false);
 
@@ -22,6 +23,10 @@ public sealed class BlueprintReadResult
     public HouseBlueprint Blueprint { get; init; }
     public string Error { get; init; }
     public IReadOnlyList<BlueprintIssue> Rejected { get; init; } = Array.Empty<BlueprintIssue>();
+    /// <summary>The kept attached cubes (indices into the blueprint's <see cref="HouseBlueprint.Cubes"/>) whose support the
+    /// file does not list: the support may be the house's own map cube, which an export leaves out, so they stay planned
+    /// and the player is told.</summary>
+    public IReadOnlyList<int> Unsupported { get; init; } = Array.Empty<int>();
 }
 
 /// <summary>
@@ -35,9 +40,13 @@ public sealed class BlueprintReadResult
 ///   "cubes": [ { "item": 50100001, "x": 0, "y": 0, "z": 1, "rot": 90 },
 ///              { "item": 50200002, "x": 1, "y": 0, "z": 2, "rot": 0, "on": [1, 0, 1], "look": true } ] }
 /// </code>
-/// A file is untrusted: <see cref="Read(ReadOnlySpan{byte}, Func{int, bool})"/> checks every field (sizes, types, ranges,
-/// known housing items, rotations in 90 degree steps, one cube per cell, an attached cube's support in the file) and
-/// leaves out a bad cube entry with its reason; a bad header refuses the whole file.
+/// A file is untrusted: <see cref="ReadFile"/> reads at most <see cref="MaxFileBytes"/> of a regular file, and
+/// <see cref="Read(ReadOnlySpan{byte}, Func{int, bool})"/> checks every field (valid UTF-8 text, sizes, types, ranges, known
+/// housing items, rotations in 90 degree steps, one cube per cell) and leaves out a bad cube entry with its reason; a bad
+/// header refuses the whole file. An attached cube whose support the file does not list is kept and counted
+/// (<see cref="BlueprintReadResult.Unsupported"/>). Whole numbers may be written as 1.0; a rotation is any multiple of 90
+/// from -360 to 720, kept as 0, 90, 180 or 270. A cell's z is checked against <see cref="MaxCellZ"/> here; the house's own
+/// height is checked when the plan is laid over it (<see cref="HouseBlueprintPlan.Fits"/>, the Outside state).
 /// </summary>
 public sealed class HouseBlueprint
 {
@@ -50,7 +59,8 @@ public sealed class HouseBlueprint
     /// <summary>The longest name kept (longer ones are cut).</summary>
     public const int MaxNameLength = 64;
     /// <summary>The largest area (cells on a side) and height a file may state; a cell's x and y are below the area and its
-    /// z at most <see cref="MaxCellZ"/>.</summary>
+    /// z at most <see cref="MaxCellZ"/> (the highest cell a house can have, not the file's height: a cell above the house's
+    /// walls reads as outside the house once the plan is laid over it).</summary>
     public const int MaxArea = 64, MaxHeight = 64, MaxCellZ = 127;
     /// <summary>The file name extension the dialogs offer.</summary>
     public const string Extension = "ms2house";
@@ -110,6 +120,8 @@ public sealed class HouseBlueprint
             list.Add(new BlueprintCube(item.ItemId, rx, ry, rz, rot, attached, ox, oy, oz, item.Look != null && item.Look.Uid != 0));
         }
         list.Sort(static (p, q) => p.Z != q.Z ? p.Z.CompareTo(q.Z) : p.Y != q.Y ? p.Y.CompareTo(q.Y) : p.X.CompareTo(q.X));
+        // a house area is square (HomeArea.Bounds makes the box from the max corner, area cells on each side), so the x
+        // width is the area
         int area = Math.Clamp(b.MaxX - b.MinX + 1, 1, MaxArea);
         return new HouseBlueprint(name, area, Math.Clamp(cells.Height, 1, MaxHeight), list);
     }
@@ -154,6 +166,7 @@ public sealed class HouseBlueprint
         if (bytes.Length == 0) return Refuse("the file is empty");
         if (bytes.Length > MaxFileBytes) return Refuse($"the file is larger than {MaxFileBytes / (1024 * 1024)} MB");
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) bytes = bytes[3..];
+        if (!System.Text.Unicode.Utf8.IsValid(bytes)) return Refuse(BrokenText);
         JsonDocument doc;
         try
         {
@@ -164,7 +177,49 @@ public sealed class HouseBlueprint
             return Refuse("the file is not a house layout (not valid JSON)");
         }
         using (doc)
-            return ReadRoot(doc.RootElement, isHousingItem);
+        {
+            try
+            {
+                return ReadRoot(doc.RootElement, isHousingItem);
+            }
+            catch (InvalidOperationException)
+            {
+                // a text or key that is no valid UTF-16 (a lone surrogate escape such as \ud800): GetString and Name throw
+                return Refuse(BrokenText);
+            }
+        }
+    }
+
+    const string BrokenText = "the file has broken text (characters that are not valid)";
+
+    /// <summary>
+    /// Reads the file at <paramref name="path"/> into <paramref name="bytes"/>; null when read, else the reason for the
+    /// player. The file is untrusted: a link is followed to its target, which has to be a regular file with a size from 1 to
+    /// <see cref="MaxFileBytes"/> (a device, a pipe and a /proc file report no size and are refused before they are opened),
+    /// opened for seeking, and read into a buffer of its size plus one, so a file that grows while it is read is refused and
+    /// nothing reads past the bound.
+    /// </summary>
+    public static string ReadFile(string path, out byte[] bytes)
+    {
+        bytes = null;
+        if (string.IsNullOrEmpty(path)) return "the file was not found";
+        FileInfo info = new(path);
+        if (info.LinkTarget != null)
+        {
+            if (info.ResolveLinkTarget(returnFinalTarget: true) is not FileInfo target) return "the file was not found";
+            info = target;
+        }
+        if (!info.Exists) return (info.Attributes & FileAttributes.Directory) != 0 && Directory.Exists(info.FullName) ? "it is a folder, not a file" : "the file was not found";
+        long length = info.Length;
+        if (length <= 0) return "the file is empty or not a regular file";
+        if (length > MaxFileBytes) return $"the file is larger than {MaxFileBytes / (1024 * 1024)} MB";
+        using var fs = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.None);
+        if (!fs.CanSeek || fs.Length != length) return "the file is not a regular file";
+        var buf = new byte[length + 1];
+        int n = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
+        if (n != length) return "the file changed while it was read";
+        bytes = n == buf.Length ? buf : buf[..n];
+        return null;
     }
 
     /// <summary><see cref="Read(ReadOnlySpan{byte}, Func{int, bool})"/> of a text.</summary>
@@ -217,7 +272,7 @@ public sealed class HouseBlueprint
 
         var list = new List<(BlueprintCube Cube, int Index)>(count);
         var rejected = new List<BlueprintIssue>();
-        var cellsTaken = new HashSet<int>();
+        var cellsTaken = new HashSet<int>();   // the kept cubes' cells
         int index = 0;
         foreach (var e in cubes.EnumerateArray())
         {
@@ -226,26 +281,23 @@ public sealed class HouseBlueprint
             else list.Add((c, index));
             index++;
         }
-        // an attached cube hangs on a cube of the file; its support left out (or never listed) leaves it out too
-        bool dropped = true;
-        while (dropped)
+        // an attached cube whose support is not a kept cube of the file stays: the support may be the house's own map cube
+        // (an export lists placed cubes only); it is counted for the player, and the server rules the attach on place
+        List<int> unsupported = null;
+        for (int i = 0; i < list.Count; i++)
         {
-            dropped = false;
-            var kept = new HashSet<int>(list.Count);
-            foreach (var (c, _) in list) kept.Add(CubeCell.Key(c.X, c.Y, c.Z));
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                var (c, at) = list[i];
-                if (!c.Attached || kept.Contains(CubeCell.Key(c.OnX, c.OnY, c.OnZ))) continue;
-                rejected.Add(new BlueprintIssue(at, "it hangs on a cube the file does not have"));
-                list.RemoveAt(i);
-                dropped = true;
-            }
+            var c = list[i].Cube;
+            if (c.Attached && !cellsTaken.Contains(CubeCell.Key(c.OnX, c.OnY, c.OnZ))) (unsupported ??= new List<int>()).Add(i);
         }
         rejected.Sort(static (p, q) => p.Index.CompareTo(q.Index));
         var good = new BlueprintCube[list.Count];
         for (int i = 0; i < good.Length; i++) good[i] = list[i].Cube;
-        return new BlueprintReadResult { Blueprint = new HouseBlueprint(name, area.Value, height.Value, good), Rejected = rejected };
+        return new BlueprintReadResult
+        {
+            Blueprint = new HouseBlueprint(name, area.Value, height.Value, good),
+            Rejected = rejected,
+            Unsupported = (IReadOnlyList<int>)unsupported ?? Array.Empty<int>(),
+        };
     }
 
     // one cube entry; null when it is good, else the reason it is left out
@@ -289,7 +341,7 @@ public sealed class HouseBlueprint
         if (item <= 0) return $"item {item} is not a valid item";
         if (!InArea(x.Value, y.Value, z.Value, area)) return $"cell {x}, {y}, {z} is outside the area";
         int r = rot ?? 0;
-        if (r < -360 || r > 720 || r % 90 != 0) return $"rotation {r} is not a multiple of 90";
+        if (r < -360 || r > 720 || r % 90 != 0) return $"rotation {r} is not a multiple of 90 from -360 to 720";
         if (isHousingItem != null && !isHousingItem(item.Value)) return $"item {item} is not a housing item";
         if (attached && ox == x && oy == y && oz == z) return "it hangs on its own cell";
         cube = new BlueprintCube(item.Value, x.Value, y.Value, z.Value, ((r % 360) + 360) % 360, attached, ox, oy, oz, look);

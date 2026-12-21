@@ -70,17 +70,28 @@ public static class HouseLayoutFiles
         return true;
     }
 
-    /// <summary>Reads <paramref name="path"/> (an untrusted file: its size first, then every field), sets it as the plan and
-    /// tells the player what it needs; false when the file was refused.</summary>
+    /// <summary>Reads <paramref name="path"/> (an untrusted file: a bounded read of a regular file, then every field), sets
+    /// it as the plan and tells the player what it needs; false when the file was refused.</summary>
     public static bool ImportFrom(string path)
+    {
+        try
+        {
+            return Import(path);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // the last line: whatever a file does to the reader, the player gets the message box, not a stopped import
+            Notice(HouseBlueprintText.LoadFailed(ex.Message));
+            return false;
+        }
+    }
+
+    static bool Import(string path)
     {
         byte[] bytes;
         try
         {
-            var info = new FileInfo(path);
-            if (!info.Exists) { Notice(HouseBlueprintText.LoadFailed("The file was not found.")); return false; }
-            if (info.Length > HouseBlueprint.MaxFileBytes) { Notice(HouseBlueprintText.LoadFailed("The file is too large.")); return false; }
-            bytes = File.ReadAllBytes(path);
+            if (HouseBlueprint.ReadFile(path, out bytes) is { } why) { Notice(HouseBlueprintText.LoadFailed(why)); return false; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -97,7 +108,7 @@ public static class HouseLayoutFiles
         HouseLayout.Set(plan);
         Func<int, int> stored = live == null ? null : id => live.Furnishing.StoredCount(id);
         var needs = plan.Needs(stored, whole: !own);
-        Notice(HouseBlueprintText.Loaded(plan, own, read.Rejected.Count, needs, ItemName));
+        Notice(HouseBlueprintText.Loaded(plan, own, read.Rejected.Count, needs, ItemName, read.Unsupported.Count));
         if (HouseBlueprintText.MissingLines(needs, ItemName) is { Count: > 1 } lines)
             foreach (string line in lines) HudScene.ChatLog.AddSystemLine(line, TalkKind.SystemNotice);
         return true;

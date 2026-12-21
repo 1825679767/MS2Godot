@@ -5,8 +5,9 @@ namespace Ms2Godot.World;
 
 /// <summary>
 /// The house layout plan the player loaded from a file (our feature, <see cref="HouseBlueprintPlan"/>): one for the
-/// session, kept across field changes, drawn by the field's cube layer (<see cref="FieldCubes"/>) while the player is in
-/// their own house. Set and cleared by the options' house layout buttons (<see cref="Ui.HouseLayoutFiles"/>).
+/// session, kept across field changes and character switches (the house is the account's), drawn by the field's cube layer
+/// (<see cref="FieldCubes"/>) while the player is in their own house. Set and cleared by the options' house layout buttons
+/// (<see cref="Ui.HouseLayoutFiles"/>); the session's end (a logout, an account switch) clears it (Net.LiveSession).
 /// </summary>
 public static class HouseLayout
 {

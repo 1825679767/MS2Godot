@@ -4,8 +4,8 @@ namespace Ms2.Ui;
 
 /// <summary>
 /// The texts of the house layout file feature (our feature, <see cref="HouseBlueprint"/>): the message box after a save or
-/// a load, and the chat lines that list every missing item. The layout's name comes from the file, so it is escaped for the
-/// html text the box draws; item names are the item table's.
+/// a load, and the chat lines that list every missing item. The box and the chat log both draw html text, so the layout's
+/// name (from the file) and the item names are escaped.
 /// </summary>
 public static class HouseBlueprintText
 {
@@ -32,10 +32,12 @@ public static class HouseBlueprintText
 
     /// <summary>
     /// The box after a load: the layout's name, the cells by state (or only the total while the player is not in their
-    /// own house), the entries the reader left out, and the missing items, the first <see cref="BoxItems"/> by name.
+    /// own house), the entries the reader left out, the attached cubes whose support the file does not list
+    /// (<paramref name="unsupported"/>, <see cref="BlueprintReadResult.Unsupported"/>), and the missing items, the first
+    /// <see cref="BoxItems"/> by name.
     /// </summary>
     public static string Loaded(HouseBlueprintPlan plan, bool inOwnHouse, int rejected, IReadOnlyList<BlueprintNeed> needs,
-                                Func<int, string> itemName)
+                                Func<int, string> itemName, int unsupported = 0)
     {
         var sb = new StringBuilder();
         string name = plan.Blueprint.Name;
@@ -56,6 +58,9 @@ public static class HouseBlueprintText
             sb.Append(total).Append(total == 1 ? " cube" : " cubes").Append(". The plan shows in your own house.");
         if (rejected > 0)
             sb.Append('\n').Append(rejected).Append(rejected == 1 ? " entry of the file was" : " entries of the file were").Append(" left out.");
+        if (unsupported > 0)
+            sb.Append('\n').Append(unsupported).Append(unsupported == 1 ? " attached cube hangs" : " attached cubes hang")
+              .Append(" on a cube the file does not list (it may be the house's own).");
         int missingKinds = 0;
         foreach (var n in needs) if (n.Missing > 0) missingKinds++;
         if (missingKinds == 0)
@@ -85,7 +90,7 @@ public static class HouseBlueprintText
         {
             if (n.Missing <= 0) continue;
             if (lines.Count == 0) lines.Add("House layout: items missing from your furnishing storage");
-            lines.Add($"{NameOf(n.ItemId, itemName)} x{n.Missing} (needs {n.Needed}, stored {n.Stored})");
+            lines.Add($"{PlayerText.Escape(NameOf(n.ItemId, itemName))} x{n.Missing} (needs {n.Needed}, stored {n.Stored})");
         }
         return lines;
     }

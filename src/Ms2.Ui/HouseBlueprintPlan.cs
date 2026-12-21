@@ -3,7 +3,8 @@ namespace Ms2.Ui;
 /// <summary>A planned cell of a <see cref="HouseBlueprintPlan"/> against the house's cubes.</summary>
 public enum BlueprintCellState : byte
 {
-    /// <summary>Nothing placed there yet (an empty cell or the house's own map cube).</summary>
+    /// <summary>Nothing placed there yet: an empty cell, or the house's own map cube, which the player can replace with the
+    /// planned item (the client's replace mode, <see cref="CubeCellMap.Replace"/>).</summary>
     Pending,
     /// <summary>The planned item stands there at the planned rotation.</summary>
     Built,

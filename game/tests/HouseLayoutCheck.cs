@@ -19,20 +19,26 @@ namespace Ms2Godot.Tests;
 /// <see cref="HouseLayout"/>, FieldCubes.Plan) on the house map (62000000_UGC) built as Field builds a house: a layout of
 /// presets, NIF items, a function cube and a shimmer item placed in an area-10 house is exported to a file; the house is
 /// cleared and the file imported: every planned cube is drawn as its item's model at the planned place (the placed cube's
-/// own mesh copies) at half alpha with no shadow, or as a blue box when it has no model; a place at the planned rotation
-/// removes that copy and rebuilds only that item, a place at another rotation and another item on a planned cell give the
-/// yellow and red boxes; another owner's house draws nothing; a file with an equipment entry keeps the rest and one of a
-/// later version is refused; a clear removes the draws. Idle frames with a plan shown allocate nothing.
+/// own mesh copies, each standing as the placed cube's entity would) at half alpha with no shadow, or as a blue box when it
+/// has no model; a place at the planned rotation swaps that copy out without rebuilding any item, a place at another
+/// rotation and another item on a planned cell give the yellow and red boxes; another owner's house draws nothing, and an
+/// owner set late (no house info) draws the plan; a house reset (every placed cube taken) draws every cell to place
+/// again; a file with an equipment entry keeps the rest and one of a later version is refused; a clear removes the draws;
+/// a logout (the live session's end) drops the plan; a field change (the layer leaving the tree) frees the draws and
+/// stops following the plan. Idle frames with a plan shown allocate nothing.
 /// MS2_PLAN_OFF: no plan layer (the failing-before shape: an imported plan draws nothing).
-/// MS2_PLAN_PERF=N: a plan of N cubes, its full build timed (ms, bytes). MS2_SHOT_DIR: a shot of the plan (window size).
+/// MS2_PLAN_PERF=N: a plan of N cubes in an area-30 house of height 10, its file read and full build timed (ms, bytes),
+/// then one place (ms, bytes) and the idle frames. MS2_SHOT_DIR: a shot of the plan (window size).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check holds, else 1.
 /// </summary>
 public partial class HouseLayoutCheck : Node3D
 {
     const string MapName = "62000000_UGC";
     const int Preset = 50100101, Preset2 = 50100151, NifItem = 50200701, Nest = 50400341, ShimmerItem = 50200346;
+    const int NoDataItem = 1;     // no item data: drawn as a box
     const int Sword = 13000001;   // an equipment item: never in a layout
     const long Own = 77, Other = 88;
+    const int PerfArea = 30, PerfHeight = 10;
 
     readonly List<string> fails = new();
     readonly List<(string Name, Action Act, Action Verify)> steps = new();
@@ -76,7 +82,8 @@ public partial class HouseLayoutCheck : Node3D
         cells.InstallObjectOf = Net.LiveSession.InstallObjectOf;
         cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf) { OwnAccount = () => off ? -1 : Own };
         AddChild(cubes);
-        cells.SetHome(owner: Own, area: 10, height: 5, hasInfo: true);
+        if (perf > 0) cells.SetHome(owner: Own, area: PerfArea, height: PerfHeight, hasInfo: true);
+        else cells.SetHome(owner: Own, area: 10, height: 5, hasInfo: true);
         box = cells.Bounds ?? default;
         GD.Print($"house layout: {MapName} box ({box.MinX},{box.MinY},{box.MinZ})-({box.MaxX},{box.MaxY},{box.MaxZ}){(off ? ", plan layer OFF" : "")}");
         shots = System.Environment.GetEnvironmentVariable("MS2_SHOT_DIR") is { Length: > 0 } d ? d : null;
@@ -130,9 +137,10 @@ public partial class HouseLayoutCheck : Node3D
         {
             foreach (var c in layout) cells.RemoveCube(Key(c.X, c.Y, c.Z), keep: false);
         }, () => Expect(cells.PlacedKeys.Count == 0, $"no placed cube left ({cells.PlacedKeys.Count})")));
-        int groups0 = 0, copies0 = 0, marks0 = 0;
+        int groups0 = 0, copies0 = 0, marks0 = 0, counters0 = 0;
         steps.Add(("import", () =>
         {
+            counters0 = cubes.NoItem + cubes.NoModel + cubes.FunctionCubes;
             MessageBoxQueue.Clear(0);   // the export's boxes (shots only draw them)
             Expect(HouseLayoutFiles.ImportFrom(file), "import takes the file");
         }, () =>
@@ -140,6 +148,9 @@ public partial class HouseLayoutCheck : Node3D
             var plan = HouseLayout.Plan;
             Expect(plan != null && plan.Count == layout.Count, $"the plan holds {plan?.Count} cubes");
             Expect(ReferenceEquals(plan?.Cells, cells), "the plan is laid over the field's house");
+            // the plan's model look-ups count nothing in the layer's placed-cube counters (the function cube among them)
+            Expect(cubes.NoItem + cubes.NoModel + cubes.FunctionCubes == counters0,
+                $"the plan leaves the placed-cube counters ({cubes.NoItem}+{cubes.NoModel}+{cubes.FunctionCubes}, was {counters0})");
             if (off) { Expect(cubes.PlanRoot == null, "layer off: nothing drawn"); return; }
             Expect(cubes.PlanModelCopies == drawnItems, $"model copies {cubes.PlanModelCopies} = the cubes the layer drew placed ({drawnItems})");
             Expect(cubes.PlanModelCopies + cubes.PlanMarks == layout.Count, $"copies {cubes.PlanModelCopies} + marks {cubes.PlanMarks} = {layout.Count}");
@@ -157,7 +168,7 @@ public partial class HouseLayoutCheck : Node3D
         {
             Expect(HouseLayout.Plan?.StateAt(IndexOf(1, 0, 1)) == BlueprintCellState.Built, $"the cell is built ({HouseLayout.Plan?.StateAt(IndexOf(1, 0, 1))})");
             Expect(cubes.PlanModelCopies == copies0 - 1, $"one copy less ({cubes.PlanModelCopies}, was {copies0})");
-            Expect(cubes.PlanGroupsBuilt == groups0 + 1, $"only that item rebuilt ({cubes.PlanGroupsBuilt - groups0} groups)");
+            Expect(cubes.PlanGroupsBuilt == groups0, $"the copy is swapped out, no item rebuilt ({cubes.PlanGroupsBuilt - groups0} groups)");
             VerifyCopies();
         }));
         steps.Add(("wrong turn and another item", () =>
@@ -170,6 +181,8 @@ public partial class HouseLayoutCheck : Node3D
             Expect(HouseLayout.Plan?.StateAt(IndexOf(2, 0, 1)) == BlueprintCellState.Occupied, $"taken cell {HouseLayout.Plan?.StateAt(IndexOf(2, 0, 1))}");
             Expect(cubes.PlanMarks == marks0 + 2, $"two more boxes ({cubes.PlanMarks}, was {marks0})");
             Expect(cubes.PlanModelCopies == copies0 - 3, $"three copies less ({cubes.PlanModelCopies})");
+            Expect(cubes.PlanGroupsBuilt == groups0, $"no item rebuilt ({cubes.PlanGroupsBuilt - groups0} groups)");
+            VerifyCopies();
         }));
         steps.Add(("idle", () => StartIdle("plan shown"), () => { }));
         if (shots != null)
@@ -178,6 +191,28 @@ public partial class HouseLayoutCheck : Node3D
             Expect(cubes.PlanModelCopies == 0 && cubes.PlanMarks == 0, $"another's house draws nothing ({cubes.PlanModelCopies} copies, {cubes.PlanMarks} marks)")));
         steps.Add(("back", () => cells.SetHome(owner: Own, area: 10, height: 5, hasInfo: true), () =>
             Expect(off || cubes.PlanModelCopies == copies0 - 3, $"own house draws again ({cubes.PlanModelCopies})")));
+        steps.Add(("transforms", () => { }, VerifyTransforms));
+        int groupsBack = 0;
+        steps.Add(("house reset", () =>
+        {
+            groupsBack = cubes.PlanGroupsBuilt;
+            Expect(cells.ClearPlotCubes(0, _ => true) == 3, "the reset takes the three placed cubes");
+        }, () =>
+        {
+            var plan = HouseLayout.Plan;
+            int pending = 0;
+            for (int i = 0; i < (plan?.Count ?? 0); i++) if (plan.StateAt(i) == BlueprintCellState.Pending) pending++;
+            Expect(pending == layout.Count, $"every cell is to place again ({pending} of {layout.Count})");
+            if (off) return;
+            Expect(cubes.PlanModelCopies == copies0 && cubes.PlanMarks == marks0, $"drawn as at the import ({cubes.PlanModelCopies} copies, {cubes.PlanMarks} marks)");
+            Expect(cubes.PlanGroupsBuilt == groupsBack, $"the groups' slots hold the cells, no item rebuilt ({cubes.PlanGroupsBuilt - groupsBack} groups)");
+            VerifyCopies();
+        }));
+        steps.Add(("owner gone", () => cells.SetHome(owner: Other, area: 10, height: 5, hasInfo: true), () =>
+            Expect(cubes.PlanModelCopies == 0 && cubes.PlanMarks == 0, $"another's house draws nothing ({cubes.PlanModelCopies}, {cubes.PlanMarks})")));
+        // the owner set without the house info: no area rule runs, the owner's own event redraws the plan
+        steps.Add(("owner set late", () => cells.SetHome(owner: Own, area: 10, height: 5, hasInfo: false), () =>
+            Expect(off || cubes.PlanModelCopies == copies0, $"the own house draws the plan ({cubes.PlanModelCopies}, want {copies0})")));
         steps.Add(("untrusted files", () => { }, () =>
         {
             string mixed = Path.Combine(dir, "mixed.ms2house");
@@ -190,13 +225,86 @@ public partial class HouseLayoutCheck : Node3D
             Expect(!HouseLayoutFiles.ImportFrom(later) && ReferenceEquals(HouseLayout.Plan, before), "a later version is refused and keeps the plan");
             Expect(!HouseLayoutFiles.ImportFrom(Path.Combine(dir, "missing.ms2house")), "a missing file is refused");
         }));
+        int counters1 = 0;
+        steps.Add(("an item with no data", () =>
+        {
+            counters1 = cubes.NoItem + cubes.NoModel + cubes.FunctionCubes;
+            // a plan set as is (a file never holds it: the reader keeps housing items only)
+            HouseLayout.Set(new HouseBlueprintPlan(new HouseBlueprint("no data", 10, 5,
+                new List<BlueprintCube> { new(NoDataItem, 8, 8, 1, 0), new(Preset, 8, 7, 1, 0) })));
+        }, () =>
+        {
+            Expect(off || (cubes.PlanMarks == 1 && cubes.PlanModelCopies == 1), $"a box for it, a copy for the other ({cubes.PlanMarks}, {cubes.PlanModelCopies})");
+            Expect(cubes.NoItem + cubes.NoModel + cubes.FunctionCubes == counters1,
+                $"the plan's look-up counts nothing ({cubes.NoItem}+{cubes.NoModel}+{cubes.FunctionCubes}, was {counters1})");
+        }));
         steps.Add(("clear", HouseLayoutFiles.Clear, () =>
         {
             Expect(HouseLayout.Plan == null, "no plan");
             Expect(cubes.PlanModelCopies == 0 && cubes.PlanMarks == 0, $"nothing drawn ({cubes.PlanModelCopies}, {cubes.PlanMarks})");
         }));
         steps.Add(("idle without a plan", () => StartIdle("no plan"), () => { }));
+        steps.Add(("logout", () =>
+        {
+            Expect(HouseLayoutFiles.ImportFrom(file), "import before the logout");
+            // a live session's end (LiveSession._ExitTree): the plan is the session's
+            var live = new Net.LiveSession();
+            AddChild(live);
+            RemoveChild(live);
+            live.Free();
+        }, () =>
+        {
+            Expect(HouseLayout.Plan == null, "the logout drops the plan");
+            Expect(cubes.PlanModelCopies == 0 && cubes.PlanMarks == 0, $"nothing drawn ({cubes.PlanModelCopies}, {cubes.PlanMarks})");
+        }));
+        HouseBlueprintPlan shownBefore = null, setAfter = null;
+        steps.Add(("field change", () =>
+        {
+            Expect(HouseLayoutFiles.ImportFrom(file), "import before the field change");
+            cubes.FlushPlan();
+            shownBefore = HouseLayout.Plan;
+            RemoveChild(cubes);   // the field's end: the layer leaves the tree
+        }, () =>
+        {
+            Expect(cubes.PlanRoot == null, "the draws are freed");
+            Expect(shownBefore?.Cells == null, "the shown plan is unbound from the house");
+            setAfter = new HouseBlueprintPlan(HouseLayout.Plan.Blueprint);
+            HouseLayout.Set(setAfter);
+            Expect(setAfter.Cells == null, "a plan set after the field's end is not followed by the gone layer");
+        }));
     }
+
+    // the plan's transforms against the placed cube's: CellTransform and the copies' instance transforms are ToGodot of the
+    // entity a place makes (EntityOf), at every quarter turn
+    void VerifyTransforms()
+    {
+        if (off) return;
+        int key = Key(6, 6, 1);
+        foreach (int rot in new[] { 0, 90, 180, 270, -90, 450 })
+        {
+            var e = cubes.EntityOf(key, Preset, rot, out _, count: false);
+            if (e == null) { Expect(false, $"no entity of {Preset}"); return; }
+            var want = ModelBuilder.ToGodot(e.Transform);
+            var got = FieldCubes.CellTransform(key, rot);
+            Expect(Near(want, got), $"rotation {rot}: CellTransform {got} = the entity's {want}");
+        }
+        int checkedCells = 0;
+        foreach (var c in layout)
+        {
+            int k = Key(c.X, c.Y, c.Z);
+            if (!cubes.TryPlanCopy(c.Item, k, out var xf, out var local)) continue;
+            var e = cubes.EntityOf(k, c.Item, c.Rot, out _, count: false);
+            var want = ModelBuilder.ToGodot(e.Transform) * local;
+            Expect(Near(want, xf), $"Plan{c.Item} at ({c.X},{c.Y},{c.Z}) rot {c.Rot}: {xf} = the placed cube's {want}");
+            checkedCells++;
+        }
+        GD.Print($"house layout: {checkedCells} plan copies match the placed cube's transform");
+        Expect(checkedCells > 0, "some plan copies checked");
+    }
+
+    static bool Near(Transform3D a, Transform3D b) =>
+        a.Origin.DistanceTo(b.Origin) < 0.01f && a.Basis.X.DistanceTo(b.Basis.X) < 1e-4f && a.Basis.Y.DistanceTo(b.Basis.Y) < 1e-4f
+        && a.Basis.Z.DistanceTo(b.Basis.Z) < 1e-4f;
 
     // the plan's index of the file cube at (x, y, z)
     static int IndexOf(int x, int y, int z)
@@ -222,7 +330,10 @@ public partial class HouseLayoutCheck : Node3D
                 if (c is not MultiMeshInstance3D mmi) continue;
                 Expect(Mathf.IsEqualApprox(mmi.Transparency, 0.5f) && mmi.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off,
                     $"Plan{item}: half alpha, no shadow ({mmi.Transparency}, {mmi.CastShadow})");
-                for (int i = 0; i < mmi.Multimesh.InstanceCount; i++)
+                // the slots in use (a swap-remove keeps the capacity, shows the first VisibleInstanceCount)
+                int shown = mmi.Multimesh.VisibleInstanceCount;
+                Expect(shown >= 0 && shown <= mmi.Multimesh.InstanceCount, $"Plan{item}: {shown} shown of {mmi.Multimesh.InstanceCount}");
+                for (int i = 0; i < shown; i++)
                 {
                     var at = mmi.Multimesh.GetInstanceTransform(i).Origin;
                     bool hit = false;
@@ -240,13 +351,28 @@ public partial class HouseLayoutCheck : Node3D
         steps.Add(("perf", () =>
         {
             var list = new List<BlueprintCube>(perf);
-            for (int z = 1; z <= 6 && list.Count < perf; z++)
+            for (int z = 1; z < PerfHeight && list.Count < perf; z++)
                 for (int x = 0; x <= box.MaxX - box.MinX && list.Count < perf; x++)
                     for (int y = 0; y <= box.MaxY - box.MinY && list.Count < perf; y++)
                         list.Add(new BlueprintCube((x + y) % 3 == 0 ? NifItem : (x + y) % 3 == 1 ? Preset : Preset2, x, y, z, 90 * ((x - y) & 3)));
-            var plan = new HouseBlueprintPlan(new HouseBlueprint("perf", 10, 6, list));
-            long b0 = GC.GetAllocatedBytesForCurrentThread();
-            var sw = Stopwatch.StartNew();
+            Expect(list.Count == perf, $"the area holds {list.Count} of {perf} cubes");
+            byte[] bytes = new HouseBlueprint("perf", PerfArea, PerfHeight, list).ToBytes();
+            long b0 = 0;
+            var sw = new Stopwatch();
+            BlueprintReadResult read = null;
+            // the first read also loads the item table (ItemDataOf) and jits the reader; the second is the file's own cost
+            foreach (string pass in new[] { "first", "second" })
+            {
+                b0 = GC.GetAllocatedBytesForCurrentThread();
+                sw.Restart();
+                read = HouseBlueprint.Read(bytes, id => HouseBlueprint.IsHousingItem(Net.LiveSession.ItemDataOf(id)));
+                GD.Print($"house layout perf: file of {bytes.Length / 1024} KB read ({pass}) in {sw.Elapsed.TotalMilliseconds:F1} ms, "
+                    + $"{(GC.GetAllocatedBytesForCurrentThread() - b0) / 1024} KB, {read.Blueprint?.Cubes.Count} cubes ({read.Error})");
+            }
+            Expect(read.Blueprint?.Cubes.Count == perf, $"the file reads back {read.Blueprint?.Cubes.Count} cubes ({read.Error})");
+            var plan = new HouseBlueprintPlan(read.Blueprint);
+            b0 = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
             HouseLayout.Set(plan);
             cubes.FlushPlan();
             double ms = sw.Elapsed.TotalMilliseconds;
@@ -257,9 +383,16 @@ public partial class HouseLayoutCheck : Node3D
             b0 = GC.GetAllocatedBytesForCurrentThread();
             sw.Restart();
             cells.Place(Key(list[0].X, list[0].Y, list[0].Z), Item(list[0].ItemId), Exists, list[0].Rotation);
+            double placeMs = sw.Elapsed.TotalMilliseconds;
+            long placeBytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+            // the plan's share: the queued redraw (the place itself built the field's cube)
+            b0 = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
             cubes.FlushPlan();
-            GD.Print($"house layout perf: one place rebuilt {cubes.PlanGroupsBuilt - g0} group in {sw.Elapsed.TotalMilliseconds:F2} ms, "
-                + $"{(GC.GetAllocatedBytesForCurrentThread() - b0) / 1024} KB, copies {cubes.PlanModelCopies}");
+            GD.Print($"house layout perf: one place: the cube placed in {placeMs:F2} ms, {placeBytes / 1024} KB; the plan redrawn "
+                + $"(rebuilt {cubes.PlanGroupsBuilt - g0} group) in {sw.Elapsed.TotalMilliseconds:F2} ms, "
+                + $"{GC.GetAllocatedBytesForCurrentThread() - b0} B, copies {cubes.PlanModelCopies}");
+            Expect(cubes.PlanGroupsBuilt == g0, $"one place rebuilds no item ({cubes.PlanGroupsBuilt - g0})");
         }, () => { }));
         steps.Add(("idle", () => StartIdle("perf plan shown"), () => { }));
     }

@@ -293,17 +293,19 @@ public sealed partial class FieldCubes : Node
     }
 
     /// <summary>The entity CreateCube makes for the item at the cell, with FUN_1410d0e30's properties; null for a function
-    /// cube this layer does not draw (<see cref="FunctionCubeDrawn"/>) or an item with no install model.</summary>
-    internal FieldEntity EntityOf(int key, int itemId, float rotation, out Ms2.Ui.Items.ItemData d)
+    /// cube this layer does not draw (<see cref="FunctionCubeDrawn"/>) or an item with no install model. A null counts in
+    /// <see cref="NoItem"/>, <see cref="FunctionCubes"/> or <see cref="NoModel"/> unless <paramref name="count"/> is off
+    /// (the layout plan's look-ups, which are no placed cubes).</summary>
+    internal FieldEntity EntityOf(int key, int itemId, float rotation, out Ms2.Ui.Items.ItemData d, bool count = true)
     {
         d = itemOf(itemId);
-        if (d == null) { NoItem++; return null; }
+        if (d == null) { if (count) NoItem++; return null; }
         // HasFunctionCube (:2619): the function cube's entity, its preset or MS2FunctionCubeKFM / NIF (:2640-2650)
         string library = "MS2CubeProp";
         bool animatedFuncCube = false;
         if (d.InstallObjCode != 0 && cells.InstallObjectOf?.Invoke(itemId) is { Object.Cube.Enabled: true } fc)
         {
-            if (!FunctionCubeDrawn(fc.Object.Cube, d.InstallPreset)) { FunctionCubes++; return null; }
+            if (!FunctionCubeDrawn(fc.Object.Cube, d.InstallPreset)) { if (count) FunctionCubes++; return null; }
             animatedFuncCube = fc.Object.Cube.UseKfm != 0;
             library = animatedFuncCube ? "MS2FunctionCubeKFM" : "MS2FunctionCubeNIF";
         }
@@ -320,7 +322,7 @@ public sealed partial class FieldCubes : Node
             flat = flats.Get(library);
             raw.ModelName = library;
         }
-        if (flat == null) { NoModel++; return null; }
+        if (flat == null) { if (count) NoModel++; return null; }
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         raw.Props["Position"] = string.Format(inv, "{0}, {1}, {2}", x * CubeCell.Size, y * CubeCell.Size, z * CubeCell.Size);
         raw.Props["Rotation"] = string.Format(inv, "0, 0, {0}", rotation);
