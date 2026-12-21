@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// Scene check (res://tests/crash_report.tscn): the crash report on the next launch (<see cref="CrashReport"/>). A test scene
 /// marks no run by itself (<see cref="CrashReport.Begin()"/> skips check runs), so the check marks it with the same call the
 /// game's start makes. Without <c>--step</c>, in a <c>user://crash-check</c> folder: a run left behind by a process that is gone
-/// is reported once, its log (the newest rotated godot log) is kept as last-crash.log, and the front end
+/// is reported once, its log (the rotated godot log that holds its run token, not a newer one of another copy) is kept as last-crash.log, and the front end
 /// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; Enter does nothing, Log Folder opens the log
 /// folder and closes the box, Escape dismisses a second box without opening anything, and after the clean quit the next start
 /// reports nothing. With <c>--step</c> the check is one start of a round trip over real starts on the real <c>user://</c> paths:
@@ -135,15 +135,17 @@ public partial class CrashReportDriver : Node
         string log = Path.Combine(logs, "godot.log");
         File.WriteAllText(log, "this run");
         File.WriteAllText(Path.Combine(logs, "godot2026-12-20T10.00.00.log"), "an older run");
-        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T11.00.00.log"), "the crashed run");
         const int gone = 4194301;   // above Linux's pid limit and no Windows id: no such process
+        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T11.00.00.log"), CrashMarker.RunToken(gone, 638000000000000000) + "\nthe crashed run");
+        // a copy of the game that ran beside the crashed one: its log is newer and is never taken
+        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T12.00.00.log"), CrashMarker.RunToken(gone - 1, 638000000000000001) + "\nthe other copy");
         File.WriteAllText(CrashMarker.MarkerPath(dir, gone), "638000000000000000");
 
         Check(CrashReport.Begin(dir, log), "a run left behind by a process that is gone is a crash");
         Check(!File.Exists(CrashMarker.MarkerPath(dir, gone)), "its mark is removed");
         Check(File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "this run is marked");
         Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName) && File.Exists(CrashReport.KeptLog)
-              && File.ReadAllText(CrashReport.KeptLog) == "the crashed run", $"the crashed run's log is kept ({CrashReport.KeptLog})");
+              && File.ReadAllText(CrashReport.KeptLog).EndsWith("the crashed run", System.StringComparison.Ordinal), $"the crashed run's own log is kept, not the newer one of the other copy ({CrashReport.KeptLog})");
 
         await CheckBox("crash_box.png");
         Check(CrashReport.ShowIfCrashed() == null, "the box shows once");

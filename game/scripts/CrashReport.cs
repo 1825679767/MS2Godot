@@ -55,15 +55,18 @@ public static class CrashReport
         Begin(ProjectSettings.GlobalizePath("user://"), LogPath);
     }
 
-    /// <summary>Marks the run in <paramref name="dir"/>; when the previous run crashed, keeps its log (the newest rotated
-    /// copy of <paramref name="logPath"/>). Returns whether the previous run crashed.</summary>
+    /// <summary>Marks the run in <paramref name="dir"/>; when the previous run crashed, keeps its log (the rotated
+    /// copy of <paramref name="logPath"/> that holds its run token). Returns whether the previous run crashed.</summary>
     public static bool Begin(string dir, string logPath)
     {
         markerDir = dir;
         markerPid = OS.GetProcessId();
+        System.Collections.Generic.List<CrashMarker.CrashedRun> crashedRuns = null;
         try
         {
-            LastRunCrashed = CrashMarker.Begin(dir, markerPid, CrashMarker.OwnStartTicks(), CrashMarker.ProcessAlive);
+            long ticks = CrashMarker.OwnStartTicks();
+            GD.Print(CrashMarker.RunToken(markerPid, ticks));   // the next start finds this run's log by it
+            LastRunCrashed = CrashMarker.Begin(dir, markerPid, ticks, CrashMarker.ProcessAlive, out crashedRuns);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -71,7 +74,7 @@ public static class CrashReport
             markerDir = null;
             LastRunCrashed = false;
         }
-        KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath) : null;
+        KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns) : null;
         if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; its log kept as {KeptLog ?? "(none)"}");
         return LastRunCrashed;
     }

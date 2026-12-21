@@ -8,8 +8,9 @@ namespace Ms2.Ui.Tests;
 /// <summary>
 /// The crash report's run marker (<see cref="CrashMarker"/>): a run that quits cleanly leaves nothing to report, a run whose
 /// marker outlives its process is reported once on the next start, a second copy still running is not a crash, and the
-/// crashed run's log (the newest rotated copy of the engine log) is kept beside the normal one.
+/// crashed run's own log (the rotated copy of the engine log that holds its run token) is kept beside the normal one.
 /// </summary>
+[NonParallelizable]
 public class CrashMarkerTests
 {
     string dir;
@@ -76,24 +77,102 @@ public class CrashMarkerTests
     }
 
     [Test]
-    public void TheCrashedRunsLogIsTheNewestRotatedCopy()
+    public void ATempFileOfARunStillWritingIsNeitherACrashNorRemovedButAStaleOneGoes()
+    {
+        string fresh = Path.Combine(dir, "running-300.tmp"), stale = Path.Combine(dir, "running-301.tmp");
+        File.WriteAllText(fresh, "");
+        File.WriteAllText(stale, "6380");
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow - TimeSpan.FromMinutes(5));
+        Assert.That(CrashMarker.Begin(dir, 200, 9000, None), Is.False, "a temp file is no marker");
+        Assert.That(File.Exists(fresh), Is.True, "a copy may be writing it right now");
+        Assert.That(File.Exists(stale), Is.False, "a start that died while writing left it");
+        Assert.That(Directory.GetFiles(dir, "running-200.*"), Is.EqualTo(new[] { CrashMarker.MarkerPath(dir, 200) }), "this run leaves no temp file");
+        Assert.That(File.ReadAllText(CrashMarker.MarkerPath(dir, 200)), Is.EqualTo("9000"));
+    }
+
+    [Test]
+    public void ACopyStartingWhileAnotherWritesItsMarkerSeesNoHalfFile()
+    {
+        // copy 100 is between writing its marker and committing it when copy 200 starts
+        bool seen = false;
+        CrashMarker.BeforeCommit = tmp =>
+        {
+            seen = true;
+            string marker = CrashMarker.MarkerPath(dir, 100);
+            Assert.That(File.Exists(marker), Is.False, "the marker name holds nothing until the marker is whole");
+            Assert.That(File.ReadAllText(tmp), Is.EqualTo("5000"));
+            CrashMarker.BeforeCommit = null;
+            Assert.That(CrashMarker.Begin(dir, 200, 9000, (p, t) => p == 100 && t == 5000), Is.False, "a copy still starting is no crash");
+        };
+        try { CrashMarker.Begin(dir, 100, 5000, None); }
+        finally { CrashMarker.BeforeCommit = null; }
+        Assert.That(seen, Is.True);
+        Assert.That(File.ReadAllText(CrashMarker.MarkerPath(dir, 100)), Is.EqualTo("5000"), "its marker is whole and kept");
+        Assert.That(CrashMarker.Begin(dir, 300, 9900, (p, t) => p == 100 && t == 5000 || p == 200 && t == 9000), Is.False, "and a later start still sees copy 100 running");
+    }
+
+    [Test]
+    public void ACommittedMarkerReplacesAnOlderOneOfTheSameId()
+    {
+        File.WriteAllText(CrashMarker.MarkerPath(dir, 100), "1000");
+        Assert.That(CrashMarker.Begin(dir, 100, 2000, None), Is.True, "the older run with this id crashed");
+        Assert.That(File.ReadAllText(CrashMarker.MarkerPath(dir, 100)), Is.EqualTo("2000"));
+    }
+
+    static void Log(string logs, string name, string text) => File.WriteAllText(Path.Combine(logs, name), text);
+
+    [Test]
+    public void TheCrashedRunsLogIsTheOneHoldingItsRunToken()
     {
         string logs = Path.Combine(dir, "logs");
         Directory.CreateDirectory(logs);
         string log = Path.Combine(logs, "godot.log");
-        Assert.That(CrashMarker.PreviousLog(log), Is.Null, "no log yet");
-        File.WriteAllText(log, "this run");
-        File.WriteAllText(Path.Combine(logs, "godot2026-12-19T10.00.00.log"), "older run");
-        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T18.10.11.log"), "crashed run");
-        File.WriteAllText(Path.Combine(logs, "godot-other.log"), "not a rotated copy");
-        File.WriteAllText(Path.Combine(logs, "webview.log"), "another log");
-        Assert.That(Path.GetFileName(CrashMarker.PreviousLog(log)), Is.EqualTo("godot2026-12-20T18.10.11.log"));
-        string kept = CrashMarker.KeepLastCrashLog(log);
+        var crashed = new[] { new CrashMarker.CrashedRun(100, 5000) };
+        Assert.That(CrashMarker.PreviousLog(log, crashed), Is.Null, "no log yet");
+        Log(logs, "godot.log", "this run");
+        Log(logs, "godot2026-12-19T10.00.00.log", CrashMarker.RunToken(90, 4000) + "\nolder run");
+        Log(logs, "godot2026-12-20T18.10.11.log", "start\n" + CrashMarker.RunToken(100, 5000) + "\ncrashed run");
+        Log(logs, "godot-other.log", CrashMarker.RunToken(100, 5000));   // not a rotated copy
+        Log(logs, "webview.log", CrashMarker.RunToken(100, 5000));       // another log
+        Assert.That(Path.GetFileName(CrashMarker.PreviousLog(log, crashed)), Is.EqualTo("godot2026-12-20T18.10.11.log"));
+        Assert.That(CrashMarker.PreviousLog(log, Array.Empty<CrashMarker.CrashedRun>()), Is.Null, "no crashed run, no log");
+        string kept = CrashMarker.KeepLastCrashLog(log, crashed);
         Assert.That(kept, Is.EqualTo(Path.Combine(logs, CrashMarker.LastCrashLogName)));
-        Assert.That(File.ReadAllText(kept), Is.EqualTo("crashed run"));
+        Assert.That(File.ReadAllText(kept), Does.EndWith("crashed run"));
         Assert.That(CrashMarker.LastCrashLogName.StartsWith("godot", StringComparison.Ordinal), Is.False,
             "the engine's rotation removes the oldest files named like its log; the kept copy is not one of them");
-        File.WriteAllText(Path.Combine(logs, "godot2026-12-21T09.00.00.log"), "a later crash");
-        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log)), Is.EqualTo("a later crash"), "the last crash replaces it");
+        Log(logs, "godot2026-12-21T09.00.00.log", CrashMarker.RunToken(100, 5000) + "\na later start of the same run id");
+        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("a later start of the same run id"), "the newest holding it");
+    }
+
+    [Test]
+    public void ACopyRunningBesideTheCrashedOneNeverHasItsLogTaken()
+    {
+        string logs = Path.Combine(dir, "logs");
+        Directory.CreateDirectory(logs);
+        string log = Path.Combine(logs, "godot.log");
+        // copy A (id 100) crashed. Copy B (id 200) started after it: its rotation made the A copy at 10:00; copy C (id 300) started
+        // later still and rotated B's log at 11:00, so the newest rotated copy by name is B's
+        Log(logs, "godot2026-12-20T10.00.00.log", CrashMarker.RunToken(100, 5000) + "\ncopy A");
+        Log(logs, "godot2026-12-20T11.00.00.log", CrashMarker.RunToken(200, 6000) + "\ncopy B");
+        File.WriteAllText(CrashMarker.MarkerPath(dir, 100), "5000");
+        File.WriteAllText(CrashMarker.MarkerPath(dir, 200), "6000");
+        Assert.That(CrashMarker.Begin(dir, 300, 7000, (p, t) => p == 200, out var crashed), Is.True, "copy A is the crash, copy B still runs");
+        Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(100, 5000) }));
+        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("copy A"), "not the newer log of the copy that still runs");
+    }
+
+    [Test]
+    public void AnUnreadableMarkerNamesItsRunByIdAlone()
+    {
+        string logs = Path.Combine(dir, "logs");
+        Directory.CreateDirectory(logs);
+        string log = Path.Combine(logs, "godot.log");
+        Log(logs, "godot2026-12-20T10.00.00.log", CrashMarker.RunToken(100, 5000) + "\nthe run");
+        Log(logs, "godot2026-12-20T11.00.00.log", CrashMarker.RunToken(1000, 5000) + "\nid 1000 is not id 100");
+        File.WriteAllText(CrashMarker.MarkerPath(dir, 100), "");
+        Assert.That(CrashMarker.Begin(dir, 200, 9000, (_, _) => true, out var crashed), Is.True);
+        Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(100, 0) }));
+        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("the run"));
     }
 }
