@@ -33,6 +33,9 @@ public partial class MeratMarketDialogTests
     static void AssertItemBox(MessageBoxData box, UiModel model, int stringId, int itemId)
     {
         Assert.That(box.Type, Is.EqualTo(0x11));
+        // :6281 and :6330 pass DAT_143ad76a8 ("design_Upload"); :6255 and :6304 an empty sound, which SetSound skips, so the
+        // type 0x11 box keeps its own (the ctor's GetSoundName(3)).
+        Assert.That(box.Sound, Is.EqualTo(stringId is 0xa33 or 0xa35 ? "design_Upload" : MessageBoxData.SoundName(3)), $"0x{stringId:x}'s sound");
         Assert.That(box.Msg, Is.EqualTo(model.Tables.Common(stringId) ?? ""));
         Assert.That(box.ItemEntry?.Item?.ItemId, Is.EqualTo(itemId));
         Assert.That((box.ItemEntry.Count, box.ItemEntry.Max, box.ItemEntry.Price, box.ItemEntry.UnitCount), Is.EqualTo((0, -1, -1, 1)));

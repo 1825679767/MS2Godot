@@ -983,8 +983,9 @@ public class SkillBookTreeTests
         stage.Add(bh, () => mouse, () => 1);
         var p = bh.Player;
         void Move(double x, double y) { mouse = (x, y); p.MouseMove(x, y); }
-        // the centred window covers the bar's skill slots: moved up out of the way first, as by its title bar
-        bh.Set(bh.Entity, "y", Rt.ToNumber(bh.Get(bh.Entity, "y")) - 300);
+        // the window (951 high on this 720 high stage, opened with its top on the stage top) covers the bar's skill slots: set well above
+        // the stage first so the drop target is clear (a test shortcut, a drag cannot lift a window above the stage)
+        bh.Set(bh.Entity, "y", Rt.ToNumber(bh.Get(bh.Entity, "y")) - 450);
 
         var tree = bh.Child("m_treeSkills");
         int n = (int)Rt.ToNumber(bh.Get(tree, "numChildren"));

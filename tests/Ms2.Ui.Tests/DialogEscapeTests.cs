@@ -226,6 +226,23 @@ public class DialogEscapeTests
             Assert.That(File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", f)), Does.Not.Contain("Key.Escape"), f + " closes on Esc by hand");
     }
 
+    /// <summary>The market bill's own key hook in the HUD takes Tab only (UIMarketBillDialog::vfunc_13); Esc is never read there.</summary>
+    [Test]
+    public void TheMarketBillKeyHookReadsTabAndNeverEsc()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "game", "ui"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root");
+        string text = File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "HudScene.MarketBill.cs"));
+        int at = text.IndexOf("bool MarketBillTabKey(InputEventKey k)", StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), "the hook");
+        string body = text[at..];
+        body = body[..(body.IndexOf("\n    }", StringComparison.Ordinal) + 1)];
+        Assert.That(body, Does.Contain("Key.Tab"));
+        Assert.That(body, Does.Not.Contain("Escape"), "Esc goes through the walk");
+        Assert.That(File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "HudScene.cs")), Does.Contain("MarketBillTabKey(k)"));
+    }
+
     /// <summary>The item enchant and treasure map dialogs' vfunc_13 return 0: the walk passes them (the system menu toggles);
     /// the item merge dialog's takes Esc only in phase 4/5, so a shown merge in phase 0 passes it too.</summary>
     [Test]

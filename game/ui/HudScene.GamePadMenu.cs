@@ -16,6 +16,14 @@ public partial class HudScene
     bool GamePadMenuOpen => gamePadMenu != null && !gamePadMenu.IsClosed;
     bool GamePadMenuShown => GamePadMenuOpen && ViewShown(gamePadMenuMovie);
 
+    /// <summary>
+    /// Whether a pad key goes to the gamepad menu bar, a drawn message box or photo mode before the typing check of
+    /// <see cref="PadKeyPressed"/>: the on-screen keyboard's South reopen stays off then, so one press never both answers
+    /// the box (or the bar) and opens Steam's keyboard.
+    /// </summary>
+    public bool PadKeysTakenBeforeTyping =>
+        GamePadMenuShown || MessageBoxLayer.Instance is { Drawn: true } || Ms2.Ui.InputBlock.PhotoModeActive;
+
     /// <summary>CUIService::ToggleDialog(0x4f63): closes the open bar, else opens it.</summary>
     void ToggleGamePadMenu()
     {

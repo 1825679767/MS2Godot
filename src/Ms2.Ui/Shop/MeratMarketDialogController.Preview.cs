@@ -61,13 +61,15 @@ public sealed partial class MeratMarketDialogController
     {
         if (d == null) return null;
         bool previewable = d.DoNotPreview == 0;
-        if (Hud.ItemPackagePreview.IsPackageItem(d)) return null;
+        if (Hud.ItemPackagePreview.IsPackageItem(d)) return null;   // IsPlaceableItem (@0x14130b670, :5785): type 0x19, not UGCMapPackage
         if (d.Type == 0x18 || d.IsSkillItem || d.Type == 0x17) return (0, SlotKindOf(0, d));
         if (d.IsInstallItem) return previewable ? (2, 2) : null;
         if (d.IsRideItem) return previewable ? (0, SlotKindOf(0, d)) : null;
         if (d.IsScoreItem && Feature(0xa9)) return (0, 5);
         if (d.IsType16 && Feature(0xec)) return (0, 6);
         if (!previewable) return null;
+        // The client's lapenshard, furniture, blueprint and equip paths need the local avatar; without a player ours keeps
+        // index 0, and ChangeModel then does nothing without the movie.
         int index = !Model.HasLocalPlayer || d.IsJobRecommended(Model.Player.JobGroup) && d.IsGenderAllowed(Model.Player.Gender) ? 0 : 1;
         return (index, SlotKindOf(index, d));
     }
@@ -82,11 +84,12 @@ public sealed partial class MeratMarketDialogController
         var view = Host.Child("m_charView");
         if (Rt.IsNullish(view) || !Host.Has(view, "changeModel")) return;
         var data = Host.Obj();
-        SetPreviewControls(data, kind, product);
-        SetMusicInfo(data, product);
+        var item = ProductItemData(product);
+        SetPreviewControls(data, kind, item);
+        SetMusicInfo(data, product, item);
         SetBlueprintInfo(data, product);
         changingModel = true;
-        try { Host.RT.Guard("merat changeModel", () => Host.Invoke(view, "changeModel", slot, data)); }
+        try { Host.RT.Guard("merat changeModel", null, (Host, view, slot, data), static s => s.Host.Invoke(s.view, "changeModel", s.slot, s.data)); }
         finally { changingModel = false; }
     }
 
@@ -103,11 +106,11 @@ public sealed partial class MeratMarketDialogController
     /// the colouring check; kind 0 enables show-my-equip; kind 1 shows the skin colours; kind 5 the music control. A type
     /// 0x17 item with feature 0xac hides the radio, actions, colouring and both buttons and shows the music control; a type
     /// 0x16 item with feature 0xec hides them all, the music control too.</summary>
-    void SetPreviewControls(AsObject data, int kind, MeratProduct product)
+    void SetPreviewControls(AsObject data, int kind, ItemData item)
     {
         bool radio = kind is 0 or 1, showRadio = radio, myEquip = kind == 0, unequipAll = radio, skin = kind == 1, action = radio,
             coloring = radio, music = kind == 5;
-        if (ProductItemData(product) is { } d)
+        if (item is { } d)
         {
             if (d.Type == 0x17 && Feature(0xac))
             {
@@ -134,7 +137,7 @@ public sealed partial class MeratMarketDialogController
     /// texts, hidden, time "00:00". Both give the music slider its maximum: the length in seconds (the premium one of the
     /// shop sample, m_62c), at least 1.
     /// </summary>
-    void SetMusicInfo(AsObject data, MeratProduct product)
+    void SetMusicInfo(AsObject data, MeratProduct product, ItemData item)
     {
         if (product == null) return;
         if (product.Kind == 1)
@@ -150,7 +153,7 @@ public sealed partial class MeratMarketDialogController
         }
         else if (product.Kind == 0)
         {
-            if (!Feature(0xac) || ProductItemData(product) is not { Type: 0x17 } d) return;
+            if (!Feature(0xac) || item is not { Type: 0x17 } d) return;
             if (Model?.Tables.Instruments.CategoryOfInstrument(d.InstrumentId) == null) return;
             Host.Set(data, "musicInfo", Host.Obj(("title", ""), ("writer", ""), ("info", ""), ("infoVisible", false), ("time", "00:00")));
             SetMusicSliderMaximum(SampleLength / 1000);

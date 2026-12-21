@@ -88,6 +88,8 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<string, string> BanText = _ => null;
     /// <summary>The default tab (DefaultTab @0x14130a... with the game event's open tab, the opener's query), -1 for none.</summary>
     public int OpenTab = -1;
+    /// <summary>CGameEventValueMeratMarketOpenTab::GetTab (@0x140424020): the tab name of the running MeratMarketOpenTab game event, "" for none.</summary>
+    public Func<string> EventTab = () => "";
     /// <summary>The host's handling of the buttons that open other windows: buy meret, the star shop.</summary>
     public Action BuyMerat = () => { }, StarShop = () => { };
     /// <summary>
@@ -377,10 +379,30 @@ public sealed partial class MeratMarketDialogController : UiController
         return box;
     }
 
-    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): the asked tab (the client's MeratMarketOpenTab game event),
-    /// the limited tab only with a limited product on sale (HasLimitedTab). The query branch (m_query active) is not held.</summary>
+    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5465): the tab of a MeratMarketOpenTab event's name or a banner
+    /// link's first token (:1495, :1532), compared without case; 9 for a name it does not know.</summary>
+    public static int TabFromName(string name)
+    {
+        string n = name ?? "";
+        if (n.Equals("designers", StringComparison.OrdinalIgnoreCase)) return 3;
+        if (n.Equals("blue", StringComparison.OrdinalIgnoreCase) || n.Equals("premium", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (n.Equals("red", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (n.Equals("limited", StringComparison.OrdinalIgnoreCase)) return 7;
+        if (n.Equals("myShop", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (n.Equals("bookmark", StringComparison.OrdinalIgnoreCase)) return 5;
+        if (n.Equals("home", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (n.Equals("search", StringComparison.OrdinalIgnoreCase)) return 8;
+        return 9;
+    }
+
+    /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): with no query open, the tab the running MeratMarketOpenTab game
+    /// event names (TabFromName; a name it does not know is no tab); else the asked tab (m_250). The limited tab only with a limited
+    /// product on sale (HasLimitedTab).</summary>
     int DefaultTab()
     {
+        int eventTab = queryActive ? 9 : TabFromName(EventTab());
+        if (eventTab < TabCount)
+            return eventTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(eventTab);
         if (OpenTab < 0 || OpenTab >= TabCount) return ResolveTab(Tab);
         if (OpenTab == 7 && !HasLimitedTab()) return ResolveTab(0);
         return ResolveTab(OpenTab);
@@ -844,7 +866,7 @@ public sealed partial class MeratMarketDialogController : UiController
     {
         if (Host?.Entity == null || p == null) return;
         if (Tab == 4 && Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "registerItemComplete", Host.ToAs(row));
-        ShowProductItemMessage(p, 0xa33);
+        ShowProductItemMessage(p, 0xa33, DesignUploadSound);   // :6281
         RefreshMyShop();
     }
 
@@ -868,23 +890,27 @@ public sealed partial class MeratMarketDialogController : UiController
         if (Page(4) is { } page && ProductRow(p) is { } row) Host.Invoke(page, "updateItemData", Host.ToAs(row));
         if (CreateProductItem(p) is not { } item) return;
         CloseRegisterDialog();
-        ShowItemMessageBox(item, Common(0xa35));
+        ShowItemMessageBox(item, Common(0xa35), DesignUploadSound);   // :6330
     }
 
+    /// <summary>DAT_143ad76a8 (uimeratmarketdialog.cpp:213): the sound the register (0xa33) and update (0xa35) item boxes play.</summary>
+    public const string DesignUploadSound = "design_Upload";
+
     /// <summary>FUN_141349ae0 (unit_141347b10.cpp:504): the product's item (CreateProductItem) in an item box with common
-    /// <paramref name="stringId"/>; nothing when the product has no item.</summary>
-    void ShowProductItemMessage(MeratProduct p, int stringId)
+    /// <paramref name="stringId"/> and <paramref name="sound"/>; nothing when the product has no item.</summary>
+    void ShowProductItemMessage(MeratProduct p, int stringId, string sound = "")
     {
-        if (CreateProductItem(p) is { } item) ShowItemMessageBox(item, Common(stringId));
+        if (CreateProductItem(p) is { } item) ShowItemMessageBox(item, Common(stringId), sound);
     }
 
     /// <summary>ShowItemMessageBox (@0x141349ba0, unit_141347b10.cpp:518): a type 0x11 box with the text, a callback that only
-    /// closes it, no sound (every caller passes an empty one) and the item entry (its name coloured by rarity, count 0, max
-    /// -1, price -1, unit count 1).</summary>
-    void ShowItemMessageBox(Item item, string text)
+    /// closes it, the sound when one is given (SetSound; 0xa33 and 0xa35 pass "design_Upload", 0xa32 and 0xa34 an empty one,
+    /// which keeps the box's own) and the item entry (its name coloured by rarity, count 0, max -1, price -1, unit count 1).</summary>
+    void ShowItemMessageBox(Item item, string text, string sound = "")
     {
         var box = MessageBoxQueue.Create(0x11, text, null, "");
         box.Callback = (_, _) => true;   // FUN_141349e10
+        if (sound.Length > 0) box.Sound = sound;
         box.SetItemEntry(item, new ItemTooltip(Model, 0).Name(item), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
         ShowData(box);
     }

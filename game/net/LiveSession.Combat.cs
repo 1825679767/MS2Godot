@@ -1348,6 +1348,37 @@ public partial class LiveSession
                 hud.SendMouseScripted(star - new Vector2(0, 200), null, false); await frames(4);
                 continue;
             }
+            if (step == "meratugc")      // meratugc: the merat market's UGCMapPackage row (item 59300001, a test catalog row) bought: the bill's buy question box, shot, answered no
+            {
+                Check("meret market opens", hud.OpenWindowScripted("meratmarket"));
+                var mm = hud.MeratMarketDialog;
+                await until(() => live.MeretMarketLast.ContainsKey(0x65) || live.MeretMarketLast.ContainsKey(0x16), 60 * 6);
+                await frames(45);
+                Ms2.Net.Packets.MeratProduct ugc = null;
+                mm.ChangeTab(1); await frames(45);
+                foreach (var text in new[] { "a", "e", "i", "o", "u", "n", "r", "t", "s", "l" })
+                {
+                    mm.SearchByText(text); await frames(15); mm.Tick();
+                    await until(() => live.MeratHeld.SearchProducts.Any(p => p is { Kind: 0, Premium: { ItemId: 59300001 } }), 60 * 3);
+                    await frames(15);
+                    ugc = live.MeratHeld.Premium.Concat(live.MeratHeld.SearchProducts).FirstOrDefault(p => p is { Kind: 0, Premium: { ItemId: 59300001 } });
+                    GD.Print($"live: combat meratugc: search '{text}' held {live.MeratHeld.Count} premium {live.MeratHeld.Premium.Count} search {live.MeratHeld.SearchProducts.Count} found {ugc != null}");
+                    if (ugc != null) break;
+                }
+                if (ugc == null) { GD.Print($"live: combat meratugc: the UGC package row is not held (held {live.MeratHeld.Count})"); continue; }
+                bool opened = mm.OpenBuyBill(new[] { (ugc, 0L, 1) }, 3, 1);
+                await frames(30);
+                if (!opened || hud.MarketBillDialog is not { } bill) { GD.Print("live: combat meratugc: no bill"); continue; }
+                Shot("meratugc_bill.png");
+                bill.ClickBuy();
+                await frames(45);
+                var box = hud.ShownBoxScripted();
+                GD.Print($"live: combat meratugc: product {ugc.Key.PremiumId} box type {box?.Type} \"{box?.Msg}\" bill closed {bill.IsClosed}");
+                Shot("meratugc_box.png");
+                for (int i = 0; i < 4 && hud.ShownBoxScripted() is { } b; i++) { hud.BagBoxAnswerScripted(b, 1, b.Extra ?? ""); await frames(20); }
+                if (hud.MarketBillDialog is { IsClosed: false } still) { still.Cancel(); await frames(30); }
+                continue;
+            }
             if (step.StartsWith("meratgift:"))      // meratgift:<blocked name>:<other name>: a cheap premium item's bill, its gift OK to each name
             {
                 // the blocked name's refusal box (s_cashshop_err_fail_gift_block), then the other name's gift question, answered no

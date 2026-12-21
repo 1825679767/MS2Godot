@@ -13,7 +13,7 @@ namespace Ms2.Ui.Hud;
 /// run a command (<see cref="Execute"/>). The ctor (@0x141361c50) loads, then registers. The maps are CAtlMap with
 /// CStringElementTraitsI, so the names are case-blind; the help order is a CRBMap by stringOrder.
 /// RegisterChat's functions are ported (<see cref="RegisterChatFunctions"/>, Help <see cref="ShowHelp"/>); of RegisterDebug's
-/// only PopupText. The debug ones whose body starts with the GM level test (return 0 under 50) return 0 below it.
+/// only PopupText and ResetOpendUgcTerms. The debug ones whose body starts with the GM level test (return 0 under 50) return 0 below it.
 /// STILL-OPEN: RegisterDebug's other bodies (the developer tools: cameras, guide and npc debug, reloads, packet delays,
 /// home and UGC map admin) are not ported; <see cref="Hooks.Unported"/> runs them (by default it does nothing and returns
 /// 1, as most of them do; some return 0 for wrong arguments or a missing actor, which then lets the line go out as chat).
@@ -59,6 +59,10 @@ public sealed class UserCommands
         /// <summary>UICommunityPopup (0x4f5c) FUN_140bea390(text, url), PopupText's (ShowPopupText @0x14136d300,
         /// usercommandcli.cpp:2099); null without the popup.</summary>
         public Action<string, string> ShowPopupText;
+        /// <summary>ResetOpenedUgcTerms' resets: UIMeratMarketDialog (FUN_140bd2c00) ResetUgcTermsAgreed (@0x141310fe0) and
+        /// UIGameMenuDialog (FUN_14136f330) ResetUgcTermsAgreed (@0x14193dd70, m_bFlag258 = false), each when it exists; null
+        /// without either.</summary>
+        public Action ResetUgcTerms;
         /// <summary>The tester command <see cref="DebugInfo"/> (not a client function): copies the bug-report text; null without the host.</summary>
         public Action CopyDebugInfo;
         /// <summary>FindWebBrowser(0x4e6a)->Navigate(url, true), SearchMaview's; null without the browser.</summary>
@@ -178,6 +182,19 @@ public sealed class UserCommands
 
     /// <summary>The registered name of ShowPopupText (Register(L"PopupText"), usercommandcli.cpp:862).</summary>
     public const string PopupText = "PopupText";
+
+    /// <summary>The registered name of ResetOpenedUgcTerms (Register(L"ResetOpendUgcTerms"), usercommandcli.cpp:878).</summary>
+    public const string ResetOpendUgcTerms = "ResetOpendUgcTerms";
+
+    /// <summary>ResetOpenedUgcTerms (@0x14136c550, usercommandcli.cpp:1949): the merat market's and the game menu's agreed UGC
+    /// terms are reset (<see cref="Hooks.ResetUgcTerms"/>), then the system line "reset 'OpenedUgcTerms'." (FUN_1412751b0
+    /// kind 20). No GM test; 1.</summary>
+    static int ResetOpenedUgcTerms(Hooks hooks)
+    {
+        hooks.ResetUgcTerms?.Invoke();
+        hooks.ChatLine?.Invoke("reset 'OpenedUgcTerms'.", TalkKind.SystemNotice);
+        return 1;
+    }
 
     /// <summary>The tester command "/debuginfo" (not in the client's list): puts the bug-report text on the clipboard. 1 with or without the host.</summary>
     public const string DebugInfo = "DebugInfo";
@@ -324,6 +341,7 @@ public sealed class UserCommands
             string n = name;
             commands[n] = n == "Help" ? (_, h) => ShowHelp(h)
                 : n == PopupText ? (args, h) => ShowPopupText(args, h)
+                : n == ResetOpendUgcTerms ? (_, h) => ResetOpenedUgcTerms(h)
                 : RegisterChatFunction(n) is { } f ? f
                 : GmGated.Contains(n) ? (args, h) => h.GmLevel() < 50 ? 0 : h.Unported(n, args)
                 : (args, h) => h.Unported(n, args);

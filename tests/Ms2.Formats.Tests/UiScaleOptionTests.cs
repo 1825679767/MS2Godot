@@ -116,4 +116,24 @@ public class UiScaleOptionTests
         Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 3840, 2160, isFullscreen: true, isEmbedded: false, osScale: 1.0f), Is.EqualTo(150));
         Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 1920, 1080, isFullscreen: false, isEmbedded: false, osScale: 1.5f), Is.EqualTo(150));
     }
+    /// <summary>
+    /// 16:10 windows (Steam Deck 1280x800, 1920x1200): the client's viewport factor (FUN_141276490) goes by the width alone,
+    /// so a 16:10 window has the stage width of the 16:9 window as wide and a taller stage (the movies fill it, no bars).
+    /// The first run keeps 100% on a Deck (its stage is already wider than 1280).
+    /// </summary>
+    [TestCase(1280, 720, 1835, 1032)]
+    [TestCase(1280, 800, 1835, 1146)]
+    [TestCase(1920, 1080, 1920, 1080)]
+    [TestCase(1920, 1200, 1920, 1200)]
+    public void SixteenTenWindowsKeepTheWidthFactorAndGetATallerStage(int w, int h, int stageW, int stageH)
+    {
+        float f = GameOption.Interface.ScaledViewportFactor(w, h, GameOption.Interface.EffectiveScale(1f, w, h),
+            GameOption.Interface.DefaultExperimentalScale);
+        Assert.That(f, Is.EqualTo(GameOption.Interface.ViewportFactor(w)), "the factor does not depend on the height");
+        Assert.That(GameOption.Interface.EffectiveScale(1f, w, h), Is.EqualTo(1f), "the default option is kept");
+        Assert.That((int)(w * f), Is.EqualTo(stageW).Within(1));
+        Assert.That((int)(h * f), Is.EqualTo(stageH).Within(1));
+        Assert.That(GameOption.Interface.SuggestedFirstRunScale(w, h, 1f), Is.EqualTo(GameOption.Interface.DefaultExperimentalScale));
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, w, h, isFullscreen: true, isEmbedded: false, osScale: 1f), Is.Null);
+    }
 }
