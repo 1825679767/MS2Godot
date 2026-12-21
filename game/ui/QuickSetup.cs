@@ -27,6 +27,8 @@ public sealed partial class QuickSetup : CanvasLayer
     Label title, status, keepLabel, preview;
     Button back, next, skip;
     HBoxContainer navRow, keepRow;
+    Button keepButton;
+    static readonly StringName UiLeft = "ui_left", UiRight = "ui_right";
     OptionButton modeOption, sizeOption, scaleOption, inputOption, promptOption, textOption;
     System.Collections.Generic.List<QuickSetupPlan.SizeRow> sizes;
     (int Mode, int Row, int Width, int Height)? revertTo;
@@ -84,7 +86,7 @@ public sealed partial class QuickSetup : CanvasLayer
         keepRow.AddThemeConstantOverride("separation", 10);
         keepLabel = new Label { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         keepRow.AddChild(keepLabel);
-        keepRow.AddChild(MakeButton("Keep", "Keep", KeepDisplay));
+        keepRow.AddChild(keepButton = MakeButton("Keep", "Keep", KeepDisplay));
         keepRow.AddChild(MakeButton("Revert", "Revert", RevertDisplay));
         box.AddChild(keepRow);
 
@@ -135,7 +137,7 @@ public sealed partial class QuickSetup : CanvasLayer
         foreach (var it in items) o.AddItem(it);
         o.GuiInput += e =>
         {
-            int step = e.IsActionPressed("ui_left") ? -1 : e.IsActionPressed("ui_right") ? 1
+            int step = e.IsActionPressed(UiLeft) ? -1 : e.IsActionPressed(UiRight) ? 1
                 : e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadLeft } ? -1
                 : e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadRight } ? 1 : 0;
             if (step == 0 || o.ItemCount == 0) return;
@@ -276,7 +278,7 @@ public sealed partial class QuickSetup : CanvasLayer
         navRow.Visible = false;
         SetProcess(true);
         UpdateKeepLabel();
-        keepRow.GetNode<Button>("Keep").GrabFocus();
+        keepButton.GrabFocus();
     }
 
     public override void _Process(double delta)
