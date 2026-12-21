@@ -16,11 +16,17 @@ public sealed class BuildBtnGuideController : UiController
     protected override string EntityMethod => "alignment";
     public override string TypeName => "BuildBtnGuideAni";
 
+    /// <summary>
+    /// A UIHeadUpDisplay (uibuildbtnguide.h:7), not a UIDialog: no Dialog layer, no tween, not closed by close-all or Esc, no drag
+    /// bar placement; its own vfunc_43 only re-aligns (uibuildbtnguide.cpp:53-59).
+    /// </summary>
+    protected override bool IsDialog => false;
+
+    /// <summary>m_2c = 8 from the UIHeadUpDisplay ctor (uiheadupdisplay.cpp:33); the UIBuildBtnGuide ctor leaves it.</summary>
+    public override int LoadLayer => CommonDepth.Damage;
+
     /// <summary>The ctor's m_58 = 0 (uibuildbtnguide.cpp:25-30).</summary>
     public override bool VisibleOnLoad => false;
-
-    /// <summary>A head-up object, not a tweened dialog: its movie has no startOpen (the ctor sets no SetTweenEnabled).</summary>
-    protected override bool TweenEnabled => false;
 
     /// <summary>CKeyTable::GetActionKeyName(0x493ed, 0): the install key's caption.</summary>
     public Func<string> InstallKeyName = () => "";
