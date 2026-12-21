@@ -119,6 +119,8 @@ public sealed partial class NpcLayer
         public bool PendingForce;
         /// <summary>When the npc's add came (timestamp and the layer's frame), for the wait's measure.</summary>
         public long PendingSince, PendingFrame;
+        /// <summary>When its model was ready and the body began to wait for its spawn effects (0: it did not).</summary>
+        public long SpawnWaitSince, SpawnWaitFrame;
         /// <summary>The row's keep and create effects, started with the body rather than on the hidden stand-in.</summary>
         public bool PendingRowEffects;
         public bool QuestMasked;                  // m_nEB8: the field's quest mask table has a mask for the npc (CNpc init, :2106)

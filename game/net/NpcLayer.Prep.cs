@@ -381,6 +381,19 @@ public sealed partial class NpcLayer
     public static int BodiesDeferred, BodiesArrived;
     public static double BodyWaitMaxMs;
     public static long BodyWaitMaxFrames;
+    /// <summary>How long a body whose model is ready waits for the effects its spawn plays (<see cref="EffectPreload.SpawnReady"/>:
+    /// the keep and create effects, the spawn buffs' effects) to be built, so they come with it and parse nothing in its frame;
+    /// past this it comes anyway and they build as they play.</summary>
+    public const double SpawnEffectWaitMs = 500;
+    /// <summary>Bodies held for their spawn effects, those that came at <see cref="SpawnEffectWaitMs"/>, and the longest hold
+    /// (ms and layer frames past the model's readiness).</summary>
+    public static int SpawnWaits, SpawnWaitCapped;
+    public static double SpawnWaitMaxMs;
+    public static long SpawnWaitMaxFrames;
+
+    /// <summary>Whether the npc is here with its body still pending (<see cref="ArrivalPrep"/>): its buffs' effects wait for it.</summary>
+    public bool BodyPending(int id) => inst.TryGetValue(id, out var i) && i.Pending != null;
+
     readonly List<(int ObjectId, Inst I)> pendingBodies = new();
 
     /// <summary>The prep an npc arriving in play waits for: its row's (started now when it has none), or null when the body is
@@ -420,6 +433,12 @@ public sealed partial class NpcLayer
                 var p = i.Pending;
                 var row = i.Talk?.Row ?? p.Row;
                 if (!models.ContainsKey(row.Id) && !p.Taken && !Prepare(p, false)) continue;   // its workers still run
+                if (Preload != null && !Preload.SpawnReady(row.Id))
+                {
+                    if (i.SpawnWaitSince == 0) { i.SpawnWaitSince = Stopwatch.GetTimestamp(); i.SpawnWaitFrame = frame; SpawnWaits++; }
+                    if (Stopwatch.GetElapsedTime(i.SpawnWaitSince).TotalMilliseconds < SpawnEffectWaitMs) continue;   // its spawn effects still build
+                    SpawnWaitCapped++;
+                }
                 if (any && Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= ArrivalBodyMs) break;
                 var m = models.TryGetValue(row.Id, out var have) ? have : p.Taken ? ModelFor(row) : TakePrep(p, false);
                 BodyArrived(i, m, row);
@@ -488,7 +507,15 @@ public sealed partial class NpcLayer
         long waitFrames = frame - i.PendingFrame;
         BodyWaitMaxMs = Math.Max(BodyWaitMaxMs, waitMs);
         BodyWaitMaxFrames = Math.Max(BodyWaitMaxFrames, waitFrames);
-        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} body after {waitFrames} frames, {waitMs:0} ms");
+        double spawnMs = 0; long spawnFrames = 0;
+        if (i.SpawnWaitSince != 0)
+        {
+            spawnMs = Stopwatch.GetElapsedTime(i.SpawnWaitSince).TotalMilliseconds;
+            spawnFrames = frame - i.SpawnWaitFrame;
+            SpawnWaitMaxMs = Math.Max(SpawnWaitMaxMs, spawnMs);
+            SpawnWaitMaxFrames = Math.Max(SpawnWaitMaxFrames, spawnFrames);
+        }
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} body after {waitFrames} frames, {waitMs:0} ms (spawn effects {spawnFrames} frames, {spawnMs:0} ms)");
     }
 
     /// <summary>The field left: the workers' pixels are let go, and those of the preps not taken.</summary>

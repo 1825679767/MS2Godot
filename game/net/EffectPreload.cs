@@ -212,23 +212,55 @@ public sealed partial class EffectPreload : Node
     /// audio decodes their sounds ahead (<see cref="FieldAudio.PredecodeEffectSounds"/>).</summary>
     public IReadOnlyList<string> NpcFiles => npcFiles;
 
-    /// <summary>An npc's own effects as NpcLayer plays them (its keep and create effects at the spawn, its regen effect, the
-    /// damage effect of a hit and the dead effect), then its skills at the row's levels (the &lt;skill ids&gt; and
-    /// &lt;skill levels&gt; pairs PreloadNpcData @0x1410917a0 hands to PreloadSkill), then the effects of the additional
-    /// effects it has from its spawn (&lt;additionalEffect&gt;, npcdata.cpp:1571-1577: the server applies them as the npc
-    /// spawns and the npc's buff list plays their start and keep effects in that frame), as a boss's or an npc's effects.</summary>
+    /// <summary>An npc's own effects as NpcLayer plays them, as a boss's or an npc's effects: first those its spawn plays (its
+    /// keep and create effects, and the effects of the additional effects it has from its spawn, &lt;additionalEffect&gt;,
+    /// npcdata.cpp:1571-1577: the server applies them as the npc spawns and the npc's buff list plays their start and keep
+    /// effects in that frame), then its regen effect, the damage effect of a hit and the dead effect, then its skills at the
+    /// row's levels (the &lt;skill ids&gt; and &lt;skill levels&gt; pairs PreloadNpcData @0x1410917a0 hands to PreloadSkill).
+    /// The spawn's files come first so an npc arriving in play has them built before its body shows (<see cref="SpawnReady"/>).</summary>
     public void AddNpc(int npcId)
     {
         if (!listedNpcs.Add(npcId) || npcTable.Find(npcId) is not { } row) return;
         if (!npcDefences.Contains(row.DefenceMaterial)) npcDefences.Add(row.DefenceMaterial);
         int kind = row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
-        AddFile(row.KeepEffect, kind);
-        AddFile(row.CreateEffect, kind);
+        List<FilePrep> spawn = null;
+        void Spawn(string xml)
+        {
+            if (!string.IsNullOrEmpty(xml) && listed.TryGetValue(xml, out var l) && !l.Prep.Done) (spawn ??= new()).Add(l.Prep);
+        }
+        AddFile(row.KeepEffect, kind); Spawn(row.KeepEffect);
+        AddFile(row.CreateEffect, kind); Spawn(row.CreateEffect);
+        for (int i = 0; i < row.BuffIds.Length; i++)
+        {
+            AddBuff(row.BuffIds[i], row.BuffLevel(i), kind);
+            foreach (var f in BuffFiles(BuffLevel(row.BuffIds[i], row.BuffLevel(i)))) Spawn(f);
+        }
+        if (spawn != null) spawnFiles[npcId] = spawn;
         AddFile(row.RegenEffect, Ms2.Audio.SoundMusicEffectState.CasterSystem);
         AddFile(row.DamageEffect, kind);
         AddFile(row.DeadEffect, kind);
         for (int i = 0; i < row.SkillIds.Length; i++) AddSkill(row.SkillIds[i], row.SkillLevel(i), kind);
-        for (int i = 0; i < row.BuffIds.Length; i++) AddBuff(row.BuffIds[i], row.BuffLevel(i), kind);
+    }
+
+    /// <summary>Each listed npc's spawn files (<see cref="AddNpc"/>) whose steps had not run when it was listed.</summary>
+    readonly Dictionary<int, List<FilePrep>> spawnFiles = new();
+
+    /// <summary>Whether the effects an npc's spawn plays (its keep and create effects, its spawn buffs' effects) are built:
+    /// true when the npc was never listed here or its files' steps all ran, so playing them parses and decodes nothing.</summary>
+    public bool SpawnReady(int npcId)
+    {
+        if (!spawnFiles.TryGetValue(npcId, out var files)) return true;
+        files.RemoveAll(static f => f.Done);
+        if (files.Count > 0) return false;
+        spawnFiles.Remove(npcId);
+        return true;
+    }
+
+    Ms2.Ui.Skills.AdditionalLevelData BuffLevel(int id, int level)
+    {
+        if (id <= 0) return null;
+        buffs ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
+        return buffs.GetLevel((uint)id, (ushort)Math.Max(1, level));
     }
 
     Ms2.Ui.Skills.AdditionalTable buffs;
@@ -262,8 +294,7 @@ public sealed partial class EffectPreload : Node
         if (id <= 0) return;
         int lv = Math.Max(1, level);
         if (!Stronger(listedBuffs, (id, lv), casterKind)) return;
-        buffs ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
-        var data = buffs.GetLevel((uint)id, (ushort)lv);
+        var data = BuffLevel(id, lv);
         if (data == null) return;
         foreach (var f in BuffFiles(data)) AddFile(f, casterKind);
         foreach (var (skill, skillLevel) in data.Skills) AddSkill((int)skill, skillLevel, casterKind);
@@ -378,6 +409,8 @@ public sealed partial class EffectPreload : Node
         /// <summary>The next part a step looks at, and whether the pixels went to the builder (<see cref="ModelBuilder.Stage"/>).</summary>
         public int Part;
         public bool Staged;
+        /// <summary>Its steps all ran (taken off the list).</summary>
+        public bool Done;
     }
 
     /// <summary>How many files at the head of the list have their prep running ahead of their steps.</summary>
@@ -587,7 +620,7 @@ public sealed partial class EffectPreload : Node
         DecodedInStep += mb.Decodes - decodes0;
         if (parts == null || f.Part >= parts.Count)
         {
-            queue.Dequeue();
+            queue.Dequeue().Done = true;
             Files++;
             mb.DropStaged();                           // the file's pixels no load took (the cache had their textures)
         }

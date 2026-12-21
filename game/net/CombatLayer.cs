@@ -396,7 +396,11 @@ void fragment() {
     /// read and parse on a miss: a scene a worker parsed (<see cref="ParseScene"/>, EffectPreload).</summary>
     internal static EffectScene SharedScene(PackSet packs, ModelBuilder mb, string entry, NifCache.CacheClass cls, NifCache.Lease lease, string what,
         Func<EffectScene> parsed = null)
-        => NifCache.Model(packs, SceneKey(entry), cls, lease, parsed ?? (() => ParseScene(packs, mb.Spec, entry, what)));
+        => NifCache.Model(packs, SceneKey(entry), cls, lease, parsed ?? (() => { CallerParses++; return ParseScene(packs, mb.Spec, entry, what); }));
+
+    /// <summary>Scenes <see cref="SharedScene"/> read and parsed itself on a miss (on its caller's thread, the main one: a play's or
+    /// a preload step's), not taken from the preload's workers; for the checks.</summary>
+    internal static int CallerParses;
 
     /// <summary>An effect nif entry's scene read and parsed (no engine object: a worker may call it), null when the file is
     /// missing or fails (a warning names it with <paramref name="what"/>).</summary>
