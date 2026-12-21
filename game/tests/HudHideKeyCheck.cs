@@ -135,6 +135,11 @@ public partial class HudHideKeyDriver : Node
 
     async Task Run()
     {
+        // the cursor's idle hide (3 s without the mouse on the keyboard control type) would hide the cursor movie through a step
+        // that sends no mouse input, so the field move's check of the HUD hide on the cursor would see the idle hide instead:
+        // it is held off for this run and a cursor already hidden for idling is drawn again (SetPlaying restarts the idle time)
+        MouseCursorLayer.IdleSeconds = 1e6;
+        MouseCursorLayer.SetPlaying(Get(hud, "playGate") as System.Func<bool>);
         var layers = MovieLayerHost.Layers;
         var table = (Get(hud, "hudModel") as UiModel)?.Keys;
         if (table == null) { Fail("no key table"); Finish("no keys"); return; }
