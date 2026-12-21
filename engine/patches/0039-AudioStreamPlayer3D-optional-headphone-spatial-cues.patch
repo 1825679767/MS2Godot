@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: riyukuro <68317883+riyukuro@users.noreply.github.com>
-Date: Sun, 20 Dec 2026 18:57:09 -0600
+Date: Sun, 20 Dec 2026 20:35:15 -0600
 Subject: [PATCH] AudioStreamPlayer3D: optional headphone spatial cues
  (spherical head)
 
@@ -16,18 +16,28 @@ Subject: [PATCH] AudioStreamPlayer3D: optional headphone spatial cues
   fractional delay line and the filter ramping from the previous block's
   values to the new ones (delay change capped at 2% per frame), so moving
   sources and a turning camera do not click.
+- A new playback gets its cues with the start call and has them in full
+  from its first sample, so short sounds are placed from their onset.
+  Switching the setting during a sound ramps the cues in or out.
+- The four cue values travel to the mixer as one packed 64-bit value
+  (16-bit fixed point each), so the two ears always change together, and
+  the player only sends them when they change.
+- Builds with this setting report the headphone_spatial_audio feature tag
+  (OS.has_feature), so a project can tell whether the setting does
+  anything.
 - With the setting off, or once a voice has ramped back to flat, the
   playback is not touched, so the output is the same as before.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  core/config/project_settings.cpp    |   1 +
+ core/os/os.cpp                      |   5 +
  doc/classes/ProjectSettings.xml     |   3 +
- scene/3d/audio_stream_player_3d.cpp |  59 +++++++++++++
- scene/3d/audio_stream_player_3d.h   |   5 ++
- servers/audio/audio_server.cpp      | 128 ++++++++++++++++++++++++++++
- servers/audio/audio_server.h        |  18 ++++
- 6 files changed, 214 insertions(+)
+ scene/3d/audio_stream_player_3d.cpp |  58 ++++++++++-
+ scene/3d/audio_stream_player_3d.h   |   3 +
+ servers/audio/audio_server.cpp      | 146 +++++++++++++++++++++++++++-
+ servers/audio/audio_server.h        |  26 ++++-
+ 7 files changed, 239 insertions(+), 3 deletions(-)
 
 diff --git a/core/config/project_settings.cpp b/core/config/project_settings.cpp
 index 47f8af1..81be5ba 100644
@@ -41,8 +51,24 @@ index 47f8af1..81be5ba 100644
  
  	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/general/ios/session_category", PROPERTY_HINT_ENUM, "Ambient,Multi Route,Play and Record,Playback,Record,Solo Ambient"), 0);
  	GLOBAL_DEF("audio/general/ios/mix_with_others", false);
+diff --git a/core/os/os.cpp b/core/os/os.cpp
+index bce0c99..795f40d 100644
+--- a/core/os/os.cpp
++++ b/core/os/os.cpp
+@@ -497,6 +497,11 @@ bool OS::has_feature(const String &p_feature) {
+ 		return true;
+ 	}
+ 
++	// Marker of audio/general/headphone_spatial_audio: a project can check that the mixer applies the setting.
++	if (p_feature == "headphone_spatial_audio") {
++		return true;
++	}
++
+ #ifdef DEBUG_ENABLED
+ 	if (p_feature == "debug") {
+ 		return true;
 diff --git a/doc/classes/ProjectSettings.xml b/doc/classes/ProjectSettings.xml
-index a0cf363..5c4f181 100644
+index a0cf363..83d14ee 100644
 --- a/doc/classes/ProjectSettings.xml
 +++ b/doc/classes/ProjectSettings.xml
 @@ -481,6 +481,9 @@
@@ -50,27 +76,26 @@ index a0cf363..5c4f181 100644
  			The default value of [code]0.5[/code] is tuned for headphones which means that the opposite side channel goes no lower than 50% of the volume of the nearside channel. You may find that you can set this value higher for speakers to have the same effect since both ears can hear from each speaker.
  		</member>
 +		<member name="audio/general/headphone_spatial_audio" type="bool" setter="" getter="" default="false">
-+			If [code]true[/code], [AudioStreamPlayer3D] nodes add headphone cues from a spherical head model when the output is stereo: the ear facing away from the source hears it up to about 0.66 ms later and with its high frequencies cut (head shadow). Both cues scale with [member AudioStreamPlayer3D.panning_strength] and change smoothly as the source or listener moves. Sources straight ahead, behind, above or below are unchanged. Can be changed at runtime.
++			If [code]true[/code], [AudioStreamPlayer3D] nodes add headphone cues from a spherical head model when the output is stereo: the ear facing away from the source hears it up to about 0.66 ms later and with its high frequencies cut (head shadow). Both cues scale with [member AudioStreamPlayer3D.panning_strength] and change smoothly as the source or listener moves. Sources straight ahead, behind, above or below are unchanged. Can be changed at runtime. An engine build that has this setting reports the [code]headphone_spatial_audio[/code] feature tag (see [method OS.has_feature]).
 +		</member>
  		<member name="audio/general/default_playback_type" type="int" setter="" getter="" default="0" experimental="" keywords="stream, sample">
  			Specifies the default playback type of the platform.
  			The default value is set to [b]Stream[/b], as most platforms have no issues mixing streams.
 diff --git a/scene/3d/audio_stream_player_3d.cpp b/scene/3d/audio_stream_player_3d.cpp
-index a0cf4f9..21f2a54 100644
+index a0cf4f9..9adf385 100644
 --- a/scene/3d/audio_stream_player_3d.cpp
 +++ b/scene/3d/audio_stream_player_3d.cpp
-@@ -294,6 +294,10 @@ void AudioStreamPlayer3D::_notification(int p_what) {
+@@ -293,7 +293,8 @@ void AudioStreamPlayer3D::_notification(int p_what) {
+ 				internal->active.set();
  				HashMap<StringName, Vector<AudioFrame>> bus_map;
  				bus_map[_get_actual_bus()] = volume_vector;
- 				AudioServer::get_singleton()->start_playback_stream(setplayback, bus_map, setplay.get(), actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz);
-+				if (spatial_sent) {
-+					// The panning update above ran before the playback existed; give it the cues now so it starts with them.
-+					AudioServer::get_singleton()->set_playback_spatial_params(setplayback, spatial_delay, spatial_shadow_cut);
-+				}
+-				AudioServer::get_singleton()->start_playback_stream(setplayback, bus_map, setplay.get(), actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz);
++				// The playback starts with the cues from the panning update above, so its first block already has them.
++				AudioServer::get_singleton()->start_playback_stream(setplayback, bus_map, setplay.get(), actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz, false, spatial_params);
  				setplayback.unref();
  				setplay.set(-1);
  			}
-@@ -372,6 +376,41 @@ static void _apply_max_volume_from_vector(Vector<AudioFrame> &r_tgt_volume_vecto
+@@ -372,6 +373,41 @@ static void _apply_max_volume_from_vector(Vector<AudioFrame> &r_tgt_volume_vecto
  	}
  }
  
@@ -112,7 +137,7 @@ index a0cf4f9..21f2a54 100644
  static float _get_max_volume(const FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS> &p_src_volume_vector) {
  	float max_vol = 0.0;
  	for (const AudioFrame &frame : p_src_volume_vector) {
-@@ -423,6 +462,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
+@@ -423,6 +459,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
  	float pitch_scale_weight = 0.0F;
  
  	bool has_any_listener_in_range = false;
@@ -120,7 +145,7 @@ index a0cf4f9..21f2a54 100644
  	linear_attenuation = 0;
  	for (Camera3D *camera : cameras) {
  		if (!camera) {
-@@ -469,6 +509,9 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
+@@ -469,6 +506,9 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
  				continue; //can't hear this sound in this listener
  			}
  		}
@@ -130,47 +155,45 @@ index a0cf4f9..21f2a54 100644
  		has_any_listener_in_range = true;
  
  		float multiplier = Math::db_to_linear(_get_attenuation_db(dist));
-@@ -556,6 +599,22 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
+@@ -556,6 +596,22 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
  		AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
  	}
  
-+	// Headphone spatial cues, stereo output only. When the setting is off nothing is sent (after one reset to flat).
-+	const bool spatial = has_any_listener_in_range && GLOBAL_GET_CACHED(bool, "audio/general/headphone_spatial_audio") &&
-+			AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO && cached_global_panning_strength > 0.0f;
-+	if (spatial || spatial_sent) {
-+		if (spatial) {
-+			_calc_spatial_cues(spatial_local_pos, panning_strength, spatial_delay, spatial_shadow_cut);
-+		} else {
-+			spatial_delay = Vector2();
-+			spatial_shadow_cut = Vector2();
-+		}
++	// Headphone spatial cues, stereo output only. They are sent only when they change (so not at all while the setting is off).
++	uint64_t new_spatial_params = 0;
++	if (has_any_listener_in_range && GLOBAL_GET_CACHED(bool, "audio/general/headphone_spatial_audio") &&
++			AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO && cached_global_panning_strength > 0.0f) {
++		Vector2 spatial_delay;
++		Vector2 spatial_shadow_cut;
++		_calc_spatial_cues(spatial_local_pos, panning_strength, spatial_delay, spatial_shadow_cut);
++		new_spatial_params = AudioServer::pack_spatial_params(spatial_delay, spatial_shadow_cut);
++	}
++	if (new_spatial_params != spatial_params) {
++		spatial_params = new_spatial_params;
 +		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-+			AudioServer::get_singleton()->set_playback_spatial_params(playback, spatial_delay, spatial_shadow_cut);
++			AudioServer::get_singleton()->set_playback_spatial_params(playback, spatial_params);
 +		}
-+		spatial_sent = spatial;
 +	}
 +
  	bus_volumes.clear();
  	if (has_any_listener_in_range) {
  #ifndef PHYSICS_3D_DISABLED
 diff --git a/scene/3d/audio_stream_player_3d.h b/scene/3d/audio_stream_player_3d.h
-index 63cf4dc..8b1d35d 100644
+index 63cf4dc..2af8072 100644
 --- a/scene/3d/audio_stream_player_3d.h
 +++ b/scene/3d/audio_stream_player_3d.h
-@@ -125,6 +125,11 @@ private:
+@@ -125,6 +125,9 @@ private:
  	float panning_strength = 1.0f;
  	float cached_global_panning_strength = 0.5f;
  
-+	// Headphone spatial cues (audio/general/headphone_spatial_audio): last per-ear delay and head-shadow cut sent to the AudioServer.
-+	bool spatial_sent = false;
-+	Vector2 spatial_delay;
-+	Vector2 spatial_shadow_cut;
++	// Headphone spatial cues (audio/general/headphone_spatial_audio) last sent to the AudioServer, packed (0 = none).
++	uint64_t spatial_params = 0;
 +
  	/// Hash map storing the bus volumes during the panning update.
  	/// This hash map is stored as member for efficiency reasons.
  	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
 diff --git a/servers/audio/audio_server.cpp b/servers/audio/audio_server.cpp
-index a712274..9bf1bc5 100644
+index a712274..db0cc55 100644
 --- a/servers/audio/audio_server.cpp
 +++ b/servers/audio/audio_server.cpp
 @@ -170,6 +170,8 @@ void AudioServer::_mix_step() {
@@ -194,7 +217,7 @@ index a712274..9bf1bc5 100644
  		// Get the bus details for this playback. This contains information about which buses the playback is assigned to and the volume of the playback on each bus.
  		AudioStreamPlaybackBusDetails *bus_details_ptr = playback->bus_details.load();
  		ERR_FAIL_NULL(bus_details_ptr);
-@@ -454,6 +461,113 @@ void AudioServer::_mix_step() {
+@@ -454,6 +461,121 @@ void AudioServer::_mix_step() {
  	to_mix = buffer_size;
  }
  
@@ -211,30 +234,38 @@ index a712274..9bf1bc5 100644
 +	// Largest delay change per frame: 2% (a short pitch bend at most when a source jumps across the head).
 +	static constexpr float MAX_DELAY_SLEW = 0.02f;
 +
++	const bool first_block = !p_playback->spatial_started;
++	p_playback->spatial_started = true;
++	const uint64_t params = p_playback->spatial_params.get();
++	if (!p_playback->spatial_active && params == 0) {
++		return;
++	}
++
 +	float target_delay[2];
 +	float target_cut[2];
-+	bool target_flat = true;
 +	for (int ear = 0; ear < 2; ear++) {
-+		target_delay[ear] = CLAMP(p_playback->spatial_delay[ear].get() * p_mix_rate, 0.0f, MAX_DELAY_FRAMES);
-+		target_cut[ear] = CLAMP(p_playback->spatial_shadow_cut[ear].get(), 0.0f, 1.0f);
-+		if (target_delay[ear] != 0.0f || target_cut[ear] != 0.0f) {
-+			target_flat = false;
-+		}
++		target_delay[ear] = MIN(float(uint16_t(params >> (16 * ear))) * (p_mix_rate / SPATIAL_DELAY_UNITS_PER_SECOND), MAX_DELAY_FRAMES);
++		target_cut[ear] = float(uint16_t(params >> (32 + 16 * ear))) * (1.0f / SPATIAL_CUT_UNITS);
 +	}
 +
 +	if (!p_playback->spatial_active) {
-+		if (target_flat) {
-+			return;
-+		}
-+		// Start from flat: the delay ramps up from zero, so the delay line only needs to be silent before this block.
 +		p_playback->spatial_active = true;
 +		p_playback->spatial_write = 0;
 +		memset(p_playback->spatial_ring, 0, sizeof(p_playback->spatial_ring));
 +		for (int ear = 0; ear < 2; ear++) {
-+			p_playback->spatial_prev_delay[ear] = 0.0f;
-+			p_playback->spatial_prev_cut[ear] = 0.0f;
 +			p_playback->spatial_x1[ear] = 0.0f;
 +			p_playback->spatial_y1[ear] = 0.0f;
++			if (first_block) {
++				// A new sound starts with its full cues: the silent delay line before its first frame is just a later onset in the far ear.
++				p_playback->spatial_prev_delay[ear] = target_delay[ear];
++				p_playback->spatial_prev_cut[ear] = target_cut[ear];
++			} else {
++				// Switched on during the sound: ramp in from flat. The frame before this block is this block's first frame, so the
++				// short delays at the start of the ramp read no step to zero.
++				p_playback->spatial_prev_delay[ear] = 0.0f;
++				p_playback->spatial_prev_cut[ear] = 0.0f;
++				p_playback->spatial_ring[ear][RING_MASK] = ear == 0 ? p_buf[0].left : p_buf[0].right;
++			}
 +		}
 +	}
 +
@@ -308,11 +339,38 @@ index a712274..9bf1bc5 100644
  void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
  	// TODO: In the future it could be nice to replace all of these hardcoded effects with something a bit cleaner and more flexible, but for now this is what we do to support 3D audio players.
  	if (p_highshelf_gain != 0) {
-@@ -1248,6 +1362,20 @@ void AudioServer::set_playback_highshelf_params(Ref<AudioStreamPlayback> p_playb
+@@ -1050,7 +1172,7 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, con
+ 	start_playback_stream(p_playback, map, p_start_time, p_pitch_scale, 0, 0, p_paused);
+ }
+ 
+-void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time, float p_pitch_scale, float p_highshelf_gain, float p_attenuation_cutoff_hz, bool p_paused) {
++void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time, float p_pitch_scale, float p_highshelf_gain, float p_attenuation_cutoff_hz, bool p_paused, uint64_t p_spatial_params) {
+ 	ERR_FAIL_COND(p_playback.is_null());
+ 
+ 	AudioStreamPlaybackListNode *playback_node = new AudioStreamPlaybackListNode();
+@@ -1079,6 +1201,7 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, con
+ 	playback_node->pitch_scale.set(p_pitch_scale);
+ 	playback_node->highshelf_gain.set(p_highshelf_gain);
+ 	playback_node->attenuation_filter_cutoff_hz.set(p_attenuation_cutoff_hz);
++	playback_node->spatial_params.set(p_spatial_params);
+ 
+ 	memset(playback_node->prev_bus_details->volume, 0, sizeof(playback_node->prev_bus_details->volume));
+ 
+@@ -1248,6 +1371,27 @@ void AudioServer::set_playback_highshelf_params(Ref<AudioStreamPlayback> p_playb
  	playback_node->highshelf_gain.set(p_gain);
  }
  
-+void AudioServer::set_playback_spatial_params(Ref<AudioStreamPlayback> p_playback, const Vector2 &p_delay, const Vector2 &p_shadow_cut) {
++uint64_t AudioServer::pack_spatial_params(const Vector2 &p_delay, const Vector2 &p_shadow_cut) {
++	const auto fixed = [](real_t p_value, float p_units) {
++		// Rounded to the nearest step and clamped to 16 bits; negative and NaN values pack to 0, so flat cues pack to 0.
++		const float units = Math::round(float(p_value) * p_units);
++		return units > 0.0f ? uint64_t(MIN(units, 65535.0f)) : uint64_t(0);
++	};
++	return fixed(p_delay.x, SPATIAL_DELAY_UNITS_PER_SECOND) | (fixed(p_delay.y, SPATIAL_DELAY_UNITS_PER_SECOND) << 16) |
++			(fixed(p_shadow_cut.x, SPATIAL_CUT_UNITS) << 32) | (fixed(p_shadow_cut.y, SPATIAL_CUT_UNITS) << 48);
++}
++
++void AudioServer::set_playback_spatial_params(Ref<AudioStreamPlayback> p_playback, uint64_t p_spatial_params) {
 +	ERR_FAIL_COND(p_playback.is_null());
 +
 +	AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
@@ -320,38 +378,38 @@ index a712274..9bf1bc5 100644
 +		return;
 +	}
 +
-+	playback_node->spatial_delay[0].set(p_delay.x);
-+	playback_node->spatial_delay[1].set(p_delay.y);
-+	playback_node->spatial_shadow_cut[0].set(p_shadow_cut.x);
-+	playback_node->spatial_shadow_cut[1].set(p_shadow_cut.y);
++	playback_node->spatial_params.set(p_spatial_params);
 +}
 +
  bool AudioServer::is_playback_active(Ref<AudioStreamPlayback> p_playback) {
  	ERR_FAIL_COND_V(p_playback.is_null(), false);
  
 diff --git a/servers/audio/audio_server.h b/servers/audio/audio_server.h
-index cf91e61..dcf4af2 100644
+index cf91e61..90ce2e2 100644
 --- a/servers/audio/audio_server.h
 +++ b/servers/audio/audio_server.h
-@@ -123,6 +123,9 @@ private:
+@@ -123,6 +123,12 @@ private:
  		AudioFrame volume[AuSC::MAX_BUSES_PER_PLAYBACK][AuSC::MAX_CHANNELS_PER_BUS];
  	};
  
 +	// Delay line length per ear for the headphone spatial cues; holds the largest interaural delay at 192 kHz.
 +	static constexpr uint32_t SPATIAL_RING_SIZE = 256;
++	// Fixed-point units of the packed spatial cues: the delay in 0.1 us steps (up to 6.5 ms), the cut in 1/65535 steps.
++	static constexpr float SPATIAL_DELAY_UNITS_PER_SECOND = 1.0e7f;
++	static constexpr float SPATIAL_CUT_UNITS = 65535.0f;
 +
  	struct AudioStreamPlaybackListNode {
  		// The state machine for audio stream playbacks is as follows:
  		// 1. The playback is created and added to the playback list in the playing state.
-@@ -157,6 +160,18 @@ private:
+@@ -157,6 +163,18 @@ private:
  		AudioStreamPlaybackBusDetails *prev_bus_details = nullptr;
  		// The next few samples are stored here so we have some time to fade audio out if it ends abruptly at the beginning of the next mix.
  		AudioFrame lookahead[AuSC::LOOKAHEAD_BUFFER_SIZE];
-+		// Headphone spatial cues (see set_playback_spatial_params). Targets per ear (0 = left, 1 = right), written on the main thread:
-+		// the interaural delay in seconds and the head-shadow cut (0 = flat, 1 = high frequencies fully removed). All zero = off.
-+		SafeNumeric<float> spatial_delay[2];
-+		SafeNumeric<float> spatial_shadow_cut[2];
++		// Headphone spatial cue targets (see pack_spatial_params), written on the main thread as one value so both ears and both
++		// cues always change together. 0 = off.
++		SafeNumeric<uint64_t> spatial_params;
 +		// Audio thread only. The cues ramp from the previous values to the targets across each mix block.
++		bool spatial_started = false; // The playback has mixed a block.
 +		bool spatial_active = false;
 +		uint32_t spatial_write = 0;
 +		float spatial_prev_delay[2] = {};
@@ -362,7 +420,7 @@ index cf91e61..dcf4af2 100644
  	};
  
  	SafeList<AudioStreamPlaybackListNode *> playback_list;
-@@ -185,6 +200,7 @@ private:
+@@ -185,6 +203,7 @@ private:
  	void init_channels_and_buffers();
  
  	void _mix_step();
@@ -370,12 +428,24 @@ index cf91e61..dcf4af2 100644
  	void _mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r);
  
  	// Should only be called on the main thread.
-@@ -298,6 +314,8 @@ public:
+@@ -289,7 +308,8 @@ public:
+ 	// Convenience method.
+ 	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volume_db_vector, float p_start_time = 0, float p_pitch_scale = 1, bool p_paused = false);
+ 	// Expose all parameters.
+-	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time = 0, float p_pitch_scale = 1, float p_highshelf_gain = 0, float p_attenuation_cutoff_hz = 0, bool p_paused = false);
++	// p_spatial_params: headphone spatial cues the playback starts with (pack_spatial_params), so its first block has them.
++	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time = 0, float p_pitch_scale = 1, float p_highshelf_gain = 0, float p_attenuation_cutoff_hz = 0, bool p_paused = false, uint64_t p_spatial_params = 0);
+ 	void stop_playback_stream(Ref<AudioStreamPlayback> p_playback);
+ 
+ 	void set_playback_bus_exclusive(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volumes);
+@@ -298,6 +318,10 @@ public:
  	void set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, float p_pitch_scale);
  	void set_playback_paused(Ref<AudioStreamPlayback> p_playback, bool p_paused);
  	void set_playback_highshelf_params(Ref<AudioStreamPlayback> p_playback, float p_gain, float p_attenuation_cutoff_hz);
-+	// Headphone spatial cues for one playback, applied in stereo output only: per-ear delay (seconds) and head-shadow cut (0..1).
-+	void set_playback_spatial_params(Ref<AudioStreamPlayback> p_playback, const Vector2 &p_delay, const Vector2 &p_shadow_cut);
++	// Headphone spatial cues, applied in stereo output only. Packs the per-ear (x = left, y = right) interaural delay in seconds
++	// and head-shadow cut (0 = flat, 1 = high frequencies fully removed) as four 16-bit fixed-point values; flat packs to 0 (off).
++	static uint64_t pack_spatial_params(const Vector2 &p_delay, const Vector2 &p_shadow_cut);
++	void set_playback_spatial_params(Ref<AudioStreamPlayback> p_playback, uint64_t p_spatial_params);
  
  	bool is_playback_active(Ref<AudioStreamPlayback> p_playback);
  	float get_playback_position(Ref<AudioStreamPlayback> p_playback);
