@@ -2830,6 +2830,7 @@ public class GameOptionDialogTests
     {
         var store = new FullTabStore();
         var h = new FakeHost { OwnTabIndex = 13 };
+        h.Features.Add(0xb5);   // the pad buttons entry shows only with the pad feature
         var d = new GameOptionDialog(h);
         d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
@@ -3156,9 +3157,12 @@ public class GameOptionDialogTests
         int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Controller");
         Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Camera tab has a Controller section");
         var controller = rows.Skip(header + 1).TakeWhile(r => r.Kind != OwnRowKind.Header).Select(r => r.Name).ToList();
-        Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength", ExperimentalOptionPage.PadKeysControl }),
-            "the pad rows and the pad buttons entry sit in the Controller section");
-        Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.True);
+        Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength" }),
+            "the pad rows sit in the Controller section with or without the pad feature");
+        Assert.That(controller.Contains(ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature), "the pad buttons entry needs the pad key page");
+        Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.EqualTo(padFeature));
+        Assert.That(rows.Any(r => r.Name == ExperimentalOptionPage.NoteName(ExperimentalOptionPage.PadKeysControl)), Is.EqualTo(padFeature), "no orphan note either");
+        Assert.That(cam.Has(ExperimentalOptionPage.PadKeysAction), Is.EqualTo(padFeature));
         Assert.That(ExperimentalOptionPage.Actions.Select(a => a.Key), Has.No.Member(ExperimentalOptionPage.PadKeysAction), "no settings backup button");
 
         Assert.That(d.Page(12) != null, Is.EqualTo(padFeature));

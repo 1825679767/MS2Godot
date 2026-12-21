@@ -606,10 +606,14 @@ public sealed class GameOptionDialog
                 var tab = ExperimentalOptionPage.AllTabs[i];
                 if (tab == OwnOptionTab.Experimental) continue;
                 if (pages.TryGetValue((int)tab, out var target))
-                    target.Extras = new OwnOptionSlice(tab, exp.Store);
+                    target.Extras = new OwnOptionSlice(tab, exp.Store, ActionAvailable);
             }
         }
     }
+
+    /// <summary>"Pad buttons..." opens the game pad key page, which exists only with the pad feature (0xb5): without it the row is
+    /// not drawn. The settings backup buttons need nothing of the host.</summary>
+    bool ActionAvailable(string key) => key != ExperimentalOptionPage.PadKeysAction || Host.IsFeatureEnabled(0xb5);
 
     /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
     public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;

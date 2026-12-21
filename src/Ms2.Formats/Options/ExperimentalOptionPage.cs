@@ -108,14 +108,19 @@ public sealed class OwnOptionSlice
     bool[] choiceShown;
     string[] choiceLocks;
     IReadOnlyList<(string Label, int Index)>[] choiceLists;
+    bool[] actionShown;
+    readonly Func<string, bool> actionAvailable;
     OwnRow[] layout;
     bool loaded;
     bool simpleMode;
 
-    public OwnOptionSlice(OwnOptionTab tab, IExperimentalStore store)
+    /// <param name="actionAvailable">Whether an action button of this tab has anything to do on this host (null: all do). A button
+    /// that is not available gets no row and no click; it is asked once, as the tab is first laid out.</param>
+    public OwnOptionSlice(OwnOptionTab tab, IExperimentalStore store, Func<string, bool> actionAvailable = null)
     {
         Tab = tab;
         this.store = store;
+        this.actionAvailable = actionAvailable;
         var meta = ExperimentalOptionPage.TabMetaOf(tab);
         bools = meta.Bools;
         ints = meta.Ints;
@@ -161,6 +166,8 @@ public sealed class OwnOptionSlice
         choiceLocks = new string[choices.Length];
         choiceLists = new IReadOnlyList<(string Label, int Index)>[choices.Length];
         bool isDefault = true;
+        actionShown = new bool[actions.Length];
+        for (int i = 0; i < actions.Length; i++) isDefault &= actionShown[i] = actionAvailable?.Invoke(actions[i].Key) ?? true;
         for (int i = 0; i < bools.Length; i++) isDefault &= shown[i] = store.Shown(bools[i].Key);
         for (int i = 0; i < ints.Length; i++) isDefault &= intShown[i] = store.Shown(ints[i].Key);
         for (int i = 0; i < sliders.Length; i++) isDefault &= sliderShown[i] = store.Shown(sliders[i].Key);
@@ -183,7 +190,7 @@ public sealed class OwnOptionSlice
         bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental);
         layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
-            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown,
+            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown, actionShown,
                 includeActions: !(simpleMode && Tab == OwnOptionTab.Interface),
                 lobbyBackupOnExperimental: simpleMode && Tab == OwnOptionTab.Experimental);
     }
@@ -205,8 +212,16 @@ public sealed class OwnOptionSlice
         if (ci >= 0) return choiceShown[ci];
         var activeActions = ActiveActions;
         for (int i = 0; i < activeActions.Length; i++)
-            if (activeActions[i].Key == key) return true;
+            if (activeActions[i].Key == key) return ActionAvailable(key);
         return false;
+    }
+
+    /// <summary>Whether action <paramref name="key"/> of this tab is shown (see the constructor's <c>actionAvailable</c>).</summary>
+    bool ActionAvailable(string key)
+    {
+        EnsureLayout();
+        for (int i = 0; i < actions.Length; i++) if (actions[i].Key == key) return actionShown[i];
+        return true;
     }
 
     /// <summary>Whether this tab has a shown dropdown row for choice <paramref name="key"/>.</summary>
@@ -631,6 +646,7 @@ public sealed class OwnOptionSlice
                 if (string.Equals(activeActions[i].Control, name, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(activeActions[i].Key, name, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!ActionAvailable(activeActions[i].Key)) return 0;
                     store.InvokeAction(activeActions[i].Key);
                     return 1;
                 }
@@ -1391,6 +1407,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return -1;
     }
 
+    static int TabActionIndexOf(ActionItem[] tabActions, string key)
+    {
+        for (int i = 0; i < tabActions.Length; i++) if (tabActions[i].Key == key) return i;
+        return -1;
+    }
+
     static int TabChoiceIndexOf(ChoiceOption[] tabChoices, string key)
     {
         for (int i = 0; i < tabChoices.Length; i++) if (tabChoices[i].Key == key) return i;
@@ -1400,7 +1422,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
     /// omitted; a section line precedes every section after the first.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
-        bool[] sliderShown = null, bool[] choiceShown = null, bool includeActions = true, bool lobbyBackupOnExperimental = false)
+        bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
+        bool lobbyBackupOnExperimental = false)
     {
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
@@ -1435,7 +1458,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 if (choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) count++;
             }
             var acts = includeActions ? ActionsForSection(tab, header) : null;
-            if (acts != null) count += acts.Length;
+            if (acts != null)
+                for (int j = 0; j < acts.Length; j++)
+                    if (actionShown == null || actionShown[TabActionIndexOf(meta.Actions, acts[j].Key)]) count++;
             if (count == 0) continue;
 
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
@@ -1487,6 +1512,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 for (int j = 0; j < acts.Length; j++)
                 {
                     var a = acts[j];
+                    if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
                     rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
                 }
