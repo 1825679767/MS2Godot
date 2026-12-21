@@ -690,7 +690,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
         var body = (sk.GlobalTransform * sk.GetBoneGlobalPose(bone)).Origin;
 
         var main = s.GetViewport();
-        var size = main.GetTexture().GetSize();
+        var size = (Vector2)ScreenMode.PictureSize(main);
         var visible = main.GetVisibleRect().Size;
         Vector2 scale = new(visible.X > 0 ? size.X / visible.X : 1, visible.Y > 0 ? size.Y / visible.Y : 1);
         var t = s.camera.UnprojectPosition(top.Value) * scale;

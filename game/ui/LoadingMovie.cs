@@ -136,9 +136,11 @@ public partial class LoadingMovie : Node2D
     {
         var root = GetTree()?.Root;
         if (root == null || Dialog == null) return;
-        // only the canvas_items stretch is drawn through the canvas; the viewport stretch (the Linux full window,
-        // ScreenMode.Emulated) renders at the content size and scales the finished image, so it is not undone here
-        Transform = root.ContentScaleMode == Window.ContentScaleModeEnum.CanvasItems ? root.GetFinalTransform().AffineInverse() : Transform2D.Identity;
+        // only a canvas_items stretch of the window's own size is undone here; the emulated content (the Linux full window,
+        // ScreenMode.Emulated) is laid out at its own w x h, whether its image is stretched (viewport) or the canvas is drawn
+        // at the screen's pixels (canvas items, Settings.UiNativeRes)
+        Transform = ScreenMode.Emulated == null && root.ContentScaleMode == Window.ContentScaleModeEnum.CanvasItems
+            ? root.GetFinalTransform().AffineInverse() : Transform2D.Identity;
         var size = ScreenMode.PixelSize(root);
         if (size == window) return;
         window = size;

@@ -578,7 +578,7 @@ public partial class CharacterListScene : LobbyFieldScene
         if (vp.GetCamera3D() is not { } cam) return null;
         var sub = new SubViewport
         {
-            Size = (Vector2I)vp.GetTexture().GetSize(), World3D = vp.World3D, RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            Size = ScreenMode.PictureSize(vp), World3D = vp.World3D, RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
             Msaa3D = vp.Msaa3D, ScreenSpaceAA = vp.ScreenSpaceAA, UseTaa = vp.UseTaa, UseDebanding = vp.UseDebanding,
             AnisotropicFilteringLevel = vp.AnisotropicFilteringLevel, TextureMipmapBias = vp.TextureMipmapBias,
             Scaling3DMode = vp.Scaling3DMode, Scaling3DScale = vp.Scaling3DScale, PositionalShadowAtlasSize = vp.PositionalShadowAtlasSize,

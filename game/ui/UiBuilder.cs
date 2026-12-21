@@ -455,7 +455,10 @@ public partial class TextNode : Node2D
         float screen = size * asy, cached = CachedSize(screen, Readable), ramp = Readable ? Math.Max(1, MathF.Round(cached)) : cached;
         RasterScale = screen / ramp;
         halfFont = !Readable && UiAssets.HalfSubpixel((int)ramp);
-        var font = scope.Assets.FontFor((string)Def["fontClass"], Readable, Readable ? cached / ramp : 0, halfFont);
+        // a readable font's own oversampling overrides the viewport's, so it carries the UI raster scale itself (the plain
+        // fonts follow the viewport's, which is that scale while the UI is drawn at the screen's pixels)
+        var font = scope.Assets.FontFor((string)Def["fontClass"], Readable,
+            Readable ? Ms2.Formats.Options.UiRaster.ReadableOversampling(cached, ramp, ScreenMode.UiRasterScale) : 0, halfFont);
         ScreenScale = asy;
         labelText = engineText = scope.Assets.Str((string)Def["initial"] ?? "");
         var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, Readable, RasterScale);
@@ -614,7 +617,8 @@ public partial class TextNode : Node2D
         float size = UiBuilder.F(Def?["size"], 12);
         float cached = CachedSize(size * placeScale.Y, Readable);
         float ramp = Readable ? Math.Max(1, MathF.Round(cached)) : cached;
-        var font = imageScope.Assets.FontFor(fc, Readable, Readable ? cached / ramp : 0, halfFont);
+        var font = imageScope.Assets.FontFor(fc, Readable,
+            Readable ? Ms2.Formats.Options.UiRaster.ReadableOversampling(cached, ramp, ScreenMode.UiRasterScale) : 0, halfFont);
         if (!ReferenceEquals(ls.Font, font))
         {
             ls.Font = font;
