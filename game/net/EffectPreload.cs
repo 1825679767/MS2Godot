@@ -327,11 +327,31 @@ public sealed partial class EffectPreload : Node
                 if (group?.Find(key[4..]) is { } emotion)
                     foreach (var file in emotion.Effects) AddFile(file, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
             }
-            else if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.EffectPrefix, StringComparison.Ordinal))
-                AddFile(key[Ms2.Net.Replay.PcEffectKeys.EffectPrefix.Length..], Ms2.Audio.SoundMusicEffectState.CasterMyPc);
-            else if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.KeptPrefix, StringComparison.Ordinal))
-                AddFile(key[Ms2.Net.Replay.PcEffectKeys.KeptPrefix.Length..], Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+            else AddKeyEffect(key, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
+    }
+
+    /// <summary>
+    /// An npc body's effects that its sequences' text keys play (PCBase::TextKeyEvent on the npc, NpcLayer.StepNpcKeys): an
+    /// effect_ or ani_eff_ key's file at <paramref name="casterKind"/>, for every sequence's keys of a model the npc layer's
+    /// workers read (its regen pillar, body effects and dead effects among them). Without them the first death or regen of
+    /// a row read the effect's parts list from the pack, parsed its scenes and decoded its sound in that frame.
+    /// </summary>
+    public void AddBodyKeys(List<(double time, string text)> keys, int casterKind)
+    {
+        if (keys == null) return;
+        foreach (var (_, key) in keys)
+            if (!string.IsNullOrEmpty(key)) AddKeyEffect(key, casterKind);
+    }
+
+    /// <summary>An "effect_&lt;xml&gt;" or "ani_eff_&lt;xml&gt;" key's file (<see cref="Ms2.Net.Replay.PcEffectKeys"/>) at
+    /// <paramref name="casterKind"/>; any other key lists nothing.</summary>
+    void AddKeyEffect(string key, int casterKind)
+    {
+        if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.EffectPrefix, StringComparison.Ordinal))
+            AddFile(key[Ms2.Net.Replay.PcEffectKeys.EffectPrefix.Length..], casterKind);
+        else if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.KeptPrefix, StringComparison.Ordinal))
+            AddFile(key[Ms2.Net.Replay.PcEffectKeys.KeptPrefix.Length..], casterKind);
     }
 
     /// <summary>

@@ -244,6 +244,7 @@ public sealed partial class NpcLayer
             p.Images = null;
         }
         if (m == null) return m;
+        ListKeyEffects(m);
         bool baked = Settings.BakedNpcAnimation && m.Data.Bones.Count > 0;
         if (warm)
         {
@@ -256,6 +257,33 @@ public sealed partial class NpcLayer
         if ((warm || NpcBakes.Covered()) && m.Clips != null) foreach (int seqId in m.Clips.Keys) clipWarm.Enqueue((m, seqId, baked));
         return m;
     }
+
+    /// <summary>The effects the text keys of the model's clips play (<see cref="StepNpcKeys"/>), listed for the field's
+    /// effect preload (<see cref="EffectPreload.AddBodyKeys"/>) at the row's caster kind, and their sounds queued for the
+    /// pool threads: a row's first death or regen then reads, parses and decodes none of them in that frame. Under the
+    /// loading screen the screen waits for the listed files; a row taken in play builds them a few ms per frame.</summary>
+    void ListKeyEffects(Model m)
+    {
+        if (Preload == null || m.Clips == null || m.Row == null) return;
+        int kind = m.Row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
+        int before = Preload.NpcFiles.Count;
+        foreach (var c in m.Clips.Values)
+            if (c != null) Preload.AddBodyKeys(c.Keys, kind);
+        KeyEffectFiles += Preload.NpcFiles.Count - before;
+        if (Preload.NpcFiles.Count != before) FieldAudio.Instance?.PredecodeNpcSounds(Preload);
+    }
+
+    /// <summary>The text keys of the clips the workers read for the row's model (for checks); none before its model is taken.</summary>
+    internal IEnumerable<string> ModelClipKeys(int npcId)
+    {
+        if (!models.TryGetValue(npcId, out var m) || m?.Clips == null) yield break;
+        foreach (var c in m.Clips.Values)
+            if (c?.Keys != null)
+                foreach (var (_, text) in c.Keys) yield return text;
+    }
+
+    /// <summary>The effect files the prepped models' text keys listed (<see cref="ListKeyEffects"/>), for logs and checks.</summary>
+    public static int KeyEffectFiles;
 
     /// <summary>The built models' clips the covered frames make next (<see cref="WarmClip"/>).</summary>
     readonly Queue<(Model M, int SeqId, bool Baked)> clipWarm = new();
@@ -334,7 +362,7 @@ public sealed partial class NpcLayer
         }
         PrepFrameMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (prepLeft == 0 && clipWarm.Count == 0)
-            GD.Print($"MS2Godot npc model prep: workers read {PrepReadOff} models with {PrepClipsRead} clips and decoded {PrepDecodedOff} textures; {PrepBuilt} bodies built and {PrepClipsMade} clips made under the loading screen in {PrepMs:0} ms (longest body {PrepMaxStepMs:0} ms, clip {PrepClipMaxMs:0.0} ms), {PrepTakenBySpawn} rows taken by a spawn first");
+            GD.Print($"MS2Godot npc model prep: workers read {PrepReadOff} models with {PrepClipsRead} clips and decoded {PrepDecodedOff} textures; {PrepBuilt} bodies built and {PrepClipsMade} clips made under the loading screen in {PrepMs:0} ms (longest body {PrepMaxStepMs:0} ms, clip {PrepClipMaxMs:0.0} ms), {PrepTakenBySpawn} rows taken by a spawn first; their text keys listed {KeyEffectFiles} effect files");
     }
 
     /// <summary>The field left: the workers' pixels are let go, and those of the preps not taken.</summary>

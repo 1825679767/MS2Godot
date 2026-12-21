@@ -507,6 +507,7 @@ public sealed partial class NpcLayer
         foreach (var w in set.Warnings) GD.PushWarning(w);
         if (set.Companion != null) companionKeys.TryAdd(set.CompanionEntry, set.Companion);
         m.Clips = set.Clips;
+        ListKeyEffects(m);
     }
 
     static string ClipEntry(string folder, KfmFile.Sequence seq) => KfmFile.ResolveIn(folder, seq.KfPath);
