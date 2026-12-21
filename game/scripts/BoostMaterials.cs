@@ -18,6 +18,9 @@ public static class BoostMaterials
     /// <summary>Counts the swaps <see cref="Swapped"/> reported; a list gathered at another count re-gathers.</summary>
     public static int Swaps { get; private set; }
 
+    /// <summary>Counts the gathers <see cref="Refresh"/> did (a test reads how often a boost gathered).</summary>
+    public static int Refreshes { get; private set; }
+
     /// <summary>A material on an actor's mesh was replaced or freed by its owner (a texture override's start or end, a
     /// sequence UV copy, a fade's copy, a baked body's copies).</summary>
     public static void Swapped() => Swaps++;
@@ -28,6 +31,7 @@ public static class BoostMaterials
     /// <paramref name="left"/> is the caller's scratch list (left empty).</summary>
     internal static void Refresh(List<ShaderMaterial> list, List<ShaderMaterial> left, Node body, Node ridee)
     {
+        Refreshes++;
         left.Clear();
         left.AddRange(list);
         list.Clear();
