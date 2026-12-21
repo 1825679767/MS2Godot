@@ -244,6 +244,28 @@ public sealed class OwnOptionSlice
     /// <summary>The slice's string value of dynamic choice <paramref name="key"/> (what OK would keep).</summary>
     public string ChoiceStringValue(string key) { Load(); return choiceStringValues[IndexOfChoice(key)]; }
 
+    /// <summary>The stored value of multi-value choice <paramref name="key"/> (what the store holds), or null when the tab
+    /// was never filled (nothing of it can have changed), the row is not shown or holds a string.</summary>
+    public int? StoredChoice(string key)
+    {
+        if (!loaded) return null;
+        int i = FindChoice(key);
+        return i >= 0 && choiceShown[i] && !choices[i].IsDynamicString ? choiceStored[i] : null;
+    }
+
+    /// <summary>Puts multi-value choice <paramref name="key"/> back to <paramref name="value"/> in the slice and in the store
+    /// (SaveChoices, which applies it), with no pending change left. False when the row is not there.</summary>
+    public bool RestoreChoice(string key, int value)
+    {
+        if (!loaded) return false;
+        int i = FindChoice(key);
+        if (i < 0 || !choiceShown[i] || choices[i].IsDynamicString) return false;
+        bool differs = choiceStored[i] != value;
+        choiceValues[i] = choiceStored[i] = value;
+        if (differs) store.SaveChoices(new[] { new KeyValuePair<string, int>(key, value) });
+        return true;
+    }
+
     /// <summary>The reason <paramref name="key"/>'s row is greyed, null when it is not.</summary>
     public string LockOf(string key)
     {

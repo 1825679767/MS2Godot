@@ -351,6 +351,15 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public void PageTextBox(string text, int type, string tag, OptionPage listener) =>
         MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.Answer, false), tag);
 
+    /// <summary>The display keep question: a yes/no box with the client's countdown line (0x2b8 s_msg_popup_time); when the
+    /// countdown runs out the box answers 1, like Esc.</summary>
+    public void PageTimedBox(string text, string tag, int seconds, OptionPage listener)
+    {
+        var box = MessageBoxQueue.Create(1, text, new Listener(listener.Answer, false), tag);
+        box.SetTimer(seconds, 1, MessageBoxData.Common(0x2b8));
+        MessageBoxQueue.Show(box);
+    }
+
     public long NowMs => System.Environment.TickCount64;
 
     /// <summary>FUN_141901390(release, 0x4ef3): the player's move keys are held back while a key cell waits for its key.</summary>

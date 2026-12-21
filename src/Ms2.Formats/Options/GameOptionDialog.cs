@@ -352,6 +352,11 @@ public interface IGameOptionDialogHost
     /// <see cref="OptionPage.Answer"/> (its OnMessage for the client's tags).</summary>
     void PageTextBox(string text, int type, string tag, OptionPage listener) { }
 
+    /// <summary>A yes/no box with the given text and a countdown of <paramref name="seconds"/> (the s_msg_popup_time line);
+    /// when it runs out the box answers 1 (no). The answer goes to the page's <see cref="OptionPage.Answer"/>. Ours: the
+    /// display keep question (<see cref="GraphicOptionPage.KeepDisplayTag"/>). A host without a countdown asks without one.</summary>
+    void PageTimedBox(string text, string tag, int seconds, OptionPage listener) => PageTextBox(text, 1, tag, listener);
+
     /// <summary>The page timer's clock, in milliseconds (the client's Timer reads its own).</summary>
     long NowMs => Environment.TickCount64;
 
@@ -2510,14 +2515,16 @@ public sealed class GraphicOptionPage : OptionPage
     /// setters FUN_14125e4b0 / FUN_14125e5b0 (gameoption.cpp:1329-1338). Intentional deviation from retail: in the client
     /// those setters have empty bodies (gameoptionstruct.cpp:2112,2136) so it raises restart notice 0x84e (:1344) and does
     /// not apply shadowLevel until the next field; our engine applies antialiasing, vsync and shadowLevel live, so none of
-    /// them raise 0x84e.</summary>
-    public void ApplyChangedSettings()
+    /// them raise 0x84e.
+    /// Returns true when the window was switched (ours: the display keep question asks about it).</summary>
+    public bool ApplyChangedSettings()
     {
         var g = Global;
+        bool switched = false;
         if (State.ScreenMode != g.ScreenMode || State.ResolutionIndex != g.ResolutionIndex)
         {
             var req = Host.Modes.Switch(g, State.ScreenMode, State.ResolutionIndex, out _);
-            if (req != null) Host.ApplyWindow(req.Value);
+            if (req != null) { Host.ApplyWindow(req.Value); switched = true; }
             State.Width = g.Width;
             State.Height = g.Height;
         }
@@ -2531,20 +2538,89 @@ public sealed class GraphicOptionPage : OptionPage
         if (State.Vsync != g.Vsync)
             Host.SetVsync(State, State.Vsync);
         Host.ShowFrameRate(State.ShowFrameRate);
+        return switched;
     }
 
     /// <summary>@0x14124d6a0: apply, then the page state becomes the stored option (FUN_14125dff0 / FUN_14125ef60).
-    /// FUN_14125ef90(&amp;m_state2) runs on the page copy after it is stored.</summary>
+    /// FUN_14125ef90(&amp;m_state2) runs on the page copy after it is stored.
+    /// Ours: a switched window or a changed monitor asks <see cref="KeepDisplayQuestion"/> after the save
+    /// (<see cref="AfterSave"/>).</summary>
     public override void Save()
     {
         base.Save();
+        var before = new DisplayState(Global.ScreenMode, Global.ResolutionIndex, Global.Width, Global.Height, Extras?.StoredChoice(MonitorKey));
         bool oldEnchant = Global.ShowEnchantEffect;
-        ApplyChangedSettings();
+        bool switched = ApplyChangedSettings();
         Host.Options.GraphicOption = State.Clone();
         Host.Options.OptimizerOption = State2.Clone();
         if (State.ShowEnchantEffect != oldEnchant)
             Host.EnchantEffectChanged(State.ShowEnchantEffect);
         Extras?.Save();
+        if ((switched || before.Monitor != Extras?.StoredChoice(MonitorKey)) && revertTo == null)
+        {
+            revertTo = before;
+            askKeep = true;
+        }
+    }
+
+    // ---- ours: display change safety (the client keeps a new mode at once, with no way back if the screen goes dark) ----
+
+    /// <summary>The tag of the display keep question.</summary>
+    public const string KeepDisplayTag = "keepDisplay";
+    /// <summary>How long the display keep question waits before it reverts.</summary>
+    public const int KeepDisplaySeconds = 15;
+    /// <summary>The display keep question: yes keeps the new mode; no, Esc or the countdown running out reverts.</summary>
+    public const string KeepDisplayQuestion = "Keep these display settings?";
+    /// <summary>The Graphics tab's monitor row (port-added, <see cref="ExperimentalOptionPage"/>).</summary>
+    public const string MonitorKey = "monitor";
+
+    /// <summary>The stored display a keep question reverts to: screen mode, resolution row and size, and the monitor
+    /// (null when the monitor row was never filled).</summary>
+    public readonly record struct DisplayState(int ScreenMode, int ResolutionIndex, int Width, int Height, int? Monitor);
+
+    DisplayState? revertTo;
+    bool askKeep;
+
+    /// <summary>The display a pending keep question reverts to; null when none is pending.</summary>
+    public DisplayState? PendingRevert => revertTo;
+
+    /// <summary>After SaveGameSettings: a switched display asks whether to keep it, with a countdown.</summary>
+    public override void AfterSave()
+    {
+        if (!askKeep) return;
+        askKeep = false;
+        Host.PageTimedBox(KeepDisplayQuestion, KeepDisplayTag, KeepDisplaySeconds, this);
+    }
+
+    /// <summary>The display keep question's answer: 0 keeps; anything else (no, Esc, the countdown) reverts.</summary>
+    public override void OnMessage(string tag, int answer)
+    {
+        if (tag != KeepDisplayTag) { base.OnMessage(tag, answer); return; }
+        Host.NextMessageBox();
+        if (answer == 0) revertTo = null;
+        else RevertDisplay();
+    }
+
+    /// <summary>Puts the display back as it was stored before the change: the monitor, then the window, stored and saved.
+    /// An open page keeps its other pending edits and shows the old mode.</summary>
+    void RevertDisplay()
+    {
+        if (revertTo is not { } prev) return;
+        revertTo = null;
+        if (Active) ReadControls();
+        if (prev.Monitor is int monitor) Extras?.RestoreChoice(MonitorKey, monitor);
+        var g = Global;
+        if (g.ScreenMode != prev.ScreenMode || g.ResolutionIndex != prev.ResolutionIndex || g.Width != prev.Width || g.Height != prev.Height)
+        {
+            var req = Host.Modes.Switch(g, prev.ScreenMode, prev.ResolutionIndex, out _);
+            if (req != null) Host.ApplyWindow(req.Value);
+        }
+        g.ScreenMode = State.ScreenMode = prev.ScreenMode;
+        g.ResolutionIndex = State.ResolutionIndex = prev.ResolutionIndex;
+        g.Width = State.Width = prev.Width;
+        g.Height = State.Height = prev.Height;
+        Host.SaveGameSettings();
+        if (Active) FillControls();
     }
 
     /// <summary>@0x14124d7a0: the defaults (FUN_14125d8c0, then LoadGameOptionGraphic of the default document in its

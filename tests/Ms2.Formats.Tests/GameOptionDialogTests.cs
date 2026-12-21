@@ -144,6 +144,7 @@ public class GameOptionDialogTests
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
         public readonly List<(string Text, int Type, string Tag, OptionPage Listener)> TextBoxes = new();
         public void PageTextBox(string text, int type, string tag, OptionPage listener) { TextBoxes.Add((text, type, tag, listener)); Log.Add($"textbox {type} {text}"); }
+        public void PageTimedBox(string text, string tag, int seconds, OptionPage listener) { TextBoxes.Add((text, 1, tag, listener)); Log.Add($"timedbox {seconds} {text}"); }
         public long Now;
         public long NowMs => Now;
         public void BlockKeys(bool release) => Log.Add("keys " + (release ? "free" : "blocked"));
@@ -1478,11 +1479,106 @@ public class GameOptionDialogTests
         Assert.That(h.Windows, Is.EqualTo(new[] { new WindowRequest(false, true, 1920, 1080) }));
         var g = h.Opt.GraphicOption;
         Assert.That((g.ScreenMode, g.ResolutionIndex, g.Width, g.Height, g.Vsync, g.ShadowLevel), Is.EqualTo((2, 0, 1920, 1080, false, 3)));
-        Assert.That(h.Log.SkipWhile(l => !l.StartsWith("shadow")), Is.EqualTo(new[] { "shadow 3", "vsync False", "fps False", "instrument", "savechar", "save", "uiscale 1", "buddy" }),
-            "shadow and vsync apply live with no restart notice; the file is written after every page saved");
+        Assert.That(h.Log.SkipWhile(l => !l.StartsWith("shadow")), Is.EqualTo(new[] { "shadow 3", "vsync False", "fps False", "instrument", "savechar", "save", "uiscale 1",
+                $"timedbox 15 {GraphicOptionPage.KeepDisplayQuestion}", "buddy" }),
+            "shadow and vsync apply live with no restart notice; the file is written after every page saved; the switched window asks to be kept");
         h.Windows.Clear();
         d.OnSave();
         Assert.That(h.Windows, Is.Empty, "unchanged mode and row do not switch");
+    }
+
+    static (GraphicOptionPage Page, GameOption.Graphic Before) SaveWindowedSwitch(GameOptionDialog d, FakeHost h)
+    {
+        var page = ShowGraphics(d);
+        var before = h.Opt.GraphicOption.Clone();
+        h.T.Resolution = 2;                         // 1280 x 720
+        h.T.Selected["m_screenModeWindow"] = true;
+        h.T.Selected["m_screenModeFullWindow"] = false;
+        d.Call("OnSave");
+        return (page, before);
+    }
+
+    [Test]
+    public void DisplaySwitchAsksToKeepAndNoRevertsIt()
+    {
+        var (d, h) = Open();
+        var (page, before) = SaveWindowedSwitch(d, h);
+        Assume.That((before.ScreenMode, before.ResolutionIndex), Is.Not.EqualTo((1, 2)), "the fake host starts in another mode");
+        Assert.That(h.Windows, Is.EqualTo(new[] { new WindowRequest(false, false, 1280, 720) }));
+        Assert.That(h.TextBoxes.Select(b => (b.Text, b.Tag)), Is.EqualTo(new[] { (GraphicOptionPage.KeepDisplayQuestion, GraphicOptionPage.KeepDisplayTag) }),
+            "a switched window asks whether to keep it");
+        Assert.That(h.Log, Does.Contain($"timedbox {GraphicOptionPage.KeepDisplaySeconds} {GraphicOptionPage.KeepDisplayQuestion}"));
+        Assert.That(h.Log.IndexOf("timedbox 15 " + GraphicOptionPage.KeepDisplayQuestion), Is.GreaterThan(h.Log.IndexOf("save")),
+            "asked after the file is written (AfterSave)");
+        Assert.That(page.PendingRevert, Is.EqualTo(new GraphicOptionPage.DisplayState(before.ScreenMode, before.ResolutionIndex, before.Width, before.Height, null)));
+        h.T.Selected["m_vsync"] = !h.Opt.GraphicOption.Vsync;   // another edit on the open page stays pending
+        h.Log.Clear();
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 1);   // no, Esc or the countdown
+        var g = h.Opt.GraphicOption;
+        Assert.That((g.ScreenMode, g.ResolutionIndex, g.Width, g.Height), Is.EqualTo((before.ScreenMode, before.ResolutionIndex, before.Width, before.Height)));
+        Assert.That(h.Windows.Count, Is.EqualTo(2), "the window goes back");
+        Assert.That(h.Windows[1].Fullscreen || h.Windows[1].Maximize, Is.EqualTo(before.ScreenMode != 1));
+        Assert.That(h.Log, Is.EqualTo(new[] { "next box", "save" }), "the old mode is stored and written");
+        Assert.That((page.State.ScreenMode, page.State.ResolutionIndex), Is.EqualTo((before.ScreenMode, before.ResolutionIndex)));
+        Assert.That(h.T.Selected["m_screenModeWindow"], Is.EqualTo(before.ScreenMode == 1), "the open page shows the old mode");
+        Assert.That(page.State.Vsync, Is.Not.EqualTo(g.Vsync), "the page's other pending edit stays");
+        Assert.That(page.PendingRevert, Is.Null);
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 1);
+        Assert.That(h.Windows.Count, Is.EqualTo(2), "a second answer does nothing");
+    }
+
+    [Test]
+    public void DisplaySwitchKeptOnYes()
+    {
+        var (d, h) = Open();
+        var (page, _) = SaveWindowedSwitch(d, h);
+        h.Log.Clear();
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 0);
+        var g = h.Opt.GraphicOption;
+        Assert.That((g.ScreenMode, g.ResolutionIndex, g.Width, g.Height), Is.EqualTo((1, 2, 1280, 720)));
+        Assert.That(h.Windows.Count, Is.EqualTo(1));
+        Assert.That(h.Log, Is.EqualTo(new[] { "next box" }));
+        Assert.That(page.PendingRevert, Is.Null);
+        h.TextBoxes.Clear();
+        d.Call("OnSave");
+        Assert.That(h.TextBoxes, Is.Empty, "an unchanged display does not ask again");
+    }
+
+    [Test]
+    public void NoKeepQuestionWithoutADisplayChange()
+    {
+        var (d, h) = Open();
+        var page = ShowGraphics(d);
+        h.T.Selected["m_vsync"] = !h.Opt.GraphicOption.Vsync;
+        h.T.Index["m_shadow"] = 0;
+        d.Call("OnSave");
+        Assert.That(h.Windows, Is.Empty);
+        Assert.That(h.TextBoxes, Is.Empty, "only a screen mode, resolution or monitor change asks");
+        Assert.That(page.PendingRevert, Is.Null);
+    }
+
+    [Test]
+    public void MonitorChangeAsksToKeepAndNoRevertsIt()
+    {
+        var store = new DisconnectedMonitorStore { Monitor = MonitorChoice.Primary };
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+        var page = ShowGraphics(d);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        h.T.SetSelectedIndex("m_monitor", 1);   // Monitor 1
+        d.Call("OnSave");
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=0" }));
+        Assert.That(h.Windows, Is.Empty, "the monitor row moves the window through the store, not the page");
+        Assert.That(h.TextBoxes.Select(b => b.Tag), Is.EqualTo(new[] { GraphicOptionPage.KeepDisplayTag }));
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 1);
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=0", "monitor=-1" }), "no puts the monitor back");
+        Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
+        Assert.That(gfx.ChoiceValue("monitor"), Is.EqualTo(MonitorChoice.Primary));
+        Assert.That(gfx.HasChanges(), Is.Zero, "no pending change is left");
+        Assert.That(h.T.GetSelectedItemIndex("m_monitor"), Is.EqualTo(MonitorChoice.Primary), "the open page shows Primary again");
+        Assert.That(h.Windows, Is.Empty, "the mode did not change, so the window is not switched");
     }
 
     [Test]
