@@ -3026,6 +3026,9 @@ public class GameOptionDialogTests
             ["update_check"] = OwnOptionTab.Interface,
             ["export_settings"] = OwnOptionTab.Interface,
             ["import_settings"] = OwnOptionTab.Interface,
+            ["export_house_layout"] = OwnOptionTab.Interface,
+            ["import_house_layout"] = OwnOptionTab.Interface,
+            ["clear_house_layout"] = OwnOptionTab.Interface,
             // Battle
             ["original_hit_shake"] = OwnOptionTab.Battle,
             ["instant_hit_feedback"] = OwnOptionTab.Battle,
@@ -3094,7 +3097,7 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
         Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Headphones" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client", "Housing" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
@@ -3248,5 +3251,40 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+    }
+
+    /// <summary>The house layout buttons sit under Interface -> Housing in game and dispatch their keys; lobby Simple Mode
+    /// (no house to stand in) shows them on no tab, and its Experimental settings backup section keeps only the backup
+    /// buttons.</summary>
+    [Test]
+    public void HouseLayoutButtonsShowInGameInterfaceOnly()
+    {
+        var store = new FullTabStore();
+        var dlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0 });
+        var exp = new ExperimentalOptionPage(store);
+        dlg.AddOwnPage(exp);
+        dlg.OnLoadComplete();
+        var iface = dlg.ExtrasOf(OwnOptionTab.Interface);
+        var rows = iface.Rows.ToList();
+        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Housing");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "Interface has a Housing section");
+        foreach (var (key, control) in new[] { ("export_house_layout", "m_exportHouseLayout"), ("import_house_layout", "m_importHouseLayout"), ("clear_house_layout", "m_clearHouseLayout") })
+        {
+            Assert.That(iface.Has(key), Is.True, key);
+            Assert.That(exp.Has(key), Is.False, key + " not on Experimental");
+            Assert.That(rows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == control), Is.GreaterThan(header), control);
+        }
+        Assert.That(iface.OnMovieCall("OnOwnAction", new object[] { "m_importHouseLayout" }), Is.EqualTo(1));
+        Assert.That(store.Actions, Is.EqualTo(new[] { "import_house_layout" }));
+
+        var lobbyDlg = new GameOptionDialog(new FakeHost { OwnTabIndex = 13, Scene = 0x6200009 });
+        var lobbyExp = new ExperimentalOptionPage(new FullTabStore());
+        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.OnLoadComplete();
+        var lobbyIface = lobbyDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(lobbyIface.Has("import_house_layout"), Is.False);
+        Assert.That(lobbyExp.Has("import_house_layout"), Is.False);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.True);
     }
 }

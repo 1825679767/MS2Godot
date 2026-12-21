@@ -42,6 +42,9 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>FUN_1410c3670 ran (<see cref="ApplyArea"/>): the f2b8 cells' cubes show or hide by <see cref="IsCellInBounds"/>
     /// and the walls are rebuilt from <see cref="Bounds"/> and <see cref="Height"/>.</summary>
     public event Action AreaApplied;
+    /// <summary>The house owner changed (<see cref="SetHome"/>); raised before the area rule, which may not follow (no house
+    /// info). Our addition for the layers that draw by owner (the house layout plan).</summary>
+    public event Action OwnerChanged;
     /// <summary>A <see cref="Load"/> batch ended: every cube in it is placed (FUN_1410cf5c0's f248 gate,
     /// cubemapinformationservice_3.cpp:5700-5709, runs the sets once the field's cubes are in, not per cube of the batch).</summary>
     public event Action BatchLoaded;
@@ -641,10 +644,12 @@ public sealed class CubeCellMap : ICubeCells
     /// FUN_1410c3670.</summary>
     public void SetHome(long owner, int area, int height, bool hasInfo, int plotMode = 0)
     {
+        bool ownerChanged = owner != Owner;
         Owner = owner;
         PlotMode = plotMode;
         Area = area;
         Height = height;
+        if (ownerChanged) OwnerChanged?.Invoke();
         if (hasInfo) ApplyArea();
     }
 
