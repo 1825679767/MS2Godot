@@ -13,7 +13,7 @@ public static class Settings
     public const string UserConfig = "user://settings.cfg";
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
-    public static string DataDir => Get("MS2_DATA", "data");
+    public static string DataDir => Get("MS2_DATA", "data") ?? AndroidDefault("Data");
     public static string NifXml => nifXml ??= ResolveNifXml();
 
     static string nifXml;
@@ -67,9 +67,27 @@ public static class Settings
         if (UseTestNifPaths) return TestExecutableDir;
 #endif
         if (OS.HasFeature("editor")) return null;
+        // Android runs from the APK (no folder beside it): nifxml/nif.xml is looked for in the app's files folder
+        if (OperatingSystem.IsAndroid()) return AndroidFilesDir();
         var exe = OS.GetExecutablePath();
         return string.IsNullOrEmpty(exe) ? null : System.IO.Path.GetDirectoryName(exe);
     }
+
+    /// <summary>
+    /// Android: no environment, no local.cfg and no folder picker before the first start, so the game data (BYO, never in
+    /// the APK) is looked for in the app's own folder on the shared storage, /storage/emulated/0/Android/data/&lt;package&gt;/files
+    /// (Context.getExternalFilesDir; no storage permission needed, and `adb push` can fill it): Data/ there, and
+    /// nifxml/nif.xml as a release ships it. A path in user://settings.cfg still comes first. Null on every other system.
+    /// </summary>
+    static string AndroidFilesDir()
+    {
+        if (!OperatingSystem.IsAndroid()) return null;
+        // getExternalFilesDir(DIRECTORY_DOCUMENTS) is files/Documents (made when missing); its parent is the files folder
+        var docs = OS.GetSystemDir(OS.SystemDir.Documents, sharedStorage: false);
+        return string.IsNullOrEmpty(docs) ? null : System.IO.Path.GetDirectoryName(docs.TrimEnd('/'));
+    }
+
+    static string AndroidDefault(string name) => AndroidFilesDir() is { } dir ? System.IO.Path.Combine(dir, name) : null;
 
     static string NifDownloadedPath()
     {
@@ -147,7 +165,7 @@ public static class Settings
     /// </summary>
     public static bool RtShadows
     {
-        get => rtShadows ??= RenderFlag("rt_shadows", false);
+        get => rtShadows ??= RayTracingFlag("rt_shadows");
         set => rtShadows = value;
     }
     static bool? rtShadows;
@@ -193,7 +211,7 @@ public static class Settings
     /// </summary>
     public static bool RtAo
     {
-        get => rtAo ??= RenderFlag("rt_ao", false);
+        get => rtAo ??= RayTracingFlag("rt_ao");
         set => rtAo = value;
     }
     static bool? rtAo;
@@ -208,7 +226,7 @@ public static class Settings
     /// </summary>
     public static bool PathTracing
     {
-        get => pathTracing ??= RenderFlag("path_tracing", false);
+        get => pathTracing ??= RayTracingFlag("path_tracing");
         set => pathTracing = value;
     }
     static bool? pathTracing;
@@ -232,7 +250,7 @@ public static class Settings
     /// </summary>
     public static bool PtRayReconstruction
     {
-        get => ptRayReconstruction ??= RenderFlag("pt_ray_reconstruction", false);
+        get => ptRayReconstruction ??= RayTracingFlag("pt_ray_reconstruction");
         set => ptRayReconstruction = value;
     }
     static bool? ptRayReconstruction;
@@ -2178,6 +2196,10 @@ public static class Settings
         cfg.SetValue("input", "pad_default", on);
         return cfg.Save(UserConfig);
     }
+
+    /// <summary>A ray tracing switch (RT shadows and AO, the path tracer and its DLSS denoiser): off by default, and always off
+    /// on Android, whose GPUs have no ray tracing pipelines here and where the denoiser plugin is never built.</summary>
+    static bool RayTracingFlag(string key) => !OperatingSystem.IsAndroid() && RenderFlag(key, false);
 
     static bool RenderFlag(string key, bool otherwise) =>
         Flag(RenderFlagEnv(key) ?? throw new System.ArgumentException("no [render] flag " + key), "render", key, otherwise);

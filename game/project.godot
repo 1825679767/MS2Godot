@@ -55,6 +55,8 @@ rendering_device/driver.linuxbsd="vulkan"
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
 pathtracing/world_unit_scale=0.01
 transparency/saturate_each_blend=true
+renderer/rendering_method.mobile="forward_plus"
+textures/vram_compression/import_etc2_astc=true
 
 [shader_globals]
 
