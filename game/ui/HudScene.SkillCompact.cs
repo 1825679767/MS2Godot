@@ -128,6 +128,12 @@ public partial class HudScene
         d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
     }
 
+    /// <summary>A window's key field is reading the pad's keys (<see cref="OptionPadKeys"/>, <see cref="SkillCompactPadKeys"/>): the
+    /// press is the key it binds and runs no action (the client's key dispatch gives the dialog's vfunc_13 the key first).</summary>
+    bool PadKeyCaptured => GameOptions.GamePad.Use
+        && ((ViewShown(optionMovie) && optionDialog is { IsEditingKey: true })
+            || (SkillCompactOpen && ViewShown(skillCompactMovie) && skillCompact.CapturingKey));
+
     void SkillCompactPadKeys()
     {
         OptionPadKeys();

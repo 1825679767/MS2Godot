@@ -92,7 +92,7 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// A pad key pressed this frame (a button, a stick direction or a combo key, <see cref="PadInput.PressedKeys"/>): the bar first
+    /// A pad key pressed this frame (a button, a stick direction or a combo key, <see cref="PadInput.PressedKeys"/>): only the box keys of an open box while a key field reads the pad (<see cref="PadKeyCaptured"/>); else the bar first
     /// (UIGamePadMenuDialog::vfunc_13), then the cancel action as Escape, then the open talk window's focus keys (UITalkCinematic::vfunc_13), then the field's action key rows by the key's binding
     /// (ExecuteActionKey, as <see cref="FieldShortcutKey"/>), then the own cast (MyPC::vfunc_104 over the key, as
     /// <see cref="CastKeys"/>: a dialog's short key casts nothing).
@@ -105,6 +105,12 @@ public partial class HudScene
         {
             if (!Ms2.Ui.Hud.PhotoModeState.AllowPadButton(true, keys.GetKeyAction(id), CancelAction)) return false;
             SendPadKey(Key.Escape);
+            return true;
+        }
+        if (PadKeyCaptured)
+        {
+            // the key field binds the press; its own question box (the replace question, a notice) takes the box keys
+            if (MessageBoxLayer.Instance is { Drawn: true } box) box.PadAction(keys.GetKeyAction(id));
             return true;
         }
         if (GamePadMenuShown && gamePadMenu.KeyPressed(id)) return true;
@@ -133,7 +139,7 @@ public partial class HudScene
     /// the live state lost (the field's leave clears the pickup) is put back, as the client's level read of the button would.</summary>
     void PadHeldActions(PadInput pad)
     {
-        bool blocked = Ms2.Ui.InputBlock.PhotoModeActive;
+        bool blocked = Ms2.Ui.InputBlock.PhotoModeActive || PadKeyCaptured;
         // While in cursor mode, R1 serves as the fast-cursor modifier so pickup is suppressed until cursor mode ends.
         bool pick = !blocked && pad.Present && !pad.CursorMode && pad.IsActionKeyDown(PickupAction);
         bool attack = !blocked && pad.Present && pad.IsActionKeyDown(AttackAction);

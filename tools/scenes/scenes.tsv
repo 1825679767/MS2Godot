@@ -21,6 +21,7 @@ music_switch	-		--options-file @OPTS@
 options_threads	-		--options-file @OPTS@
 pad_input	-		--options-file @OPTS@
 pad_device	-		--options-file @OPTS@
+pad_key_rebind	-		--options-file @OPTS@
 key_preset_move	-		--options-file @OPTS@
 # rt_ao: the off run checks that no occlusion object, pass or structure exists; that the off render is byte for byte the
 #   render before the option needs a shot of the same GPU and driver, so it is taken by hand with --ref (a base build's

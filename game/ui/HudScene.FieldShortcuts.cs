@@ -108,7 +108,7 @@ public partial class HudScene
     void MinimapPad(PadInput pad)
     {
         if (minimapSide == null) return;
-        bool canShow = !FieldMoveCover.Up && MovieLayerHost.Layers.InFieldScene && ViewShown(minimap) && !GamePadMenuShown;
+        bool canShow = !FieldMoveCover.Up && MovieLayerHost.Layers.InFieldScene && ViewShown(minimap) && !GamePadMenuShown && !PadKeyCaptured;
         minimapSide.PadPoll(pad, canShow, padTyping ??= () => UiFocus.IsTyping || InputBlock.TextFieldFocused(), Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 
