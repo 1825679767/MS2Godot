@@ -59,6 +59,33 @@ public partial class MeratMarketDialogTests
     }
 
     [Test, GameData]
+    public void TheResetOpendUgcTermsCommandResetsTheAgreementAndSaysSo()
+    {
+        // ResetOpenedUgcTerms (@0x14136c550, usercommandcli.cpp:1949): the open dialog's ResetUgcTermsAgreed, then the kind 20
+        // line; no GM test.
+        var (c, boxes, step) = WithTerms(1);
+        Tab(c, step, 3);
+        Assert.That(boxes[0].Callback(0, boxes[0]), Is.True);
+        var lines = new List<(string, int)>();
+        var unported = new List<string>();
+        var hooks = new UserCommands.Hooks
+        {
+            ResetUgcTerms = c.ResetUgcTermsAgreed,
+            ChatLine = (t, k) => lines.Add((t, k)),
+            Unported = (n, _) => { unported.Add(n); return 1; },
+        };
+        Assert.That(UserCommands.Empty.Execute("/" + UserCommands.ResetOpendUgcTerms, hooks), Is.EqualTo(1));
+        Assert.That(c.UgcTermsAgreed, Is.False);
+        Assert.That(lines, Is.EqualTo(new[] { ("reset 'OpenedUgcTerms'.", TalkKind.SystemNotice) }));
+        Assert.That(unported, Is.Empty);
+        Tab(c, step, 0);
+        Tab(c, step, 3);
+        Assert.That(boxes, Has.Count.EqualTo(2), "the terms box asks again");
+        Assert.That(UserCommands.Empty.Execute("/" + UserCommands.ResetOpendUgcTerms, new UserCommands.Hooks()), Is.EqualTo(1),
+            "1 without either dialog");
+    }
+
+    [Test, GameData]
     public void DecliningGoesBackToTheTabLeftAndAsksAgainNextTime()
     {
         var calls = new List<(string, object[])>();
