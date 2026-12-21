@@ -746,6 +746,12 @@ public partial class ExperimentalOptionsDriver : Node
                 {
                     if (lockReason != GameTts.UnavailableReason) Fail($"{opt.Key} lock '{lockReason}', want '{GameTts.UnavailableReason}'");
                 }
+                else if (opt.Key == "headphone_spatial_audio")
+                {
+                    // an engine without patch 0039 takes the key and does nothing: the row is locked with its note there
+                    string want = SoundBuses.SpatialAudioSupported ? null : ExperimentalOptions.SpatialAudioUnsupportedNote;
+                    if (lockReason != want && !(want == null && lockReason == ExperimentalOptions.SpatialAudioStereoOnlyNote)) Fail($"{opt.Key} lock '{lockReason}', want '{want}'");
+                }
                 else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
             }
         }
