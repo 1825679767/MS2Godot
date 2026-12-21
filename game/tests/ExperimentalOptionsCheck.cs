@@ -1108,6 +1108,7 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         await FsrLevels();
+        await CheckQuickSetup();
         Done(null);
     }
 
@@ -1141,5 +1142,55 @@ public partial class ExperimentalOptionsDriver : Node
         if (lines.Length != before + 2) { Fail($"bug report: folder buttons wrote {lines.Length - before} shell opens, want 2"); return; }
         if (lines[before] != BugReportInfo.ScreenshotFolderPath()) Fail("bug report: screenshot folder opened " + System.IO.Path.GetFileName(lines[before]));
         if (!System.IO.Directory.Exists(lines[before + 1])) Fail("bug report: the log folder does not exist");
+    }
+
+    /// <summary>The first-run quick setup through its pages: the display page with nothing changed goes on without the keep
+    /// question, the controls page keeps keyboard and mouse with no pad, the text page stores its size; Done and Skip both
+    /// store "done" and run the caller's continuation once.</summary>
+    async System.Threading.Tasks.Task CheckQuickSetup()
+    {
+        int finished = 0;
+        var q = QuickSetup.Open(() => finished++);
+        await Frames(3);
+        if (q.Page != 0) Fail($"quick setup: opened on page {q.Page}");
+        Shot("30_quick_setup_display.png");
+        q.PressNext();
+        await Frames(2);
+        if (q.AskingKeep) Fail("quick setup: an unchanged display asked to keep");
+        if (q.Page != 1) Fail($"quick setup: display Next went to page {q.Page}");
+        if (q.Picked("Input") != 0) Fail("quick setup: no pad here, yet the pad is preselected");
+        Shot("31_quick_setup_controls.png");
+        q.PressNext();
+        await Frames(2);
+        if (q.Page != 2) Fail($"quick setup: controls Next went to page {q.Page}");
+        q.Pick("TextSize", 2);
+        await Frames(2);
+        Shot("32_quick_setup_text.png");
+        q.PressNext();
+        await Frames(3);
+        if (finished != 1) Fail($"quick setup: Done ran the continuation {finished}x");
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        if (cfg.GetValue("accessibility", "text_size", "").ToString() != "125") Fail($"quick setup: text_size stored {cfg.GetValue("accessibility", "text_size", "")}");
+        if (Settings.QuickSetupState != Ms2.Ui.QuickSetupPlan.Done) Fail($"quick setup: state {Settings.QuickSetupState} after Done");
+        if (Settings.PadDefault) Fail("quick setup: keyboard kept, yet pad_default is on");
+        new ExperimentalOptions().SaveChoiceValues(new[] { new System.Collections.Generic.KeyValuePair<string, string>("text_size", "100") });
+        Settings.SaveQuickSetupState("");
+        finished = 0;
+        q = QuickSetup.Open(() => finished++);
+        await Frames(2);
+        q.Finish();
+        await Frames(2);
+        if (finished != 1) Fail($"quick setup: Skip ran the continuation {finished}x");
+        if (Settings.QuickSetupState != Ms2.Ui.QuickSetupPlan.Done) Fail("quick setup: Skip did not store done");
+        if (GetTree().Root.GetNodeOrNull(QuickSetup.NodeName) != null) Fail("quick setup: the layer stayed after Skip");
+        if (Settings.TextSize != 100) Fail($"quick setup: text size not restored ({Settings.TextSize})");
+        Settings.SavePadDefault(true);
+        Settings.PadDefault = false;        // a stale cache: the reload must read the file again
+        Settings.ReloadFromDisk();
+        if (!Settings.PadDefault) Fail("quick setup: pad_default on did not survive a reload");
+        Settings.SavePadDefault(false);
+        Settings.ReloadFromDisk();
+        if (Settings.PadDefault) Fail("quick setup: pad_default off did not survive a reload");
     }
 }

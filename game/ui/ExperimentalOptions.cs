@@ -36,6 +36,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <c>menu_button_labels</c> has while the player has not chosen one. Unset: on (KMS data, the original's); the HUD
     /// and <see cref="FrontEndOptions"/> set it to <see cref="MenuButtonLabelsShownBy"/>.</summary>
     public Func<bool> MenuButtonLabelsDefault;
+    /// <summary>Closes the options dialog without saving (Interface > Client > Quick setup opens over the game instead).</summary>
+    public Action CloseOptions;
 
     /// <summary>What a data set shows under the game menu's buttons, the default of <c>menu_button_labels</c>: feature 0xc4
     /// MainMenuText (CFeatureManager::IsFeatureEnabled, uigamemenudialog.cpp:1636-1664; on in KMS data, off in GMS2 data).
@@ -817,6 +819,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bug_report_copy": BugReportInfo.Copy(); break;
             case "open_screenshot_folder": WebBrowser.OpenFolder(BugReportInfo.ScreenshotFolderPath()); break;
             case "open_log_folder": WebBrowser.OpenFolder(BugReportInfo.LogFolder()); break;
+            case "quick_setup": Callable.From(() => { CloseOptions?.Invoke(); QuickSetup.Open(); }).CallDeferred(); break;
             case "export_house_layout": HouseLayoutFiles.OpenExport(); break;
             case "import_house_layout": HouseLayoutFiles.OpenImport(); break;
             case "clear_house_layout": HouseLayoutFiles.Clear(); break;

@@ -1242,6 +1242,7 @@ public partial class HudScene : Node, IUiStageHost
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
+            CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
         };
         optionDialog.AddOwnPage(new Ms2.Formats.Options.AccessibilityOptionPage(ownOptions));
         optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(ownOptions));

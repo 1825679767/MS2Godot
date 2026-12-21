@@ -411,7 +411,7 @@ public class GameOptionTests
                 h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
             }
         }
-        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "export_house_layout", "import_house_layout", "clear_house_layout" }));
+        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup", "export_house_layout", "import_house_layout", "clear_house_layout" }));
         Assert.That(h.RT.Errors, Is.Empty, "visiting all tabs with port-added rows must produce no AS3 runtime errors");
 
         // Cancel on Graphics: the change is dropped, nothing stored

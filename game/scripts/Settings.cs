@@ -2026,6 +2026,7 @@ public static class Settings
         windowAnimation = null;
         uiScrollSpeed = null;
         padPromptStyle = null;
+        padDefault = null;
         originalRewardToasts = null;
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
@@ -2131,6 +2132,51 @@ public static class Settings
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
+    }
+
+    /// <summary>The first-run quick setup's state (<see cref="Ms2.Ui.QuickSetupPlan"/>): <c>[client] quick_setup</c> in
+    /// <c>user://settings.cfg</c>, "pending" after the first Start, "done" once finished or skipped, empty on installs from
+    /// before it. Read from the file each time (twice per launch).</summary>
+    public static string QuickSetupState
+    {
+        get
+        {
+            var cfg = new ConfigFile();
+            return cfg.Load(UserConfig) == Error.Ok && cfg.HasSectionKey(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key)
+                ? cfg.GetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key).AsString()
+                : "";
+        }
+    }
+
+    /// <summary>Writes <see cref="QuickSetupState"/>.</summary>
+    public static Error SaveQuickSetupState(string state)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key, state ?? "");
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>
+    /// Whether a character with no option file yet starts with the game pad on (the quick setup's controls page; the
+    /// client starts every new character on keyboard and mouse, defaultcharacteroption.xml, which stays the default).
+    /// <c>MS2_PAD_DEFAULT</c> or <c>[input] pad_default</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
+    /// </summary>
+    public static bool PadDefault
+    {
+        get => padDefault ??= Flag("MS2_PAD_DEFAULT", "input", "pad_default", false);
+        set => padDefault = value;
+    }
+    static bool? padDefault;
+
+    /// <summary>Sets <see cref="PadDefault"/> and writes <c>[input] pad_default</c> to <c>user://settings.cfg</c>.</summary>
+    public static Error SavePadDefault(bool on)
+    {
+        PadDefault = on;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("input", "pad_default", on);
+        return cfg.Save(UserConfig);
     }
 
     static bool RenderFlag(string key, bool otherwise) =>

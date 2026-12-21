@@ -85,9 +85,13 @@ public class StartupBackdropSiteTests
 
         int save = body.IndexOf("Settings.Save(dataDir, showNifRow ? nifPath : null)", StringComparison.Ordinal);
         int load = body.IndexOf("GameOptions.Load();", StringComparison.Ordinal);
-        int prep = body.IndexOf("PrepareUiCode(true);", StringComparison.Ordinal);
+        int prep = body.IndexOf("PrepareUiCode(true)", StringComparison.Ordinal);
         Assert.That(new[] { save, load, prep }, Is.Ordered.Ascending.And.All.GreaterThan(0),
             "OnStart must call GameOptions.Load() after Settings.Save succeeds and before PrepareUiCode reads language/tips");
+        int state = body.IndexOf("Settings.SaveQuickSetupState(", StringComparison.Ordinal);
+        int quick = body.IndexOf("ThenQuickSetup(() => PrepareUiCode(true))", StringComparison.Ordinal);
+        Assert.That(new[] { save, state, quick }, Is.Ordered.Ascending.And.All.GreaterThan(0),
+            "the first Start stores the quick setup as pending after the settings file is written, and the quick setup runs before PrepareUiCode");
     }
 
     static string GameDir()

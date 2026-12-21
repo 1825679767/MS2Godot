@@ -863,6 +863,8 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Opens the folder screenshots are saved to."),
             new ActionItem("open_log_folder", "m_openLogFolder", "Open log folder",
                 "Opens the folder with the game's log files."),
+            new ActionItem("quick_setup", "m_quickSetup", "Quick setup",
+                "Display, controls and text size in three short pages."),
         }),
         (OwnOptionTab.Interface, "Housing", new[]
         {
@@ -887,8 +889,12 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// and the other Client buttons go under "Bug report".</summary>
     public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
 
-    /// <summary>The Interface "Client" buttons (settings backup and bug report): lobby Simple Mode moves these, and only these,
-    /// to Graphics. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
+    /// <summary>The lobby Graphics section of Interface button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
+    public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;
+    static readonly string[] LobbyHeaders = { "Settings backup", "Bug report", "Setup" };
+
+    /// <summary>The Interface "Client" buttons (settings backup, bug report, quick setup): lobby Simple Mode moves these, and only
+    /// these, to Graphics. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
     public static readonly ActionItem[] Actions = FlattenActions();
 
     /// <summary>Every action button across all tabs (the key lookups).</summary>
@@ -1694,17 +1700,17 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }
         if (lobbyBackup && BackupActions.Length > 0)
         {
-            for (int pass = 0; pass < 2; pass++)
+            for (int pass = 0; pass < LobbyHeaders.Length; pass++)
             {
                 bool started = false;
                 for (int j = 0; j < BackupActions.Length; j++)
                 {
                     var a = BackupActions[j];
-                    if (IsBackupAction(a.Key) != (pass == 0)) continue;
+                    if (LobbyPass(a.Key) != pass) continue;
                     if (!started)
                     {
                         if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-                        rows.Add(new OwnRow(OwnRowKind.Header, null, pass == 0 ? "Settings backup" : "Bug report"));
+                        rows.Add(new OwnRow(OwnRowKind.Header, null, LobbyHeaders[pass]));
                         started = true;
                     }
                     rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));

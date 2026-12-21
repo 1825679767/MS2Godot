@@ -30,6 +30,7 @@ CALLS_OK = {
     "game/scripts/GameOptions.cs": {"GetCmdlineUserArgs"},           # --options-file, --language
     "game/net/LiveSession.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs"},  # LaunchArgs: the launcher's --ticket/--ip/--port
     "game/ui/WebHost.cs": {"GetEnvironmentVariable"},               # XDG_RUNTIME_DIR: where the page frame files go
+    "game/ui/QuickSetup.cs": {"GetEnvironmentVariable"},            # SteamDeck: the quick setup preselects the pad on a Steam Deck
     "game/ui/FrontEndPadLayer.cs": {"GetEnvironmentVariable"},      # SteamDeck / SDL_ENABLE_STEAM_SCREEN_KEYBOARD: Steam asks for its on-screen keyboard
 }
 # names a player or a packager may set (the file's own literal reads them), allowed in any file
@@ -40,7 +41,7 @@ NAMES_OK = {
     "MS2_HDR_OUTPUT", "MS2_HDR_PEAK_NITS", "MS2_HDR_PAPER_WHITE_NITS", "MS2_UI_NATIVE_RES",
     "MS2_CAMERA_SHAKE_STRENGTH",
     "MS2_MONITOR", "MS2_REMEMBER_UTILITY_PANELS",
-    "MS2_MINIMAP_TAB_TOGGLE", "MS2_MINIMAP_WHEEL_ZOOM", "MS2_WINDOW_EDGE_SNAP", "MS2_HEADPHONE_SPATIAL_AUDIO", "MS2_WINDOW_ANIMATION", "MS2_UI_SCROLL_SPEED", "MS2_PAD_PROMPT_STYLE",
+    "MS2_MINIMAP_TAB_TOGGLE", "MS2_MINIMAP_WHEEL_ZOOM", "MS2_WINDOW_EDGE_SNAP", "MS2_HEADPHONE_SPATIAL_AUDIO", "MS2_WINDOW_ANIMATION", "MS2_UI_SCROLL_SPEED", "MS2_PAD_PROMPT_STYLE", "MS2_PAD_DEFAULT",
     "MS2_ORIGINAL_REWARD_TOASTS", "MS2_WORLD_MAP_ZOOM_GLIDE",
     "MS2_MSGBOX_CLOSE_FADE", "MS2_MSGBOX_KEY_HINTS", "MS2_FRAME_RATE_LOSS",
     "MS2_TALK_SINGLE_CLICK", "MS2_TALK_FAST",

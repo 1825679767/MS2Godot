@@ -3265,6 +3265,7 @@ public class GameOptionDialogTests
             ["bug_report_copy"] = OwnOptionTab.Interface,
             ["open_screenshot_folder"] = OwnOptionTab.Interface,
             ["open_log_folder"] = OwnOptionTab.Interface,
+            ["quick_setup"] = OwnOptionTab.Interface,
             ["export_house_layout"] = OwnOptionTab.Interface,
             ["import_house_layout"] = OwnOptionTab.Interface,
             ["clear_house_layout"] = OwnOptionTab.Interface,
@@ -3363,10 +3364,11 @@ public class GameOptionDialogTests
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
         var backup = new[] { "m_exportSettings", "m_importSettings" };
         var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
+        var setupButtons = new[] { "m_quickSetup" };
         foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
             d.ExtrasOf(tab).SetSimpleMode(true);
-        Assert.That(HeadersOf(OwnOptionTab.Graphics).TakeLast(2), Is.EqualTo(new[] { "Settings backup", "Bug report" }));
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup.Concat(bugReport)), "lobby: backup and bug report on Graphics");
+        Assert.That(HeadersOf(OwnOptionTab.Graphics).TakeLast(3), Is.EqualTo(new[] { "Settings backup", "Bug report", "Setup" }));
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup.Concat(bugReport).Concat(setupButtons)), "lobby: backup and bug report on Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "lobby: not on Interface");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Experimental)), Is.Empty, "lobby: not on Experimental");
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }));
@@ -3376,7 +3378,7 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Bug report"), "in game: bug report off Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)),
-            Is.EqualTo(backup.Concat(bugReport).Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
+            Is.EqualTo(backup.Concat(bugReport).Concat(setupButtons).Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
             "in game: Interface > Client, then the Housing buttons");
     }
 
@@ -3583,6 +3585,13 @@ public class GameOptionDialogTests
         Assert.That(backup, Is.GreaterThanOrEqualTo(0));
         Assert.That(bug, Is.GreaterThan(importRow), "Bug report section follows Settings backup");
         Assert.That(copyRow, Is.GreaterThan(bug));
+        int setup = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Setup");
+        int quickRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_quickSetup");
+        Assert.That(setup, Is.GreaterThan(copyRow), "Setup section follows Bug report");
+        Assert.That(quickRow, Is.GreaterThan(setup));
+        Assert.That(ExperimentalOptionPage.LobbyPass("quick_setup"), Is.EqualTo(2));
+        Assert.That(ExperimentalOptionPage.LobbyPass("import_settings"), Is.EqualTo(0));
+        Assert.That(ExperimentalOptionPage.LobbyPass("open_log_folder"), Is.EqualTo(1));
         lobbyDlg.Call("OnOpenTab", (int)OwnOptionTab.Graphics);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_bugReportCopy"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_openLogFolder"), Is.True);

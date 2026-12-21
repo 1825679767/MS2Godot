@@ -149,6 +149,7 @@ public static class GameOptions
         accountPath = f == null ? null : System.IO.Path.Combine(f.Value.Account, "AccountOption.xml");
         characterPath = f == null ? null : System.IO.Path.Combine(f.Value.Character, "CharacterOption.xml");
         accountDoc = ReadOrDefault(accountPath, "table/default/defaultaccountoption.xml");
+        bool freshCharacter = characterPath == null || !System.IO.File.Exists(characterPath);
         characterDoc = ReadOrDefault(characterPath, "table/default/defaultcharacteroption.xml");
         accountCommunity = new GameOption.AccountCommunity();
         accountCommunity.Load(accountDoc);
@@ -166,6 +167,7 @@ public static class GameOptions
         learningQuest = GameOption.CharacterFlag.LearningQuest();
         gamePad = new GameOption.GamePad();
         gamePad.Load(characterDoc, FeatureById(0xc3), FeatureById(0xd6));
+        if (freshCharacter && Settings.PadDefault) gamePad.Use = true;   // the quick setup's pad choice (off = the client's default)
         autoLoot = new GameOption.AutoLoot();   // FUN_141260ed0, then LoadGameOptionAutoLooting (gameoption.cpp:1798-1805)
         autoLoot.Load(characterDoc, RegionCn(), FeatureById(0x2e), FeatureById(0x8c));
         etc = new GameOption.Etc();             // FUN_141261780, then LoadGameOptionEtc (gameoption.cpp:1806)
