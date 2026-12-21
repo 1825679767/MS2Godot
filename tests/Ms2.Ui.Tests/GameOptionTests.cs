@@ -13,12 +13,11 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class GameOptionTests
 {
-    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
-    static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
-    static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
-    static readonly PerDataSet<GameTables> tablesBySet = new();
+    // Read from the shared caches each time, not held in PerDataSet slots: other fixtures open the dialog through Load, and
+    // this fixture's end drops its slots while they still run beside it.
+    static PackSet packs => TestData.Packs(DataSets.Dir());
+    static MovieSource src => TestData.Movies(packs);
+    static GameTables tables => GameTables.Shared(packs, "en");
 
     /// <summary>The game around the dialog, recorded; the movie calls go to the controller.</summary>
     internal sealed class Host : IGameOptionDialogHost
@@ -91,8 +90,7 @@ public class GameOptionTests
         public bool MouseCameraMode => false;
         public IKeyTable OverrideKeys;
         public IKeyTable Keys => OverrideKeys ?? (keyTable ??= new KeyTable(packs, "en"));
-        static KeyTable keyTable { get => keyTableBySet.Value; set => keyTableBySet.Value = value; }
-        static readonly PerDataSet<KeyTable> keyTableBySet = new();
+        KeyTable keyTable;
         public int Region => 0;
         public GameOptionLocale.Row OverrideLocaleData;
         public bool OverrideFileExists;
@@ -126,13 +124,6 @@ public class GameOptionTests
 
     internal static (UiHost, Host) Load(int tab, int stageW = 1282, int stageH = 722, Action<Host> setup = null, int scene = 0)
     {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
-            tables = GameTables.Shared(packs, "en");
-        }
         var host = new Host { SceneId = scene };
         host.Dialog = new GameOptionDialog(host);
         host.Movie = new GameOptionController { Dialog = host.Dialog };
