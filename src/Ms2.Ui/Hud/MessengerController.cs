@@ -85,8 +85,13 @@ public sealed class MessengerController : UiController
     /// <summary>m_pBrowser, the log and panel statics all windows share.</summary>
     public readonly MessengerBrowser Browser;
     /// <summary>CGameRule's world / channel chat discount rates (m_2b0 / m_2d0 Get(0, 0), gamerule.cpp:757, :766), set by
-    /// game events; 0 = none.</summary>
-    public uint WorldChatRate, ChannelChatRate;
+    /// the SaleChat game events and read through the browser; 0 = none.</summary>
+    public uint WorldChatRate => Browser.WorldChatRate();
+    public uint ChannelChatRate => Browser.ChannelChatRate();
+    /// <summary>GetWorldChatMeratCost (@0x140477210): the world chat price the rows and the confirm box show.</summary>
+    public uint WorldChatCost => Price(Model.Tables.MeratConsumeWorldChat, WorldChatRate);
+    /// <summary>GetChannelChatMeratCost (@0x1404772a0).</summary>
+    public uint ChannelChatCost => Price(Model.Tables.MeratConsumeChannelChat, ChannelChatRate);
     /// <summary>CInputKeyHandler::FUN_14116d7a0(0xf) (uimessenger.cpp:1613), <see cref="InputBlock"/>.</summary>
     public Func<bool> InputBlocked = () => InputBlock.Active;
 
@@ -588,6 +593,34 @@ public sealed class MessengerController : UiController
 
     static uint Price(uint value, uint rate) => (uint)(value * (1.0 - rate / 10000.0) + 1e-06);    // FUN_140482050 (gamerule.cpp:360)
 
+    /// <summary>The target list's rows ({frame, price, originPrice, label, color}) for the types not hidden; the world and channel rows show
+    /// the price the held SaleChat rates give, the constant as originPrice.</summary>
+    public List<(string Key, object Value)[]> SubjectRows()
+    {
+        var t = Model.Tables;
+        var c = t.ChatTextColors;
+        var rows = new List<(string Key, object Value)[]>();
+        void Row(params (string, object)[] m) => rows.Add(m);
+        string L(string key) => Host.Player.Translate?.Invoke(key) ?? key;                      // GFxManager::Localize
+        // the super chat row (feature 0x19): the icon of the selected super chat item (MyPC FUN_1416639e0) when the
+        // inventory holds it (FUN_140a5e2e0), else of item 0 (FUN_14183ea40)
+        if (!IsTypeHidden(Super))
+            Row(("frame", "super"), ("iconPath", SuperChatIcon(t.Items.Get(Browser.HasSuperChatItem() ? Browser.SuperChatItemId() : 0))),
+                ("label", L("$s_talkpanelsetting_super")), ("color", c["chatTextSuper"]));
+        if (!IsTypeHidden(World))
+            Row(("frame", "world"), ("price", WorldChatCost), ("originPrice", t.MeratConsumeWorldChat),
+                ("label", L("$s_talkpanelsetting_world")), ("color", c["chatTextWorld"]));
+        if (!IsTypeHidden(Channel))
+            Row(("frame", "channel"), ("price", ChannelChatCost), ("originPrice", t.MeratConsumeChannelChat),
+                ("label", L("$s_talkpanelsetting_channel")), ("color", c["chatTextChannel"]));
+        if (!IsTypeHidden(Social)) Row(("label", L("$s_talkpanelsetting_social")), ("color", c["chatTextNormal"]));
+        if (!IsTypeHidden(Party)) Row(("label", L("$s_talkpanelsetting_party")), ("color", c["chatTextParty"]));
+        if (!IsTypeHidden(Guild)) Row(("label", L("$s_talkpanelsetting_guild")), ("color", c["chatTextGuild"]));
+        if (!IsTypeHidden(GuildMegaphone))
+            Row(("frame", "guildMegaphone"), ("label", L("$s_talkpanelsetting_guild_megaphone")), ("color", c["chatTextGuild"]));
+        return rows;
+    }
+
     /// <summary>
     /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
     /// hidden, at most 8 rows shown, the saved target selected.
@@ -599,26 +632,8 @@ public sealed class MessengerController : UiController
         var dp = Host.Get(subject, "dataProvider") as AsObject;
         if (dp != null) Host.Invoke(dp, "cleanUp");          // ClearItems -> ASDataProvider::CleanUp (asdataprovider.cpp:61)
         Host.Set(subject, "enabled", 1);
-        var t = Model.Tables;
-        var c = t.ChatTextColors;
-        void Row(params (string, object)[] m) { if (dp != null) Host.Invoke(dp, "push", Host.Obj(m)); }
-        string L(string key) => Host.Player.Translate?.Invoke(key) ?? key;                      // GFxManager::Localize
-        // the super chat row (feature 0x19): the icon of the selected super chat item (MyPC FUN_1416639e0) when the
-        // inventory holds it (FUN_140a5e2e0), else of item 0 (FUN_14183ea40)
-        if (!IsTypeHidden(Super))
-            Row(("frame", "super"), ("iconPath", SuperChatIcon(t.Items.Get(Browser.HasSuperChatItem() ? Browser.SuperChatItemId() : 0))),
-                ("label", L("$s_talkpanelsetting_super")), ("color", c["chatTextSuper"]));
-        if (!IsTypeHidden(World))
-            Row(("frame", "world"), ("price", Price(t.MeratConsumeWorldChat, WorldChatRate)), ("originPrice", t.MeratConsumeWorldChat),
-                ("label", L("$s_talkpanelsetting_world")), ("color", c["chatTextWorld"]));
-        if (!IsTypeHidden(Channel))
-            Row(("frame", "channel"), ("price", Price(t.MeratConsumeChannelChat, ChannelChatRate)), ("originPrice", t.MeratConsumeChannelChat),
-                ("label", L("$s_talkpanelsetting_channel")), ("color", c["chatTextChannel"]));
-        if (!IsTypeHidden(Social)) Row(("label", L("$s_talkpanelsetting_social")), ("color", c["chatTextNormal"]));
-        if (!IsTypeHidden(Party)) Row(("label", L("$s_talkpanelsetting_party")), ("color", c["chatTextParty"]));
-        if (!IsTypeHidden(Guild)) Row(("label", L("$s_talkpanelsetting_guild")), ("color", c["chatTextGuild"]));
-        if (!IsTypeHidden(GuildMegaphone))
-            Row(("frame", "guildMegaphone"), ("label", L("$s_talkpanelsetting_guild_megaphone")), ("color", c["chatTextGuild"]));
+        if (dp != null)
+            foreach (var m in SubjectRows()) Host.Invoke(dp, "push", Host.Obj(m));
         if (!subjectIndex.ContainsKey(targetSelectedIndex)) targetSelectedIndex = FirstSubjectIndex();
         int count = dp != null ? (int)Rt.ToNumber(Host.Get(dp, "length")) : 0;
         Host.Set(subject, "menuRowCount", (uint)Math.Min(count, 8));
@@ -1063,13 +1078,13 @@ public sealed class MessengerController : UiController
         }
         else if (type == World && community.DisplayChatComfirmWorld)
         {
-            uint cost = Price(Model.Tables.MeratConsumeWorldChat, WorldChatRate);
+            uint cost = WorldChatCost;
             box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa2), cost), null, "");
             answer = (button, b) => ConfirmAsked(button, b, World, c => c.DisplayChatComfirmWorld = false);
         }
         else if (type == Channel && community.DisplayChatComfirmChannel)
         {
-            uint cost = Price(Model.Tables.MeratConsumeChannelChat, ChannelChatRate);
+            uint cost = ChannelChatCost;
             box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa3), cost), null, "");
             answer = (button, b) => ConfirmAsked(button, b, Channel, c => c.DisplayChatComfirmChannel = false);
         }

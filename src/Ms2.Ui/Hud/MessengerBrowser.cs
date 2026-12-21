@@ -777,6 +777,9 @@ public sealed class MessengerBrowser
     /// <summary>Whether the local player has a super chat item (MyPC FUN_1416639e0 -> Unk_Inventory::FUN_140a5e2e0 finds it
     /// in the bag); Tab skips the super row without one.</summary>
     public Func<bool> HasSuperChatItem = () => false;
+    /// <summary>CGameRule's world / channel chat rates (m_2b0 / m_2d0 Get(0, 0), gamerule.cpp:757, :766) the SaleChat game events set
+    /// (<see cref="GameRuleSales.WorldChatRate"/>); 0 = no event. The HUD wires them to the session.</summary>
+    public Func<uint> WorldChatRate = () => 0, ChannelChatRate = () => 0;
     /// <summary>DAT_143ab2914, the local player's GM level (FUN_140930150, scenestategame.cpp:5854); 0 by default.</summary>
     public Func<int> GmLevel = () => 0;
     /// <summary>ExecuteEmotionCommand(text) (<see cref="ExecuteEmotionCommand"/>): an emotion's slash command ran; the HUD

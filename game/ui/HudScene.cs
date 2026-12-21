@@ -483,6 +483,8 @@ public partial class HudScene : Node, IUiStageHost
         GuideEvent?.Hide();                 // UIGuideEvent::vfunc_3 (:877): the tips are dropped with the scene
         unwatchDiscordField?.Invoke();
         unwatchDiscordField = null;
+        unwatchAutoActionSale?.Invoke();
+        unwatchAutoActionSale = null;
         if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.StateSkillPet = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
             liveSession.GuideKeysOf = null; liveSession.GuideKeyDownOf = null; if (liveSession.GuideHud == this) liveSession.GuideHud = null; if (liveSession.TargetBar == TargetBar) liveSession.TargetBar = null; if (liveSession.StanceBar == StanceBar) liveSession.StanceBar = null; if (liveSession.KillCount == KillCount) liveSession.KillCount = null; }
         unwatchNotices?.Invoke();
@@ -2425,6 +2427,11 @@ public partial class HudScene : Node, IUiStageHost
     /// UISmartPush (0x4ef7), the strip of smart push buttons, and the CSmartPushManager that adds and removes them
     /// (uismartpush.cpp, smartpushmanager.cpp). Loaded once and kept across relayouts.
     /// </summary>
+    /// <summary>CGameRule GetAutoFishingSale (FUN_140479900) / GetAutoPlayInstrumentSale for the push of that content; 0 without a session.</summary>
+    static uint AutoActionSale(string content) => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales is { } s
+        ? content == "AutoFishing" ? s.AutoFishingSale : s.AutoPlayInstrumentSale
+        : 0;
+
     void SmartPushStrip(Control ui)
     {
         if (smartPushMovie == null)
@@ -2438,6 +2445,9 @@ public partial class HudScene : Node, IUiStageHost
                 EventBuff = t => ownBuffs?.HasEnabledWithEventBuffType(t) == true,       // additionalcli_2.cpp:407
                 AdventureReached = () => AdventureLevelTable().IsReached((uint)hudModel.Player.AdventureLevel),   // vfunc_141 = m_n1208, the prestige level
                 FishingAllowed = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.Fishing == true,                // CFishingManager::FUN_140954150
+                FishingBiteNone = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.BiteEnd == 0,                  // CFishingManager::FUN_140cdbb90
+                SendFishingMode9 = () => Ms2Godot.Net.LiveSession.Instance?.SendFishingMode9(),                   // CFishingManager::SendFishingMode9
+                SaveAutoFishingMoneyType = kind => { GameOptions.Etc.AutoFishingLastExtendMoneyType = kind; GameOptions.SaveCharacterSettings(); },   // smartpush.cpp:497-498
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
                 FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
                 FindNearbyFunctionCubeRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyFunctionCubeRecipeForSmartPush(kind) ?? 0,
@@ -2447,6 +2457,9 @@ public partial class HudScene : Node, IUiStageHost
                 ItemName = id => hudModel.Tables.ItemName((int)id),
                 StartAutoInteraction = (id, count, recipe) => Ms2Godot.Net.LiveSession.Instance?.StartAutoInteraction(id, count, recipe),
                 FirstUseRedMerat = id => SmartPushTable.IsFirstUseRedMerat(id, hudModel.IsFeatureEnabled(0x10c)),
+                Sale = AutoActionSale,                                                    // GetAutoFishingSale / GetAutoPlayInstrumentSale
+                AutoFishingPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingName ?? "AutoFishing",
+                AutoInstrumentPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentName ?? "AutoPlayInstrument",
                 GetAutoFishingCount = GetFishingAutoCount,                                // the one count SystemShop mode 4 shows
                 SetAutoFishingCount = SetFishingAutoCount,
                 ExtendAutoFishMaxCount = () => hudModel.Tables.ExtendAutoFishMaxCount,
@@ -2479,6 +2492,14 @@ public partial class HudScene : Node, IUiStageHost
             };
             strip.PushClicked += smartPushManager.OnPushClicked;
             strip.Hidden += smartPushManager.ResetPushStates;
+            if (Ms2Godot.Net.LiveSession.Instance?.GameRuleSales is { } sales)
+            {
+                // GameEventSaleAutoFishingCli / GameEventSaleAutoPlayInstrumentCli: a start or stop refreshes the strip (gameeventcli.cpp:361-392)
+                var manager = smartPushManager;
+                Action refresh = manager.RefreshStrip;
+                sales.AutoActionChanged += refresh;
+                unwatchAutoActionSale = () => sales.AutoActionChanged -= refresh;
+            }
             smartPushMovie = new MovieDialog(assets, strip, hudModel, ScreenMode.PixelSize(GetWindow()));
         }
         ui.AddChild(smartPushMovie);
@@ -2720,6 +2741,8 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     Action unwatchDiscordField;
+    /// <summary>Gives back the auto action sale change this scene hooked on the session's game rule (the session outlives the scene).</summary>
+    Action unwatchAutoActionSale;
 
     /// <summary>Updates opt-in Discord Rich Presence on field entry, field swap, or dungeon party change (never per frame).</summary>
     void UpdateDiscordPresence()
@@ -2903,6 +2926,8 @@ public partial class HudScene : Node, IUiStageHost
         {
             ChatLog.Model = hudModel;
             ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
+            ChatLog.WorldChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.WorldChatRate ?? 0;       // GetWorldChatMeratCost's rate
+            ChatLog.ChannelChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.ChannelChatRate ?? 0;   // GetChannelChatMeratCost's rate
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = offlineChat = OfflineChat;
             HookChatEmoticon();
             var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());

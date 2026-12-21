@@ -42,6 +42,24 @@ public class EtcOptionTests
         new GameOption.Etc().Save(bare);
         Assert.That((string)bare.Root.Element("etc").Attribute("tracingQuestID"), Is.EqualTo("0"));
     }
+    /// <summary>m_nAutoFishingLastExtendMoneyType (+0x2c): reset -1 (FUN_141261780), read with ReadGameOptionInt and written with
+    /// WriteGameOptionInt between the instrument package index and the traced quest (LoadGameOptionEtc / SaveGameOptionEtc).</summary>
+    [Test]
+    public void TheAutoFishingMoneyTypeResetsToMinusOneAndRoundTrips()
+    {
+        Assert.That(Loaded("<ms2/>").AutoFishingLastExtendMoneyType, Is.EqualTo(-1));
+        Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"2\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(2));
+        Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"0\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(0));
+        Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"-1\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(-1));
+        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\" autoFishingLastPackageIndex=\"1\"/></ms2>");
+        new GameOption.Etc { AutoFishingLastExtendMoneyType = 2 }.Save(d);
+        Assert.That((string)d.Root.Element("etc").Attribute("autoFishingLastExtendMoneyType"), Is.EqualTo("2"));
+        Assert.That(Loaded(d.ToString()).AutoFishingLastExtendMoneyType, Is.EqualTo(2));
+        Assert.That((string)d.Root.Element("etc").Attribute("autoFishingLastPackageIndex"), Is.EqualTo("1"), "the other keys stay");
+        new GameOption.Etc().Save(d);
+        Assert.That((string)d.Root.Element("etc").Attribute("autoFishingLastExtendMoneyType"), Is.EqualTo("-1"));
+    }
+
     /// <summary>m_bInformGuildArenaMatching: reset true (FUN_141261780), read and written as "etc"/"informGuildArenaMatching"
     /// (LoadGameOptionEtc / SaveGameOptionEtc); the guild dialog's championship check box sets it (OnChangedInformArenaMatching).</summary>
     [Test]

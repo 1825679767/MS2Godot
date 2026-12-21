@@ -323,6 +323,28 @@ public enum GameRuleSaleKind
     PetMastery,
     /// <summary>The pet taming rate map m_dd8 (CGameRule::FUN_14047f180); only a <see cref="PetMastery"/> event fills it.</summary>
     PetTaming,
+    /// <summary>GameEventSaleChat (gameevent.cpp:579-642): OnStart (@0x1403bb790) SetChatMeratRates (@0x140477020) sets m_d0 on the super
+    /// chat map (m_290), m_d4 on the world chat map (m_2b0) and m_d8 on the channel chat map (m_2d0), all under key 0; vfunc_6
+    /// (@0x1403bb7e0) RemoveChatMeratRates (@0x1404770e0) removes the three. One event holds all three.</summary>
+    SuperChat,
+    /// <summary>The world chat rate map m_2b0 (GetWorldChatMeratCost @0x140477210); only a <see cref="SuperChat"/> event fills it.</summary>
+    WorldChat,
+    /// <summary>The channel chat rate map m_2d0 (GetChannelChatMeratCost @0x1404772a0); only a <see cref="SuperChat"/> event fills it.</summary>
+    ChannelChat,
+    /// <summary>GameEventSaleAutoFishing (gameevent.cpp:1550-1606): OnStart (@0x1403bf990) sets m_d0 on CGameRule::FUN_1404798e0 (m_6f4, the
+    /// sale in hundredths of a percent) and m_d8 on SetAutoFishingName (m_6f8); vfunc_6 (@0x1403bfa10) sets 0 and "". One value for the whole
+    /// rule: the last start wins, any stop clears it.</summary>
+    AutoFishing,
+    /// <summary>GameEventSaleAutoPlayInstrument (gameevent.cpp:1608-1665): as <see cref="AutoFishing"/> on FUN_140479a00 (m_700) and
+    /// SetAutoPlayInstrumentName (m_708).</summary>
+    AutoPlayInstrument,
+    /// <summary>GameEventMasteryReward (gameevent.cpp:3417-3478): vfunc_4 (@0x1403c7dc0) reads the mastery type m_d0 (carried in
+    /// <see cref="GameRuleSaleEvent.Rate"/>) and the field list xml m_d8 (<see cref="GameRuleSaleEvent.Name"/>); OnStart (@0x1403c7ca0)
+    /// hands both to CGameEventValueMasteryReward::Load (a type of 0 is skipped), vfunc_6 (@0x1403c7d10) removes the event's rates.</summary>
+    MasteryReward,
+    /// <summary>GameEventMeratMarketOpenTab (gameevent.cpp:3480-3523): vfunc_4 (@0x1403c8060) reads the tab name m_d0 (<see cref="GameRuleSaleEvent.Name"/>);
+    /// OnStart (@0x1403c80f0) SetTab(m_d0) on CGameEventValueMeratMarketOpenTab, vfunc_6 (@0x1403c8140) SetTab(""). One value, the last start wins.</summary>
+    MeratMarketOpenTab,
 }
 
 /// <summary>GameEventCustomTriggerString (commonfiles/gameevent.cpp:5520-5582): the event id and its map m_d0 of trigger string key
@@ -336,8 +358,13 @@ public sealed record WorldmapIconEvent(int Id, string Xml);
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A PetMastery event
 /// reads two ints (:4069): m_d0 is <paramref name="Rate"/>, m_d4 the <paramref name="TamingRate"/>. A
-/// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311).</summary>
-public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0);
+/// BlackMarketFeeDiscount also carries its begin and end times (m_28, m_38, vfunc_4 :1304-1311). A SaleChat event (:618-622) holds
+/// three rates: m_d0 is <paramref name="Rate"/> (the constructor's 10000, never on the wire), m_d4 the <paramref name="WorldRate"/> and
+/// m_d8 the <paramref name="ChannelRate"/>. A SaleAutoFishing or SaleAutoPlayInstrument event (:1580, :1639) reads the sale m_d0 (<paramref name="Rate"/>)
+/// and the smart push package name m_d8 (<paramref name="Name"/>). A MasteryReward event (:3467) reads the mastery type m_d0
+/// (<paramref name="Rate"/>) and the field list xml m_d8 (<paramref name="Name"/>); a MeratMarketOpenTab event (:3506) the tab name (<paramref name="Name"/>).</summary>
+public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0, int TamingRate = 0, long Begin = 0, long End = 0,
+    int WorldRate = 0, int ChannelRate = 0, string Name = "");
 
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
@@ -947,11 +974,29 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardEvent(id, stringId, r.ReadUnicodeString()));
                 return true;
             }
-            // id, I, W: SaleAutoFishing (gameevent.cpp:1580), SaleAutoPlayInstrument (:1639), MasteryReward (:3467)
+            // id, I sale, W package name: SaleAutoFishing (vfunc_4 @0x1403bf8d0, gameevent.cpp:1580), SaleAutoPlayInstrument (@0x1403bfc60, :1639)
             case "SaleAutoFishing": case "SaleAutoPlayInstrument":
-            case "MasteryReward":
-                r.ReadInt(); r.ReadInt(); W(r);
+            {
+                int id = r.ReadInt(), sale = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(name == "SaleAutoFishing" ? GameRuleSaleKind.AutoFishing : GameRuleSaleKind.AutoPlayInstrument,
+                    id, sale, Name: r.ReadUnicodeString()));
                 return true;
+            }
+            // id, I, W: MasteryReward (:3467), the mastery type and the field list xml OnStart hands to the value manager
+            case "MasteryReward":
+            {
+                int id = r.ReadInt();
+                int type = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.MasteryReward, id, type, Name: r.ReadUnicodeString()));
+                return true;
+            }
+            // id, W: MeratMarketOpenTab (:3506), the tab name the market opens on while the event runs
+            case "MeratMarketOpenTab":
+            {
+                int id = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.MeratMarketOpenTab, id, 0, Name: r.ReadUnicodeString()));
+                return true;
+            }
 
             case "LevelUpPackage":   // :2577-2582: id, i32 package, W quest ids
             {
@@ -968,8 +1013,8 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardLinkEvent(id, r.ReadUnicodeString()));
                 return true;
             }
-            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075), MeratMarketOpenTab (:3506)
-            case "UpdateString": case "RankDuel": case "MeratMarketOpenTab":
+            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075)
+            case "UpdateString": case "RankDuel":
                 r.ReadInt(); W(r);
                 return true;
 
@@ -980,8 +1025,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
 
-            // id, I, I: SaleChat (:618), NpcShopTalk (:5321),
-            // NpcShopResetPriceSale (:5425)
+            // id, I, I: NpcShopTalk (:5321), NpcShopResetPriceSale (:5425)
             case "EnchantRate":   // gameevent.cpp:3021: id, I level (m_1c), I rate (m_20)
             {
                 int id = r.ReadInt(), lvl = r.ReadInt(), rate = r.ReadInt();
@@ -994,9 +1038,12 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.PetMastery, id, rate, TamingRate: r.ReadInt()));
                 return true;
             }
-            case "SaleChat":
-                r.ReadInt(); r.ReadInt(); r.ReadInt();
+            case "SaleChat":   // vfunc_4 @0x1403bb700 (:618-622): id, I m_d4 (world), I m_d8 (channel); m_d0 stays the constructor's 10000
+            {
+                int id = r.ReadInt(), world = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, id, 10000, WorldRate: world, ChannelRate: r.ReadInt()));
                 return true;
+            }
             case "NpcShopTalk":   // :5324: id, I shop id (m_d0), I text id (m_d4)
             {
                 int id = r.ReadInt(), shop = r.ReadInt(), text = r.ReadInt();
