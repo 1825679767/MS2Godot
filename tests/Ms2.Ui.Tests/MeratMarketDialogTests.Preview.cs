@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Ui.Hud;
 using Ms2.Net.Packets;
 using Ms2.Ui.Shop;
 using NUnit.Framework;
@@ -48,6 +49,179 @@ public partial class MeratMarketDialogTests
         p.Ugc.CategoryId = 401;
         p.Ugc.Music = new MeratMusicNote(5, 61000, 3, "the writer", "the title", "", 0, 0, 0, "");
         return p;
+    }
+
+    static object Music(ModelHouseRun r, string child) => r.Host.Get(View(r, "m_musicControl"), child);
+    static double SliderMax(ModelHouseRun r) => Rt.ToNumber(r.Host.Get(Music(r, "m_slider"), "maximum"));
+
+    static MeratProduct PremiumProduct(int itemId) => new()
+    {
+        Kind = 0, Key = new MeratKey(90000101, 0),
+        Premium = new MeratPremiumProduct { Id = 90000101, Type = 8, ItemId = itemId, Grade = 1, Currency = 1, Price = 100, SalePrice = 100, JobFlags = 0xfff },
+    };
+
+    /// <summary>Every instrument item (type 0x17, CItemData::FUN_14053cd50) whose instrument has a category: SetMusicInfo's premium branch.
+    /// The GMS2 files write the instruments as type 10 subtype 20 and the GMS2 client's instrument test is not read yet, so these
+    /// cases run on the KMS data only.</summary>
+    static List<int> InstrumentItems(ModelHouseRun r)
+    {
+        var items = EmotionCastTests.ItemIds(packs)
+            .Where(i => r.Model.Tables.Items.Get(i) is { Type: 0x17 } d && r.Model.Tables.Instruments.CategoryOfInstrument(d.InstrumentId) != null).ToList();
+        Assume.That(items, Is.Not.Empty, "type 0x17 instrument items (the KMS data)");
+        return items;
+    }
+
+    sealed class MusicRun
+    {
+        public ModelHouseRun R;
+        public InstrumentManager M;
+        public int Tick = 100000;
+        public InstrumentTable.Category Cat;
+    }
+
+    static MusicRun LoadMusic()
+    {
+        var m = new MusicRun { R = LoadModelHouse() };
+        Assume.That(Rt.IsNullish(View(m.R, "m_musicControl")), Is.False, "the preview's music control in this movie");
+        var table = m.R.Model.Tables.Instruments;
+        m.Cat = table.Categories.First();
+        m.M = new InstrumentManager { ClientTick = () => m.Tick, FindCategory = table.FindCategory, Throttle = new PacketThrottle() };
+        m.R.C.Instruments = () => m.M;
+        m.R.C.Clock = () => m.Tick;
+        return m;
+    }
+
+    static void Click(ModelHouseRun r, string child, bool? select = null)
+    {
+        var b = Music(r, child);
+        if (select is { } on) r.Host.Set(b, "selected", Rt.Box(on));
+        r.Host.Invoke(b, "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+    }
+
+    static string TimeText(ModelHouseRun r) => Rt.ToString(r.Host.Get(Music(r, "m_time"), "text"));
+
+    [Test, GameData]
+    public void TheSampleScoreIsTheCommonResourceChordAndItsParsedLength()
+    {
+        var r = LoadModelHouse();
+        string chord = r.Model.Tables.PremiumShopSampleChord;
+        Assert.That(chord, Is.Not.Empty, "MUSIC_SCORE_PREMIUM_SHOP_SAMPLE's harmony chord");
+        Assert.That(chord, Does.Not.Contain(" ").And.Not.Contain("\n").And.Not.Contain("\t"));
+        Assert.That(r.C.SampleChord, Is.EqualTo(chord), "LoadSampleScore on the load (feature 0xac)");
+        Assert.That(r.C.SampleLength, Is.EqualTo((int)MmlScore.EndOfLine(chord, 0, 0, 0, true)).And.GreaterThan(1000));
+        Assert.That(LoadModelHouse(0xac).C.SampleLength, Is.Zero, "no sample without feature 0xac");
+        r.C.Close();
+        Assert.That((r.C.SampleLength, r.C.SampleChord), Is.EqualTo((0, "")), "the close clears it (:1209-1210)");
+    }
+
+    [Test, GameData]
+    public void TheMusicSliderTakesAUgcScoresLength()
+    {
+        var r = LoadModelHouse();
+        Assume.That(Rt.IsNullish(Music(r, "m_slider")), Is.False, "the music control's slider in this movie");
+        r.C.PreviewProduct(MusicProduct(ScoreItem(r)));
+        Assert.That(SliderMax(r), Is.EqualTo(61), "MsToSeconds(m_n20 61000)");
+        var p = MusicProduct(ScoreItem(r));
+        p.Ugc.Music = p.Ugc.Music with { Length = 400 };
+        r.C.PreviewProduct(p);
+        Assert.That(SliderMax(r), Is.EqualTo(1), "at least 1");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void EveryPremiumInstrumentsMusicSliderTakesTheSampleLength()
+    {
+        var r = LoadModelHouse();
+        var items = InstrumentItems(r);
+        TestContext.Progress.WriteLine($"instrument items with a category: {items.Count}");
+        int seconds = Math.Max(1, r.C.SampleLength / 1000);
+        foreach (int id in items)
+        {
+            r.Host.Set(Music(r, "m_slider"), "maximum", 999.0);
+            r.C.PreviewProduct(PremiumProduct(id));
+            Assert.That(SliderMax(r), Is.EqualTo(seconds), "item " + id + ": MsToSeconds(m_62c)");
+        }
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ThePlayButtonPlaysTheScoreFromTheSliderAndTheTickRunsTheTimeToTheEnd()
+    {
+        var m = LoadMusic();
+        var r = m.R;
+        var p = MusicProduct(ScoreItem(r));
+        p.Ugc.Music = p.Ugc.Music with { Instrument = m.Cat.Id, Mml = "C4D4E4F4G4A4B4>C4" };
+        int length = (int)MmlScore.EndOfLine(p.Ugc.Music.Mml, 0, 0, 0, true);
+        r.C.PreviewProduct(p);
+        Click(r, "m_play", true);
+        Assert.That(r.C.MusicPlaying, Is.True, "OnModelCheck: StartMusicPreview");
+        Assert.That(r.C.AvatarPose, Is.EqualTo(3), "ApplyPreviewChanges: a playing score item's pose 3");
+        Assert.That(Rt.ToBoolean(r.Host.Get(Music(r, "m_playEff"), "visible")), Is.True, "the play effect of a score");
+        m.Tick += 1500;
+        r.C.Tick();
+        Assert.That(TimeText(r), Is.EqualTo("00:01"));
+        Assert.That(Rt.ToNumber(r.Host.Get(Music(r, "m_slider"), "position")), Is.EqualTo(1));
+        Assert.That(r.C.MusicPlaying, Is.True, "moving the slider from the tick does not stop it");
+        m.Tick += length;
+        r.C.Tick();
+        Assert.That(r.C.MusicPlaying, Is.False, "Refresh7710 at the end");
+        Assert.That(TimeText(r), Is.EqualTo("00:00"));
+        Assert.That(Rt.ToBoolean(r.Host.Get(Music(r, "m_play"), "selected")), Is.False);
+        Assert.That(r.C.AvatarPose, Is.Zero, "kind 5: ApplyPreviewChanges, pose 0");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void AnInstrumentPlaysItsDefaultOctaveAndTheSampleAndGoToStartStopsIt()
+    {
+        var m = LoadMusic();
+        var r = m.R;
+        int id = InstrumentItems(r).First();
+        r.C.PreviewProduct(PremiumProduct(id));
+        Click(r, "m_play", true);
+        Assert.That(r.C.MusicPlaying, Is.True);
+        Assert.That(Rt.ToBoolean(r.Host.Get(Music(r, "m_playEff"), "visible")), Is.False, "no play effect for an instrument");
+        Assert.That(r.C.AvatarPose, Is.Zero, "no pose for an instrument");
+        Click(r, "m_goStart");
+        Assert.That(r.C.MusicPlaying, Is.False, "OnModelRefresh: Refresh7710");
+        Assert.That(TimeText(r), Is.EqualTo("00:00"));
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ThePreviewIsRefusedWhileThePlayInstrumentDialogOrAnotherInstrumentFlagIsOn()
+    {
+        var m = LoadMusic();
+        var r = m.R;
+        r.C.PreviewProduct(PremiumProduct(InstrumentItems(r).First()));
+        bool open = true;
+        r.C.PlayInstrumentOpen = () => open;
+        Click(r, "m_play", true);
+        Assert.That(r.C.MusicPlaying, Is.False);
+        Assert.That(Rt.ToBoolean(r.Host.Get(Music(r, "m_play"), "selected")), Is.False, "StopMusicPreview unselects it");
+        open = false;
+        m.M.AddFlags(1);
+        Click(r, "m_play", true);
+        Assert.That(r.C.MusicPlaying, Is.False);
+        var keys = new[] { "s_play_instrument_cant_while_play_instrument", "s_play_instrument_cant_while_pre_listening" };
+        Assert.That(keys.Select(r.Model.Tables.Common), Has.None.Empty.And.None.Null, "both refusal texts in the string table");
+        Assert.That(r.Notices, Is.EqualTo(keys.Select(r.Model.Tables.Common)));
+    }
+
+    [Test, GameData]
+    public void AnInstrumentOrScorePreviewHoldsTheInstrumentManagersFlag2UntilTheClose()
+    {
+        var m = LoadMusic();
+        var r = m.R;
+        bool Flag2() => m.M.HasOtherFlags(0) && !m.M.HasOtherFlags(2);
+        r.C.PreviewProduct(PremiumProduct(InstrumentItems(r).First()));
+        Assert.That(Flag2(), Is.True, "SetPreviewItem: an instrument (feature 0xac) AddFlags(2)");
+        r.C.PreviewProduct(PremiumProduct(Equip(r.Model.Tables, 2)));
+        Assert.That(m.M.HasOtherFlags(0), Is.False, "another item: RemoveFlags(2)");
+        r.C.PreviewProduct(MusicProduct(ScoreItem(r)));
+        Assert.That(Flag2(), Is.True, "a score item");
+        r.C.Close();
+        Assert.That(m.M.HasOtherFlags(0), Is.False, "the close drops it (:1222)");
     }
 
     [Test]

@@ -132,6 +132,9 @@ public partial class HudScene
         if (live != null)
         {
             c.BookMarkCount = () => live.MeratHeld.BookMarkCount;
+            c.Instruments = () => EnsureInstrumentManager(live);
+            c.Clock = () => live.ClientTick;
+            c.PlayInstrumentOpen = () => instrumentDialog is { IsClosed: false };
             c.Held = live.MeratHeld;
             if (liveShop != null) c.Purchases = liveShop.Purchases;
             c.Buyer = new Ms2.Ui.Shop.MeratBuyer

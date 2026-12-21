@@ -366,6 +366,7 @@ public sealed partial class MeratMarketDialogController
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables) { Gender = PlayerGender, Job = PlayerJob, Now = Buyer.ServerTime };
         if (!DeferRenderTargetLoad && Host?.Entity != null) Host.Invoke(Host.Entity, "loadRenderTarget");
+        HookMusicControl();   // :2671-2682
     }
 
     void ResetPreviewState()
@@ -453,7 +454,11 @@ public sealed partial class MeratMarketDialogController
         if (args.Length == 0) return;
         int slot = (int)Rt.ToNumber(args[0]);
         if (PreviewEquip.Remove(slot, out var entry) && entry.Item != null)
+        {
             AvatarPreview?.Unequip(entry.Item.Uid);
+            // :3646-3659: the previewed score or instrument's icon winds a playing preview back
+            if (MusicPlaying && previewItemData is { } d && (d.IsScoreItem || d.Type == 0x17) && entry.Item.ItemId == d.Id) RefreshMusic(false);
+        }
         ChangeModelAfterUnequip();
         PreviewChanged?.Invoke();
     }
@@ -543,7 +548,7 @@ public sealed partial class MeratMarketDialogController
         }
         SelectedProduct = product;
         PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (shown, product, 0);
-        ShowPreviewSlot(index, SlotKindOf(index, pick), product);
+        ShowPreviewSlot(index, SlotKindOf(index, pick), product, pick);
         PreviewChanged?.Invoke();
 
         Item TryOn(ItemData d) => AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn) ? worn : null;
@@ -564,7 +569,7 @@ public sealed partial class MeratMarketDialogController
             AvatarPreview?.TryOnItem(item);
             var worn = AvatarPreview?.Items.LastOrDefault() ?? item;
             PreviewEquip[slot] = (worn, product, CurrentSearchId());
-            if (OpenProductSlot(data) is { } at) ShowPreviewSlot(at.Index, at.Kind, product);
+            if (OpenProductSlot(data) is { } at) ShowPreviewSlot(at.Index, at.Kind, product, data);
         }
         PreviewChanged?.Invoke();
     }

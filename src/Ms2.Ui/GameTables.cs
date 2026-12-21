@@ -579,6 +579,22 @@ public sealed partial class GameTables
     SmartRecommendShopTable smartRecommend;
     /// <summary>CSmartRecommendShopTable (smartrecommendshoptable.cpp): table/smartrecommendshop.xml; empty without rows.</summary>
     public SmartRecommendShopTable SmartRecommend => smartRecommend ??= SmartRecommendShopTable.Load(packs);
+    string premiumShopSampleChord;
+    /// <summary>LoadSampleScore's chord (UIMeratMarketDialog @0x1413077f0): CommonResource MUSIC_SCORE_PREMIUM_SHOP_SAMPLE's
+    /// <c>&lt;ms2&gt;&lt;harmony chord&gt;</c> with spaces, line breaks and tabs removed, read on the first use; "" without it.</summary>
+    public string PremiumShopSampleChord => premiumShopSampleChord ??= ReadSampleChord(CommonResource("MUSIC_SCORE_PREMIUM_SHOP_SAMPLE"));
+
+    string ReadSampleChord(string path)
+    {
+        const string prefix = "./Data/Xml/";
+        if (packs == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return "";
+        string entry = path.Substring(prefix.Length).Replace('\\', '/').ToLowerInvariant();
+        if (!packs.Exists("Xml", entry)) return "";
+        if (GameStrings.Parse(packs.Read("Xml", entry)).Root is not { Name.LocalName: "ms2" } root) return "";
+        var chord = (string)root.Element("harmony")?.Attribute("chord") ?? "";
+        return chord.Replace(" ", "").Replace("\n", "").Replace("\t", "");
+    }
+
     InstrumentTable instruments;
     /// <summary>The instrument and instrument category tables (CInstrumentDataTable), read on the first use; empty without data.</summary>
     public InstrumentTable Instruments => instruments ??= packs == null

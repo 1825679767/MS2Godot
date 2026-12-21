@@ -14,8 +14,7 @@ namespace Ms2.Ui.Shop;
 /// non-avatar or non-zero kind is gone.
 /// STILL-OPEN: the separate preview avatars the client builds per path (the box avatar of a placeable item, the cube (2),
 /// ridee (3) and pet (4) item avatars, the mannequin body of slot 1): one avatar shows every product here, so the routing
-/// only picks the index and kind the movie is told. The music preview player (m_spSlider's maximum and the playback length
-/// m_62c, :4983-5010) is not built, so a premium instrument's slider length stays unset.
+/// only picks the index and kind the movie is told. The music player is in <c>MeratMarketDialogController.Music.cs</c>.
 /// </summary>
 public sealed partial class MeratMarketDialogController
 {
@@ -120,7 +119,8 @@ public sealed partial class MeratMarketDialogController
     /// writer (m_str28) and s_meratmarket_text_music_info of the instrument category name (GetCategoryNameById: the common
     /// text s_play_instrument_instrument_category_name_&lt;id&gt;) and the length (FUN_141b708a0 of MsToSeconds(m_n20), with
     /// seconds), shown, time "00:00"; a premium type 0x17 item with feature 0xac whose instrument has a category gets empty
-    /// texts, hidden, time "00:00".
+    /// texts, hidden, time "00:00". Both give the music slider its maximum: the length in seconds (the premium one of the
+    /// shop sample, m_62c), at least 1.
     /// </summary>
     void SetMusicInfo(AsObject data, MeratProduct product)
     {
@@ -134,12 +134,14 @@ public sealed partial class MeratMarketDialogController
             Host.Set(data, "musicInfo", Host.Obj(("title", m?.Text30 ?? ""), ("writer", m?.Text28 ?? ""),
                 ("info", CommonKey("s_meratmarket_text_music_info", category, CharacterListController.TimeSpanText(seconds, true))),
                 ("infoVisible", true), ("time", "00:00")));
+            SetMusicSliderMaximum((int)seconds);
         }
         else if (product.Kind == 0)
         {
             if (!Feature(0xac) || ProductItemData(product) is not { Type: 0x17 } d) return;
             if (Model?.Tables.Instruments.CategoryOfInstrument(d.InstrumentId) == null) return;
             Host.Set(data, "musicInfo", Host.Obj(("title", ""), ("writer", ""), ("info", ""), ("infoVisible", false), ("time", "00:00")));
+            SetMusicSliderMaximum(SampleLength / 1000);
         }
     }
 
@@ -190,18 +192,21 @@ public sealed partial class MeratMarketDialogController
         Host.RT.Guard("merat updateData", () => Host.Invoke(view, "updateData", data));
     }
 
-    /// <summary>SetPreviewItem's state (@0x1412f9320, :2716): the shown product's index and kind, then AddPreviewSlot's
-    /// ChangeModel.</summary>
-    void ShowPreviewSlot(int index, int kind, MeratProduct product)
+    /// <summary>SetPreviewItem's state (@0x1412f9320, :2716): the music wound back (ShowEquipIcons), the shown item, the
+    /// product's index and kind and the instrument manager's flag 2, then AddPreviewSlot's ChangeModel.</summary>
+    void ShowPreviewSlot(int index, int kind, MeratProduct product, ItemData d)
     {
+        RefreshMusic(true);   // ShowEquipIcons (@0x1412f7800, :2491) on every preview path before SetPreviewItem
         PreviewIndex = index;
         PreviewKind = kind;
+        SetPreviewItemFlag(d);
         ChangeModel(index, kind, product);
     }
 
-    /// <summary>ResetPreview (@0x1412f7f10): index 5, kind 7.</summary>
+    /// <summary>ResetPreview (@0x1412f7f10): no item, index 5, kind 7.</summary>
     void ResetPreviewSlot()
     {
+        previewItemData = null;
         PreviewIndex = 5;
         PreviewKind = 7;
     }

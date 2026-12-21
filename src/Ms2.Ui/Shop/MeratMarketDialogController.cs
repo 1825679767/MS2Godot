@@ -245,6 +245,7 @@ public sealed partial class MeratMarketDialogController : UiController
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
         loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
         if (pendingBannerKind != 0) OpenBanner(pendingBannerKind, pendingBannerTarget);   // :682-683
+        LoadSampleScore();   // :684
     }
 
     /// <summary>UIMeratMarketDialog::vfunc_oa0_14 (@0x1412ecf10, blue merat) and vfunc_oa0_15 (@0x1412ecfc0, red merat)
@@ -275,9 +276,12 @@ public sealed partial class MeratMarketDialogController : UiController
         if (!Gms2) Send(Held.RequestAds(2));
     }
 
-    /// <summary>The close (uimeratmarketdialog.cpp:1198-1210): ClearTabCounts, m_2f1, m_2f2 and m_2f3 cleared.</summary>
+    /// <summary>The close (uimeratmarketdialog.cpp:1198-1222): ClearTabCounts, m_2f1, m_2f2 and m_2f3 cleared; the music
+    /// preview wound back, the sample cleared and the instrument manager's flag 2 dropped.</summary>
     public override void Close()
     {
+        ResetPreviewSlot();   // ResetPreview (:1193) before Refresh7710 (:1208): kind 7, no pose
+        CloseMusic();
         base.Close();
         UnsubscribeImages();
         pendingIcons.Clear();
@@ -1225,6 +1229,7 @@ public sealed partial class MeratMarketDialogController : UiController
             starShopDirty = false;
             Host.Invoke(Host.Entity, "updateStarShop", Pc.StarPointEvent);
         }
+        if (MusicPlaying && Host?.Entity != null) TickMusic();   // :964-970
         if (!SendPending || Host?.Entity == null) return;
         SendPending = false;
         if (!SearchPending && IsShopCategory(SearchCategory)) { Send(new MeretMarketTabRequest((byte)ShopKindOf(Tab), (byte)SearchCategory)); return; }
