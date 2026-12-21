@@ -7,6 +7,8 @@ namespace Ms2.Net.Packets;
 public enum ExtensionCommand : byte {
     /// <summary>Extension bit ChannelLoad: the client's ask (no body) and the server's per-channel load.</summary>
     ChannelLoad = 1,
+    /// <summary>Extension bit WebLogin: the server's https address for the ticket (a unicode string), sent before RequestLogin.</summary>
+    WebLogin = 2,
 }
 
 /// <summary>
