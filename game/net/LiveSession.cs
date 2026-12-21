@@ -2156,6 +2156,8 @@ public partial class LiveSession : Node
             else { host = launchHost; port = launchPort; }
             if (string.IsNullOrEmpty(host) || port <= 0) { GD.PushWarning("live: no login server"); return null; }
             NoteServer(host);
+            Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(host, args.Dialect);   // the login, game and reconnect hellos read in it
+            if (Ms2.Net.ServerDialects.Current != Ms2.Net.ServerDialect.Stock) GD.Print($"live: server dialect {Ms2.Net.ServerDialects.Current}");
             string user = id, pass = password ?? "";
             string envAccount = TestHooks.Env(Hook.LIVE_ACCOUNT);
             if (!string.IsNullOrEmpty(envAccount))
@@ -5210,6 +5212,11 @@ public partial class LiveSession : Node
             {
                 bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
+            }
+            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
+            {
+                // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
+                if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
             }
             else
             {

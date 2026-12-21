@@ -503,4 +503,27 @@ public class SkillCooltimesTests
         }
         Assert.That(Alloc.Least(Window), Is.LessThanOrEqualTo(2048), "0 B per frame bar the restarted cooldown objects");
     }
+
+    [Test]
+    public void ARechargeRefundDropsTheUsesAndEndsTheCooldownAtZero()
+    {
+        // the extended dialect's 0xE009: used less the count, not below the floor; 0 used ends the cooldown; slots refresh with flags 5
+        var (c, log) = Make();
+        var row = Table().GetSkillData(110);
+        var flags = new List<int>();
+        c.SlotRefresh += f => flags.Add(f);
+        c.SetDuration(1000, 110, 3f);
+        c.SetRechargeUses(110, 2);
+        log.Clear();
+        c.Refund(new Ms2.Net.Packets.RechargeRefund(110, 1, 0));
+        Assert.That((c.RechargeUses(row), log.Count), Is.EqualTo((1, 0)), "one charge back, still cooling");
+        c.Refund(new Ms2.Net.Packets.RechargeRefund(110, 1, 1));
+        Assert.That((c.RechargeUses(row), log.Count), Is.EqualTo((1, 0)), "the floor holds it at 1");
+        c.Refund(new Ms2.Net.Packets.RechargeRefund(110, 5, 0));
+        Assert.That(c.RechargeUses(row), Is.EqualTo(0));
+        Assert.That(log, Has.Count.EqualTo(1).And.All.StartsWith("-"), "the cooldown ended at 0 used");
+        Assert.That(flags, Is.EqualTo(new[] { 5, 5, 5 }));
+        c.Refund(new Ms2.Net.Packets.RechargeRefund(999999, 1, 0));
+        Assert.That(flags, Has.Count.EqualTo(3), "a skill the table does not know is left alone");
+    }
 }
