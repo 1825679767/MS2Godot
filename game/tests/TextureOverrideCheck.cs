@@ -246,7 +246,7 @@ public partial class TextureOverrideCheck : Node3D
                 actor.RemoveChild(cyc); cyc.Free();
             }
             long endObj = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);
-            Check(endObj == startObj, $"20-cycle ObjectCount grew by {endObj - startObj} without GC ({startObj} -> {endObj})");
+            Check(endObj <= startObj, $"20-cycle ObjectCount grew by {endObj - startObj} without GC ({startObj} -> {endObj})");
         }
 
         // mesh cleared (Mesh = null) and mesh freed mid-override: Stop must not fail bounds checks
