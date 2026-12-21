@@ -450,6 +450,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public Func<(Vec3 Pos, float Heading, bool Dead)> LocalPlayer;
     /// <summary>WorldService::FUN_141bc80c0(channel): asks to change channel; false keeps the current one selected.</summary>
     public Func<int, bool> ChangeChannel = _ => false;
+    /// <summary>Server extension ChannelLoad: the channel's load percent for the dropdown word, null (the default) keeps the client's label.</summary>
+    public Func<int, int?> ChannelLoad = _ => null;
 
     /// <summary>The field's channel group name (string table 0x17), Notify's last argument; "" when the client country is 2.</summary>
     public string ChannelGroupName = "";
@@ -467,7 +469,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         {
             string label = Ms2.Formats.Options.StreamerMode.ChannelLabel($"{chPrefix} {id}", sm);   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
             if (id == f.Channel) selected = rows.Count;
-            rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
+            rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
         }
         Host.Invoke("buildChannelList", rows, selected, sm ? "" : chPrefix, Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, sm));
     }
@@ -874,7 +876,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             // BuildChannelList (uiserverlistdialog.cpp): "{0} {1}" of the channel word and the id
             string label = $"{chPrefix} {id}";   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
             if (id == f.Channel) selected = channels.Count;
-            channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
+            channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
         }
         int initW = RememberState ? SavedWidth : 0;
         int initH = RememberState ? SavedHeight : 0;

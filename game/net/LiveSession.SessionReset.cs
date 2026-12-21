@@ -61,6 +61,7 @@ public partial class LiveSession
 
         // 2. Front-end login state & account metadata
         r.Register(nameof(keptList), () => { keptList = null; keptUser = null; keptPassword = null; });
+        r.Register(nameof(ChannelLoads), () => { ChannelLoads.Clear(); lastChannelLoadAsk = long.MinValue / 2; });
         r.Register(nameof(LastLoginRefusal), () =>
         {
             LastLoginRefusal = null;

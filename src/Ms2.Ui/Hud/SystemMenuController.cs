@@ -78,6 +78,8 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
     public Func<string, string> ReplaceObjectAndValueWords = s => s;
     /// <summary>WorldService::FUN_141bc80c0(channel): asks to change channel; false keeps the current one selected.</summary>
     public Func<int, bool> ChangeChannel = _ => false;
+    /// <summary>Server extension ChannelLoad: the channel's load percent for the dropdown word, null (the default) keeps the client's label.</summary>
+    public Func<int, int?> ChannelLoad = _ => null;
 
     bool open;
 
@@ -228,7 +230,7 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
         {
             string label = Ms2.Formats.Options.StreamerMode.ChannelLabel(
                 ChannelWord + " " + c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), sm);
-            rows.Add(new Dictionary<string, object> { ["id"] = c.Id, ["label"] = label, ["labelDropdown"] = label });
+            rows.Add(new Dictionary<string, object> { ["id"] = c.Id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(c.Id)) });
             if (c.Id == CurrentChannel) selected = i;
             i++;
         }

@@ -289,6 +289,7 @@ static class Gms2Opcodes {
         [Inbound.PcBangBonus] = 0xA7,       // upstream SendOp PcBangBonus
         [Inbound.Cash] = 0xAF,              // upstream SendOp Cash
         [Inbound.SmartRecommendBilling] = 0xA2, // upstream SendOp SmartRecommendBilling
+        [Inbound.Extension] = 0x7E00,       // the server extensions opcode, the same on every profile (docs/server-extensions.md); upstream never sends it
     };
     public static readonly Dictionary<Outbound, ushort> OutboundNumbers = new() {
         [Outbound.RequestItemCreate] = 0x15,
@@ -457,5 +458,6 @@ static class Gms2Opcodes {
         [Outbound.PcBangBonus] = 0x68,      // upstream RecvOp PcBangBonus
         [Outbound.Cash] = 0x6B,             // upstream RecvOp Cash
         [Outbound.SmartRecommendBilling] = 0x65, // upstream RecvOp SmartRecommendBilling
+        [Outbound.Extension] = 0x7E00,      // the server extensions opcode, the same on every profile (docs/server-extensions.md); no upstream row: sent only after an offer, which upstream never makes
     };
 }

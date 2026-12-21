@@ -142,6 +142,7 @@ public partial class HudScene : Node, IUiStageHost
         damageShot = args.Contains(Flag.DAMAGESHOT);
         partyFixture = args.Contains(Flag.PARTY_FIXTURE);
         minimapPcsFixture = args.Contains(Flag.MINIMAP_PCS_FIXTURE);
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.CHANNEL_LOAD_FIXTURE) channelLoadFixture = int.Parse(args[i + 1]);
         groupChatFixture = args.Contains(Flag.GROUPCHAT_FIXTURE);
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.QUESTLOG) questShot = args[i + 1].Split(',').Select(int.Parse).ToArray();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.QUESTLOG_STATE) questState = args[i + 1];
@@ -972,6 +973,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>UIServerListDialog::BuildChannelList's rows for the current server (DynamicChannel kind 1: ascending, those above the field's limit left out), else just the current one.</summary>
     ChannelRow[] LiveChannels()
     {
+        if (channelLoadFixture >= 0 && Ms2Godot.Net.LiveSession.Instance == null) return new[] { new ChannelRow(1), new ChannelRow(2), new ChannelRow(3) };
         if (Ms2Godot.Net.LiveSession.Instance is not { } l || l.ChannelTabs.Count == 0) return new[] { new ChannelRow(LiveChannel()) };
         var ids = l.ChannelIds(FieldChannelGroup());
         var rows = new ChannelRow[ids.Count];
@@ -1017,6 +1019,13 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>WorldService::FUN_141bc80c0 for the dialogs' OnChangeChannel: false offline (there is no server to ask).</summary>
     static bool ChangeChannel(int channel) => Ms2Godot.Net.LiveSession.Instance?.RequestChannel(channel) ?? false;
+    /// <summary>Server extension ChannelLoad: the live session's load for a channel row, null offline or with no load (the offline
+    /// load-word shot's fixture: channels 1 to 3 busy, normal and quiet).</summary>
+    int? LiveChannelLoad(int channel) => channelLoadFixture >= 0 && Ms2Godot.Net.LiveSession.Instance == null
+        ? channel switch { 1 => 90, 2 => 50, 3 => 10, _ => null }
+        : Ms2Godot.Net.LiveSession.Instance?.ChannelLoad(channel);
+
+    int channelLoadFixture = -1;        // --channel-load-fixture N: offline channels 1-3 with a load each; 1 opens the minimap's channel list
 
     /// <summary>A notice by common string id: OnServerEnter's 0x2d7 is a chat line (FUN_1412751b0(text, 0x14)); the
     /// refusals of FUN_141bc80c0 are system notices (FUN_141275260(id, 1, 1)).</summary>
@@ -1047,11 +1056,13 @@ public partial class HudScene : Node, IUiStageHost
             CurrentChannel = LiveChannel(),
             Channels = LiveChannels(),
             ChangeChannel = ChangeChannel,
+            ChannelLoad = LiveChannelLoad,
             RedCircle = agreementReminder,   // m_198, kept by SetRedCircle (the dialog is made on each open here)
         };
         c.SelectCharacter += () => SystemMenuSelectCharacter?.Invoke();
         c.GameExit += () => ShowGameExitBox(commonStrings);
         var live = Ms2Godot.Net.LiveSession.Instance;
+        live?.RequestChannelLoad();   // server extension ChannelLoad: the answer rebuilds the open list through ChannelsChanged
         c.FieldId = () => live?.FieldId;
         c.DungeonName = MenuDungeonName;
         c.RoomHasRevivalLimit = () => live != null && live.DungeonRoomId != 0 && dungeonRooms?.GetRoom(live.DungeonRoomId) is { DefaultRevivalLimitCount: > 0 };
@@ -1305,16 +1316,19 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>A scripted click on one of the system menu movie's named children (the centre of its bounds), for proof
     /// runs; <paramref name="row"/> clicks that row of a list's renderers instead.</summary>
-    public void ClickSystemMenu(string name, int row = -1)
+    public void ClickSystemMenu(string name, int row = -1) => ClickMovie(systemMenuMovie, name, row);
+
+    /// <summary>A shot's click on the movie's named child (a list's row when <paramref name="row"/> is set), the pointer then leaving.</summary>
+    static void ClickMovie(MovieDialog movie, string name, int row = -1)
     {
-        if (systemMenuMovie == null) return;
-        var h = systemMenuMovie.Host;
+        if (movie == null) return;
+        var h = movie.Host;
         object target = h.Child(name);
         if (target != null && row >= 0) target = h.Invoke(target, "getRendererAt", row);
-        if (target is not Ms2.Avm2.Flash.AsDisplayObject d) { GD.PushWarning($"system menu: no {name} {row}"); return; }
+        if (target is not Ms2.Avm2.Flash.AsDisplayObject d) { GD.PushWarning($"shot click: no {name} {row}"); return; }
         var b = d.GetBounds(null);
-        systemMenuMovie.Player.Click(b.X + b.W / 2, b.Y + b.H / 2);
-        systemMenuMovie.Player.MouseMove(0, 0);       // the pointer leaves the menu, as after a hand click (no hover state in a shot)
+        movie.Player.Click(b.X + b.W / 2, b.Y + b.H / 2);
+        movie.Player.MouseMove(0, 0);       // the pointer leaves the movie, as after a hand click (no hover state in a shot)
     }
 
     // ---- top bar: uiupperhuddialog run by its own ActionScript, UIUpperHudDialog's C++ side as UpperHudController ------
@@ -2128,6 +2142,7 @@ public partial class HudScene : Node, IUiStageHost
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
             LocalPlayer = LocalMinimapPlayer,
             ChangeChannel = ChangeChannel,
+            ChannelLoad = LiveChannelLoad,
             ChannelGroupName = menuGroup,
             PingAllowed = pingAllowed,
             Send = live != null ? live.SendMinimapPing : null,
@@ -7942,6 +7957,7 @@ public partial class HudScene : Node, IUiStageHost
         if (optionShot >= 0 && frames == 200) OpenGameOption(optionShot);
         if (sysmenuShot >= 1 && frames == 230) ClickSystemMenu("m_selectChannel");
         if (sysmenuShot >= 2 && frames == 240) ClickSystemMenu("m_channel");
+        if (channelLoadFixture == 1 && frames == 240) ClickMovie(minimap, "m_channel");
         if (msgboxShot == 1 && frames == 200) Escape();
         if (msgboxShot == 1 && frames == 230) ClickSystemMenu("m_exitGame");
         if (msgboxShot == 2 && frames == 230) optionDialog?.OpenResetBox();               // the movie's OnInit (Defaults)

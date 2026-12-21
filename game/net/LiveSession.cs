@@ -2166,14 +2166,18 @@ public partial class LiveSession : Node
             string machinePath = ticket != null ? ProjectSettings.GlobalizePath("user://machine-id") : null;
             ServerListAnswer listed;
             using (var first = new TcpTransport())
+            {
                 listed = await new LoginClient(first)
                 {
                     Ticket = ticket, MachineIdPath = machinePath,
                     OnVersionResult = ShowVersionResultBox,
                     OnWaitingTicketUpdate = n => ShowWaitingTicketBox(n, first),
                 }.ServerListAsync(host, port, user + "KR", pass, machine);
+                if (LogPackets) GD.Print($"live: login extensions {DescribeExtensions(first.Session)}, channel load {DescribeLoad(listed.ChannelLoad)}");
+            }
             if (listed.Refusal is { } refused) { GD.PushWarning($"live: login refused, state {refused.State} {refused.Message}"); LastLoginRefusal = refused; return null; }
             var list = keptList = listed.List;
+            if (listed.ChannelLoad != null) ChannelLoads.Set(listed.ChannelLoad); else ChannelLoads.Clear();
             keptUser = user; keptPassword = pass;
             // ReceiveServerList ends with the login name into the options (uiserverlistdialog.cpp:342), kept or cleared by the save id box
             GameOptions.RememberUserName(user);
@@ -5185,6 +5189,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.GameToLogin)) OnGameToLogin(GameToLogin.Read(p.Reader()));
             else if (game.Is(p, Inbound.GameToGame)) OnGameToGame(GameToGame.Read(p.Reader()));
             else if (game.Is(p, Inbound.DynamicChannel)) OnDynamicChannel(DynamicChannelMessage.Read(p.Reader()));
+            else if (game.Is(p, Inbound.Extension)) OnExtension(p);
             else if (game.Is(p, Inbound.Gvg)) OnGvg(p);
             else if (HandleSessionPacket(p)) { }
             else if (game.Is(p, Inbound.Reconnect) || game.Is(p, Inbound.ReconnectUnk) || game.Is(p, Inbound.FinalizeReconnect)) { }   // handled on the session's network loop

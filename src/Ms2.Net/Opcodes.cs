@@ -288,6 +288,7 @@ public enum Inbound : ushort {
     PcBangBonus = 0xA5,         // RecvOp PcBangBonus (commonfiles/opcodes.h): UIPcBangDialog::OnPacket @0x141323f40 (uipcbangdialog.cpp:269); GMS2 0xA7
     Cash = 0xAD,                // RecvOp Cash (commonfiles/opcodes.h): CCashMarketMan::OnCash @0x140b06020 (networkservice.cpp:694, cashinventorybag.cpp:304); GMS2 0xAF
     SmartRecommendBilling = 0xA0, // RecvOp SmartRecommendBilling (commonfiles/opcodes.h): UISmartRecommendBillingDialog::vfunc_79 @0x14134cbd0 (uismartrecommendbillingdialog.cpp:145); GMS2 0xA2
+    Extension = 0x7E00,         // not the original client's: the server extensions opcode (docs/server-extensions.md), command byte first; only a server whose hello offered extensions sends it
 }
 
 public enum Outbound : ushort {
@@ -463,4 +464,5 @@ public enum Outbound : ushort {
     PcBangBonus = 0x67,     // SendOp::PcBangBonus: UIPcBangDialog (uipcbangdialog.cpp:257, 389, 581, 699) and UIUpperHudDialog (uiupperhuddialog.cpp:499); GMS2 0x68
     Cash = 0x6A,            // SendOp::Cash: CCashMarketMan::SendCashMode0..7 (cashinventorybag.cpp:332-415); GMS2 0x6B
     SmartRecommendBilling = 0x64, // SendOp::SmartRecommendBilling: UISmartRecommendBillingDialog::vfunc_28 OnConfirm (uismartrecommendbillingdialog.cpp:201); GMS2 0x65
+    Extension = 0x7E00,         // not the original client's: the server extensions opcode (docs/server-extensions.md); sent only on a connection that agreed on the extension it carries
 }

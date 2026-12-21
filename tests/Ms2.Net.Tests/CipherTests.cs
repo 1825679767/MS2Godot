@@ -15,7 +15,8 @@ public sealed class FakeServer {
 
     readonly ProtocolProfile profile;
     /// <param name="gms2">the hello says version 12 and the frames use the GMS2 opcode numbers</param>
-    public FakeServer(uint siv, uint riv, bool gms2 = false) {
+    /// <param name="offer">a server with extensions: the offer block after the hello's 19 bytes (docs/server-extensions.md)</param>
+    public FakeServer(uint siv, uint riv, bool gms2 = false, ExtensionSet? offer = null) {
         uint ver = gms2 ? 12u : Version;
         profile = gms2 ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
         Send = new MapleCipher.Encryptor(ver, siv, Block);
@@ -23,6 +24,7 @@ public sealed class FakeServer {
         var w = new ByteWriter();
         w.WriteShort((short) profile.Number(Inbound.RequestVersion));
         w.WriteInt((int) ver); w.WriteInt((int) riv); w.WriteInt((int) siv); w.WriteInt((int) Block); w.WriteByte(2);
+        if (offer is { } o) ExtensionBlock.Write(w, o);
         var f = Send.WriteHeader(w.Buffer, 0, w.Length); // plain, and it advances the send iv like the real server
         HelloFrame = f.Buffer.AsSpan(0, f.Length).ToArray();
     }
