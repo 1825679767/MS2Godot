@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>a worn body takes off and puts on an outfit (the idle-effect staff 15200152, a coat, the kfm pilot helmet, the moon rabbit
 /// cape with its idle swoosh, the toy tube) Cycles times (Reapply, the put-on / put-off path): the engine's node and object counts
-/// and the live managed wrappers are back where they were; a warm put-on / put-off pair allocates under AllocKb;</item>
+/// and the live managed wrappers are back where they were; a warm put-on / put-off pair allocates under AllocKb, and a warm
+/// put-on reads no effect nif model again (EffectNif.ModelsRead: the staff's and the cape's idle nifs come from the cache);</item>
 /// <item>the same body dressed again with Apply Cycles times, half of them bare: the counts are back too, and the bare body shows
 /// the body meshes a fresh bare body shows (the coat's hidden ones come back);</item>
 /// <item>a kfm weapon (the first fishing rod's held model, with its End_Point01 bone) put off with Reapply and taken off by an
@@ -45,9 +46,9 @@ public partial class EquipLeakCheck : Node
     };
     const int Cycles = 20;
     const int Bodies = 10;
-    /// <summary>The ceiling of a warm put-off / put-on of the outfit, about 15% over the most measured (2202-2264 KB; the cape's
-    /// idle nif effect 1.3-1.7 MB of it, EffectNif.Build reading the effect nif's model per instance: lower it when that is cached).</summary>
-    const long AllocKb = 2600;
+    /// <summary>The ceiling of a warm put-off / put-on of the outfit, about 15% over the most measured (936-985 KB; 2202-2264 KB
+    /// while EffectNif.Build read the effect nif's model per instance, the cape's idle nif effect 1.3-1.7 MB of it).</summary>
+    const long AllocKb = 1100;
     static readonly StringName EndPoint = "End_Point01";
     static readonly bool Verbose = OS.GetEnvironment("MS2_LEAK_VERBOSE") == "1";
 
@@ -90,6 +91,7 @@ public partial class EquipLeakCheck : Node
     {
         var v = Dressed(Vector3.Zero);
         for (int i = 0; i < 2; i++) { applier.Reapply(v, Worn(false)); await Frames(2); applier.Reapply(v, Worn(true)); await Frames(2); }   // warm the caches
+        int modelsRead = Ui.EffectNif.ModelsRead;
         long bytes = GC.GetAllocatedBytesForCurrentThread();
         applier.Reapply(v, Worn(false)); applier.Reapply(v, Worn(true));
         bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
@@ -110,7 +112,16 @@ public partial class EquipLeakCheck : Node
         // how long the collections took
         applier.Reapply(v, Worn(false));
         var a = await Take();
-        for (int i = 0; i < Cycles; i++) { applier.Reapply(v, Worn(true)); await Frames(2); applier.Reapply(v, Worn(false)); await Frames(2); }
+        long ticks = 0;
+        for (int i = 0; i < Cycles; i++)
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            applier.Reapply(v, Worn(true));
+            ticks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            await Frames(2); applier.Reapply(v, Worn(false)); await Frames(2);
+        }
+        GD.Print($"equip leak: outfit put-on {ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / Cycles:F2} ms (mean of {Cycles})");
+        if (Ui.EffectNif.ModelsRead != modelsRead) fails.Add($"warm put-ons read {Ui.EffectNif.ModelsRead - modelsRead} effect nif models again");
         var b = await Take();
         Compare($"put off / on x{Cycles}", a, b, fails);
         v.Free();
