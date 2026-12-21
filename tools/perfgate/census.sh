@@ -17,10 +17,13 @@
 #     CASE: tria_walk tria_spot mobs42 boss3 slime5 bf_empty (the default: all six); also tria_spot2 slime1 dg_empty
 #           bb10 br10 (10 of one heavy boss: Black Bean, Blue Rook); town50 (a town crowd of 50 other players: both
 #           genders, every job, starter looks; idle, walking and casting, emotions; MS2_CENSUS_ANIM picks the animation mode)
+#           town50_far (the same crowd 2200-2600 from the PC, past the far update distance), bb10_far br10_far (bb10 and
+#           br10 2300 in front of the PC)
 #   Data: MS2_DATA / MS2_NIFXML from the environment, else game/local.cfg, else the game's user settings.cfg [paths].
 #   Display: the session's own (DISPLAY / WAYLAND_DISPLAY); CENSUS_DISPLAY_DRIVER=x11 or wayland picks Godot's display driver
 #   (default: Godot's own choice, as the game starts).
 #   CENSUS_ARGS: more Godot options for every case, e.g. "--render-thread safe" (docs/render-thread.md).
+#   CENSUS_USER_ARGS: more game options (after --) for every case, e.g. "--update-far-every-frame" (the far gate off: A/B).
 #
 # Writes OUT_DIR/census.md: per case the frame time, the GPU time, the render thread's CPU time, the scene's process span and
 # the main thread's on-CPU, user and kernel time per frame (Linux /proc), draw calls and video memory. The columns are
@@ -100,18 +103,22 @@ driver=(); [ -n "${CENSUS_DISPLAY_DRIVER:-}" ] && driver=(--display-driver "$CEN
 trap 'echo "census: interrupted" >&2; exit 130' INT
 t0=$SECONDS failed=0
 read -r -a census_args <<< "${CENSUS_ARGS:-}"
+read -r -a census_user_args <<< "${CENSUS_USER_ARGS:-}"
 for c in $cases; do
-  field= npcs= walk= fx= pos= rem= crowd= step=220 near=300
+  field= npcs= walk= fx= pos= rem= crowd= step=220 near=300 radius=250
   case $c in
     tria_walk)  field=02000001_tw_tria walk=1 ;;
     tria_spot)  field=02000001_tw_tria pos=-100,-1025,3001 ;;
     tria_spot2) field=02000001_tw_tria pos=-1025,-100,3001 ;;
     tria_crowd) field=02000001_tw_tria rem=20 ;;
     town50)     field=02000001_tw_tria rem=50 crowd=1 ;;
+    town50_far) field=02000001_tw_tria rem=50 crowd=1 radius=2200 ;;
     mobs42)     field=02000290_bf npcs=24000401:12,24000402:10,24000403:10,24000404:10 fx=4 step=200 ;;
     boss3)      field=02200001_dg npcs=23000101:1,23000400:1,21420102:1 step=520 near=500 ;;
     bb10)       field=02200001_dg npcs=23000101:10 step=520 near=500 ;;
     br10)       field=02200001_dg npcs=23000400:10 step=520 near=500 ;;
+    bb10_far)   field=02200001_dg npcs=23000101:10 step=520 near=2300 ;;
+    br10_far)   field=02200001_dg npcs=23000400:10 step=520 near=2300 ;;
     slime1)     field=02000290_bf npcs=24000405:1 near=500 ;;
     slime5)     field=02000290_bf npcs=24000405:5 step=520 near=500 ;;
     bf_empty)   field=02000290_bf ;;
@@ -120,9 +127,9 @@ for c in $cases; do
   esac
   L=$out/$c
   MS2_CENSUS=$c MS2_CENSUS_NPCS=$npcs MS2_CENSUS_WALK=$walk MS2_CENSUS_FX=$fx MS2_CENSUS_REMOTES=$rem MS2_CENSUS_CROWD=$crowd MS2_CENSUS_POS=$pos MS2_CENSUS_STEP=$step \
-    MS2_CENSUS_NEAR=$near MS2_CENSUS_SHOT=$L.png \
+    MS2_CENSUS_NEAR=$near MS2_CENSUS_RADIUS=$radius MS2_CENSUS_SHOT=$L.png \
     timeout --foreground 600 "$exe" --log-file "$L.log" "${driver[@]}" --rendering-driver vulkan --audio-driver Dummy \
-      --resolution 1280x720 --disable-vsync "${census_args[@]}" -- --field $field --options-file "$opts" > "$L.out" 2>&1
+      --resolution 1280x720 --disable-vsync "${census_args[@]}" -- --field $field --options-file "$opts" "${census_user_args[@]}" > "$L.out" 2>&1
   rc=$?
   ts_re='(\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\] )?'
   if ! grep -q -E "^${ts_re}census-summary $c " "$L.log" 2>/dev/null; then echo "census: $c FAILED rc $rc ($L.log)"; failed=$((failed + 1))

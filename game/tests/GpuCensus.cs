@@ -6,10 +6,12 @@
 //   MS2_CENSUS_WALK=1             the PC walks a fixed square
 //   MS2_CENSUS_FX=n               n skill effects near the PC on a loop
 //   MS2_CENSUS_GLOW_AB=1          effect glow lights (path tracing, option on) shown and hidden in turns per window
+//   MS2_CENSUS_FAR_AB=1           the far update gate (OffscreenAnimation.SkipFar) on and off in turns per window
 //   MS2_CENSUS_REMOTES=n          n other players (the PC's offline look) through a RemoteLayer, each walking a circle round
 //                                 the PC (a walk record every 6 frames) with a normal attack cast every 120 (the perf gate's
 //                                 remotes traffic), on the ground below each point (a downward ray per walk step, cast at
 //                                 spawn; a fixed height walks them through the terrain, which a server never sends)
+//   MS2_CENSUS_RADIUS=r           the remotes' circles' smallest radius (default 250; the five circles are r..r+400)
 //   MS2_CENSUS_WEAR=id:SLOT,...   items the remotes wear over their look, each in place of that slot's (11800015:MT a cape,
 //                                 10200055:HR a pony hair: chain items for the ShowPhysx A/B); every window then prints a
 //                                 census-chain line (the chain swings under the remotes, their runs, ms and managed bytes a frame)
@@ -80,6 +82,7 @@ public sealed partial class GpuCensus : Node
     static bool hooked;
 
     Field field;
+    World.OffscreenAnimation anims;
     Player player;
     NpcLayer npcs;
     RenderProbe probe;
@@ -90,6 +93,8 @@ public sealed partial class GpuCensus : Node
     int shimmerFrames;
     // MS2_CENSUS_GLOW_AB=1: the path tracer's effect glow lights shown and hidden in turns, one window each
     readonly bool glowAb = Env("MS2_CENSUS_GLOW_AB") == "1";
+    // MS2_CENSUS_FAR_AB=1: the far update gate on and off in turns, one window each (an A/B under the same load)
+    readonly bool farAb = Env("MS2_CENSUS_FAR_AB") == "1";
     readonly List<int> ids = new();
     readonly Dictionary<int, int[]> skillSeqs = new();
     readonly Dictionary<int, (Vector3S pos, short rot)> placed = new();
@@ -326,9 +331,12 @@ public sealed partial class GpuCensus : Node
         return float.IsNaN(z) ? p : new System.Numerics.Vector3(p.X, p.Y, z);
     }
 
+    // MS2_CENSUS_RADIUS: the remotes' smallest circle (default 250; 2200 puts every one past the distant-update line)
+    readonly float remoteRadius = EnvI("MS2_CENSUS_RADIUS", 250);
+
     System.Numerics.Vector3 Flat(int i, int count, int step)
     {
-        float r = 250 + i % 5 * 100, a = i * MathF.Tau / count + step * 60f / r;
+        float r = remoteRadius + i % 5 * 100, a = i * MathF.Tau / count + step * 60f / r;
         return remoteHome + new System.Numerics.Vector3(r * MathF.Cos(a), r * MathF.Sin(a), 0);
     }
 
@@ -495,6 +503,13 @@ public sealed partial class GpuCensus : Node
         double wallMs = System.Diagnostics.Stopwatch.GetElapsedTime(wall).TotalMilliseconds / Win; wall = System.Diagnostics.Stopwatch.GetTimestamp();
         GD.Print($"census {name} w{n / Win} wall ms {wallMs:F2} frame ms {ms / Win:F2} max {maxMs:F1} process ms {procMs / Win:F2} physics ms {physMs / Win:F2} (per-second max) span ms {spanMs / Win:F2} physics span ms {pspanMs / Win:F2} ticks {pticks} | {probe.Line()}");
         GD.Print($"census-glue {name} w{n / Win} {glue.Line(Win)}");
+        // the field's animation players: registered, stopped (unseen or far) and far (updated once per SkipInterval)
+        anims ??= field.GetChildren().OfType<World.FieldContents>().FirstOrDefault()?.Animations;
+        if (anims != null)
+        {
+            GD.Print($"census-far {name} w{n / Win} gate {(anims.SkipFar ? "on" : "off")} players {anims.Count} stopped {anims.PausedCount} far {anims.FarCount} span {spanMs / Win:F3} process {procMs / Win:F3} frame {ms / Win:F2}");
+            if (farAb) anims.SkipFar = !anims.SkipFar;
+        }
         if (chainAb && remotes != null)
         {
             // the remotes' chain swings (ShowPhysx on other PCs, EquipApplier.OtherPcPhysxShown): none when it is off

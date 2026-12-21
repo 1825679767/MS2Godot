@@ -86,6 +86,10 @@ public sealed class FieldData
     /// to the constants' CameraExtraDistance by WorldService::GetPlayerHeight (@0x141bd4120, worldservice_1.cpp:7258-7267)
     /// only while the own pc is in cube mode.</summary>
     public float CameraExtraDistance;
+    /// <summary>&lt;ui isNoSkipFrame&gt; (CFieldDataCli m_bNoSkipFrame +0x1f0, default false, fielddatacli.cpp:72,236): set, the
+    /// field's actors update their pose every frame at any distance. WorldService::FUN_141bbc4e0 (worldservice_1.cpp:625-631)
+    /// passes its negation to FUN_141bd3c00, which turns every GameObject's CMeshUpdateGate on or off (GameObject::vfunc_47).</summary>
+    public bool NoSkipFrame;
     /// <summary>&lt;property skillUseDisable&gt;: a comma list of skill main types, each a bit of m_nSkillUseDisableMask (fielddata.cpp:707).</summary>
     public uint SkillUseDisableMask;
     /// <summary>&lt;property capacity&gt; (CFieldData m_nCapacity, default 0; fielddata.cpp:667, GetCapacity @0x1403757c0, :870).</summary>
@@ -288,6 +292,7 @@ public sealed class FieldData
         o.AutoFindTaxiStation = QueryInt(ui, "autoFindTaxiStation", 1) != 0;
         o.ApplyCameraOption = QueryInt(ui, "applyCameraOption", 1) != 0;
         if (ui != null) Read(ui, "cameraExtraDistance", ref o.CameraExtraDistance);
+        o.NoSkipFrame = BoolAttr(ui, "isNoSkipFrame", false);
         o.MapType = QueryInt(prop, "mapType", 0);
         if (env.Element("indoor") is { } indoor) o.IndoorMask = 1 << QueryInt(indoor, "type", 0);
         o.Capacity = QueryInt(prop, "capacity", 0);
