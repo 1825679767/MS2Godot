@@ -308,26 +308,24 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// False when the movie is not up or has no such tab.</summary>
     public bool ShowTab(int tabIndex)
     {
-        var e = Host?.Entity;
-        if (e == null || Host.Get(e, "m_tabInstance") is not AsArray tabs) return false;
-        int start = 1;
-        for (int g = 0; g < tabs.Items.Count; g++)
+        if (!MovieNav(tabIndex, out int group, out int category)) return false;
+        OpenMovieTab(group, category);
+        return true;
+    }
+
+    /// <summary>Selects page list entry <paramref name="group"/> and its category <paramref name="category"/> as the
+    /// clicks do: onOption, then onCategory past the group's first tab.</summary>
+    void OpenMovieTab(int group, int category)
+    {
+        var e = Host.Entity;
+        Host.Set(Host.Get(e, "m_option"), "selectedIndex", group);
+        Host.Invoke(e, "onOption", (object)null);
+        var catBar = Host.Get(e, "m_category");
+        if (category > 0 && !Rt.IsNullish(catBar) && Rt.ToInt32(Host.Get(catBar, "selectedIndex")) != category)
         {
-            int n = (tabs.Items[g] as AsArray)?.Items.Count ?? 0;   // an own entry holds its one slot (null until built)
-            if (tabIndex >= start + n) { start += n; continue; }
-            if (tabIndex < start) return false;
-            Host.Set(Host.Get(e, "m_option"), "selectedIndex", g);
-            Host.Invoke(e, "onOption", (object)null);
-            int category = tabIndex - start;
-            var catBar = Host.Get(e, "m_category");
-            if (category > 0 && !Rt.IsNullish(catBar) && Rt.ToInt32(Host.Get(catBar, "selectedIndex")) != category)
-            {
-                Host.Set(catBar, "selectedIndex", category);
-                Host.Invoke(e, "onCategory", (object)null);
-            }
-            return true;
+            Host.Set(catBar, "selectedIndex", category);
+            Host.Invoke(e, "onCategory", (object)null);
         }
-        return false;
     }
 
     /// <summary>Hooks every AnimationDropDownMenu on <paramref name="tabIndex"/> so opening any dropdown raises its
@@ -1511,11 +1509,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     bool MovieNav(int tabIndex, out int group, out int category)
     {
         group = category = -1;
-        if (Host?.Entity == null || Host.Get(Host.Entity, "m_tabInstance") is not AsArray tabs) return false;
+        if (tabIndex < 1 || Host?.Entity == null || Host.Get(Host.Entity, "m_tabInstance") is not AsArray tabs) return false;
         int start = 1;
         for (int g = 0; g < tabs.Items.Count; g++)
         {
-            int n = (tabs.Items[g] as AsArray)?.Items.Count ?? 0;
+            int n = (tabs.Items[g] as AsArray)?.Items.Count ?? 0;   // an own entry holds its one slot (null until built)
             if (tabIndex < start + n) { group = g; category = tabIndex - start; return true; }
             start += n;
         }
@@ -1544,14 +1542,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (hit.TabIndex != Dialog.Tab)
         {
             if (!MovieNav(hit.TabIndex, out int group, out int category)) return;
-            Host.Set(Host.Get(e, "m_option"), "selectedIndex", group);
-            Host.Invoke(e, "onOption", (object)null);
-            var catBar = Host.Get(e, "m_category");
-            if (category > 0 && !Rt.IsNullish(catBar) && Rt.ToInt32(Host.Get(catBar, "selectedIndex")) != category)
-            {
-                Host.Set(catBar, "selectedIndex", category);
-                Host.Invoke(e, "onCategory", (object)null);
-            }
+            OpenMovieTab(group, category);
         }
         ScrollToRow(hit.TabIndex, hit.Control);
         if (pendingJumpControl == null)

@@ -966,6 +966,48 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>A search pick on a page after one of our own pages that has not been opened yet (its tab is built on its first
+    /// open) lands on the searched page: the unbuilt entry keeps its one tab slot in m_tabInstance, and search and
+    /// <see cref="GameOptionController.ShowTab"/> take the same page list walk.</summary>
+    [Test]
+    [GameData]
+    public void SearchPickPastAnUnbuiltOwnPageOpensTheSearchedPage()
+    {
+        var store = new Store();
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Dialog.AddOwnPage(new AccessibilityOptionPage(store));
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        });
+        void Tick(int n = 5) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        var evCls = h.RT.GetClass("flash.events.Event");
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var hits = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+        var dp = h.Get(hits, "dataProvider");
+        h.Set(input, "text", "path tracing");
+        h.Invoke(input, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+        Tick(2);
+        int at = -1;
+        for (int i = 1; i < Rt.ToInt32(h.Get(dp, "length")); i++)
+            if (Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", i), "label")).EndsWith(": Path tracing")) at = i;
+        Assert.That(at, Is.GreaterThan(0), "the Experimental row is found before either own page was opened");
+        Assert.That(host.Dialog.Tab, Is.Not.EqualTo(13).And.Not.EqualTo(14));
+        var accGroup = (AsArray)((AsArray)h.Get(h.Entity, "m_tabInstance")).Items[5];
+        Assert.That(accGroup.Items.Count == 1 && accGroup.Items[0] == null, Is.True, "Accessibility is still unbuilt: one empty slot");
+
+        h.Set(hits, "selectedIndex", at);
+        h.Invoke(hits, "dispatchEvent", h.RT.Construct(evCls, new object[] { "change" }));
+        Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(14), "the Experimental page opened, not the unbuilt Accessibility page before it");
+        Assert.That(host.Dialog.GetPageByIndex(host.Dialog.Tab), Is.InstanceOf<ExperimentalOptionPage>());
+
+        Assert.That(host.Movie.ShowTab(13), Is.True);
+        Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(13), "ShowTab takes the same walk");
+        Assert.That(host.Movie.ShowTab(0), Is.False, "no tab 0");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The hit list reopened while its close tween still runs (a new query typed right after closing it) shows
     /// only the new hits: AnimationDropDownMenu drops the old list only when its "_hide" ends, so without ending that
     /// hide first the old rows stay drawn under the new ones and the late end then takes the new list away.</summary>
