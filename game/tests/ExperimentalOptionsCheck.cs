@@ -943,6 +943,10 @@ public partial class ExperimentalOptionsDriver : Node
         if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
             || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
             Fail("simple: settings backup buttons missing on the Graphics tab in lobby mode");
+        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_bugReportCopy", -1))
+            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_openLogFolder", -1)))
+            Fail("simple: bug report buttons missing on the Graphics tab in lobby mode");
+        CheckBugReportActions();
         c.SetSelected(Control("rt_shadows"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple", new Dictionary<string, bool> { ["rt_shadows"] = true });
@@ -1112,5 +1116,30 @@ public partial class ExperimentalOptionsDriver : Node
         if (fail != null) Fail(fail);
         GD.Print($"experimental options: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
         GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>Interface > Client's bug report buttons through the real store: the copied text has the system lines and
+    /// no home folder or account; the folder buttons ask the shell to open the screenshot and log folders.</summary>
+    void CheckBugReportActions()
+    {
+        var store = new ExperimentalOptions();
+        store.InvokeAction("bug_report_copy");
+        string t = BugReportInfo.LastText;
+        foreach (var key in new[] { "build: ", "os: ", "gpu: ", "driver: ", "render: ", "data: ", "screen mode: ", "window: ", "ui scale: " })
+            if (!t.Contains("\n" + key) && !t.StartsWith(key, System.StringComparison.Ordinal)) Fail($"bug report: no \"{key.Trim()}\" line");
+        string home = System.Environment.GetEnvironmentVariable("HOME");
+        if (!string.IsNullOrEmpty(home) && home.Length > 1 && t.Contains(home)) Fail("bug report: the text holds the home folder");
+        if (t.Contains("map: ") || t.Contains("log:")) Fail("bug report: field or log lines in the system text");
+        if (DisplayServer.ClipboardGet() != t) Fail("bug report: the clipboard does not hold the text");
+        GD.Print("experimental options: bug report text\n" + t);
+        string shellLog = Ms2Godot.TestHooks.Env(Ms2Godot.Hook.SHELL_OPEN_LOG);
+        if (string.IsNullOrEmpty(shellLog)) { GD.Print("experimental options: MS2_SHELL_OPEN_LOG unset, folder buttons not run"); return; }
+        int before = System.IO.File.Exists(shellLog) ? System.IO.File.ReadAllLines(shellLog).Length : 0;
+        store.InvokeAction("open_screenshot_folder");
+        store.InvokeAction("open_log_folder");
+        var lines = System.IO.File.Exists(shellLog) ? System.IO.File.ReadAllLines(shellLog) : System.Array.Empty<string>();
+        if (lines.Length != before + 2) { Fail($"bug report: folder buttons wrote {lines.Length - before} shell opens, want 2"); return; }
+        if (lines[before] != BugReportInfo.ScreenshotFolderPath()) Fail("bug report: screenshot folder opened " + System.IO.Path.GetFileName(lines[before]));
+        if (!System.IO.Directory.Exists(lines[before + 1])) Fail("bug report: the log folder does not exist");
     }
 }

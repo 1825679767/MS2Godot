@@ -411,7 +411,7 @@ public class GameOptionTests
                 h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
             }
         }
-        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings", "export_house_layout", "import_house_layout", "clear_house_layout" }));
+        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "export_house_layout", "import_house_layout", "clear_house_layout" }));
         Assert.That(h.RT.Errors, Is.Empty, "visiting all tabs with port-added rows must produce no AS3 runtime errors");
 
         // Cancel on Graphics: the change is dropped, nothing stored
@@ -524,7 +524,7 @@ public class GameOptionTests
         }
         var sb = h.Get(h.Entity, "m_scrollBar");
 
-        // Interface (Game -> cat 1): scrolls to m_importSettings at bottom
+        // Interface (Game -> cat 1): scrolls to the Client section's last button at the bottom
         Select(0, 1);
         var ifaceTab = h.Invoke(h.Entity, "getTabComponent", 2);
         Assert.That(Rt.ToNumber(h.Get(ifaceTab, "height")), Is.GreaterThan(524), "Interface tab exceeds 524px");
@@ -532,9 +532,10 @@ public class GameOptionTests
         h.Set(sb, "position", 10000.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double ifaceTabY = Rt.ToNumber(h.Get(ifaceTab, "y"));
-        var importBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1);
-        Assert.That(importBtn, Is.Not.Null, "m_importSettings button present on Interface");
-        Assert.That(ifaceTabY + Rt.ToNumber(h.Get(importBtn, "y")), Is.InRange(0, 505), "scrolling brings m_importSettings into view");
+        Assert.That(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1), Is.Not.Null, "m_importSettings button present on Interface");
+        var lastBtn = h.Invoke(h.Entity, "getTabChild", "m_clearHouseLayout", -1);
+        Assert.That(lastBtn, Is.Not.Null, "m_clearHouseLayout, the Client section's last button, present on Interface");
+        Assert.That(ifaceTabY + Rt.ToNumber(h.Get(lastBtn, "y")), Is.InRange(0, 505), "scrolling brings the last Client button into view");
         var motionDd = h.Invoke(h.Entity, "getTabChild", "m_windowAnimation", -1);
         var snapBox = h.Invoke(h.Entity, "getTabChild", "m_windowEdgeSnap", -1);
         Assert.That(Rt.ToNumber(h.Get(motionDd, "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(snapBox, "x")) + 120.0),

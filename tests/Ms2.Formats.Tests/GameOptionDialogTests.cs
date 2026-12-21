@@ -3262,6 +3262,9 @@ public class GameOptionDialogTests
             ["update_check"] = OwnOptionTab.Interface,
             ["export_settings"] = OwnOptionTab.Interface,
             ["import_settings"] = OwnOptionTab.Interface,
+            ["bug_report_copy"] = OwnOptionTab.Interface,
+            ["open_screenshot_folder"] = OwnOptionTab.Interface,
+            ["open_log_folder"] = OwnOptionTab.Interface,
             ["export_house_layout"] = OwnOptionTab.Interface,
             ["import_house_layout"] = OwnOptionTab.Interface,
             ["clear_house_layout"] = OwnOptionTab.Interface,
@@ -3359,19 +3362,21 @@ public class GameOptionDialogTests
         // Experimental and never on two tabs at once; outside the lobby it is back under Interface > Client only.
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
         var backup = new[] { "m_exportSettings", "m_importSettings" };
+        var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
         foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
             d.ExtrasOf(tab).SetSimpleMode(true);
-        Assert.That(HeadersOf(OwnOptionTab.Graphics).Last(), Is.EqualTo("Settings backup"));
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup), "lobby: backup on Graphics");
+        Assert.That(HeadersOf(OwnOptionTab.Graphics).TakeLast(2), Is.EqualTo(new[] { "Settings backup", "Bug report" }));
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup.Concat(bugReport)), "lobby: backup and bug report on Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "lobby: not on Interface");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Experimental)), Is.Empty, "lobby: not on Experimental");
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }));
         foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
             d.ExtrasOf(tab).SetSimpleMode(false);
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Settings backup"), "in game: back off Graphics");
+        Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Bug report"), "in game: bug report off Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)),
-            Is.EqualTo(backup.Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
+            Is.EqualTo(backup.Concat(bugReport).Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
             "in game: Interface > Client, then the Housing buttons");
     }
 
@@ -3562,6 +3567,26 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+
+        // the bug report buttons: Interface > Client in game, their own "Bug report" section on Graphics in the lobby
+        foreach (var key in new[] { "bug_report_copy", "open_screenshot_folder", "open_log_folder" })
+        {
+            Assert.That(gameIface.Has(key), Is.True, "in-game: Interface shows " + key);
+            Assert.That(lobbyIface.Has(key), Is.False, "lobby: Interface does not also show " + key);
+            Assert.That(lobbyGfx.Has(key), Is.True, "lobby: Graphics shows " + key);
+        }
+        var gfxRows = lobbyGfx.Rows.ToList();
+        int backup = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Settings backup");
+        int bug = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Bug report");
+        int copyRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_bugReportCopy");
+        int importRow = gfxRows.FindIndex(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings");
+        Assert.That(backup, Is.GreaterThanOrEqualTo(0));
+        Assert.That(bug, Is.GreaterThan(importRow), "Bug report section follows Settings backup");
+        Assert.That(copyRow, Is.GreaterThan(bug));
+        lobbyDlg.Call("OnOpenTab", (int)OwnOptionTab.Graphics);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_bugReportCopy"), Is.True);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_openLogFolder"), Is.True);
+        Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings", "bug_report_copy", "open_log_folder" }));
     }
 
     /// <summary>The Camera tab's Controller section holds the pad rows and a "Pad buttons..." entry that opens the game pad key

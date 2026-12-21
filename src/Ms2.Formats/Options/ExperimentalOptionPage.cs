@@ -857,6 +857,12 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                 "Save keybinds, UI layout, options and settings.cfg."),
             new ActionItem("import_settings", "m_importSettings", "Import settings...",
                 "Restore backup after saving a copy of current files."),
+            new ActionItem("bug_report_copy", "m_bugReportCopy", "Copy info for a bug report",
+                "Version, system and display; no names or paths."),
+            new ActionItem("open_screenshot_folder", "m_openScreenshotFolder", "Open screenshot folder",
+                "Opens the folder screenshots are saved to."),
+            new ActionItem("open_log_folder", "m_openLogFolder", "Open log folder",
+                "Opens the folder with the game's log files."),
         }),
         (OwnOptionTab.Interface, "Housing", new[]
         {
@@ -874,11 +880,15 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }),
     };
 
-    /// <summary>The settings backup buttons (the "Client" section): the ones lobby Simple Mode moves to Experimental.</summary>
+    /// <summary>The "Client" section buttons (settings backup and bug report): the ones lobby Simple Mode shows on Graphics.</summary>
     public static readonly ActionItem[] BackupActions = ActionSections[0].Items;
 
-    /// <summary>The settings backup buttons (Export/Import, Interface "Client"): lobby Simple Mode moves these, and only these,
-    /// to a section of their own. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
+    /// <summary>The settings backup buttons; in lobby Simple Mode they keep their own "Settings backup" section on Graphics
+    /// and the other Client buttons go under "Bug report".</summary>
+    public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
+
+    /// <summary>The Interface "Client" buttons (settings backup and bug report): lobby Simple Mode moves these, and only these,
+    /// to Graphics. The other action buttons (house layout, pad buttons) are on their own tabs only.</summary>
     public static readonly ActionItem[] Actions = FlattenActions();
 
     /// <summary>Every action button across all tabs (the key lookups).</summary>
@@ -1684,13 +1694,22 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }
         if (lobbyBackup && BackupActions.Length > 0)
         {
-            if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-            rows.Add(new OwnRow(OwnRowKind.Header, null, "Settings backup"));
-            for (int j = 0; j < BackupActions.Length; j++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                var a = BackupActions[j];
-                rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                bool started = false;
+                for (int j = 0; j < BackupActions.Length; j++)
+                {
+                    var a = BackupActions[j];
+                    if (IsBackupAction(a.Key) != (pass == 0)) continue;
+                    if (!started)
+                    {
+                        if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+                        rows.Add(new OwnRow(OwnRowKind.Header, null, pass == 0 ? "Settings backup" : "Bug report"));
+                        started = true;
+                    }
+                    rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
+                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+                }
             }
         }
         return rows.ToArray();

@@ -85,7 +85,7 @@ public partial class HudScene
     }
 
     /// <summary>The patch package's version: the first line of the data folder's <see cref="DebugInfoText.PatchMarkerFile"/>; null when the data has none.</summary>
-    static string ReadPatchVersion()
+    internal static string ReadPatchVersion()
     {
         try
         {

@@ -516,4 +516,47 @@ public class DebugInfoTests
         Assert.That(unported, Is.EqualTo(0));
         Assert.That(u.Execute("/debuginfo", new UserCommands.Hooks()), Is.EqualTo(1), "1 without the host");
     }
+
+    /// <summary>The options page's system text: every system line, no field, log or account line, and a home folder path or a
+    /// public address in a value never reaches it.</summary>
+    [Test]
+    public void SystemReportHasTheSystemLinesOnlyAndNoPathsOrAddresses()
+    {
+        var r = Sample();
+        r.Renderer = "NVIDIA GeForce RTX 3060";
+        r.GpuDriver = "nvidia 580.95";
+        r.RenderPath = "forward_plus, vulkan";
+        r.ScreenMode = "fullscreen";
+        r.ScreenWidth = 2560; r.ScreenHeight = 1440;
+        r.UiScalePercent = 125;
+        r.Os = "Linux 7.3 /Users/alice/Library/godot";
+        r.Engine = "4.8 from 203.0.113.9:9000";
+        string t = DebugInfoText.BuildSystem(r);
+        Assert.That(Value(t, "build"), Is.EqualTo("a1b2c3d4e5f6"));
+        Assert.That(Value(t, "gpu"), Is.EqualTo("NVIDIA GeForce RTX 3060"));
+        Assert.That(Value(t, "driver"), Is.EqualTo("nvidia 580.95"));
+        Assert.That(Value(t, "render"), Is.EqualTo("forward_plus, vulkan"));
+        Assert.That(Value(t, "data"), Is.EqualTo("KMS restore"));
+        Assert.That(Value(t, "patch"), Is.EqualTo("2026.11.3"));
+        Assert.That(Value(t, "screen mode"), Is.EqualTo("fullscreen"));
+        Assert.That(Value(t, "window"), Is.EqualTo("1920x1080"));
+        Assert.That(Value(t, "screen"), Is.EqualTo("2560x1440"));
+        Assert.That(Value(t, "ui scale"), Is.EqualTo("125 %"));
+        Assert.That(t, Does.Not.Contain("alice"));
+        Assert.That(t, Does.Not.Contain("/Users"));
+        Assert.That(t, Does.Not.Contain("203.0.113.9"));
+        foreach (var key in new[] { "map", "channel", "position", "camera", "protocol", "log" })
+            Assert.That(Value(t, key), Is.Null, key + " stays out of the system text");
+        Assert.That(t, Does.Not.Contain("line one"));
+    }
+
+    [Test]
+    public void SystemReportEmptyValuesReadUnknown()
+    {
+        string t = DebugInfoText.BuildSystem(new DebugInfoReport());
+        Assert.That(Value(t, "build"), Is.EqualTo("unknown"));
+        Assert.That(Value(t, "driver"), Is.EqualTo("unknown"));
+        Assert.That(Value(t, "patch"), Is.EqualTo("none"));
+        Assert.That(Value(t, "ui scale"), Is.EqualTo("unknown"));
+    }
 }
