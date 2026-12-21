@@ -89,6 +89,8 @@ public class GameOptionDialogTests
         public GameOption.GamePad GamePad { get; } = new();
         public PersonalInfoAgreement Agreement { get; } = new();
         public void SetGamepadEnabled(GameOption.GamePad stored, bool use, bool notify) { stored.Use = use; Log.Add($"gamepad {use} {notify}"); }
+        public readonly List<int> ShownTabs = new();
+        public bool ShowTab(int index) { ShownTabs.Add(index); return true; }
         public void ResetPadCursorIfCursorMode() => Log.Add("pad cursor reset");
         public void SendAgreement(int group) => Log.Add($"agreement {group} {Agreement.Flags}");
         public void RefreshAgreementReminders() => Log.Add("reminders");
@@ -2868,8 +2870,9 @@ public class GameOptionDialogTests
             ["camera_mouse_invert_y"] = OwnOptionTab.Camera,
             ["camera_pad_sensitivity"] = OwnOptionTab.Camera,
             ["camera_pad_invert_y"] = OwnOptionTab.Camera,
-            ["pad_dead_zone"] = OwnOptionTab.Interface,
-            ["pad_rumble_strength"] = OwnOptionTab.Interface,
+            ["pad_dead_zone"] = OwnOptionTab.Camera,
+            ["pad_rumble_strength"] = OwnOptionTab.Camera,
+            ["pad_keys"] = OwnOptionTab.Camera,
             ["ground_snap"] = OwnOptionTab.Camera,
             ["ceiling_bump"] = OwnOptionTab.Camera,
             ["stair_smooth"] = OwnOptionTab.Camera,
@@ -2978,8 +2981,8 @@ public class GameOptionDialogTests
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
         Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Output", "Background audio" }));
-        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Camera control", "Movement" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Gamepad", "Screenshots", "Accessibility", "Client" }));
+        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement", "Controller" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
@@ -3133,5 +3136,52 @@ public class GameOptionDialogTests
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+    }
+
+    /// <summary>The Camera tab's Controller section holds the pad rows and a "Pad buttons..." entry that opens the game pad key
+    /// page (12, there with the pad feature 0xb5) on its tab; without that page it opens nothing. The entry is no settings
+    /// backup button, so the lobby's Experimental tab does not list it.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PadButtonsEntryOpensTheGamePadKeyPage(bool padFeature)
+    {
+        var h = new FakeHost { OwnTabIndex = 13 };
+        if (padFeature) h.Features.Add(0xb5);
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(new FullTabStore()));
+        d.OnLoadComplete();
+
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        var rows = cam.Rows.ToList();
+        int header = rows.FindIndex(r => r.Kind == OwnRowKind.Header && r.Text == "Controller");
+        Assert.That(header, Is.GreaterThanOrEqualTo(0), "the Camera tab has a Controller section");
+        var controller = rows.Skip(header + 1).TakeWhile(r => r.Kind != OwnRowKind.Header).Select(r => r.Name).ToList();
+        Assert.That(controller, Is.SupersetOf(new[] { "m_cameraPadSensitivity", "m_cameraPadInvertY", "m_padDeadZone", "m_padRumbleStrength", ExperimentalOptionPage.PadKeysControl }),
+            "the pad rows and the pad buttons entry sit in the Controller section");
+        Assert.That(rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl), Is.True);
+        Assert.That(ExperimentalOptionPage.Actions.Select(a => a.Key), Has.No.Member(ExperimentalOptionPage.PadKeysAction), "no settings backup button");
+
+        Assert.That(d.Page(12) != null, Is.EqualTo(padFeature));
+        int camIndex = 1;
+        while (d.GetPageByIndex(camIndex) is { } p && !ReferenceEquals(p, d.Page((int)OwnOptionTab.Camera))) camIndex++;
+        d.Call("OnOpenTab", camIndex);
+        d.Call("OnTabInit", camIndex);
+        bool took = d.Call("OnOwnAction", ExperimentalOptionPage.PadKeysControl);
+        Assert.That(took, Is.EqualTo(padFeature));
+        if (padFeature)
+        {
+            Assert.That(h.ShownTabs, Has.Count.EqualTo(1));
+            Assert.That(d.GetPageByIndex(h.ShownTabs[0]), Is.SameAs(d.Page(12)), "the movie index of the pad key page");
+        }
+        else Assert.That(h.ShownTabs, Is.Empty);
+
+        // lobby simple mode: the backup buttons on Experimental, never the pad buttons entry
+        var lh = new FakeHost { OwnTabIndex = 13, Scene = 0x620000d };
+        var ld = new GameOptionDialog(lh);
+        var lexp = new ExperimentalOptionPage(new FullTabStore());
+        ld.AddOwnPage(lexp);
+        ld.OnLoadComplete();
+        Assert.That(ld.Simple, Is.True);
+        Assert.That(lexp.Rows.Any(r => r.Name == ExperimentalOptionPage.PadKeysControl), Is.False, "lobby: Experimental has no pad buttons entry");
     }
 }

@@ -745,10 +745,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ActionItem("import_settings", "m_importSettings", "Import settings...",
                 "Restore backup after saving a copy of current files."),
         }),
+        (OwnOptionTab.Camera, "Controller", new[]
+        {
+            new ActionItem(PadKeysAction, PadKeysControl, "Pad buttons...",
+                "Opens the game pad's key settings."),
+        }),
     };
 
-    /// <summary>Every action button across all tabs.</summary>
+    /// <summary>The settings backup buttons (Export/Import, Interface "Client"): lobby Simple Mode moves these, and only these,
+    /// to a section of their own.</summary>
     public static readonly ActionItem[] Actions = FlattenActions();
+
+    /// <summary>Every action button across all tabs (the key lookups).</summary>
+    static readonly ActionItem[] AllActionItems = FlattenActions(backupOnly: false);
+
+    /// <summary>The Controller section's button that opens the game pad key page (<see cref="CameraOptionPage"/>).</summary>
+    public const string PadKeysAction = "pad_keys", PadKeysControl = "m_padKeys";
 
     /// <summary>A float slider choice: its settings key, slider control, label, note, range, snap step, default and unit.</summary>
     public readonly record struct SliderOption(string Key, string Control, string Label, string Note,
@@ -888,19 +900,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Follows at an even pace, no jumps. Applies at once."),
             B("camera_zoom_no_stop", "m_cameraZoomNoStop", "Zoom out in one go",
                 "No stop before the last zoom step. Applies at once."),
-        }),
-        (OwnOptionTab.Camera, "Camera control", new[]
-        {
             Slide("camera_mouse_sensitivity", "m_cameraMouseSensitivity", "Mouse camera speed",
                 "Wheel zoom and free camera look. Applies at once.",
                 CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
             B("camera_mouse_invert_y", "m_cameraMouseInvertY", "Invert mouse Y",
                 "Free and photo camera look up and down. Applies at once."),
-            Slide("camera_pad_sensitivity", "m_cameraPadSensitivity", "Pad camera speed",
-                "Right stick zoom. Applies at once.",
-                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
-            B("camera_pad_invert_y", "m_cameraPadInvertY", "Invert pad Y",
-                "Right stick up and down swap. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
@@ -910,6 +914,20 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "A jump under a ceiling falls at once. Applies at once.", false),
             B("stair_smooth", "m_stairSmooth", "Smooth stair steps",
                 "Model and camera glide over steps. Applies at once.", true),
+        }),
+        (OwnOptionTab.Camera, "Controller", new[]
+        {
+            Slide("camera_pad_sensitivity", "m_cameraPadSensitivity", "Pad camera speed",
+                "Right stick zoom. Applies at once.",
+                CameraSensitivity.DefaultPercent, CameraSensitivity.MinPercent, CameraSensitivity.MaxPercent, CameraSensitivity.StepPercent, "%"),
+            B("camera_pad_invert_y", "m_cameraPadInvertY", "Invert pad Y",
+                "Right stick up and down swap. Applies at once."),
+            Slide("pad_dead_zone", "m_padDeadZone", "Stick dead zone",
+                "Stick push that still reads as centred. Applies at once.",
+                PadOptions.DeadZoneDefaultPercent, PadOptions.DeadZoneMinPercent, PadOptions.DeadZoneMaxPercent, PadOptions.DeadZoneStepPercent, "%"),
+            Slide("pad_rumble_strength", "m_padRumbleStrength", "Rumble strength",
+                "Pad vibration strength; 0 % is off. Applies at once.",
+                PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----
@@ -971,15 +989,6 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Original square stick dead zone. Applies at once."),
             B("responsive_rope", "m_responsiveRope", "Responsive rope",
                 "Turn at once; held Up takes a rope. Applies at once."),
-        }),
-        (OwnOptionTab.Interface, "Gamepad", new[]
-        {
-            Slide("pad_dead_zone", "m_padDeadZone", "Stick dead zone",
-                "Stick push that still reads as centred. Applies at once.",
-                PadOptions.DeadZoneDefaultPercent, PadOptions.DeadZoneMinPercent, PadOptions.DeadZoneMaxPercent, PadOptions.DeadZoneStepPercent, "%"),
-            Slide("pad_rumble_strength", "m_padRumbleStrength", "Rumble strength",
-                "Pad vibration strength; 0 % is off. Applies at once.",
-                PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
@@ -1267,14 +1276,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return arr;
     }
 
-    static ActionItem[] FlattenActions()
+    static bool IsBackupSection(int i) => ActionSections[i].Tab == OwnOptionTab.Interface && ActionSections[i].Header == "Client";
+
+    static ActionItem[] FlattenActions(bool backupOnly = true)
     {
         int n = 0;
-        for (int i = 0; i < ActionSections.Length; i++) n += ActionSections[i].Items.Length;
+        for (int i = 0; i < ActionSections.Length; i++) if (!backupOnly || IsBackupSection(i)) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         n = 0;
         for (int i = 0; i < ActionSections.Length; i++)
-            for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
+            if (!backupOnly || IsBackupSection(i))
+                for (int j = 0; j < ActionSections[i].Items.Length; j++) all[n++] = ActionSections[i].Items[j];
         return all;
     }
 
@@ -1347,7 +1359,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) keys.Add(AllInts[i].Key);
         for (int i = 0; i < AllSliders.Length; i++) keys.Add(AllSliders[i].Key);
         for (int i = 0; i < AllChoices.Length; i++) keys.Add(AllChoices[i].Key);
-        for (int i = 0; i < Actions.Length; i++) keys.Add(Actions[i].Key);
+        for (int i = 0; i < ActionSections.Length; i++)
+            for (int j = 0; j < ActionSections[i].Items.Length; j++) keys.Add(ActionSections[i].Items[j].Key);
         return keys.ToArray();
     }
 
@@ -1581,7 +1594,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Control;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Control;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Control;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Control;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Control;
         throw new ArgumentException("no option key " + key);
     }
 
@@ -1592,7 +1605,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Label;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Label;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Label;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Label;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Label;
         throw new ArgumentException("no option key " + key);
     }
 
@@ -1603,7 +1616,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllInts.Length; i++) if (AllInts[i].Key == key) return AllInts[i].Note;
         for (int i = 0; i < AllSliders.Length; i++) if (AllSliders[i].Key == key) return AllSliders[i].Note;
         for (int i = 0; i < AllChoices.Length; i++) if (AllChoices[i].Key == key) return AllChoices[i].Note;
-        for (int i = 0; i < Actions.Length; i++) if (Actions[i].Key == key) return Actions[i].Note;
+        for (int i = 0; i < AllActionItems.Length; i++) if (AllActionItems[i].Key == key) return AllActionItems[i].Note;
         throw new ArgumentException("no option key " + key);
     }
 

@@ -247,6 +247,33 @@ public sealed class GameOptionController : UiController, IOptionTab
             Host.Invoke(dd, "addEventListener", "change", dropdownChanged ??= _ => { ownSliderDirty = true; return null; }, false, 0, false);
     }
 
+    /// <summary>Opens movie tab <paramref name="tabIndex"/> as a click on its page list entry and category does (onOption,
+    /// then onCategory past the group's first tab); the movie counts every tab of every group of m_tabInstance from 1.
+    /// False when the movie is not up or has no such tab.</summary>
+    public bool ShowTab(int tabIndex)
+    {
+        var e = Host?.Entity;
+        if (e == null || Host.Get(e, "m_tabInstance") is not AsArray tabs) return false;
+        int start = 1;
+        for (int g = 0; g < tabs.Items.Count; g++)
+        {
+            int n = g == ownGroup ? 1 : (tabs.Items[g] as AsArray)?.Items.Count ?? 0;   // our entry's tab is built on its first open
+            if (tabIndex >= start + n) { start += n; continue; }
+            if (tabIndex < start) return false;
+            Host.Set(Host.Get(e, "m_option"), "selectedIndex", g);
+            Host.Invoke(e, "onOption", (object)null);
+            int category = tabIndex - start;
+            var catBar = Host.Get(e, "m_category");
+            if (category > 0 && !Rt.IsNullish(catBar) && Rt.ToInt32(Host.Get(catBar, "selectedIndex")) != category)
+            {
+                Host.Set(catBar, "selectedIndex", category);
+                Host.Invoke(e, "onCategory", (object)null);
+            }
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Hooks every AnimationDropDownMenu on <paramref name="tabIndex"/> so opening any dropdown raises its
     /// m_dropdownAni popup above every other row and control on that tab.</summary>
     void HookTabDropdowns(int tabIndex)

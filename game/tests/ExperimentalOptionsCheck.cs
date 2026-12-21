@@ -418,10 +418,10 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control("camera_zoom_max"), 175f);
         c.SetValue(Control("camera_mouse_sensitivity"), 150f);
         c.SetValue(Control("camera_pad_sensitivity"), 50f);
-        await Select(o, 0, 1);   // Interface
-        c.SetValue(Control("ui_scale"), 150f);
         c.SetValue(Control("pad_dead_zone"), 30f);
         c.SetValue(Control("pad_rumble_strength"), 40f);
+        await Select(o, 0, 1);   // Interface
+        c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
         c.SetSelectedIndex(Control("cursor_size"), 2);
@@ -446,10 +446,10 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
         Eq("camera_mouse_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_mouse_sensitivity")) ?? -1f), changed ? 150 : CameraSensitivity.DefaultPercent);
         Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
-        await Select(o, 0, 1);   // Interface
-        Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("pad_dead_zone", (int?)System.MathF.Round(c.GetValue(Control("pad_dead_zone")) ?? -1f), changed ? 30 : PadOptions.DeadZoneDefaultPercent);
         Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
+        await Select(o, 0, 1);   // Interface
+        Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
         Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
@@ -572,13 +572,13 @@ public partial class ExperimentalOptionsDriver : Node
                     double visY = scrolledY + rawY;
                     if (visY < 0 || visY > 515) Fail($"{nav.Tab}: scrolling did not bring {lastCtrl.Name} into view (y={visY:F1})");
                 }
-                // mid-page rows in view (the system cursor and tooltip delay rows; the Gamepad rows); the scroll position
+                // mid-page rows in view (the system cursor and tooltip delay rows; the Controller rows); the scroll position
                 // runs 0 to the bottom one (just set) over the tab's height past the 524 px view
                 double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
                 foreach (var (key, control, file) in new[]
                 {
                     ("tooltip_delay", "m_tooltipDelay", "tab_interface_tooltip_delay.png"),
-                    ("pad_dead_zone", "m_padDeadZone", "tab_interface_gamepad.png"),
+                    ("pad_dead_zone", "m_padDeadZone", "tab_camera_controller.png"),
                 })
                 {
                     if (shotDir == null || nav.Tab != ExperimentalOptionPage.TabOf(key) || !slice.Has(key)) continue;

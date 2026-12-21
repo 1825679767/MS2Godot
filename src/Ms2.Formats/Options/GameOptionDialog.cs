@@ -220,6 +220,9 @@ public interface IGameOptionDialogHost
     /// <summary>SetGamepadEnabled (@0x14125f670): the block's Use, the input service, the player info's skill slots, the upper
     /// hud's gamepad mode, then SaveCharacterSettings. <paramref name="stored"/> is the block whose Use is set.</summary>
     void SetGamepadEnabled(GameOption.GamePad stored, bool use, bool notify);
+    /// <summary>Opens movie tab <paramref name="index"/> (counted from 1) in the open dialog, as a click on its page list
+    /// entry and category does. False when the dialog is closed or has no such tab.</summary>
+    bool ShowTab(int index) => false;
     /// <summary>The pad page's save after SetGamepadEnabled (gameoptiongamepad.cpp:195-201): with the input service in the pad's
     /// cursor mode (FUN_140a58520, m_nCursorMode), the HUD mouse cursor (GetMouseCursor(6)) is unlocked and shows type 0, the
     /// hand. The cursor mode itself stays on.</summary>
@@ -699,6 +702,18 @@ public sealed class GameOptionDialog
         return page != null && page.OnMovieCall(method, args) != 0;
     }
 
+    /// <summary>Opens the game pad key page (key 12, there with the game pad feature 0xb5) on its tab, as a click on its page
+    /// list entry does. False when the dialog is closed or has no pad key page.</summary>
+    public bool ShowPadKeyPage()
+    {
+        var page = Page(12);
+        if (page == null || Host.IsClosed) return false;
+        if (page.Active) return true;
+        for (int index = 1; GetPageByIndex(index) is { } p; index++)   // the movie's tab index, our own page counted at its place
+            if (ReferenceEquals(p, page)) return Host.ShowTab(index);
+        return false;
+    }
+
     /// <summary>vfunc_13 @0x141942b10: a key while open. True when the page or the dialog took it; Esc closes.</summary>
     public bool OnKey(bool escape)
     {
@@ -877,6 +892,16 @@ public sealed class CameraOptionPage : OptionPage
     int savedShakeStrength = CameraOptions.DefaultVibrateStrength;
 
     public CameraOptionPage(int id, int type) : base(id, type) { }
+
+    /// <summary>The Controller section's "Pad buttons..." button (<see cref="ExperimentalOptionPage.PadKeysAction"/>): opens the
+    /// game pad key page (<see cref="GameOptionDialog.ShowPadKeyPage"/>).</summary>
+    public override int OnMovieCall(string method, object[] args)
+    {
+        if (string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 }
+            && args[0]?.ToString() is ExperimentalOptionPage.PadKeysControl or ExperimentalOptionPage.PadKeysAction)
+            return Dialog != null && Dialog.ShowPadKeyPage() ? 1 : 0;
+        return base.OnMovieCall(method, args);
+    }
 
     /// <summary>@0x1412488c0.</summary>
     public override void Open(int n)
