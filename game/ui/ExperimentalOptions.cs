@@ -678,8 +678,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(Settings.UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         bool combatChanged = false, opacityChanged = false;
         foreach (var (key, index) in values)
         {
@@ -794,7 +794,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             }
         }
         if (opacityChanged) RendererSettings.ApplyEffectOpacity();
-        var err = cfg.Save(Settings.UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
@@ -828,8 +828,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(Settings.UserConfig);   // a missing file starts empty
+        var file = SettingsFile.Open();
+        var cfg = file.Config;   // a missing file starts empty
         bool chatChanged = false, combatChanged = false, discordChanged = false, minimapChanged = false;
         foreach (var (key, on) in values)
         {
@@ -873,7 +873,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
         if (discordChanged) DiscordPresence.ApplySettings();
-        var err = cfg.Save(Settings.UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
         if (combatChanged) Settings.NotifyCombatOptionsChanged();
@@ -882,15 +882,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(Settings.UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         foreach (var (key, value) in values)
         {
             cfg.SetValue("render", key, value);
             SetNumber(key, value);
             GD.Print($"options: experimental {key} {value:F0}");
         }
-        var err = cfg.Save(Settings.UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 
@@ -916,8 +916,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(Settings.UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         foreach (var (key, val) in values)
         {
             string section = IsAccessibilityKey(key) ? "accessibility" : Settings.SectionOfKey(key);
@@ -935,14 +935,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
             }
             GD.Print($"options: experimental {key} '{val}'");
         }
-        var err = cfg.Save(Settings.UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 
     public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(Settings.UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         foreach (var (key, value) in values)
         {
             string section = Settings.SectionOfKey(key);
@@ -954,7 +954,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             SetInt(key, value);
             GD.Print($"options: experimental {key} {value}");
         }
-        var err = cfg.Save(Settings.UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 }

@@ -131,11 +131,11 @@ public static class Settings
     /// <summary>Writes the given paths (null keeps the current value) to user://settings.cfg.</summary>
     public static Error Save(string data, string nifxml)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         if (data != null) cfg.SetValue("paths", "data", data);
         if (nifxml != null) cfg.SetValue("paths", "nifxml", nifxml);
-        var err = cfg.Save(UserConfig);
+        var err = file.Save();
         nifXml = null;
         return err;
     }
@@ -194,7 +194,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).ToString();
         }
         return null;
@@ -204,7 +204,7 @@ public static class Settings
     static string CfgFileText(string path, string section, string key)
     {
         var cfg = new ConfigFile();
-        if (cfg.Load(path) != Error.Ok) return null;
+        if (!SettingsFile.Read(cfg, path)) return null;
         var s = (string)cfg.GetValue(section, key, "");
         return string.IsNullOrEmpty(s) ? null : s;
     }
@@ -489,7 +489,7 @@ public static class Settings
     {
         primary = 0; secondary = 0;
         var cfg = new ConfigFile();
-        if (cfg.Load(UserConfig) != Error.Ok || !cfg.HasSectionKey("photo_mode", "key_primary")) return false;
+        if (!SettingsFile.Read(cfg, UserConfig) || !cfg.HasSectionKey("photo_mode", "key_primary")) return false;
         primary = cfg.GetValue("photo_mode", "key_primary", 0).AsInt32();
         secondary = cfg.GetValue("photo_mode", "key_secondary", 0).AsInt32();
         return true;
@@ -498,11 +498,11 @@ public static class Settings
     /// <summary>Saves client-only Photo Mode key bindings to [photo_mode] in user://settings.cfg (never sent to the server).</summary>
     public static void SavePhotoModeKeys(int primary, int secondary)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("photo_mode", "key_primary", primary);
         cfg.SetValue("photo_mode", "key_secondary", secondary);
-        var err = cfg.Save(UserConfig);
+        var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} photo_mode keys not saved ({err})");
     }
 
@@ -550,10 +550,10 @@ public static class Settings
     public static Error SaveNightBrightness(int brightness)
     {
         NightBrightness = brightness;
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("render", "night_brightness", NightBrightness);
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>Opt-in text-to-speech (<see cref="GameTts"/>): reads NPC talk pages aloud (speaker + page text). Off by
@@ -766,10 +766,10 @@ public static class Settings
     public static Error SaveMonitor(int value)
     {
         Monitor = value;
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("display", "monitor", Ms2.Formats.Options.MonitorChoice.Format(Monitor));
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>Where <see cref="Monitor"/> comes from: MS2_MONITOR env, res://local.cfg [display] monitor, or player.</summary>
@@ -1307,7 +1307,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return ((string)cfg.GetValue(section, key, "")).Trim();
         }
         return fallback;
@@ -1602,10 +1602,10 @@ public static class Settings
         FirstRunUiScaleSuggested = pct;
         if (persist)
         {
-            var cfg = new ConfigFile();
-            cfg.Load(UserConfig);
+            var file = SettingsFile.Open();
+            var cfg = file.Config;
             cfg.SetValue("render", "ui_scale", pct);
-            var err = cfg.Save(UserConfig);
+            var err = file.Save();
             if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} first-run ui_scale not saved ({err})");
         }
         GD.Print($"options: first-run UI scale {pct}% for {displayWidth}x{displayHeight} (dpi {osScale:F2})");
@@ -1617,10 +1617,10 @@ public static class Settings
     {
         UiScale = percent;
         Ui.UiScale.SetExtraScale(UiScale);
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("render", "ui_scale", UiScale);
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>
@@ -2155,7 +2155,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
@@ -2169,7 +2169,7 @@ public static class Settings
         get
         {
             var cfg = new ConfigFile();
-            return cfg.Load(UserConfig) == Error.Ok && cfg.HasSectionKey(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key)
+            return SettingsFile.Read(cfg, UserConfig) && cfg.HasSectionKey(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key)
                 ? cfg.GetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key).AsString()
                 : "";
         }
@@ -2178,10 +2178,10 @@ public static class Settings
     /// <summary>Writes <see cref="QuickSetupState"/>.</summary>
     public static Error SaveQuickSetupState(string state)
     {
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue(Ms2.Ui.QuickSetupPlan.Section, Ms2.Ui.QuickSetupPlan.Key, state ?? "");
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>
@@ -2200,10 +2200,10 @@ public static class Settings
     public static Error SavePadDefault(bool on)
     {
         PadDefault = on;
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("input", "pad_default", on);
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>A ray tracing switch (RT shadows and AO, the path tracer and its DLSS denoiser): off by default, and always off
@@ -2220,7 +2220,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
@@ -2291,7 +2291,7 @@ public static class Settings
         timestamps = null;
         seconds = null;
         var cfg = new ConfigFile();
-        if (cfg.Load(path) != Error.Ok) return;
+        if (!SettingsFile.Read(cfg, path)) return;
         if (cfg.HasSectionKey("chat", "timestamps"))
             timestamps = cfg.GetValue("chat", "timestamps").AsString();
         if (cfg.HasSectionKey("chat", "timestamp_seconds"))
@@ -2472,10 +2472,10 @@ public static class Settings
     public static Error SaveCameraShakeStrength(int percent)
     {
         CameraShakeStrength = percent;
-        var cfg = new ConfigFile();
-        cfg.Load(UserConfig);
+        var file = SettingsFile.Open();
+        var cfg = file.Config;
         cfg.SetValue("camera", "shake_strength", CameraShakeStrength);
-        return cfg.Save(UserConfig);
+        return file.Save();
     }
 
     /// <summary>Clears cached camera shake strength so the next read reloads from user://settings.cfg (used by checks).</summary>
@@ -2498,7 +2498,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }
         return null;
@@ -2509,7 +2509,7 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
