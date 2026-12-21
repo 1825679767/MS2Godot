@@ -158,7 +158,7 @@ public static class UiGenerator
             sb.AppendLine("    }");
             for (int id = f * PerFile; id < end; id++) { sb.Append(bodies[id].Replace(Translator.NamePlaceholder, "B" + id)); fileOf[id] = f; }
             sb.AppendLine("}");
-            texts.Add(sb.ToString());
+            texts.Add(BodyFileEdit is { } edit ? edit(f, sb.ToString()) : sb.ToString());
         }
         int bodyCount = bodies.Count;
         bodies = null;
@@ -173,7 +173,8 @@ public static class UiGenerator
             sb.AppendLine("    public static void Init()");
             sb.AppendLine("    {");
             sb.AppendLine($"        var T = new CompiledBody[{bodyCount}];");
-            for (int f = 0; f < texts.Count; f++) if (!badFiles.Contains(f)) sb.AppendLine($"        Bodies{f}.Fill(T);");
+            // the body files' count, not texts.Count: the texts are dropped before the compile, and Init is made again after it
+            for (int f = 0; f < res.BodyFiles; f++) if (!badFiles.Contains(f)) sb.AppendLine($"        Bodies{f}.Fill(T);");
             int n = 0;
             foreach (var _ in blockIds.Keys) sb.AppendLine($"        R{n++}(T);");
             sb.AppendLine("    }");
@@ -237,6 +238,9 @@ public static class UiGenerator
         asm.GetType("Ms2UiGen").GetMethod("Init").Invoke(null, null);
         return res;
     }
+
+    /// <summary>Tests: changes body file N's text before the compile (a file that does not compile).</summary>
+    internal static Func<int, string, string> BodyFileEdit;
 
     /// <summary>What the generated code compiles against: the runtime's framework assemblies and Ms2.Avm2 / Ms2.Swf.</summary>
     static List<MetadataReference> References(IEnumerable<string> assemblyDirs)
