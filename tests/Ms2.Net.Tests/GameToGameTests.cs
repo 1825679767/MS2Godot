@@ -17,6 +17,10 @@ public class GameToGameTests {
         w.WriteByte(0); w.WriteInt(token1); w.WriteInt(token2); w.WriteBytes(ip); w.WriteShort((short) port); w.WriteInt(field); w.WriteByte(kind);
     });
 
+    static byte[] LoginBody(int port) => Body(w => {
+        w.WriteByte(0); w.WriteBytes(new byte[] { 127, 0, 0, 1 }); w.WriteShort((short) port); w.WriteLong(5); w.WriteInt(3);
+    });
+
     [Test] public void ReadsTheFieldsInTheClientsOrder() {
         var m = GameToGame.Read(new ByteReader(OkBody(0x11223344, unchecked((int) 0xAABBCCDD), new byte[] { 10, 0, 0, 7 }, 21003, 2000331, 0x11)));
         Assert.That(m.Ok, Is.True);
@@ -70,9 +74,11 @@ public class GameToGameTests {
         Assert.ThrowsAsync<InvalidOperationException>(async () => await GameClient.EnterAsync(go, 1, new byte[16]));
     }
 
-    /// <summary>A connect that does not complete (a full accept queue drops the SYN, as a filtered address does) ends with the move's
+    /// <summary>A connect that does not complete (a full accept queue drops the SYN, as a filtered address does) ends with the scene's
     /// connect wait as a failed attempt (SocketException TimedOut), not after the OS's own connect timeout.</summary>
-    [Test] public async Task AConnectThatHangsIsAFailedAttemptAfterTheWait() {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AConnectThatHangsIsAFailedAttemptAfterTheWait(bool fromLogin) {
         var l = new TcpListener(IPAddress.Loopback, 0); l.Start(1);
         int port = ((IPEndPoint) l.LocalEndpoint).Port;
         var fill = new List<TcpClient>();
@@ -84,9 +90,10 @@ public class GameToGameTests {
                 fill.Add(c);
                 if (await Task.WhenAny(t, Task.Delay(300)) != t) break;
             }
-            var go = GameToGame.Read(new ByteReader(OkBody(1, 2, new byte[] { 127, 0, 0, 1 }, (ushort) port, 3, 0)));
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var enter = GameClient.EnterAsync(go, 1, new byte[16], connectWaitMs: 500);
+            var enter = fromLogin
+                ? GameClient.EnterAsync(LoginToGame.Read(new ByteReader(LoginBody(port))), 1, new byte[16], connectWaitMs: 500)
+                : GameClient.EnterAsync(GameToGame.Read(new ByteReader(OkBody(1, 2, new byte[] { 127, 0, 0, 1 }, (ushort) port, 3, 0))), 1, new byte[16], connectWaitMs: 500);
             var done = await Task.WhenAny(enter, Task.Delay(5000));
             Assert.That(done, Is.SameAs(enter), "the connect was not bounded");
             var e = Assert.ThrowsAsync<SocketException>(async () => await enter);

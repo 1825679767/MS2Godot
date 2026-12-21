@@ -221,13 +221,15 @@ public sealed class GameClient {
     public static string EndpointText(string host, int port) => host.Contains(':') ? $"[{host}]:{port}" : $"{host}:{port}";
 
     /// <summary>Connects to the game endpoint (the packet's address, <paramref name="host"/> only when it carries 0.0.0.0: <see cref="HostOf"/>), answers RequestKey and reads up to RequestFieldEnter.
-    /// The key is account id, then the token as the two i32 the client writes (WriteLoginEnter, classobject.cpp:260-266: token1 is the low half), the same 8 bytes as a little-endian u64.</summary>
-    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(LoginToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false) {
+    /// The key is account id, then the token as the two i32 the client writes (WriteLoginEnter, classobject.cpp:260-266: token1 is the low half), the same 8 bytes as a little-endian u64.
+    /// The connect waits <paramref name="connectWaitMs"/>: CSceneStateMulti starts the same 10 s timer before its ConnectTo
+    /// (vfunc_4 @0x14174e980, scenestatemulti.cpp:496-505); one not made by then throws a SocketException (TimedOut).</summary>
+    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(LoginToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs) {
         if (!go.Ok) throw new InvalidOperationException("LoginToGame error " + go.Error + " " + go.Message);
-        return EnterAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor);
+        return EnterAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs);
     }
 
-    /// <summary>CSceneStateMove's connect wait: ConnectTo is non-blocking and m_timer.Start(10000) bounds it; when the timer runs out
+    /// <summary>CSceneStateMove's and CSceneStateMulti's connect wait: ConnectTo is non-blocking and m_timer.Start(10000) bounds it; when the timer runs out
     /// unconnected the attempt has failed (scenestatemove.cpp:79).</summary>
     public const int MoveConnectWaitMs = 10000;
 
@@ -244,11 +246,11 @@ public sealed class GameClient {
     public static Task<(GameEntry entry, TcpTransport game)> EnterEndpointAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs) =>
         EnterAsync(address, port, token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs);
 
-    static async Task<(GameEntry entry, TcpTransport game)> EnterAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs, CancellationToken ct, bool requestGlobalFactor, int connectWaitMs = Timeout.Infinite) {
+    static async Task<(GameEntry entry, TcpTransport game)> EnterAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs, CancellationToken ct, bool requestGlobalFactor, int connectWaitMs) {
         var game = new TcpTransport();
         try {
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
-                if (connectWaitMs != Timeout.Infinite) wait.CancelAfter(connectWaitMs);
+                wait.CancelAfter(connectWaitMs);
                 try { await game.ConnectAsync(address, port, wait.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
                     throw new System.Net.Sockets.SocketException((int) System.Net.Sockets.SocketError.TimedOut, "game connect timed out (" + EndpointText(address, port) + ")");
