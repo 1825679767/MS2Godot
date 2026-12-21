@@ -690,7 +690,7 @@ public class GameOptionDialogTests
         Assert.That(page.Has("pad_radial"), Is.False, "an Interface tab option, not the Experimental page's");
         Assert.That(iface.Value("pad_radial"), Is.True, "default on: the held left stick press is free outside the cursor mode");
         Assert.That(h.T.Selected["m_padRadial"], Is.True);
-        Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("mount"),
+        Assert.That(ExperimentalOptionPage.Options.First(o => o.Key == "pad_radial").Note, Does.Contain("emotes").And.Contain("calls"),
             "the note carries the search words");
         h.T.Selected["m_padRadial"] = false;
         d.Call("OnSave");
