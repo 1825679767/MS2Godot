@@ -39,7 +39,8 @@ public static class UiScrollPolicy
     public const int OptionsPageSteps = 9;
 
     /// <summary>
-    /// True when <paramref name="target"/> sits on an options dialog page (GameOptionTab) and no scrollable control of
+    /// True when <paramref name="target"/> sits on an options dialog page (GameOptionTab) or on the dialog body's panel behind it
+    /// (the page's empty space between rows) and no scrollable control of
     /// its own (a list, scroll bar or text field) lies between it and the page, so the wheel scrolls the page. A slider
     /// has no wheel handler in the options movie, so the page scrolls over it as well (the wheel never changes its value).
     /// </summary>
@@ -50,7 +51,8 @@ public static class UiScrollPolicy
             // a label has the wheel enabled but nothing to scroll: only a text field that scrolls keeps the wheel
             if (cur is AsTextField tf ? tf.mouseWheelEnabled && tf.maxScrollV > 1 : IsScrollableControl(cur)) return false;
             for (var k = cur.Class; k != null; k = k.Super)
-                if (ShortClassName(k.Name).SequenceEqual("GameOptionTab")) return true;
+                // the page's empty space between rows hits the dialog's own panel (the body symbol), not a page row
+                if (ShortClassName(k.Name).SequenceEqual("GameOptionTab") || ShortClassName(k.Name).SequenceEqual("gameoption_dialog_body")) return true;
         }
         return false;
     }

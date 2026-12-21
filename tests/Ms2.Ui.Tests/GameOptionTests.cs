@@ -676,6 +676,24 @@ public class GameOptionTests
         UiScrollPolicy.DispatchWheel(h.Player, -1, 1);
         Assert.That(s0 - Rt.ToNumber(h.Get(soundTab, "y")), Is.EqualTo(10.0 * UiScrollPolicy.OptionsPageSteps).Within(0.01), "page scrolls over a slider");
         Assert.That(Rt.ToNumber(h.Get(slider, "value")), Is.EqualTo(sliderValue), "the wheel does not change the slider");
+
+        // the page's empty space between rows hits the dialog panel, not a row: same step (a live wheel over a gap moved only 10 px)
+        Select(0, 1);
+        h.Set(sb, "position", 0.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        int gaps = 0;
+        for (double y = 200; y < 540; y += 2)
+            for (double x = 520; x < 850; x += 6)
+            {
+                h.Player.MouseMove(x, y);
+                var target = h.Player.MouseTarget(x, y);
+                bool onRow = false;
+                for (var c = target; c != null; c = c.Parent) if (c == tab) onRow = true;
+                if (onRow) continue;
+                gaps++;
+                Assert.That(UiScrollPolicy.DispatchWheel(h.Player, -1, 1), Is.EqualTo(UiScrollPolicy.OptionsPageSteps), $"gap at {x},{y}");
+            }
+        Assert.That(gaps, Is.GreaterThan(0), "the page has empty space between its rows");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
