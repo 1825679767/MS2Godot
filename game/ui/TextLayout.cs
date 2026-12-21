@@ -79,12 +79,11 @@ public partial class TextNode
         /// <summary>An array, not a list: moving a kept line (<see cref="MoveLine"/>, each time the oldest line of a full log drops) reads and
         /// writes every glyph, and a list's accessors over this struct are JIT-compiled when the first line moves.</summary>
         public PlacedGlyph[] Shaped = new PlacedGlyph[0];
-        /// <summary>TextNode.ClientLineX's last answer for the line and what it was for (its shown length, the alignment, the
-        /// label's width and scale): a redraw of an unchanged line does not shape its runs again.</summary>
+        /// <summary>TextNode.ClientLineX's width of the line's shown chars (label pixels) and what it was for (their count, the
+        /// label's scale): a redraw of an unchanged line does not shape its runs again.</summary>
         public int ClientXLength = -1;
-        public HorizontalAlignment ClientXAlign;
-        public float ClientXWidth, ClientXScale;
-        public float? ClientX;
+        public float ClientXScale;
+        public double ClientXSum;
         /// <summary>TextNode.ClientLine's height and next-line offset for the line at its runs' sizes (field units) and the
         /// IMG boxes they were measured with: the text height asks for every line's on each clip update, and a kept line's
         /// glyphs, formats and boxes are the same.</summary>
@@ -540,8 +539,17 @@ public partial class TextNode
         if (!(Bounds.Size.Y > 0)) return all.Count - firstLine;
         // the one sum the scrolled field's first line is chosen by (ScrolledLines.Fit), so the cap and the first line agree
         // when the text exactly fills the box; `all` is the current layout (every caller read it with Layout() just before)
-        return Ms2.Ui.ScrolledLines.Fit(all.Count, lineHeightAdvance ??= LineHeightAdvance, Bounds.Size.Y - 4 + 1, firstLine);
+        return Ms2.Ui.ScrolledLines.Fit(all.Count, lineHeightAdvance ??= LineHeightAdvance, VisibleRoom, firstLine);
     }
+
+    /// <summary>
+    /// The height IsLineVisible measures a line's bottom against (the text rect, the field less its 2 px gutters, plus half a
+    /// gutter), in the units of the lines as laid out. After a text auto size the client's lines are scaled (LineBuffer::Scale,
+    /// sfr_render_04d.cpp:394: each line's offset and height times the scale) and measured against the same rect
+    /// (DocView::Format, sfr_render_03b.cpp:2520-2551, SetVisibleRect); this node's lines keep their size and the node is drawn
+    /// at the scale (FieldText.ApplyTextScale), so the room is the rect divided by it.
+    /// </summary>
+    double VisibleRoom => (Bounds.Size.Y - 4 + 1) / ViewScale;
 
     /// <summary>
     /// The line this label draws from for a script field scrolled to the line starting at code point <paramref name="start"/>
@@ -564,7 +572,7 @@ public partial class TextNode
         }
         start = first;
         if (total != cpCount && total > 0) start = (int)((long)start * cpCount / total);
-        double room = Bounds.Size.Y > 0 ? Bounds.Size.Y - 4 + 1 : double.MaxValue;
+        double room = Bounds.Size.Y > 0 ? VisibleRoom : double.MaxValue;
         return Ms2.Ui.ScrolledLines.FirstLine(all.Count, lineStart ??= LineStart, lineHeightAdvance ??= LineHeightAdvance, room, start, atEnd);
     }
 
@@ -575,7 +583,7 @@ public partial class TextNode
     {
         var all = Layout();
         if (all.Count == 0) return 0;
-        double room = Bounds.Size.Y > 0 ? Bounds.Size.Y - 4 + 1 : double.MaxValue;
+        double room = Bounds.Size.Y > 0 ? VisibleRoom : double.MaxValue;
         int pinned = Ms2.Ui.ScrolledLines.LastPosition(all.Count, lineHeightAdvance ??= LineHeightAdvance, room);
         return atEnd ? pinned : Ms2.Ui.Accessibility.TextSizePolicy.MapScrollLine(scriptLine, scriptMaxScroll, pinned);
     }
@@ -608,6 +616,15 @@ public partial class TextNode
     /// highlight colour is the same throughout). Shown lines only, without the glyphs past the visible characters.
     /// </summary>
     public List<Rect2> SelectionRects() => HasSelection ? RangeRects(Selected) : new List<Rect2>();
+
+    /// <summary>The client's box of a shown line (<see cref="ShownLines"/>): its top (the baseline less the line's ascent) and its
+    /// bottom (the top plus its height), label pixels (tests).</summary>
+    internal (float Top, float Bottom) ClientLineBox(LayoutLine line)
+    {
+        var (asc, height, _) = ClientLine(line.Start, line.End, cpCount, sizeAt ??= SizeAt);
+        float top = line.Baseline - asc / Label.Scale.Y;
+        return (top, top + height / Label.Scale.Y);
+    }
 
     /// <summary>
     /// Zero-allocation hit test returning the UTF-16 character index of the drawn glyph at label point <paramref name="p"/>

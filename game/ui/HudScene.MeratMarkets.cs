@@ -93,6 +93,7 @@ public partial class HudScene
             Jobs = () => MarketJobDropdown(t),
             BanText = BanMarketSearchOrNull,
             OpenTab = tab,
+            EventTab = () => live?.GameRuleSales.MeratMarketOpenTab ?? "",
             Report = OpenReportDesignItem,
             Notice = SystemNoticeText,
             ChatNotice = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),

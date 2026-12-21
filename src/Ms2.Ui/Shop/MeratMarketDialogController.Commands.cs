@@ -1187,21 +1187,6 @@ public sealed partial class MeratMarketDialogController
     /// <summary>FUN_14025a680 (@0x14025a680, commonstringtable.cpp:1044) with ",": CString::Tokenize, so empty tokens are skipped.</summary>
     static string[] BannerTokens(string target) => target.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>TabFromName (@0x14130a270, uimeratmarketdialog.cpp:5465): the tab of a banner's first token, no case; 9 for none.</summary>
-    public static int TabFromName(string name)
-    {
-        static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        if (Is(name, "designers")) return 3;
-        if (Is(name, "blue") || Is(name, "premium")) return 1;
-        if (Is(name, "red")) return 2;
-        if (Is(name, "limited")) return 7;
-        if (Is(name, "myShop")) return 4;
-        if (Is(name, "bookmark")) return 5;
-        if (Is(name, "home")) return 0;
-        if (Is(name, "search")) return 8;
-        return 9;
-    }
-
     /// <summary>OpenBannerProduct (@0x1412ee920, uimeratmarketdialog.cpp:1489), the "changeTab" banner: "tab[,category]" as a
     /// category query (m_nCategory 3) on that tab.</summary>
     void OpenBannerProduct(string target)

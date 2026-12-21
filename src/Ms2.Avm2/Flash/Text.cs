@@ -587,26 +587,39 @@ public class AsTextField : AsInteractiveObject
         return scale;
     }
 
-    public double FirstLineTop(int lineCount, double scale = 1)
+    /// <param name="metrics">the drawn text's own height and line metrics (unscaled), when the caller lays the lines out
+    /// itself: the text auto size's scale is taken from the same height, as the client's scale and vertical alignment both
+    /// read one LineBuffer (DocView::Format, sfr_render_03b.cpp:2481-2493, :2505-2551)</param>
+    public double FirstLineTop(int lineCount, double scale = 1, (double TextH, double Line, double Lead)? metrics = null)
     {
         double top = Box.Y + 2, maxH = Box.H - 4;
         if (autoSizeMode != "none") return top;
         string valign = VerticalAlign;
         if (TextAutoSize != "none" && !multiline && valign == "none") valign = "center";
         if (valign is not ("center" or "bottom")) return top;
-        // the lines as laid out, times the text auto size's scale (LineBuffer::Scale)
-        double line = TextMeasure.LineHeight(FontName, Size, 0) * scale, lead = Leading * scale;
-        double textH = lineCount == 0 ? 0 : Math.Floor(lineCount * (line + lead) - lead);
+        // the lines as laid out, times the text auto size's scale: LineBuffer::Scale (@0x142669f40, sfr_render_04d.cpp:394)
+        // truncates each line's height and leading to whole twips, so a text shrunk to fit the rect exactly still fits it
+        // line by line below (DocView::Format, sfr_render_03b.cpp:2531-2544); the sums run in whole twips as the client's do,
+        // a sum in pixels can come out a hair over the rect and lose its last line
+        double line0 = metrics?.Line ?? TextMeasure.LineHeight(FontName, Size, 0), lead0 = metrics?.Lead ?? Leading;
+        double line = line0 * scale, lead = lead0 * scale;
+        long lineT = (long)Math.Round(line * 20), leadT = (long)Math.Round(lead * 20), maxT = (long)Math.Round(maxH * 20);
+        if (scale != 1) { lineT = (long)Math.Floor(line * 20 + 1e-6); leadT = (long)Math.Floor(lead * 20 + 1e-6); }
         // lines with IMG chars have their own heights (ImageTextH)
-        if (lineCount > 0 && RunHeights && lineCount == Spans().Count)
-            textH = Math.Floor(ImageTextH() * scale);
+        double textH0 = metrics?.TextH ?? (lineCount > 0 && RunHeights && lineCount == Spans().Count ? ImageTextH()
+            : lineCount == 0 ? 0 : lineCount * (line0 + lead0) - lead0);
+        if (lineCount == 0) textH0 = 0;
+        // the whole height scaled once and truncated to twips (TextHeight = (UInt32)(textHeight * scale), :2491); unscaled,
+        // whole pixels
+        double textH = scale == 1 ? Math.Floor(textH0 + 1e-6) : Math.Floor(textH0 * scale * 20 + 1e-6) / 20;
         if (textH < maxH) return valign == "center" ? top + (maxH / 2 - textH / 2) : top + maxH - textH;
-        double vis = 0;
+        long visT = 0;
         for (int i = 0; i < lineCount; i++)
         {
-            double lh = line + (i != 0 ? lead : 0);
-            if (vis + lh <= maxH) vis += lh; else break;
+            long lh = lineT + (i != 0 ? leadT : 0);
+            if (visT + lh <= maxT) visT += lh; else break;
         }
+        double vis = visT / 20.0;
         return valign == "bottom" ? top + maxH - vis : top + (maxH / 2 - vis / 2);
     }
 

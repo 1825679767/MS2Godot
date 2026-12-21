@@ -35,13 +35,21 @@ namespace Ms2Godot.Tests;
 /// move keeps (flag 2, or reopened at the next entry: uiservice.cpp:714-790, 1503) is listed for that case. A window whose
 /// movie does not load offline, whose open throws without its data, or a route that opens nothing offline (it needs a server
 /// answer or a field) is listed with the reason, not failed.
-/// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run.
+/// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run; a
+/// controller name also takes the routes named after its window (<see cref="RouteStem"/>).
+/// MS2_DIALOG_CLOSE_SIZE (WxH, default 1280x720) runs it at another window size; MS2_DIALOG_BOUNDS_OUT appends one row per
+/// window and HUD movie (shown bounds in window pixels, the window, the edges it crosses); MS2_DIALOG_SHOT_DIR saves the screen
+/// once per window when the run has a display.
 /// </summary>
 public partial class DialogCloseAllCheck : Node
 {
     public override void _Ready()
     {
-        GetTree().Root.Size = new Vector2I(1280, 720);   // a headless window is 64x64
+        // a headless window is 64x64; MS2_DIALOG_CLOSE_SIZE (WxH) runs the sweep at another window size
+        var size = new Vector2I(1280, 720);
+        if (System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_SIZE") is { } wh && wh.Split('x') is [var sw, var sh]
+            && int.TryParse(sw, out int w) && int.TryParse(sh, out int hh)) size = new Vector2I(w, hh);
+        GetTree().Root.Size = size;
         if (System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_SESSION") == "1")
         {
             // a session with no connection (its sends return): the windows whose opens need the session's books open over
@@ -62,6 +70,8 @@ public partial class DialogCloseAllDriver : Node
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     const int OpenFrames = 24, CloseFrames = 120, MenuFrames = 30;
+    /// <summary>With MS2_DIALOG_BOUNDS_OUT: the frames past <see cref="OpenFrames"/> a first open may take to stop moving.</summary>
+    const int SettleFrames = 120;
 
     /// <summary>The HUD's no-argument opens that are no dialog window (a mode, an overlay switch, a harness shot) or that
     /// leave the HUD (the photo mode hides it).</summary>
@@ -244,7 +254,8 @@ public partial class DialogCloseAllDriver : Node
         {
             // a harness entry beside the player's own route is the same window
             if (x.Name.EndsWith("Scripted", StringComparison.Ordinal) && names.Contains(x.Name[..^"Scripted".Length])) continue;
-            if (keep != null && !keep.Contains(x.Name)) continue;
+            if (keep != null && !keep.Contains(x.Name) && !keep.Contains(RouteStem(x.Name) + "Controller")
+                && !keep.Contains(RouteStem(x.Name) + "DialogController")) continue;
             cases.Add(new Case { Name = x.Name, Route = x });
         }
         // the routes that take an argument, with the argument a player's use gives them
@@ -269,6 +280,19 @@ public partial class DialogCloseAllDriver : Node
     /// <summary>The system menu's options entry (UIGameOptionDialog on its first page, HudScene's own open with page 0).</summary>
     static void OpenGameOptionPage() =>
         typeof(HudScene).GetMethod("OpenGameOption", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(int) })!.Invoke(routeHud, new object[] { 0 });
+
+    /// <summary>
+    /// A route's window name: ToggleWorldMap and OpenWorldMapScripted give WorldMap. A limited run naming a controller
+    /// (WorldMapController, PvPRankingDialogController) also takes the routes of that name, so the window opens the way the full
+    /// sweep opens it; a controller made with empty arguments while a route opens it (a world map with no tables and none of the
+    /// HUD's close wiring) is a state no player reaches, and the full sweep never makes one.
+    /// </summary>
+    static string RouteStem(string route)
+    {
+        var s = route.StartsWith("Toggle", StringComparison.Ordinal) ? route["Toggle".Length..]
+            : route.StartsWith("Open", StringComparison.Ordinal) ? route["Open".Length..] : route;
+        return s.EndsWith("Scripted", StringComparison.Ordinal) ? s[..^"Scripted".Length] : s;
+    }
 
     /// <summary>The controllers no route opened: each one made with empty arguments.</summary>
     void AddControllerCases()
@@ -490,6 +514,9 @@ public partial class DialogCloseAllDriver : Node
                 exceptions = new Exceptions();
                 OS.AddLogger(exceptions);
                 BuildList();
+                Shot("hud");
+                foreach (var hm in h.FindChildren("*", "", true, false).OfType<MovieDialog>())
+                    if (hm.Visible && hm.Host?.Controller is { } hc) Bounds("hud", hc, hm);
                 Clean();
                 ci = 0; ki = -1; wait = 0; stage = 1;
                 return;
@@ -541,10 +568,17 @@ public partial class DialogCloseAllDriver : Node
                 }
                 if (ki < 0)
                 {
+                    if (!BoxSettled(m) && wait < OpenFrames + SettleFrames) return;
                     var newExc = exceptions.Since(exceptionsAtClose);
                     if (newExc.Count > 0 && k.Route == null) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
                     if (newExc.Count > 0) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
                     k.Controller ??= c.GetType();
+                    // the shot waits 2 more process frames: the last drawn frame can still be the one before the window's
+                    // first draw (the skill book tree showed only the HUD)
+                    if (ShotWanted(c.GetType().Name) && ++shotWait <= ShotFrames) return;
+                    shotWait = 0;
+                    Bounds("open", c, m);
+                    Shot(c.GetType().Name);
                     seenTypes.Add(c.GetType());
                     if (k.Route != null) routeOf[c.GetType().Name] = routeOf.TryGetValue(c.GetType().Name, out var r) ? r + ", " + k.Name : k.Name;
                     if (c.NotClosable) notClosable.Add(c.GetType().Name);
@@ -687,6 +721,115 @@ public partial class DialogCloseAllDriver : Node
         ci++; ki = -1; wait = 0; stage = 1;
         c = null; m = null;
         Clean();
+    }
+
+    readonly string boundsOut = System.Environment.GetEnvironmentVariable("MS2_DIALOG_BOUNDS_OUT");
+    readonly HashSet<string> boundsSeen = new();
+
+    /// <summary>
+    /// MS2_DIALOG_BOUNDS_OUT: one TSV row per opened window and per HUD movie at the start: the movie entity's bounds in
+    /// window pixels and the window edges it passes by more than 2 pixels (the inside-the-screen census at a window size).
+    /// </summary>
+    void Bounds(string kind, UiController dc, MovieDialog md)
+    {
+        if (boundsOut == null || md?.Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject e || md.View == null) return;
+        string name = dc.GetType().Name;
+        if (!boundsSeen.Add(kind + name)) return;
+        // the shown content only: GetBounds also holds hidden children (closed tabs, tooltips, popups not raised)
+        var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Ms2.Avm2.Flash.Mat.Identity);
+        if (b.IsEmpty) return;
+        var xf = md.View.GetGlobalTransformWithCanvas();
+        var tl = xf * new Vector2((float)b.X, (float)b.Y);
+        var br = xf * new Vector2((float)(b.X + b.W), (float)(b.Y + b.H));
+        var win = ScreenMode.PixelSize(GetWindow());
+        string edges = (tl.X < -2 ? "L" : "") + (tl.Y < -2 ? "T" : "") + (br.X > win.X + 2 ? "R" : "") + (br.Y > win.Y + 2 ? "B" : "");
+        System.IO.File.AppendAllText(boundsOut,
+            $"{kind}\t{name}\t{tl.X:F0}\t{tl.Y:F0}\t{br.X - tl.X:F0}\t{br.Y - tl.Y:F0}\t{win.X}x{win.Y}\t{(edges.Length == 0 ? "in" : edges)}\n");
+    }
+
+    object settleOf;
+    Ms2.Avm2.Flash.RectD settleBox;
+    int settleSame;
+
+    /// <summary>
+    /// With MS2_DIALOG_BOUNDS_OUT: whether the window's shown box held still over the last 3 frames, so the census reads the
+    /// window where it rests, not a frame of its open tween (a time-based tween is still running 24 frames in on a fast
+    /// headless run). Without a census every open counts as settled.
+    /// </summary>
+    bool BoxSettled(MovieDialog md)
+    {
+        if (boundsOut == null || md?.Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject e) return true;
+        var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Ms2.Avm2.Flash.Mat.Identity);
+        if (!ReferenceEquals(settleOf, e)) { settleOf = e; settleBox = b; settleSame = 0; return false; }
+        bool same = b.IsEmpty == settleBox.IsEmpty && Math.Abs(b.X - settleBox.X) < 0.5 && Math.Abs(b.Y - settleBox.Y) < 0.5
+                    && Math.Abs(b.W - settleBox.W) < 0.5 && Math.Abs(b.H - settleBox.H) < 0.5;
+        settleBox = b;
+        settleSame = same ? settleSame + 1 : 0;
+        return settleSame >= 3;
+    }
+
+    readonly string shotDir = System.Environment.GetEnvironmentVariable("MS2_DIALOG_SHOT_DIR");
+
+    const int ShotFrames = 2;
+    int shotWait;
+
+    bool ShotWanted(string name) => shotDir != null && DisplayServer.GetName() != "headless" && !boundsSeen.Contains("shot" + name);
+
+    /// <summary>MS2_DIALOG_SHOT_DIR (with a window): the screen as drawn, once per name (the HUD, each window at its first open).</summary>
+    void Shot(string name)
+    {
+        if (!ShotWanted(name) || !boundsSeen.Add("shot" + name)) return;
+        GetViewport().GetTexture().GetImage()?.SavePng(System.IO.Path.Combine(shotDir, name + ".png"));
+    }
+
+    /// <summary>
+    /// The stage bounds of what is shown under <paramref name="o"/>: visible leaves only (a hidden branch adds nothing),
+    /// clipped as drawn: by a timeline mask layer (the siblings up to its clip depth), a script mask and a scroll rect
+    /// (its children shifted by its x,y, then clipped to 0,0 to its size in the object's own space). A leaf with NaN or
+    /// far-off bounds (a stale tween or an unset position, e.g. -1498244224) adds nothing.
+    /// </summary>
+    static Ms2.Avm2.Flash.RectD Shown(Ms2.Avm2.Flash.AsDisplayObject o, Ms2.Avm2.Flash.Mat parent)
+    {
+        if (!o.IsVisible || o.ClipDepth != null || o.MaskOwner != null) return Ms2.Avm2.Flash.RectD.None;   // masks are not drawn
+        var m = o.Matrix.Then(parent);
+        Ms2.Avm2.Flash.RectD r;
+        if (o is not Ms2.Avm2.Flash.AsContainer c || c.Children.Count == 0)
+        {
+            var lb = o.LocalBounds();
+            r = lb.IsEmpty ? lb : Sane(m.Apply(lb));
+        }
+        else
+        {
+            r = Ms2.Avm2.Flash.RectD.None;
+            // a scroll rect shows its children shifted by (-x,-y), then clipped to its size (below)
+            var cm = o.ScrollRect is { } so ? new Ms2.Avm2.Flash.Mat(1, 0, 0, 1, -so.X, -so.Y).Then(m) : m;
+            var kids = c.Children;
+            for (int i = 0; i < kids.Count; i++)
+            {
+                var ch = kids[i];
+                if (ch.ClipDepth is not { } clip || clip <= 0) { r = r.Union(Shown(ch, cm)); continue; }
+                // a mask layer: the siblings above it up to its clip depth show only inside it
+                var mask = Sane(cm.Apply(ch.Matrix.Apply(ch.LocalBounds())));
+                var under = Ms2.Avm2.Flash.RectD.None;
+                int k = i + 1;
+                for (; k < kids.Count && kids[k].Depth <= clip; k++) under = under.Union(Shown(kids[k], cm));
+                r = r.Union(Clip(under, mask));
+                i = k - 1;
+            }
+        }
+        if (o.ScrollRect is { } sr) r = Clip(r, Sane(m.Apply(new Ms2.Avm2.Flash.RectD(0, 0, sr.W, sr.H))));
+        if (o.MaskObject is { } mo && mo.MaskOwner == o) r = Clip(r, Sane(mo.ToGlobalMatrix().Apply(mo.LocalBounds())));
+        return r;
+    }
+
+    static Ms2.Avm2.Flash.RectD Sane(Ms2.Avm2.Flash.RectD b) =>
+        b.IsEmpty || !(Math.Abs(b.X) < 1e6 && Math.Abs(b.Y) < 1e6 && b.W < 1e6 && b.H < 1e6) ? Ms2.Avm2.Flash.RectD.None : b;
+
+    static Ms2.Avm2.Flash.RectD Clip(Ms2.Avm2.Flash.RectD a, Ms2.Avm2.Flash.RectD b)
+    {
+        if (a.IsEmpty || b.IsEmpty) return Ms2.Avm2.Flash.RectD.None;
+        double x0 = Math.Max(a.X, b.X), y0 = Math.Max(a.Y, b.Y), x1 = Math.Min(a.X + a.W, b.X + b.W), y1 = Math.Min(a.Y + a.H, b.Y + b.H);
+        return x1 <= x0 || y1 <= y0 ? Ms2.Avm2.Flash.RectD.None : new Ms2.Avm2.Flash.RectD(x0, y0, x1 - x0, y1 - y0);
     }
 
     void Finish(string what)

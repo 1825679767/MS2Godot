@@ -20,6 +20,12 @@ public sealed class SmartPushField
     public Func<bool> AdventureReached = () => false;
     /// <summary>FUN_140954150 != 0, the gate of the auto fishing push.</summary>
     public Func<bool> FishingAllowed = () => false;
+    /// <summary>CFishingManager::FUN_140cdbb90 (fishingmanager.cpp:1025): m_nBiteEnd == 0, no bite is pending.</summary>
+    public Func<bool> FishingBiteNone = () => false;
+    /// <summary>CFishingManager::SendFishingMode9 (@0x140cdb1e0, fishingmanager.cpp:857): the Fishing packet's mode 9 with the float's cell.</summary>
+    public Action SendFishingMode9;
+    /// <summary>GetEtc()->m_n2c = value, then CGameOption::SaveCharacterSettings (smartpush.cpp:497-498).</summary>
+    public Action<int> SaveAutoFishingMoneyType;
     /// <summary>The instrument manager for AutoPlayInstrument::vfunc_6 (:1830): 0 not wanted, 1 wanted, 2 wanted and the
     /// ensemble can be played (the player is in state 0x2f, performing, and not a remote performer).</summary>
     public Func<int> Instrument = () => 0;
@@ -141,6 +147,18 @@ public sealed class SmartPushManager
         }
         list.Sort((a, b) => a.Id.CompareTo(b.Id));       // the client walks a hash map; the order is not kept
         pushes = list.ToArray();
+        if (notices != null) notices.AutoFishingResult = OnAutoFishingResult;
+    }
+
+    /// <summary>CSmartPushAutoFishing::vfunc_4 after the base notice (@0x140dd03e0, smartpush.cpp:493-498): with fishing active and no
+    /// bite pending the float's cell goes out (SendFishingMode9); then the push's package money type (FUN_140dd06b0: GetPackage of
+    /// the auto fishing name at m_n1c, 2 merat or 0 meso) is saved to the etc option, whatever the fishing state.</summary>
+    public void OnAutoFishingResult(int id)
+    {
+        var p = Get(id);
+        if (p == null || p.Class != SmartPushNotices.PushClass.AutoFishing) return;
+        if (field.FishingAllowed() && field.FishingBiteNone()) field.SendFishingMode9?.Invoke();
+        field.SaveAutoFishingMoneyType?.Invoke(PackageCurrencyKind(table.GetPackage(field.AutoFishingPackageName(), p.N1c)));
     }
 
     public int Count => pushes.Length;
@@ -382,6 +400,18 @@ public sealed class SmartPushManager
     {
         if (PackageCurrencyKind(pkg) == 2) field.ShowLackMerat?.Invoke();
         else field.ShowLackMeso?.Invoke();
+    }
+
+    /// <summary>CSmartPushManager::FUN_140dd87d0 (@0x140dd87d0, smartpushmanager.cpp:151): without the strip's entity nothing happens;
+    /// else every push the field wants (vfunc_6 != 0) is added to the strip again, so a button's text and sale popup follow a change
+    /// of the auto fishing or auto instrument sale. A push's state is not touched. The Suppressed() skip is ours, not the client's (the
+    /// client re-adds without it): it matches the normal add path, so a refresh shows no buttons while the strip is hidden.</summary>
+    public void RefreshStrip()
+    {
+        if (Strip == null || !Strip.Ready) return;
+        bool hide = Suppressed();
+        foreach (var p in pushes)
+            if (!hide && Wanted(p) != 0) AddToStrip(p);
     }
 
     bool AddToStrip(Push p)

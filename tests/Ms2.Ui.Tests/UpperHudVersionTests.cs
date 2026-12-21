@@ -96,6 +96,7 @@ public partial class HudTests
         Assert.That(v.visible, Is.True);
         ctrl.SetVersionText(t, 60);
         string expected = UpperHudController.FormatVersionText(m.Tables.Common("s_upper_hud_version"), t, 60, 0, true);
-        Assert.That(v.Text, Is.EqualTo(expected));
+        // set as htmlText: the LF ends a paragraph (StyledText::AppendString), which the field's text reads as CR
+        Assert.That(v.Text, Is.EqualTo(expected.Replace('\n', '\r')));
     }
 }

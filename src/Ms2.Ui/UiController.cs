@@ -73,7 +73,65 @@ public abstract class UiController
     public virtual void Layout(double stageW, double stageH)
     {
         if (IsDialog && KeepsPlace(stageW, stageH)) return;
-        if (Host.Player.FindOwner("alignment") is { } al) Host.Invoke(al, "alignment");
+        if (Host.Player.FindOwner("alignment") is { } al) { Host.Invoke(al, "alignment"); if (IsDialog) CentreByVisibleSize(stageW, stageH); }
+        if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW, stageH);
+    }
+
+    /// <summary>
+    /// The movie's alignment() centres by the entity's width and height, which hold everything under its masks: a window with a scrolled
+    /// panel whose content is taller than the panel (the dungeon directory in the current game data: 1181 high around a 979 high frame)
+    /// is placed as if the hidden content were part of the window, so a window whose frame fits the stage opens cut off by the stage
+    /// edge (riyukuro/MS2Godot#237). The client has no such step. It applies per axis, and only when centring by the full size puts the
+    /// window off the stage (the full size is larger than the stage), what the window shows fits the stage, and the alignment really
+    /// centred that axis by the full size; the axis is then centred again by <see cref="AsContainer.VisibleBounds"/>. A window whose
+    /// full size fits keeps the alignment's exact place, as the client has it.
+    /// </summary>
+    void CentreByVisibleSize(double stageW, double stageH)
+    {
+        if (Host.Entity is not AsContainer e) return;
+        double fw = Rt.ToNumber(Host.Get(e, "width")), fh = Rt.ToNumber(Host.Get(e, "height"));
+        bool tooWide = double.IsFinite(fw) && fw > stageW, tooHigh = double.IsFinite(fh) && fh > stageH;
+        if (!tooWide && !tooHigh) return;
+        var vb = e.VisibleBounds();
+        if (vb.IsEmpty) return;
+        double vw = vb.W * Math.Abs(e.scaleX), vh = vb.H * Math.Abs(e.scaleY);
+        var (x, y) = Position();
+        float nx = x, ny = y;
+        if (tooWide && vw < fw - 0.5 && vw <= stageW && Math.Abs(x - (stageW - fw) / 2) < 1) nx = (float)((stageW - vw) / 2);
+        if (tooHigh && vh < fh - 0.5 && vh <= stageH && Math.Abs(y - (stageH - fh) / 2) < 1) ny = (float)((stageH - vh) / 2);
+        if (nx != x || ny != y) SetPosition(nx, ny);
+    }
+
+    /// <summary>
+    /// A movable window the movie's alignment() centred on a stage smaller than the window (a 979 high dungeon directory on a stage
+    /// under 979 high: UI scale above 100%, a small window) has a negative top, which hides its title bar and close button and, with
+    /// the drag bar above the stage, leaves nothing to grab. The client has no such step (its drag rectangle only applies once the
+    /// player drags); here the top left corner is lifted to the minimum of <see cref="WindowDragPolicy.ClampBounds"/> for the window's
+    /// clamp size (<see cref="WindowClampWidth"/> / <see cref="WindowClampHeight"/>, the size every other drag and keep-place test uses):
+    /// top 0, left 0, or for a window wider than the stage the position that puts its right edge on the stage edge. The bottom and right
+    /// are left to the alignment.
+    /// </summary>
+    void KeepTopLeftOnStage(double stageW, double stageH)
+    {
+        var (x, y) = Position();
+        var (ox, oy) = WindowDragOrigin();
+        var (cw, ch) = OpenClampSize();
+        var (minX, minY, _, _) = WindowDragPolicy.ClampBounds(stageW, stageH, cw, ch, WindowTitleBarHeight());
+        float nx = MathF.Max(x + ox, minX) - ox, ny = MathF.Max(y + oy, minY) - oy;
+        if (nx != x || ny != y) SetPosition(nx, ny);
+    }
+
+    /// <summary>The clamp size at open time: <see cref="WindowClampWidth"/> / <see cref="WindowClampHeight"/> for a window that answers
+    /// (an m_panel, or getWindowWidth and getWindowHeight on its entity), else the entity's own width and height. A movie without those
+    /// methods is not invoked, which would only record an error on every layout.</summary>
+    (float W, float H) OpenClampSize()
+    {
+        var e = Host.Entity;
+        bool answers = Host.Get(e, "m_panel") is AsObject
+            || (ReferenceEquals(Host.Player.FindOwner("getWindowWidth"), e) && ReferenceEquals(Host.Player.FindOwner("getWindowHeight"), e));
+        if (answers) return (WindowClampWidth(), WindowClampHeight());
+        float w = (float)Math.Ceiling(Rt.ToNumber(Host.Get(e, "width"))), h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(e, "height")));
+        return (float.IsFinite(w) && w > 0f ? w : 0f, float.IsFinite(h) && h > 0f ? h : 0f);
     }
 
     /// <summary>The test of UIDialog::vfunc_43: placed from its settings file (m_78), not marked for re-alignment (m_60),

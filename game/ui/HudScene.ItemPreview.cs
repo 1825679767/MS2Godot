@@ -43,8 +43,10 @@ public partial class HudScene
     public bool ItemPreviewOpenScripted => ItemPreviewOpen;
     /// <summary>The previewed item's id (ItemPreviewMgr::GetSourceItem), 0 with no window.</summary>
     public int ItemPreviewItemIdScripted => itemPreview?.Source?.ItemId ?? 0;
+#if MS2_TESTHOOKS
     /// <summary>The preview PC avatar's right hand model item and whether its weapons sit in the hands, for the scripted checks.</summary>
     public string ItemPreviewHandsScripted => itemPreviewView is AvatarView av ? $"rh {av.RightHandItem} held {av.WeaponsHeld}" : "no pc avatar";
+#endif
     /// <summary>Turns the preview avatar to <paramref name="z"/> degrees (AvatarControl.Face), for the scripted back-view shot.</summary>
     public void FaceItemPreviewScripted(float z) => itemPreview?.AvatarControl?.Face(z);
 

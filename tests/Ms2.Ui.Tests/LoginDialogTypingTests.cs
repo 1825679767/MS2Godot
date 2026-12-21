@@ -53,10 +53,35 @@ public class LoginDialogTypingTests
         Type(p, Specials);
         c.TabKey();
         for (int i = 0; i < 3; i++) p.Tick();
-        Assert.That(WindowIme.TakesText(p.Focus), Is.True, "m_inputPW takes the window's IME too (its field has no password flag here)");
+        Assert.That(WindowIme.TakesText(p.Focus), Is.True, "m_inputPW takes typed text (its field is masked, see ThePasswordFieldIsMaskedAndTheIdFieldIsNot)");
         Type(p, Specials[..16]);
         Assert.That(c.Id, Is.EqualTo(Specials[..32]), "maxChars 32");
         Assert.That(c.Password, Is.EqualTo(Specials[..16]), "maxChars 16");
+    }
+
+    /// <summary>The login dialog masks its password field (the original leaves it clear: a deliberate improvement, see
+    /// <see cref="LoginDialogController.OnLoadComplete"/>); the id field stays clear, both still take typed text, and the
+    /// controller still reads the real password.</summary>
+    [Test]
+    [GameData]
+    public void ThePasswordFieldIsMaskedAndTheIdFieldIsNot()
+    {
+        var (c, p) = Open();
+        var id = p.Focus as AsTextField;
+        Assert.That(id, Is.Not.Null, "initData focuses the id field");
+        Type(p, "hero");
+        c.TabKey();
+        for (int i = 0; i < 3; i++) p.Tick();
+        var pw = p.Focus as AsTextField;
+        Assert.That(pw, Is.Not.Null.And.Not.SameAs(id), "Tab moves to the password field");
+        Type(p, "hunter2");
+        for (int i = 0; i < 3; i++) p.Tick();
+
+        Assert.That((id.displayAsPassword, pw.displayAsPassword), Is.EqualTo((false, true)), "only the password field is masked");
+        Assert.That((c.Id, c.Password), Is.EqualTo(("hero", "hunter2")), "the controller reads the real text");
+        Assert.That(WindowIme.WantsIme(id), Is.True, "the id field keeps the window's IME");
+        Assert.That(WindowIme.WantsIme(pw), Is.False, "a password field keeps it off");
+        Assert.That(WindowIme.TakesText(pw), Is.True, "the masked field still takes typed text");
     }
 
     [Test]

@@ -65,6 +65,19 @@ public class AsDisplayObject : AsEventDispatcher
     }
     /// <summary>The display object this one is the script mask of (DisplayObject::IsUsedAsMask).</summary>
     public AsDisplayObject MaskOwner { get => rare?.MaskOwner; set { if (value != null || rare != null) Rare.MaskOwner = value; } }
+    /// <summary>
+    /// DisplayObject.scrollRect, kept as set. In the client (Scaleform) a window shifts and clips what the object draws:
+    /// SetScrollRect 0x1425f5a70 (sfr_gfx_06.cpp:1723) stores it, and SetMatrix 0x1425f5010 (sfr_gfx_06.cpp:1583-1597)
+    /// draws the object with the matrix translated by (-x, -y) and clipped to (0, 0, w, h) of its own space. GetMatrix
+    /// 0x1425f2210 and the world matrix leave the scroll out, so x, y, localToGlobal and the bounds read as without a
+    /// window. The mouse walk (TransformPointToLocalAndCheckBounds 0x1425f74f0, sfr_gfx_06.cpp:1831) tests the point
+    /// against the window's size before the scroll, then hands the children the point with the scroll added. The getter
+    /// (0x142452a80, sfr_as3_07.cpp:1682) rounds each value to a whole pixel (IRound); a script mask and a window exclude
+    /// each other (SetMask 0x1425f4a10, sfr_gfx_06.cpp:1449).
+    /// Not drawn here: no movie of either data set sets it (0 of 1357 KMS movies, 0 of 1335 GMS2 movies), so the view
+    /// neither shifts nor clips by it. Only the hit test's size check (Player) reads it; the scroll shift, the getter
+    /// rounding and the mask exclusion are not ported.
+    /// </summary>
     public RectD? ScrollRect { get => rare?.ScrollRect; set { if (value != null || rare != null) Rare.ScrollRect = value; } }
     public object Filters { get => rare?.ScriptFilters; set { if (Filters != value) { Rare.ScriptFilters = value; MarkChanged(); } } }
     /// <summary>The filters of the timeline placement that made the object (PlaceObject3's filter list), for the renderer.</summary>
@@ -498,6 +511,48 @@ public class AsContainer : AsInteractiveObject
     }
 
     protected virtual RectD OwnGraphicsBounds() => RectD.None;
+
+    /// <summary>
+    /// What this object shows, in its own coordinates: <see cref="LocalBounds"/> without the hidden children and the timeline masks, and
+    /// with every child a clip-depth mask covers cut to the mask's rectangle. A scrolled panel keeps all of its content under a mask, so
+    /// its full bounds (what the movie's width and height read) are the content's, not the window's. UI layout only: it walks the
+    /// subtree every call, and hit tests keep using the full bounds.
+    /// </summary>
+    public RectD VisibleBounds()
+    {
+        var r = base.LocalBounds();
+        if (this is AsMovieClip || this is AsSprite) r = OwnGraphicsBounds();
+        // the renderer's mask rules (As3View.SyncChildren): a timeline mask is a child with a clip depth that was not added by script
+        // (Depth int.MinValue), and its range ends at the first child deeper than the clip depth
+        RectD mask = RectD.None;
+        int maskEnd = 0;
+        bool inMask = false;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            var k = Children[i];
+            if (k == null) continue;
+            if (inMask && k.Depth > maskEnd) inMask = false;
+            if (k.ClipDepth is > 0 and var clip && k.Depth != int.MinValue)
+            {
+                mask = k.Matrix.Apply(k is AsContainer kc ? kc.VisibleBounds() : k.LocalBounds());
+                maskEnd = clip;
+                inMask = true;
+                continue;
+            }
+            if (!k.IsVisible || k.MaskOwner != null) continue;
+            var kb = k is AsContainer cc ? cc.VisibleBounds() : k.LocalBounds();
+            if (kb.IsEmpty) continue;
+            kb = k.Matrix.Apply(kb);
+            if (inMask)
+            {
+                double x0 = Math.Max(kb.X, mask.X), y0 = Math.Max(kb.Y, mask.Y), x1 = Math.Min(kb.X + kb.W, mask.X + mask.W), y1 = Math.Min(kb.Y + kb.H, mask.Y + mask.H);
+                if (mask.IsEmpty || x1 <= x0 || y1 <= y0) continue;
+                kb = new RectD(x0, y0, x1 - x0, y1 - y0);
+            }
+            r = r.Union(kb);
+        }
+        return r;
+    }
 
     [As] public AsDisplayObject addChild(AsDisplayObject child) => addChildAt(child, child?.Parent == this ? Children.Count - 1 : Children.Count);
 

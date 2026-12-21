@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -63,11 +64,76 @@ public class SmartPushTests
     public void AutoFishingRunsTheBaseNoticeThenItsResult()
     {
         var p = Make(out var notices, out _, out _);
-        int ran = 0;
-        p.AutoFishingResult = () => ran++;
+        var ran = new List<int>();
+        p.AutoFishingResult = ran.Add;
         p.OnPositional(6, 0);      // :492 CSmartPush::vfunc_4 first, then mode 9 and the option save
         Assert.That(notices, Is.EqualTo(new[] { "effect70000006L1 active" }));
-        Assert.That(ran, Is.EqualTo(1));
+        Assert.That(ran, Is.EqualTo(new[] { 6 }), "the push's id goes to the result");
+    }
+
+    const string PackageXml = "<ms2>" +
+        "<package content='AutoFishing' id='0' duration='60' merat='100' meso='0'/>" +
+        "<package content='AutoFishing' id='1' duration='60' merat='0' meso='5000'/>" +
+        "<package content='AutoFishing' id='2' duration='60' merat='0' meso='0'/>" +
+        "</ms2>";
+
+    /// <summary>CSmartPushAutoFishing::vfunc_4 (@0x140dd03e0, smartpush.cpp:491-499): after the base notice, mode 9 goes out when fishing is
+    /// active and no bite is pending, and the push's package money type (FUN_140dd06b0) is saved to the etc option either way.</summary>
+    static (SmartPushManager, SmartPushNotices, List<string>, List<int>) FishingResultSetup(bool fishing, bool biteNone)
+    {
+        var log = new List<string>(); var saved = new List<int>();
+        var n = Make(out _, out _, out _);
+        var field = new SmartPushField
+        {
+            FishingAllowed = () => fishing, FishingBiteNone = () => biteNone,
+            SendFishingMode9 = () => log.Add("mode9"), SaveAutoFishingMoneyType = saved.Add,
+        };
+        var table = new SmartPushTable(XDocument.Parse(Xml), e => (string)e.Attribute("feature") == null, XDocument.Parse(PackageXml));
+        var m = new SmartPushManager(table, n, k => k, field);
+        return (m, n, log, saved);
+    }
+
+    [Test]
+    public void AutoFishingResultSendsModeNineWhileFishingWithNoBitePending()
+    {
+        var (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.EqualTo(new[] { "mode9" }));
+        Assert.That(saved, Has.Count.EqualTo(1));
+
+        (_, n, log, saved) = FishingResultSetup(fishing: false, biteNone: true);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.Empty, "FUN_140954150 is 0: nothing is sent");
+        Assert.That(saved, Has.Count.EqualTo(1), "the option is saved all the same");
+
+        (_, n, log, saved) = FishingResultSetup(fishing: true, biteNone: false);
+        n.OnPositional(6, 0);
+        Assert.That(log, Is.Empty, "FUN_140cdbb90 is 0: a bite is pending");
+        Assert.That(saved, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AutoFishingResultSavesThePackageMoneyTypeOfThePushsPackage()
+    {
+        var (m, n, _, saved) = FishingResultSetup(fishing: false, biteNone: true);
+        m.SelectPackage("AutoFishing", 0); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 1); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 2); n.OnPositional(6, 0);
+        m.SelectPackage("AutoFishing", 9); n.OnPositional(6, 0);
+        Assert.That(saved, Is.EqualTo(new[] { 2, 0, 2, 2 }), "FUN_140dd06b0: merat 2, meso only 0, neither 2, no such package 2");
+    }
+
+    [Test]
+    public void OtherPushClassesDoNotRunTheAutoFishingResult()
+    {
+        var (m, n, log, saved) = FishingResultSetup(fishing: true, biteNone: true);
+        n.OnPositional(1, 0);
+        n.OnPositional(5, 0);
+        m.OnAutoFishingResult(1);      // called directly: the class guard itself keeps another class's push out
+        m.OnAutoFishingResult(5);
+        m.OnAutoFishingResult(99);     // no such push
+        Assert.That(log, Is.Empty);
+        Assert.That(saved, Is.Empty);
     }
 
     [Test]
@@ -180,6 +246,44 @@ public class SmartPushTests
         Assert.That(m.Count, Is.EqualTo(4));
         Assert.That(m.Get(7), Is.Null);
         Assert.That(m.Get(8), Is.Null);
+    }
+
+    sealed class ViewStrip : ISmartPushStrip
+    {
+        public readonly Dictionary<int, string> Popup = new();
+        public int Adds;
+        public bool Ready => true;
+        public bool AddPush(SmartPushView v) { Adds++; Popup[v.Id] = v.EventPopup; return true; }
+        public bool RemovePush(int id) => Popup.Remove(id);
+    }
+
+    /// <summary>CSmartPushManager::FUN_140dd87d0 (smartpushmanager.cpp:151), which the sale events' OnStart and vfunc_6 call: every push
+    /// the field wants is added to the strip again, so the fishing button's sale popup (vfunc_10, the sale in percent) follows the rule.</summary>
+    [Test]
+    public void RefreshStripAddsEveryWantedPushAgainWithTheCurrentSale()
+    {
+        var sales = new GameRuleSales();
+        var strings = new Dictionary<string, string> { ["s_smartpush_autoaction_sale_popup"] = "{0}% off" };
+        var strip = new ViewStrip();
+        var n = Make(out _, out _, out _);
+        var field = new SmartPushField
+        {
+            HasPlayer = () => true, FishingAllowed = () => true,
+            Sale = c => c == "AutoFishing" ? sales.AutoFishingSale : sales.AutoPlayInstrumentSale,
+        };
+        var m = new SmartPushManager(Table(), n, k => strings.TryGetValue(k, out var v) ? v : "", field) { Strip = strip };
+        sales.AutoActionChanged += m.RefreshStrip;
+        m.Update(1000);
+        Assert.That(strip.Popup[6], Is.EqualTo(""), "no sale, no popup");
+        int adds = strip.Adds;
+        sales.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+        {
+            GameRuleSaleEvents = new[] { new GameRuleSaleEvent(GameRuleSaleKind.AutoFishing, 5, 2500, Name: "") },
+        });
+        Assert.That(strip.Adds, Is.GreaterThan(adds), "the start added the wanted push again");
+        Assert.That(strip.Popup[6], Is.EqualTo("25% off"), "the popup shows the rule's sale");
+        sales.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 5 }, false));
+        Assert.That(strip.Popup[6], Is.EqualTo(""), "the stop refreshed it again");
     }
 
     [Test]

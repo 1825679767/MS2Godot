@@ -4,8 +4,8 @@ using Ms2.Avm2.Flash;
 namespace Ms2.Ui;
 
 /// <summary>
-/// On-screen virtual keyboard controller for gamepad sessions (DisplayServer.VirtualKeyboardShow / VirtualKeyboardHide,
-/// e.g. Steam Deck).
+/// On-screen virtual keyboard controller for gamepad sessions (DisplayServer.VirtualKeyboardShow / VirtualKeyboardHide on
+/// android/web, Steam's floating keyboard on Linux, see <see cref="OskPlatform"/>).
 /// <para>Original client: IMEManager::HandleFocus (@0x142543f90, sfr_as3_20.cpp:395-450) only switches the Windows IME
 /// (and Capabilities.hasVirtualKeyboard is false); the client has no on-screen keyboard trigger.</para>
 /// <para>Intentional improvement over original: when any editable text field (AS3 input <see cref="AsTextField"/>,
@@ -23,10 +23,13 @@ public sealed class PadVirtualKeyboard
         bool Multiline,
         int MaxLength,
         int SelectionStart,
-        int SelectionEnd);
+        int SelectionEnd,
+        bool Numeric = false);
 
     readonly Action<Target> show;
     readonly Action hide;
+    readonly int hideGrace;
+    int blurFrames;
 
     /// <summary>Whether the virtual keyboard is currently requested shown.</summary>
     public bool Shown { get; private set; }
@@ -34,10 +37,14 @@ public sealed class PadVirtualKeyboard
     /// <summary>The focused text field identity for which the keyboard was shown, or null.</summary>
     public object ShownOwner { get; private set; }
 
-    public PadVirtualKeyboard(Action<Target> show, Action hide)
+    /// <param name="hideGraceFrames">Frames a blur with the pad still in use waits before hiding: Tab from one field to the
+    /// next leaves focus empty for a frame, and Steam's keyboard (<see cref="OskPlatform"/>) would close and reopen on it.
+    /// 0 hides on the first blurred frame (the display server's own keyboard).</param>
+    public PadVirtualKeyboard(Action<Target> show, Action hide, int hideGraceFrames = 0)
     {
         this.show = show ?? throw new ArgumentNullException(nameof(show));
         this.hide = hide ?? throw new ArgumentNullException(nameof(hide));
+        hideGrace = Math.Max(0, hideGraceFrames);
     }
 
     /// <summary>Builds a <see cref="Target"/> snapshot from an AS3 editable <see cref="AsTextField"/>.</summary>
@@ -48,7 +55,8 @@ public sealed class PadVirtualKeyboard
         Multiline: tf.multiline,
         MaxLength: tf.maxChars > 0 ? tf.maxChars : -1,
         SelectionStart: tf.SelBegin,
-        SelectionEnd: tf.SelEnd);
+        SelectionEnd: tf.SelEnd,
+        Numeric: OskPlatform.DigitsOnly(tf.restrict));
 
     /// <summary>
     /// Syncs virtual keyboard visibility for this frame. <paramref name="readTarget"/> is only invoked on a focus-gained
@@ -58,6 +66,7 @@ public sealed class PadVirtualKeyboard
     {
         if (padInUse && focusOwner != null)
         {
+            blurFrames = 0;
             if (!Shown || !ReferenceEquals(ShownOwner, focusOwner))
             {
                 Shown = true;
@@ -68,9 +77,26 @@ public sealed class PadVirtualKeyboard
         }
         if (Shown)
         {
+            if (padInUse && ++blurFrames <= hideGrace) return;
+            blurFrames = 0;
             Shown = false;
             ShownOwner = null;
             hide();
         }
+    }
+
+    /// <summary>
+    /// Shows the keyboard again for the field it is already shown for (one show, no hide; <see cref="Shown"/> and
+    /// <see cref="ShownOwner"/> stay). Steam's floating keyboard closes itself (its Enter in single-line mode, its close
+    /// button, B while Steam Input owns the pad) without the field losing focus, and <see cref="Sync"/> only shows on a
+    /// focus change, so without this the player would have to leave the field and come back to type again. Returns false
+    /// (nothing sent) when nothing is shown or <paramref name="focusOwner"/> is another field: <see cref="Sync"/> opens that one.
+    /// </summary>
+    public bool Reopen(object focusOwner, Func<Target> readTarget)
+    {
+        if (!Shown || focusOwner == null || !ReferenceEquals(ShownOwner, focusOwner)) return false;
+        blurFrames = 0;
+        show(readTarget());
+        return true;
     }
 }
