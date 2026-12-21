@@ -1941,7 +1941,7 @@ public partial class MaskShape : Node2D
         // A mask that is one axis-aligned rectangle clips with the canvas item's clip rectangle instead of clip_children:
         // Godot does not nest clip_children (an inner one draws its polygons as plain white shapes over the content), and
         // a list's row masks sit inside the list's own mask. The clip rectangle nests and covers the same pixels.
-        box = p.Count == 1 ? AxisRect(p[0]) : null;
+        box = p.Count == 1 ? AxisRect(p[0], BoxSlack) : null;
         if (target.IsValid)
         {
             // cleared first: a clear after the clip rectangle leaves the item unclipped (as a node's redraw does, _Draw)
@@ -1960,22 +1960,34 @@ public partial class MaskShape : Node2D
         return true;
     }
 
-    /// <summary>The rectangle a polygon outlines when it is one axis-aligned rectangle (a closing point allowed), else null.</summary>
-    internal static Rect2? AxisRect(Vector2[] poly)
+    /// <summary>
+    /// How far a mask's corner may sit off its box's edge and still count as on it, in the view's pixels. A mirrored mask
+    /// scaled wide carries a skew of scale x sin(pi) from the scale setter's rotation (the exp bar's m_mask, set billions of
+    /// pixels wide for a level 1 character holding 252,508,058 exp: its far corner 5.7e-7 px off the top edge). The polygon
+    /// route then takes the mask as a clip group, whose rectangle Godot holds as Rect2i: past 2^31 px it printed "Rect2i size
+    /// is negative" every frame. The box route intersects the clip rectangle with the screen first and rounds it to whole
+    /// pixels, so a sixty-fourth of a pixel covers the same pixels (tests/exp_bar_mask.tscn).
+    /// </summary>
+    const float BoxSlack = 1f / 64;
+
+    /// <summary>The rectangle a polygon outlines when it is one axis-aligned rectangle (a closing point allowed), else null;
+    /// with <paramref name="slack"/>, coordinates that close together count as equal.</summary>
+    internal static Rect2? AxisRect(Vector2[] poly, float slack = 0)
     {
+        bool Eq(float a, float b) => a == b || Math.Abs(a - b) <= slack;
         int n = poly.Length;
-        if (n == 5 && poly[4] == poly[0]) n = 4;
+        if (n == 5 && Eq(poly[4].X, poly[0].X) && Eq(poly[4].Y, poly[0].Y)) n = 4;
         if (n != 4) return null;
         // four different points: with a point repeated (an out-and-back spur, (0,0) (10,0) (10,10) (10,0)) every corner and
         // edge test below passes, yet the outline has no area and the polygon route draws nothing
-        for (int i = 0; i < 3; i++) for (int j = i + 1; j < 4; j++) if (poly[i] == poly[j]) return null;
+        for (int i = 0; i < 3; i++) for (int j = i + 1; j < 4; j++) if (Eq(poly[i].X, poly[j].X) && Eq(poly[i].Y, poly[j].Y)) return null;
         float x0 = Math.Min(Math.Min(poly[0].X, poly[1].X), Math.Min(poly[2].X, poly[3].X)), x1 = Math.Max(Math.Max(poly[0].X, poly[1].X), Math.Max(poly[2].X, poly[3].X));
         float y0 = Math.Min(Math.Min(poly[0].Y, poly[1].Y), Math.Min(poly[2].Y, poly[3].Y)), y1 = Math.Max(Math.Max(poly[0].Y, poly[1].Y), Math.Max(poly[2].Y, poly[3].Y));
         for (int i = 0; i < 4; i++)
         {
             var a = poly[i]; var b = poly[(i + 1) % 4];
-            if (a.X != x0 && a.X != x1 || a.Y != y0 && a.Y != y1) return null;   // every corner on the box's corners
-            if (a.X != b.X && a.Y != b.Y) return null;                          // every edge horizontal or vertical
+            if (!Eq(a.X, x0) && !Eq(a.X, x1) || !Eq(a.Y, y0) && !Eq(a.Y, y1)) return null;   // every corner on the box's corners
+            if (!Eq(a.X, b.X) && !Eq(a.Y, b.Y)) return null;                                // every edge horizontal or vertical
         }
         if (x1 <= x0 || y1 <= y0) return null;
         return new Rect2(x0, y0, x1 - x0, y1 - y0);
