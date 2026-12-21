@@ -281,6 +281,7 @@ public class GameOptionDialogTests
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
                     or MovementOptions.OriginalStickDeadzoneKey
+                    or "trade_summary"
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
@@ -2933,6 +2934,7 @@ public class GameOptionDialogTests
             ["alert_ready_check"] = OwnOptionTab.Community,
             ["alert_guild_invite"] = OwnOptionTab.Community,
             ["alert_own_death"] = OwnOptionTab.Community,
+            ["trade_summary"] = OwnOptionTab.Community,
             ["streamer_mode"] = OwnOptionTab.Community,
             ["discord_presence"] = OwnOptionTab.Community,
             ["discord_hide_map"] = OwnOptionTab.Community,
@@ -2971,7 +2973,7 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
-        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
+        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
     }
 

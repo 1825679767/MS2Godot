@@ -223,6 +223,202 @@ public class TradeDialogTests
         c.TradeIn(3, 1);
         Assert.That((notices, sent.Count), Is.EqualTo((2, 0)), "a full table: nothing");
     }
+    // ---- the trade summary box (this port's own feature) -----------------------------------------------------------
+
+    /// <summary>A loaded trade with both sides locked and the summary box hooks recorded: the box texts shown, their
+    /// answers and the boxes taken down unanswered.</summary>
+    sealed class SummaryRun
+    {
+        public TradeDialogController C;
+        public UiHost H;
+        public List<IOutPacket> Sent;
+        public readonly List<string> Shown = new();
+        public readonly List<Action<bool>> Answers = new();
+        public readonly List<object> Dropped = new();
+        public bool Enabled = true;
+
+        public bool Button(string name) => Rt.ToBoolean(H.Get(H.Child(name), "enabled"));
+
+        /// <summary>A click on the movie's Confirm (its CLICK listener onConfirm), a second after the last one: the button's
+        /// ButtonDelayTimer drops a click within 500 ms of the one before (ButtonDelayTimer.onClickButton).</summary>
+        public void Confirm()
+        {
+            for (int i = 0; i < H.Player.FrameRate; i++) H.Player.Tick();
+            H.Invoke(H.Child("m_btnConfirm"), "dispatchEvent", H.RT.Construct(H.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        }
+    }
+
+    static SummaryRun LockedTrade()
+    {
+        Packs();
+        var (book, sent) = NewBook();
+        var r = new SummaryRun { Sent = sent };
+        r.C = new TradeDialogController { Book = book, OwnedMeso = () => 5000 };
+        r.C.SummaryEnabled = () => r.Enabled;
+        r.C.AskSummary = (text, answer) => { r.Shown.Add(text); r.Answers.Add(answer); return r.Answers.Count; };
+        r.C.DropSummaryBox = box => r.Dropped.Add(box);
+        r.H = Load(r.C, NewModel());
+        r.C.SetLatch(true, true);
+        r.C.SetLatch(false, true);
+        return r;
+    }
+
+    static Item Offered(long uid, int id, uint count, int enchant = 0, int limitBreak = 0)
+    {
+        var o = Item.Create(new ItemData { Id = id, SlotMax = 99 }, 1);
+        o.Uid = uid;
+        o.Count = count;
+        o.EnchantLevel = enchant;
+        o.UnlimitedEnchantLevel = limitBreak;
+        return o;
+    }
+
+    /// <summary>The movie's Confirm click (onConfirm: OnConfirm, then both buttons off) shows the box and sends nothing; its OK
+    /// sends the client's confirm (SendTradeMode13) once.</summary>
+    [Test]
+    [GameData]
+    public void TheConfirmIsSentOnlyAfterTheSummaryBoxOk()
+    {
+        var r = LockedTrade();
+        Assert.That(r.Button("m_btnConfirm"), Is.True, "both locked: Confirm is on");
+        r.Confirm();
+        Assert.That((r.Shown.Count, r.Sent.Count), Is.EqualTo((1, 0)), "the box, no confirm yet");
+        Assert.That((r.Button("m_btnConfirm"), r.Button("m_btnCancel")), Is.EqualTo((false, false)), "the movie's onConfirm");
+        Assert.That(r.C.SummaryShown, Is.True);
+        r.Answers[0](true);
+        Assert.That(r.Sent, Is.EqualTo(new[] { TradeRequest.Confirm() }));
+        Assert.That(r.C.SummaryShown, Is.False);
+        r.Answers[0](true);
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "a second answer of the same box sends nothing");
+    }
+
+    /// <summary>The box's Cancel (or Esc) sends nothing and gives the trade window back as it was: Confirm and Cancel on.</summary>
+    [Test]
+    [GameData]
+    public void TheSummaryBoxCancelSendsNothingAndGivesTheButtonsBack()
+    {
+        var r = LockedTrade();
+        r.Confirm();
+        r.Answers[0](false);
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That((r.Button("m_btnConfirm"), r.Button("m_btnCancel")), Is.EqualTo((true, true)));
+        Assert.That((r.C.MineLatched, r.C.PartnerLatched), Is.EqualTo((true, true)), "still locked");
+        r.Confirm();
+        Assert.That((r.Shown.Count, r.Sent.Count), Is.EqualTo((2, 0)), "Confirm again: the box again");
+    }
+
+    /// <summary>The box adds no per-frame work: idle frames with the box closed (after its Cancel, after its OK) allocate
+    /// no more than the movie's own idle frames before it. The movie's tick alone moves between runs, so the least of the
+    /// runs after the box is held against the most of the runs before.</summary>
+    [Test]
+    [GameData]
+    public void AClosedSummaryBoxAddsNoPerFrameAllocation()
+    {
+        var r = LockedTrade();
+        (long Least, long Most) Idle()
+        {
+            for (int i = 0; i < 120; i++) r.H.Player.Tick();
+            long least = long.MaxValue, most = 0;
+            for (int run = 0; run < 4; run++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 60; i++) r.H.Player.Tick();
+                long n = GC.GetAllocatedBytesForCurrentThread() - before;
+                least = Math.Min(least, n);
+                most = Math.Max(most, n);
+            }
+            return (least, most);
+        }
+        long baseline = Idle().Most;
+        r.Confirm();
+        r.Answers[0](false);
+        long afterCancel = Idle().Least;
+        r.Confirm();
+        r.Answers[1](true);
+        long afterOk = Idle().Least;
+        Assert.That(r.Sent, Is.EqualTo(new[] { TradeRequest.Confirm() }), "the OK sent the confirm");
+        Assert.That(afterCancel, Is.LessThanOrEqualTo(baseline), "60 idle frames after the box's Cancel");
+        Assert.That(afterOk, Is.LessThanOrEqualTo(baseline), "60 idle frames after the box's OK");
+    }
+
+    /// <summary>The option off: the client's OnConfirm, the confirm at once and no box.</summary>
+    [Test]
+    [GameData]
+    public void WithTheSummaryOffTheConfirmIsSentAtOnce()
+    {
+        var r = LockedTrade();
+        r.Enabled = false;
+        r.Confirm();
+        Assert.That((r.Shown.Count, r.Sent.Single()), Is.EqualTo((0, TradeRequest.Confirm())));
+    }
+
+    /// <summary>A change to the offer while the box is up takes it down unanswered: its late OK sends nothing, the buttons
+    /// come back (Confirm only while both still lock), and the next Confirm shows the new offer.</summary>
+    [Test]
+    [GameData]
+    public void AnOfferChangeWhileTheBoxIsUpTakesItDown()
+    {
+        var r = LockedTrade();
+        r.C.SetTradeSlotItem(false, 0, Offered(21, 2, 5));
+        r.Confirm();
+        r.C.SetTradeSlotItem(false, 1, Offered(22, 2, 1));
+        Assert.That((r.Dropped.Single(), r.C.SummaryShown), Is.EqualTo(((object)1, false)));
+        Assert.That((r.Button("m_btnConfirm"), r.Button("m_btnCancel")), Is.EqualTo((true, true)));
+        r.Answers[0](true);
+        Assert.That(r.Sent, Is.Empty, "the dropped box's late OK");
+
+        r.Confirm();
+        r.C.SetLatch(false, false);
+        Assert.That(r.Dropped.Count, Is.EqualTo(2), "the partner's unlock takes the box down");
+        Assert.That((r.Button("m_btnConfirm"), r.Button("m_btnCancel")), Is.EqualTo((false, true)), "not both locked: no Confirm");
+        r.Confirm();
+        r.C.SetSideMeso(0, 0);
+        Assert.That(r.Dropped.Count, Is.EqualTo(2), "the same mesos again are no change");
+        r.C.SetSideMeso(0, 700);
+        Assert.That(r.Dropped.Count, Is.EqualTo(3));
+        r.C.Close();
+        Assert.That((r.Dropped.Count, r.Sent.Any(p => p.Equals(TradeRequest.Confirm()))), Is.EqualTo((3, false)), "no box up at the close");
+    }
+
+    /// <summary>The box text comes from the trade state: my slots and mode-10 mesos, the partner's slots, mesos and fee, the
+    /// change line against the partner's offer at my first lock, and the nothing line.</summary>
+    [Test]
+    [GameData]
+    public void TheSummaryTextComesFromTheTradeState()
+    {
+        var r = LockedTrade();      // my first lock: the partner's offer is empty
+        Assert.That(r.C.SummaryText(), Does.Contain(TradeSummary.GetNothingWarning).And.Not.Contain(TradeSummary.ChangedWarning));
+
+        r = new SummaryRun();
+        Packs();
+        var (book, sent) = NewBook();
+        r.Sent = sent;
+        r.C = new TradeDialogController { Book = book, OwnedMeso = () => 5000 };
+        var model = NewModel();
+        model.Tables.TradeFeePercent = 10;
+        r.H = Load(r.C, model);
+        r.C.SetTradeSlotItem(true, 0, Offered(11, 1, 1, enchant: 12, limitBreak: 2));
+        r.C.SetSideMeso(1, 1200);
+        r.C.SetTradeSlotItem(false, 3, Offered(21, 2, 5));
+        r.C.SetSideMeso(0, 1000);
+        r.C.SetLatch(true, true);
+        string text = r.C.SummaryText();
+        Assert.That(text, Does.Contain(" x1 +12, limit break 2").And.Contain("1,200 mesos").And.Contain(" x5").And.Contain("1,000 mesos"));
+        Assert.That(text, Does.Not.Contain(TradeSummary.ChangedWarning).And.Not.Contain(TradeSummary.GetNothingWarning));
+        Assert.That(text.IndexOf("1,200 mesos", StringComparison.Ordinal), Is.LessThan(text.IndexOf(TradeSummary.GetHeader, StringComparison.Ordinal)),
+            "my mesos on the give side");
+        Assert.That(text, Does.Contain("1,000 mesos (fee 100)"), "the fee the window shows on the partner's mesos");
+        r.C.FeeReduceRate = () => 0.5f;     // my reduce_meso_trade_fee (500): the server takes half the fee, so does the box
+        Assert.That(r.C.SummaryText(), Does.Contain("1,000 mesos (fee 50)"));
+
+        // the server unlocks both on a change; the partner swaps the stack and I lock again: still against my first lock
+        r.C.SetLatch(true, false);
+        r.C.ClearTradeSlot(false, 3);
+        r.C.SetTradeSlotItem(false, 3, Offered(21, 2, 1));
+        r.C.SetLatch(true, true);
+        Assert.That(r.C.SummaryText(), Does.Contain(TradeSummary.ChangedWarning).And.Contain(TradeSummary.RemovedHeader));
+    }
+
     sealed class Dialog : ITradeDialog
     {
         public string Partner { get; set; } = "";

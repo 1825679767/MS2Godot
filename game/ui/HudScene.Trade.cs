@@ -98,6 +98,9 @@ public partial class HudScene
             LinkItem = ChatLog.LinkItem,
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
             Language = ClientLanguageIndex,
+            SummaryEnabled = () => Settings.TradeSummary,
+            FeeReduceRate = () => live.OwnAbilityRate(0x40),             // CEquipment::GetAbilityRate(0x40) in UpdateFee
+            IsVip = () => live.Me.PremiumTime > live.ServerTime,         // PC::IsVip (pc.cpp:2209)
         };
         TradeLocksHeard = 0;
         c.SystemSound += key =>
@@ -148,7 +151,7 @@ public partial class HudScene
     /// and that item right-clicked (InvenSlot's use: with the trade dialog at the head, TryAddToTrade); a count box that
     /// follows is answered by the caller. 0 when there is no such item, else its uid.
     /// </summary>
-    public long TradeRightClickItem(int n)
+    public long TradeRightClickItem(int n, int itemId = 0)
     {
         var view = Ms2Godot.Net.LiveSession.Instance?.Inventory;
         if (view == null) return 0;
@@ -159,7 +162,7 @@ public partial class HudScene
             var cells = view.Cells(inventory.Tabs[t].Tab);
             for (int i = 0; i < cells.Count; i++)
             {
-                if (cells[i].Empty || n-- > 0) continue;
+                if (cells[i].Empty || (itemId != 0 && cells[i].ItemId != itemId) || n-- > 0) continue;
                 inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", t);
                 GD.Print($"live: trade: right-click item {cells[i].ItemId} x{cells[i].Amount} (tab {inventory.Tabs[t].Tab} slot {i})");
                 inventory.OnCallback("notifySlotUse", new object[] { Ms2.Ui.Hud.InventoryController.SlotName(i), 1 });
@@ -190,6 +193,31 @@ public partial class HudScene
             foreach (var c in view.Cells(t))
                 if (!c.Empty) held.Add($"{c.ItemId} x{c.Amount} (tab {t})");
         return $"mesos {(hudModel.HasLocalPlayer ? hudModel.Player.Mesos : -1)}; items {string.Join(", ", held)}";
+    }
+
+    /// <summary>Scripted runs: the partner's side latched in the open dialog.</summary>
+    public bool TradePartnerLatched => TradeOpen && trade.PartnerLatched;
+
+    /// <summary>Scripted runs: a click on the movie's Confirm, as the mouse makes it (its CLICK listener onConfirm sends
+    /// OnConfirm and turns both buttons off; the button's ButtonDelayTimer drops a click within 500 ms of the last). A
+    /// button turned off (an unlock since the last check) takes no mouse click: false, nothing dispatched.</summary>
+    public bool TradeClickConfirm()
+    {
+        if (!TradeOpen || trade.Host is not { } host || host.Child("m_btnConfirm") is not { } button) return false;
+        if (!Ms2.Avm2.Rt.ToBoolean(host.Get(button, "enabled"))) return false;
+        host.Invoke(button, "dispatchEvent", host.RT.Construct(host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        return true;
+    }
+
+    /// <summary>Scripted runs: the trade summary box is up.</summary>
+    public bool TradeSummaryShown => TradeOpen && trade.SummaryShown;
+
+    /// <summary>Scripted runs: the movie's Confirm and Cancel buttons are on.</summary>
+    public (bool Confirm, bool Cancel) TradeButtonsOn()
+    {
+        if (!TradeOpen || trade.Host is not { } host) return (false, false);
+        bool On(string name) => host.Child(name) is { } b && Ms2.Avm2.Rt.ToBoolean(host.Get(b, "enabled"));
+        return (On("m_btnConfirm"), On("m_btnCancel"));
     }
 
     /// <summary>Scripted runs: a callback of the trade movie (OnLock with the mesos text, OnConfirm, OnClose).</summary>
