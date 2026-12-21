@@ -43,8 +43,27 @@ public partial class Ms2Bloom : CompositorEffect
     public GlowPass Glow;
     /// <summary>The outline mask (texture 10); set once by the field, read once a frame on the render thread.</summary>
     public OutlinePass Outline;
-    /// <summary>The shimmer target (texture 6); set once by the field, read once a frame on the render thread.</summary>
-    public ShimmerPass Shimmer;
+    /// <summary>The shimmer target (texture 6); set once by the field, read once a frame on the render thread. Setting it
+    /// makes the pass's <see cref="ShimmerPass.ActiveChanged"/> ask for the depth mode 0 reads (<see cref="SyncDepth"/>).</summary>
+    public ShimmerPass Shimmer
+    {
+        get => shimmerPass;
+        set
+        {
+            shimmerPass = value;
+            if (value != null) value.ActiveChanged = _ => SyncDepth();
+            SyncDepth();
+        }
+    }
+    ShimmerPass shimmerPass;
+
+    /// <summary>Main thread: asks Godot for the resolved depth (CompositorEffect.access_resolved_depth) while a pass reads the
+    /// depth: the depth of field's mask (<see cref="Dof"/>), or fastshimmer mode 0's view depth while the shimmer target is
+    /// drawn. With multisampling the depth the passes read (the depth layer without msaa) is filled only by that resolve, so
+    /// without it mode 0 tests every haze against an empty depth and the scene hides none; without multisampling it is the
+    /// depth drawn and costs nothing. The resolve costs every frame, so it is asked for only then. Called again by the field
+    /// after it sets <see cref="Dof"/>.</summary>
+    public void SyncDepth() => AccessResolvedDepth = Dof || shimmerPass is { Active: true, Occlude: true };
     public float Threshold = 0.27f, Offset = 30f, BloomScale = 2f, GlowScale = 0.1f;
     /// <summary>Only the gamma -> linear conversion, no bloom (BloomRenderStep, step 3, inactive: applyeffect.cpp:488). Read on
     /// the render thread; the option dialog's HDR switch (Field.ApplyHdr) changes it while the field runs.</summary>
