@@ -31,7 +31,8 @@ public partial class NpcMoveCheck : Node3D
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var table = new Ms2.Formats.World.NpcTable(packs);
-        var npcs = new NpcLayer(packs, builder, table, this);
+        // a fixed seed: the action names an npc draws (rand() % count) decide which sequence's emo_ keys show its face first
+        var npcs = new NpcLayer(packs, builder, table, this) { Rand = new System.Random(1327) };
         int npcId = 0;
         foreach (int id in new[] { 21000001, 21000002, 21000003, 11000001 })
             if (table.Find(id) != null) { npcId = id; break; }
@@ -180,11 +181,40 @@ public partial class NpcMoveCheck : Node3D
 
         Block(300, 100);
         npcs.Process(0.016f);
+        // the first pass of the moving npc fills its caches once (its face's first frames: their textures, the textures'
+        // Variants and the frames' entries, about 3.4 KB over the ~120 frames after the face first shows, nothing after); the
+        // warm-up runs 400 frames and on until the face has shown a frame (a sequence without emo_ keys shows none), then 200
+        // more, so the window after it measures the steady pass
+        long w0 = System.GC.GetAllocatedBytesForCurrentThread();
+        int warmFrames = 0;
+        while (warmFrames < 400 || (warmFrames < 2000 && (npcs.FaceTextureOf(1)?.FrameTexturesHeld ?? 1) == 0)) { npcs.Process(0.016f); warmFrames++; }
+        for (int k = 0; k < 200; k++) npcs.Process(0.016f);
+        long warm = System.GC.GetAllocatedBytesForCurrentThread() - w0;
+        int faceFrames = npcs.FaceTextureOf(1)?.FrameTexturesHeld ?? 0;
         long a0 = System.GC.GetAllocatedBytesForCurrentThread();
         for (int k = 0; k < 100; k++) npcs.Process(0.016f);
         long alloc = System.GC.GetAllocatedBytesForCurrentThread() - a0;
         Check(alloc == 0, $"Process allocated {alloc} B in 100 frames");
-        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames";
+        // the npc's look leaving the tree disposes its face's kept frame Variants (else they stay registered until a finalizer)
+        if (npcs.FaceTextureOf(1) is { } faceTex && npcs.RootOf(1) is { } root && root.GetParent() is { } rootParent)
+        {
+            rootParent.RemoveChild(root);
+            Check(faceFrames == 0 || faceTex.FrameTexturesHeld == 0, $"the look left the tree with {faceTex.FrameTexturesHeld} face frames still kept");
+            rootParent.AddChild(root);
+            // a face made anew on the same look (a face item change) lets the one before go its kept frames at once; the face
+            // shows its frame again first (Release/Restore, the bake's material swap), which keeps it anew
+            faceTex.Release();
+            faceTex.Restore();
+            int looks = Ms2Godot.Look.FaceTexture.LooksHeld;
+            if (faceTex.FrameTexturesHeld > 0 && faceTex.Visual is { } faceVisual)
+            {
+                _ = new Ms2Godot.Look.FaceTexture(faceVisual, builder);
+                Check(faceTex.FrameTexturesHeld == 0, $"a face made anew on the look left the one before with {faceTex.FrameTexturesHeld} face frames kept");
+                Check(Ms2Godot.Look.FaceTexture.LooksHeld == looks - 1, $"a face made anew on the look left {Ms2Godot.Look.FaceTexture.LooksHeld} looks hooked (was {looks})");
+            }
+            else Check(faceFrames == 0, "the face kept no frame again after the look came back to the tree");
+        }
+        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the {warmFrames + 200} before (face frames cached {faceFrames})";
         AfterFrames(npcs, npcId, fails, head);
     }
 

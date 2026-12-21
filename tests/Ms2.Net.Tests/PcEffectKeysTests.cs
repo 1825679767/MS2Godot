@@ -42,6 +42,46 @@ public class PcEffectKeysTests
         Assert.That(k.KeptCount, Is.Zero, "an insert is kept by nothing");
     }
 
+    /// <summary>A looping sequence passes the same effect keys each pass (an npc's step effects, a corpse's looping death
+    /// sequence): the xml name is cut once per key, so a later pass gives the same string and allocates nothing; a stream of
+    /// new key strings does not grow the names past their bound.</summary>
+    [Test]
+    public void ALoopingKeyIsCutOnceAndAllocatesNothingAfter()
+    {
+        var k = new PcEffectKeys();
+        string inserted = null;
+        int kept = 0;
+        k.Insert = fx => inserted = fx;
+        k.Spawn = fx => { inserted = fx; return ++kept; };
+        k.Remove = _ => { };
+        k.Layer = () => k;
+        string step = new string("effect_NPC/Common/Eff_NPC_Step_Grass.xml".AsSpan()), aura = new string("ani_eff_NPC/Common/Eff_Aura.xml".AsSpan());
+        Assert.That(k.Key(step, "Walk_A"), Is.True);
+        string first = inserted;
+        Assert.That(first, Is.EqualTo("NPC/Common/Eff_NPC_Step_Grass.xml"));
+        Assert.That(k.Key(aura, "Walk_A"), Is.True);
+        string firstKept = inserted;
+        for (int i = 0; i < 4; i++) { k.Key(step, "Walk_A"); k.Key(aura, "Walk_A"); }
+        // the least of three windows: a cut per pass allocates in each (88 B a key), the runtime's own one-off (tiering) in one
+        long bytes = long.MaxValue;
+        int played = 0;
+        for (int r = 0; r < 3; r++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) if (k.Key(step, "Walk_A")) played++;
+            bytes = Math.Min(bytes, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(played, Is.EqualTo(3000));
+        Assert.That(bytes, Is.Zero, "a repeated effect key allocates per pass");
+        Assert.That(ReferenceEquals(inserted, first), Is.True, "the repeated key's name was cut again");
+        k.Key(aura, "Walk_A");
+        Assert.That(ReferenceEquals(inserted, firstKept), Is.True, "the repeated kept key's name was cut again");
+
+        for (int i = 0; i < 2 * PcEffectKeys.MaxCutNames; i++) k.Key("effect_x" + i + ".xml", "Walk_A");
+        Assert.That(PcEffectKeys.CutNamesHeld, Is.LessThanOrEqualTo(PcEffectKeys.MaxCutNames), "the names grew past their bound");
+        Assert.That(inserted, Is.EqualTo("x" + (2 * PcEffectKeys.MaxCutNames - 1) + ".xml"), "a key past the bound is still cut");
+    }
+
     [Test]
     public void OtherKeysAreNotEffectKeys()
     {

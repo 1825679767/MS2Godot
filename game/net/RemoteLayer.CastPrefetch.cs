@@ -16,6 +16,9 @@ public sealed partial class RemoteLayer
     readonly HashSet<long> castsPrefetched = new();
     /// <summary>Sequences queued for the worker and effect files handed to the preload and the sounds, by <see cref="PrefetchCasts"/>.</summary>
     public int CastSeqsPrefetched, CastFilesPrefetched;
+    /// <summary>Of <see cref="CastFilesPrefetched"/>, the files of the casts' chained skills and additional effects (listed by
+    /// <see cref="EffectPreload.AddSkill"/>, not a file of the cast itself).</summary>
+    public int CastChainFiles;
 
     /// <summary>The tab skills one player adds at most (<see cref="PrefetchCasts"/>): those it levelled highest.</summary>
     public const int RemoteSkillsPerPlayer = 8;
@@ -31,9 +34,10 @@ public sealed partial class RemoteLayer
     /// <see cref="RemoteSkillsPerPlayer"/> of the skills its tab lists, the highest levelled first (tab order between equal
     /// levels), while the field's <see cref="RemoteSeqBudget"/> sequences and <see cref="RemoteFileBudget"/> files last: a
     /// crowded field's players do not queue every skill of every job. Per cast: each motion's body sequence goes to
-    /// <see cref="ActionAnims.Prefetch"/> (read, parsed and sampled on a worker, taken by <see cref="SkillAnim"/>), its effect
-    /// files (<see cref="EffectPreload.SkillFiles"/>) to the field's effect preload as another player's (its budgeted
-    /// main-thread step builds them, as for an npc's), and the files' effect sounds to
+    /// <see cref="ActionAnims.Prefetch"/> (read, parsed and sampled on a worker, taken by <see cref="SkillAnim"/>), the skill
+    /// to the field's effect preload as another player's (<see cref="EffectPreload.AddSkill"/>: its effect files and those of
+    /// the skills it chains to and the additional effects it gives, their textures and flipbook frames decoded on the
+    /// preload's workers and built in its budgeted main-thread step, as for an npc's), and the files' effect sounds to
     /// <see cref="FieldAudio.PredecodeEffectSounds"/> with the player's job code. A cast already made ready for the gender
     /// and job is skipped; a cast that comes before its data is ready plays as it does without this.
     /// </summary>
@@ -66,6 +70,8 @@ public sealed partial class RemoteLayer
         var seqs = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var files = new List<string>();
+        var fileSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var preload = npcs.Preload;
         for (int i = 0; i < all.Count; i++)
         {
             var (id, level) = all[i];
@@ -76,22 +82,33 @@ public sealed partial class RemoteLayer
             var castSeqs = CastPrefetch.Sequences(skillMotions, oneCast);
             castSeqs.RemoveAll(seq => seen.Contains(seq) || skillAnims.ContainsKey((gender, seq)));
             var castFiles = new List<string>(EffectPreload.SkillFiles(skillMotions, id, Math.Max(1, level)));
-            // a tab skill past the field's budget is left to its first cast; the normal attacks always go
+            int newFiles = 0;
+            foreach (var f in castFiles) if (!fileSet.Contains(f)) newFiles++;
+            // a tab skill past the field's budget is left to its first cast; the normal attacks always go (the files counted
+            // include the chained ones the casts picked before listed)
             if (i >= normal && (castSeqsQueued + seqs.Count + castSeqs.Count > RemoteSeqBudget
-                || CastFilesPrefetched + files.Count + castFiles.Count > RemoteFileBudget)) { CastSkillsSkipped++; continue; }
+                || CastFilesPrefetched + files.Count + newFiles > RemoteFileBudget)) { CastSkillsSkipped++; continue; }
             castsPrefetched.Add(key);
             foreach (var seq in castSeqs) seen.Add(seq);
             seqs.AddRange(castSeqs);
-            files.AddRange(castFiles);
+            foreach (var f in castFiles) if (fileSet.Add(f)) files.Add(f);
+            if (preload == null) continue;
+            // the cast is listed as the own pc's are (EffectPreload.AddSkill): its files, and the files of the skills its
+            // attacks chain to (actionSkill) and of the additional effects they give (actionAdditional, the level's), which a
+            // cast plays as its chain fires and its buffs land; each skill and level is walked once per field (AddSkill's own
+            // record). The chained files count in the budget before the next cast's check.
+            var listedFiles = preload.NpcFiles;
+            int from = listedFiles.Count;
+            preload.AddSkill(id, level, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            for (int f = from; f < listedFiles.Count; f++)
+                if (fileSet.Add(listedFiles[f])) { files.Add(listedFiles[f]); CastChainFiles++; }
         }
         castSeqsQueued += seqs.Count;
         bakes?.Expect(gender, seqs);   // the pose bake takes them in (RemoteBakes.Expect)
         CastSeqsPrefetched += anims.Prefetch(seqs);
-        if (files.Count == 0) return;
         CastFilesPrefetched += files.Count;
-        var preload = npcs.Preload;
-        foreach (var f in files) preload?.AddFile(f, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
-        if (preload != null) FieldAudio.Instance?.PredecodeEffectSounds(preload.Table, files, job);
+        if (preload == null || files.Count == 0) return;
+        FieldAudio.Instance?.PredecodeEffectSounds(preload.Table, files, job);
     }
 
     /// <summary>The sequences the field's players asked for (the budget's count; a sequence the body had is not queued).</summary>

@@ -36,7 +36,13 @@ public sealed class FaceTexture : IFaceTexture
     bool under;                         // the last Show's frame waits under a texture override on the mesh (Uncovered)
     MeshInstance3D underOn;             // that mesh
 
-    public FaceTexture(Node3D visual, ModelBuilder builder) { this.visual = visual; this.builder = builder; }
+    public FaceTexture(Node3D visual, ModelBuilder builder)
+    {
+        this.visual = visual; this.builder = builder;
+        // a face made anew on the same look (a face item change: PlayerLook.Dress, RemoteLayer.SetRemoteFace, FaceRest.Dress)
+        // replaces the one before: that one's kept frames go now, not when the look leaves the tree
+        if (visual != null && hooked.TryGetValue(visual.GetInstanceId(), out var was) && was != this) was.ReleaseFrames();
+    }
 
     /// <summary>The meshes' "mesh" meta (EquipApplier: the NIF mesh name).</summary>
     static readonly StringName MeshMeta = "mesh";
@@ -162,14 +168,14 @@ public sealed class FaceTexture : IFaceTexture
         }
         // a colour boost running on the actor writes the layer now (a layer copied mid-boost would keep the boost's value)
         if (mi.GetSurfaceOverrideMaterial(0) != layer) { mi.SetSurfaceOverrideMaterial(0, layer); BoostMaterials.Swapped(mi); }
-        var tex = builder.TextureEntry(EmotionTextureFrame.Archive, baseEntry);
-        layer.SetShaderParameter(ShaderParam.HasTex, tex != null);
-        if (tex != null) SetTexture(ShaderParam.BaseTex, tex);
+        var tex = FrameTexture(baseEntry);
+        layer.SetShaderParameter(ShaderParam.HasTex, tex.T != null);
+        if (tex.T != null) layer.SetShaderParameter(ShaderParam.BaseTex, tex.V);
         if (hasCtrl)
         {
-            var ctrl = controlEntry.Length == 0 ? null : builder.TextureEntry(EmotionTextureFrame.Archive, controlEntry);
-            layer.SetShaderParameter(ShaderParam.HasCtrl, ctrl != null);
-            if (ctrl != null) SetTexture(ShaderParam.CtrlTex, ctrl);
+            var ctrl = controlEntry.Length == 0 ? default : FrameTexture(controlEntry);
+            layer.SetShaderParameter(ShaderParam.HasCtrl, ctrl.T != null);
+            if (ctrl.T != null) layer.SetShaderParameter(ShaderParam.CtrlTex, ctrl.V);
         }
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the frame
         // goes on it too (SetNodeAlpha leaves the texturing as it is)
@@ -178,13 +184,59 @@ public sealed class FaceTexture : IFaceTexture
         return true;
     }
 
-    /// <summary>A texture parameter of the layer: the Variant made for the call holds a reference to the texture until it
-    /// is disposed (the material keeps its own), so it is disposed here instead of waiting for a GC.</summary>
-    void SetTexture(StringName param, Texture2D tex)
+    /// <summary>
+    /// A frame's texture and its Variant, made once per entry and kept by this face: the builder's lookup makes its cache
+    /// key, the keep's name and a load closure on every call, and a Variant made from a texture for SetShaderParameter is a
+    /// new 112 B object, so each frame shown (again at each blink) allocated; a null texture (kept too) when the textures
+    /// archive lacks the entry. Bounded by the frames of the face's group; a texture held here stays in the shared texture
+    /// cache (its sweep keeps what something else holds), as the layer's material holds the one shown.
+    /// </summary>
+    (Texture2D T, Variant V) FrameTexture(string entry)
     {
-        using var v = Variant.From(tex);
-        layer.SetShaderParameter(param, v);
+        if (string.IsNullOrEmpty(entry)) return default;
+        if (frameTextures.TryGetValue(entry, out var t))
+        {
+            if (t.T == null || GodotObject.IsInstanceValid(t.T)) return t;
+            t.V.Dispose();                     // a texture freed under it: its Variant goes with it
+        }
+        var tex = builder.TextureEntry(EmotionTextureFrame.Archive, entry);
+        t = (tex, tex != null ? Variant.From(tex) : default);
+        frameTextures[entry] = t;
+        if (!releaseHooked)
+        {
+            releaseHooked = true;
+            visual.TreeExiting += ReleaseFrames;
+            hooked[hookedId = visual.GetInstanceId()] = this;
+        }
+        return t;
     }
+
+    /// <summary>The look leaves the tree (a model view closed, an npc gone), or a face made anew on it replaces this one: the
+    /// kept Variants are disposed, else each stays registered with GodotSharp's tracker until a finalizer runs (a closed
+    /// character window left its face's 2 behind after the closing full collection) and holds its texture in the shared
+    /// cache. The look's signal lets go of this face (it held a replaced face, and its textures, until the look left the
+    /// tree). A look put back fills the cache again at its next frame.</summary>
+    void ReleaseFrames()
+    {
+        foreach (var t in frameTextures.Values) t.V.Dispose();
+        frameTextures.Clear();
+        if (!releaseHooked) return;
+        releaseHooked = false;
+        if (hooked.TryGetValue(hookedId, out var cur) && cur == this) hooked.Remove(hookedId);
+        if (GodotObject.IsInstanceValid(visual)) visual.TreeExiting -= ReleaseFrames;
+    }
+    bool releaseHooked;
+    ulong hookedId;
+    /// <summary>The face whose kept frames each look holds, by the look's instance id: a look in the tree with a face that
+    /// showed a frame (main thread).</summary>
+    static readonly System.Collections.Generic.Dictionary<ulong, FaceTexture> hooked = new();
+    /// <summary>How many looks hold a face's kept frames (the test's view).</summary>
+    public static int LooksHeld => hooked.Count;
+    /// <summary>The look the face is on.</summary>
+    public Node3D Visual => visual;
+    readonly System.Collections.Generic.Dictionary<string, (Texture2D T, Variant V)> frameTextures = new(System.StringComparer.Ordinal);
+    /// <summary>The frame textures this face keeps (the test's view).</summary>
+    public int FrameTexturesHeld => frameTextures.Count;
 
     public void Stop()
     {

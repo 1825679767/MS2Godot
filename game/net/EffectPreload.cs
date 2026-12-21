@@ -142,8 +142,10 @@ public sealed partial class EffectPreload : Node
     public void AddSkill(int id, int level, int casterKind)
     {
         if (id <= 0) return;
-        bool own = casterKind == Ms2.Audio.SoundMusicEffectState.CasterMyPc;
-        if ((own ? ownSkillSet : npcSkillSet).Add((id, level))) (own ? ownSkills : npcSkills).Add((id, level));
+        // the own pc's and the npcs' skills are kept for their hit sounds (FieldAudio.PredecodeHitSounds); another player's
+        // (RemoteLayer's cast prefetch) are listed for their effects only
+        if (casterKind == Ms2.Audio.SoundMusicEffectState.CasterMyPc) { if (ownSkillSet.Add((id, level))) ownSkills.Add((id, level)); }
+        else if (casterKind != Ms2.Audio.SoundMusicEffectState.CasterOtherPc && npcSkillSet.Add((id, level))) npcSkills.Add((id, level));
         if (!Stronger(listedSkills, (id, level), casterKind)) return;
         int lv = Math.Max(1, level);
         foreach (var f in SkillFiles(skills, id, lv)) AddFile(f, casterKind);
@@ -452,7 +454,7 @@ public sealed partial class EffectPreload : Node
                         if (NifEntry(part) is { } entry && !held.ContainsKey(entry) && !entries.Contains(entry)
                             && !NifCache.HasModel(packs, CombatLayer.SceneKey(entry)))
                             entries.Add(entry);
-                    if (entries.Count == 0) continue;
+                    if (entries.Count == 0 && !f.Parts.Exists(part => OverrideEntry(part) != null)) continue;
                     f.Entries = entries;
                     f.Work = Task.Run(() => ParseScenes(f));
                     break;
@@ -481,6 +483,21 @@ public sealed partial class EffectPreload : Node
     /// <summary>How many effect object models the preload built.</summary>
     public int ObjectModels;
 
+    /// <summary>The texture of a textureoverride part that makes an effect on an owner (<see cref="EffectTextureOverride.Makes"/>,
+    /// <see cref="EffectTextureOverride.Resolve"/>), else null: the one texture of an effect file that is no nif's.</summary>
+    static (string Archive, string Entry)? OverrideEntry(EffectPart part) =>
+        EffectTextureOverride.Makes(part, true) ? EffectTextureOverride.Resolve(part.OverrideTexture) : null;
+    /// <summary>How many textureoverride parts' textures the steps made.</summary>
+    public int Overrides;
+    /// <summary>The textureoverride textures the steps made, held while the field is in the tree: no material holds one
+    /// before its cast, so the cache's sweep would drop it after its lifetime (NifCache.LifetimeSec, the texture's
+    /// DependTime class) or at the next field load, and a cast after that decoded it in its frame again. The Godot array
+    /// holds a reference the sweep sees (a managed list does not); let go in <see cref="_ExitTree"/>.</summary>
+    readonly Godot.Collections.Array<Texture2D> overrideTextures = new();
+    readonly HashSet<string> overrideKeys = new();
+    /// <summary>The cache keys of the textureoverride textures held (the test's view).</summary>
+    public IReadOnlyCollection<string> OverrideKeys => overrideKeys;
+
     /// <summary>The lower-case entry of a part's nif (null for another kind of part).</summary>
     static string NifEntry(EffectPart part) =>
         part.Type != "nif" || string.IsNullOrEmpty(part.FilePath) || !part.FilePath.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)
@@ -501,6 +518,9 @@ public sealed partial class EffectPreload : Node
         foreach (var n in names)
             if (mb.FindQuiet(n) is { Entry: not null } at && keys.Add(ModelBuilder.TextureKey(at.Archive, at.Entry)))
                 textures.Add((ModelBuilder.TextureKey(at.Archive, at.Entry), at.Archive, at.Entry));
+        foreach (var part in f.Parts)
+            if (OverrideEntry(part) is { } ov && keys.Add(ModelBuilder.TextureKey(ov.Archive, ov.Entry)))
+                textures.Add((ModelBuilder.TextureKey(ov.Archive, ov.Entry), ov.Archive, ov.Entry));
         f.Parsed = parsed;
         f.Textures = textures;
     }
@@ -592,6 +612,15 @@ public sealed partial class EffectPreload : Node
                 ObjectModels++;
                 if (NifEntry(part) != null) f.Part--;
                 break;                                 // one model a step
+            }
+            // a textureoverride part: its texture made from the worker's pixels (TextureOverrideEffect.Make takes it from the
+            // cache at the cast), held for the field (overrideTextures)
+            if (OverrideEntry(part) is { } ov)
+            {
+                if (mb.TextureEntry(ov.Archive, ov.Entry) is { } ovTex && overrideKeys.Add(ModelBuilder.TextureKey(ov.Archive, ov.Entry)))
+                    overrideTextures.Add(ovTex);
+                Overrides++;
+                continue;
             }
             if (NifEntry(part) is not { } entry) continue;
             if (!held.TryGetValue(entry, out var sc))
@@ -691,5 +720,7 @@ public sealed partial class EffectPreload : Node
             foreach (var f in queue) DropImages(f);
         }
         mb.DropStaged();
+        overrideTextures.Clear();
+        overrideKeys.Clear();
     }
 }

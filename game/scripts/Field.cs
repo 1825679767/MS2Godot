@@ -742,6 +742,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         // the own PC's idle bore effects, listed for the own preload before the own sounds are queued
         await ListOwnBoreEffects();
+        BuildOwnBoreClips();
         // the sounds of the field's npcs' effects (their spawn, hit, dead and skill effects, EffectPreload.NpcFiles), decoded
         // ahead on the pool threads so an npc's first cast, hit or death does not decode its sound in that frame; the files are
         // read on the pool too, and an npc that spawns later queues its own files (NpcLayer)
@@ -1017,6 +1018,21 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         int before = EffectPreloader.OwnFiles.Count;
         if (keys.IsCompletedSuccessfully) EffectPreloader.AddOwnBodyKeys(keys.Result, player.FaceEmotion?.Group);
         GD.Print($"MS2Godot own bore effects: {EffectPreloader.OwnFiles.Count - before} files listed from {(keys.IsCompletedSuccessfully ? keys.Result.Count : 0)} keys, {waited} frames waited, {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.0} ms");
+    }
+    /// <summary>
+    /// The own PC's bore clips built behind the loading screen: ActionAnims.Played builds a sequence at its first play and keeps
+    /// it per weapon prefix and name, so the first time the bore timer (BoreWaitingTickMs of standing) picked bore_a, bore_b or
+    /// bore_c that frame read and built its clip. Every entry of the BORE list is built here for the weapon the PC holds at the
+    /// load; a weapon of another class taken later builds its own at its first bore, as before.
+    /// </summary>
+    void BuildOwnBoreClips()
+    {
+        if (player?.Anims is not { } anims) return;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        int n = anims.Count(Movement.ActionAnims.Act.Bore), built = 0;
+        for (int i = 0; i < n; i++)
+            if (anims.Played(anims.EntryName(Movement.ActionAnims.Act.Bore, i), player.WeaponPrefix) != null) built++;
+        GD.Print($"MS2Godot own bore clips: {built} of {n} built, {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.0} ms");
     }
     /// <summary>The world-space faces and grids of this field's mesh shapes, shared by the player's and every remote PC's
     /// controller (NxController.FaceGrids), dropped when the field leaves the tree.</summary>
