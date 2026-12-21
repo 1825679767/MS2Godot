@@ -190,6 +190,13 @@ public partial class NpcMoveCheck : Node3D
         for (int k = 0; k < 100; k++) npcs.Process(0.016f);
         long alloc = System.GC.GetAllocatedBytesForCurrentThread() - a0;
         Check(alloc == 0, $"Process allocated {alloc} B in 100 frames");
+        // the npc's look leaving the tree disposes its face's kept frame Variants (else they stay registered until a finalizer)
+        if (npcs.FaceTextureOf(1) is { } faceTex && npcs.RootOf(1) is { } root && root.GetParent() is { } rootParent)
+        {
+            rootParent.RemoveChild(root);
+            Check(faceFrames == 0 || faceTex.FrameTexturesHeld == 0, $"the look left the tree with {faceTex.FrameTexturesHeld} face frames still kept");
+            rootParent.AddChild(root);
+        }
         string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the 400 before (face frames cached {faceFrames})";
         AfterFrames(npcs, npcId, fails, head);
     }

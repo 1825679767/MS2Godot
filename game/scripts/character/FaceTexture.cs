@@ -192,8 +192,19 @@ public sealed class FaceTexture : IFaceTexture
         var tex = builder.TextureEntry(EmotionTextureFrame.Archive, entry);
         t = (tex, tex != null ? Variant.From(tex) : default);
         frameTextures[entry] = t;
+        if (!releaseHooked) { releaseHooked = true; visual.TreeExiting += ReleaseFrames; }
         return t;
     }
+
+    /// <summary>The look leaves the tree (a model view closed, an npc gone): the kept Variants are disposed, else each stays
+    /// registered with GodotSharp's tracker until a finalizer runs (a closed character window left its face's 2 behind
+    /// after the closing full collection). A look put back fills the cache again at its next frame.</summary>
+    void ReleaseFrames()
+    {
+        foreach (var t in frameTextures.Values) t.V.Dispose();
+        frameTextures.Clear();
+    }
+    bool releaseHooked;
     readonly System.Collections.Generic.Dictionary<string, (Texture2D T, Variant V)> frameTextures = new(System.StringComparer.Ordinal);
     /// <summary>The frame textures this face keeps (the test's view).</summary>
     public int FrameTexturesHeld => frameTextures.Count;
