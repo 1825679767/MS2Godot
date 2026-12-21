@@ -36,8 +36,8 @@ public static class PadPromptOptions
     /// <summary>Dropdown labels in index order matching <see cref="PadPromptStyle"/>.</summary>
     public static readonly string[] Labels =
     {
-        "Original (the game's own, by pad)",
-        "Auto (the connected pad)",
+        "Original",
+        "Auto (your pad)",
         "Xbox",
         "PlayStation",
         "Nintendo Switch",

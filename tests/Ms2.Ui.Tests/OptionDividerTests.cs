@@ -109,18 +109,26 @@ public class OptionDividerTests
     }
 
     /// <summary>Our slider rows on a client page keep that page's own slider steps (line to slider, slider to next line):
-    /// the Camera and Interface pages 38 and 33, the Sound page 30 and 23; the line of ours under a client slider too.
+    /// the Camera and Interface pages 38 and 33, the Sound page 30 and 23, the Gamepad page 35 and 37 (its lines come with
+    /// its configUI); the line of ours under a client slider too, and our lines at the page's line x.
     /// Before, ours used the Sound page's on every page, tighter than the client's rows above them.</summary>
     [TestCase(1, 38, 33)]
     [TestCase(2, 38, 33)]
     [TestCase(7, 30, 23)]
+    [TestCase(8, 35, 37)]
     [GameData]
     public void SlidersKeepThePagesSteps(int pageId, double lineToSlider, double sliderToLine)
     {
         var store = new GameOptionTests.Store();
-        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(store));
+        var (h, host) = GameOptionTests.Load(0, setup: x =>
+        {
+            x.Features.Add(0xb5);   // the dialog makes the Gamepad page in its constructor
+            x.Dialog = x.Movie.Dialog = new GameOptionDialog(x);
+            x.Dialog.AddOwnPages(store);
+        });
         int index = host.Dialog.MovieIndex(pageId);
-        var at = GameOptionTests.MapTabs(h, host)[index];
+        var map = GameOptionTests.MapTabs(h, host);
+        Assert.That(map.TryGetValue(index, out var at), Is.True, $"page {pageId} is in the lists");
         GameOptionTests.SelectAt(h, at.Opt, at.Cat);
         var page = host.Dialog.GetPageByIndex(index);
         var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
@@ -130,6 +138,10 @@ public class OptionDividerTests
         string sliderClass = own.Select(o => o.Class?.Name).First(n => n == "export_slider_gauge");
         var items = VisibleChildren(h, tab, own, null);
         var lines = items.Where(i => i.Line).Select(i => i.Y).ToList();
+        double firstOwn = items.Where(i => i.Own).Min(i => i.Y);
+        double lineX = CommonLineX(items.Where(i => i.Y < firstOwn).ToList(), double.NaN);
+        foreach (var it in items.Where(i => i.Line && i.Y > firstOwn))
+            Assert.That(it.X, Is.EqualTo(lineX), $"our line at y {it.Y} at the page's line x");
         int client = 0, ours = 0;
         foreach (var it in items.Where(i => i.Obj.Class?.Name == sliderClass))
         {
@@ -143,6 +155,54 @@ public class OptionDividerTests
         }
         Assert.That(client, Is.GreaterThanOrEqualTo(2), "sliders of the client's");
         Assert.That(ours, Is.GreaterThanOrEqualTo(1), "sliders of ours");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The dropdowns of ours between two section lines share one x and one width, the row with a custom value's
+    /// field (the frame limit) too, whose field sits right of its dropdown; and every fixed item's text fits the box
+    /// (168 wide shows whole). Before, the frame limit's dropdown stood 34 right of the background limit's, and the pad
+    /// prompt style read "Original (the game's own,".</summary>
+    [Test]
+    [GameData]
+    public void DropdownsOfOneBlockAlign()
+    {
+        const double textRoom = 170;
+        var store = new GameOptionTests.Store();
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(store));
+        int seen = 0, inputs = 0;
+        foreach (var (index, at) in GameOptionTests.MapTabs(h, host))
+        {
+            GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+            if (host.Dialog.GetPageByIndex(index)?.Extras?.Rows is not { Count: > 0 } rows) continue;
+            var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+            double x = double.NaN, w = double.NaN;
+            foreach (var r in rows)
+            {
+                if (r.Kind is OwnRowKind.Line or OwnRowKind.Header) x = double.NaN;
+                if (r.Kind != OwnRowKind.Choice || h.Invoke(tab, "getChildByName", r.Name) is not AsDisplayObject dd) continue;
+                if (double.IsNaN(x)) x = Num(h, dd, "x");
+                if (double.IsNaN(w)) w = Num(h, dd, "width");
+                Assert.That(Num(h, dd, "x"), Is.EqualTo(x).Within(0.01), $"{r.Name}: at its block's dropdown x");
+                Assert.That(Num(h, dd, "width"), Is.EqualTo(w).Within(0.01), $"{r.Name}: as wide as the page's others");
+                if (!string.IsNullOrEmpty(r.SecondaryName) && h.Invoke(tab, "getChildByName", r.SecondaryName) is AsDisplayObject ti)
+                {
+                    inputs++;
+                    Assert.That(Num(h, ti, "x"), Is.GreaterThan(x + w).And.LessThan(x + w + 20), $"{r.SecondaryName}: right of its dropdown");
+                }
+                seen++;
+                if (h.Invoke(tab, "getChildByName", ExperimentalOptionPage.LabelName(r.Name)) is not AsTextField label
+                    || r.Name is "m_audioDevice" or "m_ttsVoice") continue;   // the machine's own names
+                string old = Rt.ToString(h.Get(label, "text"));
+                foreach (string item in r.Items ?? [])
+                {
+                    h.Set(label, "text", item);
+                    Assert.That(Num(h, label, "textWidth"), Is.LessThanOrEqualTo(textRoom), $"{r.Name}: \"{item}\" fits its box");
+                }
+                h.Set(label, "text", old);
+            }
+        }
+        Assert.That(seen, Is.GreaterThan(15));
+        Assert.That(inputs, Is.EqualTo(1), "the frame limit's custom value");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

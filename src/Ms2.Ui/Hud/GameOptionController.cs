@@ -295,7 +295,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     const double FirstLineY = 3, LineToCheck = 11, CheckPitch = 32, CheckToLine = 34, CheckH = 31, LineToLabel = 7,
         LabelToSlider = 23, SliderToLine = 23, LineToDropdown = 12, DropdownToLabel = 6, DropdownPitch = 35,
         DropdownToLine = 42, DropdownLabelGap = 12, GroupLabelToRow = 29, RowToNote = 27, NoteToRow = 29, NoteToLine = 31,
-        NoteX = 46, ControlRightX = 185, CustomInputX = 395, SplitBelowInstrument = 83, SplitToNextRow = 7;
+        NoteX = 46, DropdownWidth = 210, SplitBelowInstrument = 83, SplitToNextRow = 7;
     /// <summary>A lock's reason under its row: the grey the client gives text that is not available (the offline members
     /// of the guild and club lists: GuildMemberRenderer, ClubMemberRenderer).</summary>
     const uint NoteColor = 0x707070;
@@ -617,12 +617,15 @@ public sealed class GameOptionController : UiController, IOptionTab
         var rowArr = rows as OwnRow[] ?? CopyRows(rows);
         // the dropdowns of one run sit right after the run's widest label, as the client's Graphics and Language rows
         var runDd = new List<AsObject>();
+        var runInputs = new List<AsObject>();   // a custom value's field, right of its dropdown
         double runLabelW = 0;
         void AlignRunDropdowns()
         {
             double x = labelX + Math.Ceiling(runLabelW) + DropdownLabelGap;
             for (int i = 0; i < runDd.Count; i++) Host.Set(runDd[i], "x", x);
+            for (int i = 0; i < runInputs.Count; i++) Host.Set(runInputs[i], "x", x + DropdownWidth + DropdownLabelGap);
             runDd.Clear();
+            runInputs.Clear();
             runLabelW = 0;
         }
         void Add(AsDisplayObject o)
@@ -759,7 +762,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     double dy = RowY(LineToDropdown);
                     bool hasSecondary = !string.IsNullOrEmpty(row.SecondaryName);
                     var lbl = Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, dy + DropdownToLabel, labelX);
-                    if (lbl != null && !hasSecondary)
+                    if (lbl != null)
                     {
                         double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
                         if (!double.IsNaN(tw) && tw > runLabelW) runLabelW = tw;
@@ -769,8 +772,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     {
                         Host.Set(dd, "name", row.Name);
                         children[row.Name] = dd;
-                        if (hasSecondary) Host.Set(dd, "x", ControlRightX);
-                        else runDd.Add(dd);
+                        runDd.Add(dd);
                         Host.Set(dd, "y", dy);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
@@ -785,11 +787,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                             Host.Set(dd, "dropdownAni", ani.Class.Name);
                         Host.Set(dd, "menuDirection", DropdownMenuDirection(dy));
                         Host.Set(dd, "menuMargin", 1);
-                        if (!hasSecondary)
-                        {
-                            double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
-                            Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
-                        }
+                        Host.Set(dd, "width", DropdownWidth);
                         Host.Set(dd, "menuRowCount", (uint)Math.Clamp(row.Items?.Length ?? 1, 1, 8));
                         Host.Set(dd, "enabled", true);
                         Host.Set(dd, "visible", true);
@@ -809,7 +807,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     {
                         Host.Set(ti, "name", row.SecondaryName);
                         children[row.SecondaryName] = ti;
-                        Host.Set(ti, "x", CustomInputX);
+                        runInputs.Add(ti);
                         Host.Set(ti, "y", dy);
                         Host.Set(ti, "scaleX", Rt.ToNumber(Host.Get(input, "scaleX")));
                         Host.Set(ti, "scaleY", Rt.ToNumber(Host.Get(input, "scaleY")));
@@ -907,7 +905,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!TryGetTemplates(out var tpl)) return;
 
         var lay = new OwnLayout();
-        PageSliderSteps(tab, out double lineToLabel, out lay.SliderToLine);
+        lay.OwnSteps = PageSliderSteps(tab, lay.Objects, out lay.LineToLabel, out lay.SliderToLine);
         double lineY = ClientLineY(tab, lay.Objects, lay.SliderToLine, out bool endsWithLine);
         PageParts(tab, tpl, out lay.Line, out double pageCheckX);
         if (!endsWithLine && NewMovieControl(tpl.Line.Class.Name) is AsDisplayObject sep)
@@ -920,7 +918,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!ownChildrenByTab.TryGetValue(tabIndex, out var children))
             ownChildrenByTab[tabIndex] = children = new Dictionary<string, object>();
         double endY = PopulateOwnRows(tab, children, lay.Objects, rows, tpl, lineY, excludeButtonsFromApply: true,
-            lay.Line, pageCheckX, lineToLabel, lay.SliderToLine);
+            lay.Line, pageCheckX, lay.LineToLabel, lay.SliderToLine);
         lay.Rows = rows;
         lay.Anchor = lay.Objects.Count > (lay.Separator != null ? 1 : 0) ? lay.Objects[lay.Separator != null ? 1 : 0] : null;
         lay.AnchorOffset = lay.Anchor != null ? Rt.ToNumber(Host.Get(lay.Anchor, "y")) - lineY : 0;
@@ -947,18 +945,19 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     /// <summary>The page's own slider steps, from its first slider with a line right above and right below it: from the
     /// line to the slider's label and from the slider to the next line (Camera and Interface 15 and 33, Sound 7 and 23);
-    /// the Sound tab's where the page has no such slider (Graphics). Call before rows of ours are on the tab.</summary>
-    void PageSliderSteps(AsDisplayObject tab, out double lineToLabel, out double sliderToLine)
+    /// the Sound tab's, and false, where the page has no such slider (Graphics) or not yet (Gamepad Settings, whose
+    /// configUI adds its lines: <see cref="FitConfiguredSteps"/>). <paramref name="own"/> are not the client's.</summary>
+    bool PageSliderSteps(AsDisplayObject tab, List<AsDisplayObject> own, out double lineToLabel, out double sliderToLine)
     {
         const double near = 45;   // under a row's height past the widest step (38 from line to slider)
         lineToLabel = LineToLabel;
         sliderToLine = SliderToLine;
-        if (cachedTemplates?.Slider?.Class?.Name is not { } sliderClass) return;
+        if (cachedTemplates?.Slider?.Class?.Name is not { } sliderClass) return false;
         var lines = new List<double>();
         var sliders = new List<double>();
         for (int i = 0, n = Rt.ToInt32(Host.Get(tab, "numChildren")); i < n; i++)
         {
-            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c) continue;
+            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c || own.Contains(c)) continue;
             if (c.Class?.Name == "bg_inven_line") lines.Add(Rt.ToNumber(Host.Get(c, "y")));
             else if (c.Class?.Name == sliderClass) sliders.Add(Rt.ToNumber(Host.Get(c, "y")));
         }
@@ -974,20 +973,60 @@ public sealed class GameOptionController : UiController, IOptionTab
             if (double.IsNaN(above) || double.IsNaN(below) || above <= LabelToSlider) continue;
             lineToLabel = above - LabelToSlider;
             sliderToLine = below;
-            return;
+            return true;
         }
+        return false;
+    }
+
+    /// <summary>A page whose lines came with its configUI (Gamepad Settings: label 12 under the line, line 37 under the
+    /// slider): our rows, placed with the Sound tab's slider steps, move to the page's own steps, and our lines to its
+    /// lines' x.</summary>
+    void FitConfiguredSteps(AsDisplayObject tab, OwnLayout lay)
+    {
+        if (lay.OwnSteps) return;
+        double oldLabel = lay.LineToLabel, oldLine = lay.SliderToLine;
+        if (!PageSliderSteps(tab, lay.Objects, out double toLabel, out double toLine)) return;
+        lay.OwnSteps = true;
+        lay.LineToLabel = toLabel;
+        lay.SliderToLine = toLine;
+        double dLabel = toLabel - oldLabel, dLine = toLine - oldLine;
+        string sliderClass = cachedTemplates?.Slider?.Class?.Name;
+        var line = CommonLine(tab, lay.Objects);
+        var ys = new double[lay.Objects.Count];
+        var sliders = new List<double>();
+        for (int i = 0; i < ys.Length; i++)
+        {
+            ys[i] = Rt.ToNumber(Host.Get(lay.Objects[i], "y"));
+            if (lay.Objects[i].Class?.Name == sliderClass) sliders.Add(ys[i]);
+        }
+        for (int i = 0; i < ys.Length; i++)
+        {
+            double d = 0;
+            foreach (double s in sliders)
+            {
+                if (ys[i] > s - LabelToSlider - oldLabel + 0.5) d += dLabel;   // under the slider's line: its label on
+                if (ys[i] > s + 0.5) d += dLine;                               // under the slider
+            }
+            if (lay.Objects[i].Class?.Name == "bg_inven_line" && line != null) PlaceLine(lay.Objects[i], line, ys[i] + d);
+            else if (d != 0) Host.Set(lay.Objects[i], "y", ys[i] + d);
+            if (ReferenceEquals(lay.Objects[i], lay.Anchor)) lay.AnchorOffset += d;
+        }
+        if (line != null) lay.Line = line;
+        lay.End += sliders.Count * (dLabel + dLine);
     }
 
     /// <summary>The page's section line at the x most of its lines share: a page's odd lines (the Sound page's
-    /// m_splitJobSound at 0, the Graphics page's 0 and 10.65 among its 1.3) are not its row lines.</summary>
-    AsDisplayObject CommonLine(AsDisplayObject tab)
+    /// m_splitJobSound at 0, the Graphics page's 0 and 10.65 among its 1.3) are not its row lines. Not counted:
+    /// <paramref name="own"/>.</summary>
+    AsDisplayObject CommonLine(AsDisplayObject tab, List<AsDisplayObject> own = null)
     {
         var byX = new Dictionary<double, (AsDisplayObject First, int Count)>();
         AsDisplayObject best = null;
         int bestCount = 0;
         for (int i = 0, n = Rt.ToInt32(Host.Get(tab, "numChildren")); i < n; i++)
         {
-            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c || c.Class?.Name != "bg_inven_line") continue;
+            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c || c.Class?.Name != "bg_inven_line"
+                || own?.Contains(c) == true) continue;
             double x = Rt.ToNumber(Host.Get(c, "x"));
             var e = byX.TryGetValue(x, out var cur) ? (cur.First, cur.Count + 1) : (c, 1);
             byX[x] = e;
@@ -1037,6 +1076,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is not AsDisplayObject tab || !TryGetTemplates(out var tpl)) return;
         adjustedTabs.Add(tabIndex);
         RestoreSoundSplitLine(tab);
+        FitConfiguredSteps(tab, lay);
         double lineY = ClientLineY(tab, lay.Objects, lay.SliderToLine, out bool endsWithLine);
         double cur = lay.Anchor != null ? Rt.ToNumber(Host.Get(lay.Anchor, "y")) - lay.AnchorOffset : lineY;
         double d = double.IsNaN(cur) ? 0 : lineY - cur;
@@ -1092,13 +1132,14 @@ public sealed class GameOptionController : UiController, IOptionTab
     }
 
     /// <summary>Our rows on a client tab: every object placed (the separator first when we added one), the first row's
-    /// object and its offset from the line above our rows, where our rows end below that line, and the page's step from a
-    /// slider to the next line.</summary>
+    /// object and its offset from the line above our rows, where our rows end below that line, and the slider steps in use
+    /// (OwnSteps: measured on the page, not the Sound tab's).</summary>
     sealed class OwnLayout
     {
         public readonly List<AsDisplayObject> Objects = new();
         public AsDisplayObject Separator, Anchor, Line;
-        public double AnchorOffset, End, SliderToLine;
+        public double AnchorOffset, End, LineToLabel, SliderToLine;
+        public bool OwnSteps;
         public OwnRow[] Rows;
     }
     readonly Dictionary<int, OwnLayout> ownLayouts = new();
