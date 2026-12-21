@@ -92,7 +92,10 @@ public partial class HudTests
         Assert.That(t.Text, Is.EqualTo("60.0(23)"), "the loss went away (switched off, new connection): the client's line");
         Assert.That(Rt.ToNumber(h.Get(t, "width")), Is.EqualTo(client), "and the client's width");
         c.Update(144.04f, 9999, 1000);
-        TestContext.WriteLine($"widest line '{t.Text}' ({t.Text.Length} chars), field width {Rt.ToNumber(h.Get(t, "width"))}");
+        double wide = Rt.ToNumber(h.Get(t, "width")), textWidth = Rt.ToNumber(h.Get(t, "textWidth"));
+        TestContext.WriteLine($"widest line '{t.Text}' ({t.Text.Length} chars, {textWidth} px), field width {wide}");
+        Assert.That(wide, Is.GreaterThan(client), "the loss widens the client's field");
+        Assert.That(textWidth, Is.LessThan(wide - 4), "the widest line (144.0(9999) 100.0%) fits the widened field");
     }
 
     /// <summary>A steady frame with the loss on allocates nothing either.</summary>
