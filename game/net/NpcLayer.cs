@@ -123,6 +123,9 @@ public sealed partial class NpcLayer
         public long SpawnWaitSince, SpawnWaitFrame;
         /// <summary>The row's keep and create effects, started with the body rather than on the hidden stand-in.</summary>
         public bool PendingRowEffects;
+        /// <summary>A death shown while the body was pending (<see cref="Die"/>): its dead effect and sound come with the body,
+        /// on the model's Scene Root as on a built body, not on the hidden stand-in.</summary>
+        public bool PendingDeathShow;
         public bool QuestMasked;                  // m_nEB8: the field's quest mask table has a mask for the npc (CNpc init, :2106)
         public bool OptionHidden;                 // CPet::vfunc_53 (:293-297): FUN_140b10150 held at the last once-a-second check (the pet options)
         public double NextOptionCheck;            // CPet m_timer1030 (:291): the next check, in Now seconds
@@ -586,6 +589,7 @@ public sealed partial class NpcLayer
         string kfm = n.ModelKfm(row.Kfm);           // a boss's model name from the packet over the row's kfm
         // in play, a row no prep had (an npc the field's list does not name: a summon, a script's spawn) or whose workers
         // still run: the workers read and decode its model and the body comes when they are done (ArrivedBodies)
+        Preload?.AddNpc(n.NpcId);                 // an npc the field's list did not name: its skill effects build a few ms per frame (its spawn's first, which the body waits for)
         var pending = ArrivalPrep(row, kfm);
         var model = pending == null ? ModelFor(row, kfm) : null;
         var root = new Node3D { Name = $"Npc{n.ObjectId}" };
@@ -690,7 +694,6 @@ public sealed partial class NpcLayer
         }
         ActorAdded?.Invoke(n.ObjectId);            // WorldService::OnActorAdded: the field's effect nif of this id (m_848)
         Spawned++;
-        Preload?.AddNpc(n.NpcId);                 // an npc the field's list did not name: its skill effects build a few ms per frame
         FieldAudio.Instance?.PredecodeNpcSounds(Preload);   // and its effects' sounds decode ahead on the pool threads
         FieldAudio.Instance?.PredecodeHitSounds(Preload);   // and the hit sounds of its attacks and of the own PC's on it
         Added?.Invoke(i.Talk);
@@ -945,6 +948,7 @@ public sealed partial class NpcLayer
         if (!dead) playout?.Forget(id);
         if (dead) { Die(id, true); return; }
         if (!inst.Remove(id, out var i)) return;
+        if (i.Pending != null) DropArrivalPrep(i);
         if (i.Vibrate.Active)
         {
             i.Vibrate.Active = false;
@@ -2816,7 +2820,7 @@ public sealed partial class NpcLayer
         Tags?.Died(i.Root);
         if (i.Bar != null) { i.Bar.Dead = true; Bars?.Remove(i.Root); }      // vfunc_8: a dead npc's bar drops for good; its entry and clip go back to the pool
         var row = table.Find(i.NpcId);
-        if (show) ShowDeath(i, row);
+        if (show) { if (i.Pending != null) i.PendingDeathShow = true; else ShowDeath(i, row); }
         BossGone(id, i);
         if (i.HpMat != null) { i.HpBarNode?.QueueFree(); i.HpMat = null; i.HpBarNode = null; }
         SetCapsuleGroup(i, World.NpcPresence.DeadGroup);   // StateDeadNPC::vfunc_4 (statedead.cpp:248)

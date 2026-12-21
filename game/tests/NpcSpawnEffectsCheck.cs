@@ -27,14 +27,16 @@ namespace Ms2Godot.Tests;
 ///   and that frame and the add's parse no effect scene on the main thread; two starts are always applied (the row's own
 ///   spawn buff with a start effect if it has one, else other npcs' spawn buffs with a start effect, listed in the preload
 ///   ahead of the npc's add as its field lists other npcs' buffs);
-/// - a start queued on a pending npc that leaves before its body comes plays on no later npc of the same id.
+/// - a start queued on a pending npc that leaves before its body comes plays on no later npc of the same id;
+/// - an npc of a row whose model is here already but whose spawn effects are not built yet (another row with a keep effect, its
+///   model built by an npc added before: its add lists them) waits for them too, as a body whose prep runs does, then comes.
 /// MS2_SPAWNFX_NPC names the npc row (default: the first row with a model and a spawn buff with a keep effect). Quits with 0
 /// when all hold, else 1.
 /// </summary>
 public partial class NpcSpawnEffectsCheck : Node3D
 {
     const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
-    const int Obj = 77, Gone = 78;
+    const int Obj = 77, Gone = 78, Built = 80;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
 
@@ -45,7 +47,8 @@ public partial class NpcSpawnEffectsCheck : Node3D
     string keepXml;
     readonly List<(uint Id, ushort Lv, string Xml)> starts = new();
     Func<bool> covered;
-    bool baked, keepScene;
+    bool baked, keepScene, workers = true;
+    NpcRow[] keepRows;
     int frames, arrivedFrame = -1, capped0, waits0;
     readonly List<(string Xml, int Handle, int Frame)> played = new(), gonePlayed = new();
     long since;
@@ -82,7 +85,7 @@ public partial class NpcSpawnEffectsCheck : Node3D
         }
         int KeepAt(NpcRow r) => Enumerable.Range(0, r.BuffIds.Length).FirstOrDefault(i => Level(r, i) is { KeepEffect.Length: > 0 });
         string env = System.Environment.GetEnvironmentVariable("MS2_SPAWNFX_NPC");
-        var keepRows = env != null ? new[] { table.Find(int.Parse(env)) } : table.Rows.Where(r => r.BuffIds.Length > 0 && HasKeep(r)).OrderBy(r => r.Id).ToArray();
+        keepRows = env != null ? new[] { table.Find(int.Parse(env)) } : table.Rows.Where(r => r.BuffIds.Length > 0 && HasKeep(r)).OrderBy(r => r.Id).ToArray();
         // prefer a keep effect with a model part (a scene the preload builds), so the frames below can parse one on the main thread
         var effects = EffectTable.For(packs);
         bool Scene(string xml) => !string.IsNullOrEmpty(xml) && effects.Get(xml) is { } parts
@@ -118,7 +121,7 @@ public partial class NpcSpawnEffectsCheck : Node3D
         layer.SetProcess(false);            // its frames are this check's (_Process), so the body's frame is seen as it ends
         npcs = (NpcLayer)typeof(RemoteLayer).GetField("npcs", Private).GetValue(layer);
         npcs.Preload = pre;
-        npcs.BodiesOnWorkers = () => true;
+        npcs.BodiesOnWorkers = () => workers;
         int kind = row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
         // the other npcs' buffs' files (start, keep, ...), built by the field's load before this npc comes in play
         foreach (var t in starts)
@@ -197,12 +200,47 @@ public partial class NpcSpawnEffectsCheck : Node3D
             Check(!gonePlayed.Any(p => p.Handle < 0), $"a start queued on an npc that left played on the next npc of its id: {string.Join(", ", gonePlayed.Where(p => p.Handle < 0).Select(p => p.Xml))}");
             int capped = NpcLayer.SpawnWaitCapped - capped0;
             Check(capped == 0, $"{capped} bodies came at the spawn effects' wait cap");
+            ModelHereWaits();
             GD.Print($"npc spawn effects: npc {row.Id}, keep {keepXml} (model part {keepScene}), starts {string.Join(", ", starts.Select(t => t.Xml))}; body after {arrivedFrame} frames "
                 + $"({NpcLayer.SpawnWaits - waits0} held for spawn effects, longest {NpcLayer.SpawnWaitMaxFrames} frames, {NpcLayer.SpawnWaitMaxMs:0} ms past the model), "
                 + $"{played.Count} buff effects played, preload: {pre.Files} files, {pre.Built} built, longest step {pre.MaxStepMs:0.0} ms");
         }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Finish();
+    }
+
+    /// <summary>An npc of another row with a keep effect is added with its body built in the add (its model read now; the add
+    /// lists its spawn files, not built yet); a second npc of the row then comes with the model here: its body waits for
+    /// those files as one whose prep runs does, and comes once they are built.</summary>
+    void ModelHereWaits()
+    {
+        int obj = Built;
+        foreach (var r in keepRows.Where(r => r != null && r.Id != row.Id).Take(8))
+        {
+            void Add(int o)
+            {
+                var n = new FieldAddNpc { ObjectId = o, NpcId = r.Id, Position = new V3(600 + o, 0, 0) };
+                n.Stats[0] = (1000, 0); n.Stats[1] = (1000, 0); n.Stats[2] = (1000, 0);
+                layer.Tracker.Events.Enqueue(new NpcAddedEvent(0, n));
+            }
+            workers = false;
+            Add(obj);
+            layer._Process(0);
+            workers = true;
+            bool built = npcs.ModelOf(obj) is { Placeholder: false };
+            obj++;
+            if (!built || pre.SpawnReady(r.Id)) continue;   // no model in this data, or its spawn files were built already
+            int second = obj++;
+            Add(second);
+            layer._Process(0);
+            Check(npcs.BodyPending(second), $"npc {r.Id} (model here, spawn effects not built) has its body in the add's frame");
+            for (int k = 0; k < 4000 && npcs.BodyPending(second); k++) { pre.Step(); layer._Process(0); }
+            Check(!npcs.BodyPending(second) && npcs.ModelOf(second) is { Placeholder: false }, $"npc {r.Id} with its model here has no body");
+            Check(pre.SpawnReady(r.Id), $"npc {r.Id}'s body came before its spawn effects were built");
+            GD.Print($"npc spawn effects: npc {r.Id} with its model here waited for its spawn effects");
+            return;
+        }
+        fails.Add("no other row with a model and spawn effects not built to add with its model here");
     }
 
     void Finish()

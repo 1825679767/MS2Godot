@@ -42,6 +42,11 @@ public sealed partial class NpcLayer
         public List<string> ClipWarnings;
         /// <summary>The row has its model (a step or a spawn took the prep).</summary>
         public bool Taken;
+        /// <summary>Started by an npc arriving in play (<see cref="ArrivalPrep"/>), not listed by the field: let go when every
+        /// npc waiting for it left before its body came (<see cref="DropArrivalPrep"/>).</summary>
+        public bool Arrival;
+        /// <summary>Let go before its row took it: its worker disposes the pixels it decodes (read under <see cref="EngineCalls.Gate"/>).</summary>
+        public volatile bool Dropped;
     }
 
     /// <summary>How many preps at the head of the list have their workers running ahead of their steps.</summary>
@@ -196,18 +201,19 @@ public sealed partial class NpcLayer
         return set;
     }
 
-    /// <summary>The worker's pixels (<see cref="ModelBuilder.DecodeOffThread"/>), let go when the field left meanwhile.</summary>
+    /// <summary>The worker's pixels (<see cref="ModelBuilder.DecodeOffThread"/>), let go when the field left or the prep was
+    /// dropped meanwhile.</summary>
     void DecodeTextures(ModelPrep p)
     {
         var images = new List<(string, Image)>();
         foreach (var (key, archive, entry) in p.ToDecode)
         {
-            if (prepDropped) break;
+            if (prepDropped || p.Dropped) break;
             if (mb.DecodeOffThread(archive, entry) is { } img) images.Add((key, img));
         }
         lock (EngineCalls.Gate)
         {
-            if (prepDropped || EngineCalls.Closed)
+            if (prepDropped || p.Dropped || EngineCalls.Closed)
             {
                 if (!EngineCalls.Closed) foreach (var (_, img) in images) img.Dispose();
                 return;
@@ -397,15 +403,18 @@ public sealed partial class NpcLayer
     readonly List<(int ObjectId, Inst I)> pendingBodies = new();
 
     /// <summary>The prep an npc arriving in play waits for: its row's (started now when it has none), or null when the body is
-    /// built at once (not asked, under the loading screen, a kfm other than the row's, the model there, or the prep's workers done).</summary>
+    /// built at once (not asked, under the loading screen, a kfm other than the row's, or the model there or the prep's workers
+    /// done with the row's spawn effects built).</summary>
     ModelPrep ArrivalPrep(NpcRow row, string kfm)
     {
-        if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered() || models.ContainsKey(row.Id)) return null;
+        if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered()) return null;
         if (!string.Equals(kfm, row.Kfm, StringComparison.OrdinalIgnoreCase)) return null;
-        // a prep done: its body builds in the add, unless the row's spawn effects still build (the body waits for them, as a
-        // body whose prep runs does in ArrivedBodies)
+        // the model here (or the prep done): the body builds in the add, unless the row's spawn effects still build; the body
+        // waits for them, as a body whose prep runs does in ArrivedBodies (with the model here, a prep taken already)
+        if (models.TryGetValue(row.Id, out var have))
+            return have != null && Preload?.SpawnReady(row.Id) == false ? new ModelPrep(row) { Stage = 3, Taken = true } : null;
         if (prepByRow.TryGetValue(row.Id, out var p)) return Prepare(p, false) && Preload?.SpawnReady(row.Id) != false ? null : p;
-        p = new ModelPrep(row);
+        p = new ModelPrep(row) { Arrival = true };
         prepByRow[row.Id] = p;
         prepQueue.Enqueue(p);
         prepLeft++;
@@ -493,6 +502,9 @@ public sealed partial class NpcLayer
         }
         i.VisualBase = i.Visual.Position;
         if (i.Talk != null) i.Talk.Body = i.Visual;
+        // a death shown while pending (Die): its effect and sound now, on the body as the client shows them (before its kept
+        // effect would come back on it)
+        if (i.PendingDeathShow) { i.PendingDeathShow = false; ShowDeath(i, row); }
         int kind = row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
         if (i.KeepEffectId != 0) { StopKeepEffect(i); i.KeepEffectId = SpawnKept(row.KeepEffect, i.Visual, kind); }
         if (i.CorpseEffectId != 0) { StopCorpseEffect(i); StartCorpseEffect(i, row); }
@@ -527,10 +539,34 @@ public sealed partial class NpcLayer
         if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} body after {waitFrames} frames, {waitMs:0} ms (spawn effects {spawnFrames} frames, {spawnMs:0} ms)");
     }
 
-    /// <summary>The field left: the workers' pixels are let go, and those of the preps not taken.</summary>
+    /// <summary>
+    /// A pending npc removed before its body came: the prep its arrival started (not a row the field listed, whose prep stays
+    /// for the field's spawns) is let go when no other pending npc waits for it, so the row is not left counted in
+    /// <see cref="ModelsQueued"/> nor its decoded pixels held until the field leaves; a later npc of the row starts a new one.
+    /// </summary>
+    void DropArrivalPrep(Inst i)
+    {
+        var p = i.Pending;
+        if (p == null || !p.Arrival || p.Taken) return;
+        foreach (var (id, o) in pendingBodies)
+            if (o != i && o.Pending == p && inst.TryGetValue(id, out var cur) && cur == o) return;
+        if (prepByRow.TryGetValue(p.Row.Id, out var cur2) && cur2 == p) prepByRow.Remove(p.Row.Id);
+        p.Taken = true;                            // dequeued by PrepFrame as the queue's head
+        prepLeft--;
+        lock (EngineCalls.Gate) p.Dropped = true;
+        DropImages(p);
+        ArrivalPrepsDropped++;
+    }
+
+    /// <summary>Preps let go by <see cref="DropArrivalPrep"/> (checks).</summary>
+    public static int ArrivalPrepsDropped;
+
+    /// <summary>The field left: the workers' pixels are let go, and those of the preps not taken, and the face frames' preloads
+    /// (<see cref="ModelBuilder.DropPreloads"/>).</summary>
     public void DropModelPrep()
     {
         lock (EngineCalls.Gate) prepDropped = true;
+        mb.DropPreloads();
         foreach (var p in prepQueue) DropImages(p);
         prepQueue.Clear();
         prepByRow.Clear();

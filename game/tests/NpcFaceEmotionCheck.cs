@@ -19,7 +19,8 @@ namespace Ms2Godot.Tests;
 ///   of the mesh's character-shader material;
 /// - an empty name rests the face;
 /// - a name the group lacks changes nothing, and an object id with no npc is not taken;
-/// - a target the body lacks (FindTargetNode finds no node) shows nothing and the face rests on the next tick; a NIF target "FA:0" is the node Godot names FA_0.
+/// - a target the body lacks (FindTargetNode finds no node) shows nothing and the face rests on the next tick; a NIF target "FA:0" is the node Godot names FA_0;
+/// - a frame preload nobody asked for again is let go at the next sweep, and all are at the field's leave (done or not).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class NpcFaceEmotionCheck : Node3D
@@ -141,7 +142,7 @@ public partial class NpcFaceEmotionCheck : Node3D
             .SelectMany(d => d.Texture.Frames.Select(f => f.BaseEntry(group.ItemCode)))
             .Where(e => e.Length != 0 && packs.Exists(EmotionTextureFrame.Archive, e)
                 && !NifCache.HasTexture(packs, ModelBuilder.TextureKey(EmotionTextureFrame.Archive, e)))
-            .Distinct().Take(2).ToList();
+            .Distinct().Take(3).ToList();
         if (entries.Count < 2) { GD.Print($"npc face emotion: sweep skipped, {entries.Count} unloaded frame textures in this data"); return; }
         string Key(string e) => ModelBuilder.TextureKey(EmotionTextureFrame.Archive, e);
         int held0 = builder.PreloadsHeld.Held, started = builder.Preloads;
@@ -156,5 +157,17 @@ public partial class NpcFaceEmotionCheck : Node3D
         Expect(!builder.TextureEntryLoaded(EmotionTextureFrame.Archive, entries[0], Key(entries[0])) && builder.Preloads == started + 3,
             "sweep: the swept entry asked again did not start again");
         GD.Print($"npc face emotion: sweep: {held0 + 1} done preloads let go, {held.Held} held, the swept one restarts when asked");
+        // the field leaves (NpcLayer.DropModelPrep): the preloads nobody took are let go then, done or still decoding, not kept
+        // for the next sweep (those held done, and a third entry's still decoding when there is one)
+        for (int k = 0; k < 500 && builder.PreloadsHeld.Done < builder.PreloadsHeld.Held; k++) System.Threading.Thread.Sleep(2);
+        if (entries.Count > 2) Expect(!builder.TextureEntryLoaded(EmotionTextureFrame.Archive, entries[2], Key(entries[2])), "field leave: the third entry was loaded");
+        var left = builder.PreloadsHeld;
+        int letGo0 = ModelBuilder.PreloadsLetGo;
+        npcs.DropModelPrep();
+        Expect(builder.PreloadsHeld.Held == 0, $"field leave: {builder.PreloadsHeld.Held} preloads still held");
+        for (int k = 0; k < 500 && ModelBuilder.PreloadsLetGo - letGo0 < left.Held; k++) System.Threading.Thread.Sleep(2);
+        Expect(ModelBuilder.PreloadsLetGo - letGo0 == left.Held, $"field leave: {ModelBuilder.PreloadsLetGo - letGo0} preloads' pixels let go, want {left.Held}");
+        if (builder.PreloadsHeld.Held == 0 && ModelBuilder.PreloadsLetGo - letGo0 == left.Held)
+            GD.Print($"npc face emotion: field leave: {left.Held} preloads let go ({left.Done} done, {left.Held - left.Done} as their worker ended)");
     }
 }

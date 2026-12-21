@@ -2654,6 +2654,34 @@ public sealed class ModelBuilder
         sweptKeys.Clear();
     }
 
+    /// <summary>
+    /// The field left: its actors' preloads are let go, so none waits for the next sweep (<see cref="PreloadSweepAt"/>) holding
+    /// its pixels: a done one's now, one still decoding as its worker ends (under <see cref="EngineCalls.Gate"/> as the worker
+    /// made them, unless the quit closed it: the engine frees them then). Once per field leave, no frame cost; an actor of the
+    /// next field asks again and starts its worker again.
+    /// </summary>
+    internal void DropPreloads()
+    {
+        foreach (var t in preloads.Values)
+        {
+            if (!t.IsCompleted)
+                t.ContinueWith(static t =>
+                {
+                    lock (EngineCalls.Gate)
+                    {
+                        if (EngineCalls.Closed || !t.IsCompletedSuccessfully || t.Result is not { } img) return;
+                        img.Dispose();
+                        System.Threading.Interlocked.Increment(ref PreloadsLetGo);
+                    }
+                }, System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously);
+            else if (t.IsCompletedSuccessfully && t.Result is { } img) { img.Dispose(); System.Threading.Interlocked.Increment(ref PreloadsLetGo); }
+        }
+        preloads.Clear();
+    }
+
+    /// <summary>Preload pixels let go by <see cref="DropPreloads"/>, at once or as their worker ended (tests).</summary>
+    internal static int PreloadsLetGo;
+
     /// <summary>The archive entry of a NIF's texture name, for a worker: <see cref="Texture"/>'s lookup without its warning
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
     internal (string Archive, string Entry) FindQuiet(string fileName) => FindTexture(fileName, false, null);
