@@ -88,6 +88,10 @@ public partial class VideoPlayerNode : Node2D
     public string Subtitle => Video?.File.SubtitleAt(0, clock) ?? "";
     /// <summary>The movie name last passed to <see cref="Play(PackSet, string, bool)"/>.</summary>
     public string MovieName { get; private set; }
+    /// <summary>The warning the last <see cref="Play(PackSet, string, bool)"/> pushed (a missing or broken file), null when none.</summary>
+    public string LastWarning { get; private set; }
+
+    void Warn(string text) { LastWarning = text; GD.PushWarning(text); }
 
     public VideoPlayerNode() { Name = "Video"; TextureFilter = TextureFilterEnum.Linear; }
 
@@ -113,20 +117,26 @@ public partial class VideoPlayerNode : Node2D
     }
 
     /// <summary>VideoPlayer.play(url): starts the movie from the beginning once its file is read on a worker. False if the
-    /// movie archives have no such file; a file that then cannot be read or played stops the player with a warning.</summary>
+    /// movie archives have no such file; a file that then cannot be read or played stops the player with a warning.
+    /// An empty name is no movie and stops the player without a warning: the client's VideoPlayer.play prefixes CommonPath.movie
+    /// ("..\Movie\"), so the CRI player is asked for the movie folder itself, its open ends as FileNotFound
+    /// (VideoPlayerImpl::DecodeHeader, sfr_cri_01.cpp:1808) and the stream only raises NetStream.Play.StreamNotFound (:1485-1490),
+    /// with nothing logged (a side popup of kind 1 with no name, as an npc notice of mode 3 can send, shows its frame empty).</summary>
     public bool Play(PackSet packs, string movie, bool loop)
     {
         if (MovieName == movie && Playing) return true;
         Stop();
         MovieName = movie;
+        LastWarning = null;
+        if (string.IsNullOrEmpty(movie)) return false;
         string archive, entry;
         try { (archive, entry) = Find(packs, movie); }
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException)
         {
-            GD.PushWarning($"movie {movie}: {e.Message}");
+            Warn($"movie {movie}: {e.Message}");
             (archive, entry) = (null, null);
         }
-        if (entry == null) { GD.PushWarning($"movie {movie}: not found or not playable"); return false; }
+        if (entry == null) { Warn($"movie {movie}: not found or not playable"); return false; }
         loadingLoop = loop;
         loading = Task.Run(() => UsmVideo.Open(packs.Read(archive, entry)));
         return true;
@@ -139,11 +149,11 @@ public partial class VideoPlayerNode : Node2D
         loading = null;
         UsmVideo v = null;
         if (task.IsCompletedSuccessfully) v = task.Result;
-        else if (task.Exception?.GetBaseException() is { } e) GD.PushWarning($"movie {MovieName}: {e.GetType().Name}: {e.Message}");
+        else if (task.Exception?.GetBaseException() is { } e) Warn($"movie {MovieName}: {e.GetType().Name}: {e.Message}");
         if (v == null)
         {
             // as a movie that ended: its owner stops (a cut scene's pane ends, as when Play found no file)
-            Stop(); GD.PushWarning($"movie {MovieName}: not found or not playable");
+            Stop(); Warn($"movie {MovieName}: not found or not playable");
             finishedRaised = true; Finished?.Invoke();
             return;
         }
