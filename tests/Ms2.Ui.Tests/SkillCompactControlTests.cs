@@ -478,5 +478,13 @@ public class SkillCompactControlTests
         w.C.KeySet = 2;
         w.C.OnSkillMacro(Tabs(new SkillMacroTab("a", SkillCompactControlController.FirstTabKeyAction, new[] { 1 })));
         Assert.That(tf.VerticalAlign, Is.EqualTo("top"), "gamepad key > 0x91 aligns top");
+
+        // a wheel key (port extension, ids 0xb3..0xb8 past 0x91) is a text name: center, like the keyboard keys
+        w.C.KeySet = 0;
+        w.Model.Keys.SetBinding(0x1e, 2, 0, 0, 0);
+        w.Model.Keys.SetBinding(Ms2.Formats.Options.WheelKeys.FirstId, 2, SkillCompactControlController.FirstTabKeyAction, 0, 0);
+        w.C.OnSkillMacro(Tabs(new SkillMacroTab("a", SkillCompactControlController.FirstTabKeyAction, new[] { 1 })));
+        Assert.That(w.H.Get(w.H.Child("m_hotKey"), "label"), Is.EqualTo("Ctrl+Wheel Up"), "the hot key field shows the wheel key's full name");
+        Assert.That(tf.VerticalAlign, Is.EqualTo("center"), "a wheel key > 0x91 aligns center");
     }
 }
