@@ -38,9 +38,9 @@ public class DamageHitEffectTests
         [TargetId] = new DamageHitObject(new Vector3(100, 0, 0), 0f, new Vector3(0, 0, 50), 5),
         [Self] = new DamageHitObject(new Vector3(0, 300, 0), 0f, new Vector3(0, 0, 75), 1),
         [OwnPetId] = new DamageHitObject(new Vector3(100, 50, 0), 0f, new Vector3(0, 0, 25), DamageHitEffects.KindOf(false, HitKind.Pet, false, true)),
-        [DeadPcId] = new DamageHitObject(new Vector3(200, 0, 0), 0f, new Vector3(0, 0, 75), 3, DeadPc: true),
+        [OtherPcId] = new DamageHitObject(new Vector3(200, 0, 0), 0f, new Vector3(0, 0, 75), 3),
     };
-    const int DeadPcId = 11, OwnPetId = 12;
+    const int OtherPcId = 11, OwnPetId = 12;
     static bool Find(int id, out DamageHitObject o) => Field.TryGetValue(id, out o);
 
     static List<DamageHitEffect> Run(SkillDamage d, SkillAttackDamage a, HitEffectThrottle t, uint now = 5000, int direction = 3,
@@ -264,6 +264,20 @@ public class DamageHitEffectTests
         Assert.That(own.HitEffects, Is.SameAs(m.MagicsOf(OwnerId).HitEffects));
     }
 
+    [Test]
+    public void EveryRemoteOwnersMagicsAskTheSameOptimizer()
+    {
+        var m = new RemoteTagMagics();
+        m.SkillEntered(OwnerId);
+        Func<int, bool> hidden = _ => true;
+        Func<string, bool> ignores = _ => true;
+        m.OwnerHidden = hidden;
+        m.IgnoresOptimize = ignores;
+        m.SkillEntered(OwnerId + 1);
+        foreach (int id in new[] { OwnerId, OwnerId + 1 })
+            Assert.That((m.MagicsOf(id).OwnerHidden, m.MagicsOf(id).IgnoresOptimize), Is.EqualTo((hidden, ignores)), $"owner {id}");
+    }
+
     static SkillDamage Splash(int mode, int hits = 1, params int[] targets)
     {
         var d = new SkillDamage { Mode = (byte)mode, OwnerId = mode == 5 ? OwnerId : 0 };
@@ -430,8 +444,55 @@ public class DamageHitEffectTests
         Assert.That(Run(Damage(), Attack(), t, switches: hidden with { Shutdown = true }), Is.Empty, "b440's 0x73 branch: bShow 0");
         Assert.That(Run(Damage(), Attack(), t), Has.Count.EqualTo(2), "the throttle was not touched");
         Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: hidden), Is.Empty, "a splash's c990");
-        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: hidden with { Shutdown = true }),
-            Has.Count.EqualTo(2), "bc80's 0x73 branch has no hide test");
+        var noTest = RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: hidden with { Shutdown = true });
+        Assert.That(noTest.Select(e => (e.File, e.OwnerHidden)), Is.EqualTo(new[] { ("Hit.xml", true), ("Remain.xml", true) }),
+            "bc80's 0x73 branch has no owner test: both are inserted, their parts taken by the hidden owner");
+    }
+
+    // an attack whose damage keeps its effects' parts for a hidden owner
+    static SkillAttackDamage Keeping(bool hit = false, bool remain = false, string hitFile = "Hit.xml") => new()
+    {
+        EffectHit = hitFile, EffectRemain = "Remain.xml", IgnoreOptimalHideDamageHitEffect = hit, IgnoreOptimalHideDamageRemainEffect = remain,
+    };
+
+    [TestCase(false, false, true, true)]
+    [TestCase(true, false, false, true)]
+    [TestCase(false, true, true, false)]
+    [TestCase(true, true, false, false)]
+    public void TheSplashShutdownBranchKeepsTheEffectsWithTheIgnoreFlagForAHiddenOwner(bool hitFlag, bool remainFlag, bool hitHidden, bool remainHidden)
+    {
+        // bc80 (magicdata.cpp:2881-2918): each request takes its own flag of the damage row (skillattackdata.cpp:265-266)
+        var on = new HitEffectSwitches(Shutdown: true, OwnerHidden: id => id == OwnerId);
+        Assert.That(RunSplash(Splash(5), Keeping(hitFlag, remainFlag), new HitEffectThrottle(), switches: on).Select(e => (e.File, e.OwnerHidden)),
+            Is.EqualTo(new[] { ("Hit.xml", hitHidden), ("Remain.xml", remainHidden) }));
+    }
+
+    [Test]
+    public void TheRemainIsHiddenWithItsHitPcOnlyWithoutAnEffectHitBeforeIt([Values] bool splash)
+    {
+        // the effectRemain's request names the hit object, but one the effectHit made before it is used again and names the
+        // attacker (b440, bc80 with 0x73 off)
+        var hidden = new HitEffectSwitches(OwnerHidden: id => id == OtherPcId);
+        List<DamageHitEffect> Fx(SkillAttackDamage a, HitEffectThrottle t, HitEffectSwitches s, uint now = 5000) => splash
+            ? RunSplash(Splash(5, 1, OtherPcId), a, t, now: now, switches: s) : Run(Damage(1, OtherPcId), a, t, now: now, switches: s);
+
+        var t = new HitEffectThrottle();
+        Assert.That(Fx(Keeping(), t, hidden).Select(e => (e.File, e.OwnerHidden)),
+            Is.EqualTo(new[] { ("Hit.xml", false), ("Remain.xml", false) }), "after the effectHit: the attacker's, who is shown");
+        Assert.That(Fx(Keeping(), t, hidden, now: 5010).Select(e => (e.File, e.OwnerHidden)),
+            Is.EqualTo(new[] { ("Remain.xml", true) }), "the effectHit throttled: the hit PC's");
+        Assert.That(Fx(Keeping(hitFile: ""), new HitEffectThrottle(), hidden).Single().OwnerHidden, Is.True, "no effectHit");
+        Assert.That(Fx(Keeping(hitFile: "", hit: true), new HitEffectThrottle(), hidden).Single().OwnerHidden, Is.True, "the effectHit's flag is not the remain's");
+        Assert.That(Fx(Keeping(hitFile: "", remain: true), new HitEffectThrottle(), hidden).Single().OwnerHidden, Is.False, "the remain's ignore flag");
+        Assert.That(Fx(Keeping(hitFile: ""), new HitEffectThrottle(), default).Single().OwnerHidden, Is.False, "nobody is hidden");
+    }
+
+    [Test]
+    public void WithTheShutdownOnAHitsRemainIsNeverHiddenWithItsHitPc()
+    {
+        // b440's 0x73 branch (:2790-2828) always names the attacker
+        var on = new HitEffectSwitches(Shutdown: true, OwnerHidden: id => id == OtherPcId);
+        Assert.That(Run(Damage(1, OtherPcId), Keeping(hitFile: ""), new HitEffectThrottle(), switches: on).Single().OwnerHidden, Is.False);
     }
 
     [Test]
@@ -456,7 +517,7 @@ public class DamageHitEffectTests
     }
 
     [Test]
-    public void TheSplashShutdownBranchSkipsADeadPcAndHasNoSightOrThrottle()
+    public void TheSplashShutdownBranchSkipsAHiddenHitPcAndHasNoSightOrThrottle()
     {
         var on = new HitEffectSwitches(Shutdown: true);
         var t = new HitEffectThrottle();
@@ -464,10 +525,13 @@ public class DamageHitEffectTests
         Assert.That(RunSplash(Splash(6), Attack(), t, now: 5010, switches: on), Has.Count.EqualTo(2), "no throttle");
         Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), sight: new FieldSight(999, Far), switches: on),
             Has.Count.EqualTo(2), "no sight test (bc80 :2881-2918)");
-        Assert.That(RunSplash(Splash(6, 1, DeadPcId), Attack(), new HitEffectThrottle(), switches: on), Is.Empty,
-            "a dead PC hit object: vf25_IsDead");
-        Assert.That(RunSplash(Splash(6, 1, DeadPcId), Attack(), new HitEffectThrottle()), Has.Count.EqualTo(2),
-            "0x73 off: c990 does not test it");
+        var hidden = new HitEffectSwitches(OwnerHidden: id => id == OtherPcId);
+        Assert.That(RunSplash(Splash(6, 1, OtherPcId), Attack(), new HitEffectThrottle(), switches: hidden with { Shutdown = true }), Is.Empty,
+            "a hit PC the optimizer hides (its vfunc_25, pc.cpp:2735)");
+        Assert.That(RunSplash(Splash(6, 1, OtherPcId), Attack(), new HitEffectThrottle(), switches: on), Has.Count.EqualTo(2),
+            "a shown hit PC");
+        Assert.That(RunSplash(Splash(6, 1, OtherPcId), Attack(), new HitEffectThrottle(), switches: hidden), Has.Count.EqualTo(2),
+            "0x73 off: c990 does not test the hit PC");
     }
 
     [Test]

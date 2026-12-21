@@ -119,6 +119,8 @@ public sealed class OwnTagMagics
         public readonly int Key = System.Threading.Interlocked.Increment(ref nextKey);
         // FUN_14145e960 started the arrow's effect (m_nEffectId)
         public bool SceneEffect;
+        // the optimizer hid the owner at the Add (CMagic::Init): no target keep effect (magicdata.cpp:2145)
+        public bool NoTargetKeep;
         // SetPosition ran since the last UpdateCulling, and the scene's app-culled flag (UpdateCulling, magicdata.cpp:2250)
         public bool Moved, Culled;
         public TagRecord Tag;
@@ -197,6 +199,21 @@ public sealed class OwnTagMagics
     /// <summary>CContentShutdown 0x73 (<see cref="BounceOff"/>'s branch): true takes the bounce-off effect without the sight,
     /// target and throttle tests. Null is off.</summary>
     public Func<bool> BounceEffectShutdown { get; set; }
+    /// <summary>COptimizer::FUN_14161ce60 for a magic's owner id (optimizer.cpp:559-573): true for a player the "optimalHide"
+    /// option hides now. Such an owner's magics play no effect: not the target keep effect (tested once, at the Add), the scene
+    /// effect (but for <see cref="IgnoresOptimize"/>), the path segments, the bounce-off, a piercing interval's effectInvoke or
+    /// the end effects; their flight, hits and splashes stay. Null hides none.</summary>
+    public Func<int, bool> OwnerHidden { get; set; }
+    /// <summary>CEffectData::HasIgnoreOptimizeParam (effectservice.cpp:504) of an effect file: some part of it has ignoreOptimize, so
+    /// the scene effect plays for a hidden owner too (magicdata.cpp:917-924). Null is false.</summary>
+    public Func<string, bool> IgnoresOptimize { get; set; }
+    bool Shown(Magic m) => OwnerHidden?.Invoke(m.OwnerId) != true;
+    // FUN_14145e960 (magicdata.cpp:911-934): the magic has a scene effect and it shows for this owner
+    bool ShowsScene(Magic m)
+    {
+        var file = MagicEffect(m.Attack);
+        return file.Length != 0 && (Shown(m) || IgnoresOptimize?.Invoke(file) == true);
+    }
 
     /// <summary>The field's skill guides (WorldService's ref objects) a magic control magic follows; null finds none.</summary>
     public SkillMagicGuides Guides { get; set; }
@@ -254,8 +271,8 @@ public sealed class OwnTagMagics
     /// <summary>Adds the target keep effect of each kept magic that has one (<see cref="MagicTargetKeepEffect"/>) to
     /// <paramref name="into"/>: CMagic::Init plays it (FUN_141464b40, magicdata.cpp:707) on the record's target when the target
     /// id is set, the attack row is there and its arrow is not nonTarget 1 (:2136-2145), and the dtor stops it (:409), so it
-    /// shows through every state, the destroy state too, until the magic is gone. The optimizer's hidden owners
-    /// (COptimizer::FUN_14161ce60, :2146) are not kept here: every owner shows it. Allocates nothing past the list's growth.</summary>
+    /// shows through every state, the destroy state too, until the magic is gone. An owner the optimizer hides at the Add
+    /// (<see cref="OwnerHidden"/>, :2145) has none, also when it is shown again later. Allocates nothing past the list's growth.</summary>
     public void TargetKeepEffects(List<MagicTargetKeepEffect> into)
     {
         foreach (var m in live)
@@ -264,7 +281,7 @@ public sealed class OwnTagMagics
 
     /// <summary>The target keep effect file a magic plays on its target (<see cref="TargetKeepEffects"/>), null for none.</summary>
     internal static string TargetKeepEffect(Magic m) =>
-        m.TargetId != 0 && m.Attack != null && !m.Attack.Arrow.IsNonTargetOne && m.Attack.Arrow.TargetKeepEffect.Length != 0
+        !m.NoTargetKeep && m.TargetId != 0 && m.Attack != null && !m.Attack.Arrow.IsNonTargetOne && m.Attack.Arrow.TargetKeepEffect.Length != 0
             ? m.Attack.Arrow.TargetKeepEffect : null;
 
     /// <summary>SkillTargetRecord::GetArrowEffect, the effect CMagic's start shows on the magic's scene (magicdata.cpp:917): the
@@ -543,6 +560,7 @@ public sealed class OwnTagMagics
         m.Hits = new HashSet<int>();
         m.Excluded = new HashSet<int>();
         m.OwnerId = ownerId;
+        m.NoTargetKeep = !Shown(m);
         m.DefaultDir = dir;
         float yaw = -(YawDegrees(dir) * 3.1415927f / 180f);
         m.AxisX = Turn(yaw, Vector3.UnitX);
@@ -883,7 +901,7 @@ public sealed class OwnTagMagics
         if ((uint)m.LastTick > (uint)nowMs) return false;
         if (m.State == 0)
         {
-            m.SceneEffect = MagicEffect(m.Attack).Length != 0;
+            m.SceneEffect = ShowsScene(m);
             m.State = 1;
             m.StateTick = begin;
             m.LastTick = begin;
@@ -1000,7 +1018,8 @@ public sealed class OwnTagMagics
         if (!m.RayStarted)
         {
             m.RayStarted = true;
-            if (owner.LocalPlayer || !owner.Sight.IsOutside(m.Current))
+            // magicdata.cpp:1292-1293: an owner the optimizer does not hide, and not culled by distance
+            if (Shown(m) && (owner.LocalPlayer || !owner.Sight.IsOutside(m.Current)))
             {
                 for (int i = 0; i < segments; i++) m.RaySlots[i].On = true;
                 var remain = m.Attack.Arrow.EffectRemain;
@@ -1168,9 +1187,9 @@ public sealed class OwnTagMagics
         if (m.State == 0)
         {
             // FUN_14145e960: the arrow's effect on the magic scene (magicdata.cpp:917-934, GetArrowEffect), shown when the effect file ignores
-            // the optimizer (HasIgnoreOptimizeParam) or the owner is not hidden by it (COptimizer::FUN_14161ce60 0, as for
-            // every owner here); the piercing interval counts from here (m_n268)
-            m.SceneEffect = MagicEffect(m.Attack).Length != 0;
+            // the optimizer (HasIgnoreOptimizeParam) or the owner is not hidden by it (COptimizer::FUN_14161ce60 0); the
+            // piercing interval counts from here (m_n268)
+            m.SceneEffect = ShowsScene(m);
             m.State = 1;
             m.StateTick = begin;
             m.LastTick = begin;
@@ -1486,8 +1505,8 @@ public sealed class OwnTagMagics
     /// The local owner's hit sounds were played before the send, so PlayHitEffects is not called again (FUN_141464410). For
     /// another owner FUN_141464410 is 0 (m_n530 set, :2293-2303) but PlayHitEffects plays only for object kind 1
     /// (magicdata.cpp:1699-1700), so another owner's bounce plays no hit sound.
-    /// STILL-OPEN: the optimizer's preload hide (COptimizer::FUN_14161ce60, optimizer.cpp:559-573, not ported: every owner is
-    /// shown) and with it the effect's IgnoreOptimalHideDamageHitEffect flag (m_b19c, read only by that hide).
+    /// An owner the optimizer hides (<see cref="OwnerHidden"/>) plays none in either branch (:1990-2008, :2998), its throttle not
+    /// touched. The request names no object, so the damage's IgnoreOptimalHideDamageHitEffect (m_b19c) changes nothing here.
     /// </summary>
     void BounceOff(Magic m, Func<int> rand, int nowMs, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects,
         List<MagicEndEffect> endEffects)
@@ -1500,7 +1519,7 @@ public sealed class OwnTagMagics
         m.Velocity *= 1.2f;
         m.Target = m.Current + side * m.Velocity * m.Remain;
         m.Curve = false;
-        if (endEffects == null) return;
+        if (endEffects == null || !Shown(m)) return;
         string effect = m.Attack.EffectHit;
         // IsUpdateEnabled 0: only the local player's magic or one whose target is the local player (:2020-2029, :3016-3018)
         bool updateGate = (UpdateEnabled?.Invoke() ?? true) || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
@@ -1529,13 +1548,13 @@ public sealed class OwnTagMagics
     /// local player always) plays the arrow's effectInvoke (row +0x160) at the current point, not turned, into
     /// <paramref name="endEffects"/> (magicdata.cpp:2389-2399).
     /// </summary>
-    static void PierceInterval(Magic m, int nowMs, List<SkillSplashRequest> splashes, List<MagicEndEffect> endEffects)
+    void PierceInterval(Magic m, int nowMs, List<SkillSplashRequest> splashes, List<MagicEndEffect> endEffects)
     {
         uint interval = m.Row.PiercingAttackInterval;
         if (interval == 0 || (uint)m.PierceTick + interval > (uint)nowMs) return;
         m.Excluded.Clear();
         m.PierceTick = nowMs;
-        if (endEffects != null && m.Attack.Arrow.EffectInvoke.Length != 0)
+        if (endEffects != null && m.Attack.Arrow.EffectInvoke.Length != 0 && Shown(m))
             endEffects.Add(new MagicEndEffect(m.Attack.Arrow.EffectInvoke, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
         if (m.Attack.CubeMagicPathId != 0)
             splashes?.Add(new SkillSplashRequest(m.CastId, m.AttackIndex, m.SendCount, m.HitIndex, m.Current, EulerDegrees(m)));
@@ -1557,12 +1576,12 @@ public sealed class OwnTagMagics
     /// there (a waiting link here) and its target is among <paramref name="objects"/>; otherwise it never starts (here it is
     /// dropped, with the links after it).
     /// </summary>
-    static void End(Magic m, in MagicOwner owner, List<SkillSplashRequest> splashes, List<MagicEndEffect> endEffects, bool lifeEnd,
+    void End(Magic m, in MagicOwner owner, List<SkillSplashRequest> splashes, List<MagicEndEffect> endEffects, bool lifeEnd,
         int nowMs, ReadOnlySpan<HitCandidate> objects)
     {
         // ShouldCullByDistance (magicdata.cpp:2263): never for the local player's own magic, else the current point farther
         // than the sight range from the local player
-        if (endEffects != null && (owner.LocalPlayer || !owner.Sight.IsOutside(m.Current))) EndEffects(m, lifeEnd, endEffects);
+        if (endEffects != null && Shown(m) && (owner.LocalPlayer || !owner.Sight.IsOutside(m.Current))) EndEffects(m, lifeEnd, endEffects);
         var next = m.Linked;
         if (next != null && next.Waiting && !next.Abandoned)
         {
@@ -1593,8 +1612,8 @@ public sealed class OwnTagMagics
     }
 
     /// <summary>
-    /// FUN_14145f570's effects (magicdata.cpp:1057-1145), the owner not hidden by the optimizer (FUN_14161ce60 0: an own magic's
-    /// owner is shown) and not culled by distance (ShouldCullByDistance, magicdata.cpp:2263: false for the local player's own,
+    /// FUN_14145f570's effects (magicdata.cpp:1057-1145), the owner not hidden by the optimizer (FUN_14161ce60 0,
+    /// <see cref="OwnerHidden"/>) and not culled by distance (ShouldCullByDistance, magicdata.cpp:2263: false for the local player's own,
     /// relation 1, or without a sight range or local player; else true when the current point is farther than the range from
     /// the local player; the caller tests it with <see cref="MagicOwner.Sight"/>):
     /// <list type="bullet">

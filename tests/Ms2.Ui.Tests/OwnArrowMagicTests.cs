@@ -611,10 +611,11 @@ public class OwnArrowMagicTests
     const string HitFx = "<damage effectHit=\"hit.xml\"/>";
 
     static List<MagicEndEffect> EndEffects(string arrow, string children, string path, MagicRayCast ray = null,
-        MagicOwner? owner = null)
+        MagicOwner? owner = null, Func<int, bool> hidden = null)
     {
         var r = Record(arrow, children: children);
         var m = Add(r, Paths(path));
+        m.OwnerHidden = hidden;
         var fx = new List<MagicEndEffect>();
         for (int t = 0; t <= 1000 && m.Count > 0; t += 100)
             m.Tick(T + t, 0, owner ?? Owner, new[] { Me }, KeptCastRecords.Of(r), null, null, () => 0, null, rayCast: ray, endEffects: fx);
@@ -650,6 +651,29 @@ public class OwnArrowMagicTests
         Assert.That(EndEffects(EndFx, HitFx, Linear, owner: Other(d - 10, null)), Has.Count.EqualTo(2), "no local player");
         Assert.That(EndEffects(EndFx, HitFx, Linear, owner: Owner with { Sight = new FieldSight(d - 10, Vector3.Zero) }),
             Has.Count.EqualTo(2), "the local player's own magic");
+    }
+
+    [Test]
+    public void AnOwnerTheOptimizerHidesPlaysNoEndEffects()
+    {
+        // COptimizer::FUN_14161ce60 before ShouldCullByDistance (magicdata.cpp:1061, :1107): the end check and the lifeTime's end
+        Assert.That(EndEffects(EndFx, HitFx, Linear, hidden: _ => true), Is.Empty);
+        Assert.That(EndEffects(EndFx, HitFx, "vel=\"1\" distance=\"100000\" lifeTime=\"0.2\"", hidden: _ => true), Is.Empty, "the lifeTime's end");
+        Assert.That(EndEffects(EndFx, HitFx, Linear, hidden: _ => false), Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void AHiddenOwnersPiercingIntervalPlaysNoEffectInvoke([Values] bool hidden)
+    {
+        // magicdata.cpp:2389: only the effectInvoke is skipped, the interval goes on
+        var r = Record(" bounceType=\"3\" bounceCount=\"5\" effectInvoke=\"invoke.xml\"", " cubeMagicPathID=\"1\"");
+        var m = Add(r, Paths("vel=\"100\" distance=\"810\" piercingAttackInterval=\"150\""));
+        m.OwnerHidden = _ => hidden;
+        var fx = new List<MagicEndEffect>();
+        var splashes = new List<SkillSplashRequest>();
+        foreach (int t in new[] { 0, 100, 150 })
+            m.Tick(T + t, 0, Owner, new[] { Me }, KeptCastRecords.Of(r), null, null, () => 0, null, splashes: splashes, endEffects: fx);
+        Assert.That((fx.Count, splashes.Count), Is.EqualTo((hidden ? 0 : 1, 1)), "the splash is sent all the same");
     }
 
     static void AssertAxes(MagicEndEffect f, Vector3 x, Vector3 y, Vector3 z)
@@ -810,6 +834,22 @@ public class OwnArrowMagicTests
         Assert.That(fx, Is.Empty, "gone with the magic");
     }
 
+    [TestCase(false, false, 1)]
+    [TestCase(true, false, 0)]
+    [TestCase(true, true, 1)]
+    public void AHiddenOwnersSceneEffectShowsOnlyWhenItsFileIgnoresTheOptimizer(bool hidden, bool ignores, int count)
+    {
+        // FUN_14145e960 (magicdata.cpp:917-924): HasIgnoreOptimizeParam of the file, or the owner not hidden
+        var r = Record(" effect=\"CH/Ball.xml\"");
+        var m = Add(r, Paths(Linear));
+        m.OwnerHidden = _ => hidden;
+        m.IgnoresOptimize = file => ignores && file == "CH/Ball.xml";
+        m.Tick(T + 50, 0, Owner, new[] { Me }, KeptCastRecords.Of(r), null, new List<SkillHitRequest>(), () => 0, null);
+        var fx = new List<MagicSceneEffect>();
+        m.SceneEffects(fx);
+        Assert.That((m.Count, fx.Count), Is.EqualTo((1, count)), "the magic flies all the same");
+    }
+
     [Test]
     public void AGms2ThrownAttacksMagicShowsItsArrowEffect()
     {
@@ -925,6 +965,18 @@ public class OwnArrowMagicTests
     }
 
     static readonly MagicOwner Remote = new(Vector3.Zero, 0, false, false, false, Pc: true, MyPcId: 42);
+
+    [Test]
+    public void AHiddenOwnersBounceOffPlaysNoEffectAndLeavesTheThrottle([Values] bool shutdown)
+    {
+        // magicdata.cpp:1990-2008 (0x73 on) and FUN_14146c990 (:2998): both test COptimizer::FUN_14161ce60 first
+        var effects = new List<MagicEndEffect>();
+        bool hide = true;
+        var m = new OwnTagMagics { BounceEffectShutdown = () => shutdown, OwnerHidden = id => hide && id == 77 };
+        Assert.That(OtherBounce(m, Remote, T, 7, effects), Is.Zero);
+        hide = false;
+        Assert.That(OtherBounce(m, Remote, T + 200, 8, effects), Is.EqualTo(1), "shown again: the hidden bounce set no throttle");
+    }
 
     [Test]
     public void AnotherOwnersBounceOffPlaysItsEffectInsideTheSightRangeThroughTheThrottle()

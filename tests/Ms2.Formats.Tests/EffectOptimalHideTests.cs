@@ -27,7 +27,8 @@ public class EffectOptimalHideTests
     public void TheDataSetsHavePartsThatIgnoreTheOptimizer()
     {
         using var packs = new PackSet(DataSets.Dir());
-        int xmls = 0, parts = 0, ignoring = 0;
+        var table = EffectTable.For(packs);
+        int xmls = 0, parts = 0, ignoring = 0, childOnly = 0;
         foreach (var entry in packs.List("Xml").Where(e => e.StartsWith("effect/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)))
         {
             List<EffectPart> list;
@@ -35,7 +36,13 @@ public class EffectOptimalHideTests
             xmls++;
             parts += list.Count;
             ignoring += list.Count(p => p.IgnoreOptimize);
+            // CEffectData::HasIgnoreOptimizeParam (effectservice.cpp:504) asks the file's own parts, not a random part's children
+            bool own = list.Any(p => p.IgnoreOptimize && p.RandomParent < 0);
+            if (!own && list.Any(p => p.IgnoreOptimize)) childOnly++;
+            Assert.That(table.HasIgnoreOptimize(entry["effect/".Length..]), Is.EqualTo(own), entry);
         }
+        Assert.That(table.HasIgnoreOptimize("no/such/file.xml"), Is.False);
+        TestContext.Out.WriteLine($"files with ignoreOptimize only on a random part's child: {childOnly}");
         TestContext.Out.WriteLine($"ignoreOptimize: {ignoring} of {parts} parts in {xmls} effect xmls");
         Assert.That(ignoring, Is.GreaterThan(0), "some parts ignore the optimizer");
         Assert.That(ignoring, Is.LessThan(parts / 2), "most do not");

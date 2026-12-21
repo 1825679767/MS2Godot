@@ -199,6 +199,22 @@ public class OwnRayMagicTests
     }
 
     [Test]
+    public void AnOwnerTheOptimizerHidesLaysNoSegments()
+    {
+        // magicdata.cpp:1292-1293: the segments and bSingle's effectRemain need an owner COptimizer::FUN_14161ce60 does not hide
+        var (skill, attack) = Ray(1);
+        var ends = new List<MagicEndEffect>();
+        var objects = new[] { Me(), Mob(9, 0, -100) };
+        var m = Made(skill, attack);
+        m.OwnerHidden = _ => true;
+        Assert.That(Tick(m, T, objects, ends), Is.Empty);
+        Assert.That(ends, Is.Empty);
+        m = Made(skill, attack);
+        m.OwnerHidden = _ => false;
+        Assert.That(Tick(m, T, objects, ends), Is.Not.Empty);
+    }
+
+    [Test]
     public void TheStartFollowsTheFireNodeEveryTick()
     {
         var (skill, attack) = Ray(1, targetCount: 1);

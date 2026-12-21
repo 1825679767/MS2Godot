@@ -9,11 +9,9 @@ namespace Ms2.Ui.Hud;
 /// (vf20, GameObject::GetForwardDirection), its extent (PCBase::vfunc_37 @0x14166bcc0, pcbase.cpp:958: vfunc_51's offset plus
 /// half its box collision's height in z, CBoxCollision::vfunc_6 m_ptBox.z; see <see cref="DamageHitEffects.NpcExtent"/>) and
 /// its kind (WorldService::GetObjectKind, vfunc_58; <see cref="DamageHitEffects.KindOf"/>); <paramref name="FixedBig"/> is an
-/// npc's property tag 0x11 (fixed_big_monster). <paramref name="DeadPc"/> is a PC's vf25_IsDead (PCBase m_unk_15c; false for
-/// an npc, which is not a PC).
+/// npc's property tag 0x11 (fixed_big_monster).
 /// </summary>
-public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vector3 Extent, int Kind, bool FixedBig = false,
-    bool DeadPc = false);
+public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vector3 Extent, int Kind, bool FixedBig = false);
 
 /// <summary>
 /// The switches the hit effects read besides the record (CMagicService::FUN_14146b440, FUN_14146bc80, FUN_14146c990):
@@ -21,7 +19,7 @@ public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vect
 /// the hit effect throttle; <paramref name="UpdateOff"/> is COptimizer::IsUpdateEnabled 0 (optimizer.cpp:639-650), with which
 /// the effectHit plays only for an owner or a hit object of kind 1 (the own PC); <paramref name="OwnerHidden"/> is
 /// COptimizer::FUN_14161ce60 (optimizer.cpp:559-573: the owner PC's vfunc_25 while the optimizer has flags), with which a cast
-/// record plays neither effect (null: no owner is hidden). The default is the client's with no shut-down, the update on and
+/// record plays neither effect (null: no owner is hidden); the hit PC of an effectRemain is asked with it too. The default is the client's with no shut-down, the update on and
 /// the optimizer off.
 /// </summary>
 public readonly record struct HitEffectSwitches(bool Shutdown = false, bool UpdateOff = false, Func<int, bool> OwnerHidden = null);
@@ -30,10 +28,12 @@ public readonly record struct HitEffectSwitches(bool Shutdown = false, bool Upda
 /// One effect the damage's hit inserts (CEffectService::InsertEffect from CMagicService::FUN_14146b440): the file at
 /// <paramref name="At"/> turned by the columns <paramref name="AxisX"/>, <paramref name="AxisY"/>, <paramref name="AxisZ"/>
 /// (client space) when <paramref name="ActorId"/> is 0, else on that actor (SetActor, no transform). Its object kind
-/// (m_nObject) is <paramref name="CasterKind"/>.
+/// (m_nObject) is <paramref name="CasterKind"/>. <paramref name="OwnerHidden"/>: the optimizer hides the object the effect's
+/// request names (its lookup id) and the damage's ignore flag is not set, so the effect's parts without ignoreOptimize are not
+/// made (<see cref="Ms2.Formats.World.EffectOwner.OptimalHidden"/>).
 /// </summary>
 public readonly record struct DamageHitEffect(string File, int ActorId, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ,
-    int CasterKind);
+    int CasterKind, bool OwnerHidden = false);
 
 /// <summary>Finds the field's object <paramref name="id"/> (WorldService::FindObjectById).</summary>
 public delegate bool DamageHitFind(int id, out DamageHitObject o);
@@ -69,9 +69,10 @@ public delegate bool DamageHitAnchors(int id, List<Vector3> into);
 /// update off (IsUpdateEnabled 0, tested after the effectHit's number and before the throttle) the effectHit plays only when
 /// the owner or the hit object is of kind 1, the effectRemain still plays. With CContentShutdown 0x73 on, b440's other branch
 /// (magicdata.cpp:2790-2828) makes the same hide, sight and update tests but no throttle: the effectHit plays on every hit.
-/// The effects' IgnoreOptimalHideHitEffect / IgnoreOptimalHideRemainEffect (m_bFlag31) only keep the parts of an effect whose
-/// owner the optimizer hides (<see cref="Ms2.Formats.World.EffectOwner.OptimalHidden"/>); the effectHit's owner is never
-/// hidden once it plays, and the effectRemain's actor is the hit object, which the port's player does not hide.
+/// The damage's IgnoreOptimalHideDamageHitEffect / IgnoreOptimalHideDamageRemainEffect (m_bFlag31) keep the parts of an effect
+/// whose owner the optimizer hides (<see cref="DamageHitEffect.OwnerHidden"/>). The effectHit's owner is the attacker, never
+/// hidden once it plays. The effectRemain is hidden with its hit PC only when no effectHit was inserted before it (the request
+/// is reused and keeps the attacker) and 0x73 is off (the other branch always names the attacker).
 /// </summary>
 public static class DamageHitEffects
 {
@@ -154,16 +155,22 @@ public static class DamageHitEffects
         bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
         // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022),
         // with own/pet hits isolated from other casters so party hits do not starve local hit effects
-        if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0
-            : hitShown && throttle.TryPlay(targetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind)))
+        bool hit = switches.Shutdown ? hitShown && damage.EffectHit.Length != 0
+            : hitShown && throttle.TryPlay(targetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind));
+        if (hit)
         {
             OwnTagMagics.AlongAxes(dir, out var ax, out var ay, out var az);
             into.Add(new DamageHitEffect(damage.EffectHit, 0, pos, ax, ay, az, kind));
         }
         if (damage.EffectRemain.Length != 0)
             into.Add(new DamageHitEffect(damage.EffectRemain, targetId, target.Position, Vector3.UnitX, Vector3.UnitY,
-                Vector3.UnitZ, kind));
+                Vector3.UnitZ, kind, !switches.Shutdown && RemainHidden(targetId, hit, damage, switches)));
     }
+
+    /// <summary>With 0x73 off the effectRemain's request names the hit object, unless the effectHit's request (the attacker's)
+    /// was made and is used again: hidden with a hit PC the optimizer hides, but for the damage's ignore flag.</summary>
+    static bool RemainHidden(int targetId, bool hit, SkillAttackDamage damage, HitEffectSwitches switches) =>
+        !hit && !damage.IgnoreOptimalHideDamageRemainEffect && switches.OwnerHidden?.Invoke(targetId) == true;
 
     /// <summary>
     /// The hit effects of a splash (mode 6, CSceneStateGame::OnSplashDamage, scenestategame.cpp:5728) or region skill
@@ -181,8 +188,9 @@ public static class DamageHitEffects
     /// Outside the sight range (<paramref name="sight"/>) at the effectHit's point with an owner kind other than 1, the record
     /// plays nothing (FUN_14146c990), and its throttle is not touched. <paramref name="switches"/> as for
     /// <see cref="Records"/> (the hide, then the sight, then the update test). With CContentShutdown 0x73 on, bc80's other
-    /// branch (magicdata.cpp:2881-2918) has no hide, sight or throttle test: a hit PC that is dead (vf25_IsDead) plays nothing,
-    /// else the effectHit plays (with the update off only for an owner or a hit object of kind 1) and the effectRemain.
+    /// branch (magicdata.cpp:2881-2918) has no owner hide, sight or throttle test: a hit PC the optimizer hides (its vfunc_25) plays
+    /// nothing, else the effectHit plays (with the update off only for an owner or a hit object of kind 1) and the effectRemain,
+    /// both named after the owner, so a hidden owner takes their parts (<see cref="DamageHitEffect.OwnerHidden"/>).
     /// Not here: the region object's own PlayHitEffect plays as the packet is read (RegionSkills.PlayHit), and the hit object's
     /// vf35_End after the effects is the combat layer's (CNpc::vfunc_35's death push and tag 0x1d point, PC::vfunc_35's hit
     /// state: <see cref="Ms2.Ui.OwnCallHits"/>).
@@ -208,10 +216,11 @@ public static class DamageHitEffects
                 }
             }
             bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
-            bool hit;
+            bool hit, ownerHidden = false;
             if (switches.Shutdown)
             {
-                if (target.DeadPc) continue;   // :2882-2884
+                if (switches.OwnerHidden?.Invoke(t.TargetId) == true) continue;   // the hit PC's vfunc_25 (:2882-2884)
+                ownerHidden = switches.OwnerHidden?.Invoke(d.OwnerId) == true;
                 hit = hitShown && damage.EffectHit.Length != 0;
             }
             else
@@ -221,10 +230,12 @@ public static class DamageHitEffects
                 hit = hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind));
             }
             if (hit)
-                into.Add(new DamageHitEffect(damage.EffectHit, 0, at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, kind));
+                into.Add(new DamageHitEffect(damage.EffectHit, 0, at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, kind,
+                    ownerHidden && !damage.IgnoreOptimalHideDamageHitEffect));
             if (damage.EffectRemain.Length != 0)
                 into.Add(new DamageHitEffect(damage.EffectRemain, t.TargetId, target.Position, Vector3.UnitX, Vector3.UnitY,
-                    Vector3.UnitZ, kind));
+                    Vector3.UnitZ, kind, switches.Shutdown ? ownerHidden && !damage.IgnoreOptimalHideDamageRemainEffect
+                        : RemainHidden(t.TargetId, hit, damage, switches)));
         }
         return into.Count - n;
     }

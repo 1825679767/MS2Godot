@@ -257,6 +257,16 @@ public sealed class EffectTable
         lock (cache) return GetLocked(xmlPath);   // the map's lock (m_lock, :561): a loader thread may read it too
     }
 
+    /// <summary>CEffectData::HasIgnoreOptimizeParam @0x14119f5f0 (effectservice.cpp:504) of an effect file: one of its parts (a
+    /// random part's children are that part's, not the file's) has ignoreOptimize; false without the file.</summary>
+    public bool HasIgnoreOptimize(string xmlPath)
+    {
+        if (Get(xmlPath) is not { } parts) return false;
+        foreach (var p in parts)
+            if (p.IgnoreOptimize && p.RandomParent < 0) return true;
+        return false;
+    }
+
     /// <summary>
     /// The sound events of the soundEvent parts of the effect files <paramref name="xmls"/> as an owner of job code
     /// <paramref name="jobCode"/> plays them (<see cref="EffectPart.SoundEventFor"/>): "group/event", or the event when the

@@ -118,7 +118,7 @@ public class SkillDamageTableTests
         var writable = t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).Where(f => !f.IsInitOnly).Select(f => f.Name)
             .Concat(t.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).Where(p => p.SetMethod is { IsPublic: true }).Select(p => p.Name));
         Assert.That(writable, Is.Empty);
-        Assert.That(t.GetProperties().Count(p => p.CanWrite), Is.EqualTo(32), "the attributes read");
+        Assert.That(t.GetProperties().Count(p => p.CanWrite), Is.EqualTo(34), "the attributes read");
     }
 
     [Test]
@@ -142,6 +142,22 @@ public class SkillDamageTableTests
         Assert.That((none.Count, none.PushProb, none.HasDamage), Is.EqualTo((1, 1f, false)));
         var c = t.Get(5, 1, 0, 2);
         Assert.That((c.Count, c.PushProb, c.PushEaseType, c.HasDamage), Is.EqualTo((4, 0f, 2, false)));
+    }
+
+    [Test]
+    public void TheIgnoreOptimalHideFlagsAreReadAndKeepAttacksApart()
+    {
+        // skillattackdata.cpp:265-266; the ctor's are false. Equal attacks are one object: the flags count for equality
+        var t = Table(@"<ms2><skill id=""5""><basic/><level value=""1""><motion>
+            <attack><damage value=""7""/></attack>
+            <attack><damage value=""7"" IgnoreOptimalHideDamageHitEffect=""true""/></attack>
+            <attack><damage value=""7"" IgnoreOptimalHideDamageRemainEffect=""true""/></attack>
+            <attack><damage value=""7"" IgnoreOptimalHideDamageHitEffect=""false"" IgnoreOptimalHideDamageRemainEffect=""false""/></attack>
+          </motion></level></skill></ms2>");
+        Assert.That(Enumerable.Range(0, 4).Select(i => t.Get(5, 1, 0, i))
+                .Select(a => (a.IgnoreOptimalHideDamageHitEffect, a.IgnoreOptimalHideDamageRemainEffect)),
+            Is.EqualTo(new[] { (false, false), (true, false), (false, true), (false, false) }));
+        Assert.That(t.Get(5, 1, 0, 3), Is.SameAs(t.Get(5, 1, 0, 0)), "equal attacks are one object");
     }
 
     [Test]
