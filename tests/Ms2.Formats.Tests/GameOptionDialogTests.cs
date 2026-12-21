@@ -3369,7 +3369,9 @@ public class GameOptionDialogTests
             d.ExtrasOf(tab).SetSimpleMode(false);
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Settings backup"), "in game: back off Graphics");
         Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
-        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.EqualTo(backup), "in game: Interface > Client");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)),
+            Is.EqualTo(backup.Concat(new[] { "m_exportHouseLayout", "m_importHouseLayout", "m_clearHouseLayout" })),
+            "in game: Interface > Client, then the Housing buttons");
     }
 
     /// <summary>Save, Cancel, tab-only Reset (ResetPages(1)), and Reset-All (ResetPages(0)) round-trip cleanly on
