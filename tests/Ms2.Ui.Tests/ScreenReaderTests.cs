@@ -126,17 +126,17 @@ public class ScreenReaderTests
     public void CharacterSelectReadsItsButtons()
     {
         var c = new CharacterListController();
-        c.Characters.Add(new LobbyCharacterRow("Ari", 1, 10, "Lv. 1", "", "2026/11/18", "Tria", "1"));
+        c.Characters.Add(new LobbyCharacterRow("Hero", 1, 10, "Lv. 1", "", "2026/11/18", "Tria", "1"));
         var h = Open(c, 1920, 1080, 60);
         var (intro, items, r) = Read(h.Player);
         AllNamed(intro, items);
         Assert.That(items[0].Role, Is.EqualTo(ReaderRole.ListItem));
-        Assert.That(items[0].Name, Does.StartWith("Ari, ").And.Contain("Lv. 1").And.Contain("Tria"), "a row reads its character");
+        Assert.That(items[0].Name, Does.StartWith("Hero, ").And.Contain("Lv. 1").And.Contain("Tria"), "a row reads its character");
         Assert.That(r.Checked(items[0]), Is.True, "the chosen character's row is selected");
         Assert.That(items.Count(i => i.Role == ReaderRole.ListItem), Is.GreaterThan(1), "the empty slots are rows too");
         // the row's own buttons say which row they act on
         foreach (var b in items.Skip(1).TakeWhile(i => i.Role == ReaderRole.Button))
-            Assert.That(b.Name, Does.StartWith("Ari: "));
+            Assert.That(b.Name, Does.StartWith("Hero: "));
         Assert.That(Find(items, "m_serverlist").Name, Is.EqualTo(T("$s_charselect_select_server")));
     }
 
@@ -192,7 +192,7 @@ public class ScreenReaderTests
         }
         var named = items.Where(i => i.Role is ReaderRole.CheckBox or ReaderRole.Slider or ReaderRole.DropDown).Select(i => i.Name).ToList();
         Assert.That(named.Distinct().Count(), Is.EqualTo(named.Count), "each setting has its own name: " + string.Join(", ", named));
-        // a list scrolled out of its frame is read but skipped by next / previous; the frame's buttons stay last
+        // a list longer than its frame is read whole (the rows below are scrolled to); the frame's buttons stay last
         Assert.That(items.Last().Role, Is.EqualTo(ReaderRole.Button));
         Assert.That(items.Last().Clipped, Is.False);
     }
@@ -274,6 +274,21 @@ public class ScreenReaderTests
         Assert.That(f.Current?.Name, Is.EqualTo(name));
     }
 
+    // out of a text field the keyboard keys are the field's: the pad steps
+    static void PadTo(ScreenReaderFocus f, ReaderItem to)
+    {
+        for (int i = 0; i < f.Items.Count && f.Current != to; i++) f.Key(ReaderKey.Next, from: KeyFrom.Pad);
+        Assert.That(f.Current, Is.SameAs(to));
+    }
+
+    /// <summary>A movie text as the reader speaks it: translated by the string table, its first line.</summary>
+    static string Spoken(Player p, string raw)
+    {
+        var t = raw.StartsWith('$') ? p.Translate?.Invoke(raw) ?? raw : raw;
+        var line = HtmlText.Parse(t, true, '\n', literalNewLines: true).Text.Split('\n', '\r').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        return TtsSpeaker.PlainText(line);
+    }
+
     [Test]
     [GameData]
     public void FocusOpensOnTheIntroAndTheFirstControl()
@@ -295,19 +310,52 @@ public class ScreenReaderTests
 
     [Test]
     [GameData]
-    public void NextSkipsControlsScrolledOutOfTheirFrame()
+    public void NextScrollsARowIntoView()
     {
         Data();
         var (h, _) = GameOptionTests.Load(7);
         Korflash(h.Player);
         var said = new List<(string, bool)>();
         var f = Focus(h.Player, said);
-        Assert.That(f.Items.Any(i => i.Clipped), Is.True, "the sound list is longer than its frame");
-        var seen = new List<ReaderItem>();
-        for (int i = 0; i < f.Items.Count; i++) { f.Key(ReaderKey.Next); seen.Add(f.Current); }
-        Assert.That(seen.Any(i => i.Clipped), Is.False);
-        Assert.That(seen.Distinct().Count(), Is.EqualTo(f.Items.Count(i => !i.Clipped)), "every control in view is reached");
-        for (int i = 0; i < f.Items.Count; i++) { f.Key(ReaderKey.Previous); Assert.That(f.Current.Clipped, Is.False); }
+        int first = f.Items.ToList().FindIndex(i => i.Clipped);
+        Assert.That(first, Is.GreaterThan(0), "the sound list is longer than its frame");
+        var row = f.Items[first];
+        var clip = row.Clip;
+        Assert.That(clip.IsEmpty, Is.False, "the frame it lies outside of");
+        MoveTo(f, f.Items[first - 1].Name);
+        int items = f.ItemsVersion;
+        Assert.That(f.Key(ReaderKey.Next), Is.True);
+        Assert.That(f.Current.Target, Is.SameAs(row.Target), "the next row, not the frame's buttons");
+        Assert.That(f.Current.Clipped, Is.False, "scrolled into its frame");
+        var b = row.Target.GetBounds(null);
+        Assert.That(clip.Contains(b.X + b.W / 2, b.Y + b.H / 2), Is.True, "it is shown now");
+        Assert.That(f.ItemsVersion, Is.GreaterThan(items), "the window was read again");
+        Assert.That(said[^1].Item1, Does.StartWith(f.Current.Name));
+        // and back up: the rows above scroll back in
+        for (int i = 0; i < f.Items.Count; i++) { f.Key(ReaderKey.Previous); Assert.That(f.Current.Clipped, Is.False, f.Current.Name); }
+    }
+
+    [Test]
+    [GameData]
+    public void NextVisitsEveryRowOfATab([Values(1, 2, 3, 4, 5, 6, 7, 8)] int tab)
+    {
+        Data();
+        var (h, _) = GameOptionTests.Load(tab);
+        Korflash(h.Player);
+        var said = new List<(string, bool)>();
+        var f = Focus(h.Player, said);
+        var all = f.Items.Select(i => i.Target).ToList();
+        var names = f.Items.Select(i => i.Name).ToList();
+        var seen = new HashSet<AsInteractiveObject>();
+        for (int i = 0; i < all.Count; i++)
+        {
+            Assert.That(f.Key(ReaderKey.Next), Is.True);
+            Assert.That(f.Current.Clipped, Is.False, f.Current.Name + " is focused while scrolled out");
+            seen.Add(f.Current.Target);
+        }
+        var missed = all.Select((t, i) => (t, i)).Where(x => !seen.Contains(x.t)).Select(x => names[x.i]).ToList();
+        Assert.That(missed, Is.Empty, "every row is reached");
+        Assert.That(seen.Count, Is.EqualTo(all.Count));
     }
 
     [Test]
@@ -375,5 +423,388 @@ public class ScreenReaderTests
         for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++) f.Tick();
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero, "an unchanged window costs no allocation");
         Assert.That(said, Is.Empty);
+    }
+
+    // ---- text fields keep their keys ---------------------------------------------------------------------------------------
+
+    [Test]
+    [GameData]
+    public void AClickedFieldKeepsItsKeysAndTheReaderFollows()
+    {
+        var h = Open(new LoginDialogController());
+        var p = h.Player;
+        var said = new List<(string, bool)>();
+        var f = Focus(p, said);
+        var lockButton = f.Items[1];
+        var password = f.Items[2];
+        PadTo(f, lockButton);
+        // the user clicks into the password field: the movie's text focus is there
+        var pw = f.Reader.InputField(password);
+        var b = pw.GetBounds(null);
+        p.Click(b.X + b.W / 2, b.Y + b.H / 2);
+        Assume.That(p.Focus, Is.SameAs(pw), "the click focused the field");
+        foreach (var k in new[] { ReaderKey.Activate, ReaderKey.Next, ReaderKey.Previous, ReaderKey.Increase, ReaderKey.Decrease })
+            Assert.That(f.Key(k, typing: true), Is.False, k + " goes to the field");
+        Assert.That(f.Current, Is.SameAs(password), "the reader follows the click");
+        Assert.That(p.Focus, Is.SameAs(pw), "the field keeps the text focus");
+        Assert.That(said.Any(l => l.Item1.StartsWith(password.Name)), Is.True, "the field is read as the reader moves there");
+        Assert.That(f.Key(ReaderKey.Repeat, typing: true), Is.True, "Repeat stays the reader's");
+        // a pad still moves the reader out of the field
+        Assert.That(f.Key(ReaderKey.Next, typing: true, from: KeyFrom.Pad), Is.True);
+        Assert.That(f.Current, Is.Not.SameAs(password));
+        Assert.That(p.Focus, Is.Not.SameAs(pw), "leaving the field drops its text focus");
+    }
+
+    [Test]
+    [GameData]
+    public void AnotherFieldTypingTakesNoReaderKeys()
+    {
+        var h = Open(new LoginDialogController());
+        var said = new List<(string, bool)>();
+        var f = Focus(h.Player, said);
+        PadTo(f, f.Items[1]);
+        Assert.That(h.Player.Focus, Is.Null, "no movie field has the keyboard");
+        var at = f.Current;
+        said.Clear();
+        // the chat line (a field outside the window) has the keyboard
+        foreach (var k in new[] { ReaderKey.Activate, ReaderKey.Next, ReaderKey.Previous, ReaderKey.Increase, ReaderKey.Decrease, ReaderKey.Repeat })
+            Assert.That(f.Key(k, typing: true), Is.False, k + " goes to the field");
+        Assert.That(f.Current, Is.SameAs(at));
+        Assert.That(said, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TabInAFieldFollowsTheMoviesOwnOrder()
+    {
+        var login = new LoginDialogController();
+        var h = Open(login);
+        var p = h.Player;
+        var said = new List<(string, bool)>();
+        var f = Focus(p, said);
+        var id = f.Items[0];
+        Assert.That(f.Current, Is.SameAs(id));
+        Assert.That(p.Focus, Is.SameAs(f.Reader.InputField(id)), "the first field takes the text focus");
+        // Tab is the window's (the game sends it to the movie's onTabKey): its own field order, the id, then the password
+        Assert.That(f.Key(ReaderKey.Next, typing: true, from: KeyFrom.Tab), Is.False);
+        login.TabKey();
+        for (int i = 0; i < 3; i++) { p.Tick(); f.Tick(); }
+        Assert.That(f.Current, Is.Not.SameAs(id), "the reader moved with the movie's Tab");
+        Assert.That(f.Current.Role, Is.EqualTo(ReaderRole.TextInput), "the movie's Tab goes to the password field");
+        Assert.That(p.Focus, Is.SameAs(f.Reader.InputField(f.Current)));
+        // a Tab the movie does not take: the reader moves on by itself
+        var was = f.Current;
+        Assert.That(f.Key(ReaderKey.Next, typing: true, from: KeyFrom.Tab), Is.False);
+        for (int i = 0; i < 3; i++) f.Tick();
+        Assert.That(f.Current, Is.Not.SameAs(was));
+    }
+
+    [Test]
+    public void PadButtonsAreReaderKeys()
+    {
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.DpadDown), Is.EqualTo(ReaderKey.Next));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.DpadUp), Is.EqualTo(ReaderKey.Previous));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.DpadRight), Is.EqualTo(ReaderKey.Increase));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.DpadLeft), Is.EqualTo(ReaderKey.Decrease));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.South), Is.EqualTo(ReaderKey.Activate));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.North), Is.EqualTo(ReaderKey.Repeat));
+        Assert.That(ScreenReaderFocus.OfPad(GamePadKeys.L1), Is.Null);
+    }
+
+    [Test]
+    [GameData]
+    public void InTheFieldANoticeLeavesTheMovementKeys()
+    {
+        Data();
+        var common = MessageBoxData.CommonByKey;
+        MessageBoxData.CommonByKey = new GameStrings(packs, "en").Common();
+        try
+        {
+            var c = new MessageBoxController();
+            var h = Open(c, ticks: 10);
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Layer = c;
+            var ask = MessageBoxQueue.Create(0x1a, "Do you want to leave?", null, "");
+            ask.SetButtonPreset(1);
+            MessageBoxQueue.Show(ask);
+            for (int i = 0; i < 30; i++) h.Player.Tick();
+            Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: false), Is.False, "a box waiting for an answer takes the keys");
+            c.CloseBox();
+            MessageBoxQueue.Clear(0);
+            var notice = MessageBoxQueue.Create(0, "A notice beside play", null, "");
+            notice.Modaless = true;
+            MessageBoxQueue.Show(notice);
+            for (int i = 0; i < 30; i++) h.Player.Tick();
+            Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: false), Is.True, "a notice leaves them to the character");
+            Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: true, engaged: true), Is.False, "stepped in by Ctrl+Tab");
+            Assert.That(ScreenReaderFocus.MoveKeysStayInGame(c, inField: false, engaged: false), Is.False, "out of the field nothing moves");
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Layer = null;
+            MessageBoxData.CommonByKey = common;
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void SpaceInTalkTurnsThePageUnlessOnAChoice()
+    {
+        var (h, p) = Talk();
+        var f = Focus(p, new List<(string, bool)>());
+        var talk = (TalkCinematicController)h.Controller;
+        Assert.That(f.Current.Role, Is.EqualTo(ReaderRole.RadioButton));
+        Assert.That(f.SpaceIsTheMovies(talk), Is.False, "on a choice Space picks it");
+        while (f.Current.Role == ReaderRole.RadioButton) f.Key(ReaderKey.Next);
+        Assert.That(f.SpaceIsTheMovies(talk), Is.True, "elsewhere Space is the movie's next page");
+        Assert.That(f.SpaceIsTheMovies(new MessageBoxController()), Is.False, "only talk");
+    }
+
+    // ---- the window moves, changes, is idle --------------------------------------------------------------------------------
+
+    [Test]
+    [GameData]
+    public void PressingAfterTheWindowMovedHitsTheControl()
+    {
+        Data();
+        var (h, host) = GameOptionTests.Load(2);
+        Korflash(h.Player);
+        var said = new List<(string, bool)>();
+        var f = Focus(h.Player, said);
+        var box = f.Items.First(i => i.Role == ReaderRole.CheckBox && !i.Clipped);
+        MoveTo(f, box.Name);
+        AsDisplayObject top = box.Target;
+        while (top.Parent != null && !ReferenceEquals(top.Parent, h.Player.Stage)) top = top.Parent;
+        // dragged by its title bar
+        top.x += 300; top.y += 120;
+        for (int i = 0; i < 3; i++) { host.Dialog.Update(); h.Player.Tick(); }
+        var was = f.Reader.Checked(box).Value;
+        Assert.That(f.Key(ReaderKey.Activate), Is.True);
+        for (int i = 0; i < 3; i++) { host.Dialog.Update(); h.Player.Tick(); }
+        Assert.That(f.Reader.Checked(box), Is.EqualTo(!was), "the press found the moved check box");
+        // the poll takes the new places (the accessibility tree's bounds)
+        for (int i = 0; i < ScreenReaderFocus.PollFrames; i++) f.Tick();
+        var live = box.Target.GetBounds(null);
+        Assert.That(f.Current.Bounds.X, Is.EqualTo(live.X).Within(0.5));
+        Assert.That(f.Current.Bounds.Y, Is.EqualTo(live.Y).Within(0.5));
+    }
+
+    [Test]
+    [GameData]
+    public void TheFocusedControlShowsItsHoverLook()
+    {
+        Data();
+        var (h, _) = GameOptionTests.Load(2);
+        Korflash(h.Player);
+        var p = h.Player;
+        var said = new List<(string, bool)>();
+        var f = Focus(p, said);
+        var box = f.Items.First(i => i.Role == ReaderRole.CheckBox && !i.Clipped);
+        MoveTo(f, box.Name);
+        AsDisplayObject under = p.MouseTarget(p.MouseX, p.MouseY);
+        while (under != null && !ReferenceEquals(under, box.Target)) under = under.Parent;
+        Assert.That(under, Is.SameAs(box.Target), "the mouse is over the focused control");
+        // the window is left: the mouse leaves the control (no hover look stays behind)
+        f.Close();
+        under = p.MouseTarget(p.MouseX, p.MouseY);
+        while (under != null && !ReferenceEquals(under, box.Target)) under = under.Parent;
+        Assert.That(under, Is.Null);
+    }
+
+    [Test]
+    [GameData]
+    public void PressingATabKeepsTheFocusOnIt()
+    {
+        Data();
+        var (h, host) = GameOptionTests.Load(1);
+        Korflash(h.Player);
+        var said = new List<(string, bool)>();
+        var f = Focus(h.Player, said);
+        var tab = f.Items.Last(i => i.Role == ReaderRole.Tab && f.Reader.Checked(i) == false);
+        MoveTo(f, tab.Name);
+        int items = f.ItemsVersion;
+        Assert.That(f.Key(ReaderKey.Activate), Is.True);
+        for (int i = 0; i < 3; i++) { host.Dialog.Update(); h.Player.Tick(); }
+        for (int i = 0; i < ScreenReaderFocus.PollFrames; i++) f.Tick();
+        Assert.That(f.ItemsVersion, Is.GreaterThan(items), "the tab's page is read");
+        Assert.That(f.Current.Target, Is.SameAs(tab.Target), "the focus stays on the pressed tab");
+        Assert.That(f.Reader.Checked(f.Current), Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void TheFirstFocusSkipsADisabledControl()
+    {
+        Data();
+        var (h, _) = GameOptionTests.Load(7);
+        Korflash(h.Player);
+        var p = h.Player;
+        var r = new UiReader(p);
+        var items = new List<ReaderItem>();
+        r.Read(p.Stage, items);
+        var first = items[0];
+        if (first.Target is AsSimpleButton sb) sb.enabled = false;
+        else p.RT.SetProperty(first.Target, Name.Public("enabled"), false);
+        Assert.That(r.Enabled(first), Is.False);
+        var f = Focus(p, new List<(string, bool)>());
+        Assert.That(f.Current.Target, Is.Not.SameAs(first.Target));
+        Assert.That(f.Reader.Enabled(f.Current), Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void APlainButtonReadsItsEnabledState()
+    {
+        var (_, p) = Talk();
+        var r = new UiReader(p);
+        var items = new List<ReaderItem>();
+        r.Read(p.Stage, items);
+        var it = items.FirstOrDefault(i => i.Target is AsSimpleButton);
+        Assume.That(it, Is.Not.Null, "a plain button in the window");
+        var sb = (AsSimpleButton)it.Target;
+        Assert.That(r.Enabled(it), Is.True);
+        sb.enabled = false;
+        Assert.That(r.Enabled(it), Is.False);
+        sb.enabled = true;
+        sb.mouseEnabled = false;
+        Assert.That(r.Enabled(it), Is.False);
+    }
+
+    // the window's static texts (not inside any control): what Beside may name a control from
+    static IEnumerable<AsTextField> FreeTexts(AsDisplayObject o, IReadOnlyList<ReaderItem> items)
+    {
+        if (!o.IsVisible || items.Any(i => ReferenceEquals(i.Target, o))) yield break;
+        if (o is AsTextField tf) { yield return tf; yield break; }
+        if (o is AsContainer c) foreach (var k in c.Children) if (k != null) foreach (var t in FreeTexts(k, items)) yield return t;
+    }
+
+    [Test]
+    [GameData]
+    public void ASliderIsNamedByTheTextBesideIt()
+    {
+        Data();
+        var (h, _) = GameOptionTests.Load(7);
+        Korflash(h.Player);
+        var (_, items, _) = Read(h.Player);
+        var slider = Find(items, "m_mainSoundStep");
+        Assert.That(slider.Role, Is.EqualTo(ReaderRole.Slider));
+        var texts = FreeTexts(h.Player.Stage, items).Select(t => Spoken(h.Player, t.text)).ToList();
+        Assert.That(texts, Does.Contain(slider.Name), "the slider's name is a text of the window outside it");
+    }
+
+    [Test]
+    [GameData]
+    public void AnIconIsNamedByItsTooltip()
+    {
+        Data();
+        var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
+        var h = Open(new GameMenuController { Table = GameMenuTable.Load(packs, model.IsFeatureEnabled) });
+        var (_, items, _) = Read(h.Player);
+        var rt = h.Player.RT;
+        int byTooltip = 0;
+        foreach (var it in items)
+        {
+            var tip = rt.GetProperty(it.Target, Name.Public("_tooltipData"));
+            if (tip == null || rt.GetProperty(tip, Name.Public("text")) is not string t || t.Length == 0 || t[0] == '#') continue;
+            if (Spoken(h.Player, t) == it.Name && it.Target is AsContainer c && !HasText(c)) byTooltip++;
+        }
+        Assert.That(byTooltip, Is.GreaterThan(0), "an icon without a caption is named by its tooltip: " + string.Join(", ", items.Select(i => i.Name)));
+    }
+
+    static bool HasText(AsContainer c)
+    {
+        foreach (var k in c.Children)
+            if (k is AsTextField tf && tf.IsVisible && !string.IsNullOrWhiteSpace(tf.text) || k is AsContainer kc && kc.IsVisible && HasText(kc)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The reader over an idle window while its movie runs (its animations: a glowing frame, sparkles): over
+    /// <see cref="ScreenReaderFocus.PollFrames"/> x 20 frames the reader allocates nothing and reads nothing again.
+    /// </summary>
+    static void Idle(Player p, Action tick)
+    {
+        var said = new List<(string, bool)>();
+        var f = Focus(p, said);
+        for (int i = 0; i < 60; i++) { tick(); f.Tick(); }
+        int items = f.ItemsVersion;
+        said.Clear();
+        long movie = 0;
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++)
+        {
+            long m0 = GC.GetAllocatedBytesForCurrentThread();
+            tick();
+            movie += GC.GetAllocatedBytesForCurrentThread() - m0;
+            f.Tick();
+        }
+        long reader = GC.GetAllocatedBytesForCurrentThread() - b0 - movie;
+        Assert.That(reader, Is.Zero, "the reader's bytes over an idle window");
+        Assert.That(f.ItemsVersion, Is.EqualTo(items), "the window is not read again");
+        Assert.That(said, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void IdleOptionsCostNothing([Values(1, 2, 3, 4, 5, 6, 7, 8)] int tab)
+    {
+        Data();
+        var (h, host) = GameOptionTests.Load(tab);
+        Korflash(h.Player);
+        Idle(h.Player, () => { host.Dialog.Update(); h.Player.Tick(); });
+    }
+
+    [Test]
+    [GameData]
+    public void IdleCharacterSelectCostsNothing()
+    {
+        var c = new CharacterListController();
+        c.Characters.Add(new LobbyCharacterRow("Hero", 1, 10, "Lv. 1", "", "2026/11/18", "Tria", "1"));
+        var h = Open(c, 1920, 1080, 60);
+        Idle(h.Player, () => h.Player.Tick());
+    }
+
+    [Test]
+    [GameData]
+    public void IdleLoginCostsNothing()
+    {
+        var h = Open(new LoginDialogController());
+        Idle(h.Player, () => h.Player.Tick());
+    }
+
+    [Test]
+    [GameData]
+    public void IdleTalkCostsNothing()
+    {
+        var (_, p) = Talk();
+        Idle(p, () => p.Tick());
+    }
+
+    [Test]
+    [GameData]
+    public void IdleMessageBoxCostsNothing()
+    {
+        Data();
+        var common = MessageBoxData.CommonByKey;
+        MessageBoxData.CommonByKey = new GameStrings(packs, "en").Common();
+        try
+        {
+            var c = new MessageBoxController();
+            var h = Open(c, ticks: 10);
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Layer = c;
+            var box = MessageBoxQueue.Create(0x1a, "Do you want to leave?", null, "");
+            box.SetButtonPreset(1);
+            MessageBoxQueue.Show(box);
+            for (int i = 0; i < 30; i++) h.Player.Tick();
+            Idle(h.Player, () => h.Player.Tick());
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Layer = null;
+            MessageBoxData.CommonByKey = common;
+        }
     }
 }

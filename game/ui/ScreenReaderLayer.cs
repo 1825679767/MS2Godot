@@ -13,7 +13,9 @@ namespace Ms2Godot.Ui;
 /// exist, so off costs nothing). It takes the top-most open window it can read (login, character select, the system menu,
 /// game options, message boxes and NPC talk; the HUD game menu once Ctrl+Tab steps into it) and moves a focus over its
 /// controls with Tab / Shift+Tab and the arrows; Enter or Space presses the focused control and Left / Right step a slider
-/// (<see cref="ScreenReaderFocus"/>, read by <see cref="UiReader"/>). Pad buttons reach it as the keys the pad layer sends.
+/// (<see cref="ScreenReaderFocus"/>, read by <see cref="UiReader"/>). In the front end pad buttons reach it as the keys the
+/// pad layer sends; in the field HudScene hands it the pad buttons first (<see cref="PadKey"/>). While a text field has the
+/// keyboard (the chat line, a field of a movie) its keys stay the field's.
 /// <para>With a system screen reader running (AT-SPI, Narrator, VoiceOver through AccessKit) the window and its controls are
 /// published as accessibility elements and the focused control is the focused element, so the screen reader speaks them.
 /// Without one, each line is spoken through the system voice (<see cref="GameTts.SpeakUi"/>).</para>
@@ -49,7 +51,11 @@ public partial class ScreenReaderLayer : Node
     /// <summary>The reader's focus (tests and the live check read it).</summary>
     public ScreenReaderFocus Focus => focus;
 
-    /// <summary>Makes or drops the layer to match <see cref="Settings.ScreenReader"/> (at start and when the option changes).</summary>
+    /// <summary>Ctrl+Tab stepped into the HUD game menu (the live check reads it).</summary>
+    public bool Engaged => engaged;
+
+    /// <summary>Makes or drops the layer to match <see cref="Settings.ScreenReader"/> (at start, when the option changes and
+    /// when the settings are loaded again). Turned on and off again before the deferred add ran, the layer is freed then.</summary>
     public static void Sync()
     {
         bool on = Settings.ScreenReader;
@@ -57,15 +63,54 @@ public partial class ScreenReaderLayer : Node
         if (on)
         {
             if (Engine.GetMainLoop() is not SceneTree { Root: { } root }) return;
-            instance = new ScreenReaderLayer { Name = "ScreenReaderLayer", ProcessMode = ProcessModeEnum.Always };
-            root.CallDeferred(Node.MethodName.AddChild, instance);
+            var layer = new ScreenReaderLayer { Name = "ScreenReaderLayer", ProcessMode = ProcessModeEnum.Always };
+            instance = layer;
+            // deferred: the root may be busy setting up its children
+            Callable.From(() =>
+            {
+                if (!IsInstanceValid(layer) || layer.GetParent() != null) return;
+                if (ReferenceEquals(instance, layer) && IsInstanceValid(root)) root.AddChild(layer);
+                else layer.Free();
+            }).CallDeferred();
         }
         else
         {
             var layer = instance;
             instance = null;
-            layer.QueueFree();
+            // not in the tree yet: the deferred add frees it
+            if (layer.IsInsideTree()) layer.QueueFree();
         }
+    }
+
+    /// <summary>A pad button in the field (HudScene asks before its own use, after the pad menu's): the reader keys of
+    /// <see cref="ScreenReaderFocus.OfPad"/> while a window is read. Returns whether it was taken. (The pad has its own
+    /// game menu, so there is no pad step into the HUD game menu.)</summary>
+    public bool PadKey(int id)
+    {
+        if (focus.Reader == null || ScreenReaderFocus.OfPad(id) is not { } r) return false;
+        if (FieldMoveKeys() && r != ReaderKey.Repeat) return false;
+        return Press(r, Typing(), KeyFrom.Pad);
+    }
+
+    // a text field has the keyboard: a Godot one (the chat line) or a movie's
+    static bool Typing() => UiFocus.IsTyping || InputBlock.TextFieldFocused() || As3View.FocusedInputField(out _) != null;
+
+    static bool MenuShown()
+    {
+        var live = MovieDialog.Live;
+        for (int i = 0; i < live.Count; i++)
+            if (live[i] is GameMenuController m && Shown(m)) return true;
+        return false;
+    }
+
+    bool FieldMoveKeys() => ScreenReaderFocus.MoveKeysStayInGame(window, MovieLayerHost.Layers.InFieldScene, engaged);
+
+    bool Press(ReaderKey r, bool typing, KeyFrom from)
+    {
+        bool menu = window is GameMenuController;
+        if (!focus.Key(r, typing, from)) return false;
+        if (menu && r == ReaderKey.Activate) { engaged = false; poll = ScreenReaderFocus.PollFrames; }   // the menu opened a window
+        return true;
     }
 
     /// <summary>The focused control's accessibility element while a window is read with a system screen reader running
@@ -122,9 +167,13 @@ public partial class ScreenReaderLayer : Node
         var c = ControllerOf(p);
         // shown, not IsClosed: the front-end windows (login, character select) are never opened through the dialog's Open,
         // so they keep the closed state they start with while on screen
-        if (c == null || !c.EntityShown) return false;
+        if (c == null || !Shown(c)) return false;
         return c is GameMenuController ? engaged : Readable(c);
     }
+
+    // the window's own visible flag: EntityShown asks the movie, where a window class's visible getter runs ActionScript
+    // (a call frame, about 1 KB, every poll)
+    static bool Shown(UiController c) => c.Host?.Entity is Ms2.Avm2.Flash.AsDisplayObject { visible: true };
 
     /// <summary>The windows the reader reads (the pilot set; the coverage report lists the rest).</summary>
     public static bool Readable(UiController c) => c is LoginDialogController or CharacterListController or SystemMenuController
@@ -145,14 +194,16 @@ public partial class ScreenReaderLayer : Node
         if (k.CtrlPressed)
         {
             if (key != Key.Tab || k.Echo) return;
-            // Ctrl+Tab steps into the HUD game menu and out again
+            // Ctrl+Tab steps into the HUD game menu and out again (elsewhere it is not the reader's)
+            if (!engaged && !MenuShown()) return;
             engaged = !engaged;
             poll = ScreenReaderFocus.PollFrames;
             GetViewport().SetInputAsHandled();
             return;
         }
         if (focus.Reader == null) return;
-        if (key == Key.Escape && engaged && window is GameMenuController)
+        bool typing = Typing();
+        if (key == Key.Escape && engaged && window is GameMenuController && !typing)
         {
             engaged = false;
             poll = ScreenReaderFocus.PollFrames;
@@ -171,10 +222,10 @@ public partial class ScreenReaderLayer : Node
             _ => null,
         };
         if (rk is not { } r) return;
-        bool menu = window is GameMenuController;
-        if (!focus.Key(r)) return;
+        if ((key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Space) && FieldMoveKeys()) return;
+        if (key == Key.Space && focus.SpaceIsTheMovies(window)) return;
+        if (!Press(r, typing, key == Key.Tab ? KeyFrom.Tab : KeyFrom.Key)) return;
         GetViewport().SetInputAsHandled();
-        if (menu && r == ReaderKey.Activate) { engaged = false; poll = ScreenReaderFocus.PollFrames; }   // the menu opened a window
     }
 
     void Say(string text, bool interrupt)

@@ -752,6 +752,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_follow", true);
             cfg.SetValue("game", "camera_zoom_no_stop", true);
             cfg.SetValue("accessibility", "tts", true);
+            cfg.SetValue("accessibility", "screen_reader", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
             Settings.ReloadFromDisk();
@@ -766,6 +767,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (!Settings.CameraSmoothFollow) Fail("reload: CameraSmoothFollow stayed false");
             if (!Settings.CameraZoomNoStop) Fail("reload: CameraZoomNoStop stayed false");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
+            if (ScreenReaderLayer.Instance == null) Fail("reload: the screen reader layer did not come with the option");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
             cfg.SetValue("render", "frame_limit", "off");
@@ -779,6 +781,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("game", "camera_smooth_follow", false);
             cfg.SetValue("game", "camera_zoom_no_stop", false);
             cfg.SetValue("accessibility", "tts", false);
+            cfg.SetValue("accessibility", "screen_reader", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);
             Settings.ReloadFromDisk();
@@ -789,6 +792,7 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
             if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
             if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
+            if (ScreenReaderLayer.Instance != null) Fail("reload restore: the screen reader layer stayed with the option off");
         }
 
         await FsrLevels();

@@ -1798,6 +1798,7 @@ public static class Settings
         RendererSettings.ApplyScreenAa();
         RendererSettings.ApplyFrameLimit();
         RendererSettings.ApplyColourBlind();
+        Ui.ScreenReaderLayer.Sync();
         RendererSettings.ApplyEffectOpacity();
         global::Ms2Godot.HdrOutput.Apply();
         GameTts.ApplySettings();

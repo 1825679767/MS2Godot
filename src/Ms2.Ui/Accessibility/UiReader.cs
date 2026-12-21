@@ -17,6 +17,8 @@ public sealed class ReaderItem
     public RectD Bounds;
     /// <summary>Its centre lies outside the scroll view (a mask) of a container it sits in: shown only once scrolled to.</summary>
     public bool Clipped;
+    /// <summary>When <see cref="Clipped"/>: the scroll view (stage space) it lies outside of.</summary>
+    public RectD Clip;
 }
 
 /// <summary>
@@ -53,6 +55,10 @@ public sealed class UiReader
     readonly HashSet<AsTextField> used = new();
     readonly List<ReaderItem> scratch = new();
     readonly List<AsTextField> inner = new();
+    readonly List<List<Group>> groupLists = new();
+    readonly List<Group> groupPool = new();
+    int groupsUsed;
+    ulong hash;
     object got;
 
     public UiReader(Player player) { p = player; }
@@ -75,6 +81,67 @@ public sealed class UiReader
         return Intro();
     }
 
+    /// <summary>
+    /// A hash of what <see cref="Read"/> reads from the window under <paramref name="root"/>, without reading it: the
+    /// controls it finds (which object, its kind, where it is, whether it is scrolled out of view, its label, tooltip, texts,
+    /// state and value) and the free texts (which, where, what). An effect that only animates (a window frame's glow, a
+    /// character's sparkles) leaves it unchanged, so the window is not read again for it. Allocates nothing.
+    /// </summary>
+    public ulong Signature(AsDisplayObject root)
+    {
+        clips.Clear();
+        hash = 14695981039346656037UL;
+        root ??= p.Stage;
+        if (root != null) Walk(root, null, false);
+        clips.Clear();
+        return hash;
+    }
+
+    void Mix(long v) => hash = (hash ^ (ulong)v) * 1099511628211UL;
+
+    void MixAt(AsDisplayObject o)
+    {
+        var (x, y) = o.LocalToGlobal(0, 0);
+        Mix((long)Math.Round(x));
+        Mix((long)Math.Round(y));
+    }
+
+    // a control as the read sees it: which, kind, place, scrolled out, label, tooltip, inner texts, state, value
+    void MixControl(AsDisplayObject o, Kind kind, bool clipped)
+    {
+        Mix(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o));
+        Mix((long)kind);
+        Mix(clipped ? 1 : 0);
+        MixAt(o);
+        if (o is AsTextField || o is AsSimpleButton)
+        {
+            Mix(o is AsInteractiveObject { mouseEnabled: true } ? 1 : 0);
+            if (o is AsSimpleButton sb) Mix(sb.enabled ? 1 : 0);
+            return;
+        }
+        // a component's getters run ActionScript (a call frame each, 0.4-0.7 KB): the signature reads the fields they return
+        Mix((Field(o, "_label") as string)?.GetHashCode() ?? 0);
+        Mix(Get(o, TooltipName) is { } tip ? (Get(tip, TextName) as string)?.GetHashCode() ?? 0 : 0);
+        Mix(Field(o, "_selected") is true ? 1 : 0);
+        Mix(o is AsMovieClip { enabled: false } ? 0 : 1);
+        if (kind == Kind.Slider && Field(o, "_value") is { } v) Mix(BitConverter.DoubleToInt64Bits(Rt.ToNumber(v)));
+        if (o is AsContainer c) MixInner(c);
+    }
+
+    /// <summary>An object's own field by its local name in any namespace (a component's protected "_label"), else null.</summary>
+    static object Field(AsDisplayObject o, string local) =>
+        o.Traits?.FindAny(local) is { Kind: BindingKind.Slot } b && o.Slots is { } slots && b.Slot < slots.Length ? slots[b.Slot] : null;
+
+    void MixInner(AsContainer c)
+    {
+        foreach (var k in c.Children)
+        {
+            if (k == null || !k.IsVisible || k.alpha <= 0) continue;
+            if (k is AsTextField tf) Mix(tf.text?.GetHashCode() ?? 0);
+            else if (k is AsContainer kc) MixInner(kc);
+        }
+    }
+
     // ---- the walk ------------------------------------------------------------------------------------------------------
 
     void Walk(AsDisplayObject o, List<ReaderItem> items, bool owned)
@@ -91,7 +158,9 @@ public sealed class UiReader
             {
                 var b = o.GetBounds(null);
                 if (b.IsEmpty || b.W < 1 || b.H < 1) return;
-                items.Add(new ReaderItem { Target = io, Role = RoleOf(kind, o), Bounds = b, Clipped = Clipped(b) });
+                bool clipped = Clipped(b, out var clip);
+                if (items == null) MixControl(o, kind, clipped);
+                else items.Add(new ReaderItem { Target = io, Role = RoleOf(kind, o), Bounds = b, Clipped = clipped, Clip = clip });
                 // a list row holds buttons of its own (a server row's enter button); every other component is one
                 // control, its texts its own
                 if (kind != Kind.ListItem) return;
@@ -101,12 +170,18 @@ public sealed class UiReader
             {
                 if (tf.type == "input") { AddInput(tf, items); return; }
                 // a list row's texts are its name, not labels of other controls nor the window's intro
-                if (!owned && !string.IsNullOrWhiteSpace(tf.text) && tf.GetBounds(null) is { IsEmpty: false } tb && !Clipped(tb)) texts.Add((tf, tb));
+                if (!owned && !string.IsNullOrWhiteSpace(tf.text) && tf.GetBounds(null) is { IsEmpty: false } tb && !Clipped(tb, out _))
+                {
+                    if (items != null) texts.Add((tf, tb));
+                    else { Mix(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(tf)); Mix(tf.text.GetHashCode()); MixAt(tf); }
+                }
                 return;
             }
             if (o is AsSimpleButton sb && sb.GetBounds(null) is { IsEmpty: false } sbb)
             {
-                items.Add(new ReaderItem { Target = sb, Role = ReaderRole.Button, Bounds = sbb, Clipped = Clipped(sbb) });
+                bool clipped = Clipped(sbb, out var clip);
+                if (items == null) MixControl(sb, Kind.Button, clipped);
+                else items.Add(new ReaderItem { Target = sb, Role = ReaderRole.Button, Bounds = sbb, Clipped = clipped, Clip = clip });
                 return;
             }
             if (o is AsContainer c) WalkChildren(c, items, owned);
@@ -152,13 +227,18 @@ public sealed class UiReader
     {
         var b = tf.GetBounds(null);
         if (b.IsEmpty) return;
-        items.Add(new ReaderItem { Target = tf, Role = ReaderRole.TextInput, Bounds = b, Clipped = Clipped(b) });
+        bool clipped = Clipped(b, out var clip);
+        if (items == null) MixControl(tf, Kind.TextInput, clipped);
+        else items.Add(new ReaderItem { Target = tf, Role = ReaderRole.TextInput, Bounds = b, Clipped = clipped, Clip = clip });
     }
 
-    bool Clipped(RectD b)
+    // the centre outside a scroll view the object sits in (the innermost such view)
+    bool Clipped(RectD b, out RectD clip)
     {
         double cx = b.X + b.W / 2, cy = b.Y + b.H / 2;
-        foreach (var c in clips) if (!c.Contains(cx, cy)) return true;
+        for (int i = clips.Count - 1; i >= 0; i--)
+            if (!clips[i].Contains(cx, cy)) { clip = clips[i]; return true; }
+        clip = RectD.None;
         return false;
     }
 
@@ -419,15 +499,21 @@ public sealed class UiReader
     {
         if (items.Count < 2) return;
         scratch.Clear();
-        Arrange(items, root, scratch);
+        groupsUsed = 0;
+        Arrange(items, root, scratch, 0);
         items.Clear();
         items.AddRange(scratch);
         scratch.Clear();
+        for (int i = 0; i < groupsUsed; i++) { groupPool[i].Items.Clear(); groupPool[i].Key = null; }
+        foreach (var l in groupLists) l.Clear();
     }
 
-    static void Arrange(List<ReaderItem> list, AsDisplayObject under, List<ReaderItem> output)
+    // the groups of one level and the groups themselves are kept from read to read
+    void Arrange(List<ReaderItem> list, AsDisplayObject under, List<ReaderItem> output, int depth)
     {
-        var groups = new List<Group>();
+        if (groupLists.Count <= depth) groupLists.Add(new List<Group>());
+        var groups = groupLists[depth];
+        groups.Clear();
         foreach (var it in list)
         {
             // a list row holding buttons comes before them
@@ -435,7 +521,14 @@ public sealed class UiReader
             var key = ChildOf(it.Target, under);
             Group g = null;
             foreach (var x in groups) if (ReferenceEquals(x.Key, key)) { g = x; break; }
-            if (g == null) groups.Add(g = new Group { Key = key });
+            if (g == null)
+            {
+                if (groupsUsed == groupPool.Count) groupPool.Add(new Group());
+                g = groupPool[groupsUsed++];
+                g.Key = key;
+                g.Items.Clear();
+                groups.Add(g);
+            }
             g.Items.Add(it);
         }
         foreach (var g in groups)
@@ -461,7 +554,7 @@ public sealed class UiReader
         foreach (var g in groups)
         {
             if (g.Items.Count == 1) output.Add(g.Items[0]);
-            else Arrange(g.Items, g.Key, output);
+            else Arrange(g.Items, g.Key, output, depth + 1);
         }
     }
 
@@ -484,8 +577,14 @@ public sealed class UiReader
     public bool? Checked(ReaderItem it) => it.Role is ReaderRole.CheckBox or ReaderRole.RadioButton or ReaderRole.Tab or ReaderRole.ListItem
         ? Rt.ToBoolean(Get(it.Target, SelectedName)) : null;
 
-    /// <summary>Whether the control takes input (a CLIK component's <c>enabled</c>).</summary>
-    public bool Enabled(ReaderItem it) => it.Target is AsTextField || it.Target is AsSimpleButton || Get(it.Target, EnabledName) is not false;
+    /// <summary>Whether the control takes input: a CLIK component's <c>enabled</c>; a plain button's <c>enabled</c> and
+    /// <c>mouseEnabled</c>; an input field's <c>mouseEnabled</c>.</summary>
+    public bool Enabled(ReaderItem it) => it.Target switch
+    {
+        AsSimpleButton sb => sb.enabled && sb.mouseEnabled,
+        AsTextField tf => tf.mouseEnabled,
+        var o => Get(o, EnabledName) is not false,
+    };
 
     /// <summary>A slider's value, range and step; null for the other roles.</summary>
     public (double Value, double Min, double Max, double Step)? Range(ReaderItem it)
@@ -577,7 +676,6 @@ public sealed class UiReader
         return Rt.IsNullish(v) ? null : v;
     }
 
-    /// <summary>A movie string: a <c>$s_</c> key through the player's string table, markup stripped.</summary>
     /// <summary>A movie text as spoken: translated, its markup dropped, its lines joined.</summary>
     string Text(object v) => Raw(v) is { Length: > 0 } s ? TtsSpeaker.PlainText(s) : "";
 
