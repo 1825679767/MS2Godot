@@ -1761,6 +1761,124 @@ public partial class LiveSession
                 Check("merat4 zero packet faults", live.PacketFaults == 0);
                 continue;
             }
+            if (step == "meratav")      // meratav: the meret market preview's five avatars (the player, the other gender's body, the cube, the ridee, the pet), one shot each, the switch cost and the per-frame allocation while the preview is open
+            {
+                Check("meret market opens", hud.OpenWindowScripted("meratmarket"));
+                var mm = hud.MeratMarketDialog;
+                Check("meret market dialog active", mm != null && !mm.IsClosed);
+                await until(() => live.MeretMarketLast.ContainsKey(0x65) || live.MeretMarketLast.ContainsKey(0x16), 60 * 6);
+                await frames(60);
+                var t = mm.Model.Tables;
+                int gender = mm.Model.Player.Gender, job = mm.Model.Player.JobGroup;
+                // the item ids of the data's item files (the list, no file read), each path's first previewable item
+                var ids = MeratAvatarItemIds(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
+                int Pick(Func<Ms2.Ui.Items.ItemData, bool> want) =>
+                    ids.FirstOrDefault(i => t.Items.Get(i) is { DoNotPreview: 0 } d && want(d));
+                static bool Cloth(int id) => id / 100000 is 113 or 114 or 115 or 116 or 112;
+                int own = Pick(d => d.IsEquipItem && Cloth(d.Id) && d.GenderLimit == gender && d.RecommendJobs.Count == 0);
+                int other = Pick(d => d.IsEquipItem && Cloth(d.Id) && d.GenderLimit == 1 - gender && d.RecommendJobs.Count == 0);
+                int install = Pick(d => d.IsInstallItem);
+                int ride = Pick(d => d.IsRideItem && d.RideeId > 0);
+                int pet = Pick(d => d.IsPetItem && t.Pets.Find((uint)d.PetId) != null);
+                GD.Print($"live: combat meratav picks: gender={gender} job={job} own={own} other={other} install={install} ride={ride} pet={pet} (stand-in products, the fork seed lists none of these)");
+                static MeratProduct Premium(int item) => new()
+                {
+                    Kind = 0, Key = new MeratKey(90_000_101, 0),
+                    Premium = new MeratPremiumProduct { Id = 90_000_101, Type = 8, ItemId = item, Grade = 1, Currency = 1, Price = 100, SalePrice = 100, JobFlags = 0xfff },
+                };
+                static MeratProduct Set(int item)
+                {
+                    var p = new MeratPremiumProduct { Id = 90_000_102, Type = 3, JobFlags = 0xfff };
+                    p.LimitProducts.Add(new MeratPremiumProduct { ItemId = item });
+                    return new MeratProduct { Kind = 0, Key = new MeratKey(90_000_102, 0), Premium = p };
+                }
+                // the main thread's allocation per frame over n frames
+                async Task<long> PerFrame(int n)
+                {
+                    await frames(5);
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    await frames(n);
+                    return (GC.GetAllocatedBytesForCurrentThread() - a0) / n;
+                }
+                string State(string what)
+                {
+                    var v = hud.MeratPreviewViewsScripted;
+                    var cam = mm.Camera;
+                    string s = $"live: combat meratav {what}: preview={mm.PreviewIndex} kind={mm.PreviewKind} model={mm.ModelIndex} shown={(v?.Shown ?? -2)} "
+                        + $"node={(v?.ViewOf(mm.ModelIndex)?.GetType().Name ?? "none")} camera={(cam == null ? "none" : $"kind {cam.AvatarKind} far {cam.Farthest} near {cam.Closest} steps {cam.StepsDone}/{cam.Steps} angle {cam.Angle} scale {cam.Scale:F3}")} "
+                        + $"angle={mm.ControlOf(mm.ModelIndex)?.Angle.Z}";
+                    GD.Print(s);
+                    return v?.ViewOf(mm.ModelIndex)?.GetType().Name ?? "none";
+                }
+
+                Check("meratav player's equip picked", own != 0);
+                if (own != 0) { mm.PreviewProduct(Premium(own)); await frames(60); }
+                Check("meratav player: an AvatarView on index 0", State("player") == "AvatarView" && mm.ModelIndex == 0);
+                Shot("meratav_player.png");
+                long shownAlloc = await PerFrame(120);
+
+                if (other != 0) { mm.PreviewProduct(Premium(other)); await frames(60); }
+                Check("meratav other gender: the other body on index 1", State("other gender") == "AvatarView" && mm.ModelIndex == 1
+                    && mm.MyAvatarPreview?.Items.Any(i => i.ItemId == other) == true && mm.AvatarPreview?.Items.Any(i => i.ItemId == other) != true);
+                {
+                    // CreatePreviewAvatar(nGender, 10000): the constants' default items alone (no starter clothes, no weapons),
+                    // the char camera 220 from a target 70 up
+                    var body = hud.MeratPreviewViewsScripted?.ViewOf(1) as Ms2Godot.Ui.AvatarView;
+                    var defaults = mm.OtherBodyItemIds();
+                    GD.Print($"live: combat meratav other body: defaults=[{string.Join(",", defaults)}] hair={body?.BuiltItemIn(Ms2.Net.Packets.EquipSlot.HR)} "
+                        + $"face={body?.BuiltItemIn(Ms2.Net.Packets.EquipSlot.FA)} rh={body?.RightHandItem} distance={body?.CameraDistance:F1} target={body?.CameraTargetHeight:F1}");
+                    Check("meratav other body: the constants' hair, no weapon", body != null && defaults.Count > 0
+                        && body.BuiltItemIn(Ms2.Net.Packets.EquipSlot.HR) == defaults[0] && body.RightHandItem == 0);
+                    Check("meratav other body: the char camera (220 out, 70 up)", body != null
+                        && Math.Abs(body.CameraDistance - 220f) < 1f && Math.Abs(body.CameraTargetHeight - 70f) < 0.01f);
+                }
+                Shot("meratav_other_gender.png");
+
+                if (install != 0) { mm.PreviewProduct(Premium(install)); await frames(60); }
+                Check("meratav install: the cube on index 2", State("install") == "CubeAvatarView" && mm.ModelIndex == 2 && mm.CubeItem?.Id == install);
+                {
+                    // m_camCube: the eye UgcshopCubeCameraPos (420, 0, 350) from the target, about 547 out
+                    var cube = hud.MeratPreviewViewsScripted?.ViewOf(2) as Ms2Godot.Ui.CubeAvatarView;
+                    GD.Print($"live: combat meratav cube camera: distance={cube?.CameraDistance:F1} preset={mm.Camera?.EyeDistance:F1}");
+                    Check("meratav cube: the cube camera preset's distance", cube != null && mm.Camera is { AvatarKind: 2 } cc
+                        && Math.Abs(cube.CameraDistance - cc.EyeDistance) < 1f);
+                }
+                Shot("meratav_cube.png");
+
+                if (ride != 0) { mm.PreviewProduct(Premium(ride)); await frames(90); }
+                Check("meratav ride: the player rides on index 0, two steps in", State("ride") == "AvatarView" && mm.ModelIndex == 0 && mm.Camera?.StepsDone == 2);
+                Shot("meratav_ride.png");
+
+                if (pet != 0) { mm.PreviewBundle(Set(pet)); await frames(60); }
+                Check("meratav pet in a set: the pet on index 4", State("pet") == "PetAvatarView" && mm.ModelIndex == 4 && mm.PetItem?.Id == pet);
+                Shot("meratav_pet.png");
+
+                // the radio to the ridee: nothing in this path gives it an object (the model view shows nothing)
+                mm.OnCallback("OnChangeModel", new object[] { 3 });
+                await frames(30);
+                Check("meratav ridee: no object, no view", State("ridee") == "none" && hud.MeratPreviewViewsScripted?.Shown == -1);
+                Shot("meratav_ridee.png");
+                long emptyAlloc = await PerFrame(120);
+
+                // back through the radio: each kept view attaches again, none is built again
+                foreach (int i in new[] { 0, 1, 2, 4 })
+                {
+                    mm.OnCallback("OnChangeModel", new object[] { i });
+                    await frames(20);
+                    State($"radio {i}");
+                }
+                mm.OnCallback("OnChangeModel", new object[] { 0 });
+                await frames(20);
+                long shownAgain = await PerFrame(120);
+                GD.Print($"live: combat meratav alloc per frame: player shown={shownAlloc} again={shownAgain} none shown={emptyAlloc} bytes (whole main thread)");
+
+                mm.CloseAtOnce();
+                await frames(20);
+                Check("meratav close drops the views", hud.MeratPreviewViewsScripted == null);
+                GD.Print($"live: combat meratav: modes={string.Join(" ", live.MeretMarketLast.Keys.Order().Select(k => $"0x{k:x2}"))} faults={live.PacketFaults}");
+                Check("meratav zero packet faults", live.PacketFaults == 0);
+                continue;
+            }
             if (step.StartsWith("achievelink:"))      // achievelink:<trophy id>:<grade>: a click on the trophy's chat link and the window's tooltip (0:1 a complete grade, 0:-1 one in progress)
             {
                 var a = step[12..].Split(':');
@@ -9954,6 +10072,26 @@ public partial class LiveSession
         var c = NearestFunctionCubeOfItem(item, range);
         if (c != null) Send(new FunctionCubeUseRequest(c.Id));
         return c;
+    }
+
+    /// <summary>The item ids of the data's item files (item/&lt;...&gt;/&lt;id&gt;.xml names, else the ids of the itemdata files), in
+    /// id order, for the meret market preview step's picks.</summary>
+    static List<int> MeratAvatarItemIds(Ms2.Formats.Pack.PackSet packs)
+    {
+        var ids = new List<int>();
+        foreach (var e in packs.List("Xml"))
+            if (e.StartsWith("item/", StringComparison.OrdinalIgnoreCase) && int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id))
+                ids.Add(id);
+        if (ids.Count == 0)
+        {
+            var rx = new System.Text.RegularExpressions.Regex("<item\\s+id=\"(\\d+)\"");
+            foreach (var e in packs.List("Xml"))
+                if (e.StartsWith("itemdata/", StringComparison.OrdinalIgnoreCase))
+                    foreach (System.Text.RegularExpressions.Match m in rx.Matches(Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", e))))
+                        ids.Add(int.Parse(m.Groups[1].Value));
+        }
+        ids.Sort();
+        return ids;
     }
 }
 #endif

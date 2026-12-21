@@ -29,7 +29,9 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public sealed partial class AvatarView : Node
 {
-    const float Near = 10f, Far = 100000f, TargetHeight = 65f, EyeDistance = 190f;
+    const float Near = 10f, Far = 100000f, TargetHeight = CharTargetHeight, EyeDistance = 190f;
+    /// <summary>The character camera's target height above the feet (the target a <c>targetDrop</c> is measured from).</summary>
+    public const float CharTargetHeight = 65f;
     const float MinDistance = 300f, MaxDistance = 150f, ZoomSpeed = 700f, PivotRaise = 25f;
     const int ZoomSteps = 5;
 
@@ -40,7 +42,7 @@ public sealed partial class AvatarView : Node
     AvatarControl control;
     AvatarZoom zoom;
     float minDistance = MinDistance;
-    float modelScale = 1f, targetHeight = TargetHeight;
+    float modelScale = 1f, targetHeight = TargetHeight, eyeDistance = EyeDistance;
     Func<IReadOnlyList<Ms2.Net.Packets.EquipItem>, IReadOnlyList<Ms2.Net.Packets.EquipItem>> dress;
     bool redrawQueued;
     PackSet packs;
@@ -121,15 +123,19 @@ public sealed partial class AvatarView : Node
     /// <param name="stepsDone">The zoom steps the camera starts out from the eye (m_nStepsDone; the skill preview's 2).</param>
     /// <param name="other">Another character's look (the closing photo's copy of a party member): it is built from that and does not follow the own look's changes.</param>
     /// <param name="modelScale">The body's scale multiplier (an additional effect's motion scale on the avatar, the Mushking skin preview's 0.5); 1: as is.</param>
-    /// <param name="targetDrop">How far the camera's target sits below the character camera's (the Mushking skin preview's 30).</param>
+    /// <param name="targetDrop">How far the camera's target sits below the character camera's (the Mushking skin preview's 30;
+    /// negative raises it: the merat preview's UgcshopCharCameraLookat z 70 is -5).</param>
+    /// <param name="eyeDistance">The eye's start distance from the target (the merat preview's |UgcshopCharCameraPos|, 220); 0: the
+    /// character camera's 190.</param>
     public static AvatarView Create(PackSet packs, string nifXml, Vector2I size, AvatarControl control,
         float minDistance = MinDistance, Func<IReadOnlyList<Ms2.Net.Packets.EquipItem>, IReadOnlyList<Ms2.Net.Packets.EquipItem>> dress = null,
-        int stepsDone = 0, Ms2Godot.Net.CharacterLook other = null, float modelScale = 1f, float targetDrop = 0f)
+        int stepsDone = 0, Ms2Godot.Net.CharacterLook other = null, float modelScale = 1f, float targetDrop = 0f, float eyeDistance = 0f)
     {
         if (string.IsNullOrEmpty(nifXml) || control == null) return null;
         var av = new AvatarView { Name = "AvatarView", control = control, packs = packs, nifXml = nifXml, dress = dress, minDistance = minDistance, otherLook = other,
             modelScale = modelScale > 0f ? modelScale : 1f, targetHeight = TargetHeight - targetDrop,
-            zoom = new AvatarZoom(EyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps, stepsDone) };
+            eyeDistance = eyeDistance > 0f ? eyeDistance : EyeDistance };
+        av.zoom = new AvatarZoom(av.eyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps, stepsDone);
         av.dressedWith = av.Worn();
         if (!av.BuildModel(packs, nifXml, size)) { av.QueueFree(); return null; }
         control.Turned += av.Turn;
@@ -240,10 +246,15 @@ public sealed partial class AvatarView : Node
     /// <summary>A wheel turn: the zoom starts (the handler is a method so the view can take it off again).</summary>
     void StartZoom(bool zoomIn) => zoom.Start(zoomIn);
 
-    /// <summary>ItemPreview::ResetCamera (itempreview.cpp:489-509): the zoom again from the eye, no steps done.</summary>
+    /// <summary>The zoom steps a camera reset starts out from (the merat preview's EquipPreview sets m_nStepsDone 2 for an
+    /// action or score item, :5150-5151); null: none, as ItemPreview::ResetCamera.</summary>
+    public Func<int> StepsDoneOnReset;
+
+    /// <summary>ItemPreview::ResetCamera (itempreview.cpp:489-509): the zoom again from the eye, from
+    /// <see cref="StepsDoneOnReset"/>'s steps.</summary>
     void ResetZoom()
     {
-        zoom = new AvatarZoom(EyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps);
+        zoom = new AvatarZoom(eyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps, StepsDoneOnReset?.Invoke() ?? 0);
         if (camera != null) Place();
     }
 
@@ -413,6 +424,10 @@ public sealed partial class AvatarView : Node
     public int RightHandItem => Look.PlayerLook.BuiltItemOn(copy, Ms2.Net.Packets.EquipSlot.RH);
     /// <summary>The item whose model the avatar has built in <paramref name="slot"/> now, 0 for none (for the checks).</summary>
     public int BuiltItemIn(Ms2.Net.Packets.EquipSlot slot) => Look.PlayerLook.BuiltItemOn(copy, slot);
+    /// <summary>The camera's distance from the target now (for the checks).</summary>
+    public float CameraDistance => zoom?.Distance ?? 0f;
+    /// <summary>The camera's target height (for the checks).</summary>
+    public float CameraTargetHeight => targetHeight;
     /// <summary>The instrument state's held item put on now, 0 for none (for the checks).</summary>
     public int HeldInstrument => heldInstrument;
     /// <summary>Whether the instrument row's asset model hangs on the avatar now (for the checks).</summary>

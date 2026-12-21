@@ -391,6 +391,7 @@ public sealed partial class MeratMarketDialogController
         AvatarPose = 0;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables) { Gender = PlayerGender, Job = PlayerJob, Now = Buyer.ServerTime };
+        InitAvatarSet();
         if (!DeferRenderTargetLoad && Host?.Entity != null) Host.Invoke(Host.Entity, "loadRenderTarget");
         HookMusicControl();   // :2671-2682
     }
@@ -404,6 +405,7 @@ public sealed partial class MeratMarketDialogController
         PreviewEquip.Clear();
         AvatarPreview?.ShowMyEquip();
         AvatarPreview = null;
+        ResetAvatarSet();
         Avatar = null;
         AvatarSkinColor = null;
         AvatarPose = 0;
@@ -420,7 +422,7 @@ public sealed partial class MeratMarketDialogController
     {
         if (Avatar == null || !name.StartsWith("OnAvatar", StringComparison.OrdinalIgnoreCase)) return false;
         var a = args ?? Array.Empty<object>();
-        if (Avatar.OnCallback(name, a)) return true;
+        if (ControlOf(ModelIndex).OnCallback(name, a)) return true;
         if (ModelIndex is not (0 or 1)) return false;
         if (name.Equals("OnAvatarSkinColor", StringComparison.OrdinalIgnoreCase))
         {
@@ -446,12 +448,21 @@ public sealed partial class MeratMarketDialogController
         return false;
     }
 
+    /// <summary>OnChangeModel (@0x1412fe3f0, :3530): before InitAvatars it runs it; else ShowAvatarItem of the index's avatar,
+    /// the shown item only when the previewed product is on that index, a change when another avatar was shown.</summary>
     void OnChangeModel(object[] args)
     {
-        if (args.Length > 0) ModelIndex = (int)Rt.ToNumber(args[0]);
+        if (Avatar == null) { InitAvatars(); return; }
+        int index = args.Length > 0 ? (int)Rt.ToNumber(args[0]) : ModelIndex;
+        // GetPreview of an index outside 0-4 is null: ShowAvatarItem(null) lets every avatar go and shows none (index -1)
+        int shownIndex = index is >= 0 and <= 4 ? index : -1;
+        var d = PreviewIndex == index ? previewItemData : null;
+        ShowAvatarItem(shownIndex, SlotKindOf(index, d), d, ModelIndex != shownIndex);
         // The movie answers our own changeModel with OnChangeModel (twice: the radio's change event, then processChangeModel);
         // the selection that called ChangeModel raises PreviewChanged once itself, so the avatar is dressed once per selection.
-        if (!changingModel) PreviewChanged?.Invoke();
+        if (changingModel) return;
+        FlushAvatar();
+        PreviewChanged?.Invoke();
     }
 
     void OnCheckPreviewColoring(object[] args)
@@ -464,14 +475,14 @@ public sealed partial class MeratMarketDialogController
     void OnClickShowMyEquip()
     {
         PreviewEquip.Clear();
-        AvatarPreview?.ShowMyEquip();
+        PcPreview(ModelIndex)?.ShowMyEquip();
         PreviewChanged?.Invoke();
     }
 
     void OnClickUnequipAll()
     {
         PreviewEquip.Clear();
-        AvatarPreview?.ResetAvatarOutfit();
+        PcPreview(ModelIndex)?.ResetAvatarOutfit();
         PreviewChanged?.Invoke();
     }
 
@@ -481,12 +492,22 @@ public sealed partial class MeratMarketDialogController
         int slot = (int)Rt.ToNumber(args[0]);
         if (PreviewEquip.Remove(slot, out var entry) && entry.Item != null)
         {
-            AvatarPreview?.Unequip(entry.Item.Uid);
+            // the icon's avatar: the PC preview that wears this very item (both count their uids from the same start)
+            var pc = Contains(AvatarPreview, entry.Item) ? AvatarPreview : Contains(MyAvatarPreview, entry.Item) ? MyAvatarPreview : null;
+            pc?.Unequip(entry.Item.Uid);
             // :3646-3659: the previewed score or instrument's icon winds a playing preview back
             if (MusicPlaying && previewItemData is { } d && (d.IsScoreItem || d.Type == 0x17) && entry.Item.ItemId == d.Id) RefreshMusic(false);
         }
         ChangeModelAfterUnequip();
         PreviewChanged?.Invoke();
+    }
+
+    static bool Contains(ShopAvatarPreview pc, Item item)
+    {
+        if (pc == null) return false;
+        foreach (var w in pc.Items)
+            if (ReferenceEquals(w, item)) return true;
+        return false;
     }
 
     void OnSelectItem(object[] args)
@@ -530,10 +551,10 @@ public sealed partial class MeratMarketDialogController
     /// main avatar, else the rest dress the player's own (FUN_1418bb3f0, a new item of each), the first of them the shown
     /// item; with plain items beside them on the main avatar, the first previewable one that is not a pet
     /// (FindPreviewablePackageItem) is shown instead. With no equips the first previewable plain item, a pet too, is shown.
-    /// The set takes one preview slot (AddPreviewSlot event 0x7a) with the product, of the shown item's slot. Here both
-    /// avatars are the one preview avatar.
+    /// The set takes one preview slot (AddPreviewSlot event 0x7a) with the product, of the shown item's slot. The plain item
+    /// is made on its avatar (GetAvatarForItem, CreateItemAvatar): an action item on the player's, a pet on the pet avatar.
     /// </summary>
-    void PreviewBundle(MeratProduct product)
+    public void PreviewBundle(MeratProduct product)
     {
         if (product?.Premium is not { Type: 3 } m || Model == null) return;
         var first = new List<ItemData>();
@@ -554,14 +575,15 @@ public sealed partial class MeratMarketDialogController
             var items = main ? equip : other;
             bool dressed = false;
             foreach (var d in items)
-                if (AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn))
+                if (PcPreview(index) is { } av && av.TryOnItem(Item.Create(d, 1), out var worn))
                 {
                     dressed = true;
                     shown ??= worn;
                 }
             if (!dressed) return;
             pick = items[0];
-            if (second.Count != 0 && main && Hud.ItemPackagePreview.FindPreviewable(second, true) is { } o && TryOn(o) is { } oShown)
+            if (second.Count != 0 && main && Hud.ItemPackagePreview.FindPreviewable(second, true) is { } o
+                && CreateItemAvatar(o, out var oShown) != null)
             {
                 pick = o;
                 shown = oShown;
@@ -570,18 +592,18 @@ public sealed partial class MeratMarketDialogController
         else
         {
             pick = Hud.ItemPackagePreview.FindPreviewable(second, false);
-            if (pick == null || (shown = TryOn(pick)) == null) return;
+            if (pick == null || AvatarIndexForItem(pick) == null || CreateItemAvatar(pick, out shown) is not { } made) return;
+            index = made;
         }
         SelectedProduct = product;
         PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (shown, product, 0);
         ShowPreviewSlot(index, SlotKindOf(index, pick), product, pick);
         PreviewChanged?.Invoke();
-
-        Item TryOn(ItemData d) => AvatarPreview is { } av && av.TryOnItem(Item.Create(d, 1), out var worn) ? worn : null;
     }
 
-    /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1751): refuses an already-blinded design item
-    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)), else equips/previews <paramref name="product"/> on the preview avatar.</summary>
+    /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1772): refuses an already-blinded design item
+    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)), else previews <paramref name="product"/> on the avatar of its path
+    /// (<see cref="OpenProduct"/>).</summary>
     public void PreviewProduct(MeratProduct product)
     {
         if (product == null) return;
@@ -590,13 +612,7 @@ public sealed partial class MeratMarketDialogController
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
         int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : (Model?.Tables.Items.Get(itemId)?.Rank ?? 0);
         if (itemId != 0 && Model?.Tables.Items.Get(itemId) is { } data && Item.Create(data, rarity) is { } item)
-        {
-            int slot = data.IsEquipItem ? data.EquipSubtype : 0;
-            AvatarPreview?.TryOnItem(item);
-            var worn = AvatarPreview?.Items.LastOrDefault() ?? item;
-            PreviewEquip[slot] = (worn, product, CurrentSearchId());
-            if (OpenProductSlot(data) is { } at) ShowPreviewSlot(at.Index, at.Kind, product, data);
-        }
+            OpenProduct(product, data, item);
         PreviewChanged?.Invoke();
     }
 
