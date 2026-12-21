@@ -70,6 +70,7 @@ public sealed class PerformanceDialogController : UiController
     AsObject text;                                                  // m_text
     float shownFps = float.NaN;
     int shownLatency = int.MinValue;
+    int shownLoss = int.MinValue;
 
     /// <summary>The line last written into m_text, for checks; null before the first update.</summary>
     public string Text { get; private set; }
@@ -80,23 +81,30 @@ public sealed class PerformanceDialogController : UiController
         base.OnLoadComplete();
         Host.Invoke("setTopMostEnable", true);                      // FUN_141923680(1): ASWindow::SetTopMostEnable
         text = Host.Child("m_text") as AsObject;
-        shownFps = float.NaN; shownLatency = int.MinValue;
+        shownFps = float.NaN; shownLatency = int.MinValue; shownLoss = int.MinValue;
     }
 
     /// <summary>
     /// vfunc_72 (@0x141a7c6e0): m_text = StringFormat("{0:0.1f}({1})", fps, latency). The client writes it every frame; the
     /// same values give the same line, so it is written only when one of them changed (the meter changes once a second).
     /// </summary>
-    public void Update(float fps, int latency)
+    public void Update(float fps, int latency, int lossTenths = -1)
     {
         if (text == null) return;
-        if (fps.Equals(shownFps) && latency == shownLatency) return;
-        shownFps = fps; shownLatency = latency;
-        Text = Line(fps, latency);
+        if (lossTenths < 0) lossTenths = -1;
+        if (fps.Equals(shownFps) && latency == shownLatency && lossTenths == shownLoss) return;
+        shownFps = fps; shownLatency = latency; shownLoss = lossTenths;
+        Text = Line(fps, latency, lossTenths);
         Host.Set(text, "text", Text);
     }
 
-    /// <summary>"{0:0.1f}({1})": the rate with one decimal (snprintf "%.1f"), the latency as an unsigned number.</summary>
-    public static string Line(float fps, int latency) =>
-        ((double)fps).ToString("F1", CultureInfo.InvariantCulture) + "(" + ((uint)latency).ToString(CultureInfo.InvariantCulture) + ")";
+    /// <summary>"{0:0.1f}({1})": the rate with one decimal (snprintf "%.1f"), the latency as an unsigned number. Ours, not the
+    /// client's: <paramref name="lossTenths"/> (the packet loss in tenths of a percent, see <c>Ms2.Net.TcpLossMonitor</c>) adds
+    /// " 0.3%" after it; -1 (none: switched off, no data yet, or a system that cannot tell) leaves the client's line as it is.</summary>
+    public static string Line(float fps, int latency, int lossTenths = -1)
+    {
+        string line = ((double)fps).ToString("F1", CultureInfo.InvariantCulture) + "(" + ((uint)latency).ToString(CultureInfo.InvariantCulture) + ")";
+        if (lossTenths < 0) return line;
+        return line + " " + (lossTenths / 10).ToString(CultureInfo.InvariantCulture) + "." + (lossTenths % 10).ToString(CultureInfo.InvariantCulture) + "%";
+    }
 }

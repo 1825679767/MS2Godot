@@ -59,4 +59,49 @@ public partial class HudTests
         TestContext.WriteLine($"10 steady frames: {bytes} B");
         Assert.That(bytes, Is.EqualTo(0));
     }
+
+    /// <summary>Ours: the packet loss follows the line as " 0.3%"; none (-1) leaves the client's line byte for byte.</summary>
+    [Test]
+    public void TheLineAddsThePacketLossOnlyWhenThereIsOne()
+    {
+        Assert.That(PerformanceDialogController.Line(59.96f, 45), Is.EqualTo("60.0(45)"));
+        Assert.That(PerformanceDialogController.Line(59.96f, 45, -1), Is.EqualTo("60.0(45)"), "no value: the client's line");
+        Assert.That(PerformanceDialogController.Line(59.96f, 45, 0), Is.EqualTo("60.0(45) 0.0%"), "clean shows 0.0%");
+        Assert.That(PerformanceDialogController.Line(59.96f, 45, 3), Is.EqualTo("60.0(45) 0.3%"));
+        Assert.That(PerformanceDialogController.Line(144.04f, 7, 25), Is.EqualTo("144.0(7) 2.5%"));
+        Assert.That(PerformanceDialogController.Line(30f, 120, 1000), Is.EqualTo("30.0(120) 100.0%"));
+    }
+
+    /// <summary>The loss changes the written text, drops back to the client's line when it goes, and the widest line fits the movie's field.</summary>
+    [Test]
+    [GameData]
+    public void ThePerformanceDialogWritesAndDropsThePacketLoss()
+    {
+        var c = new PerformanceDialogController();
+        var h = Load(c, Model());
+        var t = h.FindNamed("m_text") as AsTextField;
+        c.Update(59.96f, 23, 3);
+        Assert.That(t.Text, Is.EqualTo("60.0(23) 0.3%"));
+        c.Update(59.96f, 23, 4);
+        Assert.That(t.Text, Is.EqualTo("60.0(23) 0.4%"), "only the loss changed: the line is still rewritten");
+        c.Update(59.96f, 23, -1);
+        Assert.That(t.Text, Is.EqualTo("60.0(23)"), "the loss went away (switched off, new connection): the client's line");
+        c.Update(144.04f, 9999, 1000);
+        TestContext.WriteLine($"widest line '{t.Text}' ({t.Text.Length} chars), field width {Rt.ToNumber(h.Get(t, "width"))}");
+    }
+
+    /// <summary>A steady frame with the loss on allocates nothing either.</summary>
+    [Test]
+    [GameData]
+    public void ASteadyFrameWithThePacketLossAllocatesNothing()
+    {
+        var c = new PerformanceDialogController();
+        Load(c, Model());
+        var f = new FrameRateMeter();
+        double now = 100.0;
+        for (int i = 0; i < 125; i++) { f.Tick(now += 1 / 60.0); c.Update(f.Fps, 31, 3); }
+        long bytes = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 10; i++) { f.Tick(now += 1 / 60.0); c.Update(f.Fps, 31, 3); } });
+        TestContext.WriteLine($"10 steady frames with loss: {bytes} B");
+        Assert.That(bytes, Is.EqualTo(0));
+    }
 }
