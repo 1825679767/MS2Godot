@@ -12,7 +12,8 @@ namespace Ms2Godot.Tests;
 /// sets m_mask.width = m_fullwidth x percent / 100 (at least 1, no upper bound), billions of pixels at 1280 wide. Scaleform draws
 /// a mask into the stencil with float vertices; Godot keeps a clip group's rectangle as Rect2i, and a width past 2^31 printed
 /// "Rect2i size is negative" every frame (the login load into the field). Quits with 0 when the movie's mask is as wide as the
-/// client makes it and no Rect2i error was logged over 60 frames, else 1.
+/// client makes it and no Rect2i error was logged over 60 frames, and the box route takes float noise but no real rotation
+/// (<see cref="ExpBarMaskDriver"/>'s AxisRect cases), else 1.
 /// </summary>
 public partial class ExpBarMaskCheck : Node
 {
@@ -39,8 +40,30 @@ public partial class ExpBarMaskDriver : Node
         return n;
     }
 
+    /// <summary>The box route's slack (MaskShape.AxisRect, 1/64 px) takes float noise only: a mask with a real rotation stays
+    /// a polygon (the clip group), a rectangle off by noise is a box. Null when every case holds, else the first that fails.</summary>
+    static string AxisRectCases()
+    {
+        static Vector2[] Turned(float w, float h, float rad)
+        {
+            var (s, c) = Mathf.SinCos(rad);
+            Vector2 R(float x, float y) => new(x * c - y * s, x * s + y * c);
+            return new[] { R(0, 0), R(w, 0), R(w, h), R(0, h) };
+        }
+        const float Slack = 1f / 64;
+        if (MaskShape.AxisRect(new Vector2[] { new(0, 0), new(4.6e9f, 5.7e-7f), new(4.6e9f, 10), new(0, 10) }, Slack) is not { } wide
+            || wide.Size.Y != 10) return "a rectangle 5.7e-7 px off is not a box";
+        if (MaskShape.AxisRect(Turned(100, 20, 1e-5f), Slack) == null) return "a rectangle turned 1e-5 rad (0.001 px) is not a box";
+        if (MaskShape.AxisRect(Turned(10, 10, Mathf.DegToRad(1)), Slack) != null) return "a 10 px square turned 1 degree is a box";
+        if (MaskShape.AxisRect(Turned(100, 20, Mathf.DegToRad(0.1f)), Slack) != null) return "a 100 px rectangle turned 0.1 degree is a box";
+        if (MaskShape.AxisRect(Turned(100, 20, Mathf.Pi / 4), Slack) != null) return "a rectangle turned 45 degrees is a box";
+        if (MaskShape.AxisRect(new Vector2[] { new(0, 0), new(10, 0), new(10, 0.01f), new(10, 10) }, Slack) != null) return "a spur is a box";
+        return null;
+    }
+
     void Finish(bool ok, string what)
     {
+        if (AxisRectCases() is { } bad) { ok = false; what += "; " + bad; }
         GD.Print($"exp bar mask: {(ok ? "ok" : "FAIL")} {what}");
         GetTree().Quit(ok ? 0 : 1);
         SetProcess(false);
