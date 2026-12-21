@@ -181,17 +181,35 @@ public partial class GameFlow : Node
         liveSession.LoginConnectionLost += onLoginLost;
     }
 
+    bool losingLogin;
+
+    /// <summary>
+    /// The way out of a request on the character list or create screen that got no answer: with the login connection gone no later one
+    /// gets one, so it is a lost connection (<see cref="LoginConnectionLost(int)"/>, with <paramref name="code"/> or the login
+    /// connection's own error). False when the connection still answers, or the flow already left those screens (the session
+    /// raised the loss first). The client's request on a closed connection stays queued for ever (SendPacket, gamesocket.cpp).
+    /// </summary>
+    bool LostWithLogin(Net.LiveSession live, int code = 0)
+    {
+        if (Current is not (State.Lobby or State.Create) || live.LoginConnected) return false;
+        LoginConnectionLost(code != 0 ? code : live.LoginCloseCode);
+        return true;
+    }
+
     /// <summary>
     /// Window message 0x465 outside the field (windowservice.cpp:454-545): the login connection closed with socket error
-    /// <paramref name="code"/> on the login, character select or create scene. No reconnect starts there
+    /// <paramref name="code"/> (0: a clean close that left a request without an answer) on
+    /// the login, character select or create scene. No reconnect starts there
     /// (ShouldReconnect needs the field scene), so the scene goes to the login scene (FUN_1417e25a0(0x6200009)) and the
     /// box shows the error's reason and its code (<see cref="Ms2.Ui.FrontEndConnection.Disconnected"/>); the next login
     /// connects again. The login scene is not built again when it is already up.
     /// </summary>
     void LoginConnectionLost(int code)
     {
-        if (Current is not (State.Login or State.Lobby or State.Create)) return;
-        Net.LiveSession.Instance?.ResetSessionCaches();
+        if (losingLogin || Current is not (State.Login or State.Lobby or State.Create)) return;
+        losingLogin = true;   // the reset closes the shown boxes, and a failed start's box answers its close (StartAgain)
+        try { Net.LiveSession.Instance?.ResetSessionCaches(); }
+        finally { losingLogin = false; }
         string text = Ms2.Ui.FrontEndConnection.DisconnectedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
         GD.Print($"flow: the login connection was lost (socket error {code}): to the login scene, box '{text}'");
         if (Current != State.Login) Go(State.Login);
@@ -803,7 +821,9 @@ public partial class GameFlow : Node
     async void ManageLive(CharacterIdCommand command, string sn)
     {
         var entry = Session.List().FirstOrDefault(c => c.User.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture) == sn);
-        var m = entry != null && Net.LiveSession.Instance is { Busy: false } live ? await live.ManageAsync(command, entry) : null;
+        var live = entry != null && Net.LiveSession.Instance is { Busy: false } l ? l : null;
+        var m = live != null ? await live.ManageAsync(command, entry) : null;
+        if (m == null && live != null && LostWithLogin(live)) return;
         if (GetTree().CurrentScene is not CharacterListScene { Controller: { } dialog }) return;
         if (m == null) { dialog.DeleteUnanswered(); return; }
         Ui.MessageBoxLayer.Ensure(this);
@@ -825,10 +845,11 @@ public partial class GameFlow : Node
     /// (<see cref="LoginConnectionLost"/>, raised by the session).
     /// <para>Chosen here, where the client has no such end: after a clean close of the login connection the client queues
     /// the request and waits for ever (EnterGame returns 1, gamesocket.cpp SendPacket keeps it pending), and with no
-    /// LoginToGame answer it waits too; the port pops the list up instead, so the list never stays without input. A move
-    /// refusal from the game server, or a game connection lost before the field, comes when the client is already past
-    /// the list (its field load began with the LoginToGame); here the list is still up, so the move error's box shows and
-    /// the list pops up.</para>
+    /// LoginToGame answer it waits too. A game connect that fails, a move refusal from the game server, or a game connection
+    /// lost before the field, comes when the client is already past the list: it closed the login socket itself, retries the
+    /// game server five times and ends the process (CSceneStateMulti::OnUpdate, scenestatemulti.cpp:393-424). Here the list is
+    /// still up, so the reason's box shows and then <see cref="StartAgain"/> decides: the list pops up when the login
+    /// connection still answers, else the connection-lost box on the login scene.</para>
     /// </summary>
     async void EnterLive(Net.LiveSession live, CharacterEntry chosen)
     {
@@ -854,18 +875,15 @@ public partial class GameFlow : Node
                 Ui.MessageBoxLayer.Ensure(this);
                 string text = Ms2.Ui.FrontEndConnection.ConnectFailedWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.Common);
                 GD.Print($"flow: the game connect failed (socket error {r.Code}): box '{text}'");
-                Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(text, 0, (_, _) => { StartFailed(); return true; });
+                Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(text, 0, (_, _) => { StartAgain(live); return true; });
                 return;
             }
             case Net.LiveSession.EnterEnd.MoveRefused:
                 Ui.MessageBoxLayer.Ensure(this);
-                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
-                StartFailed();
+                Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(Ms2.Ui.FieldMoveError.TextWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, (_, _) => { StartAgain(live); return true; });
                 return;
-            case Net.LiveSession.EnterEnd.Dropped when r.Code != 0:
-                return;   // the session raises LoginConnectionLost: the login scene and its box
             default:
-                StartFailed();
+                StartAgain(live, r.Code);
                 return;
         }
     }
@@ -881,11 +899,19 @@ public partial class GameFlow : Node
         if (Net.LiveSession.Instance is not { } live) return;
         while (live.Busy) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var a = await live.RenameAsync(characterId, name);
+        if (a == null && LostWithLogin(live)) return;
         if (GetTree().CurrentScene is not CharacterListScene { Controller: { } dialog } list) return;
         Ui.MessageBoxLayer.Ensure(this);
         if (a?.List != null) { list.ReplaceList(); return; }
         if (a?.NameChanged is { } m) { dialog.OnNameChanged(m.Error, m.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture), m.Name); return; }
         dialog.RenameCancelled();
+    }
+
+    /// <summary>After a start that did not enter: the list takes input again when the login connection still answers, else the
+    /// lost connection's box on the login scene (<see cref="LostWithLogin"/>).</summary>
+    void StartAgain(Net.LiveSession live, int code = 0)
+    {
+        if (!LostWithLogin(live, code)) StartFailed();
     }
 
     /// <summary>ShowPopup on the character list, when it is still the scene: the list takes input again.</summary>
@@ -910,6 +936,7 @@ public partial class GameFlow : Node
                 // the page answers first (failCreate, state 1, a name error into the name box); other refusals: a message box
                 if (!CharacterCreateScene.CreateFailed(r.Kind, text)) ShowNotice(text);
             }
+            else LostWithLogin(live);
             return;
         }
         Ms2.Ui.Hud.MessageBoxQueue.Next();   // vfunc_79: the create answer closes the name box (FUN_14151f200)
