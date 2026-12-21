@@ -464,6 +464,10 @@ public sealed class UiAssets
         return found;
     }
 
+    /// <summary>The colour part of a Kenney glyph (<see cref="Ms2.Ui.PadPrompts.KenneyAccentResource"/>, a d-pad's red arm), drawn
+    /// over the glyph when it takes a dark label's colour; null for a glyph without one. Once per text image, not per frame.</summary>
+    public Texture2D KenneyAccent(string name) => Ms2.Ui.PadPrompts.KenneyAccentResource(name) is { } file ? ProjectTexture(file) : null;
+
     // the atlas file, not its texture: the lookup must not keep an atlas no node draws (see Atlas)
     readonly Dictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
 

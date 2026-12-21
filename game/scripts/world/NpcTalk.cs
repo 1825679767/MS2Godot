@@ -820,11 +820,29 @@ public sealed partial class NpcTalk : Node
         player.Input2 = Vector2.Zero;
         if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
         // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
+        PadShotKeys();
         var model = TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup);
         window = new MovieDialog(ui, side, model, size);
         layer.AddChild(window);
         Talks++;
         GD.Print($"talk npc {row.Id} {row.Name}{(npc == null ? " (without an npc)" : "")}: script {script.Id} ({script.Contents.Count} page(s)), illust {row.Illust}");
+    }
+
+    /// <summary>A shot's pad (<c>--pad-shot KIND</c>, the offline field has no HUD scene to set it): the pad option on, the pad kind
+    /// every prompt reads and the popup's key table (with the pad icons wired) as the game's, so the talk's buttons name the pad's keys.</summary>
+    void PadShotKeys()
+    {
+        var args = TestHooks.Args();
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (args[i] == Flag.PAD_SHOT && int.TryParse(args[i + 1], out int kind))
+            {
+                GameOptionHost.ShotPadKind = kind;
+                GameOptions.GamePad.Use = true;
+                Ms2.Ui.KeyTable.Game ??= PopupModel().Keys;
+                Ms2.Ui.KeyTable.GamepadUse ??= static () => GameOptions.GamePad.Use;
+                Ms2.Ui.KeyTable.Game.LoadDefaultPadKeysIfUnset(kind);
+                return;
+            }
     }
 
     /// <summary>Maple2's NpcTalkHandler.HandleQuest for the sandbox: NpcTalk mode 7 opens the quest's script for this npc.</summary>

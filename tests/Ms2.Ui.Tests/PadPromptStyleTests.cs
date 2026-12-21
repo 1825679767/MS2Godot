@@ -654,4 +654,74 @@ public class PadPromptStyleTests
         Assert.That(least, Is.EqualTo(0));
         Assert.That(sink, Is.EqualTo("ok"));
     }
+
+    // A glyph beside a dark or mid grey label (the Close / Next labels on the grey and yellow dialog buttons: #303030 up, #000000 down, #909090 disabled, as
+    // the movies give them, GamepadPromptTests) is drawn in the label's colour; one beside a light label (the HUD hints on dark ground: white, #bdff64,
+    // #aaaaaa) stays white like the pack's art. The tint costs nothing per draw, the same texture is used
+    [TestCase(0x30, 0x30, 0x30, true)]
+    [TestCase(0x00, 0x00, 0x00, true)]
+    [TestCase(0x90, 0x90, 0x90, true)]
+    [TestCase(0x8c, 0x8c, 0x8c, true)]
+    [TestCase(0xaa, 0xaa, 0xaa, false)]
+    [TestCase(0xa6, 0xa6, 0xa6, false)]
+    [TestCase(0xff, 0xff, 0xff, false)]
+    [TestCase(0xbd, 0xff, 0x64, false)]
+    [TestCase(0xff, 0xe6, 0x33, false)]
+    public void AGlyphBesideDarkTextTakesTheTextColour(int r, int g, int b, bool follows)
+    {
+        Assert.That(PadPrompts.GlyphFollowsText(r / 255f, g / 255f, b / 255f), Is.EqualTo(follows));
+    }
+
+    // A glyph with a coloured part (the d-pad's red pressed arm, the one non-white fill of the set) has it as a file of its own under accent/: those paths
+    // alone, on the same canvas, imported at the glyph's size, so a glyph drawn in a dark label's colour gets its red arm back over the tinted body;
+    // an all-white glyph has none
+    [Test]
+    public void EveryColouredGlyphHasItsColourPartAtTheGlyphsSize()
+    {
+        var path = new System.Text.RegularExpressions.Regex("<path [^>]*fill=\"#([0-9A-Fa-f]{6})\"[^>]*/>");
+        int coloured = 0;
+        var accents = new HashSet<string>();
+        foreach (var (layout, folder) in PadPrompts.KenneyLayouts)
+            foreach (string file in System.IO.Directory.GetFiles(KenneyDirOnDisk(folder), "*.svg"))
+            {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(file), name = $"export_icon_key_{layout}_{stem}";
+                string svg = System.IO.File.ReadAllText(file);
+                var parts = path.Matches(svg).Where(m => !m.Groups[1].Value.Equals("FFFFFF", StringComparison.OrdinalIgnoreCase)).Select(m => m.Value).ToList();
+                Assert.That(PadPrompts.IsKenney(name), Is.True, name);
+                string accent = PadPrompts.KenneyAccentResource(name);
+                if (parts.Count == 0) { Assert.That(accent, Is.Null, $"{folder}/{stem}: all white"); continue; }
+                coloured++;
+                Assert.That(accent, Is.EqualTo($"res://ui/pad_prompts/accent/{folder}/{stem}.svg"));
+                string onDisk = System.IO.Path.Combine(KenneyDirOnDisk("accent"), folder, stem + ".svg");
+                accents.Add(onDisk);
+                string part = System.IO.File.ReadAllText(onDisk);
+                Assert.That(path.Matches(part).Select(m => m.Value), Is.EqualTo(parts), $"{folder}/{stem}: the coloured paths alone");
+                Assert.That(part.Substring(0, part.IndexOf('>')), Is.EqualTo(svg.Substring(0, svg.IndexOf('>'))), $"{folder}/{stem}: the same canvas");
+                string import = System.IO.File.ReadAllText(onDisk + ".import");
+                Assert.That(import, Does.Contain($"svg/scale={PadPrompts.KenneySize / 64.0:0.0###}").And.Contain($"source_file=\"{accent}\""), onDisk + ".import");
+            }
+        Assert.That(coloured, Is.EqualTo(20), "the four d-pad glyphs of the five styles that draw their own");
+        var shipped = System.IO.Directory.GetFiles(KenneyDirOnDisk("accent"), "*.svg", System.IO.SearchOption.AllDirectories);
+        Assert.That(shipped, Is.EquivalentTo(accents), "no colour part without its glyph");
+        Assert.That(System.IO.Directory.GetFiles(KenneyDirOnDisk("accent"), "*.svg.import", System.IO.SearchOption.AllDirectories).Length, Is.EqualTo(shipped.Length));
+        Assert.That(PadPrompts.IsKenney("export_icon_key_xbox_a"), Is.False, "a data glyph");
+        Assert.That(PadPrompts.KenneyAccentResource("export_icon_key_xbox_dup"), Is.Null, "a data glyph");
+    }
+
+    // The text image's test for a Kenney glyph runs per image box; it makes no path string
+    [Test]
+    public void TheKenneyNameTestAllocatesNothing()
+    {
+        const string name = "export_icon_key_kps_playstation_button_cross";
+        bool sink = PadPrompts.IsKenney(name);
+        long least = long.MaxValue;
+        for (int i = 0; i < 5; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 0; k < 100; k++) sink &= PadPrompts.IsKenney(name);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.EqualTo(0));
+        Assert.That(sink, Is.True);
+    }
 }
