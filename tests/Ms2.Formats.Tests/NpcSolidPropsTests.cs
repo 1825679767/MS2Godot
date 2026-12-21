@@ -43,6 +43,8 @@ public class NpcSolidPropsTests
             Assert.That(row.CapsuleRadius * 2, Is.GreaterThan(box.Width), kfm + ": the row's capsule is wider than the model (the reason for the box)");
             checkedModels++;
         }
+        if (checkedModels == 0 && !Ms2.Ui.LobbyFeatures.IsEnabledByName(packs, "GemStoneJewelBox_01"))
+            Assert.Ignore("the chests' feature (GemStoneJewelBox_01) is off in this data set, so its table loads no row of either model");
         Assert.That(checkedModels, Is.GreaterThan(0), "no row of either model in this data");
     }
 
@@ -57,7 +59,10 @@ public class NpcSolidPropsTests
         TestContext.Out.WriteLine($"{DataSets.Var}: rows 11004216 / 11004449: " + string.Join(", ", table.Rows.Where(r => r.Id is 11004216 or 11004449).Select(r => $"{r.Id} kfm '{r.Kfm}'")));
         TestContext.Out.WriteLine($"{DataSets.Var}: solid rows {string.Join(", ", ids)}");
         // the GMS2 data has no Lumina cube rows (its table ends at the Stellar Chest's two)
-        int[] want = DataSets.Name == "gms2" ? new[] { 11004215, 11004448 } : new[] { 11004215, 11004216, 11004448, 11004449 };
+        // and a later GMS2 build turns the chests' feature (GemStoneJewelBox_01) off, so its table loads neither
+        int[] want = DataSets.Name == "gms2"
+            ? (Ms2.Ui.LobbyFeatures.IsEnabledByName(packs, "GemStoneJewelBox_01") ? new[] { 11004215, 11004448 } : Array.Empty<int>())
+            : new[] { 11004215, 11004216, 11004448, 11004449 };
         Assert.That(ids, Is.EqualTo(want));
     }
 

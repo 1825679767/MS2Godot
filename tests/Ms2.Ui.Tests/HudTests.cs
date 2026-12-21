@@ -2918,7 +2918,11 @@ public partial class HudTests
         TestContext.WriteLine("m_fieldname with spot: " + string.Join(" | ", fishing));
         Assert.That(string.Join(" ", fishing), Does.Contain("Freshwater").And.Contain("Beginner I"));
         Assert.That(m.Tables.Fishing.Grade(0), Is.EqualTo(1));
-        Assert.That(m.Tables.Fishing.Grade(80), Is.EqualTo(2));
+        // the grade thresholds are the data set's (mastery.xml type 1): the second grade starts at Value(2), one below it is still the first
+        var secondGrade = m.Tables.Fishing.Value(2);
+        Assert.That(secondGrade, Is.EqualTo(DataSets.IsLaterGms2Build(packs) ? 200u : 80u), "mastery.xml type 1: the second grade starts at 80 (at 200 on the later GMS2 build)");
+        Assert.That(m.Tables.Fishing.Grade(secondGrade - 1), Is.EqualTo(1));
+        Assert.That(m.Tables.Fishing.Grade(secondGrade), Is.EqualTo(2));
     }
 
     [Test]

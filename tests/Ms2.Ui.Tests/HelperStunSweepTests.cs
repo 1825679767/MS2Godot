@@ -21,6 +21,7 @@ public class HelperStunSweepTests
     [DataCase("MS2_GMS2_DATA", 355, 268, "1 255, 2 19, 3 28, 4 6, 5 2, 6 9, 7 12, 8 2, 99 22")]
     public void EveryStunLevelShutsTheMountsAndTheGuidesKeys(string variable, int levels, int effects, string byValue)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS counts pin the KMS additional-effect table");
         var packs = TestData.Packs(RcGap.Data(variable));
         var rows = new List<AdditionalLevelData>();
         var ids = new HashSet<uint>();

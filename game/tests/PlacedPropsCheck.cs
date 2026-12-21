@@ -89,7 +89,7 @@ public partial class PlacedPropsCheck : Node3D
         var flats = new FlatLibrary(packs);
         var map = FieldMap.Load(packs, flats, MapName);
         var assets = AssetIndex.For(packs);
-        AddChild(cam = new Camera3D());
+        AddChild(cam = new Camera3D { Compositor = Ms2Bloom.GammaOut() });   // the game's gamma conversion for views without bloom (GammaGuard)
         // point the camera at the plot cells so OffscreenAnimation keeps the placed props in view while testing playback
         cam.GlobalPosition = new Vector3(-750f, 600f, 1500f);
         cam.LookAt(new Vector3(-750f, 150f, 750f), Vector3.Up);

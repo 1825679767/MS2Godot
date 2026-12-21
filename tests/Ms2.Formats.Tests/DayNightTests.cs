@@ -175,6 +175,8 @@ public class DayNightTests
         TestContext.Progress.WriteLine($"{variable}: {taken.Count} of {fields} fields; by continent "
             + string.Join(", ", taken.GroupBy(f => f.ContinentCode).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
             + "; by map type " + string.Join(", ", taken.GroupBy(f => f.MapType).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
+        // the later GMS2 build (Steam depot) takes 149: its feature list gates more fields off
+        if (DataSets.IsLaterGms2Build(packs)) atLeast = 140;
         Assert.That(taken.Count, Is.GreaterThan(atLeast));
         Assert.That(taken.Select(f => f.Id), Does.Contain(2000001));                         // Tria
         Assert.That(taken.All(f => f.MapType is 1 or 2 or 4 && f.ContinentCode != 202), Is.True);

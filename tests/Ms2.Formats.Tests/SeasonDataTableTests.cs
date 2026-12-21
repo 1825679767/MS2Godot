@@ -87,8 +87,17 @@ public class SeasonDataTableTests
         {
             // GMS2 table/na/seasondata_guildpvp.xml ships a single blank template <Season seasonID="" .../> row (id 0);
             // table/na/seasondata_pvp.xml carries the populated PvP seasons (54 rows, ids 1..54).
-            Assert.That(t.Count, Is.EqualTo(1));
-            Assert.That(t.All.All(s => s.Id == 0 && s.Grades.Length == 7));
+            // the later GMS2 build fills it (49 seasons): then every row has an id, as the KR table's
+            if (DataSets.IsLaterGms2Build(packs))
+            {
+                Assert.That(t.Count, Is.EqualTo(49));
+                Assert.That(t.All.All(s => s.Id > 0 && s.Grades.Length == 7), "a filled guild PvP table");
+            }
+            else
+            {
+                Assert.That(t.Count, Is.EqualTo(1));
+                Assert.That(t.All.All(s => s.Id == 0 && s.Grades.Length == 7));
+            }
             var pvp = new SeasonDataTable(packs, "PvP", strings);
             Assert.That(pvp.Count, Is.GreaterThan(0));
             Assert.That(pvp.All.All(s => s.Id > 0 && s.Grades.Length == 7));

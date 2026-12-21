@@ -40,7 +40,7 @@ public class GraphicOptionShadowTests
         var t = GraphicOptionTable.Parse(XDocument.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/graphicoption.xml")).TrimStart('﻿')));
         Assert.That(t.ShadowOption(GraphicOptionTable.MapObject), Is.EqualTo(2));
         Assert.That((t.ShadowOptionOffset(GraphicOptionTable.MyPC), t.ShadowOption(GraphicOptionTable.MyPC)), Is.EqualTo((1, 3)));
-        Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria").ShadowOptionHighLevel, Is.EqualTo(0));
+        Assert.That(FieldData.FindById(packs, 2000001).ShadowOptionHighLevel, Is.EqualTo(0));
         // KMS table/fielddata.xml id 61000023 (61000023_ME) sets <shadow optionHighLevel="3"/>;
         // GMS2 map/61000023.xml has <shadow intensity="0.3" simpleshadow="0.5"/> (searched all 1686 map/*.xml files
         // and all 115322 entries in GMS2 Xml.m2d for optionHighLevel: 0 matches; <shadow> only has intensity/simpleshadow).

@@ -322,7 +322,7 @@ public class DungeonRoomTableTests
         var data = DataSets.Dir();
         using var packs = new PackSet(data);
         var t = new DungeonRoomTable(packs, new ClientConstants(System.Array.Empty<KeyValuePair<string, string>>()));
-        Assert.That(t.RoomCount, Is.GreaterThan(100));
+        Assert.That(t.RoomCount, Is.GreaterThan(DataSets.IsLaterGms2Build(packs) ? 40 : 100));   // 101 rows in the 2021 set; the later build has 141 rows and its feature list turns most off (45 load)
         Assert.That(t.RoomList.All(r => r.Id != 0));
         Assert.That(t.RoomList.Select(r => r.Id), Is.Ordered);
         Assert.That(t.GetGroupRooms(1), Is.Ordered.Using(DungeonRoomData.Order));
