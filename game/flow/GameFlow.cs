@@ -506,6 +506,7 @@ public partial class GameFlow : Node
     void Change(string path)
     {
         GameTts.Stop();
+        GameOptions.ApplyPendingLanguage();   // ours: a language chosen in the field is used from the next scene on
         GetTree().ChangeSceneToFile(path);
     }
 
@@ -919,10 +920,12 @@ public partial class GameFlow : Node
     }
 
     Func<string, string> commonStrings;
+    string commonStringsLanguage;
     Func<string, string> CommonStrings()
     {
-        if (commonStrings != null) return commonStrings;
-        try { var packs = PackSet.Shared(Settings.DataDir); commonStrings = new GameStrings(packs, GameOptions.StringLanguage).Common(); }
+        if (commonStrings != null && commonStringsLanguage == GameOptions.StringLanguage) return commonStrings;
+        commonStringsLanguage = GameOptions.StringLanguage;
+        try { var packs = PackSet.Shared(Settings.DataDir); commonStrings = new GameStrings(packs, commonStringsLanguage).Common(); }
         catch (Exception ex) { GD.PushWarning("flow strings: " + ex.Message); commonStrings = _ => null; }
         return commonStrings;
     }

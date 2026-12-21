@@ -148,7 +148,12 @@ public partial class LoginScene : Control
     /// OpenDialog(0x4ef3), simple in this scene (0x6200009).</summary>
     void OpenGameOption()
     {
-        if (options == null) AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Login)));
+        if (options == null)
+        {
+            AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Login)));
+            // ours: a language switch builds the login screen again in the new language
+            options.Host.ReloadForLanguage = () => { if (IsInstanceValid(this) && IsInsideTree()) GetTree().ReloadCurrentScene(); };
+        }
         options.Open();
     }
 

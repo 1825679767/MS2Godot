@@ -18,6 +18,7 @@ namespace Ms2Godot.Tests;
 ///  4c. The pick leaves the options file alone (still no file, FromDefault still true): the game's first-run display setup follows it.
 ///  4d. A game pad's A on the focused button confirms.
 ///  5. --language wins with no pick (second run of the scene, "--pick-phase arg").
+///  6. Ours: the Language tab switches without a restart (<see cref="SwitchWithoutRestart"/>).
 /// MS2_LANGPICK_SHOTS=<dir>: also saves the pick panel of each data set as a picture.
 /// </summary>
 public partial class LanguagePickCheck : Node
@@ -146,6 +147,7 @@ public partial class LanguagePickCheck : Node
         Expect(!GameOptions.LanguagePickNeeded && GameOptions.Language == 6, $"a Language tab change sticks (language {GameOptions.Language})");
         Use(kms);
         Expect(GameOptions.Language == 0, "...and KMS stays Korean");
+        SwitchWithoutRestart();
 
         // 4. no pick of its own: a file holding Korean on GMS2 asks
         File.Delete(PickFile);
@@ -182,6 +184,47 @@ public partial class LanguagePickCheck : Node
         Expect(!File.Exists(GameOptions.FilePath), "the pick wrote no options file");
         Expect(!GameOptions.LanguagePickNeeded && GameOptions.Language == 5 && GameOptions.StringLanguage == "de" && GameOptions.Voice != 0,
             $"...and GameFlow's Load keeps the pick (language {GameOptions.Language})");
+    }
+
+    /// <summary>6. Ours: the options' Language tab without a restart. In the field the language waits for the next scene change
+    /// (SwitchLanguageLater, ApplyPendingLanguage); login and character select switch at once (SwitchLanguageNow), and the
+    /// session layers' UiAssets follow. The voice stays, a language the data does not offer is refused, a reload drops a
+    /// waiting one, and our own keys have text in every language.</summary>
+    void SwitchWithoutRestart()
+    {
+        Use(gms2);   // Portuguese, from the Language tab step
+        int voice = GameOptions.Voice, raised = 0;
+        Action count = () => raised++;
+        GameOptions.LanguageSwitched += count;
+        try
+        {
+            var packs = Ms2.Formats.Pack.PackSet.Shared(gms2);
+            var shared = Ui.UiAssets.Shared(packs);
+            Expect(GameOptions.SwitchLanguageLater(5) && GameOptions.PendingLanguage == 5 && GameOptions.Language == 6 && raised == 0,
+                $"later: German waits, Portuguese in use (pending {GameOptions.PendingLanguage}, language {GameOptions.Language})");
+            Expect(GameOptions.SwitchLanguageLater(6) && GameOptions.PendingLanguage == -1, "choosing the language in use drops the waiting one");
+            GameOptions.SwitchLanguageLater(5);
+            Expect(GameOptions.ApplyPendingLanguage() && GameOptions.Language == 5 && GameOptions.StringLanguage == "de"
+                && GameOptions.PendingLanguage == -1 && raised == 1, $"the next scene: German (language {GameOptions.Language}, raised {raised})");
+            Expect(shared.Language == "de", "the session layers' strings follow: " + shared.Language);
+            Expect(!GameOptions.ApplyPendingLanguage() && raised == 1, "nothing waits after the apply");
+            Expect(GameOptions.SwitchLanguageNow(2) && GameOptions.StringLanguage == "en" && raised == 2 && shared.Language == "en",
+                $"now: English (raised {raised}, shared {shared.Language})");
+            Expect(!GameOptions.SwitchLanguageNow(0) && !GameOptions.SwitchLanguageLater(0) && GameOptions.Language == 2,
+                "Korean is not offered by the GMS2 data: refused");
+            Expect(GameOptions.Voice == voice, $"the voice of the start stays ({GameOptions.Voice}, was {voice})");
+            foreach (int lang in GameOptions.OfferedLanguages)
+            {
+                GameOptions.SwitchLanguageNow(lang);
+                string key = Ms2.Formats.Options.LanguageOptionPage.LanguageNextSceneKey;
+                string text = new Ui.UiAssets(packs).Str(key);
+                Expect(!string.IsNullOrEmpty(text) && text != key, $"our notice has text in {GameOptions.StringLanguage}");
+            }
+            GameOptions.SwitchLanguageLater(5 == GameOptions.Language ? 6 : 5);
+            Use(gms2);
+            Expect(GameOptions.PendingLanguage == -1 && GameOptions.Language == 6, $"a reload drops the waiting language and reads the file's ({GameOptions.Language})");
+        }
+        finally { GameOptions.LanguageSwitched -= count; }
     }
 
     async Task Shot(string dir, string name)
