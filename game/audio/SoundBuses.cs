@@ -43,6 +43,7 @@ public static class SoundBuses
         mix.SetBackgroundVolume(Settings.BgVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
+        ApplySpatialAudio();
     }
 
     /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume and background volume scale) on the buses when it
@@ -93,6 +94,19 @@ public static class SoundBuses
     {
         SoundMix.Shared.SetBackgroundVolume(Settings.BgVolume);
         Sync();
+    }
+
+    /// <summary>The engine setting <see cref="Settings.HeadphoneSpatialAudio"/> drives (our engine patch 0039; an engine
+    /// without it ignores the key).</summary>
+    public const string SpatialAudioSetting = "audio/general/headphone_spatial_audio";
+
+    /// <summary>Puts <see cref="Settings.HeadphoneSpatialAudio"/> on the engine: the 3D players pick it up on their next
+    /// update, and the cues ramp in or out over one mix block. Main thread only.</summary>
+    public static void ApplySpatialAudio()
+    {
+        bool on = Settings.HeadphoneSpatialAudio;
+        if (ProjectSettings.GetSetting(SpatialAudioSetting, false).AsBool() == on) return;
+        ProjectSettings.SetSetting(SpatialAudioSetting, on);
     }
 
     /// <summary>The gain a bus applies now (0 when muted): for the live check's log.</summary>

@@ -580,7 +580,7 @@ public class GameOptionTests
             Assert.That(commTabY + Rt.ToNumber(h.Get(box, "y")), Is.InRange(0, 505), $"scrolling brings {ctrl} into view");
         }
 
-        // Sound (option 2): scrolls to bg_volume at bottom
+        // Sound (option 2): scrolls to the headphone row at the bottom
         Select(2);
         var soundTab = h.Invoke(h.Entity, "getTabComponent", 7);
         Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Sound");
@@ -590,6 +590,9 @@ public class GameOptionTests
         var bgVolNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bgVolume"), -1);
         Assert.That(bgVolNote, Is.Not.Null, "m_bgVolumeNote present on Sound");
         Assert.That(soundTabY + Rt.ToNumber(h.Get(bgVolNote, "y")), Is.InRange(0, 510), "scrolling brings m_bgVolumeNote into view");
+        var spatialNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_headphoneSpatialAudio"), -1);
+        Assert.That(spatialNote, Is.Not.Null, "m_headphoneSpatialAudioNote present on Sound");
+        Assert.That(soundTabY + Rt.ToNumber(h.Get(spatialNote, "y")), Is.InRange(0, 510), "scrolling brings m_headphoneSpatialAudioNote into view");
 
         Assert.That(h.RT.Errors, Is.Empty);
     }

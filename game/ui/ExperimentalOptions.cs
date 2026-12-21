@@ -61,6 +61,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "streamer_mode" => "privacy",
         var k when Settings.IsMovementOption(k) => "movement",
         "update_check" => "updates",
+        "headphone_spatial_audio" => "sound",
         "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" => "camera",
         "ground_snap" => "movement",
         "ceiling_bump" => "movement",
@@ -107,6 +108,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "minimap_tab_toggle" => Settings.MinimapTabToggle,
         "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
         "window_edge_snap" => Settings.WindowEdgeSnap,
+        "headphone_spatial_audio" => Settings.HeadphoneSpatialAudio,
         "original_reward_toasts" => Settings.OriginalRewardToasts,
         "world_map_zoom_glide" => Settings.WorldMapZoomGlide,
         "msgbox_close_fade" => Settings.MsgBoxCloseFade,
@@ -228,6 +230,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
             case "window_edge_snap":
                 Settings.WindowEdgeSnap = on;
+                break;
+            case "headphone_spatial_audio":
+                Settings.HeadphoneSpatialAudio = on;
+                SoundBuses.ApplySpatialAudio();
                 break;
             case "original_reward_toasts":
                 Settings.OriginalRewardToasts = on;
@@ -443,6 +449,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfMinimapWheelZoom() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_MINIMAP_WHEEL_ZOOM).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "headphone_spatial_audio")
+        {
+            return Settings.SourceOfHeadphoneSpatialAudio() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_HEADPHONE_SPATIAL_AUDIO).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };

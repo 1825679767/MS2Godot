@@ -272,6 +272,7 @@ public class GameOptionDialogTests
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
                 "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "menu_button_labels" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "talk_fast" or "system_cursor" or "tooltip_delay" or "streamer_mode"
+                    or "headphone_spatial_audio"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -903,6 +904,30 @@ public class GameOptionDialogTests
         Assert.That(iface.Value("window_edge_snap"), Is.False);
         Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
         Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SoundTabHeadphoneSpatialAudioDefaultsOffAndSaves()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var sound = d.ExtrasOf(OwnOptionTab.Sound);
+        d.Call("OnOpenTab", 7);
+        d.Call("OnTabInit", 7);
+
+        Assert.That(ExperimentalOptionPage.TabOf("headphone_spatial_audio"), Is.EqualTo(OwnOptionTab.Sound));
+        Assert.That(page.Has("headphone_spatial_audio"), Is.False, "headphone_spatial_audio belongs on the Sound tab, not Experimental");
+        Assert.That(sound.Has("headphone_spatial_audio"), Is.True);
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
+        Assert.That(h.T.Selected["m_headphoneSpatialAudio"], Is.False);
+
+        h.T.Selected["m_headphoneSpatialAudio"] = true;
+        d.Call("OnSave");
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.True);
+
+        d.ResetPages(0);
+        d.Call("OnSave");
+        Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
     }
 
     [Test]
@@ -2733,6 +2758,8 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
         Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
         Assert.That(reloadBody, Does.Contain("windowEdgeSnap = null;"), "ReloadFromDisk clears cached window_edge_snap");
+        Assert.That(reloadBody, Does.Contain("headphoneSpatialAudio = null;"), "ReloadFromDisk clears cached headphone_spatial_audio");
+        Assert.That(reloadBody, Does.Contain("SoundBuses.ApplySpatialAudio();"), "ReloadFromDisk re-applies headphone_spatial_audio live");
         Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
         Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
         Assert.That(reloadBody, Does.Contain("worldMapZoomGlide = null;"), "ReloadFromDisk clears cached world_map_zoom_glide");
@@ -2851,6 +2878,7 @@ public class GameOptionDialogTests
             ["rt_ao"] = OwnOptionTab.Graphics,
             // Sound
             ["bg_volume"] = OwnOptionTab.Sound,
+            ["headphone_spatial_audio"] = OwnOptionTab.Sound,
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
@@ -2967,7 +2995,7 @@ public class GameOptionDialogTests
         // Verify section header order per tab
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
-        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio", "Headphones" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "NPC talk", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));

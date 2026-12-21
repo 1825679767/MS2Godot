@@ -996,6 +996,26 @@ public static class Settings
     }
 
     /// <summary>
+    /// Headphone spatial audio: positional sounds get an interaural time delay and a far-ear head shadow from a spherical
+    /// head model, on stereo output only (the engine's <c>audio/general/headphone_spatial_audio</c>). Off by default; off
+    /// leaves the mix as it was. <c>MS2_HEADPHONE_SPATIAL_AUDIO=1</c>, or <c>[sound] headphone_spatial_audio=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool HeadphoneSpatialAudio
+    {
+        get => headphoneSpatialAudio ??= Flag("MS2_HEADPHONE_SPATIAL_AUDIO", "sound", "headphone_spatial_audio", false);
+        set => headphoneSpatialAudio = value;
+    }
+    static bool? headphoneSpatialAudio;
+
+    /// <summary>Where <see cref="HeadphoneSpatialAudio"/> comes from: MS2_HEADPHONE_SPATIAL_AUDIO env, res://local.cfg [sound], or player.</summary>
+    public static Source SourceOfHeadphoneSpatialAudio()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_HEADPHONE_SPATIAL_AUDIO"))) return Source.Environment;
+        return SourceOfCfgFlag("sound", "headphone_spatial_audio");
+    }
+
+    /// <summary>
     /// Window open/close animation speed preset: Classic (240 ms / 100 ms, default), Snappy (120 ms / 50 ms), or Instant (0 ms).
     /// <c>MS2_WINDOW_ANIMATION</c> or <c>[ui] window_animation</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
     /// </summary>
@@ -1713,6 +1733,7 @@ public static class Settings
         bgFrameLimitOn = null;
         bgFrameLimit = null;
         bgVolume = null;
+        headphoneSpatialAudio = null;
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
@@ -1790,6 +1811,7 @@ public static class Settings
         global::Ms2Godot.HdrOutput.Apply();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
+        SoundBuses.ApplySpatialAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
