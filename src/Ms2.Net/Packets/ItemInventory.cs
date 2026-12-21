@@ -36,7 +36,7 @@ public abstract record ItemMessage {
 
     public static ItemMessage Read(ByteReader r, Func<long, EquipItem> find, ProtocolProfile profile) {
         int mode = r.ReadByte();
-        bool gms2 = profile.IsGms2;
+        bool gms2 = profile.IsGms2, ext = profile.ExtendedValues;
         if (gms2) mode = mode switch { 7 => 6, 8 => 7, 10 => 8, 12 => 10, 13 => 11, 14 => 12, 15 => 13, 16 => 14, <= 3 => mode, _ => 100 + mode };
         switch (mode) {
             case 0: return new Add(ItemReader.ReadInventory(r, profile, true));
@@ -45,10 +45,10 @@ public abstract record ItemMessage {
             case 3: return new Move(r.ReadLong(), r.ReadShort(), r.ReadLong(), r.ReadShort());
             case 6: return new Load(ItemList(r, profile));
             case 7: { long uid = r.ReadLong(); int arg = r.ReadInt(); return new NotifyNew(uid, arg, r.ReadUnicodeString()); }
-            case 8: { int tab = r.ReadInt(); if (tab < 0) { r.ReadShort(); return new LoadTab(tab, new List<EquipItem>()); } var l = ItemList(r, profile); return new LoadTab(gms2 ? Gms2InventoryTab.FromWire(tab) : tab, l); } // FUN_141715860 returns on a negative tab without reading records
+            case 8: { int tab = r.ReadInt(); if (tab < 0) { r.ReadShort(); return new LoadTab(tab, new List<EquipItem>()); } var l = ItemList(r, profile); return new LoadTab(gms2 ? Gms2InventoryTab.FromWire(tab, ext) : tab, l); } // FUN_141715860 returns on a negative tab without reading records
             case 10: return new ExpandComplete();
-            case 11: { int tab = r.ReadInt(); return new Reset(gms2 ? Gms2InventoryTab.FromWire(tab) : KmsTab(tab)); }
-            case 12: { int tab = r.ReadByte(); int n = r.ReadInt(); return new ExpandCount(gms2 ? Gms2InventoryTab.FromWire(tab) : KmsTab(tab), n); }
+            case 11: { int tab = r.ReadInt(); return new Reset(gms2 ? Gms2InventoryTab.FromWire(tab, ext) : KmsTab(tab)); }
+            case 12: { int tab = r.ReadByte(); int n = r.ReadInt(); return new ExpandCount(gms2 ? Gms2InventoryTab.FromWire(tab, ext) : KmsTab(tab), n); }
             case 13: {
                 int code = r.ReadInt();
                 // GMS2: upstream ItemInventoryPacket.Error writes the code alone; no recorded error carries 40/41
@@ -135,20 +135,27 @@ public static class Gms2InventoryTab {
     /// equipment (8) and any number outside 0-16. The GMS2 client keeps a category 8 (its base slot count @0x140333bb0 reads
     /// bagSlotTabPetEquipCount) but no item reaches it on the GMS2 data (no item file has type 17, the type the tab rule
     /// @0x140344be0 files there) and its tab list (@0x140d87010) has no button for it, so here SetExtraSlots and
-    /// RemoveItemsInCategory ignore it.</summary>
-    public static int FromWire(int tab) => tab switch {
+    /// RemoveItemsInCategory ignore it. With <paramref name="extended"/> (the extended server dialect, whose client adds the
+    /// instrument and score tabs as 17 and 18) those two are the book's <see cref="ItemBook.InstrumentTab"/> and
+    /// <see cref="ItemBook.ScoreTab"/>; on the stock dialect they stay -1.</summary>
+    public static int FromWire(int tab, bool extended = false) => tab switch {
         >= 0 and <= 7 => tab,
         >= 9 and <= 13 => tab - 1,
         14 => ItemBook.SurvivalTab,
         15 or 16 => tab - 2,
+        17 when extended => ItemBook.InstrumentTab,
+        18 when extended => ItemBook.ScoreTab,
         _ => -1,
     };
 
-    /// <summary>The GMS2 wire tab of a client tab 0-15; a number outside them goes as it is.</summary>
+    /// <summary>The GMS2 wire tab of a client tab 0-17; a number outside them goes as it is. The instrument and score tabs only
+    /// exist on the extended dialect, so a stock session never asks for 17 or 18.</summary>
     public static int ToWire(int tab) => tab switch {
         >= 8 and <= 12 => tab + 1,
         13 or 14 => tab + 2,
         ItemBook.SurvivalTab => 14,
+        ItemBook.InstrumentTab => 17,
+        ItemBook.ScoreTab => 18,
         _ => tab,
     };
 }
@@ -279,11 +286,17 @@ public sealed class ItemBook {
     public Func<EquipItem, bool> CanUseItem { get; set; }
     /// <summary>The base slot count of a tab (FUN_140a66510). Without it the slot range and the shrink of SetExtraSlots are not enforced.</summary>
     public Func<int, int> BaseSlots { get; set; }
-    /// <summary>The tabs: the KMS2 client's 15 categories (0-14) and the GMS2 survival tab (<see cref="SurvivalTab"/>).</summary>
-    public const int Tabs = 16;
+    /// <summary>The tabs: the KMS2 client's 15 categories (0-14), the GMS2 survival tab (<see cref="SurvivalTab"/>) and the extended
+    /// dialect's instrument and score tabs (<see cref="InstrumentTab"/>, <see cref="ScoreTab"/>), empty on every other server.</summary>
+    public const int Tabs = 18;
     /// <summary>The GMS2 survival tab (wire 14, the tab rule's property@survival items, @0x140344be0); the KMS2 client has no
     /// such category, and no KMS2 item is filed there.</summary>
     public const int SurvivalTab = 15;
+    /// <summary>The extended dialect's instrument tab (wire 17): its client files a type 10, subtype 20 item of property@category
+    /// "instrument" there (<see cref="Gms2InventoryTab.FromWire"/>).</summary>
+    public const int InstrumentTab = 16;
+    /// <summary>The extended dialect's music score tab (wire 18): its client files every type 12 item there.</summary>
+    public const int ScoreTab = 17;
     /// <summary>After a message that changed the book: the item uid, or 0 when many changed.</summary>
     public event Action<long> Changed;
     public event Action<int, int, int> ErrorReceived;   // code, item id, value
@@ -355,7 +368,7 @@ public sealed class ItemBook {
     /// <summary>Unk_Inventory::AddItem (0x140a5d120): 0 added; 17 duplicate uid or occupied slot; 29 slot out of range. The old item stays on a refusal.</summary>
     public int TryAdd(EquipItem it) {
         if (items.ContainsKey(it.Uid)) return 17;
-        // a tab outside 0-15 (no client tab, Gms2InventoryTab.FromWire) has no cells to check: the item is only kept
+        // a tab outside the book's (no client tab, Gms2InventoryTab.FromWire) has no cells to check: the item is only kept
         if (TabOf != null && it.InventorySlot != -1 && (uint) TabOf(it.Id) < Tabs) {
             int tab = TabOf(it.Id);
             if (BaseSlots != null && (it.InventorySlot < 0 || it.InventorySlot >= BaseSlots(tab) + (extra.TryGetValue(tab, out var e) ? e : 0))) return 29;

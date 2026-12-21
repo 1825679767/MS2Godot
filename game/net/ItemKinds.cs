@@ -84,16 +84,21 @@ public sealed class ItemKinds
 
     bool? pieceTabOn;
 
+    /// <summary><see cref="TabOf(int, bool)"/> in the current server dialect (stock when no server is joined).</summary>
+    public int TabOf(int id) => TabOf(id, Ms2.Net.ServerDialects.Current == Ms2.Net.ServerDialect.Extended);
+
     /// <summary>The inventory tab of an item (CItemData::FUN_14053e530); 7 when the item is unknown (Unk_Inventory::FUN_140a61870).
     /// On the GMS2 data (one file per item) the GMS2 client's own rule (<see cref="Ms2.Ui.Items.ItemData.Gms2InventoryTabOf"/>) in
     /// this client's tab numbers (<see cref="Gms2InventoryTab.FromWire"/>): its survival tab (wire 14, 44 items in the GMS2 data) is
-    /// <see cref="ItemBook.SurvivalTab"/>; its pet equipment tab (wire 8, the file type 17, which no GMS2 item has) is -1.</summary>
-    public int TabOf(int id)
+    /// <see cref="ItemBook.SurvivalTab"/>; its pet equipment tab (wire 8, the file type 17, which no GMS2 item has) is -1. With
+    /// <paramref name="extendedTabs"/> (the extended server dialect) that server's client rule on top
+    /// (<see cref="Ms2.Ui.Items.ItemData.Gms2ExtendedTab"/>), with its instrument and score tabs.</summary>
+    public int TabOf(int id, bool extendedTabs)
     {
         if (Row(id) is not { } r) return 7;
         if (NoPrefixFile(id) && perItem.Get(id)?.Gms2WireTab(pieceTabOn ??= Ms2.Ui.LobbyFeatures.IsEnabled(packs,
-                Ms2.Ui.Items.ItemData.Gms2PieceTabFeature)) is int wire)
-            return Gms2InventoryTab.FromWire(wire);
+                Ms2.Ui.Items.ItemData.Gms2PieceTabFeature), extendedTabs) is int wire)
+            return Gms2InventoryTab.FromWire(wire, extendedTabs);
         switch (r.Type)
         {
             case 1: return r.Skin ? 1 : 0;

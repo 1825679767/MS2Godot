@@ -46,12 +46,61 @@ public class ItemInventoryAnswerTests {
     /// <summary>The GMS2 wire numbers 0-16: survival (14) is the book's tab 15; pet equipment (8) has no client tab.</summary>
     [Test]
     public void Gms2TabsSkipWire8AndKeepSurvivalAsTab15() {
-        Assert.That(ItemBook.Tabs, Is.EqualTo(16));
-        var wire = Enumerable.Range(0, ItemBook.Tabs).Select(Gms2InventoryTab.ToWire).ToArray();
+        var wire = Enumerable.Range(0, ItemBook.InstrumentTab).Select(Gms2InventoryTab.ToWire).ToArray();
         Assert.That(wire, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 14 }));
-        for (int t = 0; t < ItemBook.Tabs; t++) Assert.That(Gms2InventoryTab.FromWire(Gms2InventoryTab.ToWire(t)), Is.EqualTo(t));
+        for (int t = 0; t < ItemBook.InstrumentTab; t++) {
+            Assert.That(Gms2InventoryTab.FromWire(Gms2InventoryTab.ToWire(t)), Is.EqualTo(t));
+            Assert.That(Gms2InventoryTab.FromWire(Gms2InventoryTab.ToWire(t), true), Is.EqualTo(t), "the extended dialect keeps the stock tabs");
+        }
         Assert.That(Gms2InventoryTab.FromWire(14), Is.EqualTo(ItemBook.SurvivalTab));
-        foreach (int w in new[] { 8, 17, -1 }) Assert.That(Gms2InventoryTab.FromWire(w), Is.EqualTo(-1));
+        foreach (int w in new[] { 8, 17, 18, 19, -1 }) Assert.That(Gms2InventoryTab.FromWire(w), Is.EqualTo(-1));
+    }
+
+    /// <summary>The extended dialect's instrument and score tabs: wire 17 and 18 are the book's last two tabs; the stock dialect has
+    /// no client tab for either (FromWire -1, as before).</summary>
+    [Test]
+    public void TheExtendedDialectsWire17And18AreTheInstrumentAndScoreTabs() {
+        Assert.That(ItemBook.Tabs, Is.EqualTo(18));
+        Assert.That((ItemBook.InstrumentTab, ItemBook.ScoreTab), Is.EqualTo((16, 17)));
+        Assert.That(Gms2InventoryTab.ToWire(ItemBook.InstrumentTab), Is.EqualTo(17));
+        Assert.That(Gms2InventoryTab.ToWire(ItemBook.ScoreTab), Is.EqualTo(18));
+        Assert.That(Gms2InventoryTab.FromWire(17, true), Is.EqualTo(ItemBook.InstrumentTab));
+        Assert.That(Gms2InventoryTab.FromWire(18, true), Is.EqualTo(ItemBook.ScoreTab));
+        foreach (int w in new[] { 8, 19, -1 }) Assert.That(Gms2InventoryTab.FromWire(w, true), Is.EqualTo(-1));
+    }
+
+    static ItemMessage Read(byte[] body, ProtocolProfile profile) => ItemMessage.Read(new ByteReader(body), _ => null, profile);
+
+    /// <summary>LoadTab (10), Reset (13) and ExpandCount (14) of wire 17 and 18: the extended profile names the instrument and score tabs,
+    /// the stock GMS2 profile no tab (the same bytes).</summary>
+    [Test]
+    public void LoadTabResetAndExpandCountOfWire17And18FollowTheDialect() {
+        foreach (var (wire, tab) in new[] { (17, ItemBook.InstrumentTab), (18, ItemBook.ScoreTab) }) {
+            var w = new ByteWriter(); w.WriteByte(13); w.WriteInt(wire);
+            var reset = w.ToArray();
+            w = new ByteWriter(); w.WriteByte(14); w.WriteByte((byte) wire); w.WriteInt(6);
+            var expand = w.ToArray();
+            w = new ByteWriter(); w.WriteByte(10); w.WriteInt(wire); w.WriteShort(0);
+            var load = w.ToArray();
+            Assert.That(Read(reset, ProtocolProfile.Gms2Extended), Is.EqualTo(new ItemMessage.Reset(tab)));
+            Assert.That(Read(expand, ProtocolProfile.Gms2Extended), Is.EqualTo(new ItemMessage.ExpandCount(tab, 6)));
+            Assert.That(Read(load, ProtocolProfile.Gms2Extended), Is.TypeOf<ItemMessage.LoadTab>().And.Property("Tab").EqualTo(tab));
+            Assert.That(Read(reset, ProtocolProfile.Gms2), Is.EqualTo(new ItemMessage.Reset(-1)));
+            Assert.That(Read(expand, ProtocolProfile.Gms2), Is.EqualTo(new ItemMessage.ExpandCount(-1, 6)));
+            Assert.That(Read(load, ProtocolProfile.Gms2), Is.TypeOf<ItemMessage.LoadTab>().And.Property("Tab").EqualTo(-1));
+        }
+    }
+
+    /// <summary>An instrument item kept in the book: the extended ExpandCount of wire 17 opens slots there, its Reset empties only that tab.</summary>
+    [Test]
+    public void AnInstrumentItemSitsInItsTabAndAnExtendedResetEmptiesIt() {
+        var book = new ItemBook { TabOf = id => id == 34000001 ? ItemBook.InstrumentTab : 7, BaseSlots = tab => BagSlots.Base(tab, true, _ => null) };
+        Assert.That(book.TryAdd(new EquipItem { Id = 34000001, Uid = 1, InventorySlot = 47 }), Is.EqualTo(0));
+        Assert.That(book.TryAdd(new EquipItem { Id = 34000001, Uid = 2, InventorySlot = 48 }), Is.EqualTo(29), "48 slots without the row");
+        book.Apply(new ItemMessage.Add(new EquipItem { Id = 20210002, Uid = 3, InventorySlot = 0 }));
+        var w = new ByteWriter(); w.WriteByte(13); w.WriteInt(17);
+        book.Apply(Read(w.ToArray(), ProtocolProfile.Gms2Extended));
+        Assert.That(book.All.Select(i => i.Uid), Is.EquivalentTo(new long[] { 3 }));
     }
 
     static ItemBook SurvivalBook() {
@@ -99,6 +148,16 @@ public class ItemInventoryAnswerTests {
         Assert.That(BagSlots.Keys[ItemBook.SurvivalTab], Is.EqualTo("bagSlotTabSurvivalCount"));
         Assert.That(BagSlots.Base(ItemBook.SurvivalTab, true, _ => null), Is.EqualTo(48));
         Assert.That(BagSlots.Base(ItemBook.SurvivalTab, true, k => k == "bagSlotTabSurvivalCount" ? new[] { 24, 36 } : null), Is.EqualTo(24));
+    }
+
+    /// <summary>The extended dialect's tabs read bagSlotTabInstrumentCount and bagSlotTabScoreCount, else 48.</summary>
+    [Test]
+    public void TheInstrumentAndScoreTabsReadTheirOwnSlotConstants() {
+        Assert.That(BagSlots.Keys[ItemBook.InstrumentTab], Is.EqualTo("bagSlotTabInstrumentCount"));
+        Assert.That(BagSlots.Keys[ItemBook.ScoreTab], Is.EqualTo("bagSlotTabScoreCount"));
+        Assert.That(BagSlots.Keys, Has.Length.EqualTo(ItemBook.Tabs));
+        Assert.That(BagSlots.Base(ItemBook.ScoreTab, true, _ => null), Is.EqualTo(48));
+        Assert.That(BagSlots.Max(ItemBook.InstrumentTab, true, k => k == "bagSlotTabInstrumentCount" ? new[] { 48, 60 } : null), Is.EqualTo(60));
     }
 
     [Test]

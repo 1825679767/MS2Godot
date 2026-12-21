@@ -581,8 +581,30 @@ public sealed class ItemData
 
     /// <summary>The GMS2 client's inventory tab of this item in the GMS2 wire numbers (<see cref="Gms2InventoryTabOf"/>); null on the
     /// KMS data, where CItemData::FUN_14053e530's type rule holds.</summary>
-    public int? Gms2WireTab(bool pieceTabOn) =>
-        gms2File is { } f ? Gms2InventoryTabOf(f.Type, f.Subtype, Skin, Survival, PieceTag, pieceTabOn) : null;
+    public int? Gms2WireTab(bool pieceTabOn, bool extendedTabs = false) =>
+        gms2File is not { } f ? null
+        : extendedTabs ? Gms2ExtendedTab(Gms2InventoryTabOf(f.Type, f.Subtype, Skin, Survival, PieceTag, pieceTabOn), f.Type, f.Subtype, Category)
+        : Gms2InventoryTabOf(f.Type, f.Subtype, Skin, Survival, PieceTag, pieceTabOn);
+
+    /// <summary>
+    /// The extended server dialect's tab rule: its client hooks the stock rule's result (<see cref="Gms2InventoryTabOf"/>, the
+    /// hook @0x180017e90 of its client DLL) and, unless the stock tab is survival (14) or piece (16), refiles by the file's type:
+    /// 6 -> misc 7; 10 with subtype 20 and property@category "instrument" -> instrument 17; 12 (music scores) -> score 18; 16 with
+    /// category "fish" -> 4, the life tab its strings name the fishing tab. Every other item keeps the stock tab. The category
+    /// compares are exact (a length check, then a byte compare). The wire numbers are the GMS2 ones (17 and 18 are new).
+    /// </summary>
+    public static int Gms2ExtendedTab(int stockTab, int type, int subtype, string category)
+    {
+        if (stockTab is 14 or 16) return stockTab;
+        return type switch
+        {
+            6 => 7,
+            10 when subtype == 20 && category == "instrument" => 17,
+            12 => 18,
+            16 when category == "fish" => 4,
+            _ => stockTab,
+        };
+    }
 
     /// <summary>
     /// The GMS2 client's item tab, @0x140344be0 (the GMS2 x64 dump, not decompiled; it pairs with CItemData::FUN_14053e530,

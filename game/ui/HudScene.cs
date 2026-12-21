@@ -6676,6 +6676,7 @@ public partial class HudScene : Node, IUiStageHost
             Gms2SurvivalField = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA" ? () => CurrentFieldMapType() is 15 or 16 : null,
             // the GMS2 client's tab list numbers its tabs as the GMS2 wire (@0x140d87010); the guide's inventoryTab values use them
             Gms2TabIds = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA",
+            ExtendedTabs = () => Ms2Godot.Net.LiveSession.ExtendedTabs,   // the extended server dialect's instrument and score tabs
             AlignMode = () => Ms2Godot.Net.LiveSession.Instance?.InventoryAlignMode ?? 0,
             PlayingScoreUid = PlayingScoreUid,       // the destroy and trade checks (invenslot.cpp:1428, :1697)
         };

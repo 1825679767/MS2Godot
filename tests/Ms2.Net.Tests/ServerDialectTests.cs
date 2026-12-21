@@ -194,4 +194,22 @@ public class ServerDialectTests {
         Assert.That((DialectExtension.IsExtension(0xDFFF), DialectExtension.IsExtension(0xE00F)), Is.EqualTo((false, false)));
         Assert.That(tracker.Events.Count, Is.EqualTo(0));
     }
+    /// <summary>KeyTable and SkillBookTree mode 0x50 (the extended server's PvP hotbar and PvP skill page, which only its own client
+    /// add-on reads; the stock client's switch has no such case) change nothing: the key table keeps its bindings and pages,
+    /// the skill book packet carries no tabs, so the normal hotbar and skill book read as before.</summary>
+    [Test]
+    public void PvpPageModes0x50LeaveTheKeyTableAndSkillBookAsTheyWere() {
+        var keys = new[] { new KeyBinding(16, 1, 500001, 0, 0) };
+        var pages = new[] { (IReadOnlyList<(int, QuickSlotEntry)>) new[] { (0, new QuickSlotEntry(10200001, 0, 0)) } };
+        var t = new ServerKeyTable();
+        t.Apply(new ByteReader(ServerKeyTable.Write(0, false, keys, 0, pages)));
+        var w = new ByteWriter(); w.WriteByte(0x50); w.WriteShort(1); w.WriteInt(3); w.WriteInt(10200001);
+        Assert.That(t.Apply(new ByteReader(w.ToArray())), Is.EqualTo(0x50));
+        Assert.That(t.Bindings, Is.EqualTo(keys));
+        Assert.That(t.PageCount, Is.EqualTo(1));
+        Assert.That(t.CurrentPage, Is.EqualTo(0));
+        var b = SkillBookTreePacket.Read(new ByteReader(w.ToArray()));
+        Assert.That(b.Mode, Is.EqualTo(0x50));
+        Assert.That(b.Tabs, Is.Empty);
+    }
 }

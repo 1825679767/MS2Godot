@@ -74,4 +74,40 @@ public class FeatureElementsTests
         Assert.That(LobbyFeatures.LocaleOf(null), Is.EqualTo("KR"));
         Assert.That(TablePath.Region(_ => false), Is.EqualTo("kr"));
     }
+    /// <summary>A data feature name outside the exe's id table (<see cref="FeatureTable.Names"/>, a server's own data rows) goes by its
+    /// feature.xml level like any other: the environment it gates is used when the level is at or under the server type's and
+    /// skipped above it (the plain one is taken); a table without the row leaves it off, as before.</summary>
+    [Test]
+    public void ADataFeatureOutsideTheIdTableFollowsItsLevel()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ms2-feature-names-" + Guid.NewGuid().ToString("N"));
+        PackSet Client(string name, string rows)
+        {
+            var dir = Path.Combine(root, name);
+            Directory.CreateDirectory(Path.Combine(dir, "Resource"));
+            var table = Path.Combine(dir, "Xml", "table");
+            Directory.CreateDirectory(table);
+            File.WriteAllText(Path.Combine(table, "feature_setting.xml"), "<ms2><setting type=\"Live\" KR=\"47\"/></ms2>");
+            File.WriteAllText(Path.Combine(table, "feature.xml"), "<ms2><feature name=\"KarkarIsland\" KR=\"1\"/>" + rows + "</ms2>");
+            return new PackSet(dir);
+        }
+        try
+        {
+            foreach (var n in new[] { "ServerBalance_01", "ServerMapsGate" }) Assert.That(FeatureTable.Names, Does.Not.Contain(n));
+            var own = Client("own", "<feature name=\"ServerBalance_01\" KR=\"47\"/><feature name=\"ServerMapsGate\" KR=\"100\"/>");
+            var stock = Client("stock", "");
+            var map = System.Xml.Linq.XElement.Parse(
+                "<map><environment id=\"plain\"/><environment id=\"balance\" feature=\"ServerBalance_01\"/></map>");
+            var gated = System.Xml.Linq.XElement.Parse("<map><environment id=\"gated\" feature=\"ServerMapsGate\"/></map>");
+            Assert.That(LobbyFeatures.IsEnabled(own, "ServerBalance_01"), Is.True);
+            Assert.That(LobbyFeatures.IsEnabled(own, "ServerMapsGate"), Is.False, "level 100 above the Live 47");
+            Assert.That((string)FeatureElements.SelectEnvironment(own, map).Attribute("id"), Is.EqualTo("balance"));
+            Assert.That(FeatureElements.SelectEnvironment(own, gated), Is.Null);
+            Assert.That(LobbyFeatures.IsEnabled(stock, "ServerBalance_01"), Is.False);
+            Assert.That((string)FeatureElements.SelectEnvironment(stock, map).Attribute("id"), Is.EqualTo("plain"));
+            Assert.That(FeatureTable.EnabledString(f => LobbyFeatures.IsEnabled(own, f)),
+                Is.EqualTo(FeatureTable.EnabledString(f => LobbyFeatures.IsEnabled(stock, f))), "the movie's id string lists ids only");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }
