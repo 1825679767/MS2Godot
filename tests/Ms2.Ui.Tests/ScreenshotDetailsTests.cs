@@ -95,7 +95,7 @@ public sealed class ScreenshotDetailsTests
     public void AddPngText_KeepsNonAsciiMapNamesAsUtf8()
     {
         // a Korean map name (U+D2B8 U+B9AC U+C544, "Tria") stays whole
-        string name = "트리아";
+        string name = "\ud2b8\ub9ac\uc544";   // "Tria"
         var outPng = ScreenshotDetails.AddPngText(TinyPng(), new[] { new KeyValuePair<string, string>("Map", name) });
         var data = Chunks(outPng).Find(c => c.Type == "iTXt").Data;
         Assert.That(Encoding.UTF8.GetString(data, 4 + 4, data.Length - 8), Is.EqualTo(name));
