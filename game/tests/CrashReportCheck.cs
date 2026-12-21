@@ -1,0 +1,195 @@
+using System.IO;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Ui;
+using Ms2Godot.Flow;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Scene check (res://tests/crash_report.tscn): the crash report on the next launch (<see cref="CrashReport"/>). A test scene
+/// marks no run by itself (<see cref="CrashReport.Begin()"/> skips check runs), so the check marks it with the same call the
+/// game's start makes. Without <c>--step</c>, in a <c>user://crash-check</c> folder: a run left behind by a process that is gone
+/// is reported once, its log (the newest rotated godot log) is kept as last-crash.log, and the front end
+/// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; Enter does nothing, Log Folder opens the log
+/// folder and closes the box, Escape dismisses a second box without opening anything, and after the clean quit the next start
+/// reports nothing. With <c>--step</c> the check is one start of a round trip over real starts on the real <c>user://</c> paths:
+/// <list type="bullet">
+/// <item><c>kill --token T</c>: marks the run, logs T and kills its own process (no clean quit);</item>
+/// <item><c>after --want crash --token T</c>: the box shows, and last-crash.log holds T; then quits cleanly;</item>
+/// <item><c>after --want clean</c>: no box (the previous start quit cleanly); then quits cleanly.</item>
+/// </list>
+/// <c>--shot DIR</c> saves the box, <c>--size WxH</c> sizes the window (1280x720 by default). Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class CrashReportCheck : Node
+{
+    public override void _Ready()
+    {
+        var d = new CrashReportDriver();
+        var args = OS.GetCmdlineUserArgs();
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--step": d.Step = args[i + 1]; break;
+                case "--want": d.Want = args[i + 1]; break;
+                case "--token": d.Token = args[i + 1]; break;
+                case "--shot": d.ShotDir = args[i + 1]; break;
+                case "--size":
+                    var p = args[i + 1].Split('x');
+                    if (p.Length == 2 && int.TryParse(p[0], out int w) && int.TryParse(p[1], out int h)) d.Size = new Vector2I(w, h);
+                    break;
+            }
+        }
+        GetTree().Root.Size = d.Size;
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, d);
+    }
+}
+
+/// <summary>The check's driver, at the tree root so it outlives the scene change to the front end.</summary>
+public partial class CrashReportDriver : Node
+{
+    public string Step = "", Want = "", Token = "", ShotDir;
+    public Vector2I Size = new(1280, 720);
+    int failures;
+    readonly System.Collections.Generic.List<string> opened = new();
+
+    void Check(bool ok, string what)
+    {
+        if (!ok) failures++;
+        GD.Print("crash report: " + (ok ? "OK " : "FAIL ") + what);
+    }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+    async Task<bool> Until(System.Func<bool> cond, int maxFrames)
+    {
+        for (int i = 0; i < maxFrames; i++) { if (cond()) return true; await Frames(1); }
+        return cond();
+    }
+
+    void Shot(string name)
+    {
+        if (ShotDir == null) return;
+        Directory.CreateDirectory(ShotDir);
+        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(ShotDir, name));
+    }
+
+    static MessageBoxLayer Layer => MessageBoxLayer.Instance;
+    static bool BoxShown => Layer is { Shown: true } l && l.Controller.CurrentBox?.Extra == CrashReport.BoxTag;
+
+    string ButtonLabel(int n)
+    {
+        var m = MessageBoxLayer.LayerMovie;
+        var box = Layer?.BoxClip;
+        if (m?.Host == null || box == null) return null;
+        return Ms2.Avm2.Rt.ToString(m.Host.Get(m.Host.Child("m_button" + n, box), "label"));
+    }
+
+    public override async void _Ready()
+    {
+        CrashReport.OpenFolder = path => opened.Add(path);
+        try
+        {
+            switch (Step)
+            {
+                case "": await InProcess(); break;
+                case "kill": Kill(); return;
+                case "after": await After(); break;
+                default: Check(false, "unknown --step " + Step); break;
+            }
+        }
+        catch (System.Exception e) { Check(false, "exception: " + e); }
+        // the round trip's starts quit as the game does: QuitFinalizers' exit removes the mark (the clean quit)
+        GD.Print(failures == 0 ? "crash report: PASS" : $"crash report: FAIL ({failures})");
+        GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>The box the front end shows, its labels and keys, a click on Log Folder.</summary>
+    async Task CheckBox(string shot)
+    {
+        GameFlow.Start(GetTree());
+        Check(await Until(() => BoxShown && Layer.BoxClip != null, 600), "the front end shows the box");
+        if (!BoxShown) return;
+        await Frames(30);   // the open tween
+        var box = Layer.Controller.CurrentBox;
+        Check(box.Msg == CrashReport.Text, $"the text '{box.Msg}'");
+        Check(ButtonLabel(0) == CrashReport.OpenLabel, $"button 0 '{ButtonLabel(0)}'");
+        Check(ButtonLabel(1) == CrashReport.DismissLabel, $"button 1 '{ButtonLabel(1)}'");
+        Check(box.EnterButton == -1 && box.EscapeButton == 1, $"Enter {box.EnterButton}, Escape {box.EscapeButton}");
+        Shot(shot);
+        Layer.Controller.ProcessKey("enter");
+        await Frames(4);
+        Check(BoxShown && opened.Count == 0, "Enter neither opens the folder nor closes the box");
+        Layer.Click(0);
+        Check(await Until(() => !BoxShown, 120), "Log Folder closes the box");
+        Check(opened.Count == 1 && opened[0] == CrashReport.LogFolder, $"Log Folder opens the log folder ({string.Join(", ", opened)})");
+    }
+
+    async Task InProcess()
+    {
+        string dir = ProjectSettings.GlobalizePath("user://crash-check");
+        string logs = Path.Combine(dir, "logs");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        Directory.CreateDirectory(logs);
+        string log = Path.Combine(logs, "godot.log");
+        File.WriteAllText(log, "this run");
+        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T10.00.00.log"), "an older run");
+        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T11.00.00.log"), "the crashed run");
+        const int gone = 4194301;   // above Linux's pid limit and no Windows id: no such process
+        File.WriteAllText(CrashMarker.MarkerPath(dir, gone), "638000000000000000");
+
+        Check(CrashReport.Begin(dir, log), "a run left behind by a process that is gone is a crash");
+        Check(!File.Exists(CrashMarker.MarkerPath(dir, gone)), "its mark is removed");
+        Check(File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "this run is marked");
+        Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName) && File.Exists(CrashReport.KeptLog)
+              && File.ReadAllText(CrashReport.KeptLog) == "the crashed run", $"the crashed run's log is kept ({CrashReport.KeptLog})");
+
+        await CheckBox("crash_box.png");
+        Check(CrashReport.ShowIfCrashed() == null, "the box shows once");
+
+        CrashReport.Show();
+        Check(await Until(() => BoxShown, 60), "a second box shows");
+        await Frames(30);
+        Layer.Controller.ProcessKey("escape");
+        Check(await Until(() => !BoxShown, 120), "Escape dismisses it");
+        Check(opened.Count == 1, "Dismiss opens nothing");
+
+        CrashReport.CleanExit();
+        Check(!File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "the clean quit removes the mark");
+        Check(!CrashReport.Begin(dir, log), "after a clean quit the next start reports nothing");
+        Check(CrashReport.KeptLog == null, "and keeps no log");
+        CrashReport.CleanExit();
+        Directory.Delete(dir, true);
+    }
+
+    void Kill()
+    {
+        CrashReport.Begin(ProjectSettings.GlobalizePath("user://"), CrashReport.LogPath);
+        GD.Print("crash report: token " + Token);
+        GD.Print("crash report: killing the run, no clean quit");
+        OS.Kill(OS.GetProcessId());
+    }
+
+    async Task After()
+    {
+        bool crashed = CrashReport.Begin(ProjectSettings.GlobalizePath("user://"), CrashReport.LogPath);
+        if (Want == "crash")
+        {
+            Check(crashed, "the killed run is reported");
+            string kept = CrashReport.KeptLog;
+            Check(kept != null && File.Exists(kept) && (Token == "" || File.ReadAllText(kept).Contains("crash report: token " + Token)),
+                  $"last-crash.log holds the killed run's log ({kept})");
+            Check(CrashReport.LogPath != kept && Path.GetDirectoryName(kept) == CrashReport.LogFolder, "beside the normal log");
+            await CheckBox($"crash_box_{Size.X}x{Size.Y}.png");
+        }
+        else
+        {
+            Check(!crashed, "a clean quit is not reported");
+            GameFlow.Start(GetTree());
+            await Frames(240);
+            Check(!BoxShown, "the front end shows no box");
+            Shot($"no_box_{Size.X}x{Size.Y}.png");
+        }
+    }
+}

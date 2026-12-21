@@ -14,13 +14,15 @@ namespace Ms2Godot;
 /// The tree's children leave it last-first, each before its own _exit_tree (node.cpp:421-427), so the first autoload's
 /// <see cref="_ExitTree"/> runs after every other node's, still before Main::cleanup frees anything.
 /// It also writes the worker threads' log lines on the main thread (<see cref="EngineCalls"/>) and closes their queue there,
-/// and frees the shared gamma conversion's render device ids (<see cref="Ms2Bloom.ReleaseGammaOut"/>).
+/// and frees the shared gamma conversion's render device ids (<see cref="Ms2Bloom.ReleaseGammaOut"/>). Its exit is the clean
+/// quit's mark for the crash report (<see cref="CrashReport.CleanExit"/>).
 /// </summary>
 public partial class QuitFinalizers : Node
 {
     public override void _EnterTree()
     {
         EngineCalls.Open();
+        CrashReport.Begin();   // the run's mark for the crash report, first thing in the game's own start
         Ms2.Net.Packets.GuildMessage.Warning = EngineCalls.Warn;
         ProcessMode = ProcessModeEnum.Always;   // a paused tree still writes the workers' lines
     }
@@ -29,6 +31,7 @@ public partial class QuitFinalizers : Node
 
     public override void _ExitTree()
     {
+        CrashReport.CleanExit();   // the clean quit: no crash report on the next launch
         GameTts.Stop();
         DiscordPresence.Shutdown();
         EngineCalls.Close();
