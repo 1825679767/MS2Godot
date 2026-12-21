@@ -331,7 +331,6 @@ public sealed partial class MeratMarketDialogController : UiController
         queryCategory = 1;
         queryText = text ?? "";
         queryOpened = true;
-        OpenTab = 8;
         RunQuery();
     }
 
@@ -352,7 +351,6 @@ public sealed partial class MeratMarketDialogController : UiController
         queryIsUgc = exact;
         if (queryText.Length > 0) { queryTab = 8; queryCategory = 1; queryOpened = true; }
         queryActive = queryCategory != 0;
-        OpenTab = 8;
         RunQuery();
     }
 
@@ -396,16 +394,15 @@ public sealed partial class MeratMarketDialogController : UiController
     }
 
     /// <summary>DefaultTab (@0x14130abd0, uimeratmarketdialog.cpp:5603): with no query open, the tab the running MeratMarketOpenTab game
-    /// event names (TabFromName; a name it does not know is no tab); else the asked tab (m_250). The limited tab only with a limited
-    /// product on sale (HasLimitedTab).</summary>
+    /// event names (TabFromName; a name it does not know is no tab); else the asked tab (m_250). Without a held query the limited
+    /// tab opens only with a limited product on sale (HasLimitedTab); a held query opens on its own tab whatever it is.</summary>
     int DefaultTab()
     {
-        int eventTab = queryActive ? 9 : TabFromName(EventTab());
-        if (eventTab < TabCount)
-            return eventTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(eventTab);
-        if (OpenTab < 0 || OpenTab >= TabCount) return ResolveTab(Tab);
-        if (OpenTab == 7 && !HasLimitedTab()) return ResolveTab(0);
-        return ResolveTab(OpenTab);
+        int asked = OpenTab < 0 || OpenTab >= TabCount ? Tab : OpenTab;
+        if (queryActive) return ResolveTab(asked);   // a held query opens on its tab, the limited one too (:5605-5608)
+        int eventTab = TabFromName(EventTab());
+        if (eventTab >= TabCount) return OpenTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(asked);
+        return eventTab == 7 && !HasLimitedTab() ? ResolveTab(0) : ResolveTab(eventTab);
     }
 
     /// <summary>HasEventTab (@0x14130b490, uimeratmarketdialog.cpp:5748-5771): an ad product that is available (loosely); with none

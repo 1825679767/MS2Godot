@@ -112,6 +112,7 @@ public partial class HudScene
             SendChatCommand = cmd => live?.SendChat(new Ms2.Net.Packets.UserChatRequest(0, cmd, "", 0)),
             OpenRandomCouponPick = (mode, a, coupon, text, prod) => OpenRandomCoupon(mode, a, coupon, text, prod),
             BringDialogToFront = () => { if (meratMarketMovie != null) uiRoot.MoveChild(meratMarketMovie, -1); },
+            OpenDialog = () => meratMarket is { IsClosed: false } open ? open : OpenMeratMarket(),
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),
             PlayerSkinColor = () => live?.Me.User is { Skin: var sk }
                 ? (0xFF000000u | ((uint)sk.Primary.R << 16) | ((uint)sk.Primary.G << 8) | sk.Primary.B,

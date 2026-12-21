@@ -2009,6 +2009,46 @@ public partial class MeratMarketDialogTests
         Assert.That(Ms2.Avm2.Rt.IsNullish(h.Get(q, "searchText")), Is.True, "category 0: no searchText (:1681)");
     }
 
+    /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5224-5230) on a closed dialog (vfunc_55): the query's tab becomes
+    /// the tab to open on (m_250) and the market opens (CUIService::OpenDialog(0x4ec1)); the opened market loads on that tab with
+    /// the query. An open dialog whose movie has not loaded holds the tab without opening anything.</summary>
+    [Test, GameData]
+    public void AQueryOnAClosedMarketOpensTheMarketOnTheQuerysTab()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        MeratMarketDialogController reopened = null;
+        int opens = 0;
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        c.OpenDialog = () =>
+        {
+            opens++;
+            return reopened = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add, OpenTab = 2 };
+        };
+        Load(c, model);
+
+        c.SearchByCategory(1, 40600);                          // loaded and open: searchFromItemLink, nothing opens
+        Assert.That(opens, Is.EqualTo(0));
+
+        c.CloseAtOnce();
+        Assume.That(c.IsClosed, Is.True);
+        c.SearchByCategory(1, 40600);
+        Assert.That(opens, Is.EqualTo(1), "a closed dialog's query opens the market (0x4ec1)");
+        Assert.That(reopened, Is.Not.Null);
+        Assert.That(c.OpenTab, Is.EqualTo(1), "m_250 = m_query.m_44");
+
+        var (_, errs, tick) = Load(reopened, model);
+        tick();
+        sent.Clear();
+        reopened.Tick();
+        Assert.That(reopened.Tab, Is.EqualTo(1), "the opened market loads on the query's tab, not the one it was opened with");
+        Assert.That(reopened.Category, Is.EqualTo(40600));
+        var req = sent.OfType<MeretMarketSearchRequest>().Single();
+        Assert.That((req.Mode, req.Cond.A), Is.EqualTo(((byte)0x1b, 40600)));
+        Assert.That(errs.Where(e => !e.Contains("TreeViewDataProvider")), Is.Empty);
+        Assert.That(opens, Is.EqualTo(1), "the opened market runs the query without opening again");
+    }
+
     [Test, GameData]
     public void SearchByKeyOnALoadedMarketSendsThePremiumSearch()
     {
