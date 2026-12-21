@@ -22,6 +22,7 @@ public partial class OptionStoreCheck : Node
 {
     static readonly HashSet<string> KeptOnReload = new(StringComparer.Ordinal)
     {
+        "androidFilesDir",   // the OS path is fixed for the process
         "nifXml",
         "pathTracing",
         "nifXmlLoads",
