@@ -135,7 +135,7 @@ public sealed class FaceTexture : IFaceTexture
             layerOn = mi;
         }
         // a colour boost running on the actor writes the layer now (a layer copied mid-boost would keep the boost's value)
-        if (mi.GetSurfaceOverrideMaterial(0) != layer) { mi.SetSurfaceOverrideMaterial(0, layer); BoostMaterials.Swapped(); }
+        if (mi.GetSurfaceOverrideMaterial(0) != layer) { mi.SetSurfaceOverrideMaterial(0, layer); BoostMaterials.Swapped(mi); }
         var tex = builder.TextureEntry(EmotionTextureFrame.Archive, baseEntry);
         layer.SetShaderParameter(ShaderParam.HasTex, tex != null);
         if (tex != null) SetTexture(ShaderParam.BaseTex, tex);
@@ -171,7 +171,7 @@ public sealed class FaceTexture : IFaceTexture
             // the makeup decal put on or taken off while the frame showed (MaterialCopy.CarryDecal)
             before = MaterialCopy.CarryDecal(layer, before, layerOn, 0);
             layerOn.SetSurfaceOverrideMaterial(0, before);
-            BoostMaterials.Swapped();
+            BoostMaterials.Swapped(layerOn);
             // the fade's blended copy took the frame: it takes back the material put back
             NodeFade.Resync(layerOn);
         }

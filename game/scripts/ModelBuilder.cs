@@ -2025,14 +2025,14 @@ public sealed class ModelBuilder
     {
         UseInstanceParamsCalls++;
         // a copy replaces a material a colour boost may hold (and carries its value at the copy): the boost gathers again
-        if (g.MaterialOverride is ShaderMaterial o && InstanceCopy(o) is { } oc) { g.MaterialOverride = oc; BoostMaterials.Swapped(); }
+        if (g.MaterialOverride is ShaderMaterial o && InstanceCopy(o) is { } oc) { g.MaterialOverride = oc; BoostMaterials.Swapped(g); }
         if (g is not MeshInstance3D mi || mi.Mesh == null) return;
         int n = mi.Mesh.GetSurfaceCount();
         for (int i = 0; i < n; i++)
             if ((mi.GetSurfaceOverrideMaterial(i) ?? mi.Mesh.SurfaceGetMaterial(i)) is ShaderMaterial sm && InstanceCopy(sm) is { } c)
             {
                 mi.SetSurfaceOverrideMaterial(i, c);
-                BoostMaterials.Swapped();
+                BoostMaterials.Swapped(mi);
             }
     }
 

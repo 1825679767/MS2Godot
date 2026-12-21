@@ -467,7 +467,7 @@ public sealed partial class ActorSeqEffects : Node
         int prevMask = slot.OwnMat != null ? slot.MeshMask : 0;
         if (slot.OwnMat != null) slot.OwnMat.Dispose();
         slot.OwnMat = copy;
-        BoostMaterials.Swapped();   // a colour boost that gathered the old material gathers the copy
+        BoostMaterials.Swapped(slot.Mesh);   // a colour boost that gathered the old material gathers the copy
         slot.MeshMask = PreserveSeqUvMask(copy, slot, prevMask, MeshMaskBit);
         MaterialCopies++;
         return copy;
@@ -498,7 +498,7 @@ public sealed partial class ActorSeqEffects : Node
         slot.GlowSrc = cur;
         if (slot.OwnGlowMat != null) slot.OwnGlowMat.Dispose();
         slot.OwnGlowMat = copy;
-        BoostMaterials.Swapped();
+        BoostMaterials.Swapped(g);
         MaterialCopies++;
         return copy;
     }
@@ -576,12 +576,21 @@ public sealed partial class ActorSeqEffects : Node
         if (what == (int)NotificationPredelete) Release();
     }
 
+    /// <summary>The boost of the actor these slots' meshes are on gathers again (the node is being freed: its meshes say which
+    /// actor; none left means no one knows, every boost gathers).</summary>
+    void SwappedUnder()
+    {
+        foreach (var s in uvSlots)
+            if (s.Mesh != null && IsInstanceValid(s.Mesh)) { BoostMaterials.Swapped(s.Mesh); return; }
+        BoostMaterials.Swapped();
+    }
+
     void Release()
     {
         Unhook();
         if (uvSlots != null)
         {
-            BoostMaterials.Swapped();   // the copies below are freed: a colour boost that gathered them gathers again
+            SwappedUnder();   // the copies below are freed: a colour boost that gathered them gathers again
             for (int i = 0; i < uvSlots.Length; i++)
             {
                 var s = uvSlots[i];

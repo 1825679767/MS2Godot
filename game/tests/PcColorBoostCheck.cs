@@ -22,6 +22,8 @@ namespace Ms2Godot.Tests;
 /// - a mesh put in the INSTANCE_PARAMS form during the boost (ModelBuilder.UseInstanceParams: a fade or a chaos layer going
 ///   on), and a face frame's layer put on and taken off during it (FaceTexture), are written from the next tick and left at 1
 ///   at the end (a copy made mid-boost carries the boost's value at the copy);
+/// - a swap on another actor (its face frame) leaves a boost alone, one on its own actor makes it gather again
+///   (<see cref="BoostMaterials.Refreshes"/>);
 /// - a tick with no swap allocates nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -94,6 +96,7 @@ public partial class PcColorBoostCheck : Node3D
 
         // an item with character meshes as the body
         Node3D actor = null;
+        ModelData actorModel = null;
         foreach (var entry in packs.List(Items))
         {
             if (!entry.StartsWith("1/") || !entry.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)) continue;
@@ -103,7 +106,7 @@ public partial class PcColorBoostCheck : Node3D
             AddChild(a);
             var probe = new List<(string, ShaderMaterial)>();
             Drawn(a, probe);
-            if (probe.Count > 0) { actor = a; GD.Print($"pc color boost: the body is {entry} ({probe.Count} character materials)"); break; }
+            if (probe.Count > 0) { actor = a; actorModel = md; GD.Print($"pc color boost: the body is {entry} ({probe.Count} character materials)"); break; }
             RemoveChild(a); a.Free();
         }
         Check(actor != null, "no item with a character mesh");
@@ -186,6 +189,36 @@ public partial class PcColorBoostCheck : Node3D
             frame.Stop();
             AllAt(actor, 1f, "5 end, frame off");
             face.RemoveMeta("mesh");
+        }
+
+        // 6. a swap on another actor does not make this boost gather again; one on its own actor does
+        {
+            var other = builder.Build(actorModel, "Other");
+            AddChild(other);
+            MeshInstance3D faceA = Meshes(actor)[0], faceB = Meshes(other)[0];
+            faceA.SetMeta("mesh", "boost_face");
+            faceB.SetMeta("mesh", "boost_face");
+            var frameA = new FaceTexture(actor, builder);
+            var frameB = new FaceTexture(other, builder);
+            var boost = new PcColorBoost();
+            boost.Hit(50, actor, null);
+            Tick(boost, 50 + mid * 0.5, "6 first");
+            int gathers = BoostMaterials.Refreshes;
+            Check(frameB.Show("boost_face", "", ""), "6: the other actor's frame did not show");
+            Tick(boost, 50 + mid, "6 other actor's frame on");
+            frameB.Stop();
+            Tick(boost, 50 + mid * 1.2, "6 other actor's frame off");
+            Check(BoostMaterials.Refreshes == gathers, $"6: the other actor's face swaps made the boost gather {BoostMaterials.Refreshes - gathers} times");
+            Check(frameA.Show("boost_face", "", ""), "6: the actor's frame did not show");
+            Tick(boost, 50 + late, "6 own frame on");
+            Check(BoostMaterials.Refreshes == gathers + 1, $"6: the actor's own face swap made the boost gather {BoostMaterials.Refreshes - gathers} times, want 1");
+            AllAt(actor, boost.Scale, "6 own frame on");
+            frameA.Stop();
+            Tick(boost, 50 + end, "6 end");
+            AllAt(actor, 1f, "6 end");
+            faceA.RemoveMeta("mesh");
+            RemoveChild(other);
+            other.Free();
         }
 
         // 3. a running boost's tick with no swap allocates nothing
