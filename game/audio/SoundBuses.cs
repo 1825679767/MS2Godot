@@ -96,14 +96,20 @@ public static class SoundBuses
         Sync();
     }
 
-    /// <summary>The engine setting <see cref="Settings.HeadphoneSpatialAudio"/> drives (our engine patch 0039; an engine
-    /// without it ignores the key).</summary>
+    /// <summary>The engine setting <see cref="Settings.HeadphoneSpatialAudio"/> drives (our engine patch 0039).</summary>
     public const string SpatialAudioSetting = "audio/general/headphone_spatial_audio";
 
+    static readonly bool spatialAudioSupported = OS.HasFeature("headphone_spatial_audio");
+    /// <summary>Whether this engine build applies <see cref="SpatialAudioSetting"/>: patch 0039 adds the feature tag. A
+    /// stock engine would take the key without error and do nothing, so the option row is locked with a note there.</summary>
+    public static bool SpatialAudioSupported => spatialAudioSupported;
+
     /// <summary>Puts <see cref="Settings.HeadphoneSpatialAudio"/> on the engine: the 3D players pick it up on their next
-    /// update, and the cues ramp in or out over one mix block. Main thread only.</summary>
+    /// update, and the cues ramp in or out over one mix block. Main thread only. Does nothing on an engine without the
+    /// setting.</summary>
     public static void ApplySpatialAudio()
     {
+        if (!spatialAudioSupported) return;
         bool on = Settings.HeadphoneSpatialAudio;
         if (ProjectSettings.GetSetting(SpatialAudioSetting, false).AsBool() == on) return;
         ProjectSettings.SetSetting(SpatialAudioSetting, on);

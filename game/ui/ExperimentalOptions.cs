@@ -44,11 +44,17 @@ public sealed class ExperimentalOptions : IExperimentalStore
         Ms2.Ui.LobbyFeatures.IsEnabled(packs, Ms2.Ui.FeatureTable.Names[Ms2.Ui.UiModel.MainMenuTextFeature - 1]);
     /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
     public Func<bool> TtsAvailable = TtsAvailableNow;
+    /// <summary>Whether this engine build applies headphone spatial audio (<see cref="SoundBuses.SpatialAudioSupported"/>).</summary>
+    public Func<bool> SpatialAudioSupported = SpatialAudioSupportedNow;
+    /// <summary>Whether the audio output is stereo, the only speaker mode the headphone cues apply to.</summary>
+    public Func<bool> StereoOutput = StereoOutputNow;
     /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
     public Func<string> DiscordAppId = CurrentDiscordAppId;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
     static bool TtsAvailableNow() => GameTts.Available;
+    static bool SpatialAudioSupportedNow() => SoundBuses.SpatialAudioSupported;
+    static bool StereoOutputNow() => AudioServer.GetSpeakerMode() == AudioServer.SpeakerMode.ModeStereo;
     static string CurrentDiscordAppId() => Settings.DiscordAppId;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
@@ -354,6 +360,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
     static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
+    /// <summary>The headphone row's note on an engine without our patch 0039 (stock Godot, or an older build).</summary>
+    public const string SpatialAudioUnsupportedNote = "Needs the game's own engine build.";
+    /// <summary>The headphone row's note when the output is surround: the engine applies the cues to stereo only.</summary>
+    public const string SpatialAudioStereoOnlyNote = "Works with stereo output (headphones).";
+
     public string Lock(string key)
     {
         if (IsAccessibilityKey(key))
@@ -455,12 +466,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (key == "headphone_spatial_audio")
         {
-            return Settings.SourceOfHeadphoneSpatialAudio() switch
+            switch (Settings.SourceOfHeadphoneSpatialAudio())
             {
-                Settings.Source.Environment => "Set by the environment (MS2_HEADPHONE_SPATIAL_AUDIO).",
-                Settings.Source.LocalCfg => "Set in local.cfg.",
-                _ => null,
-            };
+                case Settings.Source.Environment: return "Set by the environment (MS2_HEADPHONE_SPATIAL_AUDIO).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (!SpatialAudioSupported()) return SpatialAudioUnsupportedNote;
+            if (!StereoOutput()) return SpatialAudioStereoOnlyNote;
+            return null;
         }
         if (key == "window_edge_snap")
         {

@@ -860,7 +860,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         (OwnOptionTab.Sound, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
-                "Direction cues for headphones. Applies at once."),
+                "3D direction cues (HRTF). Applies at once."),
         }),
 
         // ---- Camera (CameraOptionPage) ----
