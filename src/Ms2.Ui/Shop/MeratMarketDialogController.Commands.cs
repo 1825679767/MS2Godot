@@ -527,7 +527,7 @@ public sealed partial class MeratMarketDialogController
     /// The set takes one preview slot (AddPreviewSlot event 0x7a) with the product, of the shown item's slot. The plain item
     /// is made on its avatar (GetAvatarForItem, CreateItemAvatar): an action item on the player's, a pet on the pet avatar.
     /// </summary>
-    internal void PreviewBundle(MeratProduct product)
+    public void PreviewBundle(MeratProduct product)
     {
         if (product?.Premium is not { Type: 3 } m || Model == null) return;
         var first = new List<ItemData>();

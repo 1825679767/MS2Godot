@@ -131,6 +131,9 @@ public sealed partial class MeratMarketDialogController
                 ? MeratPreviewCamera.For(AvatarKindOf(ModelIndex), cameraData, Model?.Tables, RideeCollisionDepth)
                 : null;
             cameraData = null;
+            // the model view takes the preset (m_spModelView->vfunc_13(kCamera), :5160): the zoom starts over from the
+            // camera's steps done, the avatar keeps the angle ShowAvatarItem gave it
+            if (Camera != null) ControlOf(ModelIndex)?.ResetCamera();
         }
         AvatarShown?.Invoke();
     }

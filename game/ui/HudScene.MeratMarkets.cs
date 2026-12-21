@@ -31,6 +31,8 @@ public partial class HudScene
     MeratMarketDialogController meratMarket;
     /// <summary>The open merat market, for the live harness's state line.</summary>
     public MeratMarketDialogController MeratMarketDialog => meratMarket is { IsClosed: false } ? meratMarket : null;
+    /// <summary>The open meret market's preview model views (for the live check), null before the movie loads its render target.</summary>
+    public MeratPreviewViews MeratPreviewViewsScripted { get; private set; }
     MovieDialog meratMarketMovie;
     MeratMarketRegisterDialogController meratRegister;
     /// <summary>The open merat market register dialog, for the live harness.</summary>
@@ -288,43 +290,35 @@ public partial class HudScene
         return list;
     }
 
-    /// <summary>Preview avatar render target for UIMeratMarketDialog (uimeratmarketdialog.cpp:2611 InitAvatars):
-    /// serves img://&lt;movie&gt;:avatar/&lt;w&gt;/&lt;h&gt; using AvatarView dressed with MeratMarketDialogController.AvatarPreview.</summary>
+    /// <summary>Preview avatar render target for UIMeratMarketDialog (uimeratmarketdialog.cpp:2611 InitAvatars): serves
+    /// img://&lt;movie&gt;:avatar/&lt;w&gt;/&lt;h&gt; from <see cref="MeratPreviewViews"/>, which shows the avatar of the controller's
+    /// model index (the player, the other gender's body, the cube, the pet).</summary>
     void HookMeratMarketAvatar(MovieDialog m, MeratMarketDialogController c)
     {
         string prefix = "img://" + m.Host.Id + ":avatar/";
-        AvatarView view = null;
-        Action refresh = null;
-        Action<uint, uint> onSkin = null;
-        Action<int> onPose = null;
-        var avatar = c.Avatar ?? new Ms2.Ui.Hud.AvatarControl(avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs), 0, 0, Ms2.Ui.Hud.AvatarControl.PlayerStartZ);
+        MeratPreviewViews views = null;
+        // EquipPreview's ridee camera scale: the ridee row's collision depth (GetRideeData(GetRideeId())->m_collision.m_fDepth)
+        c.RideeCollisionDepth = d => d is { RideeId: > 0 } && assets.Packs.Exists("Xml", $"riding/{d.RideeId:D8}.xml")
+            && Ms2Godot.Movement.RideData.HasAvailableRow(assets.Packs, d.RideeId)
+            ? Ms2Godot.Movement.RideData.Load(assets.Packs, d.RideeId)?.Depth : null;
         if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || c.AvatarPreview == null) return null;
-                if (view == null && AvatarView.SizeOf(url) is { } size
-                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, avatar, ShopController.PreviewMinDistance,
-                        own => c.AvatarPreview?.Dress(own, null) ?? own)) != null)
+                if (views == null && AvatarView.SizeOf(url) is { } size
+                    && (views = MeratPreviewViews.Create(c, assets.Packs, Settings.NifXml, hudModel.Tables, size, PlayShopAction)) != null)
                 {
-                    m.AddChild(view);
-                    var shown = view;
-                    refresh = shown.Refresh;
-                    onSkin = shown.SetSkinColor;
-                    onPose = shown.SetPose;
-                    c.PreviewChanged += refresh;
-                    c.AvatarSkinColorChanged += onSkin;
-                    c.AvatarPoseChanged += onPose;
+                    m.AddChild(views);
+                    MeratPreviewViewsScripted = views;
                 }
-                return view?.Image;
+                return views?.Image;
             };
         // MovieDialog loads synchronously in its constructor before ImageLookup is attached; trigger loadRenderTarget once now.
         if (m.Host?.Entity != null) m.Host.Invoke(m.Host.Entity, "loadRenderTarget");
         c.Unloaded += () =>
         {
-            if (refresh != null) { c.PreviewChanged -= refresh; refresh = null; }
-            if (onSkin != null) { c.AvatarSkinColorChanged -= onSkin; onSkin = null; }
-            if (onPose != null) { c.AvatarPoseChanged -= onPose; onPose = null; }
-            view?.QueueFree();
-            view = null;
+            if (ReferenceEquals(MeratPreviewViewsScripted, views)) MeratPreviewViewsScripted = null;
+            views?.QueueFree();
+            views = null;
         };
     }
 

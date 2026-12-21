@@ -240,10 +240,15 @@ public sealed partial class AvatarView : Node
     /// <summary>A wheel turn: the zoom starts (the handler is a method so the view can take it off again).</summary>
     void StartZoom(bool zoomIn) => zoom.Start(zoomIn);
 
-    /// <summary>ItemPreview::ResetCamera (itempreview.cpp:489-509): the zoom again from the eye, no steps done.</summary>
+    /// <summary>The zoom steps a camera reset starts out from (the merat preview's EquipPreview sets m_nStepsDone 2 for an
+    /// action or score item, :5150-5151); null: none, as ItemPreview::ResetCamera.</summary>
+    public Func<int> StepsDoneOnReset;
+
+    /// <summary>ItemPreview::ResetCamera (itempreview.cpp:489-509): the zoom again from the eye, from
+    /// <see cref="StepsDoneOnReset"/>'s steps.</summary>
     void ResetZoom()
     {
-        zoom = new AvatarZoom(EyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps);
+        zoom = new AvatarZoom(EyeDistance, minDistance, MaxDistance, ZoomSpeed, ZoomSteps, StepsDoneOnReset?.Invoke() ?? 0);
         if (camera != null) Place();
     }
 
