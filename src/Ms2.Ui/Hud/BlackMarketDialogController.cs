@@ -15,7 +15,6 @@ namespace Ms2.Ui.Hud;
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
 /// Mode 6 has nothing to port: CBlackMarketMan keeps its flag and two times, which nothing reads, and its send
 /// (SendBlackMarketMode6) has no caller (blackmarketman.cpp:117-126, :163).
-/// STILL-OPEN: the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
 /// </summary>
 public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
 {
@@ -1897,10 +1896,24 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     return;
                 case BlackMarketBook.RegisterCheck.Terms:
                     request.SetKeyword(2, $"{uid},{price},{count}");
-                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), d.Common(0x9d9), TermsAnswer);
+                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), TermsAnswer);
                     return;
             }
         }
+
+        /// <summary>The terms text 0x9d9 of OnClickRegister (uiblackmarketpage.cpp:1597-1606): the sale days, the deposit percent,
+        /// the deposit max grouped, the cost rate, the mail expiry days, then CMesoMarketMan's limits (the sale days m_n24,
+        /// the tax and range rates as percents, the daily register and monthly buy limits); the limits stay zero until the
+        /// server's limits packet arrives, as in the client.</summary>
+        string TermsText()
+        {
+            var l = d.MesoBook?.Limits ?? NoLimits;
+            return ClientFormat.Format(d.Common(0x9d9), d.SellEndDay(), BlackMarketBook.RegisterDepositPercent,
+                Grp(BlackMarketBook.RegisterDepositMax), FormatPercent(d.Book.CostRatePermyriad()), d.Tables?.MailExpiryDays ?? 30,
+                l.SaleDays, l.TaxPercent, l.RangePercent, l.DailyRegisterLimit, l.MonthlyBuyLimit);
+        }
+
+        static readonly MesoMarketLimits NoLimits = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
         /// <summary>FUN_140f13a10: yes → terms bit 6 agreed; with a fee discount the notice 0x949 first, whose close sends;
         /// else SendRegisterRequest at once.</summary>

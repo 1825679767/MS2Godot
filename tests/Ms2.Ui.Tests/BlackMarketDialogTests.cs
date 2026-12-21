@@ -503,6 +503,44 @@ public class BlackMarketDialogTests
         Assert.That(r.Boxes[1].Msg.EndsWith(" 3%"), Is.True, "a whole percent has no fraction");
     }
 
+    /// <summary>OnClickRegister (uiblackmarketpage.cpp:1597-1606): the terms text 0x9d9 takes the sale days, the deposit percent,
+    /// the deposit max grouped, FormatPercent of the cost rate, the mail expiry days and CMesoMarketMan's limits (sale days, tax
+    /// and range percents, daily register and monthly buy limits), which stay zero before the limits packet.</summary>
+    [GameData]
+    [Test]
+    public void TheTermsTextCarriesTheSaleTermsAndTheMesoLimits()
+    {
+        foreach (bool limits in new[] { true, false })
+        {
+            var r = new Rig(meso: limits);
+            if (limits) r.MesoLimits();
+            var item = Item.Create(items, r.Data.Id, 1);
+            item.Uid = 500;
+            item.Count = 4;
+            r.Book.FindItem = uid => uid == 500 ? item : null;
+            r.Book.Common = id => id switch
+            {
+                0x9d8 => "title {0}",
+                0x9d9 => "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}",
+                _ => $"#{id:x}",
+            };
+            var terms = new List<(int Bit, string Title, string Text)>();
+            r.C.ShowTerms = (bit, title, text, cb) =>
+            {
+                terms.Add((bit, title, text));
+                r.Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb });
+            };
+            r.C.OnCallback("onChangeTab", new object[] { 1 });
+            r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
+            int mail = tables.MailExpiryDays;
+            Assert.That(terms, Has.Count.EqualTo(1));
+            Assert.That(terms[0].Bit, Is.EqualTo(6));
+            Assert.That(terms[0].Text, Is.EqualTo(limits ? $"7|1|100,000|5|{mail}|2|10|20|2|4" : $"7|1|100,000|5|{mail}|0|0|0|0|0"),
+                limits ? "with the limits packet" : "before any limits packet");
+            Assert.That(r.Sent, Is.Empty, "the terms box sends nothing");
+        }
+    }
+
     [GameData]
     [Test]
     public void ASlotDropAsksForItsReferencePriceOnce()
