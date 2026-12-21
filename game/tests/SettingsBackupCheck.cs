@@ -13,7 +13,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// On-display verification for Item (d) Settings export/import (res://tests/settings_backup_check.tscn):
-/// 1. Opens Options from the lobby (Login Simple Mode) and verifies Settings backup buttons on Experimental
+/// 1. Opens Options from the lobby (Login Simple Mode) and verifies Settings backup buttons on Graphics (not Experimental)
 ///    (d_options_backup_lobby.png) while absent from Interface; then opens in-game Options and verifies them under
 ///    Interface -> Client (d_options_backup.png) while absent from Experimental.
 /// 2. Configures custom settings.cfg, GameOption.xml, keyboard+gamepad keybinds, Inventory dialog position, and
@@ -78,7 +78,8 @@ public partial class SettingsBackupDriver : Node
         const ulong AcctB = 5555, CharB = 9999;
         CharacterFolder.Shot = new CharacterFolder((long)AcctA, (long)CharA);
 
-        // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live on Experimental.
+        // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live in their own section
+        //     on Graphics (the page the lobby opens on), not on Experimental.
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
         var lobbyOpts = new FrontEndOptions(assets, GameFlow.SceneIdFor(GameFlow.State.Login));
         AddChild(lobbyOpts);
@@ -98,10 +99,19 @@ public partial class SettingsBackupDriver : Node
         lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 6);   // Experimental
         lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
         await Frames(15);
+        if (!Rt.IsNullish(lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1)))
+            Fail("lobby: Settings backup buttons should not appear on Experimental tab");
+        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 1);   // Graphics
+        lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
+        await Frames(15);
+        var lobbySb = lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_scrollBar");
+        if (!Rt.IsNullish(lobbySb))
+            lobbyOpts.Host.Movie.Host.Set(lobbySb, "position", 10000.0);
+        await Frames(10);
         var lobbyExpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1);
         var lobbyImpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_importSettings", -1);
         if (Rt.IsNullish(lobbyExpBtn) || Rt.IsNullish(lobbyImpBtn))
-            Fail("lobby: Settings backup buttons missing on Experimental tab");
+            Fail("lobby: Settings backup buttons missing on Graphics tab");
         Shot("d_options_backup_lobby.png");
         lobbyOpts.Close();
         lobbyOpts.QueueFree();

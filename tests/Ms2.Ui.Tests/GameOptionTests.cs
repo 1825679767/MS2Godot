@@ -647,13 +647,21 @@ public class GameOptionTests
         Assert.That(host.Movie.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True);
 
-        // Lobby Simple Mode exposes Settings Export/Import on Experimental without enabling Apply.
+        Assert.That(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1), Is.Null, "lobby: no settings backup on Experimental");
+
+        // Lobby Simple Mode exposes Settings Export/Import in their own section on Graphics without enabling Apply.
+        h.Set(option, "selectedIndex", 1);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(host.Dialog.Tab, Is.EqualTo(6), "Graphics");
+        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Graphics).Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Settings backup"),
+            Is.True, "lobby: Graphics has a Settings backup section");
         var apply = h.Get(h.Entity, "m_apply");
         h.Set(apply, "enabled", false);
         var expBtn = h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1) as AsDisplayObject;
         var impBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1) as AsDisplayObject;
-        Assert.That(expBtn, Is.Not.Null, "lobby: m_exportSettings present on Experimental");
-        Assert.That(impBtn, Is.Not.Null, "lobby: m_importSettings present on Experimental");
+        Assert.That(expBtn, Is.Not.Null, "lobby: m_exportSettings present on Graphics");
+        Assert.That(impBtn, Is.Not.Null, "lobby: m_importSettings present on Graphics");
         var evCls = h.RT.GetClass("flash.events.Event");
         h.Invoke(expBtn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
         h.Invoke(impBtn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));

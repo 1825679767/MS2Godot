@@ -3349,9 +3349,26 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(d.ExtrasOf(OwnOptionTab.Battle).Rows.Any(r => r.Name == ExperimentalOptionPage.ControlOf("damage_text_scale")), Is.True, "Battle keeps the damage text size");
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Trade", "Privacy", "Discord" }));
-        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
+        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }), "only work-in-progress rows stay on Experimental");
         Assert.That(ExperimentalOptionPage.LabelOf("frame_rate_loss"), Is.EqualTo("Show packet loss on the frame rate meter"));
         Assert.That(ExperimentalOptionPage.NoteOf("frame_rate_loss"), Is.EqualTo("Share of sent data that was resent. Applies at once."));
+
+        // Lobby (simple mode, Interface unreachable): the settings backup is its own last section on Graphics, never on
+        // Experimental and never on two tabs at once; outside the lobby it is back under Interface > Client only.
+        static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
+        var backup = new[] { "m_exportSettings", "m_importSettings" };
+        foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
+            d.ExtrasOf(tab).SetSimpleMode(true);
+        Assert.That(HeadersOf(OwnOptionTab.Graphics).Last(), Is.EqualTo("Settings backup"));
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.EqualTo(backup), "lobby: backup on Graphics");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.Empty, "lobby: not on Interface");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Experimental)), Is.Empty, "lobby: not on Experimental");
+        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Path tracing" }));
+        foreach (var tab in new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Experimental })
+            d.ExtrasOf(tab).SetSimpleMode(false);
+        Assert.That(HeadersOf(OwnOptionTab.Graphics), Does.Not.Contain("Settings backup"), "in game: back off Graphics");
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Graphics)), Is.Empty);
+        Assert.That(ButtonsOf(d.ExtrasOf(OwnOptionTab.Interface)), Is.EqualTo(backup), "in game: Interface > Client");
     }
 
     /// <summary>Save, Cancel, tab-only Reset (ResetPages(1)), and Reset-All (ResetPages(0)) round-trip cleanly on
@@ -3461,11 +3478,12 @@ public class GameOptionDialogTests
         Assert.That(store.Saves, Is.Empty, "hidden controls must never write to the store on Save");
     }
 
-    /// <summary>Settings Export/Import live under Interface -> Client in game and move to Experimental in lobby
-    /// Simple Mode (Login / Character Select where the native Game tab is disabled), never shown on both tabs at once.</summary>
+    /// <summary>Settings Export/Import live under Interface -> Client in game and move to their own section on Graphics (the
+    /// page the lobby opens on) in lobby Simple Mode (Login / Character Select where the native Game tab is disabled), never
+    /// shown on two tabs at once; Experimental never has them.</summary>
     [TestCase(0x6200009)]
     [TestCase(0x620000d)]
-    public void SettingsBackupButtonsMoveToExperimentalInLobbySimpleModeOnly(int lobbyScene)
+    public void SettingsBackupButtonsMoveToGraphicsInLobbySimpleModeOnly(int lobbyScene)
     {
         // In-game (field mode): Interface has export/import; Experimental does not.
         var gameStore = new FullTabStore();
@@ -3483,7 +3501,7 @@ public class GameOptionDialogTests
         Assert.That(gameExp.Has("import_settings"), Is.False, "in-game: Experimental hides import_settings");
         Assert.That(gameExp.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
 
-        // Lobby (Simple Mode): Experimental shows export/import; Interface does not (never both visible).
+        // Lobby (Simple Mode): Graphics shows export/import; Interface and Experimental do not.
         var lobbyStore = new FullTabStore();
         var lobbyHost = new FakeHost { OwnTabIndex = 13, Scene = lobbyScene };
         var lobbyDlg = new GameOptionDialog(lobbyHost);
@@ -3496,12 +3514,15 @@ public class GameOptionDialogTests
         Assert.That(lobbyIface.Has("export_settings"), Is.False, "lobby: Interface does not also show export_settings");
         Assert.That(lobbyIface.Has("import_settings"), Is.False, "lobby: Interface does not also show import_settings");
         Assert.That(lobbyIface.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
-        Assert.That(lobbyExp.Has("export_settings"), Is.True, "lobby: Experimental shows export_settings");
-        Assert.That(lobbyExp.Has("import_settings"), Is.True, "lobby: Experimental shows import_settings");
-        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
-        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False,
+            "lobby: Experimental keeps only work-in-progress rows");
+        var lobbyGfx = lobbyDlg.ExtrasOf(OwnOptionTab.Graphics);
+        Assert.That(lobbyGfx.Has("export_settings"), Is.True, "lobby: Graphics shows export_settings");
+        Assert.That(lobbyGfx.Has("import_settings"), Is.True, "lobby: Graphics shows import_settings");
+        Assert.That(lobbyGfx.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
+        Assert.That(lobbyGfx.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
 
-        lobbyDlg.Call("OnOpenTab", lobbyDlg.OwnIndex);
+        lobbyDlg.Call("OnOpenTab", (int)OwnOptionTab.Graphics);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
         Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
@@ -3558,7 +3579,7 @@ public class GameOptionDialogTests
     }
 
     /// <summary>The house layout buttons sit under Interface -> Housing in game and dispatch their keys; lobby Simple Mode
-    /// (no house to stand in) shows them on no tab, and its Experimental settings backup section keeps only the backup
+    /// (no house to stand in) shows them on no tab, and its Graphics settings backup section keeps only the backup
     /// buttons.</summary>
     [Test]
     public void HouseLayoutButtonsShowInGameInterfaceOnly()
@@ -3589,7 +3610,10 @@ public class GameOptionDialogTests
         Assert.That(lobbyIface.Has("import_house_layout"), Is.False);
         Assert.That(lobbyExp.Has("import_house_layout"), Is.False);
         Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
-        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.True);
+        Assert.That(lobbyExp.Rows.Any(r => r.Name == "m_exportSettings"), Is.False, "lobby backup is on Graphics");
+        var lobbyGfx = lobbyDlg.ExtrasOf(OwnOptionTab.Graphics);
+        Assert.That(lobbyGfx.Rows.Any(r => r.Name == "m_importHouseLayout" || r.Name == "m_exportHouseLayout" || r.Name == "m_clearHouseLayout"), Is.False);
+        Assert.That(lobbyGfx.Rows.Any(r => r.Name == "m_exportSettings"), Is.True);
     }
 
     /// <summary>A port-added row's reset (right-click or Delete) puts only that row back to its default as a pending

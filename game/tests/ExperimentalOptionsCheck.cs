@@ -911,7 +911,11 @@ public partial class ExperimentalOptionsDriver : Node
         GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 7).Select(i => ButtonOn(i) ? "on" : "off"))}");
         if (!ButtonOn(5) || !ButtonOn(6)) Fail("simple: one of our tab buttons is greyed");
         if (ButtonOn(0) || ButtonOn(3)) Fail("simple: a client button the lobby greys is usable");
-        // Graphics tab (opened by default in simple mode) saves rt_shadows cleanly
+        // Graphics tab (opened by default in simple mode) holds the settings backup and saves rt_shadows cleanly
+        if (o.Dialog.Tab != 6) Fail($"simple: the dialog did not open on Graphics (tab {o.Dialog.Tab})");
+        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
+            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
+            Fail("simple: settings backup buttons missing on the Graphics tab in lobby mode");
         c.SetSelected(Control("rt_shadows"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple", new Dictionary<string, bool> { ["rt_shadows"] = true });
@@ -921,9 +925,8 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 6);
         Shot("14_experimental_simple.png");
         if (o.Dialog.Tab != o.Dialog.OwnIndex || !o.Dialog.Pages.OfType<ExperimentalOptionPage>().First().Active) Fail($"simple: our tab did not open (tab {o.Dialog.Tab})");
-        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
-            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
-            Fail("simple: settings backup buttons missing on Experimental tab in lobby mode");
+        if (!Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1)))
+            Fail("simple: settings backup buttons should not appear on the Experimental tab");
         if (o.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
             Fail("simple: Interface slice should not also expose export_settings in lobby mode");
         await Close("simple", o);

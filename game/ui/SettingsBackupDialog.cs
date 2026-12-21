@@ -5,7 +5,7 @@ using Ms2.Formats.Options;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// Native-file-dialog export and import assistant opened from the Experimental options page's Settings backup buttons.
+/// Native-file-dialog export and import assistant opened from the options' Settings backup buttons (Interface > Client in game, Graphics in the lobby).
 /// Supports both single <c>.zip</c> archives and folders, per-character selection (including importing onto another
 /// character), and explicit confirmation with automatic pre-import backup of the current settings set.
 /// </summary>

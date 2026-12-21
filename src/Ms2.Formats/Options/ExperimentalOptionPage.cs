@@ -131,19 +131,19 @@ public sealed class OwnOptionSlice
     }
 
     /// <summary>Updates lobby Simple Mode placement for Settings Export/Import: in lobby Simple Mode (where the native
-    /// Game tab is disabled by <c>setLobbyTab</c>), Export/Import move from Interface to Experimental so they stay
-    /// reachable without ever being shown on both tabs at once.</summary>
+    /// Game tab is disabled by <c>setLobbyTab</c>), Export/Import move from Interface to their own "Settings backup"
+    /// section on Graphics (the page the lobby opens on) so they stay reachable without ever being shown on both tabs at once.</summary>
     public void SetSimpleMode(bool simple)
     {
         if (simpleMode == simple) return;
         simpleMode = simple;
-        if (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental)
+        if (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Graphics)
             layout = null;
     }
 
     ExperimentalOptionPage.ActionItem[] ActiveActions =>
         Tab == OwnOptionTab.Interface ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
-        : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.BackupActions : actions)
+        : Tab == OwnOptionTab.Graphics ? (simpleMode ? ExperimentalOptionPage.BackupActions : actions)
         : actions;
 
     /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
@@ -188,12 +188,12 @@ public sealed class OwnOptionSlice
                 isDefault &= choiceShown[i] = store.Shown(c.Key);
             }
         }
-        bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental);
+        bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Graphics);
         layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
             : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown, actionShown,
                 includeActions: !(simpleMode && Tab == OwnOptionTab.Interface),
-                lobbyBackupOnExperimental: simpleMode && Tab == OwnOptionTab.Experimental);
+                lobbyBackup: simpleMode && Tab == OwnOptionTab.Graphics);
     }
 
     public IReadOnlyList<OwnRow> Rows { get { EnsureLayout(); return layout; } }
@@ -1247,7 +1247,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
         }),
 
         // ---- Experimental (ExperimentalOptionPage) ----
-        (OwnOptionTab.Experimental, "Ray tracing", new[]
+        (OwnOptionTab.Experimental, "Path tracing", new[]
         {
             B("path_tracing", "m_pathTracing", "Path tracing",
                 "Traced light, shadows and bounces. Applies after a restart."),
@@ -1580,7 +1580,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
     /// omitted; a section line precedes every section after the first.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
         bool[] sliderShown = null, bool[] choiceShown = null, bool[] actionShown = null, bool includeActions = true,
-        bool lobbyBackupOnExperimental = false)
+        bool lobbyBackup = false)
     {
         var meta = TabMetaOf(tab);
         var rows = new RowBuffer();
@@ -1674,7 +1674,7 @@ public sealed class ExperimentalOptionPage : OwnOptionPage
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
                 }
         }
-        if (lobbyBackupOnExperimental && BackupActions.Length > 0)
+        if (lobbyBackup && BackupActions.Length > 0)
         {
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
             rows.Add(new OwnRow(OwnRowKind.Header, null, "Settings backup"));
