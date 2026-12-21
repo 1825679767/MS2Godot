@@ -781,6 +781,19 @@ public sealed class ItemData
         return JobLimit.Count == 0;
     }
 
+    /// <summary>ItemLimit::HasJobLimit (itemdatastruct.cpp:728): a disabled job is a limit; a jobLimit entry of 0 or 1 (every
+    /// job) is none; else any jobLimit entry.</summary>
+    public bool HasJobLimit
+    {
+        get
+        {
+            if (DisableJobLimit.Count != 0) return true;
+            foreach (var l in JobLimit)
+                if (l == 0 || l == 1) return false;
+            return JobLimit.Count != 0;
+        }
+    }
+
     /// <summary>ItemLimit::IsJobRecommended (itemdatastruct.cpp:716): any job when the set is empty; job 1 counts as 10.</summary>
     public bool IsJobRecommended(int job)
     {

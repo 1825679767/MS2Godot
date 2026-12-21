@@ -461,21 +461,36 @@ public sealed partial class MeratMarketDialogController : UiController
     /// has its two weapon categories 0 in this client (the ctor's FUN_140ebb730 sets none), so it is IsJobRecommended and
     /// IsGenderAllowed.
     /// </summary>
-    void SplitEquipItems(List<ItemData> items, List<ItemData> matched, List<ItemData> others)
+    void SplitEquipItems(List<ItemData> items, List<ItemData> matched, List<ItemData> others) => SplitEquipItems(null, items, matched, others);
+
+    /// <summary>FUN_141b48a20 with item data (<paramref name="data"/>, PreviewBoxProduct's box): a data with a job limit
+    /// (ItemLimit::HasJobLimit) gives the player's gender when the player passes the filter for it, else the other one; a data
+    /// with a gender limit gives that gender; either way the items match only on the player's gender. A data with neither
+    /// falls back to the items as <see cref="SplitEquipItems(List{ItemData}, List{ItemData}, List{ItemData})"/> does.</summary>
+    void SplitEquipItems(ItemData data, List<ItemData> items, List<ItemData> matched, List<ItemData> others)
     {
         if (!Model.HasLocalPlayer) return;
         int gender = Model.Player.Gender, other = gender == 0 ? 1 : 0, job = Model.Player.JobGroup;
         bool Passes(ItemData d) => d.IsJobRecommended(job) && d.IsGenderAllowed(gender);
         int side = 2;
-        bool allAny = true;
-        foreach (var d in items)
+        bool match;
+        if (data != null && (data.HasJobLimit || data.GenderLimit != 2))
         {
-            if (d == null) continue;
-            if (d.GenderLimit != 2) allAny = false;
-            if (Passes(d)) { if (gender == d.GenderLimit) { side = gender; break; } }
-            else side = other;
+            side = data.HasJobLimit ? (Passes(data) ? gender : other) : data.GenderLimit;
+            match = side == gender;
         }
-        bool match = side != other || allAny;
+        else
+        {
+            bool allAny = true;
+            foreach (var d in items)
+            {
+                if (d == null) continue;
+                if (d.GenderLimit != 2) allAny = false;
+                if (Passes(d)) { if (gender == d.GenderLimit) { side = gender; break; } }
+                else side = other;
+            }
+            match = side != other || allAny;
+        }
         foreach (var d in items)
         {
             if (d == null) continue;

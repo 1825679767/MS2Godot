@@ -12,9 +12,21 @@ namespace Ms2.Ui.Shop;
 /// (SetBlueprintInfo @0x141309c60); the movie shows the model house panel instead of the render target for a blueprint and
 /// the music panel for a score or instrument. OnUnEquip's tail (:3670-3674) goes back to (0, 0, none) once the last icon of a
 /// non-avatar or non-zero kind is gone.
-/// STILL-OPEN: the separate preview avatars the client builds per path (the box avatar of a placeable item, the cube (2),
-/// ridee (3) and pet (4) item avatars, the mannequin body of slot 1): one avatar shows every product here, so the routing
-/// only picks the index and kind the movie is told. The music player is in <c>MeratMarketDialogController.Music.cs</c>.
+/// Each path dresses or makes the avatar of its index (<c>MeratMarketDialogController.Avatars.cs</c>). The music player is in
+/// <c>MeratMarketDialogController.Music.cs</c>.
+/// STILL-OPEN, named:
+/// <list type="bullet">
+/// <item>The icons: the client keeps one icon container per slot kind (SetSlotKind; ShowEquipIcons clears the other kinds');
+/// here one <see cref="PreviewEquip"/> list holds the icons of every avatar, keyed by equip slot.</item>
+/// <item>The ridee avatar (3): only ShowRideeItem gives it data and nothing in this client calls it (nor ShowPetItem), so
+/// index 3 never has an object; its EquipPreview scale (the riding table's collision depth x 0.018) is ported in
+/// <see cref="MeratPreviewCamera"/> with the depth injected (<see cref="RideeCollisionDepth"/>), no table reads it here.</item>
+/// <item>A placeable item's icon marking of the dressed keys (FUN_1418bd510) and the package icon (EquipPackageIcon): the
+/// box's one icon is added, the per-key marks are not drawn.</item>
+/// <item>The movie's shift key handling of a selection (FUN_140d2ce40) and the UGC look's same-look early return.</item>
+/// <item>The cube's camera: <see cref="MeratPreviewCamera"/> keeps the m_camCube preset; the cube view frames the cube by its
+/// bounds.</item>
+/// </list>
 /// </summary>
 public sealed partial class MeratMarketDialogController
 {
@@ -37,7 +49,7 @@ public sealed partial class MeratMarketDialogController
 
     /// <summary>
     /// OpenProduct's dispatch (:1756-1771) as the (preview index, slot kind) its path gives AddPreviewSlot: a placeable item
-    /// (PreviewBoxProduct) none here (STILL-OPEN, see the class doc); type 0x18 (ShowLapenshardItem), a skill item
+    /// (PreviewBoxProduct) none here, its index comes from its drops (<see cref="PreviewBoxProduct"/>); type 0x18 (ShowLapenshardItem), a skill item
     /// (ShowFurnitureItem), type 0x17 (ShowBlueprintItem) and a ride item (PreviewProductItem) the player's avatar, index 0;
     /// an install item (PreviewCubeProduct) (2, 2); a score item (ShowKind5Item) (0, 5) with feature 0xa9; a type 0x16 item
     /// (ShowKind6Item) (0, 6) with feature 0xec; any other item, and those two without their feature, PreviewEquipProduct
@@ -49,7 +61,7 @@ public sealed partial class MeratMarketDialogController
     {
         if (d == null) return null;
         bool previewable = d.DoNotPreview == 0;
-        if (d.Type == 0x19) return null;
+        if (Hud.ItemPackagePreview.IsPackageItem(d)) return null;
         if (d.Type == 0x18 || d.IsSkillItem || d.Type == 0x17) return (0, SlotKindOf(0, d));
         if (d.IsInstallItem) return previewable ? (2, 2) : null;
         if (d.IsRideItem) return previewable ? (0, SlotKindOf(0, d)) : null;
@@ -192,15 +204,18 @@ public sealed partial class MeratMarketDialogController
         Host.RT.Guard("merat updateData", () => Host.Invoke(view, "updateData", data));
     }
 
-    /// <summary>SetPreviewItem's state (@0x1412f9320, :2716): the music wound back (ShowEquipIcons), the shown item, the
-    /// product's index and kind and the instrument manager's flag 2, then AddPreviewSlot's ChangeModel.</summary>
+    /// <summary>A preview path's tail: the music wound back (ShowEquipIcons), AddPreviewSlot's ChangeModel, the path's own
+    /// ShowAvatarItem (avatar, kind, shown item, no change), then SetPreviewItem's state (@0x1412f9320, :2716): the shown item,
+    /// the product's index and kind and the instrument manager's flag 2; the shown avatar's camera follows (dirty 0x20).</summary>
     void ShowPreviewSlot(int index, int kind, MeratProduct product, ItemData d)
     {
         RefreshMusic(true);   // ShowEquipIcons (@0x1412f7800, :2491) on every preview path before SetPreviewItem
+        ChangeModel(index, kind, product);
+        ShowAvatarItem(index, kind, d, false);
         PreviewIndex = index;
         PreviewKind = kind;
         SetPreviewItemFlag(d);
-        ChangeModel(index, kind, product);
+        FlushAvatar();
     }
 
     /// <summary>ResetPreview (@0x1412f7f10): no item, index 5, kind 7.</summary>
@@ -216,6 +231,10 @@ public sealed partial class MeratMarketDialogController
     void ChangeModelAfterUnequip()
     {
         if (PreviewEquip.Count != 0) return;
-        if (PreviewIndex is not (0 or 1) || PreviewKind != 0) ChangeModel(0, 0, null);
+        if (PreviewIndex is not (0 or 1) || PreviewKind != 0)
+        {
+            ChangeModel(0, 0, null);   // the movie's OnChangeModel shows the player's avatar
+            FlushAvatar();
+        }
     }
 }
