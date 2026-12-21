@@ -120,9 +120,7 @@ public sealed class KeyTable : IKeyTable
         strings = new GameStrings(packs, languages);
         names = strings.Table("keyname", "name");
         LoadKeySettingTable(packs);
-        for (int k = 1; k < 0xd0; k++)
-            if (names.TryGetValue(k.ToString(CultureInfo.InvariantCulture), out var n) && !string.IsNullOrEmpty(n))
-                AddKey(k, new Key { Name = n });
+        AddNamedKeys();
         AddCombineKeys();
         if (packs.Exists("Xml", DefaultKeyPath)) defaultKeys = packs.Read("Xml", DefaultKeyPath);
         if (packs.Exists("Xml", DefaultMouseControlKeyPath)) defaultMouseKeys = packs.Read("Xml", DefaultMouseControlKeyPath);
@@ -141,6 +139,17 @@ public sealed class KeyTable : IKeyTable
         ((mode & 0xff) << 16) | (((first - 0x91) & 0xff) << 8) | ((second - 0x91) & 0xff);
 
     void AddKey(int id, Key key) { keys[id] = key; byId[id] = key; }
+
+    /// <summary>InitKeys (keytable.cpp:622): a key for each id 1..0xcf the key name table names; then the modifier + wheel keys
+    /// (our addition, <see cref="WheelKeys"/>) on their unnamed ids.</summary>
+    void AddNamedKeys()
+    {
+        for (int k = 1; k < 0xd0; k++)
+            if (names.TryGetValue(k.ToString(CultureInfo.InvariantCulture), out var n) && !string.IsNullOrEmpty(n))
+                AddKey(k, new Key { Name = n });
+        for (int k = WheelKeys.FirstId; k < WheelKeys.EndId; k++)
+            if (!byId.ContainsKey(k)) AddKey(k, new Key { Name = WheelKeys.Name(k) });
+    }
 
     /// <summary>InitKeys (keytable.cpp:632-652): 112 gamepad combine keys (4 modifiers 0x96..0x99 x 28 targets), each where both
     /// of its keys are named.</summary>
@@ -663,9 +672,7 @@ public sealed class KeyTable : IKeyTable
     internal KeyTable(IReadOnlyDictionary<string, string> keyNames)
     {
         names = new Dictionary<string, string>(keyNames);
-        for (int k = 1; k < 0xd0; k++)
-            if (names.TryGetValue(k.ToString(CultureInfo.InvariantCulture), out var n) && !string.IsNullOrEmpty(n))
-                AddKey(k, new Key { Name = n });
+        AddNamedKeys();
         AddCombineKeys();
     }
 
@@ -993,6 +1000,10 @@ public sealed class KeyTable : IKeyTable
     public Func<PadModel> PadModelOf;
 
     Func<string, string> common;    // the common strings, loaded by the first game pad key name
+
+    /// <summary>The key's name on a quick slot's key label: <see cref="GetKeyName"/>, short for a wheel key
+    /// (<see cref="WheelKeys.SlotLabel"/>, our addition: the client has no key name past the slot label's width).</summary>
+    public string GetSlotKeyLabel(int key) => WheelKeys.IsWheelKey(key) && byId.ContainsKey(key) ? WheelKeys.SlotLabel(key) : GetKeyName(key);
 
     /// <summary>
     /// CKeyTable::GetKeyName @0x14142d220 (keytable.cpp:1339-1369): "" for no key; the key's name while feature 0xb5 is off or

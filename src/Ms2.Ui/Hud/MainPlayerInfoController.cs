@@ -639,7 +639,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
         d.Add(("itemLock", 0));                                                 // FUN_14175cc60 returns 0
-        d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
+        d.Add(("shortcutKey", Model.Keys.GetSlotKeyLabel(hotkey)));
         d.Add(("itemVIP", s.IsVipItem ? 1 : 0));
         d.Add(("disableDrag", IsFixedOrBound(i)));                              // IsFixed || HasKeyBinding (:1433)
         if (s.RechargeMax > 0) d.Add(("rechargeRemainCount", s.RechargeRemaining));
@@ -963,6 +963,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>Slot <paramref name="i"/>'s own entry (<see cref="slotFields"/>); the first read builds them from the current
     /// page (vfunc_16).</summary>
     public Ms2.Net.Packets.QuickSlotEntry ShownEntry(int i) => i >= 0 && i < SlotCount ? Shown(i) : default;
+
+    /// <summary>Port extension (the pad radial menu): the icon slot <paramref name="i"/> shows, as <see cref="GetBinding"/>
+    /// picks it (the replacement's own icon first), "" for none.</summary>
+    public string SlotIconName(int i)
+    {
+        if (i < 0 || i >= SlotCount) return "";
+        var e = Shown(i);
+        var s = new Skills.SkillSlotState(World(), (uint)e.SkillId, e.ItemId, e.ItemUid);
+        return s.Replacement() is { } r && r.Icon.Length != 0 ? r.Icon : s.IconName() ?? "";
+    }
 
     Ms2.Net.Packets.QuickSlotEntry Shown(int i)
     {

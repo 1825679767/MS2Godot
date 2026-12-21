@@ -90,11 +90,19 @@ public sealed partial class FrontEndOptions : Node
         if (!IsViewShown) return;
         if (e is InputEventMouseButton { Pressed: true } mb)     // a mouse key button binds like a key (HudScene.MouseKeys)
         {
+            if (dialog.IsEditingKey && HudScene.WheelKeyIdOf(mb) is var wheel and not 0)   // Ctrl, Shift or Alt + wheel: a wheel key
+            {
+                if (dialog.OnKeyId(wheel) && GetViewport() is { } wvp && IsInstanceValid(wvp)) wvp.SetInputAsHandled();
+                return;
+            }
             using var mk = HudScene.MouseKeyEvent(mb);
             if (mk != null) HandleKey(mk);
             return;
         }
         if (e is InputEventKey { Pressed: true, Echo: false } k) HandleKey(k);
+        else if (e is InputEventKey { Pressed: false } up && dialog.IsEditingKey && HudScene.IdOfKey(up) is var upId and not 0
+            && dialog.OnKeyUpId(upId) && GetViewport() is { } uvp && IsInstanceValid(uvp))
+            uvp.SetInputAsHandled();     // a modifier pressed in the edit binds on its release (WheelKeys)
     }
 
     void HandleKey(InputEventKey k)

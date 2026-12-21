@@ -63,6 +63,15 @@ public sealed class PadInput
     /// <summary>m_nCursorMode: the left stick moves the mouse cursor (<see cref="TickCursor"/>).</summary>
     public bool CursorMode { get; private set; }
 
+    /// <summary>Port extension: the pad radial menu (<see cref="PadRadial"/>) is up. Its keys (the held button, the right stick
+    /// that picks and the d-pad left and right that turn pages) read up for the gated reads, so the camera, the d-pad's
+    /// actions and the button's own action stay still while it is open.</summary>
+    public bool RadialOpen;
+
+    /// <summary>A key the open radial menu takes (<see cref="RadialOpen"/>).</summary>
+    public static bool IsRadialKey(int key) => key is PadRadial.Button or GamePadKeys.DpadLeft or GamePadKeys.DpadRight
+        or RightStickLeft or RightStickRight or RightStickUp or RightStickDown;
+
     /// <summary>m_nHeldKey: the modifier (L1, L2, R1, R2) the gated press read last saw held, -1 for none.</summary>
     public int HeldModifier { get; private set; } = -1;
 
@@ -243,6 +252,7 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
+        if (RadialOpen && IsRadialKey(key)) return false;
         if (IsComboKeyDown(key) == 1) return true;
         if (!allowGroup && IsButton(key))
         {
@@ -265,6 +275,7 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
+        if (RadialOpen && IsRadialKey(key)) return false;
         if (WasComboKeyPressed(key) == 1) return true;
         if (IsButton(key))
         {
@@ -291,6 +302,7 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
+        if (RadialOpen && IsRadialKey(key)) return false;
         if (WasComboKeyReleased(key) == 1) return true;
         if (IsButton(key))
             for (int m = GamePadKeys.L1; m <= GamePadKeys.R2; m++)
@@ -330,6 +342,10 @@ public sealed class PadInput
     /// <summary>GetLeftStickXPercent / YPercent (@0x140d8c4d0 / @0x140d8c450): the left stick's axis as (int)(v / 127 * 100).</summary>
     public int LeftStickXPercent => Present ? (int)(lh / 127f * 100f) : 0;
     public int LeftStickYPercent => Present ? (int)(lv / 127f * 100f) : 0;
+
+    /// <summary>Port extension: the right stick as -1..1, x to the right and y up (the radial menu's pick).</summary>
+    public float RightStickX => Present ? rh / 127f : 0f;
+    public float RightStickY => Present ? -rv / 127f : 0f;
 
     /// <summary>The walk test's stick percent (StateWalk with feature 0xd6: max(|x%|, |y%|)): of the axis values, or with
     /// <paramref name="round"/> of the round dead zone values (<see cref="SetLeftStickRound"/>). The values are not rescaled,

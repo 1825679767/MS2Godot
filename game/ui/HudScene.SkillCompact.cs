@@ -118,6 +118,11 @@ public partial class HudScene
     bool OptionKeys(InputEventKey k) =>
         ViewShown(optionMovie) && optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyId(id);
 
+    /// <summary>A key's release in the options dialog's key edit: a Ctrl, Shift or Alt pressed in the edit binds on its release, so a
+    /// wheel notch with it held can bind the wheel key first (<see cref="Ms2.Formats.Options.WheelKeys"/>).</summary>
+    bool OptionKeyUp(InputEventKey k) =>
+        !k.Pressed && ViewShown(optionMovie) && optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyUpId(id);
+
     /// <summary>The same polled on the pad: the shoulder key held (FindActiveComboPrefixKey) and the key held (FindActiveKey), while the
     /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
     void OptionPadKeys()
