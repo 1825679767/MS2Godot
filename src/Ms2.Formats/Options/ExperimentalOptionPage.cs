@@ -11,9 +11,11 @@ namespace Ms2.Formats.Options;
 public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
 /// <remarks><see cref="Tip"/> is the row's hover tooltip (the client's tooltipData text, <see cref="OptionTooltips"/>),
-/// null for none.</remarks>
+/// null for none. <see cref="Section"/> is the section the row belongs to (its group label, shown or not), null for
+/// lines, notes and labels.</remarks>
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text,
-    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null, string Tip = null);
+    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null, string Tip = null,
+    string Section = null);
 
 /// <summary>Which options tab displays a port-added setting: one of the client's original pages (by its
 /// <see cref="OptionPage.Id"/>) or one of ours (by its page key).</summary>
@@ -1703,9 +1705,10 @@ public static class ExperimentalOptionPage
             started = true;
             afterLabel = false;
         }
+        string section = null;
         void Row(OwnRow row, string key, string note, string lockText)
         {
-            rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note });
+            rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note, Section = section });
             if (lockText != null) rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), lockText));
         }
         bool ChoiceShown(in ChoiceOption c) =>
@@ -1715,6 +1718,7 @@ public static class ExperimentalOptionPage
         {
             if (PageSections[i].Tab != tab) continue;
             string header = PageSections[i].Header;
+            section = header;
             int startB = kb, startI = ki, nChecks = 0, nChoices = 0, nSliders = 0, nButtons = 0;
             var items = PageSections[i].Items;
             for (int j = 0; j < items.Length; j++)

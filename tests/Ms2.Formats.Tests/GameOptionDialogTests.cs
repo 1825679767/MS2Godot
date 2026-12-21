@@ -183,7 +183,9 @@ public class GameOptionDialogTests
         public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
         public readonly Dictionary<string, bool> Defaults = new();   // a host default that depends on what is loaded
+        public IReadOnlyList<(string Label, int Index)> Monitors;      // the monitor row's items; null = no row
         public int Reads;
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor" ? Monitors : null;
         public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : DefaultOf(key); }
         public bool DefaultOf(string key) => Defaults.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key);
         public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
@@ -3949,5 +3951,65 @@ public class GameOptionDialogTests
         Assert.That(open.Select(x => x.TabIndex).Distinct().Count(), Is.GreaterThan(2));
         Assert.That(OptionSearch.Find(d, "zzqqxx"), Is.Empty);
         Assert.That(OptionSearch.Find(d, ""), Is.Empty);
+    }
+
+    /// <summary>Every port-added setting with a tooltip is found at its place after the layout change: its label gives a
+    /// hit on the page that shows it now, at its control, and so does its label with a word only its tooltip holds.</summary>
+    [Test]
+    public void OptionSearchFindsEveryTooltipRowOnItsPageAndReadsTheTooltip()
+    {
+        var h = new FakeHost { OwnTabIndex = 13 };
+        h.Features.Add(0xb5);   // the pad button row shows with the pad feature
+        var d = new GameOptionDialog(h);
+        d.AddOwnPages(new Store { Monitors = MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 1920, 1080, true) }) });
+        d.OnLoadComplete();
+        var missing = new List<string>();
+        int tipWords = 0, keys = 0;
+        foreach (var key in ExperimentalOptionPage.AllKeys)
+        {
+            string tip = OptionTooltips.Of(key);
+            if (tip == null) continue;
+            keys++;
+            int tab = d.MovieIndexOf(d.PageOf(ExperimentalOptionPage.TabOf(key)));
+            string control = ExperimentalOptionPage.ControlOf(key), label = ExperimentalOptionPage.LabelOf(key);
+            var rows = d.GetPageByIndex(tab).Extras.Rows;
+            int r = -1;
+            for (int i = 0; i < rows.Count; i++) if (rows[i].Name == control) { r = i; break; }
+            if (r < 0) { missing.Add(key + ": no row on its page"); continue; }
+            string page = OptionSearch.PageName(d.GetPageByIndex(tab));
+            if (!OptionSearch.Find(d, label).Any(x => x.TabIndex == tab && x.Page == page && x.Control == control && x.Label == label))
+                missing.Add(key + ": label '" + label + "' finds no hit at " + tab + "/" + control);
+            string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : "";
+            string seen = (label + " " + note + " " + rows[r].Section).ToLowerInvariant();
+            string word = OptionSearch.PlainText(tip).Split(new[] { ' ', '\n', '.', ',', '(', ')', ':', ';', '"', '/' },
+                    StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w.Length >= 5 && w.All(char.IsLetter) && !seen.Contains(w.ToLowerInvariant()))
+                .OrderByDescending(w => w.Length).FirstOrDefault();
+            if (word == null) continue;
+            tipWords++;
+            if (!OptionSearch.Find(d, label + " " + word).Any(x => x.TabIndex == tab && x.Control == control))
+                missing.Add(key + ": tooltip word '" + word + "' finds no hit");
+        }
+        Assert.That(missing, Is.Empty);
+        Assert.That(keys, Is.GreaterThan(100), "the tooltip table covers the port-added rows");
+        Assert.That(tipWords, Is.GreaterThan(keys / 2), "most tooltips hold a word the row's label does not");
+    }
+
+    /// <summary>The search reads a tooltip as the player does (its markup left out) and the section a row belongs to even
+    /// where that section draws no group label.</summary>
+    [Test]
+    public void OptionSearchReadsTooltipTextNotMarkupAndTheRowSection()
+    {
+        Assert.That(OptionSearch.PlainText("<FONT COLOR='#ff0000'>Red</FONT> &lt;b&gt; &amp; text"), Is.EqualTo("Red <b> & text"));
+        var rows = new List<OwnRow>
+        {
+            new(OwnRowKind.Check, "m_a", "Readable UI font", Tip: "<FONT COLOR='#aaaaaa'>Uses Fira Sans.</FONT>", Section: "Text"),
+            new(OwnRowKind.Note, null, "Locked on this data."),
+        };
+        Assert.That(OptionSearch.RowMatches("fira sans", rows, 0), Is.True, "tooltip text");
+        Assert.That(OptionSearch.RowMatches("color", rows, 0), Is.False, "markup is not text");
+        Assert.That(OptionSearch.RowMatches("text readable", rows, 0, "Other"), Is.True, "the row's own section");
+        Assert.That(OptionSearch.RowMatches("other", rows, 0, "Other"), Is.False, "the row's section wins over the last label above");
+        Assert.That(OptionSearch.RowMatches("locked", rows, 0), Is.True, "the lock text under the row");
     }
 }

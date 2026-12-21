@@ -1106,6 +1106,13 @@ public sealed class GameOptionController : UiController, IOptionTab
     const double SearchBarH = 26, SearchGap = 6, DimmedAlpha = 0.35;
     const uint DeleteKey = 46, EnterKey = 13;
     const string SearchInputName = "m_optionSearch", SearchHitsName = "m_optionSearchHits";
+    /// <summary>The search field's placeholder: the client's common search field text, as the inventory's
+    /// search field shows it.</summary>
+    internal const string SearchPlaceholderKey = "$s_common_input_search_default";
+
+    /// <summary>The y that centres a box of height <paramref name="h"/> on a control at <paramref name="y"/> of height
+    /// <paramref name="height"/> (never above it).</summary>
+    internal static double CentredOn(double y, double height, double h) => y + Math.Max(0, (height - h) / 2);
 
     Func<object[], object> rowResetClick, rowResetKey, searchChanged, searchKey, searchPicked, searchFrame;
     AsObject searchInput, searchHits;
@@ -1185,18 +1192,22 @@ public sealed class GameOptionController : UiController, IOptionTab
         double right = Rt.ToNumber(Host.Get(apply, "x")) - 10;
         double applyY = Rt.ToNumber(Host.Get(apply, "y")), applyH = Rt.ToNumber(Host.Get(apply, "height"));
         if (double.IsNaN(left) || double.IsNaN(right) || right - left < 150) return;
-        double y = applyY + Math.Max(0, (applyH - SearchBarH) / 2);
-        double inputW = Math.Floor((right - left - SearchGap) * 0.5);
-        double ddW = right - left - SearchGap - inputW;
+        // two boxes of one drawn size: the dropdown takes the template's scale, so its drawn size (width / height read
+        // after validateNow, scale included) sizes the input; both are centred on Apply
+        double boxW = Math.Floor((right - left - SearchGap) * 0.5);
+        double y = CentredOn(applyY, applyH, SearchBarH);
 
         if (NewMovieControl("gameoption_input") is not { } input) return;
         Host.Set(input, "name", SearchInputName);
         Host.Set(input, "x", left);
         Host.Set(input, "y", y);
-        Host.Set(input, "width", inputW);
+        Host.Set(input, "width", boxW);
         Host.Set(input, "height", SearchBarH);
-        Host.Set(input, "defaultText", "Search settings...");
         Host.Invoke(e, "addChild", input);
+        Host.Invoke(input, "validateNow");
+        // the client's search field text: left-aligned, the common search placeholder (the inventory's)
+        Host.Invoke(input, "setTextAlign", "left");
+        Host.Set(input, "defaultText", SearchPlaceholderKey);
         Host.Invoke(input, "validateNow");
         Host.Invoke(input, "addEventListener", "change", searchChanged ??= OnSearchChanged, false, 0, false);
         Host.Invoke(input, "addEventListener", "keyDown", searchKey ??= OnSearchKey, false, 0, false);
@@ -1205,7 +1216,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (NewMovieControl(tpl.Dropdown.Class.Name) is { } dd)
         {
             Host.Set(dd, "name", SearchHitsName);
-            Host.Set(dd, "x", left + inputW + SearchGap);
+            Host.Set(dd, "x", right - boxW);
             Host.Set(dd, "y", y);
             Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(tpl.Dropdown, "scaleX")));
             Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(tpl.Dropdown, "scaleY")));
@@ -1217,16 +1228,27 @@ public sealed class GameOptionController : UiController, IOptionTab
             }
             if (Host.Get(tpl.Dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
                 Host.Set(dd, "dropdownAni", ani.Class.Name);
-            Host.Set(dd, "menuDirection", DropdownMenuDirection(y)); // the bottom bar: opens up
             Host.Set(dd, "menuMargin", 1);
-            Host.Set(dd, "width", ddW);
-            Host.Set(dd, "menuWidth", Math.Max(ddW, 320));
+            Host.Set(dd, "width", boxW);
+            Host.Set(dd, "menuWidth", Math.Max(boxW, 320));
             Host.Set(dd, "enabled", true);
             Host.Set(dd, "visible", true);
             var dpTpl = Host.Get(tpl.Dropdown, "dataProvider") as AsObject;
             if (NewMovieControl(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp) Host.Set(dd, "dataProvider", dp);
             Host.Invoke(e, "addChild", dd);
             Host.Invoke(dd, "validateNow");
+            // width / height read back are the drawn size (scale included): the input takes them, both centred on Apply
+            double ddW = Rt.ToNumber(Host.Get(dd, "width")), ddH = Rt.ToNumber(Host.Get(dd, "height"));
+            if (ddH > 0 && ddW > 0)
+            {
+                y = CentredOn(applyY, applyH, ddH);
+                Host.Set(dd, "y", y);
+                Host.Set(input, "y", y);
+                Host.Set(input, "width", ddW);
+                Host.Set(input, "height", ddH);
+                Host.Invoke(input, "validateNow");
+            }
+            Host.Set(dd, "menuDirection", DropdownMenuDirection(y)); // the bottom bar: opens up
             Host.Invoke(dd, "addEventListener", "change", searchPicked ??= OnSearchPicked, false, 0, false);
             HookDropdownRaise(dd, own: false);
             searchHits = dd;
@@ -1348,7 +1370,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             var row = rows[r];
             if (!OwnOptionSlice.IsValueRow(row.Kind) && row.Kind != OwnRowKind.Button) continue;
             string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : null;
-            bool hit = all || OptionSearch.Matches(searchQuery, row.Text, note, section);
+            bool hit = all || OptionSearch.RowMatches(searchQuery, rows, r, section);
             sectionHit |= hit;
             double alpha = hit ? 1.0 : DimmedAlpha;
             SetAlpha(children, row.Name, alpha);

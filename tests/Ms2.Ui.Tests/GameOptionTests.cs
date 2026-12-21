@@ -1095,6 +1095,37 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty, "opening our pages must produce no AS3 runtime errors");
     }
 
+    /// <summary>The search input is the same size as the search results dropdown beside it, both on one line centred on
+    /// Apply, and shows the client's own search placeholder at its left edge, at both window sizes.</summary>
+    [TestCase(1282, 722)]
+    [TestCase(1920, 1080)]
+    [GameData]
+    public void SearchInputMatchesTheResultsDropdown(int stageW, int stageH)
+    {
+        var store = new Store();
+        var (h, _) = Load(0, stageW, stageH, setup: x => x.Dialog.AddOwnPages(store));
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        double N(object o, string p) => Rt.ToNumber(h.Get(o, p));
+        var input = h.Invoke(h.Entity, "getChildByName", "m_optionSearch");
+        var dd = h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits");
+        var apply = h.Get(h.Entity, "m_apply");
+        Assert.That(Rt.IsNullish(input) || Rt.IsNullish(dd) || Rt.IsNullish(apply), Is.False);
+        Assert.That(N(dd, "width"), Is.GreaterThan(0));
+        Assert.That(N(input, "width"), Is.EqualTo(N(dd, "width")).Within(0.5), "same drawn width");
+        Assert.That(N(input, "height"), Is.EqualTo(N(dd, "height")).Within(0.5), "same drawn height");
+        Assert.That(N(input, "y"), Is.EqualTo(N(dd, "y")).Within(0.5), "one line");
+        double mid = N(apply, "y") + N(apply, "height") / 2;
+        Assert.That(N(input, "y") + N(input, "height") / 2, Is.EqualTo(mid).Within(1), "centred on Apply");
+        Assert.That(N(input, "x") + N(input, "width"), Is.LessThanOrEqualTo(N(dd, "x")), "the input left of the dropdown");
+        Assert.That(Rt.ToString(h.Get(input, "defaultText")), Is.EqualTo(GameOptionController.SearchPlaceholderKey));
+        string text = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs))
+            .GetValueOrDefault(GameOptionController.SearchPlaceholderKey);
+        Assert.That(string.IsNullOrEmpty(text) || text == GameOptionController.SearchPlaceholderKey, Is.False,
+            "the data has text for the placeholder key, so the field never shows the key");
+        var fmt = h.Invoke(h.Get(input, "textField"), "getTextFormat");
+        Assert.That(Rt.ToString(h.Get(fmt, "align")), Is.EqualTo("left"), "the placeholder starts at the left edge");
+    }
+
     /// <summary>The search bar sits between Defaults and Apply; it lists the matching rows of every page, dims the open
     /// page's other rows and opens a picked row's page. Right-click or Delete on a row resets that row.</summary>
     [Test]

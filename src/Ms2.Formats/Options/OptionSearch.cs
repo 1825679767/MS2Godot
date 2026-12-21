@@ -11,8 +11,9 @@ public readonly record struct OptionSearchHit(int TabIndex, string Page, string 
 public sealed record ClientOptionRow(int TabIndex, string Page, string Section, string Label, string Note,
     IReadOnlyList<string> Controls);
 
-/// <summary>The options dialog's search (ours, not the client's): finds the rows whose label or description holds every
-/// word of the query, on every page: the port-added rows and the client tabs' own rows.</summary>
+/// <summary>The options dialog's search (ours, not the client's): finds the rows whose label, section or description
+/// (a port-added row's tooltip, a client row's dropdown items) holds every word of the query, on every page: the
+/// port-added rows and the client tabs' own rows.</summary>
 public static class OptionSearch
 {
     /// <summary>The highest movie tab index looked at (the client's pages and ours fit well below it).</summary>
@@ -20,7 +21,24 @@ public static class OptionSearch
 
     /// <summary>True when every space-separated word of <paramref name="query"/> is in <paramref name="label"/>,
     /// <paramref name="note"/> or <paramref name="section"/>, ignoring case. An empty query matches nothing.</summary>
-    public static bool Matches(string query, string label, string note, string section = null)
+    public static bool Matches(string query, string label, string note, string section = null) =>
+        Matches(query, label, note, section, null);
+
+    /// <summary>True when the port-added row at <paramref name="r"/> of <paramref name="rows"/> matches
+    /// <paramref name="query"/>: every word is in its label, the lock text under it, its tooltip (as the player reads it,
+    /// markup left out) or its section (<see cref="OwnRow.Section"/>, its group label whether shown or not; else
+    /// <paramref name="header"/>, the last group label above it).</summary>
+    public static bool RowMatches(string query, IReadOnlyList<OwnRow> rows, int r, string header = null)
+    {
+        var row = rows[r];
+        string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : null;
+        return Matches(query, row.Text, note, row.Section ?? header, PlainText(row.Tip));
+    }
+
+    /// <summary>True when every space-separated word of <paramref name="query"/> is in one of
+    /// <paramref name="label"/>, <paramref name="note"/>, <paramref name="section"/> or <paramref name="tip"/>, ignoring
+    /// case.</summary>
+    public static bool Matches(string query, string label, string note, string section, string tip)
     {
         if (string.IsNullOrWhiteSpace(query)) return false;
         int i = 0, n = query.Length;
@@ -32,10 +50,38 @@ public static class OptionSearch
             while (i < n && !char.IsWhiteSpace(query[i])) i++;
             if (i == start) break;
             var word = query.AsSpan(start, i - start);
-            if (!Contains(label, word) && !Contains(note, word) && !Contains(section, word)) return false;
+            if (!Contains(label, word) && !Contains(note, word) && !Contains(section, word) && !Contains(tip, word))
+                return false;
             any = true;
         }
         return any;
+    }
+
+    /// <summary>A tooltip's text without its markup (FONT tags, the entities <c>&amp;lt;</c> <c>&amp;gt;</c>
+    /// <c>&amp;amp;</c> <c>&amp;quot;</c> <c>&amp;apos;</c>), so a search for "font" or "color" does not hit every tooltip.</summary>
+    public static string PlainText(string html)
+    {
+        if (string.IsNullOrEmpty(html) || (html.IndexOf('<') < 0 && html.IndexOf('&') < 0)) return html;
+        var sb = new System.Text.StringBuilder(html.Length);
+        bool tag = false;
+        for (int i = 0; i < html.Length; i++)
+        {
+            char ch = html[i];
+            if (ch == '<') { tag = true; continue; }
+            if (tag) { if (ch == '>') tag = false; continue; }
+            if (ch == '&')
+            {
+                int semi = html.IndexOf(';', i);
+                if (semi > i && semi - i <= 6)
+                {
+                    string ent = html.Substring(i + 1, semi - i - 1);
+                    char? c = ent switch { "lt" => '<', "gt" => '>', "amp" => '&', "quot" => '"', "apos" => '\'', _ => null };
+                    if (c is { } cc) { sb.Append(cc); i = semi; continue; }
+                }
+            }
+            sb.Append(ch);
+        }
+        return sb.ToString();
     }
 
     static bool Contains(string text, ReadOnlySpan<char> word) =>
@@ -60,7 +106,7 @@ public static class OptionSearch
 
     /// <summary>The rows matching <paramref name="query"/>: the open tab's first, then the other tabs in page list order;
     /// within a tab the client's rows (<paramref name="clientRows"/>, top to bottom) and then the port-added rows below
-    /// them. A port-added row's description is the note under it (on a page without notes, its tooltip); its section's header counts too.</summary>
+    /// them. A port-added row matches on its label, its lock text, its tooltip and its section (<see cref="RowMatches"/>).</summary>
     public static List<OptionSearchHit> Find(GameOptionDialog dialog, string query,
         IReadOnlyList<ClientOptionRow> clientRows = null)
     {
@@ -100,9 +146,8 @@ public static class OptionSearch
             var row = rows[r];
             if (row.Kind == OwnRowKind.Header) { section = row.Text ?? ""; continue; }
             if (!OwnOptionSlice.IsValueRow(row.Kind) && row.Kind != OwnRowKind.Button) continue;
-            string note = r + 1 < rows.Count && rows[r + 1].Kind == OwnRowKind.Note ? rows[r + 1].Text : row.Tip;
-            if (!Matches(query, row.Text, note, section)) continue;
-            hits.Add(new OptionSearchHit(tabIndex, pageName ??= PageName(page), section, row.Text, row.Name));
+            if (!RowMatches(query, rows, r, section)) continue;
+            hits.Add(new OptionSearchHit(tabIndex, pageName ??= PageName(page), row.Section ?? section, row.Text, row.Name));
         }
     }
 }
