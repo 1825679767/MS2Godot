@@ -513,6 +513,7 @@ public sealed partial class EquipApplier
         PlayIdleEffects(visual, look, items);
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // a body dressed again after its casters were cleared
+        BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on
     }
 
     /// <summary>
@@ -554,6 +555,7 @@ public sealed partial class EquipApplier
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)
+            BoostMaterials.Swapped(visual);
             return true;
         }
         var model = visual.GetNodeOrNull<Node3D>("Model");
@@ -584,6 +586,7 @@ public sealed partial class EquipApplier
         look.Worn = items as List<EquipItem> ?? items.ToList();
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // the rebuilt parts out of the sun's shadow too, where the model's casters are off
+        BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on and lets the freed ones go
         return true;
     }
 

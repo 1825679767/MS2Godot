@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Xml.Linq;
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Ui.Skills;
 using Ms2Godot.Look;
 using Ms2Godot.Net;
@@ -24,6 +28,8 @@ namespace Ms2Godot.Tests;
 ///   at the end (a copy made mid-boost carries the boost's value at the copy);
 /// - a swap on another actor (its face frame) leaves a boost alone, one on its own actor makes it gather again
 ///   (<see cref="BoostMaterials.Refreshes"/>);
+/// - an equip change during the boost (EquipApplier.Reapply puts a mesh on the body) is written from the next tick and
+///   left at 1 at the end;
 /// - a tick with no swap allocates nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -219,6 +225,39 @@ public partial class PcColorBoostCheck : Node3D
             faceA.RemoveMeta("mesh");
             RemoveChild(other);
             other.Free();
+        }
+
+        // 7. an equip change during the boost puts a mesh on the body: its materials show the running scale, then go back to 1
+        {
+            var mb = builder;
+            string P(int prefix) => $"itemmodel/{prefix}.xml";
+            List<int> Ids(int prefix)
+            {
+                var x = packs.Exists("Xml", P(prefix)) ? PackXml.Parse(packs.Read("Xml", P(prefix))) : PerFileTable.ItemModels(packs, prefix);
+                return x == null ? new List<int>() : x.Descendants("ItemModel").Select(e => (int)e.Attribute("id")).Where(i => i / 100000 == prefix).Take(400).ToList();
+            }
+            var cl = Ids(114);
+            Check(cl.Count >= 2, "7: no clothes item models");
+            if (cl.Count >= 2)
+            {
+                var body = mb.LoadModel("male/m_body.nif");
+                var applier = new EquipApplier(packs, mb);
+                var v = mb.Build(body, "Male");
+                AddChild(v);
+                EquipItem Worn(int i, long uid) => new() { Id = cl[i], Uid = uid, Slot = EquipSlot.CL };
+                applier.Apply(v, body, 0, new[] { Worn(0, 1) });
+                var boost = new PcColorBoost();
+                boost.Hit(60, v, null);
+                Tick(boost, 60 + mid * 0.5, "7 first");
+                Check(applier.Reapply(v, new[] { Worn(1, 2) }), "7: the put-on was not applied");
+                Tick(boost, 60 + mid, "7 after the put-on");
+                Check(boost.Scale != 1f, "7: the boost is not running");
+                AllAt(v, boost.Scale, "7 after the put-on");
+                Tick(boost, 60 + end, "7 end");
+                AllAt(v, 1f, "7 end");
+                RemoveChild(v);
+                v.Free();
+            }
         }
 
         // 3. a running boost's tick with no swap allocates nothing
