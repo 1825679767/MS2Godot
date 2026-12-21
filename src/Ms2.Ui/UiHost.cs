@@ -138,7 +138,10 @@ public sealed class UiHost
         // the client runs OnLoadComplete inside the Advance whose actions ran the movie's loadComplete, and that Advance ends
         // with the render events of a stage the load invalidated (MovieRoot::AdvanceFrame, sfr_gfx_01i.cpp:4108) before its
         // draw (:4123): a CLIK component the load changed (UIPhotoStudioMenuDialog's setState("other"),
-        // uiphotostudiomenudialog.cpp:71) is redrawn and re-aligned before its first frame shows, not on the next movie frame
+        // uiphotostudiomenudialog.cpp:71) is redrawn and re-aligned before its first frame shows, not on the next movie frame.
+        // Cost kept on purpose: a dialog whose list fills after the load (UIShopDialog: products after the header) renders
+        // twice, the header here and the filled list on the next movie frame (2 sends, 15 + 90 render handlers, against one
+        // send of 53 before), about 1.6 MB more allocated per shop open; nodes, objects, wrappers and the open's ms unchanged
         Player.SendRender();
         Model.Changed += OnStatus;
         Model.ItemSlotUnregistered += ClearBinding;
