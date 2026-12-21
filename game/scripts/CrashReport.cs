@@ -19,6 +19,8 @@ public static class CrashReport
 
     static string markerDir;
     static int markerPid;
+    static long markerTicks;
+    static bool paused;
 
     /// <summary>Whether the previous run ended without the clean quit (set by <see cref="Begin()"/>).</summary>
     public static bool LastRunCrashed { get; private set; }
@@ -64,7 +66,7 @@ public static class CrashReport
         System.Collections.Generic.List<CrashMarker.CrashedRun> crashedRuns = null;
         try
         {
-            long ticks = CrashMarker.OwnStartTicks();
+            long ticks = markerTicks = CrashMarker.OwnStartTicks();
             GD.Print(CrashMarker.RunToken(markerPid, ticks));   // the next start finds this run's log by it
             LastRunCrashed = CrashMarker.Begin(dir, markerPid, ticks, CrashMarker.ProcessAlive, out crashedRuns);
         }
@@ -82,9 +84,31 @@ public static class CrashReport
     /// <summary>The clean quit: removes the run's mark (<see cref="QuitFinalizers"/>).</summary>
     public static void CleanExit()
     {
+        paused = false;
         if (markerDir == null) return;
         CrashMarker.End(markerDir, markerPid);
         markerDir = null;
+    }
+
+    /// <summary>The app goes to the background (Android's pause, <see cref="QuitFinalizers"/>): the system may end it there
+    /// without a quit, which is no crash, so the mark goes until <see cref="Resume"/>.</summary>
+    public static void Pause()
+    {
+        if (markerDir == null || paused) return;
+        CrashMarker.Suspend(markerDir, markerPid);
+        paused = true;
+    }
+
+    /// <summary>The app is back from <see cref="Pause"/>: the run is marked again.</summary>
+    public static void Resume()
+    {
+        if (markerDir == null || !paused) return;
+        paused = false;
+        try { CrashMarker.Resume(markerDir, markerPid, markerTicks); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"crash report: cannot mark the run again ({e.Message})");
+        }
     }
 
     /// <summary>Opens a folder in the system's file manager (replaced by checks).</summary>

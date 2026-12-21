@@ -125,6 +125,13 @@ public static class CrashMarker
     /// <summary>The clean quit: this run's marker goes.</summary>
     public static void End(string dir, int pid) => TryDelete(MarkerPath(dir, pid));
 
+    /// <summary>The run goes to the background, where the system may end it without a quit (Android ends a paused app to
+    /// free memory, and that is no crash): its marker goes as at the clean quit, until <see cref="Resume"/>.</summary>
+    public static void Suspend(string dir, int pid) => End(dir, pid);
+
+    /// <summary>The run is back from the background (<see cref="Suspend"/>): marked again, with its own start time.</summary>
+    public static void Resume(string dir, int pid, long startTicks) => Write(dir, pid, startTicks);
+
     static bool TryRead(string path, out int pid, out long startTicks)
     {
         pid = 0; startTicks = 0;

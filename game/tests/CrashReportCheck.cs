@@ -13,7 +13,8 @@ namespace Ms2Godot.Tests;
 /// game's start makes. Without <c>--step</c>, in a <c>user://crash-check</c> folder: a run left behind by a process that is gone
 /// is reported once, its log (the rotated godot log that holds its run token, not a newer one of another copy) is kept as last-crash.log, and the front end
 /// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; Enter does nothing, Log Folder opens the log
-/// folder and closes the box, Escape dismisses a second box without opening anything, and after the clean quit the next start
+/// folder and closes the box, Escape dismisses a second box without opening anything, the app's pause takes the mark away and its
+/// resume puts it back, and after the clean quit the next start
 /// reports nothing. With <c>--step</c> the check is one start of a round trip over real starts on the real <c>user://</c> paths:
 /// <list type="bullet">
 /// <item><c>kill --token T</c>: marks the run, logs T and kills its own process (no clean quit);</item>
@@ -157,8 +158,14 @@ public partial class CrashReportDriver : Node
         Check(await Until(() => !BoxShown, 120), "Escape dismisses it");
         Check(opened.Count == 1, "Dismiss opens nothing");
 
+        string own = CrashMarker.MarkerPath(dir, OS.GetProcessId());
+        CrashReport.Pause();
+        Check(!File.Exists(own), "the app's pause removes the mark (the system may end a paused app without a quit)");
+        CrashReport.Resume();
+        Check(File.Exists(own) && File.ReadAllText(own) == CrashMarker.OwnStartTicks().ToString(System.Globalization.CultureInfo.InvariantCulture),
+              "its resume marks the run again");
         CrashReport.CleanExit();
-        Check(!File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "the clean quit removes the mark");
+        Check(!File.Exists(own), "the clean quit removes the mark");
         Check(!CrashReport.Begin(dir, log), "after a clean quit the next start reports nothing");
         Check(CrashReport.KeptLog == null, "and keeps no log");
         CrashReport.CleanExit();
