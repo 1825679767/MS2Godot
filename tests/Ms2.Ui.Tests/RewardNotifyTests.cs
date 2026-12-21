@@ -793,6 +793,35 @@ public class RewardNotifyTests
         Assert.That(TitleAlpha(h), Is.LessThan(1), "its title is still fading in");
     }
 
+    /// <summary>The cash coupon a box opening's onOpenComplete starts (the movie calls no "onReward" for it) also starts at
+    /// its end state with Reduce UI motion, and plays its intro without it. The box opening itself has no title and keeps its
+    /// motion.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void TheCashCouponAfterABoxOpeningFollowsReduceMotion(bool reduce)
+    {
+        var (h, c, p) = Load();
+        c.ReduceMotion = () => reduce;
+        c.ShowBoxOpen("Box", "icon.png");
+        p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("boxOpen"));
+        Assert.That(ShownFrame(h), Is.LessThan(5), "the box opening keeps its motion");
+        for (int i = 0; i < 120 && NotifyType(h) != "cashCoupon"; i++) p.Tick();
+        Assert.That(NotifyType(h), Is.EqualTo("cashCoupon"), "the movie's onOpenComplete starts the coupon");
+        if (reduce)
+        {
+            Assert.That(ShownFrame(h), Is.InRange(16, 18), "the coupon starts where its title has come in");
+            Assert.That(TitleAlpha(h), Is.EqualTo(1).Within(0.01));
+        }
+        else
+        {
+            Assert.That(ShownFrame(h), Is.LessThan(5), "starts at its first frames");
+            Assert.That(TitleAlpha(h), Is.LessThan(1), "its title is still fading in");
+        }
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The toast clips' title runs read from the movie: the box opening and the skill point notice have no title and
     /// keep their motion.</summary>
     [Test]

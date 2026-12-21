@@ -89,6 +89,10 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
         return -1;
     }
 
+    /// <summary>The box opening's "onOpenComplete" listener, added after the movie's own: by then the movie's onOpenComplete
+    /// has started the cash coupon (createNotify, play) without an "onReward" call, so its intro is skipped here. Built once.</summary>
+    Func<object[], object> afterBoxOpen;
+
     /// <summary>The shown toast jumps to <see cref="TitleSettledFrame"/> when it is still before it.</summary>
     void SkipToastIntro()
     {
@@ -524,13 +528,21 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     string Key(string key, long count) => ClientFormat.Format(Model.Tables.Common(key), count);
 
     /// <summary>vfunc_28: "onReward" with type "achieve" plays system_Trophy_Hero; "onSkillLevelUp" opens 0x4f2d. With
-    /// <see cref="ReduceMotion"/> the toast "onReward" names is started at its end state first.</summary>
+    /// <see cref="ReduceMotion"/> the toast "onReward" names is started at its end state first; a box opening also gets a
+    /// listener for its "onOpenComplete", so the cash coupon the movie starts there (no "onReward") skips its intro too.</summary>
     public override bool OnCallback(string name, object[] args)
     {
         if (string.Equals(name, "onReward", StringComparison.OrdinalIgnoreCase))
         {
             if (ReduceMotion?.Invoke() == true) SkipToastIntro();   // the movie calls this right after m_notify.play()
             if (args is { Length: > 0 } && args[0] as string == "achieve") Sound?.Invoke("system_Trophy_Hero");
+            // A box opening's prepareNotify turns its data's type into nextType, so "onReward" names the coupon: ask the clip.
+            if (ReduceMotion != null && Host?.Entity != null && Host.Get(Host.Entity, "m_notify") is Ms2.Avm2.Flash.AsMovieClip box
+                && Rt.ToString(Host.Invoke(box, "getType")) == "boxOpen")
+            {
+                afterBoxOpen ??= _ => { if (ReduceMotion?.Invoke() == true) SkipToastIntro(); return null; };
+                Host.Invoke(box, "addEventListener", "onOpenComplete", afterBoxOpen, false, 0, false);   // read as it fires
+            }
             return true;
         }
         if (string.Equals(name, "onSkillLevelUp", StringComparison.OrdinalIgnoreCase)) OpenDialog?.Invoke(0x4f2d);
