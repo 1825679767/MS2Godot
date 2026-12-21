@@ -146,6 +146,8 @@ public partial class RemoteLayer
     /// body (scenestategame.cpp:3604-3612).</summary>
     void DropNpcBuffs(int objectId)
     {
+        // the inserts its pending body still held go with it, never onto a later npc of the same id
+        if (pendingInserts.Count > 0) pendingInserts.RemoveAll(e => e.OwnerId == objectId);
         if (!npcBuffs.TryGetValue(objectId, out var old)) return;
         // cleared while it is still the npc's list (ClearAll empties m_spShield last, additionalcli_2.cpp:470): the target bar's
         // RemoveBuff of the shield effect finds it through GetShield and ends the lapenshard shield bar (uiupperhpbar.cpp:160-170)

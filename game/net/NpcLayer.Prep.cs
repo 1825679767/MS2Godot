@@ -402,7 +402,9 @@ public sealed partial class NpcLayer
     {
         if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered() || models.ContainsKey(row.Id)) return null;
         if (!string.Equals(kfm, row.Kfm, StringComparison.OrdinalIgnoreCase)) return null;
-        if (prepByRow.TryGetValue(row.Id, out var p)) return Prepare(p, false) ? null : p;
+        // a prep done: its body builds in the add, unless the row's spawn effects still build (the body waits for them, as a
+        // body whose prep runs does in ArrivedBodies)
+        if (prepByRow.TryGetValue(row.Id, out var p)) return Prepare(p, false) && Preload?.SpawnReady(row.Id) != false ? null : p;
         p = new ModelPrep(row);
         prepByRow[row.Id] = p;
         prepQueue.Enqueue(p);
