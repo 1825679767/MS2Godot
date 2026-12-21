@@ -399,9 +399,9 @@ public class GameOptionTests
                 Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
                 Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
             }
-            foreach (var act in ExperimentalOptionPage.Actions)
+            foreach (var act in ExperimentalOptionPage.AllActions)
             {
-                if (ExperimentalOptionPage.TabOf(act.Key) != nav.Tab) continue;
+                if (ExperimentalOptionPage.TabOf(act.Key) != nav.Tab || !slice.Has(act.Key)) continue;
                 var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
                 Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
                 Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));

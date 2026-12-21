@@ -223,8 +223,9 @@ public class OptionGuardTests
         }
 
         var actionKeys = ExtractSwitchOrIfKeys(MethodText(expMethods, "InvokeAction"), constMap);
-        foreach (var a in ExperimentalOptionPage.Actions)
-            if (!actionKeys.Contains(a.Key)) rwFailures.Add($"action '{a.Key}' missing from ExperimentalOptions.InvokeAction");
+        foreach (var a in ExperimentalOptionPage.AllActions)
+            if (a.Key != ExperimentalOptionPage.PadKeysAction   // the dialog opens the pad key page itself (GameOptionDialog OnOwnAction)
+                && !actionKeys.Contains(a.Key)) rwFailures.Add($"action '{a.Key}' missing from ExperimentalOptions.InvokeAction");
 
         Assert.That(rwFailures, Is.Empty,
             "ExperimentalOptions read/write handler mismatches:\n  " + string.Join("\n  ", rwFailures));

@@ -787,6 +787,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Every action button across all tabs (the key lookups).</summary>
     static readonly ActionItem[] AllActionItems = FlattenActions(backupOnly: false);
 
+    /// <summary>Every action button across all tabs (backup, house layout, pad buttons), for the guards that check each one.</summary>
+    public static IReadOnlyList<ActionItem> AllActions => AllActionItems;
+
     /// <summary>The Controller section's button that opens the game pad key page (<see cref="CameraOptionPage"/>).</summary>
     public const string PadKeysAction = "pad_keys", PadKeysControl = "m_padKeys";
 
