@@ -162,14 +162,14 @@ public sealed class FaceTexture : IFaceTexture
         }
         // a colour boost running on the actor writes the layer now (a layer copied mid-boost would keep the boost's value)
         if (mi.GetSurfaceOverrideMaterial(0) != layer) { mi.SetSurfaceOverrideMaterial(0, layer); BoostMaterials.Swapped(mi); }
-        var tex = builder.TextureEntry(EmotionTextureFrame.Archive, baseEntry);
-        layer.SetShaderParameter(ShaderParam.HasTex, tex != null);
-        if (tex != null) SetTexture(ShaderParam.BaseTex, tex);
+        var tex = FrameTexture(baseEntry);
+        layer.SetShaderParameter(ShaderParam.HasTex, tex.T != null);
+        if (tex.T != null) layer.SetShaderParameter(ShaderParam.BaseTex, tex.V);
         if (hasCtrl)
         {
-            var ctrl = controlEntry.Length == 0 ? null : builder.TextureEntry(EmotionTextureFrame.Archive, controlEntry);
-            layer.SetShaderParameter(ShaderParam.HasCtrl, ctrl != null);
-            if (ctrl != null) SetTexture(ShaderParam.CtrlTex, ctrl);
+            var ctrl = controlEntry.Length == 0 ? default : FrameTexture(controlEntry);
+            layer.SetShaderParameter(ShaderParam.HasCtrl, ctrl.T != null);
+            if (ctrl.T != null) layer.SetShaderParameter(ShaderParam.CtrlTex, ctrl.V);
         }
         // a fade running on the mesh draws its blended copy of the surface's material (NodeFade.SwapOverride): the frame
         // goes on it too (SetNodeAlpha leaves the texturing as it is)
@@ -178,13 +178,25 @@ public sealed class FaceTexture : IFaceTexture
         return true;
     }
 
-    /// <summary>A texture parameter of the layer: the Variant made for the call holds a reference to the texture until it
-    /// is disposed (the material keeps its own), so it is disposed here instead of waiting for a GC.</summary>
-    void SetTexture(StringName param, Texture2D tex)
+    /// <summary>
+    /// A frame's texture and its Variant, made once per entry and kept by this face: the builder's lookup makes its cache
+    /// key, the keep's name and a load closure on every call, and a Variant made from a texture for SetShaderParameter is a
+    /// new 112 B object, so each frame shown (again at each blink) allocated; a null texture (kept too) when the textures
+    /// archive lacks the entry. Bounded by the frames of the face's group; a texture held here stays in the shared texture
+    /// cache (its sweep keeps what something else holds), as the layer's material holds the one shown.
+    /// </summary>
+    (Texture2D T, Variant V) FrameTexture(string entry)
     {
-        using var v = Variant.From(tex);
-        layer.SetShaderParameter(param, v);
+        if (string.IsNullOrEmpty(entry)) return default;
+        if (frameTextures.TryGetValue(entry, out var t) && (t.T == null || GodotObject.IsInstanceValid(t.T))) return t;
+        var tex = builder.TextureEntry(EmotionTextureFrame.Archive, entry);
+        t = (tex, tex != null ? Variant.From(tex) : default);
+        frameTextures[entry] = t;
+        return t;
     }
+    readonly System.Collections.Generic.Dictionary<string, (Texture2D T, Variant V)> frameTextures = new(System.StringComparer.Ordinal);
+    /// <summary>The frame textures this face keeps (the test's view).</summary>
+    public int FrameTexturesHeld => frameTextures.Count;
 
     public void Stop()
     {

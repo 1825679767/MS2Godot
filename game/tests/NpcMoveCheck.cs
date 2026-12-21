@@ -180,11 +180,17 @@ public partial class NpcMoveCheck : Node3D
 
         Block(300, 100);
         npcs.Process(0.016f);
+        // the first pass of the moving npc fills its caches once (its face's first frames: their textures, the textures'
+        // Variants and the frames' entries, about 3.4 KB over frames 27-145, nothing after); the window after it allocates nothing
+        long w0 = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int k = 0; k < 400; k++) npcs.Process(0.016f);
+        long warm = System.GC.GetAllocatedBytesForCurrentThread() - w0;
+        int faceFrames = npcs.FaceTextureOf(1)?.FrameTexturesHeld ?? 0;
         long a0 = System.GC.GetAllocatedBytesForCurrentThread();
         for (int k = 0; k < 100; k++) npcs.Process(0.016f);
         long alloc = System.GC.GetAllocatedBytesForCurrentThread() - a0;
         Check(alloc == 0, $"Process allocated {alloc} B in 100 frames");
-        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames";
+        string head = $"npc move: npc {npcId}, run {run}, spawn sequence {spawnSeq ?? "none"}, anispeed {row.AniSpeed}, scale {row.Scale}, rotationSpeed {row.RotationSpeed}, {alloc} B per 100 frames after {warm} B in the 400 before (face frames cached {faceFrames})";
         AfterFrames(npcs, npcId, fails, head);
     }
 

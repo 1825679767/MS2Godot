@@ -242,9 +242,24 @@ public sealed class FaceEmotion
     void ShowFrame(int n)
     {
         frame = n;
-        var f = anim.Frames[n];
-        if (face.Show(anim.Target, f.BaseEntry(dir), f.ControlEntry(dir))) layer = true;
+        var (baseEntry, controlEntry) = Entries(anim.Frames[n]);
+        if (face.Show(anim.Target, baseEntry, controlEntry)) layer = true;
     }
+
+    /// <summary>A frame's base and control entries under the folder, made once per frame and folder: each frame shown (a
+    /// blink's frames, again at each blink) would build both strings again (BaseEntry's replace and lower case).</summary>
+    (string Base, string Control) Entries(EmotionTextureFrame f)
+    {
+        entries ??= new Dictionary<EmotionTextureFrame, (string, string, string)>(ReferenceEqualityComparer.Instance);
+        if (entries.TryGetValue(f, out var e) && string.Equals(e.Dir, dir, StringComparison.Ordinal)) return (e.Base, e.Control);
+        e = (dir, f.BaseEntry(dir), f.ControlEntry(dir));
+        entries[f] = e;
+        return (e.Base, e.Control);
+    }
+    /// <summary>The entries of the frames this face showed, with the folder they were made for (bounded by the group's frames).</summary>
+    Dictionary<EmotionTextureFrame, (string Dir, string Base, string Control)> entries;
+    /// <summary>The frames whose entries are kept (the test's view).</summary>
+    public int EntriesHeld => entries?.Count ?? 0;
 
     /// <summary>CTextureAnimation::Stop (@0x141848650, textureanimationdata.cpp:326-341).</summary>
     void StopTexture()

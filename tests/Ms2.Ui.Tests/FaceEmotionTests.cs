@@ -223,4 +223,59 @@ public class FaceEmotionTests
         for (int i = 0; i < 4 * FaceEmotion.MaxKeyNames; i++) fe.TextKey(new string(("emo_other" + i).AsSpan()), i);
         Assert.That(fe.KeyNamesHeld, Is.EqualTo(FaceEmotion.MaxKeyNames), "the cache grew past its bound");
     }
+    /// <summary>Keeps the last entries a face was given, so a test can see whether they are the same strings.</summary>
+    sealed class LastFace : IFaceTexture
+    {
+        public string Base, Control;
+        public int Count;
+        public bool Has(string target) => target == "FA";
+        public bool Show(string target, string baseEntry, string controlEntry) { Base = baseEntry; Control = controlEntry; Count++; return true; }
+        public void Stop() { }
+    }
+
+    /// <summary>The rest face plays its frames again at each pass (a blink every few seconds): each frame's entries are made
+    /// once (the same strings at every later pass) and the passes after the first allocate nothing.</summary>
+    static void RestFacePassesShowTheSameEntriesWithoutAllocating()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var group = new EmotionTable(packs, EmotionTable.Item).Group(10300003);
+        Assert.That(group, Is.Not.Null);
+        var face = new LastFace();
+        var fe = new FaceEmotion(face);
+        fe.SetGroup(group, 0);
+        var rest = group.Find("default").Texture;
+        int length = rest.Frames.Sum(f => f.Delay);
+        var first = new Dictionary<int, (string, string)>();
+        long now = 0;
+        void Pass(bool record)
+        {
+            long end = now + length + 32;
+            for (; now < end; now += 16)
+            {
+                fe.Tick(now);
+                if (record && fe.Frame >= 0) first.TryAdd(fe.Frame, (face.Base, face.Control));
+            }
+        }
+        Pass(true);
+        Assert.That(first.Count, Is.EqualTo(rest.Frames.Count), "every frame of the rest face was shown");
+        Assert.That(fe.EntriesHeld, Is.EqualTo(rest.Frames.Count));
+        int shows = face.Count;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 5; i++) Pass(false);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(face.Count, Is.GreaterThan(shows + 4 * rest.Frames.Count), "the later passes showed the frames again");
+        Assert.That(bytes, Is.Zero, "the rest face's later passes allocate");
+        // the frame shown last is a frame of the first pass, given as the same strings
+        var (b, c) = first[fe.Frame];
+        Assert.That(ReferenceEquals(face.Base, b) && ReferenceEquals(face.Control, c), Is.True, "a frame's entries were made again");
+        Assert.That(fe.EntriesHeld, Is.EqualTo(rest.Frames.Count), "the entries grew past the group's frames");
+    }
+
+    [Test]
+    [GameData("kms")]
+    public void KmsRestFacePassesShowTheSameEntriesWithoutAllocating() => RestFacePassesShowTheSameEntriesWithoutAllocating();
+
+    [Test]
+    [GameData("gms2")]
+    public void Gms2RestFacePassesShowTheSameEntriesWithoutAllocating() => RestFacePassesShowTheSameEntriesWithoutAllocating();
 }
