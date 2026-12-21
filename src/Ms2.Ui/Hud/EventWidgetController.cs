@@ -136,7 +136,8 @@ public sealed class LevelUpPackageWidgetController : EventWidgetController
         int level = (ushort)model.Player.Level;
         var byLevel = new SortedDictionary<ushort, QuestData>();
         foreach (var q in Table.CollectType3QuestsByGuideType(1))
-            byLevel[(ushort)q.Conditions[0].Target.FirstValue] = q;
+            if (q.Conditions.Count != 0)        // the client reads m_conditions[0] unchecked; a quest without one is skipped here
+                byLevel[(ushort)q.Conditions[0].Target.FirstValue] = q;
         int prev = 0;
         foreach (var (key, q) in byLevel)
         {
@@ -158,7 +159,8 @@ public sealed class LevelUpPackageWidgetController : EventWidgetController
     /// vfunc_85 (@0x140c59830): the base's, then the package quest's last reward row with an item recommended for the
     /// player's job group (FUN_140748050), bound as a new item (rank as the rarity, count as the amount); the title
     /// string key, the progress from the range's low end and the level text. The client reads a null reward when no row
-    /// suits the job; that throws here.
+    /// suits the job (a package quest without a usable reward row crashed it); here that quest gives no data, so the
+    /// widget stays closed as with no package quest (a bug fix over the original, nothing is sent).
     /// </summary>
     protected override bool BuildData(Dictionary<string, object> data)
     {
@@ -172,7 +174,7 @@ public sealed class LevelUpPackageWidgetController : EventWidgetController
         foreach (var item in q.Complete.ChoiceRewards)
             if (item.ItemId != 0 && model.Tables.Items.Get(item.ItemId) is { } d && d.IsJobRecommended(model.Player.JobGroup))
                 reward = item;
-        if (reward == null) throw new InvalidOperationException($"level-up package quest {questId}: no reward for job group {model.Player.JobGroup}");
+        if (reward == null) return false;
         int level = (ushort)model.Player.Level;
         data["title"] = "$s_levelup_package_widget";
         data["binding"] = Binder.BindNewItem(reward.ItemId, reward.Rank, reward.Count);
