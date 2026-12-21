@@ -23,6 +23,13 @@ public static class WebLogin {
     /// </summary>
     public const byte TicketRefused = 16;
 
+    /// <summary>
+    /// The answer version this client reads, posted as <c>version</c>: the server answers in it or an earlier one. Version 1 has
+    /// the statuses <c>ok</c> and <c>refused</c>; later versions (planned: a two-factor code, game server TLS) add statuses and
+    /// fields, and a status this client does not know is a refusal.
+    /// </summary>
+    public const int Version = 1;
+
     /// <summary>How long the post may take.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
@@ -42,9 +49,10 @@ public static class WebLogin {
         new(state, error, message ?? "", 0, 0, 0, 0, 0, Array.Empty<byte>());
 
     /// <summary>
-    /// Posts <c>{"id", "password"}</c> to <paramref name="url"/> and reads <c>{"code", "ticket", "account"}</c>. A code other than
-    /// 0 is the login server's own refusal (3 for a wrong password). An HTTP error, an answer without a ticket, a TLS failure or a
-    /// timeout is <see cref="TicketRefused"/>. A connection the network refused throws its SocketException, as a failed login
+    /// Posts <c>{"version", "id", "password"}</c> to <paramref name="url"/> and reads the versioned answer:
+    /// <c>{"version", "status": "ok", "ticket", "account"}</c>, or <c>{"version", "status": "refused", "code", "message"}</c> with
+    /// the login server's own refusal (3 for a wrong password). An HTTP error, an answer without a version, a status this client
+    /// does not know, an ok without a ticket, a TLS failure or a timeout is <see cref="TicketRefused"/>. A connection the network refused throws its SocketException, as a failed login
     /// connect does. <paramref name="http"/> null is the process's client.
     /// </summary>
     public static async Task<Answer> FetchAsync(string url, string user, string password, HttpClient http = null, CancellationToken ct = default) {
@@ -68,11 +76,14 @@ public static class WebLogin {
             try {
                 using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
                 var root = json.RootElement;
-                int code = root.GetProperty("code").GetInt32();
-                if (code != 0) {
+                if (root.GetProperty("version").GetInt32() < 1) return new Answer(null, 0, Refusal(TicketRefused, 200));
+                string status = root.GetProperty("status").GetString();
+                if (status == "refused") {
+                    int code = root.GetProperty("code").GetInt32();
                     string message = root.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "";
                     return new Answer(null, 0, Refusal(code is > 0 and < 256 ? (byte) code : TicketRefused, 0, message));
                 }
+                if (status != "ok") return new Answer(null, 0, Refusal(TicketRefused, 200));
                 string ticket = root.GetProperty("ticket").GetString();
                 long account = root.TryGetProperty("account", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt64() : 0;
                 if (string.IsNullOrEmpty(ticket)) return new Answer(null, 0, Refusal(TicketRefused, 200));
@@ -87,6 +98,7 @@ public static class WebLogin {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer)) {
             w.WriteStartObject();
+            w.WriteNumber("version", Version);
             w.WriteString("id", user ?? "");
             w.WriteString("password", password ?? "");
             w.WriteEndObject();

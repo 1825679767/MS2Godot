@@ -22,6 +22,7 @@ namespace Ms2.Net.Tests;
 [NonParallelizable]
 public class WebLoginTests {
     const string User = "userKR", Password = "pw-web-secret", Ticket = "m2t.test-ticket";
+    static readonly string OkAnswer = $"{{\"version\":1,\"status\":\"ok\",\"ticket\":\"{Ticket}\",\"account\":7}}";
 
     static X509Certificate2 ca, serverCert;
 
@@ -153,7 +154,7 @@ public class WebLoginTests {
 
     [Test] public async Task AnOfferGetsATicketOverHttpsAndSendsTheTicketForm() {
         using var http = TrustingClient();
-        using var web = new TicketServer(200, $"{{\"code\":0,\"ticket\":\"{Ticket}\",\"account\":7}}");
+        using var web = new TicketServer(200, OkAnswer);
         var (login, answer, failure) = await ServerList(Offered, web.Url, http);
         Assert.That(failure, Is.Null);
         Assert.That(login, Is.Not.Null, "a ResponseLogin went out");
@@ -163,6 +164,7 @@ public class WebLoginTests {
         using var posted = JsonDocument.Parse(await web.Body.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.That(posted.RootElement.GetProperty("id").GetString(), Is.EqualTo(User));
         Assert.That(posted.RootElement.GetProperty("password").GetString(), Is.EqualTo(Password));
+        Assert.That(posted.RootElement.GetProperty("version").GetInt32(), Is.EqualTo(WebLogin.Version), "the answer version it reads");
         Assert.That(answer.Refusal, Is.Null);
         Assert.That(answer.List, Is.Not.Null);
     }
@@ -185,7 +187,7 @@ public class WebLoginTests {
 
     [Test] public async Task AnUntrustedCertificateIsARefusalAndNoLoginPacket() {
         // the process's client: the system's trust, which does not hold the test CA
-        using var web = new TicketServer(200, $"{{\"code\":0,\"ticket\":\"{Ticket}\",\"account\":7}}");
+        using var web = new TicketServer(200, OkAnswer);
         var (login, answer, failure) = await ServerList(Offered, web.Url, null);
         Assert.That(failure, Is.Null);
         Assert.That(login, Is.Null, "no ResponseLogin, so no password");
@@ -195,10 +197,33 @@ public class WebLoginTests {
 
     [Test] public async Task AWrongPasswordIsTheLoginServersRefusal() {
         using var http = TrustingClient();
-        using var web = new TicketServer(200, "{\"code\":3,\"message\":\"Incorrect Password.\"}");
+        using var web = new TicketServer(200, "{\"version\":1,\"status\":\"refused\",\"code\":3,\"message\":\"Incorrect Password.\"}");
         var (login, answer, _) = await ServerList(Offered, web.Url, http);
         Assert.That(login, Is.Null);
         Assert.That((answer.Refusal.State, answer.Refusal.Message), Is.EqualTo(((byte) 3, "Incorrect Password.")));
+    }
+
+    // The answer is versioned with a status: a later server's status this client does not know (a two-factor code), an
+    // answer without a version (an endpoint of another shape) or an ok without a ticket is a refusal, never a password login.
+    [TestCase("{\"version\":2,\"status\":\"code-needed\",\"challenge\":\"c\"}")]
+    [TestCase("{\"code\":0,\"ticket\":\"m2t.x\",\"account\":7}")]
+    [TestCase("{\"version\":1,\"status\":\"ok\",\"account\":7}")]
+    public async Task AnAnswerThisClientDoesNotReadIsARefusal(string json) {
+        using var http = TrustingClient();
+        using var web = new TicketServer(200, json);
+        var (login, answer, _) = await ServerList(Offered, web.Url, http);
+        Assert.That(login, Is.Null, "no ResponseLogin, so no password");
+        Assert.That((answer.Refusal.State, answer.Refusal.Const1), Is.EqualTo((WebLogin.TicketRefused, 200)));
+    }
+
+    // Fields a later version adds (game server TLS) do not change an ok answer.
+    [Test] public async Task ALaterOkAnswersExtraFieldsAreIgnored() {
+        using var http = TrustingClient();
+        using var web = new TicketServer(200,
+            $"{{\"version\":3,\"status\":\"ok\",\"ticket\":\"{Ticket}\",\"account\":7,\"game\":{{\"tls\":true,\"fingerprints\":[\"ab\"]}}}}");
+        var (login, answer, _) = await ServerList(Offered, web.Url, http);
+        Assert.That(answer.Refusal, Is.Null);
+        Assert.That(ResponseLoginB.Read(new ByteReader(login)).User, Is.EqualTo(Ticket));
     }
 
     [TestCase(429)]

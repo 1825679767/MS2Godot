@@ -77,10 +77,14 @@ one-use ticket, and only the ticket goes into the login packet.
   (fork: `LOGIN_TICKET_URL`). Game connections never offer it.
 - Server to client: extension command 2, `unicode string url`, sent right after ResponseVersion and before RequestLogin, only on a
   connection that agreed on bit 8. The client takes it only then, and only an `https:` address.
-- The client answers RequestLogin by posting `{"id": <the login id as it would go into ResponseLogin>, "password": ...}` (JSON)
-  to the address, with .NET's HttpClient: the system's certificate store and its default checks, nothing overridden. The answer
-  is `{"code": 0, "ticket": ..., "account": ...}`, or `{"code": n, "message": ...}` with the login server's own refusal code (3
-  for a wrong password or an id that cannot log in, the same answer either way).
+- The client answers RequestLogin by posting `{"version": 1, "id": <the login id as it would go into ResponseLogin>,
+  "password": ...}` (JSON) to the address, with .NET's HttpClient: the system's certificate store and its default checks,
+  nothing overridden. `version` is the highest answer version the client reads (none means 1).
+- The answer is a versioned object with a status: `{"version": 1, "status": "ok", "ticket": ..., "account": ...}`, or
+  `{"version": 1, "status": "refused", "code": n, "message": ...}` with the login server's own refusal code (3 for a wrong
+  password or an id that cannot log in, the same answer either way). The client ignores fields it does not know, and takes a
+  status it does not know, a missing version or an ok without a ticket as a refusal (LoginResult 16, error 200). A server never
+  answers with a status the request's version does not have. Rate limits and a missing ticket service stay plain HTTP 429/503.
 - The ticket goes into the retail ticket form of ResponseLogin (WriteLoginB, classobject.cpp:147): `u8 type, unicode ticket` in
   the id's place, `unicode ""` in the hardware id's (the password's) place, `i16 login type, i32 0, 16 bytes machine id, i32
   machine value, i32 client value`, no language. On a GMS2 profile it goes into the launcher ticket form with the account. Each
@@ -94,7 +98,13 @@ one-use ticket, and only the ticket goes into the login packet.
   refuses is the login's connect error box with its socket error.
 - A server without bit 8 (every stock server) gets the retail password form, byte for byte. The launcher ticket (`--ticket`) is
   unchanged.
-- Not in this step: two-factor codes, TLS on the game socket, a launcher web page.
+- Not in this step: a launcher web page. Planned on the same answer, each as a later version:
+  - **Two-factor codes (optional per account).** The answer can be `"status": "code-needed"` with an opaque `challenge`; the
+    client asks for the code with the retail text-input dialog (no native window) and posts `{"version", "challenge", "code"}`
+    to the same address, which answers like the first post. A request of a version without it gets `refused` with a message
+    when the account needs a code.
+  - **TLS on the game connection.** An `ok` answer can add `"game": {"tls": true, "fingerprints": [...]}`: the game servers
+    use TLS and these are their certificate fingerprints. A client that does not read it ignores the field and stays plain.
 
 ## Logout (bit 1, reserved)
 
