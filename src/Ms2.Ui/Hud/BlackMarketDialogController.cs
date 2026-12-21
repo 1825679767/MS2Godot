@@ -1794,7 +1794,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
         /// <summary>FUN_140f12d40 (uiblackmarketpage.cpp:1380-1396): registItemComplete of the row when its data builds, then
         /// whether it did or not the item message 0x943, the ready sound and the filled flag. A product without an item gets
-        /// no message here: the client's ShowItemMessageBox would take its null item.</summary>
+        /// no message: ShowItemMessageBox (@0x141349ba0) returns at once on a null item.</summary>
         public void OwnAdded(BlackMarketEntry e)
         {
             if (Host?.Entity == null || e == null || !shown) return;

@@ -515,7 +515,8 @@ public class BlackMarketDialogTests
         foreach (bool limits in new[] { true, false })
         {
             var r = new Rig(meso: limits);
-            if (limits) r.MesoLimits();
+            // distinct values (6 sale days, 2 a day, 4 a month), so a swapped limit argument shows
+            if (limits) r.Meso.OnMesoMarket(new MesoMarketMessage.Limits(new MesoMarketLimits(0.1f, 0.2f, 500, 3, 2, 4, 6, 50, 100, 1000)));
             var item = Item.Create(items, r.Data.Id, 1);
             item.Uid = 500;
             item.Count = 4;
@@ -537,7 +538,7 @@ public class BlackMarketDialogTests
             int mail = tables.MailExpiryDays;
             Assert.That(terms, Has.Count.EqualTo(1));
             Assert.That(terms[0].Bit, Is.EqualTo(6));
-            Assert.That(terms[0].Text, Is.EqualTo(limits ? $"7|1|100,000|5|{mail}|2|10|20|2|4" : $"7|1|100,000|5|{mail}|0|0|0|0|0"),
+            Assert.That(terms[0].Text, Is.EqualTo(limits ? $"7|1|100,000|5|{mail}|6|10|20|2|4" : $"7|1|100,000|5|{mail}|0|0|0|0|0"),
                 limits ? "with the limits packet" : "before any limits packet");
             Assert.That(r.Sent, Is.Empty, "the terms box sends nothing");
         }
