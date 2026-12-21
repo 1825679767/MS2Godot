@@ -82,6 +82,15 @@ public static class Settings
     static string AndroidFilesDir()
     {
         if (!OperatingSystem.IsAndroid()) return null;
+        // read once: DataDir is read all over the game, from worker threads too ("" = no folder)
+        var dir = androidFilesDir ??= ReadAndroidFilesDir() ?? "";
+        return dir.Length == 0 ? null : dir;
+    }
+
+    static string androidFilesDir;
+
+    static string ReadAndroidFilesDir()
+    {
         // getExternalFilesDir(DIRECTORY_DOCUMENTS) is files/Documents (made when missing); its parent is the files folder
         var docs = OS.GetSystemDir(OS.SystemDir.Documents, sharedStorage: false);
         return string.IsNullOrEmpty(docs) ? null : System.IO.Path.GetDirectoryName(docs.TrimEnd('/'));
