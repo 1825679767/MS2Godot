@@ -24,7 +24,9 @@ namespace Ms2Godot.Tests;
 /// - the body holds its sequence's pose in the frame it comes (never drawn in the rest pose);
 /// - a sequence asked while the body was pending plays when it comes;
 /// - an npc of a row whose model is here by then builds in its add, posed in that frame too;
-/// - an npc removed while it waits gets no body and leaves nothing behind.
+/// - an npc removed while it waits gets no body and leaves nothing behind;
+/// - a model change (NpcNotice mode 2) asked while the body waits gives the body that comes that kfm, not the row's (with
+///   two rows of different kfms).
 /// MS2_ARRIVAL_NPC (comma list, default 23000101,21000001: a heavy boss and a field mob) names the rows; rows the data
 /// lacks are skipped. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -42,8 +44,9 @@ public partial class NpcArrivalBodyCheck : Node3D
     readonly List<int> waiting = new();
     readonly HashSet<int> posed = new();
     int rested, skeletons;
-    const int Gone = 99, Ready = 98;
-    int Asked => waiting[^2];
+    const int Gone = 99, Ready = 98, Changed = 97;
+    int Asked, changedReads;
+    string changedKfm;
 
     public override void _Ready()
     {
@@ -73,7 +76,16 @@ public partial class NpcArrivalBodyCheck : Node3D
                 Add(obj, id); waiting.Add(obj++);
                 Add(obj, id); waiting.Add(obj++);   // the same row while the first waits
             }
+            Asked = waiting[^2];
             Add(Gone, ids[0]);
+            // a model change while the body waits: the first row's npc takes the last row's kfm
+            changedKfm = table.Find(ids[^1]).Kfm;
+            if (ids.Count > 1 && !string.Equals(changedKfm, table.Find(ids[0]).Kfm, StringComparison.OrdinalIgnoreCase))
+            {
+                Add(Changed, ids[0]); waiting.Add(Changed);
+                changedReads = 1;   // the changed kfm's model, read in its body's frame as a change on a shown body reads it
+            }
+            else changedKfm = null;
             double addMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             GD.Print($"npc arrival body: {waiting.Count + 1} npcs of {ids.Count} rows added in {addMs:0.0} ms");
             Check(NpcLayer.MainThreadModelReads == reads0, $"the adds read {NpcLayer.MainThreadModelReads - reads0} models on the main thread");
@@ -86,6 +98,11 @@ public partial class NpcArrivalBodyCheck : Node3D
             }
             // a play asked while the body is pending (not the idle a body starts on): the last row's first npc
             layer.PlaySequence(Asked, "Walk_A");
+            if (changedKfm != null)
+            {
+                Check(layer.ChangeModel(Changed, changedKfm), "the model change found no npc");
+                Check(layer.ModelOf(Changed) is { Placeholder: true }, "the model change while pending built a body in its frame");
+            }
             layer.Remove(Gone, false);
         }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); Finish(); return; }
@@ -141,12 +158,18 @@ public partial class NpcArrivalBodyCheck : Node3D
             Check(layer.ModelOf(Gone) == null, "the npc removed while it waited is still there");
             string playing = layer.Motion(Asked).Sequence;
             Check(playing == "Walk_A", $"the play asked while pending did not play (playing {playing ?? "nothing"})");
+            if (changedKfm != null)
+            {
+                string want = layer.ModelOf(waiting[^2])?.Folder, got = layer.ModelOf(Changed)?.Folder;
+                Check(layer.ModelOf(Changed)?.Kfm == changedKfm, $"the changed npc's kfm is {layer.ModelOf(Changed)?.Kfm}, want {changedKfm}");
+                Check(want != null && got == want, $"the model change asked while pending was lost: the body is of {got}, want {want}");
+            }
             int deferred = NpcLayer.BodiesDeferred - deferred0, arrived = NpcLayer.BodiesArrived - arrived0;
             GD.Print($"npc arrival body: {deferred} bodies waited, {arrived} built after {frames} frames (longest wait {NpcLayer.BodyWaitMaxFrames} frames, {NpcLayer.BodyWaitMaxMs:0} ms), {posed.Count - rested} posed at once, "
                 + $"main-thread model reads {NpcLayer.MainThreadModelReads - reads0}, main-thread decodes {NpcLayer.SpawnDecodes - decodes0}");
             Check(deferred == waiting.Count + 1, $"{deferred} bodies waited, want {waiting.Count + 1}");
             Check(arrived == waiting.Count, $"{arrived} bodies built, want {waiting.Count} (none for the removed npc)");
-            Check(NpcLayer.MainThreadModelReads == reads0, $"{NpcLayer.MainThreadModelReads - reads0} models read on the main thread");
+            Check(NpcLayer.MainThreadModelReads == reads0 + changedReads, $"{NpcLayer.MainThreadModelReads - reads0} models read on the main thread, want {changedReads}");
             Check(NpcLayer.SpawnDecodes == decodes0, $"{NpcLayer.SpawnDecodes - decodes0} textures decoded on the main thread by the builds");
         }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }

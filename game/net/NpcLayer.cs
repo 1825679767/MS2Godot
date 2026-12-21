@@ -878,6 +878,7 @@ public sealed partial class NpcLayer
         if (!inst.TryGetValue(id, out var i)) return false;
         i.Kfm = kfm ?? "";
         if (i.Kfm.Length == 0) return true;
+        if (i.Pending != null) return true;   // the body that comes is built from i.Kfm (ArrivedBodies)
         var row = i.Talk?.Row ?? i.Model?.Row;
         var model = ModelFor(row, i.Kfm);
         if (model == null) return true;

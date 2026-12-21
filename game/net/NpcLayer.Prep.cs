@@ -441,6 +441,13 @@ public sealed partial class NpcLayer
                 }
                 if (any && Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= ArrivalBodyMs) break;
                 var m = models.TryGetValue(row.Id, out var have) ? have : p.Taken ? ModelFor(row) : TakePrep(p, false);
+                // a model change asked while pending (ChangeModel): the body of its kfm; a kfm the packs lack keeps the row's body,
+                // as ChangeModel keeps the old one, built with the row's kfm (its animations)
+                if (i.Kfm.Length > 0 && !string.Equals(i.Kfm, row.Kfm, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (ModelFor(row, i.Kfm) is { } changed) m = changed;
+                    else i.Kfm = row.Kfm;
+                }
                 BodyArrived(i, m, row);
                 any = true;
             }
