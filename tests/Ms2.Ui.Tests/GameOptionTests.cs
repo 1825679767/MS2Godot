@@ -21,7 +21,7 @@ public class GameOptionTests
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
     /// <summary>The game around the dialog, recorded; the movie calls go to the controller.</summary>
-    sealed class Host : IGameOptionDialogHost
+    internal sealed class Host : IGameOptionDialogHost
     {
         public GameOptionController Movie;
         public GameOptionDialog Dialog;
@@ -123,7 +123,7 @@ public class GameOptionTests
         public void SendRideMode(bool d) => Log.Add("ride " + d);
     }
 
-    static (UiHost, Host) Load(int tab, int stageW = 1282, int stageH = 722, Action<Host> setup = null, int scene = 0)
+    internal static (UiHost, Host) Load(int tab, int stageW = 1282, int stageH = 722, Action<Host> setup = null, int scene = 0)
     {
         if (packs == null)
         {
@@ -238,7 +238,7 @@ public class GameOptionTests
     }
 
     /// <summary>The Experimental page's store: the values in force, greyed keys and the saves.</summary>
-    sealed class Store : IExperimentalStore
+    internal sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
         public readonly Dictionary<string, float> Numbers = new();

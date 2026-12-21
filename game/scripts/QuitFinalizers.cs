@@ -28,6 +28,11 @@ public partial class QuitFinalizers : Node
 
     public override void _Process(double delta) => EngineCalls.Drain();
 
+    // the engine takes the root's first node's focused element as the window's focus when no Control holds the GUI focus
+    // (Window::get_focused_accessibility_element): the screen reader's focused control, while it reads a window
+    public override Rid _GetFocusedAccessibilityElement() =>
+        Ui.ScreenReaderLayer.FocusedElement(out var id) ? id : GetAccessibilityElement();
+
     public override void _ExitTree()
     {
         GameTts.Stop();

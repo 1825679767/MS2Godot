@@ -88,6 +88,7 @@ public partial class GameFlow : Node
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
+        Ui.ScreenReaderLayer.Sync();       // the screen reader, only when its option is on (options, Interface tab, Accessibility)
         Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         Ui.FirstRunScaleBanner.Ensure(this); // one-time banner only when a fresh 1440p/4K install picked a readable UI scale
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)

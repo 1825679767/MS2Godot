@@ -83,6 +83,9 @@ public static class GameTts
         Speaker.SpeakChat(chatType, sender, text);
     }
 
+    /// <summary>Speaks a screen-reader line through the system voice (used when no system screen reader is running).</summary>
+    public static void SpeakUi(string text, bool interrupt) => Speaker.SpeakUi(text, interrupt);
+
     /// <summary>Stops any active speech (no-op when TTS was never started).</summary>
     public static void Stop() => speaker?.Stop();
 

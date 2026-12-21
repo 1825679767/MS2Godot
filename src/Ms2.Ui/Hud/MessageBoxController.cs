@@ -235,6 +235,8 @@ public sealed class MessageBoxController : UiController
     readonly List<object> overCutScene = new();
     readonly List<object> overPopupModal = new();
     bool shownModal;
+    /// <summary>The box shown holds the game (its buttons wait for an answer), not a notice beside play.</summary>
+    public bool ShownModal => shownModal;
 
     /// <summary>A cut scene source (<paramref name="source"/>) wants the box drawn in the cut scene layer (<paramref name="on"/>) or
     /// no longer does. The box is drawn there while any source wants it, and in its own layer (<see cref="LoadLayer"/>) when none does.</summary>

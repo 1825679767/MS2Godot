@@ -1553,6 +1553,16 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
+    /// <summary>The view drawn over the others among those that take the mouse and whose movie <paramref name="pick"/>
+    /// accepts, or null (the screen reader's window). No allocation.</summary>
+    internal static As3View TopTaking(System.Func<FlashPlayer, bool> pick)
+    {
+        As3View top = null;
+        foreach (var v in inTree)
+            if (v.TakesMouse && pick(v.Player) && (top == null || v.DrawnOver(top))) top = v;
+        return top;
+    }
+
     /// <summary>Whether another view drawn over this one has its shapes under <paramref name="mp"/> at its latest cached
     /// shape test (O(1) cache hit when unchanged, 0 B alloc). When <paramref name="higherLayerOnly"/> is true (used in
     /// _UnhandledInput where Godot already dispatches same-layer views in reverse tree order), skips all views with
