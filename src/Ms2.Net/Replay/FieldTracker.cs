@@ -14,6 +14,8 @@ public sealed record UserMovedEvent(double Time, int ObjectId, bool IsSelf, Vect
     /// <summary>The record came in RideSync (0x7A): CSceneStateGame::OnRideSync (scenestategame.cpp:2472-2482) gives it to the
     /// PC's ridee (none: dropped), not to the PC's own states.</summary>
     public bool Ride { get; init; }
+    /// <summary>The record's early copy (extension RemoteMotion): the record itself comes later, in UserSync or RideSync.</summary>
+    public bool Early { get; init; }
 }
 
 public sealed record NpcAddedEvent(double Time, FieldAddNpc Npc) : ReplayEvent(Time) {
@@ -332,13 +334,16 @@ public sealed class FieldTracker {
         foreach (var (rec, _) in o.Records) Moved(SelfObjectId, rec, true);
     }
 
-    void Moved(int id, StateSync r, bool self, bool ride = false) {
+    /// <summary>The early copy of another player's record, from a server that agreed on the extension RemoteMotion.</summary>
+    public void InboundEarly(RemoteMotionIn m) => Moved(m.ObjectId, m.Record, false, m.Ride, early: true);
+
+    void Moved(int id, StateSync r, bool self, bool ride = false, bool early = false) {
         var pos = r.Position.ToVector3();
         float yaw = r.Rotation2 / 10f;
         lock (gate) {
             if (!actors.TryGetValue(id, out var a)) return;   // a sync for somebody we never saw added
             a.Position = pos; a.YawDegrees = yaw; a.Moves++;
         }
-        Events.Enqueue(new UserMovedEvent(Time, id, self, pos, yaw, r) { Ride = ride });
+        Events.Enqueue(new UserMovedEvent(Time, id, self, pos, yaw, r) { Ride = ride, Early = early });
     }
 }

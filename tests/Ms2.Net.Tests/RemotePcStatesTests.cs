@@ -36,6 +36,11 @@ public class RemotePcStatesTests {
         public int Clears, ClearsAtMarkerRay = -1;
         public void ClearHits() { OnGround = false; hitWater = false; Clears++; }
         public void StartJump(float height, Vector3 dir, float speed) { v0 = MathF.Sqrt(2f * 2f * height * -Gravity); jumpT = 0; jumpH = 0; Jumping = true; kVel = dir * speed; }
+        public void RewindAir(float s) {
+            fallTime = MathF.Max(0, fallTime - s);
+            jumpT = MathF.Max(0, jumpT - s);
+            jumpH = v0 * jumpT + 0.5f * Gravity * jumpT * jumpT;
+        }
         public void SetVelocity(Vector3 v) => kVel = v;
         public readonly List<(Vector3 move, uint exclude)> Moves = new();   // each vfunc_68 with its nFlags
         public readonly List<(bool keepDrift, bool noVelocity)> MoveFlags = new();

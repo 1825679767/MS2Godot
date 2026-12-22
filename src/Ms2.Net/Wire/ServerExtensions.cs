@@ -9,6 +9,8 @@ namespace Ms2.Net.Wire;
 public enum ServerExtension {
     /// <summary>Per-channel load in the channel lists (extension command ChannelLoad).</summary>
     ChannelLoad = 0,
+    /// <summary>Other players' movement records at the time they are made (extension command RemoteMotion).</summary>
+    RemoteMotion = 2,
     /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
     /// there, never into a game packet (Ms2.Net.WebLogin).</summary>
     WebLogin = 8,
@@ -22,7 +24,8 @@ public readonly record struct ExtensionSet(ulong Bits) {
     public static readonly ExtensionSet Empty = new(0);
 
     /// <summary>The extensions this client build has: what it asks a server that offers extensions for.</summary>
-    public static readonly ExtensionSet Implemented = Of(ServerExtension.ChannelLoad, ServerExtension.WebLogin, ServerExtension.DesignLabScript);
+    public static readonly ExtensionSet Implemented =
+        Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.WebLogin, ServerExtension.DesignLabScript);
 
     public bool IsEmpty => Bits == 0;
 

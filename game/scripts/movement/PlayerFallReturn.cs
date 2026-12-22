@@ -78,6 +78,7 @@ public partial class Player
         public bool HasDance; public Ms2.Net.Packets.CoupleDanceSyncTail Dance;   // state 0x45's fields as sent, for vfunc_22 without reading the tail back
         public double Made; public float Time; public bool Sent; public int Cell = int.MaxValue;
         public bool InQueue;              // in the queued list until the next Flush
+        public bool Early;                // its early copy went out, or it needs none (SendEarly)
         public IdleStateRecord Idle;      // the session's state on the idle body when the record was made (Id 0: none)
     }
 
@@ -103,7 +104,7 @@ public partial class Player
     SyncRecord RentRecord()
     {
         var r = freeRecords.Count > 0 ? freeRecords.Pop() : new SyncRecord();
-        r.Time = 0; r.Sent = false; r.InQueue = false;
+        r.Time = 0; r.Sent = false; r.InQueue = false; r.Early = false;
         return r;
     }
 
@@ -136,6 +137,11 @@ public partial class Player
     public event Action<System.Collections.Generic.List<(Ms2.Net.Packets.StateSync Record, int Tick)>> StateSyncOut;
     /// <summary>The same while riding: the mount's controller's packet (StateRideeController::vfunc_0, RideSync).</summary>
     public event Action<System.Collections.Generic.List<(Ms2.Net.Packets.StateSync Record, int Tick)>> RideSyncOut;
+    /// <summary>A record's early copy (not in the original; docs/server-extensions.md, RemoteMotion): the record as it stands on the
+    /// frame after it was made, its tick, and whether it is the mount's. The record itself still goes out later, unchanged.</summary>
+    public event Action<Ms2.Net.Packets.StateSync, int, bool> EarlySyncOut;
+    /// <summary>Whether this connection takes early copies (the agreed extension); null or false: none are made.</summary>
+    public Func<bool> EarlySync;
     /// <summary>GetServerTick (live): stamps each record when it is queued (m_nAC = nTick, mypc.cpp:2332).</summary>
     public Func<int> ServerTick;
     /// <summary>CameraMgr::GetModeType (camera.cpp:780-783), the sync record's Unknown1: 2 for the follow mode, 17 in the home mode.</summary>
@@ -300,7 +306,10 @@ public partial class Player
         bool idleSuppressed = SuppressIdleSync?.Invoke() == true && State == MoveState.Idle && current != null && current.State == MoveState.Idle && moveDir == Vector3.Zero;
         if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || idle.Id != current.Idle.Id || skillNow != current.Skill || moveDir != current.Dir
               || (!idleSuppressed && onFoot && (syncClock - current.Made >= 1.0 || targetYawDeg != current.Yaw)) || (skillNow ? skillMoved : StateVfunc22())))
+        {
+            SendEarly();
             return;
+        }
         if (onFoot) syncPushed = false;
         else ridePushed = false;
         bool flushAfter = false;
@@ -452,6 +461,20 @@ public partial class Player
         queued.Add(current);
         current.Sent = true;
         current.InQueue = true;
+    }
+
+    /// <summary>
+    /// The current record's early copy. A record is fixed when it is made but goes out when the next one replaces it or at
+    /// TrafficLimitMs, so a jump, a fall or a turn in the air reaches the others 100 ms late. With the extension its copy goes
+    /// out on the first frame that made no new record: a state with a record every frame (Walk, Glide, Grab, a push) has none,
+    /// as its records already go out a frame after they are made. A body standing idle has none either: nothing moves.
+    /// </summary>
+    void SendEarly()
+    {
+        if (current is not { Sent: false, Early: false } || !Live || EarlySync?.Invoke() != true) return;
+        current.Early = true;
+        if (current.State == MoveState.Idle && !current.Skill && current.Idle.Id == 0 && current.Dir == Vector3.Zero) return;
+        EarlySyncOut?.Invoke(LiveRecord(current), current.Tick, Mount != null);
     }
 
     /// <summary>MyPC::FUN_14152e0c0 (@0x14152e0c0, mypc.cpp:3641): flushes queued state sync records before sending a mode change.</summary>
