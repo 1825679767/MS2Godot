@@ -13,7 +13,7 @@ The inputs are the merge gate's, the same as every suite's: `MS2_DATA` is the KM
 
 The run measures the committed code alone. `run.sh` exits 2 when an `override.cfg` sits beside `game/project.godot` or the Godot binary (Godot loads it over the project settings: one with `rendering/pathtracing/enabled=true` made the first options open compile 10 more methods, 58 against a limit of 57, on code that measures 48), and it drops every `MS2_*` variable of the caller's environment except `MS2_DATA`, `MS2_NIFXML` and `MS2_PERF_GATE*`, printing the names it dropped.
 
-`PERFGATE_ARGS` holds launch arguments for every session, for a comparison of two modes of one build (`PERFGATE_ARGS=--window-ui=classic` measures with the original windows); a run for the baseline or the gate has none.
+`PERFGATE_ARGS` holds launch arguments for the setup and every session, for a comparison of two modes of one build (`PERFGATE_ARGS=--window-ui=classic` measures with the original windows) or for data with several languages (GMS2: `--language en`, else the setup waits at its language pick); a run for the baseline or the gate has none.
 
 `SCRATCH` must be empty or must not exist. The run's temporary files go there too (`SCRATCH/tmp`, as `TMPDIR`). Run the gate in a heavy slot: it builds the game, then runs Godot four times (five with `--full`): setup, the headless sessions, and the gpu session on its own X display (`PERFGATE_GPU=0` skips that one). It only records times (`PERFGATE_TIMES=1` lists them against the baseline).
 

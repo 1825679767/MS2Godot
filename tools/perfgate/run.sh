@@ -60,8 +60,9 @@ gate="$root/tools/PerfGate/bin/Debug/net8.0/PerfGate.dll"
 libs=$(dotnet "$gate" images "$root/game/.godot/mono/temp/bin/Debug") || exit 2
 echo "perfgate: $libs libraries, each with an image of its build"
 cd "$root/game"
-# setup: stops at its first "flow:" line (the launcher), as a player's first launch would go on to log in
-timeout 600 "$godot" --headless --audio-driver Dummy --path . res://setup.tscn > "$scratch/setup.log" 2>&1 & p=$!
+# setup: stops at its first "flow:" line (the launcher), as a player's first launch would go on to log in.
+# It gets the launch arguments too: data with several languages asks for one first, which only --language answers here
+timeout 600 "$godot" --headless --audio-driver Dummy --path . res://setup.tscn -- ${PERFGATE_ARGS-} > "$scratch/setup.log" 2>&1 & p=$!
 for _ in $(seq 600); do sleep 1; grep -q "^flow:" "$scratch/setup.log" && break; kill -0 $p 2>/dev/null || break; done
 kill $p 2>/dev/null; wait $p 2>/dev/null
 grep -q "^flow:" "$scratch/setup.log" || { echo "perfgate: setup did not finish ($scratch/setup.log)" >&2; exit 2; }
