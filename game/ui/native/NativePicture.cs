@@ -120,10 +120,11 @@ public sealed partial class NativePictures
     /// <summary>Some of the symbol's own children only: those <paramref name="keep"/> takes by instance name and class
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
     /// those of that child, drawn where the symbol has it and through the symbol's grid. <paramref name="from"/> and
-    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.</summary>
+    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.
+    /// <paramref name="nested"/> is the frame of the clips inside, as in Get.</summary>
     public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null,
-        int from = int.MinValue, int to = int.MaxValue) =>
-        Get(symbol, frame, place, 0, part, keep, within, from, to);
+        int from = int.MinValue, int to = int.MaxValue, int nested = 0) =>
+        Get(symbol, frame, place, nested, part, keep, within, from, to);
 
     NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null,
         int from = int.MinValue, int to = int.MaxValue)
@@ -219,6 +220,16 @@ public sealed partial class NativePictures
             foreach (var k in Kids(sym))
                 if (k.Name == child && k.First == 0 && k.Id >= 0 && UiBuilder.Rc(f.Scope.Symbol(k.Id)?["bounds"]) is { } b) return k.Xf * b;
         return null;
+    }
+
+    /// <summary>The number of frames of a child of the symbol's first frame, 0 when it has none of that name. A child without a class
+    /// of its own can only be reached this way.</summary>
+    public int FramesOf(string symbol, string child)
+    {
+        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
+            foreach (var k in Kids(sym))
+                if (k.Name == child && k.First == 0) return k.Id < 0 ? Timeline(k.Class).Frames : (int?)f.Scope.Symbol(k.Id)?["timeline"]?["frames"] ?? 1;
+        return 0;
     }
 
     /// <summary>The class of a named child, null when it has none: the number in a generated name differs between the data sets.</summary>
