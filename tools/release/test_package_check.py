@@ -453,6 +453,34 @@ class PackageCheckTest(unittest.TestCase):
         self.assertNotIn("which it can download", pub)
         self.assertIn("nifxml/", pub)
 
+    def test_readme_names_the_web_pages_setup_only_when_it_is_in_the_package(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        host = os.path.join(self.root, "ms2-webhost")
+        with open(host, "wb") as f:
+            f.write(ELF)
+        for platform, webhost, packed in (("linux", host, True), ("linux", "", False), ("windows", "", False),
+                                          ("windows", host, False)):
+            with self.subTest(platform=platform, webhost=bool(webhost)):
+                out = tempfile.mkdtemp(dir=self.root)
+                exp = os.path.join(out, "export")
+                os.mkdir(exp)
+                with open(os.path.join(exp, "MS2Godot.exe" if platform == "windows" else "MS2Godot.x86_64"), "wb") as f:
+                    f.write(PE if platform == "windows" else ELF)
+                r = subprocess.run([sys.executable, "-I", os.path.join(here, "package.py"), platform, exp, out, "abc123456"],
+                                   capture_output=True, text=True, env={**os.environ, "MS2_WEBHOST": webhost})
+                self.assertEqual(0, r.returncode, r.stderr)
+                path = r.stdout.strip()
+                if platform == "windows":
+                    with zipfile.ZipFile(path) as z:
+                        names, readme = z.namelist(), z.read(f"MS2Godot-abc123456-{platform}-x86_64/README.txt")
+                else:
+                    with tarfile.open(path) as a:
+                        names, readme = a.getnames(), a.extractfile(f"MS2Godot-abc123456-{platform}-x86_64/README.txt").read()
+                self.assertEqual(packed, any(n.endswith("/webview/setup-webview.sh") for n in names))
+                self.assertEqual(packed, b"webview" in readme)
+                self.assertIn(b"the web browser, notice and visitors book windows", readme)
+                self.assertNotRegex(readme, rb"@[A-Z]+@")
+
     def test_package_needs_nifxml(self):
         root = export(self.root, package=True)
         for rel in pc.NIFXML_FILES:

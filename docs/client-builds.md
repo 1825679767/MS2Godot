@@ -59,7 +59,8 @@ One build runs at a time. A newer push replaces an older one that is still waiti
    JIT at their first call.
 4. `tools/release/package.py <platform> <export dir> <dist dir> <short commit>` makes the archive. It adds
    `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `README.txt`, `nifxml/` (niftools `nif.xml` and its GPL-3.0 `LICENSE`),
-   `denoiser-setup/`, and on Linux `webview/` when built.
+   `denoiser-setup/`, and on Linux `webview/` when built. `README.txt` names the web pages setup script only when
+   `webview/` is in the archive.
 5. `tools/release/package-check.py` checks the export folder and the archive (below). If the check fails, nothing
    is published.
 6. `tools/release/publish.sh <dist dir>` creates the pre-release and writes the notes, which list the commits since
