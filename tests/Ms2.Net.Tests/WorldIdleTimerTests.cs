@@ -100,6 +100,20 @@ public class WorldIdleTimerTests
     }
 
     [Test]
+    public void ClearEndsTheTimerWithoutTellingTheServer()
+    {
+        var r = new Rig();
+        r.Timer.SetIdleInterval(5000);
+        r.Timer.ResetIdleTimer();
+        r.Now += 6000;
+        r.Timer.CheckIdleTimeout();
+        Assert.That(r.Sent, Is.EqualTo(new[] { true }));
+        r.Timer.Clear();
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the session it would tell is gone");
+        Assert.That((r.Timer.IntervalMs, r.Timer.DeadlineTick, r.Timer.Idle), Is.EqualTo((0, 0u, false)));
+    }
+
+    [Test]
     public void TheTickIsA32BitCountAndTheDeadlineWrapsWithIt()
     {
         // GetTickCountMs2 is a 32-bit count: the deadline wraps, as the client's (unsigned) compare does
