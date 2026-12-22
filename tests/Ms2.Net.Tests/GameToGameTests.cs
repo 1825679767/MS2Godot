@@ -60,6 +60,7 @@ public class GameToGameTests {
         Assert.That(key.AccountId, Is.EqualTo(10000000000)); Assert.That(key.MachineId, Is.EqualTo(machine));
         Assert.That(BitConverter.ToInt32(body, 8), Is.EqualTo(0x01020304)); Assert.That(BitConverter.ToInt32(body, 12), Is.EqualTo(0x05060708));
         await s.WriteAsync(srv.Frame(Inbound.MoveResult, w => w.WriteByte(0)));
+        await s.WriteAsync(srv.Frame(Inbound.ServerEnter, srv.OwnEnter));
         await s.WriteAsync(srv.Frame(Inbound.RequestFieldEnter, w => {
             w.WriteByte(0); w.WriteInt(2000331); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
             w.WriteFloat(1); w.WriteFloat(2); w.WriteFloat(3); w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(90); w.WriteInt(0);

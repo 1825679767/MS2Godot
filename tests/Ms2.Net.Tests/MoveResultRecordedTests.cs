@@ -77,6 +77,7 @@ public class MoveResultRecordedTests
             await s.WriteAsync(srv.Frame(Inbound.RequestKey), ct);
             await ReadFrame(s, srv, ct); // ResponseKey
             await s.WriteAsync(srv.Frame(Inbound.MoveResult, w => w.WriteBytes(RecordedMoveOk)), ct);
+            await s.WriteAsync(srv.Frame(Inbound.ServerEnter, srv.OwnEnter), ct);
             await s.WriteAsync(srv.Frame(Inbound.RequestFieldEnter, w =>
             {
                 w.WriteByte(0); w.WriteInt(mapId); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);

@@ -119,6 +119,7 @@ public class RequestKeyDispatchTests
             Assert.That(key.MachineId, Is.EqualTo(machine));
 
             await s.WriteAsync(srv.Frame(Inbound.MoveResult, w => w.WriteByte(0)), ct);
+            await s.WriteAsync(srv.Frame(Inbound.ServerEnter, srv.OwnEnter), ct);
             await s.WriteAsync(srv.Frame(Inbound.RequestFieldEnter, w =>
             {
                 w.WriteByte(0); w.WriteInt(2_000_001); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
