@@ -196,5 +196,20 @@ public class UgcBannerUploadFlowTests
         Assert.That(h.Mgr.Current, Is.SameAs(ctrl));
     }
 
+    [Test]
+    public void ClosingTheBannerWindowKeepsThePaidBooking()
+    {
+        // the booking's price goes at Mode 1; CUgcManager::OnUploadResult (@0x141880ec0, ugcmanager_4.cpp:960-985) leaves a
+        // running post alone
+        var h = new Harness();
+        var ctrl = h.Open();
+        Assert.That(h.Mgr.StartUpload(), Is.EqualTo(0));
+        Assert.That(h.Mgr.OnUploadAccepted(UgcManager.BannerKind, 77, "banner"), Is.EqualTo(0));
+        h.Mgr.OnUploadResult(UgcManager.BannerDialogId);
+        h.Answer("banner/ms2/77.m2u");
+        Assert.That(h.Confirmed, Is.EqualTo(new[] { ctrl }));
+        Assert.That((h.Sent.Count, h.Posted.Count), Is.EqualTo((1, 1)));
+    }
+
     static void UploadError(UgcManager m, byte kind, byte error) => m.OnUploadError(kind, error);
 }

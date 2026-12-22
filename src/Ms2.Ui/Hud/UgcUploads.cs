@@ -1500,15 +1500,15 @@ public sealed class UgcManager
 
     /// <summary>
     /// OnUploadResult(dialog) @0x141880ec0 (:960), as the upload dialog closes: FUN_1418a3af0 restores the viewer when the
-    /// upload is of that dialog and not of type 3; with no prepared upload out (type 0) or an in-flight post belonging to
-    /// the closing dialog, it cancels posts, unlocks and clears.
+    /// upload is of that dialog and not of type 3; with no prepared upload out (type 0) it unlocks and clears. A running
+    /// post goes on without its dialog and sends its confirm (Mode 3): the server took the price at Mode 1.
     /// </summary>
     public void OnUploadResult(int dialog)
     {
         var ctrl = Current;
         if (ctrl == null) return;
         if (ctrl.Dialog == dialog && ctrl.Viewer != null && ctrl.UploadType != 3) ctrl.Viewer.Restore();
-        if (ctrl.UploadType == 0 || (ctrl.Dialog == dialog && posting)) Unlock();
+        if (ctrl.UploadType == 0) Unlock();
     }
 
     /// <summary>GetUploadResultMessage (:594): "" for 0 and 0x7a, else BlockFormat(0x461, n).</summary>
