@@ -88,6 +88,11 @@ It reads the file list of `MS2Godot.pck` too. With `--repo .`, every entry outsi
 in `game/`. Script entries must not be generated code. Programs and libraries must have the right format for the
 platform (PE or ELF). With `--package`, the licence files must be there.
 
+A file that is missing fails the check too (`<file>: missing`): the program, the pack, our assemblies and their
+composite image, the per-install UI code compiler with the two libraries it loads, and every file that
+`MS2Godot.deps.json` names. With `--repo .`, the pack must hold every entry that the predicted pack (below) has. The
+commit checked out must be the one the build was made from.
+
 `python3 tools/release/package-check.py --platform linux --predict --repo .` needs no engine and no export. It works out
 from the files tracked in `game/` which entries the release export puts in `MS2Godot.pck` (the preset's include and
 exclude filters; `.remap` and exported scenes and resources; each imported file's `.import` and imported texture, named
