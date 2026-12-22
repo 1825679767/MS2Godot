@@ -81,6 +81,14 @@ public sealed class MailBook
     /// <summary>FUN_1408e3030 / ClearMails.</summary>
     public void Clear() { map.Clear(); mails.Clear(); }
 
+    /// <summary>The streamer mode changed: the texts that name the player are made again from what the server sent (the texts
+    /// are resolved once, as each mail is read). A mail that did not come from a list packet has none and stays.</summary>
+    public void ResolveAgain()
+    {
+        foreach (var m in mails)
+            if (m.AsSent != null) Texts.Resolve(m);
+    }
+
     /// <summary>AddMailIfNew (@0x1408e3a60): a known id is left as it is.</summary>
     public void AddIfNew(MailInfo m)
     {

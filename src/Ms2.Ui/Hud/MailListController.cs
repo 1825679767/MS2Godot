@@ -121,6 +121,16 @@ public sealed class MailListController : UiController
         if (refresh && Milliseconds() - timerStart >= 1000) SendListRequest();
     }
 
+    /// <summary>The rows and the open mail are written again with the names the mode shows (the book's texts are resolved before
+    /// this, <see cref="MailBook.ResolveAgain"/>).</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        RefreshMailList();
+        long open = OpenMailId();
+        if (open != 0) SetMailInfo(open);
+    }
+
     /// <summary>OnMailRemoved (@0x1419e4f10): the page pulled back to the last one, the list, and the view emptied.</summary>
     void OnMailRemoved()
     {
