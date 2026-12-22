@@ -14,6 +14,9 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class InMemoryReferencesTests
 {
+    // one data set's build at a time: each holds the syntax trees of the whole UI code while it compiles
+    static readonly object oneBuild = new();
+
     [Test]
     [GameData]
     public void TheWholeUiCodeCompilesAgainstThem()
@@ -21,7 +24,9 @@ public class InMemoryReferencesTests
         string dll = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"inmem-{Guid.NewGuid():N}.dll");
         try
         {
-            var r = UiGenerator.Build(DataSets.Dir(), dll, inMemoryReferences: true);
+            string dir = DataSets.Dir();
+            UiGenerator.Result r;
+            lock (oneBuild) r = UiGenerator.Build(dir, dll, inMemoryReferences: true);
             TestContext.Progress.WriteLine($"in-memory references: body files {r.BodyFiles - r.BadBodyFiles}/{r.BodyFiles}, " +
                                            $"movies {r.MoviesAllCompiled}/{r.MoviesWithCode}, compile {r.CompileSeconds:F1} s");
             Assert.That(r.Errors, Is.Empty);
