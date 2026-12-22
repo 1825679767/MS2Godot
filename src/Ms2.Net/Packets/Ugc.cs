@@ -111,6 +111,9 @@ public sealed record UgcOther(byte OtherMode) : UgcMessage(OtherMode);
 /// <summary>One CUgcBannerReserve record (ugcdef.cpp:747-770, @0x1408901e0 / @0x1408902a0).</summary>
 public readonly record struct UgcBannerReserveSlot(long BannerUid, int ServerId, long BannerId, int Date, int Hour, long Reserved)
 {
+    /// <summary>A record's bytes in a packet.</summary>
+    public const int Bytes = 36;
+
     public ulong Key => (ulong)(Date * 100000L + Hour);
 
     public static UgcBannerReserveSlot Read(ByteReader r) =>
@@ -134,8 +137,7 @@ public sealed record UgcBannerPreReserve(long BannerId, IReadOnlyList<UgcBannerR
     {
         long bannerId = r.ReadLong();
         int count = r.ReadInt();
-        if (count < 0) count = 0;
-        var list = new List<UgcBannerReserveSlot>(count);
+        var list = new List<UgcBannerReserveSlot>(Math.Clamp(count, 0, r.Available / UgcBannerReserveSlot.Bytes));
         for (int i = 0; i < count; i++) list.Add(UgcBannerReserveSlot.Read(r));
         return new UgcBannerPreReserve(bannerId, list);
     }

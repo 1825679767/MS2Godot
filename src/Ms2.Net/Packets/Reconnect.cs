@@ -133,7 +133,7 @@ public static class GvgOptions {
     /// <summary>Reads every entry of an OnGvg packet when all kinds are known, verifying no trailing bytes remain.</summary>
     public static List<GvgEntry> ReadAll(ByteReader r) {
         int count = r.ReadInt();
-        var list = new List<GvgEntry>(count);
+        var list = new List<GvgEntry>(Math.Clamp(count, 0, r.Available / 5));   // an entry is 5 bytes or more
         for (int i = 0; i < count; i++) {
             int kind = r.ReadInt();
             switch (kind) {
