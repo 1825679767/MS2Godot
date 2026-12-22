@@ -1460,54 +1460,54 @@
       "worst": 0
     },
     "open.inventory.install.jit_all_methods": {
-      "median": 51,
-      "median_max": 56,
-      "worst": 56
+      "median": 222,
+      "median_max": 238,
+      "worst": 238
     },
     "open.inventory.install.jit_methods": {
-      "min": 47,
-      "max": 56,
-      "limit": 73
+      "min": 216,
+      "max": 220,
+      "limit": 232
     },
     "open.inventory.install.jit_ms": {
-      "median": 7.836,
-      "median_max": 9.414,
-      "worst": 9.414
+      "median": 87.062,
+      "median_max": 89.34,
+      "worst": 89.34
     },
     "open.inventory.install.kept_objects": {
-      "min": 7,
-      "max": 7,
-      "limit": 71
+      "min": 10,
+      "max": 10,
+      "limit": 74
     },
     "open.inventory.install.main_bytes": {
-      "min": 15220040,
-      "max": 15409792,
-      "limit": 15907740
+      "min": 1634544,
+      "max": 1635176,
+      "limit": 1668512
     },
     "open.inventory.install.ms": {
-      "median": 104.206,
-      "median_max": 112.879,
-      "worst": 112.879
+      "median": 156.501,
+      "median_max": 178.575,
+      "worst": 178.575
     },
     "open.inventory.install.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.install.objects": {
-      "min": 1759,
-      "max": 1759,
-      "limit": 1812
+      "min": 28,
+      "max": 28,
+      "limit": 44
     },
     "open.inventory.install.total_bytes": {
-      "median": 17838552,
-      "median_max": 17838768,
-      "worst": 17838768
+      "median": 10357784,
+      "median_max": 10357928,
+      "worst": 10357928
     },
     "open.inventory.install.wrappers_kept": {
-      "min": 1772,
-      "max": 1772,
-      "limit": 1861
+      "min": 76,
+      "max": 76,
+      "limit": 92
     },
     "open.inventory.repeat.atlas_main_reads": {
       "min": 0,
@@ -1535,19 +1535,19 @@
       "limit": 2
     },
     "open.inventory.repeat.jit_all_methods": {
-      "median": 236.5,
-      "median_max": 347,
-      "worst": 486
+      "median": 23,
+      "median_max": 24.5,
+      "worst": 113
     },
     "open.inventory.repeat.jit_methods": {
       "min": 0,
-      "max": 1,
-      "limit": 10
+      "max": 2,
+      "limit": 12
     },
     "open.inventory.repeat.jit_ms": {
       "median": 0,
       "median_max": 0,
-      "worst": 0.238
+      "worst": 2.507
     },
     "open.inventory.repeat.kept_objects": {
       "min": 0,
@@ -1555,39 +1555,39 @@
       "limit": 18
     },
     "open.inventory.repeat.main_bytes": {
-      "min": 9432672,
-      "max": 9474824,
-      "limit": 9706473
+      "min": 1155536,
+      "max": 1172304,
+      "limit": 1212519
     },
     "open.inventory.repeat.ms": {
-      "median": 82.582,
-      "median_max": 87.307,
-      "worst": 113.01
+      "median": 24.242,
+      "median_max": 53.068,
+      "worst": 149.278
     },
     "open.inventory.repeat.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.repeat.objects": {
-      "min": 1753,
-      "max": 1753,
-      "limit": 1806
+      "min": 18,
+      "max": 18,
+      "limit": 34
     },
     "open.inventory.repeat.total_bytes": {
-      "median": 11873748,
-      "median_max": 11875112,
-      "worst": 11904024
+      "median": 1171448,
+      "median_max": 1171448,
+      "worst": 1172304
     },
     "open.inventory.repeat.wrappers_kept": {
-      "min": 1686,
-      "max": 1686,
-      "limit": 1771
+      "min": 15,
+      "max": 15,
+      "limit": 31
     },
     "open.inventory.repeat1.kept_objects": {
-      "min": 1,
-      "max": 2,
-      "limit": 67
+      "min": 0,
+      "max": 0,
+      "limit": 64
     },
     "open.inventory.session.atlas_main_reads": {
       "min": 0,
@@ -1615,54 +1615,54 @@
       "limit": 2
     },
     "open.inventory.session.jit_all_methods": {
-      "median": 53.25,
-      "median_max": 55.5,
-      "worst": 57
+      "median": 225,
+      "median_max": 226,
+      "worst": 226
     },
     "open.inventory.session.jit_methods": {
-      "min": 48,
-      "max": 57,
-      "limit": 74
+      "min": 218,
+      "max": 221,
+      "limit": 232
     },
     "open.inventory.session.jit_ms": {
-      "median": 7.737,
-      "median_max": 8.92,
-      "worst": 9.574
+      "median": 47.2,
+      "median_max": 93.979,
+      "worst": 93.979
     },
     "open.inventory.session.kept_objects": {
-      "min": 7,
-      "max": 7,
-      "limit": 71
+      "min": 10,
+      "max": 10,
+      "limit": 74
     },
     "open.inventory.session.main_bytes": {
-      "min": 15219400,
-      "max": 15508016,
-      "limit": 16106793
+      "min": 1635176,
+      "max": 1635664,
+      "limit": 1668866
     },
     "open.inventory.session.ms": {
-      "median": 98.352,
-      "median_max": 145.09,
-      "worst": 179.769
+      "median": 135.482,
+      "median_max": 244.884,
+      "worst": 244.884
     },
     "open.inventory.session.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.session.objects": {
-      "min": 1759,
-      "max": 1759,
-      "limit": 1812
+      "min": 28,
+      "max": 28,
+      "limit": 44
     },
     "open.inventory.session.total_bytes": {
-      "median": 17791244,
-      "median_max": 17887924,
-      "worst": 17936992
+      "median": 10357928,
+      "median_max": 10358416,
+      "worst": 10358416
     },
     "open.inventory.session.wrappers_kept": {
-      "min": 1772,
-      "max": 1772,
-      "limit": 1861
+      "min": 76,
+      "max": 76,
+      "limit": 92
     },
     "open.myinfo.install.atlas_main_reads": {
       "min": 0,
