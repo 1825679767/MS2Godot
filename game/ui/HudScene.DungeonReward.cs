@@ -118,6 +118,12 @@ public partial class HudScene
     /// UISceneGame::vfunc_49 (@0x141ac74f0, uiscenegame.cpp:218) runs FUN_141ada610(0x620001d), which calls CloseClosableDialogs
     /// (@0x141adc050, uiservice.cpp:1496) and closes every open dialog without flag 2: the dungeon lobby (flag 0, uidungeonlobby.cpp:50), the boss
     /// bar (flag 1, uishadowexpeditionbossbar.cpp:244) and the result window (no flag, uidungeonrewarddialog.cpp:293; <see cref="DungeonRewardWindow.OnSceneLeft"/>) and the home menu (flag 0, uihomemenudialog.cpp:225), and the guild battle HUD and result (<see cref="CloseGuildTeamDialogs"/>).
+    /// The HUD's owners of those forget theirs first; then every other open dialog without flag 2 is closed at once (vfunc_68), so its
+    /// Unloaded takes its handlers off the session, which outlives the HUD. A dialog whose close throws is logged and passed: the
+    /// leave and the later dialogs go on. The ones the next entry opens again stay (<see cref="Ms2.Ui.UiController.ReopenedAtFieldEnter"/>):
+    /// the HUD is kept at a GameToGame move, and its end (_ExitTree) drops them. Then the same call's 0x620001d branch,
+    /// CMeratMarketMan::CloseMarketAndClearAds (uiservice.cpp:1154): the market's page lists and ad products dropped and its pending
+    /// purchases finished.
     /// The field unload runs the same CloseClosableDialogs (UISceneGamePlay::vfunc_56, uiscenegame.cpp:1150) and so this too (<see cref="CloseClosableDialogs"/>).
     /// </summary>
     void OnSceneLeft()
@@ -128,6 +134,9 @@ public partial class HudScene
         ClosingPhotoWindow().OnSceneLeft();
         RewardWindow().OnSceneLeft();
         CloseGuildTeamDialogs();
+        DialogGates.CloseClosable(MovieDialog.Live, CurrentFieldEnterReopenContext(),
+            (d, e) => GD.PushError($"hud: closing {d.Movie} at the scene leave failed: {e}"));
+        CloseMarketAndClearAds();
     }
 
     /// <summary>vfunc_72 (@0x140e21bd0), per frame.</summary>

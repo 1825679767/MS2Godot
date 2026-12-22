@@ -42,7 +42,8 @@ public class MeratMarketHudSiteTests
     public void TheFieldLeaveClosesTheMarketAndClearsTheAds()
     {
         var hud = Text("ui/HudScene.cs");
-        var leave = Body(hud, "void CloseClosableDialogs()");
+        Assert.That(Body(hud, "void CloseClosableDialogs()"), Does.Contain("OnSceneLeft();"), "the field unload closes as the scene leave does");
+        var leave = Body(Text("ui/HudScene.DungeonReward.cs"), "void OnSceneLeft()");
         int close = leave.IndexOf("DialogGates.CloseClosable(", StringComparison.Ordinal);
         int clear = leave.IndexOf("CloseMarketAndClearAds();", StringComparison.Ordinal);
         Assert.That(close, Is.GreaterThanOrEqualTo(0));

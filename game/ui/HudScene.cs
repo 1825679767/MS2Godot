@@ -2707,19 +2707,14 @@ public partial class HudScene : Node, IUiStageHost
     /// once per entry into the play scene (m_mapOpen, set again by FUN_141ad9e50 when the next field's local player is made,
     /// worldservice_1.cpp:3140), CloseClosableDialogs (@0x141adc050, uiservice.cpp:1496): the message boxes dropped
     /// (<see cref="SceneChange.FieldUnloaded"/>), then every open dialog without flag 2 closed at once (vfunc_68), the timers, the
-    /// revival, the shops and the ordinary windows alike (<see cref="DialogGates.CloseClosable"/>); the ones the next entry opens
-    /// again stay (<see cref="Ms2.Ui.UiController.ReopenedAtFieldEnter"/>). The HUD's owners of the dungeon windows and the home menu
-    /// forget theirs first, as at the scene leave; the home menu is opened again in a home by <see cref="WorldLoadComplete"/>.
-    /// Then the same call's 0x620001d branch, CMeratMarketMan::CloseMarketAndClearAds (uiservice.cpp:1154): the market's page
-    /// lists and ad products dropped and its pending purchases finished.
+    /// revival, the shops and the ordinary windows alike, as at the scene leave (<see cref="OnSceneLeft"/>). The home menu is opened
+    /// again in a home by <see cref="WorldLoadComplete"/>.
     /// </summary>
     void CloseClosableDialogs()
     {
         SceneChange.FieldUnloaded();
-        OnSceneLeft();
         CloseHomeMenuOnLeave();
-        DialogGates.CloseClosable(MovieDialog.Live, CurrentFieldEnterReopenContext());
-        CloseMarketAndClearAds();
+        OnSceneLeft();
     }
 
     FieldEnterReopenContext CurrentFieldEnterReopenContext()

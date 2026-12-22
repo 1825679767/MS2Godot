@@ -21,7 +21,7 @@ public static class SceneChange
     /// (@0x141adc050, uiservice.cpp:1496), which closes every open dialog that did not set flag 2. The scene's vfunc_49 runs only from
     /// GFxSceneService::SetScene (gfxsceneservice.cpp:103-150), i.e. at a scene state change (<see cref="StateChanged"/>, the GameToGame move) and at
     /// CSceneStateGame::OnLeave (<see cref="GameSceneLeft"/>); the scene's other leave work (the party and guild clears) runs there only.
-    /// The HUD closes its dungeon windows on this. A field unload closes the same dialogs without this event (<see cref="FieldUnloaded"/>).
+    /// The HUD closes its dialogs on this. A field unload closes the same dialogs without this event (<see cref="FieldUnloaded"/>).
     /// </summary>
     public static event Action SceneLeft;
 

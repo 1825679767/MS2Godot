@@ -19,6 +19,7 @@ public class FieldUnloadCloseTests
         readonly bool alwaysOn, notClosable, reopened, open;
         readonly Func<FieldEnterReopenContext, bool> reopenedWhen;
         public int Closes;
+        public bool Throws;
         public Dlg(bool alwaysOn = false, bool notClosable = false, bool reopened = false, bool open = true,
             Func<FieldEnterReopenContext, bool> reopenedWhen = null)
         {
@@ -34,7 +35,7 @@ public class FieldUnloadCloseTests
         public override bool ReopenedAtFieldEnter => reopened;
         public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => reopenedWhen != null ? reopenedWhen(ctx) : base.IsReopenedAtFieldEnter(in ctx);
         public override void SaveTransform() { }   // no movie host in this test
-        public override void Close() { Closes++; base.Close(); }
+        public override void Close() { Closes++; if (Throws) throw new InvalidOperationException("the close throws"); base.Close(); }
     }
 
     [Test]
@@ -52,6 +53,22 @@ public class FieldUnloadCloseTests
         Assert.That(minimap.IsClosed, Is.False, "reopened by the next entry: kept");
         Assert.That(shut.Closes, Is.Zero, "a closed dialog is passed by (vfunc_55)");
         Assert.That(DialogGates.CloseClosable(list), Is.Zero, "a second unload finds nothing open");
+    }
+
+    /// <summary>The scene leave's close: a dialog whose close throws does not keep the others open, and is told to the caller.</summary>
+    [Test]
+    public void ADialogWhoseCloseThrowsDoesNotKeepTheOthersOpen()
+    {
+        var first = new Dlg();
+        var bad = new Dlg { Throws = true };
+        var last = new Dlg();
+        var list = new List<UiController> { first, bad, last };
+        var failed = new List<UiController>();
+
+        Assert.That(DialogGates.CloseClosable(list, default, (d, _) => failed.Add(d)), Is.EqualTo(2));
+        Assert.That(first.IsClosed && last.IsClosed, Is.True);
+        Assert.That(failed, Is.EqualTo(new[] { bad }));
+        Assert.That(() => DialogGates.CloseClosable(list, default), Throws.InvalidOperationException, "without a listener the error is the caller's");
     }
 
     [Test]
