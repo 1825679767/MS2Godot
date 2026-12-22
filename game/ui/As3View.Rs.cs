@@ -522,6 +522,7 @@ public partial class As3View
     void RsSyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
+        if (nativeParts != null && RsSyncNativePart(e)) return;
         object key = ContentKey(o, nine, e, out var sn);
         if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
@@ -582,8 +583,11 @@ public partial class As3View
                 return;
             }
         }
-        var node = MakeContent(o, sn);
-        if (node == null) return;
+        if (MakeContent(o, sn) is { } node) RsPutContent(e, o, node);
+    }
+
+    void RsPutContent(Entry e, AsDisplayObject o, Node2D node)
+    {
         e.Content = node;
         // a leaf has no other children, so its proxy goes straight under its holder item; a container's content goes in a
         // slot item of its own, at the bottom of its children

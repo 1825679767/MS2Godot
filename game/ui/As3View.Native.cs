@@ -37,4 +37,64 @@ public partial class As3View
         e.Holder.AddChild(node);
         return true;
     }
+
+    // ---- parts drawn natively inside a movie
+
+    /// <summary>A part of a movie that is drawn natively, the rest of the movie stays the view's: what makes its node, and the
+    /// node while the part's object is in the display tree.</summary>
+    sealed class NativePart
+    {
+        public Func<Node2D> Make;
+        public Node2D Node;
+        public Action TextChanged;
+    }
+
+    // null until a movie has such a part, so the others pay one comparison
+    Dictionary<AsDisplayObject, NativePart> nativeParts;
+
+    /// <summary>The content of <paramref name="root"/> is the node <paramref name="make"/> gives, at the object's own place, depth,
+    /// alpha and visibility. It is freed with the object's node and made again when the object comes back.</summary>
+    public void AddNative<T>(AsDisplayObject root, Func<T> make) where T : Node2D, INativeContent
+    {
+        var part = new NativePart();
+        part.Make = () => { var node = make(); part.TextChanged = node.TextChanged; return node; };
+        (nativeParts ??= new())[root] = part;
+    }
+
+    /// <summary>The view draws the object itself again (its owner takes it out of the display tree).</summary>
+    public void RemoveNative(AsDisplayObject root)
+    {
+        if (nativeParts != null && nativeParts.Remove(root) && nativeParts.Count == 0) nativeParts = null;
+    }
+
+    bool SyncNativePart(Entry e)
+    {
+        if (!nativeParts.TryGetValue(e.Obj, out var part)) return false;
+        if (e.ContentKey == (object)part) return true;
+        if (e.Content != null) { e.Content.GetParent()?.RemoveChild(e.Content); e.Content.QueueFree(); }
+        e.ContentKey = part;
+        e.Content = part.Node = part.Make();
+        e.ContentMaterial = null;
+        e.Holder.AddChild(e.Content);
+        return true;
+    }
+
+    // the same for a movie drawn as canvas items: the part's node takes the place of the object's own content
+    bool RsSyncNativePart(Entry e)
+    {
+        if (!nativeParts.TryGetValue(e.Obj, out var part)) return false;
+        if (e.ContentKey == (object)part) return true;
+        RsDropContent(e);
+        e.ContentKey = part;
+        RsPutContent(e, e.Obj, part.Node = part.Make());
+        e.ContentMaterial = null;
+        return true;
+    }
+
+    void NativePartsTextChanged()
+    {
+        if (nativeParts == null) return;
+        foreach (var part in nativeParts.Values)
+            if (IsInstanceValid(part.Node)) part.TextChanged();
+    }
 }

@@ -343,7 +343,7 @@ public partial class As3View : Node2D
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
         int rev = Settings.UiFontRevision;
         fontChangedPass = rev != fontRev;
-        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); FontChanged?.Invoke(); }
+        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); NativePartsTextChanged(); FontChanged?.Invoke(); }
         bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
@@ -1001,6 +1001,7 @@ public partial class As3View : Node2D
     {
         var o = e.Obj;
         if (NativeContent != null && SyncNative(e)) return;
+        if (nativeParts != null && SyncNativePart(e)) return;
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
