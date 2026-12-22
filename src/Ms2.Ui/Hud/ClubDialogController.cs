@@ -126,7 +126,8 @@ public sealed class ClubDialogController : UiController
         }
         if (Is(callback, "onAddMember"))
         {
-            var box = MessageBoxQueue.CreateWithCallback(Common(0x361), 10, InviteAnswer);
+            long club = clubId;
+            var box = MessageBoxQueue.CreateWithCallback(Common(0x361), 10, (b, x) => InviteAnswer(club, b, x));
             box.SetInput(2, "", InviteNameMax, 0, 0);
             ShowBox(box);
             return true;
@@ -136,7 +137,7 @@ public sealed class ClubDialogController : UiController
             if (Book?.GetClub(clubId) is { } club)
             {
                 var box = MessageBoxQueue.CreateWithCallback(
-                    ClientFormat.Format(Common(0x363), Ms2.Formats.Options.StreamerMode.ClubName(club.Name, IsStreamerMode)), 1, WithdrawAnswer);
+                    ClientFormat.Format(Common(0x363), Ms2.Formats.Options.StreamerMode.ClubName(club.Name, IsStreamerMode)), 1, (b, x) => WithdrawAnswer(club.Id, b, x));
                 box.SetButtonPreset(2);
                 ShowBox(box);
             }
@@ -148,7 +149,7 @@ public sealed class ClubDialogController : UiController
             // table opens no box here)
             if (Book?.GetClub(clubId) is not { } club || BuffTable.First is not { } first) return true;
             var (id, level) = (first.EffectId, first.EffectLevel);
-            var box = MessageBoxQueue.CreateWithCallback(CommonKey("s_club_ui_msg_buff_setting"), BuffBoxType, BuffAnswer);
+            var box = MessageBoxQueue.CreateWithCallback(CommonKey("s_club_ui_msg_buff_setting"), BuffBoxType, (b, x) => BuffAnswer(club.Id, b, x));
             box.Extra = "clubbuff";
             box.SetButtonPreset(2);
             (id, level) = club.BuffId != 0 ? (club.BuffId, club.BuffLevel) : (id, level);
@@ -159,7 +160,8 @@ public sealed class ClubDialogController : UiController
         if (Is(callback, "onNameChange"))
         {
             string text = ClientFormat.Format(CommonKey("s_party_change_name"), NameLimit / 2, NameLimit);
-            var box = MessageBoxQueue.CreateWithCallback(text, 10, RenameAnswer);
+            long club = clubId;
+            var box = MessageBoxQueue.CreateWithCallback(text, 10, (b, x) => RenameAnswer(club, b, x));
             box.SetInput(2, "", NameLimit, 0, 0);
             ShowBox(box);
             return false;
@@ -178,32 +180,35 @@ public sealed class ClubDialogController : UiController
 
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+    // DELIBERATE DEPARTURE: the client's answers read m_nClubId when the box is answered, so a club picked (or a list refilled)
+    // behind the open box takes the answer meant for another one. Each box here keeps the club it was opened for.
+
     /// <summary>The add-member box's answer (@0x140e0bcd0): a yes sends nothing; the text trimmed of commas, empty keeps the box
     /// open (false), else the invite (FUN_140b160c0).</summary>
-    bool InviteAnswer(int button, MessageBoxData box)
+    bool InviteAnswer(long club, int button, MessageBoxData box)
     {
         if (button != 0) return true;
         string name = (InputText(box) ?? "").Trim(',');
         if (name.Length == 0) return false;
-        Book?.Invite(clubId, name);
+        Book?.Invite(club, name);
         return true;
     }
 
     /// <summary>@0x140e0bdb0: the first button leaves the club (WithdrawFromClub).</summary>
-    bool WithdrawAnswer(int button, MessageBoxData box)
+    bool WithdrawAnswer(long club, int button, MessageBoxData box)
     {
         if (button != 0) return true;
-        Book?.Withdraw(clubId);
+        Book?.Withdraw(club);
         return true;
     }
 
     /// <summary>OnMsgBoxBuffConfirm (@0x140e0be00, uiclubdialog.cpp:298): <c>_wtoi</c> of the clicked tag (FUN_141a02d50, the
     /// movie's m_extra: the table id of the picked row) finds the table's row (FindBuffById); its effect id and level are the
     /// club's buff (FUN_140b163c0).</summary>
-    bool BuffAnswer(int button, MessageBoxData box)
+    bool BuffAnswer(long club, int button, MessageBoxData box)
     {
         if (button != 0) return true;
-        if (BuffTable.FindById(Wtoi(box?.ClickedTag)) is { } row) Book?.SetBuff(clubId, row.EffectId, row.EffectLevel);
+        if (BuffTable.FindById(Wtoi(box?.ClickedTag)) is { } row) Book?.SetBuff(club, row.EffectId, row.EffectLevel);
         return true;
     }
 
@@ -221,24 +226,27 @@ public sealed class ClubDialogController : UiController
     }
 
     /// <summary>@0x140e0bef0: the new name, trimmed of commas, empty keeps the box open; else RenameClub.</summary>
-    bool RenameAnswer(int button, MessageBoxData box)
+    bool RenameAnswer(long club, int button, MessageBoxData box)
     {
         if (button != 0) return true;
         string name = (InputText(box) ?? "").Trim(',');
         if (name.Length == 0) return false;
-        Book?.Rename(clubId, name);
+        Book?.Rename(club, name);
         return true;
     }
 
     /// <summary>RefreshCategoryList (@0x140e0bfd0): the established clubs as rows {clubSN, master, label, memberCount, buffIcon,
     /// nameChange} in club id order (FUN_140b14e40, clubcli.cpp:609, copies them into a CRBMap keyed by the unsigned id,
-    /// clubcli.h:23); the pick is cleared and then set again to m_nCategory (0 when the list got shorter), then showData(true).</summary>
+    /// clubcli.h:23); the pick is cleared and then set again to m_nCategory (0 when the list got shorter), then showData(true).
+    /// DELIBERATE DEPARTURE: the client keeps the row number, which is another club's once a club before it joined or left the
+    /// list; here the picked club's own row is picked again while it is listed.</summary>
     public void RefreshCategoryList()
     {
         if (NoMovie || Book == null) return;
         var clubs = Book.EstablishedClubs.OrderBy(c => (ulong)c.Id).ToList();
         if (Host.Child("m_category") is { } list)
         {
+            long picked = clubId;
             Host.Set(list, "selectedIndex", -1);
             var dp = NewProvider();
             string me = MyName();
@@ -259,7 +267,9 @@ public sealed class ClubDialogController : UiController
             Host.Set(list, "dataProvider", dp);
             Host.Invoke(list, "invalidate");
             Host.Invoke(list, "validateNow");
-            if (category >= clubs.Count) category = 0;
+            int at = clubs.FindIndex(c => c.Id == picked);
+            if (at >= 0) category = at;
+            else if (category >= clubs.Count) category = 0;
             Host.Set(list, "selectedIndex", category);
         }
         Host.Invoke(Host.Entity, "showData", true);

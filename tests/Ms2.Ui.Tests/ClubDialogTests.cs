@@ -209,6 +209,53 @@ public class ClubDialogTests
         Assert.That(r.Sent.Single(), Is.EqualTo(new ClubBuffRequest(5, 9, 3)));
     }
 
+    /// <summary>An answer goes to the club its box was opened for, also when another club was picked behind the open box.</summary>
+    [Test, GameData]
+    public void AnAnswerGoesToTheClubItsBoxWasOpenedFor()
+    {
+        foreach (var (callback, tag, expected) in new (string, string, IOutPacket)[]
+        {
+            ("onAddMember", null, new ClubInviteRequest(5, "Typed")),
+            ("onWithdrawal", null, new ClubLeaveRequest(5)),
+            ("onSettingBuff", "2", new ClubBuffRequest(5, 9, 3)),
+            ("onNameChange", null, new ClubRenameRequest(5, "Typed")),
+        })
+        {
+            var r = new Rig(clubs: 2) { Typed = "Typed" };
+            r.C.OnCallback("onSelectCategory", new object[] { 0, "5" });
+            r.C.OnCallback(callback, Array.Empty<object>());
+            var box = r.Only();
+            r.C.OnCallback("onSelectCategory", new object[] { 1, "6" });
+            box.ClickedTag = tag;
+            box.InvokeCallback(0, null);
+            Assert.That(r.Sent.Single(), Is.EqualTo(expected), callback);
+        }
+    }
+
+    /// <summary>A club that joins or leaves the list before the picked one moves its row, not the pick.</summary>
+    [Test, GameData]
+    public void TheRefreshedListKeepsThePickedClub()
+    {
+        var r = new Rig(clubs: 3);
+        int Picked()
+        {
+            for (int i = 0; i < 3; i++) r.P.Tick();     // the list takes a set index with its next draw
+            return Rt.ToInt32(r.Host.Get(r.Host.Child("m_category"), "selectedIndex"));
+        }
+        r.C.OnCallback("onSelectCategory", new object[] { 1, "6" });
+        r.Book.RemoveClub(5);
+        r.C.RefreshData();
+        Assert.That((Picked(), r.Row("m_category", Picked(), "clubSN"), r.C.ClubId), Is.EqualTo((0, "6", 6L)));
+        r.Book.AddClub(new ClubInfo { Id = 3, Name = "Early", State = 2, LeaderCharacterId = 100, LeaderName = Me });
+        r.C.RefreshData();
+        Assert.That((Picked(), r.Row("m_category", Picked(), "clubSN"), r.C.ClubId), Is.EqualTo((1, "6", 6L)));
+        // the picked club is gone: the row number stays, the first row past the end
+        r.C.OnCallback("onSelectCategory", new object[] { 2, "7" });
+        r.Book.RemoveClub(7);
+        r.C.RefreshData();
+        Assert.That(Picked(), Is.EqualTo(0));
+    }
+
     [Test, GameData]
     public void AnUnknownBuffTagSendsNothing()
     {
