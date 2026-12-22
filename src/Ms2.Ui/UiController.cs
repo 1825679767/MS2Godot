@@ -53,7 +53,10 @@ public abstract class UiController
     /// <summary>UIDialog subclasses open with the movie's tween (UIDialog::OnLoadComplete invokes startOpen, uidialog.cpp:704).</summary>
     protected virtual bool IsDialog => true;
 
-    public virtual AsObject FindEntity() => Host.Player.FindOwner(EntityMethod);
+    public virtual AsObject FindEntity() => PartHost != null ? PartHost.Placed() : Host.Player.FindOwner(EntityMethod);
+
+    /// <summary>What stands in for the movie of a part of the main display that is drawn without one, null with the movie.</summary>
+    public Hud.NativePartHost PartHost { get; internal set; }
 
     /// <summary>The first display object of the movie whose class is, or derives from, the named one (movies whose dialog class adds no public method of its own).</summary>
     protected AsObject FindByClass(string className)
