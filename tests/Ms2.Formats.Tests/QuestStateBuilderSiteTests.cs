@@ -15,7 +15,32 @@ public class QuestStateBuilderSiteTests
     static IEnumerable<(string Name, string Text)> Sources() =>
         Directory.EnumerateFiles(GameDir(), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}.godot{Path.DirectorySeparatorChar}"))
-            .Select(f => (Path.GetFileName(f), File.ReadAllText(f)));
+            .Select(f => (Path.GetFileName(f), Code(File.ReadAllText(f))));
+
+    /// <summary>The text without its comments, so a name in a comment is not taken for code.</summary>
+    static string Code(string text) => Regex.Replace(text, @"/\*.*?\*/|//[^\n]*", "", RegexOptions.Singleline);
+
+    /// <summary>The ways C# makes the state: by name, or a bare new(...) given to a member, local, field, method or delegate of the type
+    /// (an assignment to a name declared with the type elsewhere in the file included).</summary>
+    static int Made(string text)
+    {
+        int n = Regex.Matches(text, @"\bnew\s+(?:[\w.]+\.)?LiveQuestState\s*[({]").Count
+                + Regex.Matches(text, @"\bLiveQuestState\??\s+\w+\s*(?:\([^;{]*?\)\s*)?=>?\s*new\s*\(").Count
+                + Regex.Matches(text, @"\bLiveQuestState\??>\s+\w+\s*=\s*(?:\([^)]*\)|\w+)\s*=>\s*new\s*\(").Count
+                + Regex.Matches(text, @"\bLiveQuestState\??\s+\w+\s*(?:\([^;{]*?\)\s*)?\{[^}]*?\breturn\s+new\s*\(").Count;
+        foreach (string name in Regex.Matches(text, @"\bLiveQuestState\??\s+(\w+)\s*[;=,)]").Select(m => m.Groups[1].Value).Distinct())
+            n += Regex.Matches(text, $@"(?<!LiveQuestState\??\s+)\b{name}\s*(?:\?\?)?=\s*new\s*\(").Count;
+        return n;
+    }
+
+    [TestCase("var s = new LiveQuestState(a);", 1)]
+    [TestCase("LiveQuestState S(PackSet p) =>\n    new(a) { X = 1 };", 1)]
+    [TestCase("LiveQuestState s = new(a);", 1)]
+    [TestCase("LiveQuestState s; void F() { s ??= new(a); }", 1)]
+    [TestCase("LiveQuestState S(int a) { int b = a; return new(b); }", 1)]
+    [TestCase("Func<LiveQuestState> f = () => new(a);", 1)]
+    [TestCase("// new LiveQuestState(a)\nLiveQuestState s = live.QuestStartState(p, t);", 0)]
+    public void EveryWayToMakeTheStateIsSeen(string text, int made) => Assert.That(Made(Code(text)), Is.EqualTo(made));
 
     [Test]
     public void OnlyTheSessionsBuilderMakesAQuestState()
@@ -23,10 +48,7 @@ public class QuestStateBuilderSiteTests
         var made = new List<string>();
         foreach (var (name, text) in Sources())
         {
-            int n = Regex.Matches(text, @"\bnew\s+(?:[\w.]+\.)?LiveQuestState\s*[({]").Count
-                    // target typed: a member, local or field of the type given a bare new(...)
-                    + Regex.Matches(text, @"\bLiveQuestState\s+\w+\s*(?:\([^;{]*?\)\s*)?=>?\s*new\s*\(").Count;
-            for (int i = 0; i < n; i++) made.Add(name);
+            for (int i = 0; i < Made(text); i++) made.Add(name);
         }
         Assert.That(made, Is.EqualTo(new[] { Builder }), "a quest state made outside LiveSession.QuestStartState");
     }
@@ -35,10 +57,10 @@ public class QuestStateBuilderSiteTests
     public void TheBuilderGivesEveryInputTheStateHas()
     {
         string state = File.ReadAllText(Path.Combine(GameDir(), "net", "LiveQuestState.cs"));
-        string builder = File.ReadAllText(Path.Combine(GameDir(), "net", Builder));
+        string builder = Code(File.ReadAllText(Path.Combine(GameDir(), "net", Builder)));
         var sources = Regex.Matches(state, @"public Func<[^=;]*?> (\w+Source) \{ get; init; \}").Select(m => m.Groups[1].Value).ToList();
         Assert.That(sources, Has.Count.GreaterThan(15), "the state's sources");
-        Assert.That(sources.Where(s => !Regex.IsMatch(builder, $@"\b{s}\s*=")), Is.Empty, "inputs the builder leaves unknown");
+        Assert.That(sources.Where(s => !Regex.IsMatch(builder, $@"\b{s}\s*=(?!=)\s*(?!null\b|_\s*=>\s*null\b|\(\)\s*=>\s*null\b)\S")), Is.Empty, "inputs the builder leaves unknown");
     }
 
     static string GameDir()
