@@ -26,6 +26,11 @@ public class ListScrollTests
         Assert.That((s.First, s.ThumbY), Is.EqualTo((5, 123 + 327.5)));   // the end is exact
         s = Bar(3);
         Assert.That((s.Last, s.ThumbHeight), Is.EqualTo((0, 0.0)));
+        s = Bar(4);
+        Assert.That(s.ThumbHeight, Is.EqualTo(393));
+        s.MaxThumb = 300;
+        s.MoveTo(1);
+        Assert.That((s.ThumbHeight, s.ThumbY), Is.EqualTo((300.0, 123.0 + 224)), "a limited thumb still reaches the end of the track");
         Assert.That(s.PartAt(770, 130), Is.EqualTo(ScrollPart.Track));
     }
 
