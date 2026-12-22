@@ -2680,8 +2680,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         get
         {
-            var shown = PoseOf(shownCam ?? camera.GlobalTransform);
+            // On entry without a hand-over the follow mode's shown and placed cameras are its own last setting
+            // (CTargetCameraMode::vfunc_6 @0x14183a260, targetcameramode.cpp:136-171), not the camera on screen: right after
+            // a cut scene that one is still the trigger camera's.
             var euler = followCameraEuler;
+            var placed = zoom.PlacedEye is { } e
+                ? new Ms2.Ui.CameraPose(new System.Numerics.Vector3(e.X, -e.Z, e.Y), new System.Numerics.Vector3(euler.X, euler.Y, euler.Z))
+                : PoseOf(shownCam ?? camera.GlobalTransform);
+            var shown = shownCam is { } s ? PoseOf(s) : placed;
             return new Ms2.Ui.LocalCameraPrev
             {
                 Type = World.TriggerCamera.Target,
@@ -2689,8 +2695,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 Setting = new Ms2.Ui.LocalCameraSetting(modeFov, 250, 18000, shown.Position, shown.Rotation),
                 Center = zoom.Look is { } l ? new System.Numerics.Vector3(l.X, -l.Z, l.Y) : shown.Position,
                 Shown = shown,
-                Placed = new Ms2.Ui.CameraPose(zoom.PlacedEye is { } e ? new System.Numerics.Vector3(e.X, -e.Z, e.Y) : shown.Position,
-                                               new System.Numerics.Vector3(euler.X, euler.Y, euler.Z)),
+                Placed = placed,
                 LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
                 Nearest = TargetCameraZoom.Nearest, Farthest = zoom.MaxZoom,
                 ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset, ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
