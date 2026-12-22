@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Ms2.Net;
 using Ms2.Net.Packets;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
