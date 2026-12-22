@@ -167,7 +167,11 @@ struct Page {
     std::map<std::string, std::string> headers;
     std::string token;              // cleared by the first request
     std::set<std::string> allowedUrls, allowedOrigins;
-    std::string pendingUrl;         // opened before the browser exists
+    // what the game asked for while CEF still made the browser: CreateBrowser posts the making as a task of its own
+    // (CefBrowserHost::CreateBrowser, "Always execute asynchronously"), so the commands sent right behind "open" come first
+    std::string pendingUrl;         // the last "go"
+    bool shown = true;
+    int focus = -1;                 // the last "focus", -1 none (a new page starts with the focus) or a later focus or go
     std::string lastNav;            // the last address reported with nav
     bool editing = false;           // an editable node has the focus (the last "edit" sent)
     bool creating = false;          // CreateBrowser asked, OnAfterCreated not yet: one browser per page id
@@ -181,6 +185,7 @@ class Client : public CefClient,
                public CefRequestHandler,
                public CefResourceRequestHandler,
                public CefDisplayHandler,
+               public CefFocusHandler,
                public CefLoadHandler {
 public:
     explicit Client(int id) : id_(id) {}
@@ -189,6 +194,7 @@ public:
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
     CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
     CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+    CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
 
     void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override;
     void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) override;
@@ -218,6 +224,7 @@ public:
     void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
         if (frame->IsMain()) Emit("loaded\t" + std::to_string(id_) + "\t" + frame->GetURL().ToString());
     }
+    bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override;
     void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) override;
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId source,
                                   CefRefPtr<CefProcessMessage> message) override;
@@ -373,7 +380,9 @@ public:
         Page* p = f.size() >= 3 ? Find(ToInt(f[1])) : nullptr;
         if (!p || !WebScheme(f[2])) return;
         Allow(*p, f[2]);
-        if (p->browser) p->browser->GetMainFrame()->LoadURL(f[2]);
+        if (!p->browser) { p->pendingUrl = f[2]; return; }
+        p->focus = -1;
+        p->browser->GetMainFrame()->LoadURL(f[2]);
     }
 
     void Close(int id) {
@@ -408,6 +417,31 @@ public:
         return e;
     }
 
+    static void SetSize(Page& p, const std::vector<std::string>& f) {
+        p.w = std::clamp(ToInt(f[2]), 1, p.maxw);
+        p.h = std::clamp(ToInt(f[3]), 1, p.maxh);
+    }
+
+    // a command for a page whose browser is still being made: its state counts once the browser is there (Created); mouse,
+    // keys and back/forward/reload have no page to go to yet
+    static void Keep(Page& p, const std::vector<std::string>& f) {
+        if (!p.creating) return;
+        if (f[0] == "size" && f.size() >= 4) SetSize(p, f);
+        else if (f[0] == "show" && f.size() >= 3) p.shown = f[2] == "1";
+        else if (f[0] == "focus" && f.size() >= 3) p.focus = f[2] == "1";
+    }
+
+    void Created(Page& p, CefRefPtr<CefBrowser> browser) {
+        p.creating = false;
+        p.browser = browser;
+        CefRefPtr<CefBrowserHost> h = browser->GetHost();
+        h->WasResized();   // GetViewRect gives the size the page has now
+        if (!p.shown) h->WasHidden(true);
+        if (p.focus >= 0) h->SetFocus(p.focus == 1);
+        if (!p.pendingUrl.empty()) browser->GetMainFrame()->LoadURL(p.pendingUrl);
+        p.pendingUrl.clear();
+    }
+
     void Command(const std::string& line) {
         auto f = Split(line);
         const std::string& c = f[0];
@@ -420,7 +454,8 @@ public:
         if (c == "go") { Go(f); return; }
         if (c == "close") { Close(id); return; }
         Page* p = Find(id);
-        if (!p || !p->browser) return;
+        if (!p) return;
+        if (!p->browser) { Keep(*p, f); return; }
         CefRefPtr<CefBrowserHost> h = p->browser->GetHost();
         if (c == "cmd" && f.size() >= 3) {
             int k = ToInt(f[2]);
@@ -430,10 +465,10 @@ public:
         } else if (c == "show" && f.size() >= 3) {
             h->WasHidden(f[2] != "1");
         } else if (c == "size" && f.size() >= 4) {
-            p->w = std::clamp(ToInt(f[2]), 1, p->maxw);
-            p->h = std::clamp(ToInt(f[3]), 1, p->maxh);
+            SetSize(*p, f);
             h->WasResized();
         } else if (c == "focus" && f.size() >= 3) {
+            p->focus = -1;
             h->SetFocus(f[2] == "1");
         } else if ((c == "mouse" || c == "leave") && f.size() >= 5) {
             h->SendMouseMoveEvent(Mouse(f, 2, 4), c == "leave");
@@ -472,8 +507,14 @@ void Client::OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) { g_host->P
 void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     Page* p = g_host->Find(id_);
     if (!p) { browser->GetHost()->CloseBrowser(true); return; }   // closed while it was made
-    p->creating = false;
-    p->browser = browser;
+    g_host->Created(*p, browser);
+}
+
+// CEF gives a page the focus with every address it is told to load, the first one after OnAfterCreated too; the focus the
+// game took back before that stays away. Later addresses take it as they always did.
+bool Client::OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) {
+    Page* p = g_host->Find(id_);
+    return p && p->focus == 0 && source == FOCUS_SOURCE_NAVIGATION;
 }
 
 void Client::OnBeforeClose(CefRefPtr<CefBrowser>) { g_host->Forget(id_); }
