@@ -303,6 +303,8 @@ public class EffectCasterKindSiteTests
             "3: an ani_eff_ key of another PC's mount sequence, kept at the ridee (pcbase.cpp:1020-1031, ridee.cpp:539-545)"),
         new("ui/HudScene.Couple.cs", "me.InsertCoupleEffect = (fx, at) => live.ReleaseKeptEffect(live.SpawnKeptEffectAt(fx, at)", "RegionSkills.Spawn: CasterSystem",
             "0: StateCoupleEmotion::vfunc_24's teleport effect at the warp position, m_nKind 0 (statecoupleemotion.cpp:607-616)"),
+        new("net/RemoteLayer.cs", "SpawnEffect = (name, node) => SpawnKeptEffect(name, node, Ms2.Ui.Hud.TamingBarController.EffectKind)", "TamingBarController.EffectKind",
+            "0: CPet::UpdateTamingEffects' trap area and max point effects on the pet, m_nKind 0 (unit_140b0f4c0_petactor.cpp:479)"),
     };
 
     static readonly Regex Entry = new(
