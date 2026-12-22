@@ -22,6 +22,16 @@ public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2
 {
     /// <summary>A field that stands turned: its own box and how it is placed; <see cref="Rect"/> is only the box around it.</summary>
     public (Rect2 Box, Transform2D Place)? Turned { get; init; }
+    /// <summary>The room the field's format keeps free left and right of its text, in the field's own units. A window that draws
+    /// such a field takes <see cref="Inside"/>.</summary>
+    public Vector2 Margins { get; init; }
+    /// <summary>The field without its margins.</summary>
+    public PictureText Inside => Margins == Vector2.Zero ? this : this with
+    {
+        Rect = new Rect2(Rect.Position + new Vector2(Margins.X * Scale.X, 0), Rect.Size - new Vector2((Margins.X + Margins.Y) * Scale.X, 0)),
+        Start = Start + new Vector2(Margins.X, 0),
+        Margins = Vector2.Zero,
+    };
 }
 
 /// <summary>
@@ -430,8 +440,10 @@ public sealed partial class NativePictures
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
                 var cs = childScope.Symbol(id);
-                if (cs == null) continue;
                 var at = xf * m;
+                // a bitmap may be placed as it is, without a shape around it
+                bool bare = cs == null && c.Clip < 0 && childScope.AtlasPiece(id) != null;
+                if (cs == null && !bare) continue;
                 if (c.Clip >= 0)
                 {
                     if (cs["bounds"] == null || !Straight(at)) { To.Left.Add("mask"); continue; }
@@ -448,11 +460,19 @@ public sealed partial class NativePictures
                     foreach (var (until, rect) in masks)
                         if (c.Depth <= until) cut = cut is { } old ? old.Intersection(rect) : rect;
                 bool childAdd = add || c.Add;
+                if (bare)
+                {
+                    Bitmap(childScope, id, at, grid == null ? default : grid.Inner * m, mul * col.Mul, childAdd, grid, cut);
+                    continue;
+                }
                 if ((string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
                         To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters))
-                            { Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null });
+                        {
+                            Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null,
+                            Margins = new Vector2(UiBuilder.F(cs["text"]?["leftMargin"], 0), UiBuilder.F(cs["text"]?["rightMargin"], 0)),
+                        });
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
@@ -486,21 +506,26 @@ public sealed partial class NativePictures
             if (sym["bitmaps"] is not JsonArray fills) return;
             foreach (var f in fills)
             {
-                Texture2D tex = null;
-                string file = null;
-                Rect2 region;
-                if (scope.AtlasPiece((int)f["id"]) is { } piece) (file, region) = piece;
-                else if (Owner.preparing) { To.NeedsTexture = true; continue; }
-                else if (scope.Bitmap((int)f["id"]) is { } whole) (tex, region) = whole;
-                else { To.Left.Add("no bitmap"); continue; }
                 var fm = ShapeNode.FillMatrix(f["matrix"]);
-                var size = region.Size;
-                if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); continue; }
-                var inGrid = grid.Inner * fm;
-                // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
-                if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); continue; }
-                Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
+                Bitmap(scope, (int)f["id"], xf * fm, grid == null ? default : grid.Inner * fm, mul, add, grid, clip);
             }
+        }
+
+        /// <summary>One bitmap placed with <paramref name="at"/>, or, within a grid, with <paramref name="inGrid"/>.</summary>
+        void Bitmap(UiScope scope, int id, Transform2D at, Transform2D inGrid, Color mul, bool add, Grid grid, Rect2? clip)
+        {
+            Texture2D tex = null;
+            string file = null;
+            Rect2 region;
+            if (scope.AtlasPiece(id) is { } piece) (file, region) = piece;
+            else if (Owner.preparing) { To.NeedsTexture = true; return; }
+            else if (scope.Bitmap(id) is { } whole) (tex, region) = whole;
+            else { To.Left.Add("no bitmap"); return; }
+            var size = region.Size;
+            if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), at, mul, add, clip); return; }
+            // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
+            if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); return; }
+            Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
         }
 
         /// <summary>A grid shape's bitmap cut at the grid's lines, each cell at its stretched place.</summary>
