@@ -28,14 +28,17 @@ public interface INativeWindow
     void PressedOutside();
 }
 
-/// <summary>What the canvas of such a window asks of it: whether something of it has to be drawn again.</summary>
-public interface IDrawnWindow : INativeWindow
+/// <summary>What a canvas asks of what it draws: whether something of it has to be drawn again.</summary>
+public interface IDrawn
 {
     /// <summary>Something needs drawing (once until the marks are taken).</summary>
     Action Changed { get; set; }
     bool Dirty { get; }
     void MarkAll();
 }
+
+/// <summary>A window with a canvas of its own.</summary>
+public interface IDrawnWindow : INativeWindow, IDrawn { }
 
 /// <summary>
 /// The stage side every window drawn by the engine shares. It has no movie: its player holds one empty clip of the window's size

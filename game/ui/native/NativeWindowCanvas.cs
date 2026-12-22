@@ -30,7 +30,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     readonly NativeWindowHost shell;
-    readonly IDrawnWindow drawn;
+    readonly IDrawn drawn;
     readonly string movie;
     readonly NativeWindowArt art;
     readonly TextPainter text;
@@ -48,8 +48,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The window has been drawn once.</summary>
     protected bool Filled { get; private set; }
 
-    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.</summary>
-    protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawnWindow window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
+    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.
+    /// <paramref name="host"/> is null for a part of the main display: it lies in a movie's own tree and has no window's stage.</summary>
+    protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawn window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
     {
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
@@ -134,7 +135,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     public override void _Process(double delta)
     {
-        if (shell.Running) shell.Advance(delta);
+        if (Hosted) shell.Advance(delta);
         if (IsVisibleInTree())
         {
             Flush();
@@ -142,8 +143,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             LookForLatePictures(delta);
             TellMissing();
         }
-        if (late == 0 && !shell.Running && running.Count == 0 && glowFrame < 0 && !Moves) SetProcess(false);
+        if (late == 0 && !Hosted && running.Count == 0 && glowFrame < 0 && !Moves) SetProcess(false);
     }
+
+    bool Hosted => shell != null && shell.Running;
 
     void Flush()
     {
@@ -405,6 +408,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The node that shows an object of the host's display tree, null when it is not one of the window's own.</summary>
     public Node2D ContentOf(AsDisplayObject o)
     {
+        if (shell == null) return null;
         if (ReferenceEquals(o, shell.Entity)) return this;
         if (ReferenceEquals(o, shell.DragSprite) && DraggedLook is { Icon: { } path } look && image(path) is { } icon)
             return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
@@ -412,7 +416,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>The window's panel and title bar: their pictures are this canvas's.</summary>
-    public virtual bool ForMouseOnly(AsDisplayObject o) => o is AsSprite && !ReferenceEquals(o, shell.Entity) && !ReferenceEquals(o, shell.DragSprite);
+    public virtual bool ForMouseOnly(AsDisplayObject o) => shell != null && o is AsSprite && !ReferenceEquals(o, shell.Entity) && !ReferenceEquals(o, shell.DragSprite);
 
     /// <summary>What of the window's pictures could not be drawn as the movie draws it (for the picture check).</summary>
     public IEnumerable<string> Missing => pics.Missing;
