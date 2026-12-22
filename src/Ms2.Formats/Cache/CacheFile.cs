@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics.X86;
+using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
 using System.Text;
 
 namespace Ms2.Formats.Cache;
@@ -173,7 +174,7 @@ public static class CacheFile
         return t;
     }
 
-    /// <summary>CRC-32C (Castagnoli), with the SSE4.2 instruction where there is one.</summary>
+    /// <summary>CRC-32C (Castagnoli), with the processor's own instruction where there is one (SSE4.2, or ARMv8's CRC32C).</summary>
     public static uint Crc32C(ReadOnlySpan<byte> data)
     {
         uint crc = ~0u;
@@ -185,8 +186,20 @@ public static class CacheFile
             crc = (uint)c;
             for (; i < data.Length; i++) crc = Sse42.Crc32(crc, data[i]);
         }
-        else
-            for (; i < data.Length; i++) crc = table[(crc ^ data[i]) & 0xff] ^ (crc >> 8);
+        else if (ArmCrc32.Arm64.IsSupported)
+        {
+            for (; i + 8 <= data.Length; i += 8) crc = ArmCrc32.Arm64.ComputeCrc32C(crc, BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i)));
+            for (; i < data.Length; i++) crc = ArmCrc32.ComputeCrc32C(crc, data[i]);
+        }
+        else return Crc32CByTable(data);
+        return ~crc;
+    }
+
+    /// <summary><see cref="Crc32C"/> on a processor without the instruction, one byte at a time.</summary>
+    internal static uint Crc32CByTable(ReadOnlySpan<byte> data)
+    {
+        uint crc = ~0u;
+        foreach (byte b in data) crc = table[(crc ^ b) & 0xff] ^ (crc >> 8);
         return ~crc;
     }
 }
