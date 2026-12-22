@@ -1484,6 +1484,59 @@ public class SkillBookTreeTests
         Assert.That(c.OnCallback("onChangeSubJob", Array.Empty<object>()), Is.False);
     }
 
+    // vfunc_79 (uiskillbookautodistributedialog.cpp:2040): ShowMessageBox(FormatStringId(0x8b9, name), 0, 0, "")
+    [Test]
+    [GameData]
+    public void ARefusedRenameShowsTheBoxWithTheName()
+    {
+        var (c, sent, boxes) = OpenForClose();
+        long tab = c.Tabs.First().Id;
+        string kept = c.Tabs.First().Name;
+        c.OnSkillBookTree(new SkillBookTreePacket { Mode = 2, TabId = tab, Name = "refused", Result = 1 });
+        Assert.That(boxes.Count, Is.EqualTo(1));
+        Assert.That(boxes[0].Msg, Is.EqualTo(Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0x8b9), "refused")));
+        Assert.That(boxes[0].Type, Is.EqualTo(0));
+        Assert.That(c.Tabs.First().Name, Is.EqualTo(kept));
+        Assert.That(sent, Is.Empty);
+    }
+
+    // SkillPointDown @0x140ecaab0 (:1366-1374): a level another learnt skill needs stays, with the notice naming that skill
+    [Test]
+    [GameData]
+    public void TakingALevelAnotherSkillNeedsShowsTheNoticeWithThatSkill()
+    {
+        var (h, c, _) = Load();
+        h.Model.Player.Level = 50;
+        c.OnSkillBookTree(NoTabs());
+        c.OnLevelChanged(50);
+        var notices = new List<string>();
+        c.SystemNotice += notices.Add;
+        var data = h.Model.Tables.Skills.Jobs.GetJobData(50);
+        int checkedPairs = 0;
+        foreach (var row in data.Skills)
+        {
+            var need = data.FindSkill(row.SkillId);
+            if (need == null || need.RequireSkillIds.Count == 0) continue;
+            uint low = (uint)need.RequireSkillIds[0];
+            c.Simulator.ResetRank(1);
+            // raise the required skill only until the dependent one can be learnt, then learn that one
+            for (int i = 0; i < 10 && !c.Simulator.CanLevelUp(row.SkillId) && c.Simulator.CanLevelUp(low); i++) c.Simulator.LevelUp(low);
+            if (c.Simulator.GetEditSkill(row.SkillId) is not { Learned: false } || !c.Simulator.CanLevelUp(row.SkillId)) continue;
+            c.Simulator.LevelUp(row.SkillId);
+            int level = c.Simulator.GetEditSkill(low).Level;
+            notices.Clear();
+            Assert.That(c.OnCallback("onSkillPointDown", new object[] { (double)low }), Is.True);
+            if (notices.Count == 0) continue;                  // the requirement was met without this level
+            string text = h.Model.Tables.Common("s_msg_skillbook_require_learn_skill");
+            Assert.That(notices, Is.EqualTo(new[] { Ms2.Quest.ClientFormat.Format(text, h.Model.Tables.SkillName(row.SkillId)) }), $"{low} -> {row.SkillId}");
+            Assert.That(h.Model.Tables.SkillName(row.SkillId), Is.Not.Empty);
+            Assert.That(c.Simulator.GetEditSkill(low).Level, Is.EqualTo(level), "the level stays");
+            checkedPairs++;
+        }
+        TestContext.WriteLine($"pairs {checkedPairs}");
+        Assert.That(checkedPairs, Is.GreaterThan(0));
+    }
+
     [Test]
     [GameData]
     public void ChangeSubJobToARankTheSubJobLacksShowsTheNoticeAndKeepsTheRank()
