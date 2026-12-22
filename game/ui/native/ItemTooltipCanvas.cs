@@ -90,10 +90,13 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     {
         const string K = ItemTooltipLayout.KindsItem;
         pics.Part(K, Unnamed, (n, c) => n == null && c != PcBang, 0, Transform2D.Identity);
+        var row = new Transform2D(new Vector2((float)ItemTooltipLayout.RowPlaceX, 0), new Vector2(0, (float)ItemTooltipLayout.RowPlaceY), Vector2.Zero);
         for (int grade = 0; grade <= 6; grade++)
         {
+            int rank = pics.FrameOf(K + "/m_rankIcon", "_" + grade);
+            pics.Part(ItemTooltipLayout.PackageRow, Unnamed, (n, c) => n == null && c != PcBang, rank, row, "m_rankIcon");
             pics.Part(K + "/m_nameAndRank", Unnamed, (n, c) => n == null && c != PcBang, pics.FrameOf(K + "/m_nameAndRank", "_" + grade), Transform2D.Identity);
-            pics.Part(K + "/m_rankIcon", Unnamed, (n, c) => n == null && c != PcBang, pics.FrameOf(K + "/m_rankIcon", "_" + grade), Transform2D.Identity);
+            pics.Part(K + "/m_rankIcon", Unnamed, (n, c) => n == null && c != PcBang, rank, Transform2D.Identity);
         }
         pics.Sweep(K + "/m_eff");
         pics.Get(Close);

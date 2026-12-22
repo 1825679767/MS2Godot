@@ -323,7 +323,7 @@ public sealed class ItemTooltipLayout
     {
         const string I = KindsItem + "/m_rankIcon";
         // a row of a list is a stretched grid, which the icon's frame and marks go through
-        var part = row ? new TipPiece(TipKind.Part, x, y) { Symbol = PackageRow, Within = "m_rankIcon", ScaleX = sx / RowIcon, ScaleY = sy / RowIcon }
+        var part = row ? new TipPiece(TipKind.Part, x, y) { Symbol = PackageRow, Within = "m_rankIcon", ScaleX = RowPlaceX, ScaleY = RowPlaceY }
             : new TipPiece(TipKind.Part, x, y) { Symbol = I, ScaleX = sx, ScaleY = sy };
         int frame = parts.Frame(I, Yes(d, "unlimited") ? "unlimited" : "_" + Text(Num(d, "itemGrade")));
         Add(part with { Child = "", Frame = frame });
@@ -568,7 +568,9 @@ public sealed class ItemTooltipLayout
     }
 
     /// <summary>The height of a list's row, and the size of the icon in it.</summary>
-    const double RowHeight = 50, RowIcon = 0.8;
+    const double RowHeight = 50, RowIcon = 0.8, RowScaleX = 0.7365, RowScaleY = 0.798;
+    /// <summary>How much a list row's icon frame is stretched inside the row's own symbol, the same for every row.</summary>
+    public const double RowPlaceX = RowScaleX / RowIcon, RowPlaceY = RowScaleY / RowIcon;
 
     void PackageRows(IReadOnlyList<object> rows, double top)
     {
@@ -576,7 +578,7 @@ public sealed class ItemTooltipLayout
         for (int i = 0; i < rows.Count; i++, top += RowHeight)
         {
             if (rows[i] is not IReadOnlyDictionary<string, object> row) continue;
-            Icon(row, 16, top, 0.7365, 0.798, true);
+            Icon(row, 16, top, RowScaleX, RowScaleY, true);
             Add(new TipPiece(TipKind.Text, 63.86, top + 2)
             {
                 Symbol = PackageRow, Child = "m_itemName", Text = Str(row, "itemName"), W = 322, H = name.H, Shrink = true, Centred = true,
