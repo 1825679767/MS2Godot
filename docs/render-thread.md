@@ -306,6 +306,22 @@ with the same flags that differ only in this patch. In a debugger, one hang show
 version's mutex in `version_free()`, and four aborts were in the lock of that mutex, on either thread. The memory of
 the process stayed at 0.7 to 1.2 GB, so these are not failures from a lack of memory.
 
+The shader compile check (`tools/shadercheck/run.sh`, 5411 forms, separate) meets the same bug less often:
+
+| Engine | Runs that fail |
+|---|---|
+| 0001-0039 | 2 of 10 (1 abort, 1 hang) |
+| 0001-0040 | 0 of 10 |
+| 0001-0039, with a 1 ms pause right after the slot is freed | 4 of 4, each within 6 s, in the lock of a deleted mutex |
+| 0001-0040, with the same pause | 0 of 4 |
+
+A hang of the check can also be a crash: in one, the main thread hit the damaged heap inside `free()`, and the crash
+handler then waited for good on the allocator's lock.
+
+The check's log can also show `header != String(shader_file_header)` or `br != variant_size` from `_load_from_cache`,
+on passing runs and with patch 0040 as well. A shader reads its cache file while another one with the same code writes
+it. The engine then compiles that shader again, so the result is right.
+
 ### Results
 
 `engine/repro/run.sh` on Linux (X11, Vulkan), the official 4.8-rc2 build against the patched build. A run fails when it
