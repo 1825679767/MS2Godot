@@ -109,6 +109,38 @@ public class GuildBookTests {
         Mode = 3, Grade = grade, Name = name, CharId = charId, Level = level, ItemLevel = item,
         Triple = (trophy.ElementAtOrDefault(0), trophy.ElementAtOrDefault(1), trophy.ElementAtOrDefault(2)) };
 
+    /// <summary>COptimizer::AddPreloadPlayer at each change of the member set: the guild info's old members then its new ones
+    /// (guildmanager.cpp:245, :1537), a join (:1941), the leaves (:1705, :1964, :1985, :2005) and the end of the guild (:1689, :245).
+    /// A leave of an unknown name raises nothing.</summary>
+    [Test]
+    public void EachChangeOfTheMemberSetPreloadsTheMembersPlayer() {
+        var b = Book(new List<IOutPacket>(), new List<string>());
+        var ids = new List<long>();
+        b.PreloadPlayer += ids.Add;
+        GuildMessage Info(params GuildMember[] members) {
+            var info = new GuildInfo { Id = 7, Name = "Gd", MaxMembers = 50, MasterCharId = 12 };
+            info.Members.AddRange(members);
+            return new((byte)0) { GuildId = 7, Info = info };
+        }
+        long[] After(GuildMessage m) { ids.Clear(); b.Apply(m); return ids.ToArray(); }
+        GuildMessage Join(string name, long id) => new(0x12) { Name = "Ma", Applicant = name, Member = Member(name, id, 1, 1, 1) };
+        Assert.That(After(Info(Member("Ma", 12, 0, 1, 1), Member("bo", 13, 1, 1, 1))), Is.EqualTo(new long[] { 12, 13 }), "info");
+        Assert.That(After(Info(Member("Ma", 12, 0, 1, 1))), Is.EqualTo(new long[] { 12, 13, 12 }), "a second info");
+        Assert.That(After(Join("c", 14)), Is.EqualTo(new long[] { 14 }), "join");
+        Assert.That(After(new(0x13) { Name = "c" }), Is.EqualTo(new long[] { 14 }), "left");
+        Assert.That(After(new(0x13) { Name = "c" }), Is.Empty, "left, unknown");
+        foreach (byte type in new byte[] { 0xb, 0x14, 0x21 }) {
+            b.Apply(Join("d", 15));
+            Assert.That(After(new(type) { Name = "d", By = "Ma" }), Is.EqualTo(new long[] { 15 }), $"leave {type:x}");
+        }
+        ids.Clear();
+        b.LeaveGame();
+        Assert.That(ids, Is.EqualTo(new long[] { 12 }), "leave the game");
+        ids.Clear();
+        b.LeaveGame();
+        Assert.That(ids, Is.Empty, "no guild");
+    }
+
     [Test]
     public void TheGuildInfoGivesTheMembersGradesAndRights() {
         var b = Book(new List<IOutPacket>(), new List<string>());
