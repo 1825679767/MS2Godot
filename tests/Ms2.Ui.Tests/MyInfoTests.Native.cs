@@ -323,4 +323,34 @@ public partial class MyInfoTests
         }
     }
 
+    /// <summary>A fight starts while the plus button is held: one box says so, not one per repeat; the next press asks again.</summary>
+    [Test, GameData]
+    public void AHeldPlusButtonIsRefusedOnce()
+    {
+        Packs();
+        var probe = new StatPointProbe();
+        var (_, _, c, _) = LoadNative(probe.Hook);
+        probe.Battle = true;
+        for (int i = 0; i < 5; i++) c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        Assert.That(probe.Boxes, Has.Count.EqualTo(1));
+        c.OnCallback("onAddStatPointStop", new object[] { 1 });
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        Assert.That(probe.Boxes, Has.Count.EqualTo(2));
+        Assert.That(probe.Sent, Is.Empty);
+    }
+
+    /// <summary>The server tells nothing of another player's shield: their row has no value. The client put the own one there.</summary>
+    [Test, GameData("kms")]
+    public void AnotherPlayersShieldRowDoesNotShowTheOwnShield()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no shield row");
+        Packs();
+        var me = UiFixture.Character();
+        string Shown(bool own)
+        {
+            var (n, _, c, _) = LoadNative(x => { x.Shield = () => 1234; x.Record = () => { var r = me.ToPcInfo(0); r.IsLocal = own; return r; }; }, !own);
+            return n.Window.Stats.Single(s => s.Name == c.Model.Tables.Common("s_pc_info_name_shield")).Value;
+        }
+        Assert.That((Shown(true), Shown(false)), Is.EqualTo(("1234", "-")));
+    }
 }

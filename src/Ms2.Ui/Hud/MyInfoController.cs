@@ -123,8 +123,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>The record's m_3cc / m_3d0 (vfunc_126: the worn items' levels) where the port's own sum does not know them
     /// (Lua); null leaves the port's sum.</summary>
     public Func<PcInfo, (uint Total, uint Additional)?> ItemLevel;
-    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player (BuildShieldRow reads it in either dialog, also for
-    /// another player's record); null reads 0.</summary>
+    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player, for its own record only; null reads 0.</summary>
     public Func<long> Shield;
     /// <summary>UIMyInfoDialog::vfunc_104 (@0x141a5ae90): CAchieveManager::GetTally()->Sum().</summary>
     public Func<uint> AchieveTally;
@@ -909,7 +908,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// shield total ("{0}", 0 without a local player), detail "-". Ours: another player's record says nothing of a shield, so its
     /// value is "-" too; the client shows the own one there.</summary>
     CharacterStat ShieldRow(int container, int label) =>
-        Row(container, label, Common("s_pc_info_name_shield"), (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture), "-");
+        Row(container, label, Common("s_pc_info_name_shield"), info.IsLocal ? (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture) : "-", "-");
 
     /// <summary>
     /// vfunc_87 (@0x1413322c0): per cost stat (GetCostIds) m_statPoint{i+1}: m_Label the stat name, m_point Stats0[4] for
