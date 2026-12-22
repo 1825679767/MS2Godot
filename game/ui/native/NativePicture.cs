@@ -162,7 +162,7 @@ public sealed partial class NativePictures
     public List<string> AtlasFiles()
     {
         var files = new List<string>();
-        foreach (var p in cache.Values.Concat(stretched.Values).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture))))
+        foreach (var p in cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture))))
             foreach (var q in p.Quads)
                 if (!string.IsNullOrEmpty(q.File) && !files.Contains(q.File)) files.Add(q.File);
         return files;
@@ -235,18 +235,32 @@ public sealed partial class NativePictures
     public int FrameOf(string symbol, string label) => Timeline(symbol).Labels.TryGetValue(label, out int f) ? f : 0;
 
     const int MaxStretched = 128;
-    readonly Dictionary<(string Symbol, string Part, float W, float H), NativePicture> stretched = new();
+    int stretchedCount;
+    readonly Dictionary<string, Stretched> stretched = new();     // by symbol, the last made first
+
+    /// <summary>A symbol at one size. By the symbol's name alone, so that the release build holds the dictionary's code.</summary>
+    sealed record Stretched(string Part, float W, float H, NativePicture Picture, Stretched Next);
+
+    IEnumerable<NativePicture> StretchedPictures()
+    {
+        foreach (var last in stretched.Values)
+            for (var s = last; s != null; s = s.Next) yield return s.Picture;
+    }
 
     /// <summary>The symbol stretched to a size, its grid's corners kept: a box whose size follows its content. The last sizes stay
     /// made. <paramref name="keep"/> as in <see cref="Part"/>.</summary>
     public NativePicture Stretch(string symbol, float w, float h, string part = "", Func<string, string, bool> keep = null)
     {
-        var key = (symbol, part, w, h);
-        if (!stretched.TryGetValue(key, out var p))
+        stretched.TryGetValue(symbol, out var last);
+        NativePicture p = null;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Part == part) p = s.Picture;
+        if (p == null)
         {
-            if (stretched.Count >= MaxStretched) stretched.Clear();
+            if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
-            p = stretched[key] = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep);
+            p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep);
+            stretched[symbol] = new Stretched(part, w, h, p, last);
+            stretchedCount++;
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
         if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
