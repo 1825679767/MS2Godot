@@ -49,6 +49,7 @@ public partial class MagicProjectileCheck : Node3D
     EffectTable effectTable;
     RemoteLayer layer;
     GameTables tables;
+    PackSet packs;
 
     static HitCandidate[] Objects(System.Numerics.Vector3 target) => new[]
     {
@@ -65,7 +66,7 @@ public partial class MagicProjectileCheck : Node3D
 
     void Run()
     {
-        var packs = PackSet.Shared(Settings.DataDir);
+        packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         tables = GameTables.Shared(packs, "en");
         var field = new FieldStub(packs);
@@ -269,6 +270,18 @@ public partial class MagicProjectileCheck : Node3D
                 frames++;
                 ok = HolderEffects().Count > 0;
             }
+            // a skill no npc row lists may still be an npc's (one another skill or a trigger starts): a player's magic whose path
+            // has distance 0 ends on its first step, an npc's flies on (magicdata.cpp:983-996)
+            if (!ok && nif && pc && !job && magics.Count == 0)
+            {
+                pc = false;
+                magics = Fire(skill, attack, target, t += 1000, objects);
+                for (int i = 0; i < 120 && !ok && magics.Count > 0; i++, t += 16)
+                {
+                    Step(magics, t, objects, pc);
+                    ok = HolderEffects().Count > 0;
+                }
+            }
             if (ok) shown++;
             if (nif) Check(ok, $"skill {skill.Id} {file}: its nif never shows on the magic's holder");
             if (job || all) GD.Print($"magic projectile: skill {skill.Id} {tables.SkillName(skill.Id)} {file}: {(ok ? "shown" : nif ? "NOT SHOWN" : "no nif part")}");
@@ -284,12 +297,13 @@ public partial class MagicProjectileCheck : Node3D
 
     readonly Dictionary<string, bool> nifOf = new(System.StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Whether the effect has a nif part whose file the data has (some name a file no archive holds).</summary>
     bool HasNif(string file)
     {
         if (nifOf.TryGetValue(file, out var b)) return b;
         b = false;
         var parts = effectTable.Get(file);
-        if (parts != null) foreach (var p in parts) if (p.Type == "nif" && !string.IsNullOrEmpty(p.FilePath)) { b = true; break; }
+        if (parts != null) foreach (var p in parts) if (p.Type == "nif" && !string.IsNullOrEmpty(p.FilePath) && packs.Exists(CombatLayer.EffectArchive, p.FilePath)) { b = true; break; }
         return nifOf[file] = b;
     }
 
