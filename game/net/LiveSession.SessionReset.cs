@@ -25,6 +25,7 @@ public partial class LiveSession
         if (sessionResetsBuilt) return sessionResets;
         sessionResetsBuilt = true;
         var r = sessionResets;
+        r.Failed = (name, e) => Godot.GD.PushError($"live: session reset '{name}' failed: {e}");
 
         // 1. In-flight moves, reconnect state, sockets, and timers
         r.Register("pendingMove", () => { CancelPendingMove(); Migrating = false; });
