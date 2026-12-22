@@ -86,8 +86,8 @@ public class ServerExtensionTests {
         var w = new ByteWriter();
         answer.Write(w, ProtocolProfile.Kms2525);
         var bytes = w.ToArray();
-        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad, WebLogin and DesignLabScript, two bit bytes");
-        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x01, 0x05)));
+        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad, RemoteMotion, WebLogin and DesignLabScript, two bit bytes");
+        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x05, 0x05)));
         Assert.That(ResponseVersion.Read(new ByteReader(bytes), ProtocolProfile.Kms2525), Is.EqualTo(answer));
         var garbage = bytes.Concat(new byte[] { 0 }).ToArray();
         Assert.Throws<InvalidDataException>(() => ResponseVersion.Read(new ByteReader(garbage), ProtocolProfile.Kms2525));
@@ -224,5 +224,14 @@ public class ServerExtensionTests {
         Assert.That(version.Length, Is.EqualTo(18), "the client still says what it has");
         Assert.That(agreed.IsEmpty);
         Assert.That(answer.ChannelLoad, Is.Null);
+    }
+
+    [Test]
+    public void EveryExtensionCommandHasItsOwnNumber() {
+        var names = Enum.GetNames<ExtensionCommand>();
+        var numbers = names.Select(n => (byte) Enum.Parse<ExtensionCommand>(n)).ToArray();
+        Assert.That(numbers, Is.Unique, "two features on one command number read each other's packets");
+        Assert.That(ExtensionCommand.DesignLabScript, Is.EqualTo((ExtensionCommand) 3));
+        Assert.That(ExtensionCommand.RemoteMotion, Is.EqualTo((ExtensionCommand) 4));
     }
 }

@@ -262,11 +262,11 @@ public static class Settings
 
     /// <summary>Path tracing for the next start: the options' value, which goes into the startup file and user://settings.cfg.
     /// The running game keeps <see cref="PathTracing"/> as it started (the engine switch is read once at start, and a model
-    /// built after a mid-run change would light unlike the rest of the field); <see cref="PathTracing"/> until the options
-    /// set it.</summary>
+    /// built after a mid-run change would light unlike the rest of the field); the stored value until the options set it, read
+    /// again after a settings import.</summary>
     public static bool PathTracingNextStart
     {
-        get => pathTracingNext ?? PathTracing;
+        get => pathTracingNext ??= RayTracingFlag("path_tracing");
         set => pathTracingNext = value;
     }
     static bool? pathTracingNext;

@@ -1132,6 +1132,24 @@ public sealed class GameOptionDialog
         Simple = false;
         Tab = 1;
     }
+
+    /// <summary>Ours: the stored options are about to be replaced from outside (a settings import). The pages' unsaved
+    /// changes and a display question's revert belong to the old ones and are dropped, and an open dialog closes, so
+    /// nothing old is saved over the new ones.</summary>
+    /// <returns>The display a question still open would have gone back to; null when none was.</returns>
+    public GraphicOptionPage.DisplayState? CloseForReload()
+    {
+        DropAllChanges();
+        GraphicOptionPage.DisplayState? unanswered = null;
+        foreach (var p in pages.Values)
+        {
+            if (p is not GraphicOptionPage graphic) continue;
+            unanswered ??= graphic.PendingRevert;
+            graphic.ForgetRevert();
+        }
+        if (!Host.IsClosed) Close();
+        return unanswered;
+    }
 }
 
 /// <summary>CGameOptionCamera (gameoption.cpp:397-557). Port extension: replaces the original m_enableVibrateEffect checkbox
@@ -2730,6 +2748,14 @@ public sealed class GraphicOptionPage : OptionPage
     /// <summary>The display a pending keep question reverts to; null when none is pending.</summary>
     public DisplayState? PendingRevert => revertTo;
 
+    /// <summary>The stored options are replaced from outside (a settings import): the display the pending question would go
+    /// back to is not theirs, so its answer changes nothing.</summary>
+    public void ForgetRevert()
+    {
+        revertTo = null;
+        askKeep = false;
+    }
+
     /// <summary>After SaveGameSettings: a switched display asks whether to keep it, with a countdown.</summary>
     public override void AfterSave()
     {
@@ -2756,17 +2782,11 @@ public sealed class GraphicOptionPage : OptionPage
         revertTo = null;
         if (Active) ReadControls();
         if (prev.Monitor is int monitor) Extras?.RestoreChoice(MonitorKey, monitor);
-        var g = Global;
-        if (g.ScreenMode != prev.ScreenMode || g.ResolutionIndex != prev.ResolutionIndex || g.Width != prev.Width || g.Height != prev.Height)
-        {
-            var req = Host.Modes.Switch(g, prev.ScreenMode, prev.ResolutionIndex, out _);
-            if (req != null) Host.ApplyWindow(req.Value);
-        }
-        g.ScreenMode = State.ScreenMode = prev.ScreenMode;
-        g.ResolutionIndex = State.ResolutionIndex = prev.ResolutionIndex;
-        g.Width = State.Width = prev.Width;
-        g.Height = State.Height = prev.Height;
-        Host.SaveGameSettings();
+        State.ScreenMode = prev.ScreenMode;
+        State.ResolutionIndex = prev.ResolutionIndex;
+        State.Width = prev.Width;
+        State.Height = prev.Height;
+        GameOptionReapply.RevertWindow(Host, prev);
         if (Active) FillControls();
     }
 

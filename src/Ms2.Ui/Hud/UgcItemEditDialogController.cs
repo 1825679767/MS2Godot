@@ -686,9 +686,12 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     void OnClickAddImage() =>
         Manager.AddImage("./", UgcManager.ImageFilter, added => { if (added && !IsClosed) SelectKindAndImage(Kind, 0); });
 
-    /// <summary>OnClickInitialize (@0x141b44990): the avatar's pose and camera back (the host), the preview refreshed, no image.</summary>
+    /// <summary>OnClickInitialize (@0x141b44990, uiugcitemeditdialog.cpp:1837-1849): the shown avatar turned to its preview kind's
+    /// angle (FUN_1418ba340, uiavatarbase.cpp:825: FUN_141b48480(GetPreviewKind(kind), 0), not the picked design's) and the camera back
+    /// (ResetCamera), the preview refreshed, no image.</summary>
     void OnClickInitialize()
     {
+        Avatar?.SetupCamera(RideeAvatar.PreviewAngle(PreviewKind(AvatarKind(avatarModel))));
         Manager.Current?.Viewer?.Restore();
         SelectImage(-1);
     }

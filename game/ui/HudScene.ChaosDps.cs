@@ -68,6 +68,7 @@ public partial class HudScene
     /// <summary>The options' Apply (gameoptionstruct.cpp:376-384): OpenDialog(0x4f23) while the meter is on and in a party; CloseDialog when it is off.</summary>
     void ShowChaosDps(bool on)
     {
+        if (SettingsBackupHost.Applying) return;       // MetersAfterImport
         if (Settings.RememberUtilityPanels)
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog", on);
         if (on) { if (partyBook?.IsInParty == true) OpenChaosDps(); }
