@@ -16,14 +16,13 @@ public class QuestSoundsTests
     static List<string> Run(QuestBook book, QuestSounds sounds, params QuestMessage[] messages)
     {
         var got = new List<string>();
-        Action<int> started = sounds.Started, progress = sounds.Progress, rewarded = sounds.Rewarded;
-        book.Started += started; book.ProgressUpdated += progress; book.Rewarded += rewarded;
+        var unwatch = sounds.Watch(book);
         UiSound.Requested = (n, _) => got.Add(n);
         try { foreach (var m in messages) book.Apply(m); }
         finally
         {
             UiSound.Requested = null;
-            book.Started -= started; book.ProgressUpdated -= progress; book.Rewarded -= rewarded;
+            unwatch();
         }
         return got;
     }

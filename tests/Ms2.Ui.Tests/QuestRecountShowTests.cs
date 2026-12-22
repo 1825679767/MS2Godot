@@ -10,7 +10,8 @@ namespace Ms2.Ui.Tests;
 /// CQuestManager::UpdateQuestProgress (@0x1416cef90, questmanager_2.cpp:1418-1425): a recount with silent 0 that raises a count of
 /// an uncounted condition (item_exist, item_inven, meso_donation, equip_exist) shows quest-&gt;ShowProgress(i), plays
 /// quest_complete / quest_progress and adds the guide trigger 0x1d (quest id, new count), in that order; a silent recount shows
-/// nothing. Every quest with such a condition, over MS2_DATA (KMS2_DEV or KMS2) and MS2_GMS2_DATA (GMS2).
+/// nothing. The packet sounds are wired as in the HUD (<see cref="QuestSounds.Watch"/>), so a rise plays one sound, not one more
+/// from the changed count (GitHub issue #247). Every quest with such a condition, over MS2_DATA (KMS2_DEV or KMS2) and MS2_GMS2_DATA (GMS2).
 /// </summary>
 [NonParallelizable]   // sets UiSound.Requested
 [DataFixture]
@@ -62,7 +63,9 @@ public class QuestRecountShowTests
             var sounds = new QuestSounds { Data = id => table.Quest(id), Record = Book.Get };
             var guide = new GuideManager(new LogWorld { Log = Log }) { Debug = true };
             UiSound.Requested = (n, _) => Log.Add("sound " + n);   // parallel-ok: the fixture is [NonParallelizable] and the TearDown clears it
-            Unwatch = QuestRecountShow.Watch(Book, notices, sounds, () => guide);
+            var packets = sounds.Watch(Book);
+            var recount = QuestRecountShow.Watch(Book, notices, sounds, () => guide);
+            Unwatch = () => { recount(); packets(); };
         }
     }
 

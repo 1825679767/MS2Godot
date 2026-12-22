@@ -60,9 +60,7 @@ public class QuestNoticeTests
             Book.ErrorReceived += c => Notices.Error(c);
             var sounds = new QuestSounds { Data = id => table.Quest(id), Record = Book.Get };
             UiSound.Requested = (n, _) => Log.Add("sound " + n);   // parallel-ok: the enclosing fixture is [NonParallelizable] and the TearDown clears it
-            Book.Started += sounds.Started;
-            Book.ProgressUpdated += sounds.Progress;
-            Book.Rewarded += sounds.Rewarded;
+            sounds.Watch(Book);
         }
         public void Start(int id, params long[] progress) => Book.Apply(new QuestMessage.Start(id, 1, false, progress));
         public void Update(int id, params long[] progress) => Book.Apply(new QuestMessage.Update(id, progress));
