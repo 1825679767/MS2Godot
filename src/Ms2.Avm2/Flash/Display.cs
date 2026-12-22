@@ -145,7 +145,7 @@ public class AsDisplayObject : AsEventDispatcher
     public void MarkChanged(bool deep = false)
     {
         Changes++;
-        if (Class?.Runtime is { } rt) rt.DisplayMarks++;
+        if (Class?.Runtime is { } rt) { rt.DisplayMarks++; if (rt.TimelineDepth == 0) rt.Touches++; }
         marks |= deep ? Marks.Own | Marks.Subtree | Marks.Deep : Marks.Own | Marks.Subtree;
         for (var p = Parent ?? MarkOwner; p != null && (p.marks & Marks.Subtree) == 0; p = p.Parent ?? p.MarkOwner) p.marks |= Marks.Subtree;
         BoundsChanged();
@@ -833,7 +833,7 @@ public class AsMovieClip : AsSprite
         }
     }
     public int Frame;                       // 0-based
-    public bool Playing { get => playing; set { playing = value; TrackPlaying(); } }
+    public bool Playing { get => playing; set { if (playing != value && Class?.Runtime is { } rt) rt.Touches++; playing = value; TrackPlaying(); } }
     // made at the first addFrameScript: most clips of a built movie have none (a tooltip builds a few hundred clips per hover)
     Dictionary<int, AsFunction> frameScripts;
     /// <summary>The frame scripts by 0-based frame (addFrameScript).</summary>

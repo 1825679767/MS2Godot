@@ -14,6 +14,12 @@ namespace Ms2.Avm2
         /// <summary>Counts the changes a point test reads that are not display marks (hit-test disable, a bitmap's size): with
         /// <see cref="DisplayMarks"/> unchanged too, a point test at the same point has the same answer.</summary>
         public long HitMarks;
+        /// <summary>Counts everything but the timelines' own moves that can change what a script of this movie reads: a script
+        /// method that ran, a property the host set, a call the host made, a mark on a display object. Unchanged since a script
+        /// ran means that nothing but a timeline changed the movie since.</summary>
+        public long Touches;
+        /// <summary>Above 0 while a timeline places and moves its objects: those marks are no <see cref="Touches"/>.</summary>
+        internal int TimelineDepth;
     }
 }
 
@@ -515,6 +521,7 @@ namespace Ms2.Avm2.Flash
             Dictionary<int, AsDisplayObject> removedAt = null;
             Dictionary<AsDisplayObject, AsDisplayObject> removedNext = null;
             int level = buildLevel++;
+            RT.TimelineDepth++;
             try
             {
                 for (int i = 0; i < pls.Count; i++)
@@ -560,6 +567,7 @@ namespace Ms2.Avm2.Flash
             finally
             {
                 buildLevel--;
+                RT.TimelineDepth--;
                 if (removedAt != null) { removedAt.Clear(); removedNext.Clear(); }
             }
         }
@@ -639,6 +647,8 @@ namespace Ms2.Avm2.Flash
                 if (live == null || live.Length < tracks.Length) return false;
                 for (int i = 0; i < tracks.Length; i++) if (live[i] is not { } o || o.Parent != mc) return false;
                 mc.MovesHeld = true; mc.HeldPastEnd = false;
+                var rt = mc.RT;
+                rt.TimelineDepth++;
                 // marked now, once: whatever draws or measures the clip later finds the change without another mark. One still
                 // marked from the last time (nothing drew it since) only ends the bounds a reader made in between
                 for (int i = 0; i < tracks.Length; i++)
@@ -647,6 +657,7 @@ namespace Ms2.Avm2.Flash
                     if (live[i].ChangedDeep) live[i].BoundsChanged(); else live[i].MarkChanged(true);
                     live[i].MovesDue = true;
                 }
+                rt.TimelineDepth--;
             }
             if (next == 0) mc.HeldPastEnd = true;
             mc.Frame = next;
@@ -665,15 +676,21 @@ namespace Ms2.Avm2.Flash
             mc.MovesHeld = false;
             var tracks = mc.TL.Tracks; var pls = mc.TL.Placements; var live = mc.Live;
             for (int i = 0; i < tracks.Length; i++) if (live[i] is { } o) o.MovesDue = false;
-            for (int i = 0; i < tracks.Length; i++)
+            var rt = mc.RT;
+            rt.TimelineDepth++;
+            try
             {
-                if (live[i] is not { } o || tracks[i].Moves == null) continue;
-                bool marked = o.ChangedDeep;
-                long marks = mc.RT.DisplayMarks;
-                if (mc.HeldPastEnd) ApplyMoves(o, pls[i], tracks[i], mc.TL.Frames - 1, MoveSpan.Same);
-                ApplyMoves(o, pls[i], tracks[i], mc.Frame, MoveSpan.Same);
-                if (marked) mc.RT.DisplayMarks = marks;     // counted when the moves were first held
+                for (int i = 0; i < tracks.Length; i++)
+                {
+                    if (live[i] is not { } o || tracks[i].Moves == null) continue;
+                    bool marked = o.ChangedDeep;
+                    long marks = rt.DisplayMarks;
+                    if (mc.HeldPastEnd) ApplyMoves(o, pls[i], tracks[i], mc.TL.Frames - 1, MoveSpan.Same);
+                    ApplyMoves(o, pls[i], tracks[i], mc.Frame, MoveSpan.Same);
+                    if (marked) rt.DisplayMarks = marks;     // counted when the moves were first held
+                }
             }
+            finally { rt.TimelineDepth--; }
         }
 
         /// <summary>
@@ -706,6 +723,7 @@ namespace Ms2.Avm2.Flash
         public void GotoFrame(AsMovieClip mc, int f)
         {
             if (f == mc.Frame) return;
+            RT.Touches++;
             mc.SettleMoves();
             if (f < mc.Frame && mc.Live is { } placed)
             {
@@ -1321,6 +1339,7 @@ namespace Ms2.Avm2.Flash
         {
             // the state goes in as an argument and the label is made only on an error (no closure or string per call); a
             // call nested in this one writes callResult first, so it is read only when this call itself finished
+            RT.Touches++;
             bool ok = RT.Guard("invoke", method, (this, target, method, args),
                 static s => s.Item1.callResult = s.Item1.RT.CallProperty(s.target, Name.Public(s.method), s.args));
             var r = ok ? callResult : Rt.Undef;
