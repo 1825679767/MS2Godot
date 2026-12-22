@@ -781,10 +781,11 @@ public sealed class OwnTagMagics
                 if (m.Waiting ? m.Abandoned : (uint)nowMs >= (uint)(m.Start + m.Delay)) return true;
                 continue;
             }
+            if (m.Waiting) { if (m.Abandoned) return true; continue; }   // no start tick yet (m_nStartTick 0, :758)
             // a record that is not an arrow one fills once due and then ticks each frame to its end (TickTag); a path
             // segment one ticks from its start tick on (FUN_141462900 runs before the delay test)
             if ((uint)nowMs >= (uint)(m.Start + m.Delay - leadMs)) return true;
-            if (m.RaySlots != null && !m.Waiting && (uint)nowMs >= (uint)(m.Start - leadMs)) return true;
+            if (m.RaySlots != null && (uint)nowMs >= (uint)(m.Start - leadMs)) return true;
         }
         return false;
     }
@@ -867,7 +868,12 @@ public sealed class OwnTagMagics
         TombTagPass pass, List<SkillHitRequest> sends, Func<int> rand, MagicRayBlocked rayBlocked, bool pkMode, MagicRayCast rayCast,
         List<SkillSplashRequest> splashes, List<MagicEndEffect> endEffects, List<MagicHitSound> hitSounds, ref int registered)
     {
-        if (m.Waiting) return m.Abandoned;
+        if (m.Waiting)
+        {
+            // a dropped magic marks only its next link (End): the rest of the chain goes with it, as an arrow's does
+            if (m.Abandoned && m.Linked != null) m.Linked.Abandoned = true;
+            return m.Abandoned;
+        }
         if (m.RaySlots != null)
             TickRay(m, nowMs, leadMs, owner, objects, rand, pkMode, endEffects);
         if (m.State == 3) return Destroyed(m, nowMs);
