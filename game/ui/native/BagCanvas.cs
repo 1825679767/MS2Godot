@@ -28,47 +28,10 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         ["m_range"] = "inven_btn_range", ["m_itemOption"] = "inven_btn_itemreoption", ["m_unlimitedEnchant"] = "inven_btn_unlimited_enchant",
     };
 
-    /// <summary>A canvas item, and what its commands draw with (the server keeps textures by id only).</summary>
-    sealed class Layer
-    {
-        public Rid Id;
-        public readonly List<Texture2D> Pages = new();
-        readonly List<Rid> cuts = new();
-        int cutsUsed;
-
-        public void Clear()
-        {
-            RenderingServer.CanvasItemClear(Id);
-            for (int i = 0; i < cutsUsed; i++) RenderingServer.CanvasItemClear(cuts[i]);
-            cutsUsed = 0;
-            Pages.Clear();
-        }
-
-        /// <summary>A canvas item over this layer that shows only what lies in <paramref name="rect"/>, until the next Clear.</summary>
-        public Rid Cut(Rect2 rect)
-        {
-            if (cutsUsed == cuts.Count)
-            {
-                var id = RenderingServer.CanvasItemCreate();
-                RenderingServer.CanvasItemSetParent(id, Id);
-                cuts.Add(id);
-            }
-            RenderingServer.CanvasItemSetCustomRect(cuts[cutsUsed], true, rect);
-            RenderingServer.CanvasItemSetClip(cuts[cutsUsed], true);      // clearing an item takes its clip away
-            return cuts[cutsUsed++];
-        }
-
-        public void Free()
-        {
-            foreach (var id in cuts) RenderingServer.FreeRid(id);
-            RenderingServer.FreeRid(Id);
-        }
-    }
-
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
     sealed class Part
     {
-        public Layer Layer;
+        public DrawLayer Layer;
         public Action<Part> Draw;
         public string Symbol, State;
         public int Index, First, Rest, Frame;
@@ -84,12 +47,12 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     readonly NativePictures pics;
     readonly TextPainter text;
     readonly Func<string, Texture2D> image;
-    readonly List<Layer> layers = new();
+    readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
 
-    Layer back, sweep, front, grounds, clocks, glow, glowAdd, texts, expand, expandAdd, search, searchAdd, candidates;
-    readonly Layer[] slots = new Layer[BagWindow.ShownSlots];
+    DrawLayer back, sweep, front, grounds, clocks, glow, glowAdd, texts, expand, expandAdd, search, searchAdd, candidates;
+    readonly DrawLayer[] slots = new DrawLayer[BagWindow.ShownSlots];
     readonly List<Part> tabs = new();
     Part[] buttons;
     Part scrollUp, scrollDown, thumb, close, go;
@@ -214,18 +177,14 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     const int TabLayers = 20;
     int tabLayerAt;
 
-    Layer NewLayer(bool additive = false)
+    DrawLayer NewLayer(bool additive = false)
     {
-        var l = new Layer { Id = RenderingServer.CanvasItemCreate() };
-        RenderingServer.CanvasItemSetParent(l.Id, GetCanvasItem());
-        RenderingServer.CanvasItemSetDrawIndex(l.Id, layers.Count);
-        RenderingServer.CanvasItemSetDefaultTextureFilter(l.Id, RenderingServer.CanvasItemTextureFilter.Linear);
-        if (additive) RenderingServer.CanvasItemSetMaterial(l.Id, add.GetRid());
+        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
 
-    Part NewPart(string symbol, int index, Action<Part> draw, Layer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
+    Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
 
     // ---- states
 
@@ -310,11 +269,11 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         TextPainter.End();
     }
 
-    void DrawPicture(Layer l, NativePicture p, Vector2 at) => p.Draw(l.Id, at, Colors.White);
+    void DrawPicture(DrawLayer l, NativePicture p, Vector2 at) => p.Draw(l.Id, at, Colors.White);
 
     /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
     /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
-    void DrawText(Layer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
+    void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t);
@@ -502,7 +461,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         TextPainter.End();
     }
 
-    void DrawSlotLayer(Layer l, in BagSlotLayer layer)
+    void DrawSlotLayer(DrawLayer l, in BagSlotLayer layer)
     {
         var at = new Vector2((float)layer.X, (float)layer.Y);
         var pic = pics.Get(layer.Symbol, 0, layer.ScaleX == 1 ? Transform2D.Identity : new Transform2D(new Vector2((float)layer.ScaleX, 0), new Vector2(0, 1), Vector2.Zero));

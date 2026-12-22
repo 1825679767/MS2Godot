@@ -1,0 +1,293 @@
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Ui;
+
+namespace Ms2Godot.Ui.Native;
+
+/// <summary>An html text laid out in a field of one width: its lines, and its size in the field's units.</summary>
+public sealed class RichText
+{
+    internal struct Glyph
+    {
+        public Rid Font;
+        public long Index;
+        public int Raster;                 // the size it is rasterized at
+        public float Size, K;              // its text size, and field units per raster pixel
+        public float X, OffsetX, OffsetY;  // from the line's start and baseline
+        public Color? Color;               // null: the field's
+        public bool Underline;
+        public float Advance;
+        public Vector2 Faux;
+        public TextNode.ImageBox? Image;
+    }
+
+    internal struct Line
+    {
+        public Glyph[] Glyphs;
+        public float Width, Baseline;      // the baseline under the first line's top
+        public float Shown;                // the width a centred or right-aligned line is placed by: no spaces at its end
+    }
+
+    internal Line[] Lines;
+    internal bool Shadowed;
+
+    public int Count => Lines.Length;
+    /// <summary>What a text field reports for the text: its widest line, and its lines without the gutters.</summary>
+    public float Width { get; internal set; }
+    public float Height { get; internal set; }
+    /// <summary>The height of its first line.</summary>
+    public float LineHeight { get; internal set; }
+}
+
+public sealed partial class TextPainter
+{
+    /// <summary>Blocks kept: the texts of a few dozen tooltips.</summary>
+    const int MaxBlocks = 512;
+
+    readonly record struct BlockKey(string Html, string FontClass, float Size, float Grown, float? Leading, bool Multiline, float Room, int Ramp);
+    readonly Dictionary<BlockKey, RichText> blocks = new();
+
+    /// <summary>
+    /// Lays out <paramref name="html"/> as the field of <paramref name="style"/> shows it (<see cref="TextNode"/>'s layout: the
+    /// engine's line breaks at the raster size, the client's line heights). <paramref name="width"/> is the field's; lines
+    /// break in it when the field wraps. <paramref name="image"/> gives an IMG char's box.
+    /// </summary>
+    public RichText Rich(PaintStyle style, string html, float width, Func<HtmlImage, TextNode.ImageBox> image)
+    {
+        if (fontRevision != Settings.UiFontRevision) { fontRevision = Settings.UiFontRevision; Clear(); }
+        html ??= "";
+        float screen = style.Size * Scale;
+        int ramp = (int)TextNode.CachedSize(screen, false);
+        var key = new BlockKey(html, style.FontClass, style.Size, style.Grown, style.Leading, style.Multiline, style.Wrap ? width - 2 * Gutter : -1, ramp);
+        if (blocks.TryGetValue(key, out var block)) return block;
+        if (blocks.Count >= MaxBlocks) blocks.Clear();
+        return blocks[key] = Lay(style, html, key.Room, ramp, image);
+    }
+
+    static float Whole(float twips) => MathF.Floor(twips + 0.5f);
+
+    RichText Lay(PaintStyle style, string html, float room, int ramp, Func<HtmlImage, TextNode.ImageBox> image)
+    {
+        var parser = new HtmlText.Parser(style.Multiline, '\n', true, false, HtmlText.TextCapacity(html));
+        parser.Feed(html);
+        string text = parser.Text(TextNode.EndBreak(parser, html));
+        var formats = parser.Formats;
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        if (font == null || text.Length == 0) return new RichText { Lines = System.Array.Empty<RichText.Line>() };
+
+        float k = style.Size / ramp;               // field units per pixel of the field's raster
+        float ascRatio = assets.AscentRatio(style.FontClass);
+        var ratios = assets.LineRatios(style.FontClass);
+        float SizeAt(int i) => i < formats.Length && formats[i].Size is int s ? s * style.Grown : style.Size;
+        int ShapeSize(float size) => size == style.Size ? ramp : Math.Max(1, (int)MathF.Round(ramp * size / style.Size));
+
+        var ts = TextServerManager.GetPrimaryInterface();
+        var fontRids = font.GetRids();
+        using var fontRidsOwner = (Godot.Collections.Array)fontRids;
+        using var features = font.GetOpentypeFeatures();
+        string lang = TranslationServer.GetLocale();
+        var images = new Dictionary<HtmlImage, TextNode.ImageBox>();
+        TextNode.ImageBox? ImageAt(int i)
+        {
+            if (i >= formats.Length || formats[i].Image is not { } im) return null;
+            if (!images.TryGetValue(im, out var box)) images[im] = box = image?.Invoke(im) ?? new TextNode.ImageBox(null, default, im.Width, im.Height, 0);
+            return box;
+        }
+
+        var flags = TextServer.LineBreakFlag.Mandatory;
+        if (room >= 0) flags |= TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces | TextServer.LineBreakFlag.TrimEndEdgeSpaces;
+        int pixels = room >= 0 ? (int)(room / k) : 0;
+        var lines = new List<RichText.Line>();
+        var glyphs = new List<RichText.Glyph>();
+        float fieldAscent = ascRatio * style.Size, top = 0, bottom = 0, widest = 0, firstHeight = 0;
+        for (int start = 0; start <= text.Length;)
+        {
+            int end = text.IndexOf('\n', start);
+            if (end < 0) end = text.Length;
+            var rid = ts.CreateShapedText();
+            ts.ShapedTextSetDirection(rid, TextServer.Direction.Ltr);
+            // the engine counts code points, the formats UTF-16 units
+            var units = new List<int>();
+            for (int i = start; i < end; i += char.IsSurrogatePair(text, i) ? 2 : 1) units.Add(i);
+            units.Add(end);
+            int runStart = start;
+            for (int i = start + 1; i <= end; i++)
+                if (i == end || SizeAt(i) != SizeAt(runStart) || ImageAt(i) != null || ImageAt(runStart) != null)
+                {
+                    if (ImageAt(runStart) is { } box)
+                    {
+                        ts.ShapedTextAddObject(rid, runStart, new Vector2(box.Advance / k, box.H / k), InlineAlignment.Center, 1);
+                        if (i == end) ts.ShapedTextAddString(rid, "\u200B", fontRids, ramp, features, lang);
+                    }
+                    else ts.ShapedTextAddString(rid, i == end ? text.Substring(runStart, i - runStart) + "\u200B" : text.Substring(runStart, i - runStart),
+                        fontRids, ShapeSize(SizeAt(runStart)), features, lang);
+                    runStart = i;
+                }
+            if (start == end) ts.ShapedTextAddString(rid, "\u200B", fontRids, ShapeSize(SizeAt(Math.Min(end, text.Length - 1))), features, lang);
+
+            var breaks = ts.ShapedTextGetLineBreaks(rid, pixels, 0, flags);
+            if (breaks.Length > 2 && room >= 0)
+                breaks = HangingSpaces.Fit(breaks, i => i < units.Count - 1 && text[units[i]] == ' ', (a, b) =>
+                {
+                    var sub = ts.ShapedTextSubstr(rid, a, b - a);
+                    double w = ts.ShapedTextGetSize(sub).X;
+                    ts.FreeRid(sub);
+                    return w;
+                }, pixels);
+            for (int b = 0; b + 1 < breaks.Length; b += 2)
+            {
+                int from = units[Math.Min(breaks[b], units.Count - 1)], to = units[Math.Min(breaks[b + 1], units.Count - 1)];
+                // the line's height as the client takes it: its highest ascent and lowest descent, in twips
+                float asc = 0, desc = 0, lead = 0;
+                for (int i = from; i < to; i++)
+                {
+                    if (ImageAt(i) is { } box) { asc = Math.Max(asc, box.Ascent * 20); desc = Math.Max(desc, (box.H - box.Ascent) * 20); continue; }
+                    float s = SizeAt(i) * 20;
+                    asc = Math.Max(asc, ascRatio * s); desc = Math.Max(desc, (ratios.Height - ascRatio) * s); lead = Math.Max(lead, ratios.Leading * s);
+                }
+                if (to <= from)
+                {
+                    float s = SizeAt(Math.Min(from, text.Length - 1)) * 20;
+                    asc = ascRatio * s; desc = (ratios.Height - ascRatio) * s; lead = ratios.Leading * s;
+                }
+                float height = Whole(asc + desc), advance = Whole(height + Whole(style.Leading is { } set ? set * 20 : lead));
+
+                glyphs.Clear();
+                var line = ts.ShapedTextSubstr(rid, breaks[b], breaks[b + 1] - breaks[b]);
+                float pen = 0, shown = 0;
+                foreach (ref readonly var g in ShapedGlyphs.Read(ts, line))
+                {
+                    if (g.Start >= units.Count - 1) continue;      // the mark that ends the paragraph
+                    int at = Math.Min(units[Math.Clamp(g.Start, 0, units.Count - 1)], text.Length - 1);
+                    var f = at < formats.Length ? formats[at] : default;
+                    if (g.Index == 0 && g.Count > 0 && ImageAt(at) is { } box)
+                    {
+                        glyphs.Add(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance });
+                        shown = pen + box.W;
+                        pen += box.Advance;
+                        continue;
+                    }
+                    float size = SizeAt(at), shaped = size / ShapeSize(size);
+                    int raster = size == style.Size ? ramp : (int)MathF.Max(1, MathF.Round(TextNode.CachedSize(size * Scale, false)));
+                    var (face, shift) = FauxStyle.Font(font, g.FontRid, f.Bold, f.Italic, raster, (ratios.Height - ascRatio) * raster);
+                    for (int r = 0; r < g.Repeat; r++, pen += g.Advance * shaped)
+                        if (g.Index != 0 || f.Underline)
+                            glyphs.Add(new RichText.Glyph
+                            {
+                                Font = face, Index = g.Index, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
+                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline,
+                                Color = f.Color is uint c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null,
+                            });
+                    if (text[at] != ' ') shown = pen;
+                }
+                ts.FreeRid(line);
+                lines.Add(new RichText.Line { Glyphs = glyphs.ToArray(), Width = pen, Shown = shown, Baseline = top + asc / 20 - fieldAscent });
+                widest = Math.Max(widest, pen);
+                bottom = top + height / 20;
+                if (firstHeight == 0) firstHeight = height / 20;
+                top += advance / 20;
+            }
+            ts.FreeRid(rid);
+            start = end + 1;
+        }
+        return new RichText { Lines = lines.ToArray(), Width = widest, Height = bottom, LineHeight = firstHeight };
+    }
+
+    /// <summary>Draws a block into its field. <paramref name="start"/> is the field's corner in its own units, <paramref name="align"/>
+    /// the field's own alignment when not given. <paramref name="shrink"/> makes the laid out lines smaller towards the corner of
+    /// the text's room, <paramref name="lower"/> moves them down.</summary>
+    public void Draw(Rid ci, PaintStyle style, RichText block, Rect2 field, Vector2 start, Color color, List<Texture2D> pages,
+        HorizontalAlignment? align = null, float shrink = 1, float lower = 0)
+    {
+        if (block.Lines.Length == 0) return;
+        int ramp = (int)TextNode.CachedSize(style.Size * Scale, false);
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        if (font == null) return;
+        // the engine puts a label on whole units of its parent (Draw of one line, above): every line is placed from there, its
+        // glyphs on whole raster pixels under it
+        float k = style.Size / ramp, engine = TextNode.GodotBaseline(font, ramp) * k;
+        var room = new Vector2(Gutter, Gutter);
+        var label = new Vector2(MathF.Floor(start.X + Gutter + 0.5f) - start.X,
+            MathF.Floor(start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - engine + 0.5f) - start.Y);
+        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, pages);
+        var to = align ?? style.Align;
+        bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
+        float inner = (field.Size.X - 2 * Gutter) / shrink;
+        var ts = TextServerManager.GetPrimaryInterface();
+        if (shadow)
+        {
+            foreach (ref var line in block.Lines.AsSpan())
+                Pass(ts, at, block, line, style, Slack(line, to, inner, exact ? 0 : k), style.ShadowColor, true);
+            block.Shadowed = true;
+        }
+        foreach (ref var line in block.Lines.AsSpan())
+            Pass(ts, at, block, line, style, Slack(line, to, inner, exact ? 0 : k), color, false);
+        RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
+    }
+
+    /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>
+    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, List<Texture2D> Pages);
+
+    /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
+    /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
+    static float Slack(in RichText.Line line, HorizontalAlignment align, float inner, float k)
+    {
+        if (align is not (HorizontalAlignment.Center or HorizontalAlignment.Right)) return 0;
+        float slack = inner - line.Shown;
+        if (align == HorizontalAlignment.Center) slack /= 2;
+        return Math.Max(0, k > 0 ? (int)(slack / k) * k : MathF.Round(slack * 20) / 20);
+    }
+
+    void Pass(TextServer ts, in Placed to, RichText block, in RichText.Line line, PaintStyle style, float x, Color color, bool shadow)
+    {
+        var ci = to.Item;
+        float set = 0, y = to.Baseline + line.Baseline;                      // set: the scale the item's transform holds now
+        var corner = to.At;
+        void Units(float units) => RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(units, 0), new Vector2(0, units), corner));
+        foreach (ref readonly var g in line.Glyphs.AsSpan())
+        {
+            if (g.Image is { } image)
+            {
+                if (shadow || image.Tex == null) continue;
+                Units(to.Shrink);
+                set = 0;
+                Image(to, image, x + g.X, y, color);
+                continue;
+            }
+            var ink = shadow ? color : g.Color ?? color;
+            if (g.Underline && !shadow)
+            {
+                Units(to.Shrink);
+                set = 0;
+                float descent = (assets.LineRatios(style.FontClass).Height - assets.AscentRatio(style.FontClass)) * g.Size, one = 1 / (Scale * to.Shrink);
+                float under = MathF.Floor((corner.Y + (y + descent / 2) * to.Shrink) * Scale) / Scale;
+                RenderingServer.CanvasItemAddRect(ci, new Rect2(x + g.X, (under - corner.Y) / to.Shrink, g.Advance, one), ink);
+            }
+            if (g.Index == 0) continue;
+            if (set != g.K) Units((set = g.K) * to.Shrink);
+            var at = new Vector2(x + g.X + g.OffsetX, y + g.OffsetY) / g.K;
+            if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink); continue; }
+            var offset = style.ShadowOffset / g.K;
+            if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink); continue; }
+            float screen = g.Size * Scale;
+            int shadowRamp = (int)TextNode.ShadowRampSize(screen);
+            float blur = TextRescale.ShadowBlurKey(style.Blur * Scale, shadowRamp, screen);
+            if (!block.Shadowed) GlyphShadow.Prepare(g.Font, shadowRamp, g.Index, blur, style.Strength);
+            GlyphShadow.DrawOn(ci, g.Font, shadowRamp, g.Index, blur, style.Strength, new Vector2(at.X, MathF.Floor(at.Y)) + offset + g.Faux,
+                (float)g.Raster / shadowRamp, ink, to.Pages);
+        }
+    }
+
+    /// <summary>An IMG char's image: its left edge on a whole screen pixel, its ascent above the baseline (LineFace).</summary>
+    void Image(in Placed to, TextNode.ImageBox image, float x, float y, Color text)
+    {
+        float left = MathF.Floor((to.At.X + x * to.Shrink) * Scale + 0.5f) / Scale;
+        var rect = new Rect2((left - to.At.X) / to.Shrink, y - image.Ascent, image.W, image.H);
+        to.Pages.Add(image.Tex);
+        bool tinted = image.Pad && PadPrompts.GlyphFollowsText(text.R, text.G, text.B);
+        RenderingServer.CanvasItemAddTextureRectRegion(to.Item, rect, image.Tex.GetRid(), image.Region, tinted ? text : Colors.White);
+        if (!tinted || image.Accent == null) return;
+        to.Pages.Add(image.Accent);
+        RenderingServer.CanvasItemAddTextureRectRegion(to.Item, rect, image.Accent.GetRid(), image.Region, new Color(1, 1, 1, text.A));
+    }
+}

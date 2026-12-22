@@ -18,6 +18,9 @@ public interface INativeContent
 /// focus and the stage's order, and takes the content of the tree's objects from the window's own drawing.</summary>
 public partial class As3View
 {
+    /// <summary>The interface font or its size changed, for what is drawn over the movie.</summary>
+    public Action FontChanged;
+
     INativeContent NativeContent;
 
     public void ShowNative(INativeContent content) => NativeContent = content;

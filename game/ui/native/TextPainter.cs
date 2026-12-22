@@ -19,9 +19,15 @@ public sealed class PaintStyle
     /// <summary>How much larger than the movie's the text size option made it. A larger text that is wider than its field is
     /// drawn smaller again, at the least at the movie's size.</summary>
     public readonly float Grown = 1;
+    /// <summary>The extra space between lines the field's format sets, null for the font's own; and whether long lines break.</summary>
+    public readonly float? Leading;
+    public readonly bool Multiline, Wrap;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
+        Leading = def?["leading"] is { } lead ? UiBuilder.F(lead, 0) : null;
+        Multiline = (bool)(def?["multiline"] ?? true);
+        Wrap = (bool)(def?["wordWrap"] ?? false);
         FontClass = (string)def?["fontClass"];
         Size = UiBuilder.F(def?["size"], 12);
         Color = UiBuilder.ParseColor((string)def?["color"], Colors.White);
@@ -41,25 +47,28 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float grown)
+    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false)
     {
         float size = from.Size / from.Grown * grown;
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
+        (Leading, Multiline, Wrap) = (from.Leading, from.Multiline, wrap || from.Wrap);
         Color = color;
     }
 
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
-    public PaintStyle Sized(float grown) => new(this, Color, grown);
+    public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style with long lines broken at the field's width.</summary>
+    public PaintStyle Wrapped() => new(this, Color, Grown, true);
 }
 
 /// <summary>
-/// Draws the plain one-line texts of a window into canvas items, without a node per text. The sizes, the raster ramp, the
+/// Draws the texts of a window into canvas items, without a node per text: plain lines here, html blocks in RichText.cs. The sizes, the raster ramp, the
 /// baseline and the shadow are the ones <see cref="TextNode"/> gives the same field, so the two look alike.
 /// </summary>
-public sealed class TextPainter
+public sealed partial class TextPainter
 {
     /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
     const float Gutter = 2;
@@ -96,7 +105,7 @@ public sealed class TextPainter
         return true;
     }
 
-    void Clear() { fonts.Clear(); kept = 0; }
+    void Clear() { fonts.Clear(); kept = 0; blocks.Clear(); }
 
     Run Shape(string text, string fontClass, int ramp, Font font)
     {

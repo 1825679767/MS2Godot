@@ -1174,7 +1174,7 @@ public partial class TextNode : Node2D
 
     /// <summary>1 when the html ends with an end P (and white space only) and the text with its line break: that break only ends the
     /// paragraph (AsTextField.SetHtml's endBreak), else 0.</summary>
-    static int EndBreak(Ms2.Avm2.Flash.HtmlText.Parser p, string html) =>
+    internal static int EndBreak(Ms2.Avm2.Flash.HtmlText.Parser p, string html) =>
         p.Length > 0 && p.At(p.Length - 1) == '\n' && Ms2.Avm2.Flash.AsTextField.EndsParagraph(html) ? 1 : 0;
 
     Ms2.Avm2.Flash.HtmlText.Parser htmlParser;
@@ -1203,28 +1203,26 @@ public partial class TextNode : Node2D
     // the scope the IMG urls are looked up in (a field asks only when its html has an IMG; two delegates per new field were not needed)
     UiScope imageScope;
 
-    /// <summary>The IMG url's image: (texture or null, region) when an exported name, null when none.</summary>
-    (Texture2D Tex, Rect2 Region)? ExportedImage(string src) => imageScope?.Assets.ExportedImage(imageScope.MovieKey, imageScope.RootKey, src);
+    ImageBox Box(HtmlImage im) => BoxOf(imageScope?.Assets, imageScope?.MovieKey, imageScope?.RootKey, im);
 
     /// <summary>
-    /// The IMG url's image when it is no exported name: the movie's image loader (GFxImageLoader::LoadProtocolImage,
+    /// The box an IMG char of a movie's html takes. Its url is an exported name, else one of
+    /// the movie's image loader (GFxImageLoader::LoadProtocolImage,
     /// gfxui/gfximageloader.cpp:171). Its emoticon and icon types are given here (<see cref="UiAssets.ProtocolImage"/>,
     /// chat lines' "img://emoticon:&lt;id&gt;" and HTML tooltip icons' "img://icon:&lt;path&gt;"). The loader's other hosts never
     /// reach a text field: no code builds an "img://ugc:" url (Protocol::Parse's ugc branch, gfximageloader.cpp:85-89, has no
     /// maker in the client or in either data set's movies), and "img://keepMem:" (type 4, :178-183) comes only from
     /// Common.getKeepMemUrl, which only the world map's MapTile hands to Common.loadImage (a Loader, not an &lt;img&gt;).
     /// </summary>
-    Texture2D LoadedImage(string src) => imageScope?.Assets.ProtocolImage(src);
-
-    ImageBox Box(HtmlImage im)
+    internal static ImageBox BoxOf(UiAssets assets, string movieKey, string rootKey, HtmlImage im)
     {
-        if (ExportedImage(im.Src) is { } found && found.Region.Size.X > 0 && found.Region.Size.Y > 0)
+        if (assets?.ExportedImage(movieKey, rootKey, im.Src) is { } found && found.Region.Size.X > 0 && found.Region.Size.Y > 0)
         {
             var box = Box(im, found.Tex, found.Region);
             // a Kenney pad glyph: LineFace tints it by the text, its colour part (a d-pad's red arm) drawn over in its own colour
-            return Ms2.Ui.PadPrompts.IsKenney(im.Src) ? box with { Pad = true, Accent = imageScope.Assets.KenneyAccent(im.Src) } : box;
+            return Ms2.Ui.PadPrompts.IsKenney(im.Src) ? box with { Pad = true, Accent = assets.KenneyAccent(im.Src) } : box;
         }
-        if (LoadedImage(im.Src) is { } loaded && loaded.GetWidth() > 0 && loaded.GetHeight() > 0)
+        if (assets?.ProtocolImage(im.Src) is { } loaded && loaded.GetWidth() > 0 && loaded.GetHeight() > 0)
             return Box(im, loaded, new Rect2(Vector2.Zero, loaded.GetSize()));
         return new ImageBox(null, default, im.Width, im.Height, 0);
     }

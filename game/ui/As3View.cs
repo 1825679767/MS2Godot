@@ -343,7 +343,7 @@ public partial class As3View : Node2D
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
         int rev = Settings.UiFontRevision;
         fontChangedPass = rev != fontRev;
-        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); }
+        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); FontChanged?.Invoke(); }
         bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
