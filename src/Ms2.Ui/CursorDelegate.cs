@@ -109,6 +109,44 @@ public sealed class CursorDelegate
             }));
     }
 
+    // ---- a window without a movie
+
+    System.Func<bool> overBar, overContent;
+
+    /// <summary>A window the game draws itself has one object under the mouse where a movie has a DragButton and MDragTargets, so
+    /// it says what lies there: <paramref name="bar"/>, its title bar (the move cursor), <paramref name="content"/>, a slot with
+    /// something in it (the drag cursor when pressed).</summary>
+    public void Watch(System.Func<bool> bar, System.Func<bool> content)
+    {
+        if (overBar == null)
+            player.Stage.addEventListener("mouseMove", new AsPlainFunction(player.RT, new NativeMethod("DelegateMouseCursor.partMove", (_, a) =>
+            {
+                if (a.Length > 0 && a[0] is AsEvent e) PartMove(e);
+                return Rt.Undef;
+            })));
+        (overBar, overContent) = (bar, content);
+    }
+
+    /// <summary>The window closed or left the screen under the mouse: its title bar's cursor does not outlive it.</summary>
+    public void WindowGone()
+    {
+        if (overBar != null && owner == id && current == Move) Fire(Hand);
+    }
+
+    /// <summary>The stage is the target where the window is not, or lies under another one.</summary>
+    bool OnBar(object target) => overBar != null && !ReferenceEquals(target, player.Stage) && overBar();
+
+    /// <summary>The bar and the parts beside it are one object: entering and leaving it is a move, not an over and an out.</summary>
+    void PartMove(AsEvent e)
+    {
+        if (Held(e)) return;
+        bool bar = OnBar(e.target), shown = owner == id && current == Move;
+        if (bar == shown) return;
+        owner = id;
+        Fire(bar ? Move : Hand);
+        Label("over");
+    }
+
     /// <summary>The last type a delegate sent (m_currentCursor).</summary>
     public static uint Current => current;
 
@@ -350,7 +388,7 @@ public sealed class CursorDelegate
         var t = e.target;
         if (watchedLinkField != null && !ReferenceEquals(watchedLinkField, t)) StopLinkWatch();
         bool typed = true;
-        if (Is(t, dragButton)) { ClearHoveredLink(); Fire(Move); }
+        if (Is(t, dragButton) || OnBar(t)) { ClearHoveredLink(); Fire(Move); }
         else if (Is(t, textField))
         {
             if (InputField(t)) { ClearHoveredLink(); Fire(Text); }
@@ -391,7 +429,7 @@ public sealed class CursorDelegate
         if (owner == id)
         {
             ClearHoveredLink();
-            if (Is(t, dragButton) || Is(t, textField) || Is(t, dragTarget) || Is(t, resizeButton) || Is(t, talkMovie)) Fire(Hand);
+            if (Is(t, dragButton) || Is(t, textField) || Is(t, dragTarget) || Is(t, resizeButton) || Is(t, talkMovie) || (overBar != null && current == Move)) Fire(Hand);
             Label("default");
         }
         (t as AsEventDispatcher)?.removeEventListener("removedFromStage", removed);                                  // checkTargetRemoveFromStage(t, false)
@@ -401,7 +439,8 @@ public sealed class CursorDelegate
     {
         Classes();
         owner = id;
-        if (Is(t, dragTarget) && Is(player.RT.GetProperty(t, Name.Public("content")), icon)) { ClearHoveredLink(); Fire(Drag); Label("down"); }
+        if (Is(t, dragTarget) && Is(player.RT.GetProperty(t, Name.Public("content")), icon)
+            || overContent != null && !ReferenceEquals(t, player.Stage) && overContent()) { ClearHoveredLink(); Fire(Drag); Label("down"); }
     }
 
     void Up(AsObject t)
@@ -409,7 +448,7 @@ public sealed class CursorDelegate
         Classes();
         owner = id;
         if (watchedLinkField != null && !ReferenceEquals(watchedLinkField, t)) StopLinkWatch();
-        if (Is(t, dragButton)) { ClearHoveredLink(); Fire(Move); }
+        if (Is(t, dragButton) || OnBar(t)) { ClearHoveredLink(); Fire(Move); }
         else if (InputField(t)) { ClearHoveredLink(); Fire(Text); }
         else if (t is AsTextField tf && HasEventLinks(tf))
         {
