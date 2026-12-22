@@ -6686,14 +6686,40 @@ public partial class HudScene : Node, IUiStageHost
     /// set back to it), not at the key press.</summary>
     void PrepareBagArt()
     {
-        if (!Settings.OriginalInventory && assets != null)
+        if (!Settings.OriginalInventory && !bagArtBroken && assets != null)
             bagArtStarted = Native.NativeWindowArt.Start(assets, BagMovie, Native.BagCanvas.Ask);
     }
+
     const string BagMovie = "uiinventorydialog";
+    bool bagArtBroken;      // the player's UI packs lack a part of the native bag
+
+    /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
+    /// packs (own or damaged ones) lack something the native window draws.</summary>
+    Native.NativeWindowArt BagArt()
+    {
+        if (Settings.OriginalInventory || bagArtBroken) return null;
+        try { bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, BagMovie, Native.BagCanvas.Ask); }
+        catch (Exception e) { RefuseBagArt(e.Message); }
+        bagArtStarted = null;
+        if (bagArt?.Pictures.Broken is { } what) RefuseBagArt(what);
+        return bagArt;
+    }
+
+    void RefuseBagArt(string what)
+    {
+        GD.PushWarning($"inventory: the original window opens, the UI packs lack a part of the new one ({what})");
+        bagArt?.EndReads();
+        bagArt = null;
+        bagArtBroken = true;
+    }
 
     void OpenInventory()
     {
-        if (GuideRefusesOpen("InventoryDialog")) return;
+        if (!GuideRefusesOpen("InventoryDialog")) ShowInventory();
+    }
+
+    void ShowInventory()
+    {
         if (inventoryMovie != null) { inventoryMovie.Host.Unload(); inventoryMovie.QueueFree(); inventoryMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var view = live != null ? live.Inventory : OfflineInventory();
@@ -6701,13 +6727,16 @@ public partial class HudScene : Node, IUiStageHost
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
-        var native = Settings.OriginalInventory ? null : new Ms2.Ui.Hud.BagWindowHost(c);
+        var art = BagArt();
+        var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null)
         {
-            bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, BagMovie);
-            bagArtStarted = null;
-            m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt, m.View.ResolveImage));
+            m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
+            {
+                RefuseBagArt(what);
+                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+            }));
         }
         c.Unloaded += () =>
         {

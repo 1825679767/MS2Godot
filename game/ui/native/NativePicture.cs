@@ -128,8 +128,14 @@ public sealed class NativePictures
             cache[key] = p;
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
+        if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
         return p;
     }
+
+    /// <summary>The first thing the window needs that the player's UI packs do not have, null when nothing was missed so far. A
+    /// window with such a gap is not shown: the movie's own window opens instead.</summary>
+    public string Broken { get; private set; }
+    public void Fail(string what) => Broken ??= what;
 
     bool preparing;
     /// <summary>The symbols flattened when they were drawn, not by <see cref="Prepare"/>.</summary>
@@ -194,7 +200,6 @@ public sealed class NativePictures
         return null;
     }
 
-    readonly Dictionary<string, (Dictionary<string, int> Labels, int Frames)> timelines = new();
     /// <summary>What of the pictures made so far could not be drawn.</summary>
     public IEnumerable<string> Missing => cache.SelectMany(p => p.Value.Left.Select(l => p.Key.Symbol + ": " + l)).Distinct();
 
@@ -213,6 +218,7 @@ public sealed class NativePictures
         return spans[state] = span;
     }
 
+    readonly Dictionary<string, (Dictionary<string, int> Labels, int Frames)> timelines = new();
     public (Dictionary<string, int> Labels, int Frames) Timeline(string symbol)
     {
         if (!timelines.TryGetValue(symbol, out var t)) timelines[symbol] = t = art.Timeline(movie, symbol);

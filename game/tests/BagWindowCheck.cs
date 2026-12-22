@@ -12,6 +12,7 @@ using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Tests;
 
@@ -193,12 +194,11 @@ public partial class BagWindowDriver : Node
         string[] plates = { "export_icon_enchant", "export_icon_unlimited", "export_slot_itemcount", "export_icon_item_season" };
         var late = pics.Late.Except(plates).ToList();
         Check(late.Count == 0, "pictures flattened at the open: " + string.Join(", ", late.Take(8)));
-        var fresh = Ms2Godot.Ui.Native.NativeWindowArt.Finish(null, Field<UiAssets>("assets"), "uiinventorydialog");
-        Ms2Godot.Ui.Native.BagCanvas.Ask(fresh.Pictures);
-        fresh.EndReads();
+        var fresh = new NativePictures(new NativeArt(Field<UiAssets>("assets")), "uiinventorydialog");
+        BagCanvas.Ask(fresh);
         var made = pics.Made.ToDictionary(p => p.Name, p => p.Picture);
         int compared = 0, quads = 0;
-        foreach (var (name, want) in fresh.Pictures.Made)
+        foreach (var (name, want) in fresh.Made)
         {
             if (!made.TryGetValue(name, out var got)) { Check(false, "not prepared: " + name); continue; }
             if (!got.Ready) continue;       // not drawn yet: it has no textures
@@ -292,6 +292,44 @@ public partial class BagWindowDriver : Node
         Check(!brief.Name.SequenceEqual(full.Name), "the long name shows in its row");
         Check(brief.Past.SequenceEqual(full.Past), "a long name ends at its row's field");
         Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
+    }
+
+    /// <summary>UI packs that lack a part of the native window (a player's own or damaged ones): the original window opens, never
+    /// an empty one.</summary>
+    async Task CheckDamagedPack()
+    {
+        const string Movie = "uiinventorydialog";
+        var assets = Field<UiAssets>("assets");
+        void Set(string name, object value) => typeof(HudScene).GetField(name, Private)!.SetValue(hud, value);
+        void Forget(Task<NativeWindowArt> art) { Set("bagArt", null); Set("bagArtBroken", false); Set("bagArtStarted", art); }
+        Task<NativeWindowArt> Art(Action<NativePictures> more, string movie = Movie) => NativeWindowArt.Start(assets, movie, p => { BagCanvas.Ask(p); more(p); });
+        async Task Opens(string what)
+        {
+            typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+            await Seconds(0.6); await Shot("damaged");
+            Check(Field<InventoryController>("inventory") is { } c && c.Native == null && Field<MovieDialog>("inventoryMovie") is { Loaded: true }, what + ": the original window opens");
+            Field<InventoryController>("inventory")?.CloseAtOnce(); await Frames(3);
+        }
+        Forget(Art(p => p.Get("no_such_symbol")));
+        await Opens("a symbol is missing");
+        Forget(Art(_ => { }, "no_such_movie"));
+        await Opens("the layout is missing");
+        Forget(Art(p =>
+        {
+            var quads = p.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
+            quads[0] = quads[0] with { File = "no_such_atlas.dds" };
+        }));
+        await Opens("an atlas is missing");
+        // an atlas that is there and cannot be read shows only when its first picture is drawn
+        var good = Art(_ => { });
+        string file = (await good).Pictures.AtlasFiles()[0];
+        var pages = (Dictionary<string, WeakReference<Texture2D>>)typeof(UiAssets).GetProperty("SharedAtlases", Private)!.GetValue(assets)!;
+        WeakReference<Texture2D> was;
+        lock (pages) { pages.TryGetValue(file, out was); pages[file] = null; }
+        Forget(good);
+        await Opens("an atlas cannot be read");
+        lock (pages) { if (was == null) pages.Remove(file); else pages[file] = was; }
+        Forget(null);
     }
 
     async Task Run()
@@ -410,7 +448,7 @@ public partial class BagWindowDriver : Node
         Check(Field<MovieDialog>("inventoryMovie") == null, "the close button closes the window");
         GD.Print("bag window: asked " + string.Join(", ", asked));
 
-        if (!Settings.OriginalInventory) { await CheckLongName(); await CheckFontChange(); }
+        if (!Settings.OriginalInventory) { await CheckLongName(); await CheckFontChange(); await CheckDamagedPack(); }
 
         // the option row "Original inventory window" counts from the next open, either way round
         bool original = Settings.OriginalInventory;

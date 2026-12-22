@@ -85,16 +85,6 @@ public sealed class NativeArt
         return list;
     }
 
-    /// <summary>The atlas files the movie's own pictures lie in.</summary>
-    public List<string> AtlasFiles(string movie)
-    {
-        var files = new List<string>();
-        if (ScopesOf(movie) is not [var own, ..]) return files;
-        foreach (int id in own.SubImages.Keys)
-            if (own.AtlasFile(id) is { Length: > 0 } f && !files.Contains(f)) files.Add(f);
-        return files;
-    }
-
     /// <summary>Finds a symbol: by class in the movie (and its libraries), then in the shared movies.</summary>
     public (UiScope Scope, int Id)? Find(string movie, string symbol)
     {

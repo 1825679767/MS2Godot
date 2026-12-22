@@ -100,8 +100,12 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     double glowTime, expandTime;
     bool filled;
 
-    public BagCanvas(BagWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image)
+    Action<string> missing;
+
+    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.</summary>
+    public BagCanvas(BagWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
     {
+        this.missing = missing;
         (this.host, win, this.assets, this.image) = (host, host.Window, assets, image);
         this.art = art;
         (pics, text) = (art.Pictures, art.Text);
@@ -124,6 +128,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         // the newer movie has the slots in a list of its own, which hangs a pixel lower while it has nothing to scroll
         if (pics.PlaceOf(Dialog, "m_item1") is { } first) win.PlaceSlots(first.X, first.Y);
         else if (pics.PlaceOf(Dialog, "m_itemBag") is { } list) win.PlaceSlots(list.X, list.Y, 1);
+        else pics.Fail(Dialog + ": no slots");
         for (int i = 0; i < slots.Length; i++) slots[i] = NewLayer();
         clocks = NewLayer(); glow = NewLayer(); glowAdd = NewLayer(true);
         scrollUp = NewPart(Up, 0, DrawPlain); scrollDown = NewPart(Down, 0, DrawPlain); thumb = NewPart(Thumb, 0, DrawPlain);
@@ -143,6 +148,16 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         Flush();
         filled = true;
         art.EndReads();
+        TellMissing();
+    }
+
+    /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
+    void TellMissing()
+    {
+        if (missing == null || pics.Broken == null) return;
+        var (tell, what) = (missing, pics.Broken);
+        missing = null;
+        Callable.From(() => tell(what)).CallDeferred();
     }
 
     public override void _Notification(int what)
@@ -189,6 +204,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
             Flush();
             Animate(delta);
             LookForLatePictures(delta);
+            TellMissing();
         }
         if (late == 0 && !host.Running && running.Count == 0 && glowFrame < 0 && expandFrame < 0) SetProcess(false);
     }
@@ -744,7 +760,6 @@ public sealed class NativeWindowArt
         var layouts = new NativeArt(assets);
         Pictures = new NativePictures(layouts, movie);
         Text = new TextPainter(assets);
-        if (ask == null) { files = layouts.AtlasFiles(movie); return; }
         Pictures.Prepare(ask);
         files = Pictures.AtlasFiles();      // the pictures of the shared symbols lie in other movies' atlases
     }
@@ -753,14 +768,13 @@ public sealed class NativeWindowArt
     public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask) =>
         Task.Run(() => new NativeWindowArt(assets, movie, ask));
 
-    /// <summary>The art for the window that opens now: the worker's (waited for, or run here when no worker took it yet), else made here.</summary>
-    public static NativeWindowArt Finish(Task<NativeWindowArt> started, UiAssets assets, string movie)
+    /// <summary>The art for the window that opens now: the worker's (waited for, or run here when none took it yet). What kept it
+    /// from being made is thrown; what it lacks is <see cref="NativePictures.Broken"/>.</summary>
+    public static NativeWindowArt Finish(Task<NativeWindowArt> started, UiAssets assets, string movie, Action<NativePictures> ask)
     {
-        NativeWindowArt art = null;
-        if (started != null)
-            try { art = started.GetAwaiter().GetResult(); }
-            catch (Exception e) { GD.PushWarning($"{movie}: its art was not prepared: {e.GetType().Name}: {e.Message}"); }
-        art ??= new NativeWindowArt(assets, movie, null);
+        var art = (started ?? Start(assets, movie, ask)).GetAwaiter().GetResult();
+        foreach (var f in art.files)
+            if (assets.Packs.FindByFileName("Resource/Gfx", f) == null) art.Pictures.Fail("no atlas " + f);
         art.reads = assets.ReadAtlases(art.files, movie);
         return art;
     }
