@@ -331,6 +331,7 @@ public sealed partial class EquipApplier
     {
         public EquipItem Item;
         public readonly List<MeshInstance3D> Meshes = new();
+        public readonly List<(MeshInstance3D Mesh, MeshInstance3D Glow)> SiblingGlows = new();   // its built models' glow twins, which do not hide with their mesh by themselves
         public readonly List<string> Replaces = new();     // part names (sheathed targetnode) of its replace="1" assets
         public readonly List<string> Cuts = new();         // meshes it hides by name (itemmodel cutting)
         public readonly List<string> NodeNames = new();
@@ -1424,6 +1425,13 @@ public sealed partial class EquipApplier
         return list;
     }
 
+    /// <summary>Notes the glow twins of a built model's meshes (<see cref="Part.SiblingGlows"/>).</summary>
+    static void NoteGlows(Part part, List<MeshInstance3D> made)
+    {
+        foreach (var mi in made)
+            if (ModelBuilder.GlowTwinOf(mi) is { } glow) part.SiblingGlows.Add((mi, glow));
+    }
+
     static string NameOf(MeshInstance3D n) => n.HasMeta(MeshMeta) ? (string)n.GetMeta(MeshMeta) : n.Name.ToString();
     static readonly StringName MeshMeta = "mesh";
 
@@ -1447,12 +1455,12 @@ public sealed partial class EquipApplier
         foreach (var part in look.Parts.Values)
             foreach (var n in part.Meshes)
                 if (GodotObject.IsInstanceValid(n))
-                {
                     n.Visible = !cut.Contains((string)n.GetMeta(MeshMeta));
-                    // a built model's glow twin is the mesh's sibling (ModelBuilder.Build) and shows as it does (the client's
-                    // glow click draws the visible set only); a worn mesh's is its child (Attach) and hides with it
-                    if (ModelBuilder.GlowTwinOf(n) is { } twin && twin.GetParent() != n) twin.Visible = n.Visible;
-                }
+        // a built model's glow twin is the mesh's sibling (ModelBuilder.Build) and shows as it does (the client's glow click
+        // draws the visible set only); a worn mesh's is its child (Attach) and hides with it
+        foreach (var part in look.Parts.Values)
+            foreach (var (n, glow) in part.SiblingGlows)
+                if (GodotObject.IsInstanceValid(n) && GodotObject.IsInstanceValid(glow)) glow.Visible = n.Visible;
         Look.FaceTexture.MeshSetsChanged();   // Apply and Reapply end their mesh changes here
     }
 
@@ -2259,8 +2267,8 @@ public sealed partial class EquipApplier
             // hidden and freed with the mesh and draws in the visible set only (a child twin, AddGlowTwin), and fades with the
             // wearer (its NiMaterialProperty alpha, NodeFade.LinkGlow in Attached). A model view's roots are unlightable
             // (SetUnlightable), which the processor skips (FUN_1414cfce0 :96-117): no glow there (AvatarView.ModelViewMask).
-            mb.AddGlowTwin(mi, m, skin, child: true);
-            ModelBuilder.Attached(mi, m, skel, b => ModelBuilder.FindBone(skel, md.Bones[b].FileName ?? md.Bones[b].Name), mb);
+            var glow = mb.AddGlowTwin(mi, m, skin, child: true);
+            ModelBuilder.Attached(mi, m, skel, b => ModelBuilder.FindBone(skel, md.Bones[b].FileName ?? md.Bones[b].Name), mb, glow);
             made.Add(mi);
             part.Picks.Add((mi, m));
         }
@@ -2446,6 +2454,7 @@ public sealed partial class EquipApplier
             catch (Exception ex) { GD.PushWarning($"item {item.Id} controllers: {ex.Message}"); }
         }
         var made = DrawnMeshes(root);
+        NoteGlows(part, made);
         foreach (var mi in made)
         {
             int k = mi.HasMeta(ModelBuilder.MeshIndexMeta) ? (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) : -1;
@@ -3281,6 +3290,7 @@ public sealed partial class EquipApplier
         follows.RemoveAll(f => !GodotObject.IsInstanceValid(f.Player));
         follows.Add(follow);
         var made = DrawnMeshes(root);
+        NoteGlows(part, made);
         foreach (var mi in made) mi.SetMeta("mesh", mi.Name.ToString());
         // ModelBuilder.Build marks each mesh node with its ModelMesh's index (names repeat, and Godot rewrites some)
         foreach (var mi in made)

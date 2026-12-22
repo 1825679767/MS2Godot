@@ -669,8 +669,7 @@ public sealed class ModelBuilder
             }
             // the traced sun leaves out a character's own light (its camera-locked key, in character_lit's traced emission)
             if (PathTracer.Active && LightForm(m) == 0) mi.Layers |= Field.KeyLitLayer;
-            AddGlowTwin(mi, m, skin);
-            Attached(mi, m, skel, b => b, this);
+            Attached(mi, m, skel, b => b, this, AddGlowTwin(mi, m, skin));
         }
 
         var player = new AnimationPlayer { Name = "AnimationPlayer" };
@@ -2217,7 +2216,8 @@ public sealed class ModelBuilder
     /// </summary>
     /// <param name="skelBone">the skeleton's bone index for a bone index of the mesh's model</param>
     /// <param name="builder">makes a chaos light layer's glow pass twin (none: the mesh gets none)</param>
-    public static void Attached(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, System.Func<int, int> skelBone, ModelBuilder builder = null)
+    /// <param name="glow">the mesh's glow pass twin (<see cref="AddGlowTwin"/>), null when it has none</param>
+    public static void Attached(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, System.Func<int, int> skelBone, ModelBuilder builder = null, MeshInstance3D glow = null)
     {
         if (m.Blend != BlendForm.Opaque && !ShadowCullingKeeps(m)) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         else if (m.Blend != BlendForm.Opaque && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off
@@ -2249,7 +2249,7 @@ public sealed class ModelBuilder
             if (m.HasSeqUv)
             {
                 WantSeqUvForm(drawn.Shader);
-                if (GlowTwinOf(mi)?.MaterialOverride is ShaderMaterial gm)
+                if (glow?.MaterialOverride is ShaderMaterial gm)
                     WantSeqUvForm(gm.Shader);
             }
         }
@@ -2268,10 +2268,10 @@ public sealed class ModelBuilder
             if (m.Diffuse == null) mi.SetMeta(NodeFade.Inherit, true);
             // its glow twin: the glow pass reads the same NiMaterialProperty (MS2GlowMaterial, ms2glowmaterial.cpp:30-108),
             // so it fades with the mesh in its blended form
-            if (GlowTwinOf(mi) is { } twin && twin.MaterialOverride is ShaderMaterial gm
+            if (glow?.MaterialOverride is ShaderMaterial gm
                 && GlowFadeForm(gm.Shader, m.ZWrite) is { } glowFade)
             {
-                NodeFade.LinkGlow(mi, twin, m.ZWrite);
+                NodeFade.LinkGlow(mi, glow, m.ZWrite);
                 WantGlowFadeForm(glowFade);
                 // a KF texture transform's SEQ_UV form (ActorSeqEffects) fades in the SEQ_UV fade form
                 if (m.HasSeqUv) WantGlowFadeForm(GlowFadeForm(SeqUvForm(gm.Shader), m.ZWrite));
@@ -2286,7 +2286,7 @@ public sealed class ModelBuilder
         if (Net.ChaosLightEffect.TakesLayer(m) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial chaos && IsCharacterShader(chaos.Shader))
         {
             mi.SetMeta(Net.ChaosLayers.Meta, true);
-            if (builder != null && GlowPass.Wanted && GlowTwinOf(mi) == null)
+            if (builder != null && GlowPass.Wanted && glow == null)
             {
                 mi.SetMeta(Net.ChaosLayers.GlowSource, new Net.ChaosGlowSource(builder, m));
                 // the twin it makes fades with the mesh (NodeFade.LinkGlow): the fade form of its chaos glow material's shader
