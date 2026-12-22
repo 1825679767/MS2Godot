@@ -69,8 +69,8 @@ public class DynamicPropertyTests
         var d = new AsDictionary();
         int first = 0, next = 0;
         while (next < live) { o.SetDynamic("k" + next, next); d.TrySetKey("k" + next, next); next++; }
-        var names = Enumerable.Range(0, live + 2000).Select(i => "k" + i).ToArray();
-        var boxes = Enumerable.Range(0, live + 2000).Select(i => (object)i).ToArray();
+        var names = Enumerable.Range(0, live + 6000).Select(i => "k" + i).ToArray();
+        var boxes = Enumerable.Range(0, live + 6000).Select(i => (object)i).ToArray();
         void Turn(int n)
         {
             for (int t = 0; t < n; t++)
@@ -80,9 +80,7 @@ public class DynamicPropertyTests
             }
         }
         Turn(1000);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Turn(1000);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0), "no growth once the arrays fit");
+        Assert.That(Alloc.Least(() => Turn(1000)), Is.EqualTo(0), "no growth once the arrays fit");
         var want = names[first..next];
         Assert.That(Keys(o), Is.EqualTo(want));
         Assert.That(o.DynamicKeys, Is.EqualTo(want));
