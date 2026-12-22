@@ -672,7 +672,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     {
         var text = Strings?.Text(id) ?? "";
         if (text.Length == 0) return text;
-        return Model.Tables.ReservedWords.ReplaceValueWords(text, Model.HasLocalPlayer ? Model.Player.Name : null);
+        return Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
     }
 
     /// <summary>GetGuideVoice (@0x14195c0e0): the id's voice file; "" without it.</summary>

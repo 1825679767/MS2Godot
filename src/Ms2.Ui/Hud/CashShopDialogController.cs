@@ -460,7 +460,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
             if (row.Flags != 0 || string.IsNullOrEmpty(row.SenderName)) continue;
             var gift = Item.Create(Model.Tables.Items, row.Data.ItemId, 1);
             if (gift == null) continue;
-            string text = ClientFormat.Format(TextId(GiftAcceptStringId) ?? "", row.SenderName, row.GiftMessage ?? "");
+            string text = ClientFormat.Format(TextId(GiftAcceptStringId) ?? "", Model.ShownName(row.SenderName), row.GiftMessage ?? "");
             var box = MessageBoxQueue.Create(GiftAcceptBoxType, text, null, "");
             gift.SetCountClamped(1);
             box.SetItemEntry(gift, new ItemTooltip(Model, 0).Name(gift), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
@@ -836,7 +836,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         // uicashshopdialog.cpp:1187-1199: type 0x11 with EnterAllowed=false, SetItemById and Yes/No labels (0x477, 0x478)
         string giftMsg = ClientFormat.Format(TextId(GiftConfirmStringId) ?? "", recipient);
         if (Model?.Tables != null)
-            giftMsg = Model.Tables.ReservedWords.ReplaceValueWords(giftMsg, Model.HasLocalPlayer ? Model.Player.Name : null);
+            giftMsg = Model.Tables.ReservedWords.ReplaceValueWords(giftMsg, Model.ShownSelfName);
         var confirm = new MessageBoxData(0x11)
         {
             Msg = giftMsg,

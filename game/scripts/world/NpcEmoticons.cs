@@ -278,7 +278,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             Talking = () => talk?.TalkingNpc != null,
             Status = () => GameOptions.Current.StatusOption,
             Common = tables.Common,
-            ReplaceValueWords = t => tables.ReservedWords.ReplaceValueWords(t, Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name),
+            ReplaceValueWords = t => tables.ReservedWords.ReplaceValueWords(t, StreamerView.ShownOwnName(Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name)),
             SpeakerTurn = actor => { if (actor.IsMyPc && Viewer is Player p && IsInstanceValid(p)) p.OnChatSpeak(); },
             StreamerMode = static () => Settings.StreamerMode,
         };
@@ -441,7 +441,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         if (b == null) return;
         ChatBalloonController.Keep(b);
         ChatBalloonController.SetText(b, tables?.ReservedWords.ReplaceValueWords(text ?? "",
-            Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name) ?? "");
+            StreamerView.ShownOwnName(Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name)) ?? "");
         balloons.Start(b);
     }
 

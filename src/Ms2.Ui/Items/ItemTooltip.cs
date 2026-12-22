@@ -249,7 +249,7 @@ public sealed partial class ItemTooltip
             return;
         }
         string text = Tables.ItemDescription(d.Id, "tooltipDescription");
-        Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(text, model.HasLocalPlayer ? model.Player.Name : null);
+        Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(text, model.ShownSelfName);
     }
 
     /// <summary>

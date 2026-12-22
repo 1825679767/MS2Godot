@@ -1867,7 +1867,7 @@ public partial class HudScene : Node, IUiStageHost
             // OnCheckCharNameResult (scenestategame.cpp:4698): the name change's used-name box or its confirm
             Action<Ms2.Net.Packets.CheckCharNameResult> onCharName = r =>
             {
-                var box = Ms2.Ui.CharNameChange.ResultBox(r.Used, r.ItemUid, r.Name, hudModel.HasLocalPlayer ? hudModel.Player.Name : null, hudModel.Tables.Common);
+                var box = Ms2.Ui.CharNameChange.ResultBox(r.Used, r.ItemUid, r.Name, hudModel.ShownSelfName, hudModel.Tables.Common);
                 if (box == null) return;
                 if (!r.Used) Ms2.Ui.Hud.MessageBoxQueue.Next();     // FUN_14151f200
                 Ms2.Ui.Hud.MessageBoxQueue.Show(box);
@@ -1898,7 +1898,7 @@ public partial class HudScene : Node, IUiStageHost
             unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
-                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));
+                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
             unwatchNotices = () => live.Notice -= onNotice;
@@ -2071,7 +2071,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             Tables = hudModel.Tables,
             Trigger = hudModel.Tables.TriggerStrings,
-            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.ShownSelfName),
             Language = lang,                    // DAT_143ab0250: "KR", or SetLanguage (localepath.cpp:577) for "-language"
             ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             ShowMessage = (t, type, option) => SystemText?.ShowMessage(t, type, option),

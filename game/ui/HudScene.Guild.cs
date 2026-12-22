@@ -204,7 +204,7 @@ public partial class HudScene
                 EffectIcon = (id, lv) => t.Additional.GetLevel(id, lv)?.Icon,   // SkillDataTableCli::FUN_140aafef0, GetIcon
                 DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex()),   // FUN_14083bdc0(time, true, "/", ":")
                 TimeSpanText = sec => Ms2.Ui.Hud.BuffTooltip.FormatTimeSpan(t, sec, true, true, true, false),
-                ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+                ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
                 PlayerCharId = () => hudModel.HasLocalPlayer ? Ms2Godot.Net.LiveSession.Instance?.CharacterId : null,
                 ImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
                 GuildMarkPath = (id, code) => Ms2Godot.Net.ProfileImageService.Marks.Path(id, code, ""),   // FUN_141029590(id, code, "", "")

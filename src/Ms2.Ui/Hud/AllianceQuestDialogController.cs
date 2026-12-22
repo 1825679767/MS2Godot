@@ -195,7 +195,7 @@ public sealed class AllianceQuestDialogController : UiController
             text = page.Text == null ? "" : ScriptText?.Invoke(page.Text) ?? page.Text;
             if (text.Length > 0 && Model?.Tables is { } tables)
                 text = tables.ReservedWords.ReplaceValueWords(text,
-                    Model.HasLocalPlayer ? Model.Player.Name : null,
+                    Model.ShownSelfName,
                     Model.HasLocalPlayer ? Model.Player.Gender : null);
             if (!string.IsNullOrEmpty(page.VoiceId) && Model.HasLocalPlayer) PlayVoice?.Invoke(page.VoiceId);
         }

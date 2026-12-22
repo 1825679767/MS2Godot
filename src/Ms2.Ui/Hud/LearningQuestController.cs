@@ -311,7 +311,7 @@ public sealed class LearningQuestController : UiController
         if (Host.Child("m_name") is { } nameField)
         {
             string text = ClientFormat.Format(Model.Tables.Common("s_learning_quest_name") ?? "", categoryName);
-            text = Model.Tables.ReservedWords.ReplaceValueWords(text, Model.HasLocalPlayer ? Pc.Name : null);
+            text = Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
             Host.Set(nameField, "text", text);                         // SetTextW
         }
         if (Host.Child("m_ok") is { } ok)

@@ -153,7 +153,7 @@ public partial class HudScene
         {
             ChatLine = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.AddSystemLine(text, kind); },
             Sound = key => FieldAudio.Instance?.PlayUi(key),
-            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
             Common = id => t.Common(id),
             MyName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
         };

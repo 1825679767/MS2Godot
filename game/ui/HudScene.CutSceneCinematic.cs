@@ -78,9 +78,9 @@ public partial class HudScene
             if (string.IsNullOrEmpty(s)) return "";
             var text = s.Contains('$') ? t.TriggerStrings.GetString(s) ?? s : s;
             text = text.Replace("\\n", "\n");
-            return t.ReservedWords.ReplaceValueWords(t.ReservedWords.ReplaceObjectWords(text), hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+            return t.ReservedWords.ReplaceValueWords(t.ReservedWords.ReplaceObjectWords(text), hudModel.ShownSelfName);
         };
-        cine.TextFilter = s => t.NpcAiStrings.GetString(s, text => t.ReservedWords.ReplaceValueWords(text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));
+        cine.TextFilter = s => t.NpcAiStrings.GetString(s, text => t.ReservedWords.ReplaceValueWords(text, hudModel.ShownSelfName));
         cine.Clock = () => (long)Time.GetTicksMsec();
         // CEffectService::PlayTriggerVoice and FUN_141909880's length: the local player's gender and job group (PC::GetGender,
         // GetJobGroupId), both from VoiceSelf; no local player gives no length (the talk keeps its packet duration) and no voice
@@ -88,7 +88,7 @@ public partial class HudScene
         cine.StopVoice = play => Ms2Godot.FieldAudio.Instance?.StopTriggerVoice(play);
         cine.SoundLength = key => VoiceSelf() is { } me ? Ms2Godot.FieldAudio.Instance?.TriggerVoiceLength(key, me.Gender, me.JobGroup) ?? 0 : 0;
         cine.SpeakFrom(t);
-        cine.PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
+        cine.PlayerName = () => hudModel.ShownSelfName;
         cine.SendTrigger = live.SendCinematicSkipTrigger;
         cine.ShowSkipBox = (key, answer) =>
             MessageBoxQueue.ShowWithCallback(t.Common(key) ?? "", 1, (button, _) => { answer(button); return true; });

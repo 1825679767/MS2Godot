@@ -92,7 +92,7 @@ public partial class HudScene
             FindNpc = id => live.TalkNpcs.FirstOrDefault(x => x.ObjectId == id) is { } n ? new MaidNpc(n.Row, n.MaidUid) : null,
             Book = () => live.Maids,
             ServerTime = MasteryNow,
-            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
             DebugMode = () => Ms2.Ui.InputKeyHandler.DebugMode,
             Send = live.SendTalk,
             Notice = id => SystemNoticeText(t.Common(id) ?? ""),

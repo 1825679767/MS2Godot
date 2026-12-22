@@ -70,7 +70,7 @@ public partial class HudScene
             FindNpc = id => live.TalkNpcs.FirstOrDefault(x => x.ObjectId == id) is { } n ? new MaidNpc(n.Row, n.MaidUid) : null,
             Book = () => live.Maids,
             ServerTime = MasteryNow,
-            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
             Checker = () => homeNameChecker ??= WindowTables.Checker(assets.Packs, assets.Language),
             Send = live.SendTalk,
             TalkWindow = () => World.NpcTalk.Current is { } talk ? (talk.LowerCutGlobalY, talk.IllustGlobalX) : null,
