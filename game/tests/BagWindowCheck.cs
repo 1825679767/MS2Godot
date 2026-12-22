@@ -206,6 +206,8 @@ public partial class BagWindowDriver : Node
             Check(got.Quads.SequenceEqual(want.Quads) && got.Texts.Count == want.Texts.Count && got.Left.SequenceEqual(want.Left) && got.Cut == want.Cut, "prepared picture differs: " + name);
         }
         GD.Print("bag window: left out: " + string.Join("; ", pics.Missing));
+        GD.Print("bag window: atlases kept: " + string.Join("; ", pics.AtlasFiles().Select(f =>
+            Field<UiAssets>("assets").Atlas(f) is ImageTexture t ? $"{f} {t.GetWidth()}x{t.GetHeight()} {t.GetFormat()}" : f)));
         GD.Print($"bag window: {compared} prepared pictures ({quads} pieces) equal the main thread's, {pics.Late.Count} made at the open");
         Check(compared > 100 && quads > 100, $"few pictures compared: {compared}");
     }
