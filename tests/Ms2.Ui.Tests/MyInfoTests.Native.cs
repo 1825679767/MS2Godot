@@ -353,4 +353,46 @@ public partial class MyInfoTests
         }
         Assert.That((Shown(true), Shown(false)), Is.EqualTo(("1234", "-")));
     }
+
+    /// <summary>Every row of the stat page, the stat points and the scores of every job read the same in both windows.</summary>
+    [Test, GameData]
+    public void EveryStatOfEveryJobReadsAsInTheMovie()
+    {
+        Packs();
+        foreach (int job in new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120 })
+        {
+            var me = UiFixture.Character();
+            me.User.JobCode = job; me.User.Job = job * 10;
+            var stats = Enumerable.Range(0, PlayerStat.Total).ToDictionary(i => (byte)i, i => new long[] { 1000 + 37 * i, i % 3 == 0 ? 1200 : 900, 1000 + 41 * i });
+            me.Apply(new PlayerStat(1, stats));
+            var (h, _, _, _) = Load(c => c.Record = () => me.ToPcInfo(0));
+            var (n, _, _, _) = LoadNative(c => { c.Record = () => me.ToPcInfo(0); c.StatPoints = me.StatPoints; });
+            var w = n.Window;
+            string Text(object of, string field) => Rt.ToString(h.Get(h.Get(of, field), "text"));
+            Assert.Multiple(() =>
+            {
+                var manager = h.Child("m_statLabelManager");
+                int cells = 0;
+                for (int g = 0; g < 3; g++)
+                {
+                    var group = h.Invoke(manager, "getChildAt", g);
+                    for (int i = 0; i < (int)Rt.ToNumber(h.Get(group, "numChildren")) - 1; i++, cells++)
+                    {
+                        var cell = h.Invoke(group, "getChildAt", i + 1);
+                        var row = w.Stats.Single(s => s.Group == g && s.Index == i);
+                        Assert.That((row.Name, row.Value), Is.EqualTo((Text(cell, "m_statName"), Text(cell, "m_statValue"))), $"job {job} row {g}.{i}");
+                    }
+                }
+                Assert.That(w.Stats, Has.Count.EqualTo(cells));
+                for (int i = 0; i < CharacterWindow.PointRows; i++)
+                {
+                    var row = h.Child("m_statPoint" + (i + 1));
+                    Assert.That((w.Point(i).Name, w.Point(i).Value), Is.EqualTo((Text(row, "m_Label"), Text(row, "m_point"))), $"job {job} point {i}");
+                }
+                Assert.That((w.Attack.Value, w.Defense.Value, w.ItemLevel.Value),
+                    Is.EqualTo((Text(h.Child("m_attackInfo"), "value"), Text(h.Child("m_defenseInfo"), "value"), Text(h.Child("m_itemLevelInfo"), "value"))), $"job {job} scores");
+                Assert.That(w.JobName, Is.EqualTo(Rt.ToString(h.Get(h.Child("m_job"), "text"))), $"job {job}");
+            });
+        }
+    }
 }
