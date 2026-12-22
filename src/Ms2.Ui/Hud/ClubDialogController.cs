@@ -169,7 +169,7 @@ public sealed class ClubDialogController : UiController
             if (args != null && args.Length > 2)
             {
                 float x = (float)Rt.ToNumber(args[0]), y = (float)Rt.ToNumber(args[1]);
-                if (Book?.GetClub(clubId)?.FindMember(Rt.ToString(args[2]) ?? "") is { } member) MemberPopupRequested?.Invoke(x, y, member);
+                if (Book?.GetClub(clubId)?.FindMember(RealName(Rt.ToString(args[2]))) is { } member) MemberPopupRequested?.Invoke(x, y, member);
                 return true;
             }
         }
@@ -306,7 +306,7 @@ public sealed class ClubDialogController : UiController
         return new (string, object)[]
         {
             ("master", master),
-            ("name", Ms2.Formats.Options.StreamerMode.PlayerName(info.Name, isMe, sm)),
+            ("name", ShownName(info.Name, isMe)),
             ("info", ClientFormat.Format(Common(0x360), (ushort)info.Level, JobName(info.Job))),
             ("location", location),
             ("profileImage", ProfileImagePath(info.CharacterId, info.Picture)),

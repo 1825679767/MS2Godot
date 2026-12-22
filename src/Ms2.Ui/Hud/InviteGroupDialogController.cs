@@ -95,7 +95,7 @@ public sealed class InviteGroupDialogController : ModalDialogController
     {
         if (string.Equals(name, "OnInvite", StringComparison.OrdinalIgnoreCase))
         {
-            if (args.Length > 0) browser.Book.Invite(GroupId, Rt.ToString(args[0]));
+            if (args.Length > 0) browser.Book.Invite(GroupId, Host?.Model?.StreamerNames.Real(Rt.ToString(args[0]), false) ?? Rt.ToString(args[0]));
             return true;
         }
         if (string.Equals(name, "OnChangeUserCount", StringComparison.OrdinalIgnoreCase))
@@ -196,7 +196,7 @@ public sealed class InviteGroupDialogController : ModalDialogController
             if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
             foreach (var e in entries)
                 if (e.Kind != 0 && Host.Get(list, "dataProvider") is AsObject p)
-                    Host.Invoke(p, "push", Host.Obj(("online", e.Kind), ("iconPath", e.Image), ("characterName", e.Name), ("levelAndJobName", e.Info)));
+                    Host.Invoke(p, "push", Host.Obj(("online", e.Kind), ("iconPath", e.Image), ("characterName", ShownName(e.Name, false)), ("levelAndJobName", e.Info)));
             int count = Host.Get(list, "dataProvider") is AsObject d ? (int)Rt.ToNumber(Host.Get(d, "length")) : 0;
             Host.Set(list, "rowCount", (uint)(count > 8 ? 8 : count));
             Host.Invoke(list, "invalidate");
@@ -214,6 +214,11 @@ public sealed class InviteGroupDialogController : ModalDialogController
     {
         if (IsClosed) return;
         RefreshUserList();
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity != null) RefreshUserList();
     }
 
     AsObject Child(string name) => Host?.Entity == null ? null : Host.Child(name) as AsObject;

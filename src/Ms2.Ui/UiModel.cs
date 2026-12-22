@@ -219,6 +219,9 @@ public sealed class UiModel
     /// <summary>Shared streamer-mode switch inherited by child models so every HUD surface reads one source of truth.</summary>
     public Func<bool> StreamerMode;
     public bool IsStreamerMode => StreamerMode?.Invoke() ?? localPlayerOf?.IsStreamerMode ?? false;
+    readonly StreamerNames streamerNames = new();
+    /// <summary>The player labels of streamer mode, one set for a model and its child models.</summary>
+    public StreamerNames StreamerNames => localPlayerOf?.StreamerNames ?? streamerNames;
 
     /// <summary>Opt-in magnetic edge snapping for dragged dialogs (default off, bypassed while holding Alt).</summary>
     public Func<bool> WindowEdgeSnap;
