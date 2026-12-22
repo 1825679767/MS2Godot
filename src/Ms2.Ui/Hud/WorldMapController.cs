@@ -770,7 +770,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             if (m.Offline || m.User.Channel == 0 || m.User.CharacterId == self) continue;
             uint field = (uint)m.User.CurrentMapId;
             if (!partyIcons.TryGetValue(field, out var list)) partyIcons[field] = list = new();
-            list.Add((Fill(Common("s_worldmap_tooltip_party"), m.User.Name), ChannelLine(m.User.Channel)));
+            list.Add((Fill(Common("s_worldmap_tooltip_party"), ShownName(m.User.Name, false)), MemberChannelLine(m.User.Channel)));
         }
     }
 
@@ -795,7 +795,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             if (b.Channel == 0) continue;
             uint field = (uint)b.MapId;
             if (!buddyIcons.TryGetValue(field, out var list)) buddyIcons[field] = list = new();
-            list.Add((Fill(Common("s_worldmap_tooltip_friend"), b.Name), ChannelLine(b.Channel)));
+            list.Add((Fill(Common("s_worldmap_tooltip_friend"), ShownName(b.Name, false)), MemberChannelLine(b.Channel)));
         }
     }
 
@@ -810,7 +810,22 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>FUN_141b621d0 @0x141b621d0: BlockFormat(0x71b, channel) for the current channel, else (0x71c, channel).</summary>
     string ChannelLine(int channel) =>
-        Fill(Common(channel == CurrentChannel() ? "s_worldmap_tooltip_channel_enabled" : "s_worldmap_tooltip_channel_disabled"), channel);
+        Fill(Common(channel == CurrentChannel() && !IsStreamerMode ? "s_worldmap_tooltip_channel_enabled" : "s_worldmap_tooltip_channel_disabled"), channel);
+
+    /// <summary>The channel line of a member's or friend's icon; streamer mode hides which channel they are in. The lines of a boss or a
+    /// ranking name channels nobody is in, so they keep the number and only lose the mark of the current one.</summary>
+    string MemberChannelLine(int channel) => IsStreamerMode ? Fill(Common("s_worldmap_tooltip_channel_disabled"), "?") : ChannelLine(channel);
+
+    /// <summary>The names and channels of the tiles again, for the mode as it now is.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null || IsClosed) return;
+        partyIcons.Clear();
+        buddyIcons.Clear();
+        AddPartyMemberIcons();
+        AddBuddyIcons();
+        BuildWorldTiles();
+    }
 
     /// <summary>FUN_141b5e9e0 @0x141b5e9e0 (:2041): the tile's party and partyChannel arrays.</summary>
     void PartyMembers(uint field, Dictionary<string, object> o)
@@ -890,8 +905,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         // FUN_141b5d4b0 (uiworldmapdialog.cpp:1879-1892): common string 0x72c, and the gate's field line under it
         uint gateField = TileShadowGate(t.FieldId);
         o["shadowgate"] = gateField == 0 ? "" : Common("s_worldmap_tooltip_shadowgate") + "\n" + ShadowGateLine(gateField);
-        o["mypc"] = field == t.FieldId && world == t.World ? Fill(Common("s_worldmap_tooltip_myname"), PlayerName) : "";   // 0x70e
-        string house = Fill(Common("s_worldmap_tooltip_myhome"), HomeAddress);    // 0x70f
+        o["mypc"] = field == t.FieldId && world == t.World ? Fill(Common("s_worldmap_tooltip_myname"), ShownName(PlayerName, true)) : "";   // 0x70e
+        string house = Fill(Common("s_worldmap_tooltip_myhome"), ShownAddress(HomeAddress));    // 0x70f
         o["myhouse"] = HomeField != 0 && ParentFieldId(HomeField) == t.FieldId ? house : "";
         o["index"] = t.Index;
         o["town"] = t.Town;
@@ -942,7 +957,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>The "s_worldmap_tooltip_shadowgate_field" line for the target field, its value words replaced
     /// (worldmapmanager.cpp:1063-1065, :1318-1320; uiworldmapdialog.cpp:1885-1886).</summary>
     string ShadowGateLine(uint target) =>
-        Model.Tables.ReservedWords.ReplaceValueWords(Fill(Common("s_worldmap_tooltip_shadowgate_field"), MapName(target)), PlayerName);
+        Model.Tables.ReservedWords.ReplaceValueWords(Fill(Common("s_worldmap_tooltip_shadowgate_field"), MapName(target)), ShownName(PlayerName, true));
 
     /// <summary>
     /// The shadow gate of a tile (WorldMapManager::BuildWorldTiles, worldmapmanager.cpp:451-473, m_54 / m_58): the last npc
