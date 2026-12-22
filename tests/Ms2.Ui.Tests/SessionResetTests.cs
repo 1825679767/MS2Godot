@@ -268,6 +268,7 @@ public class SessionResetTests
         ["glideEffectScope"] = "field-scoped glide effect scope dropped on field leave",
         ["ownSetFxScope"] = "field-scoped set-effect scope dropped on field leave",
         ["swimDashEffectScope"] = "field-scoped swim-dash effect scope dropped on field leave",
+        ["ownTalkEffectScope"] = "field-scoped talk result effect scope dropped when the talk state is left",
         ["buffEffects"] = "field-scoped FieldBuffEffects replaced on OnFieldBuilt",
         ["portalAction"] = "field-scoped PortalAction cleared on LeaveGame",
         ["reactors"] = "field-scoped FieldReactors replaced on OnFieldBuilt",
