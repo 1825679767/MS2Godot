@@ -534,7 +534,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         {
             if ((uint)info.Title > 0)
             {
-                Host.Invoke(dp, "push", Host.Obj(("label", Model.Tables.TitleName(info.Title))));
+                Host.Invoke(dp, "push", Host.Obj(("label", Model.Tables.TitleName(info.Title, info.Gender))));
                 Host.Set(menu, "selectedIndex", 0);
             }
             Host.Set(menu, "enabled", false);
@@ -550,7 +550,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (!info.IsLocal)
         {
             bool any = (uint)info.Title > 0;
-            if (any) rows.Add(new((uint)info.Title, Model.Tables.TitleName(info.Title)));
+            if (any) rows.Add(new((uint)info.Title, Model.Tables.TitleName(info.Title, info.Gender)));
             Native.SetTitles(rows, any ? 0 : -1, 1, false);
             return;
         }

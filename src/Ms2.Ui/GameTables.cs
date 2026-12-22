@@ -585,9 +585,11 @@ public sealed partial class GameTables
     public string StatName(int stat) => (uint)stat < 0x23 && statNames.TryGetValue(stat, out var n) ? n : "";
     /// <summary>GetSATypeName (itemsocketsystemutil.cpp:2132): the special ability's common text (SpecialAbilityInfo m_strName).</summary>
     public string SpecialAbilityName(int type) => specialNames.TryGetValue(type, out var n) ? n : "";
-    /// <summary>CStringTable::FUN_141811980(0x16, id): the title name (table/string.xml 22 = titleName), "" when unknown. The
-    /// reserved word tokens (CReservedWordTable::ReplaceTokensForPc / ForGender, util.cpp:1439) are not replaced.</summary>
-    public string TitleName(int id) => titleNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? n : "";
+    /// <summary>CStringTable::FUN_141811980(0x16, id): the title name (table/string.xml 22 = titleName), "" when unknown, its
+    /// "$male:..,female:..$" words in the form of <paramref name="gender"/>, the title's player (FUN_141b720b0 of a PC and
+    /// FUN_141b72150 of a gender, util.cpp:1439-1456). Null is the local player (Rw_GenderOf of no PC, reservedwordtable.cpp:862).</summary>
+    public string TitleName(int id, int? gender = null) => titleNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null
+        ? n.Contains('$') ? ReservedWords.GenderWords(n, gender ?? ReservedWords.LocalPlayerGender?.Invoke()) : n : "";
 
     static (float, float, float) Unpack(uint c) => (((c >> 16) & 0xff) / 255f, ((c >> 8) & 0xff) / 255f, (c & 0xff) / 255f);
     static uint Rgb((float r, float g, float b) c)

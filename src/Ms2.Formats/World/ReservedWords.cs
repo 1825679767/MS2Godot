@@ -200,6 +200,22 @@ public sealed class ReservedWords
         return pick;
     }
 
+    /// <summary>ReplaceTokensForPc / ReplaceTokensForGender (@0x1416fbda0, reservedwordtable.cpp:332-375): every "$...$" of
+    /// the text becomes its form for the gender (<see cref="Gender"/>), also one that is no gender word: its key test is
+    /// always true. A null gender (no player) leaves nothing of them.</summary>
+    public static string GenderWords(string s, int? gender)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        int pos;
+        while ((pos = s.IndexOf('$')) != -1)
+        {
+            int end = s.IndexOf('$', pos + 1);
+            if (end == -1) break;
+            s = string.Concat(s.AsSpan(0, pos), Gender(s.Substring(pos, end - pos + 1), gender), s.AsSpan(end + 1));
+        }
+        return s;
+    }
+
     /// <summary>FUN_1416fc320: the scan over the text with one word map.</summary>
     public static string Replace(string s, IReadOnlyDictionary<string, Word> words)
     {

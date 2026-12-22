@@ -10,6 +10,7 @@ namespace Ms2Godot.Tests;
 /// StringFormat("{0} {1}", FUN_141b720b0(title), name), UINameTag::Entity::FUN_141a5ff60, uinametag.cpp:477-478):
 /// - a player added with a title shows "{title} {name}", one without shows the name alone;
 /// - UserEnv mode 1 (PC::FUN_141661c70, pc.cpp:2651, then FUN_141a60f00's refresh) sets a new title, and title 0 takes it off;
+/// - a title with "$male:..,female:..$" words takes the form of the tag's player;
 /// - a root with no tag is not changed (false).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -29,14 +30,14 @@ public partial class NameTagTitleCheck : Node3D
         Check(second != 0, "no two titles with names");
         string t1 = tables.TitleName(first), t2 = tables.TitleName(second);
 
-        Node3D Add(string name, int title, int objectId)
+        Node3D Add(string name, int title, int objectId, byte gender = 0)
         {
             var root = new Node3D { Name = name }; var model = new Node3D { Name = "Model" };
             AddChild(root); root.AddChild(model);
             tags.AddPc(root, model, "Model", new FieldAddUser
             {
                 ObjectId = objectId, Title = title,
-                User = new UserBlock { CharacterId = objectId * 10, Name = name, Level = 50 },
+                User = new UserBlock { CharacterId = objectId * 10, Name = name, Level = 50, Gender = gender },
             }, false);
             return root;
         }
@@ -48,11 +49,21 @@ public partial class NameTagTitleCheck : Node3D
         Check(tags.SetTitle(a, second) && tags.ShownName(a) == t2 + " A", $"a title changed shows '{tags.ShownName(a)}'");
         Check(tags.SetTitle(a, 0) && tags.ShownName(a) == "A", $"a title taken off shows '{tags.ShownName(a)}'");
         Check(tags.SetTitle(b, 0x7ffffffe) && tags.ShownName(b) == "B", $"a title id with no name shows '{tags.ShownName(b)}'");
+        int formed = 0;
+        for (int id = 10000001; id < 10005000 && formed == 0; id++) if (tables.TitleName(id, 0) != tables.TitleName(id, 1)) formed = id;
+        if (formed != 0)
+            foreach (byte g in new byte[] { 0, 1 })
+            {
+                var c = Add("C", g == 0 ? formed : 0, 3 + g, g);
+                if (g == 1) tags.SetTitle(c, formed);
+                string want = tables.TitleName(formed, g);
+                Check(want.Length > 0 && !want.Contains('$') && tags.ShownName(c) == want + " C", $"title {formed} on gender {g} shows '{tags.ShownName(c)}'");
+            }
         var stray = new Node3D();
         Check(!tags.SetTitle(stray, first), "a root with no tag was changed");
         stray.Free();
 
-        GD.Print($"name tag title: titles {first} / {second}");
+        GD.Print($"name tag title: titles {first} / {second} / {formed}");
         GD.Print($"name tag title: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

@@ -30,7 +30,13 @@ public partial class MyInfoTests
         return packs;
     }
 
-    static UiModel NewModel() => new(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f) };
+    [ThreadStatic] static int localGender;     // the local player's, for the "$male:..,female:..$" words; the data sets run side by side
+    static UiModel NewModel()
+    {
+        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f) };
+        model.Tables.ReservedWords.LocalPlayerGender = () => localGender;
+        return model;
+    }
 
     static (UiHost, MyInfoController, MyCharacter, List<string>) Load(Action<MyInfoController> setup = null,
                                                                        Func<MyCharacter, MyInfoController> make = null)

@@ -52,6 +52,44 @@ public partial class MyInfoTests
         });
     }
 
+    /// <summary>Title names with "$male:..,female:..$" words: the own list takes the local player's form (FUN_141b720b0 of no
+    /// PC), another player's line the record's (FUN_141b72150, uipcinfodialog.cpp:1242), in both forms of the window.</summary>
+    [Test, GameData]
+    public void ATitleNameTakesTheFormOfItsPlayer()
+    {
+        Packs();
+        var tables = NewModel().Tables;
+        int id = Enumerable.Range(10000001, 5000).FirstOrDefault(i => tables.TitleName(i, 0) != tables.TitleName(i, 1));
+        Assert.That(id, Is.Not.Zero, "a title with two forms");
+        string[] form = { tables.TitleName(id, 0), tables.TitleName(id, 1) };
+        Assert.That(form, Has.None.Contains("$").And.None.Empty);
+        foreach (int gender in new[] { 0, 1 })
+            foreach (bool local in new[] { true, false })
+            {
+                PcInfo Record(MyCharacter me)
+                {
+                    me.Titles.Clear(); me.Titles.Add((uint)id); me.Title = id;
+                    var r = me.ToPcInfo(0);
+                    r.IsLocal = local; r.Gender = (byte)gender;
+                    return r;
+                }
+                // the local player is of the other gender when the window shows somebody else
+                void Set(MyInfoController c, MyCharacter me) { var r = Record(me); c.Record = () => r; }
+                localGender = local ? gender : 1 - gender;
+                try
+                {
+                    var me = UiFixture.Character();
+                    var (n, _, _, _) = LoadNative(x => Set(x, me), !local);
+                    Assert.That(n.Window.TitleText, Is.EqualTo(form[gender]), $"native, gender {gender}, local {local}");
+                    var (h, _, _, errors) = Load(null, m => { var c = new MyInfoController { PcInfoDialog = !local, StatPoints = m.StatPoints }; Set(c, m); return c; });
+                    Assert.That(errors, Is.Empty);
+                    var menu = h.Child("m_title");
+                    Assert.That(Rt.ToString(h.Get(h.Invoke(h.Get(menu, "dataProvider"), "requestItemAt", h.Get(menu, "selectedIndex")), "label")), Is.EqualTo(form[gender]), $"movie, gender {gender}, local {local}");
+                }
+                finally { localGender = 0; }
+            }
+    }
+
     [Test, GameData]
     public void TheNativeWindowShowsWhatTheMovieShows()
     {
