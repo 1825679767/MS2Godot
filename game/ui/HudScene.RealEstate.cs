@@ -102,7 +102,7 @@ public partial class HudScene
     {
         var live = Net.LiveSession.Instance;
         if (live == null || !hudModel.HasLocalPlayer) return;
-        if (live.Home.Info is not { HomeId: not 0 } info || (info.Field20 == 0 && info.Field24 == 0)) return;
+        if (live.Home.Info is not { HomeExpiry: not 0 } info || (info.Field20 == 0 && info.Field24 == 0)) return;
         ToggleRealEstate(info.Field24, info.Field20);
     }
 

@@ -125,8 +125,8 @@ public partial class DisplayKeepDriver : Node
         if (!await Until(() => login.Options is { IsOpen: true, Movie: not null } o && o.Host.Movie?.Host?.Entity != null, 600)) { Done("OnGameOption opened no options dialog"); return; }
         await Frames(30);
         var opts = login.Options;
-        if (opts.Dialog.Tab != 6) { Done($"the options opened tab {opts.Dialog.Tab}, not graphics"); return; }
-        var page = (GraphicOptionPage)opts.Dialog.GetPageByIndex(6);
+        if (opts.Dialog.Tab != opts.Dialog.MovieIndex(6)) { Done($"the options opened tab {opts.Dialog.Tab}, not graphics"); return; }
+        var page = (GraphicOptionPage)opts.Dialog.GetPageByIndex(opts.Dialog.Tab);
         var movie = opts.Host.Movie;
         if (page.PendingRevert != null) Fail("a revert is pending before any change");
         Shot("02_options.png");

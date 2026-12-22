@@ -35,6 +35,10 @@ public interface IRemotePc : ISkillMotionOwner
     /// flags): until the next move the body touches nothing, so it is not on the ground.</summary>
     void ClearHits();
     void StartJump(float height, Vector3 dir, float speed);
+    /// <summary>The running jump's and fall's clocks go back by <paramref name="s"/> seconds (at most to their start), so the
+    /// next move takes that time again (<see cref="RemotePcStates.Sparse"/>'s records). Not the client's: its records are never
+    /// taken to be old.</summary>
+    void RewindAir(float s) { }
     /// <summary>GameObjectController::SetKVelocity (units/s).</summary>
     void SetVelocity(Vector3 v);
     /// <summary>PCBase::vfunc_68's controller part (pcbase.cpp:1763-1862): gravity, the move and the world box, by
@@ -1019,6 +1023,7 @@ public sealed class RemotePcStates
     {
         FlushHeld();                             // the held records came before this packet (playout)
         smooth.Clear();                              // the rider is drawn on the seat
+        early = null;                                // its record comes as the mount's, if at all
         Ridee = ridee;
         ServerState(StateRide, hp, hpMax);
     }
@@ -1029,6 +1034,7 @@ public sealed class RemotePcStates
     {
         FlushHeld();                             // the held records came before this packet (playout)
         Ridee = null;
+        early = null;
         ServerState(ground ? StateIdle : StateFall, hp, hpMax);
     }
 
@@ -1100,6 +1106,8 @@ public sealed class RemotePcStates
     HeldRecord[] held;
     int heldCount;
     double lastStamp = double.NegativeInfinity; float lastRecordTime, lastDt;
+    int entries;                                  // the states entered so far (ChangeState)
+    bool catching;                                // a record's age is being caught up: Correct puts the PC on the record
     bool lastTiles;                               // the last record is followed at once by the next one (Tiles)
     double lateMin, latePrevMin, lateBin;         // the chain's least lateness this half second and the last, the half second's start
     Vector3 shownAt;                              // the position at the end of the last frame
@@ -1126,9 +1134,23 @@ public sealed class RemotePcStates
     static bool Tiles(SyncRecord r)
     {
         if (r.Move == Vector2.Zero || r.Time < 0f) return false;   // a negative time (a short off the wire) is no duration
+        if (r.Time == 0f && Sparse(r.State)) return false;   // sent as it was made (mypc.cpp:2340-2350, Walk left): the next one comes on a change
         if (r.Time < 0.095f) return true;   // cut short by the next record
         return r.State is StateWalk or StateGlide or StateGrabTarget;
     }
+
+    /// <summary>
+    /// The states that move the PC and still send a record only on a change (State::vfunc_22 is 0, state.cpp:732, or asks on a
+    /// change of sub): crawl, fall, jump, ladder, rope, dash, swim, swim dash, climb. The sender fixes such a record's position
+    /// as it makes it and sends it when it is 100 ms old or replaced (trafficoptimizer.cpp:33-63), so its m_fTime is also how
+    /// old it is when it goes out. The client puts the PC on that old position as it reads it (<see cref="Correct"/>), a step
+    /// back along a jump of up to 100 ms; with a playout clock that age is caught up (<see cref="CatchUp"/>).
+    /// </summary>
+    public static bool Sparse(int state) => state is StateCrawl or StateFall or StateJump or StateLadder or StateRope or StateDash
+        or StateSwim or StateSwimDash or StateClimb;
+
+    /// <summary>The longest age a record is caught up by, in seconds.</summary>
+    public const double MaxCatchUp = 0.25;
 
     /// <summary>
     /// A record read from the wire: through the playout when there is a clock (<see cref="Playout"/>), else straight to
@@ -1141,13 +1163,45 @@ public sealed class RemotePcStates
     /// </summary>
     public void Receive(SyncRecord r)
     {
+        if (early != null)
+        {
+            var copy = early;
+            early = null;
+            if (!copy.Refused && copy.SameButTime(r))
+            {
+                // played already: only the time it lasted on the sender's side is new
+                lastRecordTime = Math.Max(0f, r.Time);
+                lastTiles = Tiles(r);
+                return;
+            }
+        }
+        Take(r);
+    }
+
+    /// <summary>
+    /// The early copy of a record (not in the original; docs/server-extensions.md, RemoteMotion): the record as the sender
+    /// made it, before the up to 100 ms it is kept. It plays like any record; the record itself comes after it on the same
+    /// connection and is then only read for its time (<see cref="Receive"/>), unless the PC's state refused the copy.
+    /// </summary>
+    public void ReceiveEarly(SyncRecord r)
+    {
+        early = r;
+        Take(r);
+    }
+
+    SyncRecord early;                             // the last early copy whose record has not come yet
+
+    void Take(SyncRecord r)
+    {
         if (Playout == null) { Push(r); return; }
         double now = bodyTime;
+        // how long the sender kept the record before it went out: known for the states that send on a change (Sparse)
+        double kept = Sparse(r.State) ? Math.Clamp(r.Time, 0, NpcPlayout<int>.MaxLateness) : 0;
         double s = lastStamp + lastRecordTime;
         bool chained = lastTiles && s >= now - NpcPlayout<int>.MaxLateness;
         if (!chained)
         {
-            s = now - Playout.Typical;
+            s = now - Playout.Typical - kept;
             // a new chain: the drift is judged after a whole half second of it (latePrevMin 0 moves nothing until then)
             lateMin = double.PositiveInfinity; latePrevMin = 0; lateBin = now;
         }
@@ -1159,7 +1213,7 @@ public sealed class RemotePcStates
             // packet.h:112 (short)(value * scale)): a walk record a frame loses half a ms on average, so the summed times
             // fall 10-30 ms a second behind the reads. That is the sender's clock, not lateness: when no record of the last
             // half second to second came on time, the chain moves up to the earliest of them.
-            double late = now - s;
+            double late = now - s - kept;
             if (now - lateBin >= 0.5) { latePrevMin = lateMin; lateMin = double.PositiveInfinity; lateBin = now; }
             lateMin = Math.Min(lateMin, late);
             double behind = Math.Min(lateMin, latePrevMin);
@@ -1169,6 +1223,7 @@ public sealed class RemotePcStates
         lastStamp = s;
         lastRecordTime = Math.Max(0f, r.Time);
         lastTiles = Tiles(r);
+        r.Stamp = s;
         if (heldCount == 0 && s + Playout.Delay <= now) { Push(r); return; }
         if (held == null) held = new HeldRecord[4];
         else if (heldCount == held.Length)
@@ -1273,7 +1328,12 @@ public sealed class RemotePcStates
         smooth.Step(dt);
         Release();
         var r = Next(dt);
-        if (r != null) Apply(r);
+        if (r != null)
+        {
+            if (Playout != null && Sparse(r.State) && !double.IsNaN(r.Stamp) && !pc.Pushed && CorrectionAllowed(Cur)
+                && TakesRecords && Cur != StateSkill && Cur != StateRide) CatchUp(r, dt);
+            else Apply(r);
+        }
         StateMove(dt);
         StateFrame(dt);
         // PC::vfunc_53: m_timer970 expired (elapsed >= 200 ms, timer.cpp:167) or not yet started -> Start(200), vfunc_93(true)
@@ -1283,6 +1343,55 @@ public sealed class RemotePcStates
             groundStarted = true;
             groundMs = 0;
             pc.RefreshGround();
+        }
+    }
+
+    /// <summary>
+    /// A <see cref="Sparse"/> record played later than its stamp plus the delay (a departure from the client, which has no
+    /// stamp): the PC is put where the sender was as the record was made, the state then runs for the time since, as
+    /// FlushRequests runs a queued record's time (statemanager.cpp:504-515), and what is left between that place and the drawn
+    /// one is drawn away (<see cref="SmoothOffset"/>; a step of its Max or more snaps). A state the PC is already in has its
+    /// clocks set back by the same time first, so a jump's arc and a fall's speed stay the sender's.
+    /// </summary>
+    void CatchUp(SyncRecord r, float dt)
+    {
+        float late = (float)Math.Clamp(bodyTime - dt - (Playout.Delay + r.Stamp), 0, MaxCatchUp);
+        var drawn = pc.Position + smooth.Offset;
+        int before = entries, was = Cur;
+        float gone = EffectiveSpeed * late;
+        bodyTime -= late;                            // the timers the record starts began when it was made
+        catching = true;
+        Apply(r);
+        catching = false;
+        bool entered = entries != before;
+        if (!entered && late > 0f)
+        {
+            pc.RewindAir(late);
+            if (Cur == StateDash)
+            {
+                dashLast = pc.Position;
+                dashDist = MathF.Max(0f, dashDist - gone);
+                dashStopElapsed = MathF.Max(0f, dashStopElapsed - late);
+            }
+        }
+        if (late > 0f && Cur is StateLadder or StateRope) StateMove(0f);   // starts the step's timer
+        bodyTime += late;
+        r.Time = MathF.Max(0f, r.Time - late);       // the time it has left in the queue
+        if (late > 0f)
+        {
+            StateMove(late);
+            StateFrame(late);
+        }
+        // a ladder, rope or wall takes the PC to itself as it is entered; every other step is drawn away
+        bool places = entered && r.State is StateLadder or StateRope or StateClimb && was != r.State;
+        float step = Vector3.Distance(drawn, pc.Position);
+        if (step == 0f) smooth.Clear();
+        else if (!places && (late > 0f || Playout.Delay > 0) && smooth.Place(drawn, pc.Position)) Smoothed++;
+        else
+        {
+            smooth.Clear();
+            Snaps++;
+            LastSnap = step;
         }
     }
 
@@ -1609,7 +1718,7 @@ public sealed class RemotePcStates
             smooth.Clear();                          // put on the marker, not drawn there
         }
         if (r.CubeCell != 0x7fffffff) StandCell = r.CubeCell;   // FUN_141678300(m_nA0) (statemanager.cpp:622-623)
-        if (!TakesRecords) return;
+        if (!TakesRecords) { r.Refused = true; return; }
         if (r.State == StateHit || r.State == StateStun) return;
         bool force = Cur == r.State && StateForces(r);
         // FUN_1417dc9a0 (vfunc_27) then StateData::vfunc_2: StateHoldData::vfunc_2 (@0x1417cbaf0) reads m_n90 / m_str98
@@ -1680,6 +1789,9 @@ public sealed class RemotePcStates
     /// on the PC less than 100 away: 2, 0x1b, 0x1c, 0x1e, 5, 3, 1, 0xd, 0x41, 0x46. Every other state's record snaps.</summary>
     public static bool Continuous(int state) => state is 1 or 2 or 3 or 5 or 0xd or 0x1b or 0x1c or 0x1e or 0x41 or 0x46;
 
+    /// <summary>The states a drawn step goes on through: the moving ones, and a jump, its landing and a dash.</summary>
+    static bool Blends(int state) => Continuous(state) || state is StateLand or StateJump or StateDash;
+
     /// <summary>
     /// CStateManager::FUN_1417dbd00 (@0x1417dbd00, statemanager.cpp:440-460): the PC is put on the record's position
     /// unless the record is a moving state (<see cref="Continuous"/>) less than 100 away on the ground plane; a height
@@ -1687,6 +1799,7 @@ public sealed class RemotePcStates
     /// </summary>
     void Correct(SyncRecord r)
     {
+        if (catching) { pc.Position = r.Position; return; }   // CatchUp moves on from there and draws the step
         bool snap = true;
         var d = pc.Position - r.Position;
         float dz = d.Z;
@@ -1697,15 +1810,17 @@ public sealed class RemotePcStates
         bool hard = MathF.Abs(dz) > limit || (s == StateGlide && Cur != StateGlide);
         if (hard) snap = true;
         // the playout's departure: a moving record's step under SmoothOffset.Max, for a PC in a moving state, is drawn
-        // away (its ground-plane drift is corrected too, the height stays the PC's own); a larger one (a warp), any other
-        // state's record (a seat, a hold, a knockback, a revive, a dash) and the client's own hard cases snap as in the client
-        if (Playout != null && Playout.Delay > 0 && !hard && Continuous(s) && Continuous(Cur))
+        // away (its ground-plane drift is corrected too, the height stays the PC's own but for a glide's); a larger one (a
+        // warp), any other state's record (a seat, a hold, a knockback, a revive, a dash) and the client's own hard cases
+        // snap as in the client
+        if (Playout != null && Playout.Delay > 0 && !hard && Continuous(s) && Blends(Cur))
         {
             var drawn = pc.Position + smooth.Offset;
             var to = snap ? r.Position : new Vector3(r.Position.X, r.Position.Y, pc.Position.Z);
             if (to == pc.Position) return;
-            if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; return; }
+            if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; if (s == StateGlide) GlideHeight(r); return; }
         }
+        else if (Playout != null && !snap && s == StateGlide) { GlideHeight(r); return; }
         if (snap && (d.X != 0 || d.Y != 0 || dz != 0))
         {
             Snaps++;
@@ -1713,6 +1828,26 @@ public sealed class RemotePcStates
         }
         if (snap) { pc.Position = r.Position; smooth.Clear(); }
     }
+
+    /// <summary>
+    /// A glide's height from its record (a departure from the client, which leaves a height up to 400 off alone). Both sides
+    /// run the climb and the sway on their own clock from the enter (<see cref="GlideEnter"/>). When the first records come
+    /// late, as after a pause of the server, the watcher's clock stays that much behind and the glider is drawn up to a few
+    /// hundred units off until it lands. A glide has a record every frame, so the height follows them; the step is drawn
+    /// away, a large one over a few records.
+    /// </summary>
+    void GlideHeight(SyncRecord r)
+    {
+        var at = pc.Position;
+        var drawn = at + smooth.Offset;
+        float z = Math.Clamp(r.Position.Z, drawn.Z - GlideHeightStep, drawn.Z + GlideHeightStep);
+        if (z == at.Z) return;
+        var to = new Vector3(at.X, at.Y, z);
+        if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; }
+    }
+
+    /// <summary>The farthest a glide's record puts the height from the drawn one: under <see cref="SmoothOffset.Max"/>.</summary>
+    const float GlideHeightStep = 100f;
 
     /// <summary>How many records moved the PC by putting it on the record's position (<see cref="Correct"/>), and how far
     /// the last one moved it: the live log's measure of a remote PC that jumps instead of walking.</summary>
@@ -1792,7 +1927,8 @@ public sealed class RemotePcStates
         if (sub != 0) subs[state] = sub;
         if (sub != 0 && state == StateStun) Stun.SetSub(sub);
         Cur = state;
-        if (!Continuous(state)) smooth.Clear();   // a seat, hold, grab, skill, ladder or knockback places the PC itself
+        entries++;
+        if (!Blends(state)) smooth.Clear();   // a seat, hold, grab, skill, ladder or knockback places the PC itself
         StateChanged?.Invoke(state);
         if (state == StateSkill)
         {

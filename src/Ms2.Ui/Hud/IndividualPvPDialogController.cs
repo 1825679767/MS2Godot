@@ -69,6 +69,7 @@ public sealed class IndividualPvPDialogController : UiController
 
     /// <summary>m_nLastPage (1 in the ctor; Convenience/lastPage of the settings).</summary>
     public int LastPage { get; private set; } = 1;
+    ImportedIndex importedPage;     // ours: the page of a file replaced while the dialog is up
     /// <summary>m_nSelected: the arena shown (0 before the first SelectArena).</summary>
     public int Selected { get; private set; }
     /// <summary>The arena buttons found (m_arenas' keys).</summary>
@@ -142,6 +143,7 @@ public sealed class IndividualPvPDialogController : UiController
     /// <summary>vfunc_54 @0x1412cabf0: Convenience/lastPage.</summary>
     protected override void LoadSettings(DialogSettings s)
     {
+        importedPage.Clear();
         int page = LastPage;
         s.Get("Convenience", "lastPage", ref page);
         LastPage = page;
@@ -150,8 +152,14 @@ public sealed class IndividualPvPDialogController : UiController
     /// <summary>vfunc_53 @0x1412cac50: the shown arena kept as Convenience/lastPage.</summary>
     protected override void SaveSettings(DialogSettings s)
     {
-        LastPage = Selected;
+        LastPage = importedPage.Save(LastPage, Selected);
         s.Set("Convenience", "lastPage", LastPage);
+    }
+
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        importedPage.Hold(Selected);
     }
 
     /// <summary>FUN_1412cacc0 @0x1412cacc0 (:222-244): every button hidden; another arena than the manager's selection shows register;

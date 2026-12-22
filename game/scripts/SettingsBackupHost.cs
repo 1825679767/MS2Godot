@@ -46,9 +46,28 @@ public static class SettingsBackupHost
         return SettingsArchive.Export(destinationPath, options);
     }
 
+    /// <summary>The options host of the scene that is up (the field's HUD, login, character select); null when none is.</summary>
+    public static Func<GameOptionHost> OptionHost;
+
+    /// <summary>An import puts the options in force: the hud's <see cref="LayoutImported"/> part shows the damage meters itself.</summary>
+    public static bool Applying { get; private set; }
+
+    /// <summary>The scene's options host, else one of its own (its applies need no scene); null without game data.</summary>
+    static GameOptionHost CurrentOptionHost()
+    {
+        if (OptionHost?.Invoke() is { } host) return host;
+        if (Settings.DataDir is not { } data || Ms2.Formats.Pack.PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
+        return new GameOptionHost(null, Ms2.Formats.Pack.PackSet.Shared(data), static key => key);
+    }
+
     /// <summary>
     /// Backs up the current settings set first, imports from <paramref name="sourcePath"/> (zip or folder),
-    /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, and notifies any open HUD.
+    /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, puts the window, graphics
+    /// and sound options in force, and notifies any open HUD. An open options dialog closes once the files are there: its pages
+    /// are those of the replaced files. An import that fails throws and leaves the dialog and its unsaved changes as they are.
+    /// Once the files are written it does not throw: a part that cannot be put in force waits for a restart. After a changed
+    /// display (<see cref="SettingsImportResult.DisplayBefore"/>) the caller asks whether to keep it, else
+    /// <see cref="RevertDisplay"/>.
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
@@ -62,16 +81,66 @@ public static class SettingsBackupHost
             targetCharacterId,
             currentKeybinds);
 
+        var optionHost = CurrentOptionHost();
+        var optionsBefore = GameOptions.Current;
+        bool mouseControlBefore = GameOptions.MouseControl.Value;
+        var displayBefore = DisplayNow();
+        int languageBefore = GameOptions.Language, voiceBefore = GameOptions.Voice;
+        var own = new ExperimentalOptions();
+        // path tracing: the run keeps the value it started with, the option shows the stored one
+        var laterBefore = SettingsWaits.Snapshot(key => key == "path_tracing" ? Settings.PathTracing : own.Get(key));
+
         var result = SettingsArchive.Import(sourcePath, options);
 
+        // The files are the imported ones from here on: a part that fails to apply does not keep the others from it.
+        var waits = SettingsWait.None;
+        void Apply(Action part)
+        {
+            try { part(); }
+            catch (Exception ex)
+            {
+                waits |= SettingsWait.Restart;
+                GD.PushError("settings-backup: an imported part is not in force before a restart: " + ex);
+            }
+        }
+
+        // the options dialog saves its place as it closes: the imported one
+        Apply(() => optionHost?.Movie?.ReloadAfterImport());
+        Apply(() =>
+        {
+            // a display the player has not confirmed yet is not one to go back to
+            if (optionHost?.Dialog?.CloseForReload() is { } unanswered)
+                displayBefore = unanswered with { Monitor = unanswered.Monitor ?? displayBefore.Monitor };
+        });
+
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
-        Settings.ReloadFromDisk();
-        GameOptions.ReloadAfterImport();
-        Net.CameraShakes.SyncOption();
+        Apply(() =>
+        {
+            if (result.RestoredGameOptionXml) GameOptions.PickImportedLanguage();
+        });
+        Apply(() =>
+        {
+            Settings.ReloadFromDisk();
+        });
+        Apply(() =>
+        {
+            GameOptions.ReloadAfterImport();
+        });
+        Apply(() => waits |= SettingsWaits.OfOptions(laterBefore, own.Get, key => own.Shown(key) && own.Lock(key) == null));
+        Apply(() => waits |= SwitchLanguage(optionHost, languageBefore, voiceBefore));
+        Apply(Net.CameraShakes.SyncOption);
+        Apply(() =>
+        {
+            if (optionHost == null) return;
+            Applying = true;
+            try { ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore); }
+            finally { Applying = false; }
+        });
 
         // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
-        if (result.ImportedKeybinds.Count > 0)
+        Apply(() =>
         {
+            if (result.ImportedKeybinds.Count == 0) return;
             string xml = SettingsArchive.SerializeKeybindsXml(result.ImportedKeybinds);
             WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.KeybindsXmlEntry, xml);
             if (KeyTable.Game != null)
@@ -82,10 +151,46 @@ public static class SettingsBackupHost
             {
                 WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.PendingKeybindsFileName, xml);
             }
-        }
+        });
 
-        LayoutImported?.Invoke();
-        return result;
+        Apply(() => LayoutImported?.Invoke());
+        var displayNow = DisplayNow();
+        bool changed = optionHost != null ? GameOptionReapply.DisplayChanged(displayBefore, displayNow) : displayBefore.Monitor != displayNow.Monitor;
+        return result with { Waits = waits, DisplayBefore = changed ? displayBefore : null };
+    }
+
+    static GraphicOptionPage.DisplayState DisplayNow()
+    {
+        var g = GameOptions.Current.GraphicOption;
+        return new GraphicOptionPage.DisplayState(g.ScreenMode, g.ResolutionIndex, g.Width, g.Height, Settings.Monitor);
+    }
+
+    /// <summary>Puts the display back as it was before an import: the monitor, then the window, in force and stored.</summary>
+    public static void RevertDisplay(GraphicOptionPage.DisplayState before)
+    {
+        if (before.Monitor is int monitor && monitor != Settings.Monitor)
+        {
+            var err = Settings.SaveMonitor(monitor);
+            if (err != Error.Ok) GD.PushWarning($"settings-backup: the monitor is not saved ({err})");
+            ScreenMode.SetMonitor(monitor);
+        }
+        if (CurrentOptionHost() is { } host) GameOptionReapply.RevertWindow(host, before);
+    }
+
+    /// <summary>Puts the reloaded language to use as the options dialog's Language tab does (<see cref="GameOptionHost.SwitchLanguage"/>):
+    /// at once at login and character select, at the next scene change in the field. The voice waits for a restart.</summary>
+    static SettingsWait SwitchLanguage(GameOptionHost host, int runningLanguage, int runningVoice)
+    {
+        if (!GameOptions.KeepRunningLanguage(runningLanguage, runningVoice, out int language, out int voice)) return SettingsWait.None;
+        var wait = voice != runningVoice ? SettingsWait.Restart : SettingsWait.None;
+        if (language == runningLanguage) return wait;
+        var kind = host?.SwitchLanguage(language) ?? LanguageSwitch.Restart;
+        return kind switch
+        {
+            LanguageSwitch.Now => wait,
+            LanguageSwitch.NextScene => wait | SettingsWait.NextScene,
+            _ => wait | SettingsWait.Restart,
+        };
     }
 
     /// <summary>

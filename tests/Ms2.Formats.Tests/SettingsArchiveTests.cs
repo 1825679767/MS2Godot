@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Text;
+using System.Xml.Linq;
 using Ms2.Formats.Options;
 using NUnit.Framework;
 
@@ -126,16 +128,16 @@ public sealed class SettingsArchiveTests
         string cfgPath = Path.Combine(userRoot, "settings.cfg");
         string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
         SeedUserDir(userRoot, 1001, 2002);
-        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=playstation\n[paths]\ndata=/somewhere\n");
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=\"playstation\"\n[paths]\ndata=\"/somewhere\"\n");
 
         string target = Path.Combine(workDir, "export", "style.zip");
         SettingsArchive.Export(target, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, AccountId: 1001, CharacterId: 2002, Keybinds: SampleKeybinds()));
-        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=xbox\n");
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=\"xbox\"\n");
         SettingsArchive.Import(target, new SettingsImportOptions(
             cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002, CurrentKeybinds: null));
 
         string back = File.ReadAllText(cfgPath);
-        Assert.That(back, Does.Contain(PadPromptOptions.Key + "=playstation"));
+        Assert.That(back, Does.Contain(PadPromptOptions.Key + "=\"playstation\""));
         Assert.That(PadPromptOptions.Parse("playstation", out _), Is.EqualTo(PadPromptStyle.PlayStation));
     }
 
@@ -408,6 +410,74 @@ public sealed class SettingsArchiveTests
         Assert.That(File.ReadAllText(gameOptPath), Is.EqualTo(oldGameOpt), "GameOption.xml rolled back on mid-import failure");
     }
 
+    /// <summary>The blocked list and the group chat windows are written with XDocument.Save on a stream, which puts a byte
+    /// order mark first: the export took such a file and the import then refused the whole archive.</summary>
+    [TestCase("1001", "BlindList.xml", "<ms2><blind type=\"0\" target=\"A\" time=\"9223372036854775807\"/></ms2>")]
+    [TestCase("1001/2002", "GroupMessenger0.xml", "<GroupMessenger offsetX=\"0\" offsetY=\"0\" name=\"Group 1\"/>")]
+    public void AnExportWithAFileThatStartsWithAByteOrderMarkCanBeImported(string folder, string file, string xml)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string path = Path.Combine(configRoot, folder, file);
+        AtomicFile.Write(path, XDocument.Parse(xml).Save);
+        byte[] exported = File.ReadAllBytes(path);
+        Assert.That(exported.AsSpan().StartsWith(Encoding.UTF8.Preamble), Is.True, "the file starts with the mark");
+
+        string zip = Path.Combine(workDir, "bom.zip");
+        SettingsArchive.Export(zip, new SettingsExportOptions(cfg, gameOpt, configRoot, AccountId: 1001, CharacterId: 2002));
+        File.Delete(path);
+        var s = SettingsArchive.Inspect(zip);
+        Assert.That(s.Valid, Is.True, s.Error);
+        SettingsArchive.Import(zip, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002));
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(exported));
+    }
+
+    /// <summary>A GameOption.xml saved in a text editor can start with a byte order mark: the export threw, and with it every
+    /// import, which exports a backup first.</summary>
+    [Test]
+    public void AGameOptionFileWithAByteOrderMarkIsExportedAndKeepsItsLoginBlockOverAnImport()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string zip = Path.Combine(workDir, "o.zip");
+        SettingsArchive.Export(zip, new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002));
+        File.WriteAllText(gameOpt, "<ms2><option version=\"21\" /><connect UserName=\"kept\" /></ms2>", new UTF8Encoding(true));
+
+        Assert.DoesNotThrow(() => SettingsArchive.Export(Path.Combine(workDir, "p.zip"),
+            new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002)));
+        SettingsArchive.Import(zip, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002));
+        Assert.That((string)XDocument.Load(gameOpt).Root.Element("connect")?.Attribute("UserName"), Is.EqualTo("kept"));
+    }
+
+    /// <summary>A folder archive whose files were saved in a text editor with a byte order mark.</summary>
+    [TestCase("settings.cfg")]
+    [TestCase("GameOption.xml")]
+    [TestCase("keybinds.xml")]
+    [TestCase("manifest.json")]
+    public void AFolderArchiveWithAnEditedFileThatStartsWithAByteOrderMarkIsRead(string entry)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string dir = Path.Combine(workDir, "folder");
+        SettingsArchive.Export(dir, new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002, SampleKeybinds()));
+        string file = Path.Combine(dir, entry);
+        File.WriteAllText(file, File.ReadAllText(file), new UTF8Encoding(true));
+        File.WriteAllText(cfg, "[privacy]\nstreamer_mode=false\n");
+
+        var s = SettingsArchive.Inspect(dir);
+        Assert.That(s.Valid, Is.True, s.Error);
+        var result = SettingsArchive.Import(dir, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), 1001, 2002, SampleKeybinds()));
+        Assert.That(result.ImportedKeybinds, Has.Count.EqualTo(4));
+        Assert.That(File.ReadAllText(cfg), Does.Contain("streamer_mode=true"));
+        Assert.That(File.ReadAllBytes(cfg).AsSpan().StartsWith(Encoding.UTF8.Preamble), Is.False, "written without the mark");
+    }
+
     /// <summary>A settings.cfg that does not parse whole was left out of the backup and then written over with the imported
     /// one, its [paths] with it.</summary>
     [Test]
@@ -430,5 +500,142 @@ public sealed class SettingsArchiveTests
         Assert.That(now, Does.Contain("[paths]\ndata=\"/games/data\"\n").And.Contain("streamer_mode=true").And.Not.Contain("/games/ni"));
         Assert.That(File.ReadAllText(cfgPath + AtomicFile.DamagedMark), Is.EqualTo(damaged), "the damaged file is kept");
         Assert.That(SettingsArchive.Inspect(result.BackupPath).HasSettingsCfg, Is.True, "the backup has what could be read");
+    }
+
+    string Archive(string name, params (string Entry, string Text)[] files)
+    {
+        string path = Path.Combine(workDir, name);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (entry, text) in files.Prepend(("manifest.json", "{\"FormatVersion\":1}")))
+        {
+            using var w = new StreamWriter(zip.CreateEntry(entry).Open());
+            w.Write(text);
+        }
+        return path;
+    }
+
+    /// <summary>The engine builds an object, script included, while it reads such a value: the script runs on the load.</summary>
+    [TestCase("[ui]\nx=Object(RefCounted,\"script\":Object(GDScript,\"script/source\":\"extends RefCounted\\nfunc _init():\\n\\tpass\\n\"))\n")]
+    [TestCase("[ui]\nx=Resource(\"res://a.tres\")\n")]
+    [TestCase("[ui]\nx=ExtResource(\"1\")\n")]
+    [TestCase("[ui]\nx=[Object(Node)]\n")]
+    [TestCase("[ui]\nx={\"a\":Object(Node)}\n")]
+    [TestCase("[ui]\nx=1 y=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"a\" y=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"open\ny=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"a\\\"\ny=1\n")]
+    [TestCase("[ui]\n\"k\"=1\n")]
+    [TestCase("[ui]\nx=\n")]
+    [TestCase("[a\"b]\nx=1\n")]
+    public void ASettingsFileWithAnythingButPlainValuesIsRefused(string cfg)
+    {
+        string path = Archive("hostile.zip", ("settings.cfg", cfg));
+        var summary = SettingsArchive.Inspect(path);
+        Assert.That(summary.Valid, Is.False);
+        Assert.That(summary.Error, Does.Contain("settings.cfg"));
+        string own = Path.Combine(workDir, "settings.cfg");
+        File.WriteAllText(own, "[ui]\nx=5\n");
+        Assert.Throws<InvalidDataException>(() => SettingsArchive.Import(path, new SettingsImportOptions(
+            own, Path.Combine(workDir, "Config", "GameOption.xml"), Path.Combine(workDir, "Config"), Path.Combine(workDir, "backups"))));
+        Assert.That(File.ReadAllText(own), Is.EqualTo("[ui]\nx=5\n"));
+    }
+
+    [TestCase("x=true", "x=true")]
+    [TestCase("x = -1.5 ; comment", "x=-1.5")]
+    [TestCase("x=1e-05", "x=1e-05")]
+    [TestCase("x=\"C:\\\\a; \\\"b\\\" [c\" ; comment", "x=\"C:\\\\a; \\\"b\\\" [c\"")]
+    [TestCase("x=\"\uC74C\uC131\"", "x=\"\uC74C\uC131\"")]
+    [TestCase("x=1.2.3", null)]
+    [TestCase("x=playstation", null)]
+    [TestCase("x=Vector2(1, 2)", null)]
+    public void PlainEntriesAreNumbersSwitchesAndOneText(string entry, string expected)
+    {
+        Assert.That(ConfigSalvage.TryPlainEntry(entry, out string plain), Is.EqualTo(expected != null));
+        Assert.That(plain, Is.EqualTo(expected));
+    }
+
+    /// <summary>What a player typed into the file in another form stays out of the export, so its own archive is never refused.</summary>
+    [Test]
+    public void AnExportHoldsOnlyWhatTheImportTakes()
+    {
+        string own = Path.Combine(workDir, "settings.cfg");
+        File.WriteAllText(own, "[ui]\nx=5 ; mine\ny=Vector2(1, 2)\nz=\"a\"\n[odd name]\nx=1\n");
+        string path = Path.Combine(workDir, "own.zip");
+        SettingsArchive.Export(path, new SettingsExportOptions(own, null, null));
+        Assert.That(SettingsArchive.Inspect(path).Valid, Is.True);
+        using var zip = ZipFile.OpenRead(path);
+        using var r = new StreamReader(zip.GetEntry("settings.cfg")!.Open());
+        Assert.That(r.ReadToEnd(), Is.EqualTo("[ui]\nx=5\nz=\"a\"\n"));
+    }
+
+    [TestCase("character/CON.xml")]
+    [TestCase("character/nul.a.xml")]
+    [TestCase("account/com1.xml")]
+    [TestCase("character/a<b.xml")]
+    [TestCase("character/a?.xml")]
+    [TestCase("character/ a.xml")]
+    [TestCase("character/a .xml")]
+    [TestCase("character/.xml")]
+    public void NamesThatAreNoFileOnEverySystemAreRefused(string entry)
+    {
+        Assert.That(SettingsArchive.TryNormalizeArchiveEntry(entry, out _), Is.False);
+        Assert.That(SettingsArchive.TryNormalizeArchiveEntry("character/Console.xml", out _), Is.True);
+    }
+
+    [Test]
+    public void TwoEntriesThatDifferInCaseOnlyAreRefused()
+    {
+        var summary = SettingsArchive.Inspect(Archive("case.zip", ("account/A.xml", "<a/>"), ("account/a.xml", "<b/>")));
+        Assert.That(summary.Valid, Is.False);
+        Assert.That(summary.Error, Does.Contain("Duplicate"));
+    }
+
+    /// <summary>The options of a damaged install can be brought back with an import: its broken files neither stop the backup
+    /// nor make it an archive that cannot be read again, and they are kept beside the new ones.</summary>
+    [TestCase("GameOption.xml")]
+    [TestCase("1/AccountOption.xml")]
+    [TestCase("1/2/InventoryDialog.xml")]
+    [TestCase("1/2/MessengerDialog.xml")]
+    public void ADamagedOwnFileDoesNotStopTheImport(string file)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1, 2);
+        string archive = Path.Combine(workDir, "a.zip");
+        Assert.That(SettingsArchive.Export(archive, new SettingsExportOptions(cfg, gameOpt, configRoot, 1, 2)).Skipped, Is.Empty);
+
+        string own = Path.Combine(configRoot, file), whole = File.ReadAllText(own), damaged = whole[..(whole.Length / 2)];
+        File.WriteAllText(own, damaged);
+        var result = SettingsArchive.Import(archive, new SettingsImportOptions(
+            cfg, gameOpt, configRoot, Path.Combine(userRoot, "backups"), 1, 2));
+
+        Assert.DoesNotThrow(() => XDocument.Parse(File.ReadAllText(own)));
+        Assert.That(File.ReadAllText(own + AtomicFile.DamagedMark), Is.EqualTo(damaged));
+        Assert.That(SettingsArchive.Inspect(result.BackupPath).Valid, Is.True);
+        File.WriteAllText(own, damaged);
+        var export = SettingsArchive.Export(Path.Combine(workDir, "b.zip"), new SettingsExportOptions(cfg, gameOpt, configRoot, 1, 2));
+        Assert.That(export.Skipped, Is.EqualTo(new[] { Path.GetFileName(file) }));
+    }
+
+    /// <summary>A zip that breaks inside an entry, one that is cut off and one with an entry the reader has no method for.</summary>
+    [Test]
+    public void ABrokenArchiveIsAnAnswerNotAnError()
+    {
+        string good = Archive("good.zip", ("settings.cfg", "[ui]\n" + string.Concat(Enumerable.Range(0, 200).Select(i => $"k{i}={i * 7919}\n"))));
+        byte[] bytes = File.ReadAllBytes(good);
+        int central = bytes.AsSpan().LastIndexOf("PK\x01\x02"u8);
+        for (int kind = 0; kind < 4; kind++)
+        {
+            byte[] bad = (byte[])bytes.Clone();
+            if (kind == 0) bad = bad[..(bad.Length / 2)];
+            else if (kind == 1) bad.AsSpan(central - 60, 40).Fill(0xff);
+            else if (kind == 2) bad[central + 10] = 99;
+            else bad[central + 8] |= 1;
+            string path = Path.Combine(workDir, $"bad{kind}.zip");
+            File.WriteAllBytes(path, bad);
+            SettingsArchiveSummary summary = null;
+            Assert.DoesNotThrow(() => summary = SettingsArchive.Inspect(path), $"kind {kind}");
+            if (kind < 3) Assert.That(summary.Valid, Is.False, $"kind {kind}");
+        }
     }
 }

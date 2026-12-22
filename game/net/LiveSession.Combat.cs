@@ -5353,6 +5353,23 @@ public partial class LiveSession
                 GD.Print($"live: combat {step}: {(cast ? "cast" : "refused")} at frame {castFrame}, right pressed at frame {rightFrame}, cast at {at}, end {end}");
                 continue;
             }
+            if (step.StartsWith("drive:"))      // drive:<x>:<y>:<ms>[:<jump ms>]: the move input held that long (wall clock), the jump pressed each <jump ms>; the next step follows at once, so a list of them is one route without stops (0:0 stands)
+            {
+                var dp = step[6..].Split(':');
+                var input = new Vector2(float.Parse(dp[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(dp[1], System.Globalization.CultureInfo.InvariantCulture));
+                int driveMs = int.Parse(dp[2]), jumpMs = dp.Length > 3 ? int.Parse(dp[3]) : 0;
+                if (GodotObject.IsInstanceValid(live.player)) GD.Print($"live: combat {step}: from {FieldPortals.ToMs2(live.player.GlobalPosition)}, state 0x{live.OwnCurStateIdNow:x}");
+                var held = System.Diagnostics.Stopwatch.StartNew();
+                while (held.ElapsedMilliseconds < driveMs && GodotObject.IsInstanceValid(live.player))
+                {
+                    hud.DriveScripted(input, false);
+                    if (jumpMs > 0) live.player.JumpHeld = held.ElapsedMilliseconds % jumpMs < 100;
+                    await frames(1);
+                }
+                if (GodotObject.IsInstanceValid(live.player)) live.player.JumpHeld = false;
+                if (input == Vector2.Zero) hud.DriveEnd();
+                continue;
+            }
             if (step.StartsWith("holdkey:"))      // holdkey:<Left|Right|Up|Down|C>:<frames>: the key held down for N frames, as the player's
             {
                 var kp = step[8..].Split(':');

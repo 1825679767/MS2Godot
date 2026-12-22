@@ -72,6 +72,14 @@ public sealed class IndividualDpsController : UiController
         UtilityPanelState.WritePanel(s, savedOpen, Mode);
     }
 
+    /// <summary>The mode read back shows at once.</summary>
+    public override void ReloadAfterImport()
+    {
+        LoadTransform();
+        OnTextToggle();
+        UpdateMeterText();
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x140f4afc0): UIDialog's, the 100 ms timer armed, then with a local player the individual group started
     /// unless it runs, the player's record added, the title and the meter text.

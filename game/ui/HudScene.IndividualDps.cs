@@ -41,6 +41,7 @@ public partial class HudScene
     /// <summary>The options' Apply (gameoptionstruct.cpp:367-375): OpenDialog(0x4edf) while the meter is on, else CloseDialog.</summary>
     void ShowIndividualDps(bool on)
     {
+        if (SettingsBackupHost.Applying) return;       // MetersAfterImport
         if (Settings.RememberUtilityPanels)
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog", on);
         if (on) OpenIndividualDps(); else if (IndividualDpsOpen) individualDps.CloseFromOptions();

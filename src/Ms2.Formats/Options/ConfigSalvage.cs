@@ -65,6 +65,77 @@ public static class ConfigSalvage
             && EntryEnd(entry, 0) == entry.Length;
     }
 
+    /// <summary>True for a section name of plain characters, which every reader of the file takes for the same name.</summary>
+    public static bool IsPlainSection(string section) => section.Length > 0 && section.AsSpan().IndexOfAnyExcept(NameChars) < 0;
+
+    /// <summary>
+    /// Takes a one-line <c>key=value</c> entry whose value is a number, true, false or one quoted text, the only values the
+    /// settings are saved as; <paramref name="plain"/> is the entry without a comment after the value. The engine's reader also
+    /// takes constructor calls there (<c>Object(...)</c>, <c>Resource(...)</c>): one with a script in it runs that script as soon
+    /// as the file is loaded, so a file from somebody else may hold nothing but plain entries.
+    /// </summary>
+    public static bool TryPlainEntry(string entry, out string plain)
+    {
+        plain = null;
+        int eq = entry.IndexOf('=');
+        if (eq <= 0) return false;
+        var key = entry.AsSpan(0, eq).Trim();
+        var value = entry.AsSpan(eq + 1).Trim();
+        if (key.Length == 0 || key.IndexOfAnyExcept(NameChars) >= 0 || value.Length == 0) return false;
+        int end;
+        if (value[0] == '"')
+        {
+            end = 1;
+            while (end < value.Length && value[end] != '"')
+            {
+                if (char.IsControl(value[end])) return false;
+                end += value[end] == '\\' ? 2 : 1;
+            }
+            if (end >= value.Length) return false;
+            end++;
+        }
+        else
+        {
+            int comment = value.IndexOf(';');
+            end = (comment < 0 ? value : value[..comment]).TrimEnd().Length;
+            var word = value[..end];
+            if (word is not ("true" or "false") && !IsNumber(word)) return false;
+        }
+        var rest = value[end..].TrimStart();
+        if (rest.Length > 0 && rest[0] != ';') return false;
+        plain = string.Concat(key, "=", value[..end]);
+        return true;
+    }
+
+    static readonly System.Buffers.SearchValues<char> NameChars =
+        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./");
+
+    /// <summary>A number as the engine's reader takes it: digits with a minus, a fraction and an exponent.</summary>
+    static bool IsNumber(ReadOnlySpan<char> word)
+    {
+        int i = word.Length > 0 && word[0] == '-' ? 1 : 0;
+        if (!Digits(word, ref i)) return false;
+        if (i < word.Length && word[i] == '.')
+        {
+            i++;
+            Digits(word, ref i);
+        }
+        if (i < word.Length && word[i] is ('e' or 'E'))
+        {
+            i++;
+            if (i < word.Length && word[i] is ('+' or '-')) i++;
+            if (!Digits(word, ref i)) return false;
+        }
+        return i == word.Length;
+
+        static bool Digits(ReadOnlySpan<char> word, ref int i)
+        {
+            int from = i;
+            while (i < word.Length && char.IsAsciiDigit(word[i])) i++;
+            return i > from;
+        }
+    }
+
     static bool IsBreak(char c) => c is '\n' or '\r' or '\0';
 
     static int LineEnd(string text, int at)

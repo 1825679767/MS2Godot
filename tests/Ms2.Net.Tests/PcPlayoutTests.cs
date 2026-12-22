@@ -253,9 +253,9 @@ public class PcPlayoutTests
     {
         // FUN_1417dbd00 (statemanager.cpp:440-460) leaves a record less than 100 away only for the moving states (1, 2, 3,
         // 5, 0xd, 0x1b, 0x1c, 0x1e, 0x41, 0x46), and puts a glide record on a PC not gliding: every other state's record
-        // (a seat, a hold, a grab, a knockback, a dash, a revive, a jump, a skill, a ladder) is a placement and is put on
-        // the PC as in the client, not drawn there
-        foreach (int state in new[] { 0x29, 0x20, 0x2b, 0x15, 0x14, 0x18, 0x1f, 6, 0xc, 0x10, 0x11, 8, 9, 0x1d, 0x1e })
+        // (a seat, a hold, a grab, a knockback, a revive, a skill, a ladder) is a placement and is put on the PC as in the
+        // client, not drawn there; a jump and a dash move the PC on and are drawn away too (PcCatchUpTests)
+        foreach (int state in new[] { 0x29, 0x20, 0x2b, 0x15, 0x18, 0x1f, 0xc, 0x10, 0x11, 8, 9, 0x1d, 0x1e })
         {
             var (body, st) = Standing(Delayed(0.1));
             Play(st, RemotePcStatesTests.Rec(state, 0, P + new Vector3(60, 0, 0), Vector2.Zero, 0.1f));

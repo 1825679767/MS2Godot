@@ -122,9 +122,9 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
 
     string F(int id, params object[] args) => ClientFormat.Format(Common(id) ?? "", args);
 
-    bool HasNoHome => OwnInfo() is not { } i || i.HomeId == 0;
+    bool HasNoHome => OwnInfo() is not { } i || i.HomeExpiry == 0;
     /// <summary>MyPC::FUN_141527ed0 (@0x141527ed0, mypc.cpp:2104): a home with a plot (+0x20 or +0x24 set).</summary>
-    bool HasPlottedHome => OwnInfo() is { HomeId: not 0 } i && (i.Field20 != 0 || i.Field24 != 0);
+    bool HasPlottedHome => OwnInfo() is { HomeExpiry: not 0 } i && (i.Field20 != 0 || i.Field24 != 0);
 
     /// <summary>vfunc_67 (@0x141ab22a0, :182): vfunc_47(1).</summary>
     public override void Close()
@@ -199,9 +199,9 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
     bool OnRenew()
     {
         long notice = (long)ExtensionNoticeDays() * 60 * 60 * 24;
-        if (OwnInfo() is { } info && info.HomeId - ServerTime() > notice)
+        if (OwnInfo() is { } info && info.HomeExpiry - ServerTime() > notice)
         {
-            ShowMessage(F(1999, ExtensionNoticeDays(), FormatDateTime(info.HomeId - notice)), 0, null, "");
+            ShowMessage(F(1999, ExtensionNoticeDays(), FormatDateTime(info.HomeExpiry - notice)), 0, null, "");
             return false;
         }
         if (Maps()?.GroupOf(MapId, Group) is not { } group) return false;
@@ -295,7 +295,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
     public void OnContracted()
     {
         if (IsClosed || Host?.Entity == null) return;
-        if (!HasNoHome) SetExpireDate(OwnInfo().HomeId);
+        if (!HasNoHome) SetExpireDate(OwnInfo().HomeExpiry);
         Host.Invoke(Host.Entity, "setContractEffect", 1);
     }
 
@@ -313,7 +313,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         if (!changed) return;
         if (HasPlottedHome)
         {
-            SetExpireDate(info.HomeId);
+            SetExpireDate(info.HomeExpiry);
             Host.Invoke(Host.Entity, "setContractEffect", 1);
         }
         else if (SaleState() is { } s) SetWaitingDate(s.Time);
@@ -385,7 +385,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         {
             var mine = OwnInfo();
             Host.Invoke(Host.Entity, "initMyHouse", 0);
-            SetExpireDate(mine.HomeId);
+            SetExpireDate(mine.HomeExpiry);
             Host.Invoke(Host.Entity, "setContractEffect", 0);
             SetHomeName(mine.Field28);
         }

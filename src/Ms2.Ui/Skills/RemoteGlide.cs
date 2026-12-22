@@ -41,8 +41,9 @@ public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Fu
 
     public void Start(int standCell, bool fromGlide, float z)
     {
-        // FUN_1408a15b0(FUN_1408a0400(m_unk_af4)): the cell's height, as the own glide's GlideStartZ; unset leaves it NaN
-        float startZ = standCell == 0x7fffffff ? float.NaN : CubeCell.Unpack(standCell).Z * CubeCell.Size;
+        // FUN_1408a15b0(FUN_1408a0400(m_unk_af4)): the cell's height, as the own glide's GlideStartZ. vfunc_4 has no test for
+        // the unset cell 0x7fffffff (pcbase.cpp:789): its height byte is -1, so the limit counts from -150
+        float startZ = CubeCell.Unpack(standCell).Z * CubeCell.Size;
         motion.Start(motion.Row, startZ, fromGlide, z, boundsMaxZ());
     }
 
