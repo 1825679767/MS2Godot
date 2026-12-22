@@ -62,12 +62,22 @@ public partial class HudScene
             {
                 v.LiveWhileHeld = static () => true;   // Cancel answers while everything under it waits for the connection
                 v.AllowInPhotoMode = true;
+                v.OverLoadingCover = true;             // a map change may be under way when the connection is lost
             }
+            TickReconnectNotify();
         }
         else
         {
             reconnectNotifySide?.SetRetryCount(attempt, max);
         }
+    }
+
+    /// <summary>Each frame: the notice stands over the loading cover while that is drawn, else in its own place under the message box.</summary>
+    void TickReconnectNotify()
+    {
+        if (reconnectNotify == null) return;
+        int layer = Ms2.Ui.FieldMoveCover.Up || World.FieldContents.CoverUp ? UiCanvasOrder.OverLoadingCover : UiCanvasOrder.Dialogs;
+        if (reconnectNotifyLayer.Layer != layer) reconnectNotifyLayer.Layer = layer;
     }
 
     void HideReconnectNotify()

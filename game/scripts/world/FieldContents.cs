@@ -518,7 +518,7 @@ public partial class FieldContents : Node3D
         carried = default;
         if (Travel.Pending == null) return false;
         var root = any.GetTree().Root;
-        var overlay = new CanvasLayer { Layer = 100, Name = "Loading" };
+        var overlay = new CanvasLayer { Layer = UiCanvasOrder.LoadingCover, Name = "Loading" };
         // the root is busy while the scene that holds the field enters it: the layer goes in at the end of this frame's
         // process, before the frame is drawn (the field waits a frame for it)
         root.CallDeferred(Node.MethodName.AddChild, overlay);
@@ -610,7 +610,7 @@ public partial class FieldContents : Node3D
             return loading != null;
         }
         carried = default;
-        overlay = new CanvasLayer { Layer = 100, Name = "Loading" };
+        overlay = new CanvasLayer { Layer = UiCanvasOrder.LoadingCover, Name = "Loading" };
         AddChild(overlay);
         try
         {

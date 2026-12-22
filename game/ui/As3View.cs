@@ -1540,8 +1540,9 @@ public partial class As3View : Node2D
     /// is visible. The layer test is a cheap early-out; IsVisibleInTree() already follows a hidden CanvasLayer.</summary>
     bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
-    /// <summary>Whether this view sits under the current scene while a field-move loading screen, Photo Mode or a lost
-    /// connection (<see cref="LiveWhileHeld"/> decides there when set) suppresses scene input. No scene lookup in normal play.</summary>
+    /// <summary>Whether this view sits under the current scene while a field-move loading screen (not for a view
+    /// <see cref="OverLoadingCover"/>), Photo Mode or a lost connection (<see cref="LiveWhileHeld"/> decides there when set)
+    /// suppresses scene input. No scene lookup in normal play.</summary>
     bool SceneInputSuppressed()
     {
         bool held = Ms2.Ui.InputBlock.ConnectionHeld();
@@ -1550,7 +1551,7 @@ public partial class As3View : Node2D
             if (!live()) return true;
             held = false;
         }
-        return (held || Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
+        return (held || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
     }
 
     bool UnderCurrentScene() =>
@@ -1748,6 +1749,10 @@ public partial class As3View : Node2D
     /// takes input. Null is the common rule, off under the current scene and on elsewhere; the reconnect notice stays on for its
     /// Cancel, the message box waits unless it is the window's close box.</summary>
     public Func<bool> LiveWhileHeld;
+
+    /// <summary>When set, this movie is drawn over the loading cover (<see cref="UiCanvasOrder.OverLoadingCover"/>) and takes
+    /// input while it is up: the reconnect notice.</summary>
+    public bool OverLoadingCover;
 
     public override void _UnhandledInput(InputEvent ev)
     {
