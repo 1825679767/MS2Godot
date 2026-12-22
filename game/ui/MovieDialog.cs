@@ -240,6 +240,16 @@ public partial class MovieDialog : Node2D
         Player.StageH = stage.Y;
     }
 
+    /// <summary>The movie's stage and the scale it is drawn at are the ones <paramref name="window"/> gives now. False when the
+    /// UI scale was changed since the last layout: the old stage at the new scale would not cover the window.</summary>
+    public bool Fits(Vector2 window)
+    {
+        var (lw, _) = LayoutWindow(window);
+        float option = Option(lw);
+        var stage = UiScale.MovieStage(lw, option);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == UiScale.For(lw, option);
+    }
+
     Vector2 window;
 
     /// <summary>
@@ -298,6 +308,7 @@ public partial class MovieDialog : Node2D
     {
         if (released) return;            // a released dialog put back in the tree (its parent moved) joins nothing again
         left = false;
+        bool fits = Fits(window);        // the UI scale may have changed while the movie was out of the tree (a loading screen carried over)
         Place(window);
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
@@ -307,6 +318,7 @@ public partial class MovieDialog : Node2D
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
+        if (!fits) Relayout(window);
     }
 
     /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
@@ -513,9 +525,11 @@ public partial class MovieDialog : Node2D
     {
         var before = (Player.StageW, Player.StageH);
         if (released) return before;     // closed: no stage left to resize
-        bool changed = window != this.window;      // SetViewport notifies only a changed viewport
+        var from = this.window;
+        float drawn = view.StageScale;
         Resize(window);
         Place(window);
+        bool changed = window != from || view.StageScale != drawn;     // SetViewport notifies a changed viewport or scale
         SetClientStage(window);
         if (changed) { resizePending = true; SetProcess(true); }
         return before;

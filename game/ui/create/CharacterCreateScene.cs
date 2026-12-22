@@ -118,7 +118,11 @@ public partial class CharacterCreateScene : LobbyFieldScene
         if (current == this) current = null;
         if (lobbySession != null) lobbySession.LobbyMap.Changed -= OnLobbyMapChanged;
         lobbySession = null;
-        if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
+        if (layer != null)
+        {
+            GetViewport().SizeChanged -= QueueRelayout;
+            UiScale.Changed -= QueueRelayout;
+        }
         // the create pages' art is not kept past the scene
         assets?.ReleaseKeptAtlases();
         base._ExitTree();
@@ -210,6 +214,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
         // the client sizes every movie to the back buffer: on a window resize the open dialogs align again
         // (UIDialog::vfunc_43 -> alignment), as on the login screen and the character list
         GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
     }
 
     TextureRect AddCrossfade(ImageTexture from)

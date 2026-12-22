@@ -135,6 +135,7 @@ public partial class MessageBoxLayer : CanvasLayer
         FollowLanguage();   // a switch between Build and the deferred add
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         GetTree().NodeAdded += KeepLast;
         Relayout();
     }
@@ -159,6 +160,7 @@ public partial class MessageBoxLayer : CanvasLayer
         bannerAdvertising = null;
         layerRoot = null;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         GetTree().NodeAdded -= KeepLast;
         if (MessageBoxQueue.Layer == controller) MessageBoxQueue.Layer = null;
         GameOptions.LanguageSwitched -= FollowLanguage;

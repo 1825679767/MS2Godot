@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
         WatchParty();
@@ -782,6 +783,23 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>
+    /// The player's UI scale settings, set before any movie of the game scene is made: CUIService::FUN_141aec9c0
+    /// (uiservice.cpp:2932-2951) sets the option's scale ahead of LoadBackgroundMovie. The movies already up at the tree root
+    /// (the message box, tooltip and cursor) take a changed scale here, as they leave their own relayout to this scene
+    /// (<see cref="MovieDialog.SceneResizes"/>).
+    /// </summary>
+    void ApplyPlayerScale()
+    {
+        bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        changed |= UiScale.SetExtraScale(Settings.UiScale);
+        changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        if (!changed) return;
+        var root = new List<MovieDialog>();
+        AddRootLayers(root);
+        MovieDialog.Restore(root, ScreenMode.PixelSize(GetWindow()));
+    }
+
+    /// <summary>
     /// Lays the HUD out for the window. The client draws its movies into the whole back buffer: every movie's viewport is the
     /// active render target's size (GFxMovie::vfunc_6 / vfunc_7, GFxManager::ResizeMovies), one pixel larger on every side,
     /// with no letterbox and no fixed design size; the dialogs align themselves on the stage that gives (UiScale).
@@ -794,9 +812,6 @@ public partial class HudScene : Node, IUiStageHost
         uiRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
-        UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
-        UiScale.SetExtraScale(Settings.UiScale);
-        UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         FirstRunScaleBanner.Ensure(this);
         UiScale.Changed -= QueueRelayout;
         UiScale.Changed += QueueRelayout;

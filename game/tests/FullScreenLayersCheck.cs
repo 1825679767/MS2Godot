@@ -1,0 +1,387 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2Godot.Flow;
+using Ms2Godot.Ui;
+using Ms2Godot.Ui.Contracts;
+using Ms2Godot.World;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/full_screen_layers.tscn, with game data), GitHub issue #244: whatever covers the window covers
+/// it at every interface size and window size. In the client a change of the scale updates every movie's viewport with it
+/// (GFxManager::FUN_1422aff10, gfxmanager.cpp:730-752: UpdateStageSize, then SetViewportScale, for each movie).
+/// The cases are 1280 x 720, 1920 x 1080, 2560 x 1440 and 3440 x 1440, each with every interface size the options offer there
+/// (5 % steps) and the experimental 150 % and 200 %. They run over
+/// <list type="bullet">
+/// <item>a loading screen: built before the player's size is set, changed while it is up, moved to another parent;</item>
+/// <item>the HUD's own load with an interface size of 1.15: the cover is looked at in each frame until the field is in;</item>
+/// <item>login, character select and character creation;</item>
+/// <item>the HUD with, in turn, the world map, the revive window, a cut scene (fade and black bars), a talk (its black bars),
+/// a cut scene movie, the fall fade, a message box and the reconnect notice.</item>
+/// </list>
+/// In each case every movie must have the stage and the draw scale of its window; every movie part and every picture that
+/// covers the window at 1280 x 720 and the default size must cover it (<see cref="FullScreenLayersDriver.FixedShapes"/> apart).
+/// <c>-- --only=&lt;part&gt;</c> runs one part (loading, load, login, select, create, hud) and
+/// <c>--list</c> prints every failing case. Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class FullScreenLayersCheck : Node
+{
+    public override void _Ready()
+    {
+        GetTree().Root.Size = new Vector2I(1280, 720);   // a headless window is 64x64
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new FullScreenLayersDriver());
+    }
+}
+
+/// <summary>The check's driver, at the tree root so it outlives the scene changes.</summary>
+public partial class FullScreenLayersDriver : Node
+{
+    const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly Vector2I[] Windows = { new(1280, 720), new(1920, 1080), new(2560, 1440), new(3440, 1440) };
+    static readonly string Only = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--only="))?["--only=".Length..];
+
+    static readonly bool List = OS.GetCmdlineUserArgs().Contains("--list");
+
+    readonly record struct Case(Vector2I Window, float Option, int Extra)
+    {
+        public override string ToString() => $"{Window.X}x{Window.Y} size {Option:0.00}" + (Extra == 100 ? "" : $" extra {Extra} %");
+    }
+
+    static readonly Case Base = new(new(1280, 720), 1f, 100);
+    readonly List<Case> cases = new();
+    readonly SortedDictionary<string, (int Count, string First)> fails = new();
+    int checks;
+
+    Window Root => GetTree().Root;
+    static MethodInfo Method(object o, string name) => o.GetType().GetMethod(name, Private);
+    static void Call(object o, string name, params object[] args) => (Method(o, name) ?? throw new MissingMethodException(o.GetType().Name, name)).Invoke(o, args);
+    static object Get(object o, string name) => o?.GetType().GetField(name, Private)?.GetValue(o);
+
+    void Fail(string what, string where)
+    {
+        if (List) GD.Print($"full screen layers: {what}: {where}");
+        fails[what] = fails.TryGetValue(what, out var f) ? (f.Count + 1, f.First) : (1, where);
+    }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    async Task<bool> Until(Func<bool> done, int seconds)
+    {
+        ulong end = Time.GetTicksMsec() + (ulong)seconds * 1000;
+        while (!done()) { if (Time.GetTicksMsec() > end) return false; await Frames(1); }
+        return true;
+    }
+
+    public override async void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        foreach (var w in Windows)
+        {
+            int min = (int)Math.Ceiling(UiScale.MinOption(w) * 20 - 1e-3);
+            for (int i = min; i <= 24; i++) cases.Add(new(w, i / 20f, 100));
+            cases.Add(new(w, 1f, 150));
+            cases.Add(new(w, 1f, 200));
+        }
+        try { await Run(); }
+        catch (Exception e) { Fail("exception " + e, ""); }
+        foreach (var (what, f) in fails) GD.Print($"full screen layers: FAIL {what}: {f.Count} times, first {f.First}");
+        GD.Print($"full screen layers: {(fails.Count == 0 ? "ok" : "FAIL")}, {cases.Count} cases, {checks} checks, {fails.Count} failures");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    static bool Wants(string part) => Only == null || Only == part;
+
+    async Task Run()
+    {
+        await Frames(3);
+        if (Wants("loading")) await LoadingScreen();
+        if (Wants("login") || Wants("select"))
+        {
+            GameFlow.Start(GetTree());
+            if (!await Until(() => GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 300)) { Fail("no login scene", ""); return; }
+            await Frames(40);
+            if (Wants("login")) await Sweep("login");
+            if (Wants("select"))
+            {
+                UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
+                if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 300)) { Fail("no character select", ""); return; }
+                await Frames(40);
+                await Sweep("select");
+            }
+        }
+        if (Wants("create"))
+        {
+            Ui.Create.CharacterCreateScene.Enter(GetTree());
+            await Frames(60);
+            await Sweep("create, jobs");
+            Ui.Create.CharacterCreateScene.PickJobScripted();
+            if (!await Until(() => Ui.Create.CharacterCreateScene.OnCreatePage, 300)) { Fail("no create page", ""); return; }
+            await Frames(40);
+            await Sweep("create, look");
+        }
+        if (Wants("load") || Wants("hud")) await Hud();
+    }
+
+    // ---- the loading screen ------------------------------------------------------------------------------------------
+
+    async Task LoadingScreen()
+    {
+        var assets = new UiAssets(PackSet.Shared(Settings.DataDir));
+        foreach (var c in cases)
+        {
+            // the option is set between the build and the first frame, as a field's load does it
+            await Apply(Base);
+            Root.Size = c.Window;
+            var layer = new CanvasLayer { Layer = 100, Name = "Loading" };
+            var movie = new LoadingMovie(assets, Root.Size);
+            UiScale.SetOptionScale(c.Option);
+            UiScale.SetExtraScale(c.Extra);
+            layer.AddChild(movie);
+            Root.AddChild(layer);
+            movie.Start(null, null, "", false, true);
+            await Frames(1);
+            Movie(movie.Dialog, "loading, size set before it shows", c);
+            // changed while it is up
+            UiScale.SetExtraScale(100);
+            UiScale.SetOptionScale(1f);
+            await Frames(2);
+            Movie(movie.Dialog, "loading, back to the default size while up", c);
+            UiScale.SetOptionScale(c.Option);
+            UiScale.SetExtraScale(c.Extra);
+            await Frames(2);
+            Movie(movie.Dialog, "loading, size changed while up", c);
+            // the field's overlay takes the running screen over
+            UiScale.SetExtraScale(100);
+            UiScale.SetOptionScale(c.Option == 1f ? 1.1f : 1f);
+            var other = new CanvasLayer { Layer = 100 };
+            Root.AddChild(other);
+            movie.GetParent().RemoveChild(movie);
+            other.AddChild(movie);
+            await Frames(1);
+            Movie(movie.Dialog, "loading, moved to another parent", c);
+            layer.Free();
+            other.Free();
+        }
+        await Apply(Base);
+    }
+
+    // ---- the HUD -----------------------------------------------------------------------------------------------------
+
+    async Task Hud()
+    {
+        await Apply(Base);
+        GameOptions.Current.InterfaceOption.UIScale = 1.15f;     // in memory only
+        GetTree().ChangeSceneToFile("res://ui/hud.tscn");
+        HudScene hud = null;
+        ulong end = Time.GetTicksMsec() + 600_000;
+        int covers = 0;
+        while (hud == null)
+        {
+            if (Time.GetTicksMsec() > end) { Fail("no field", ""); return; }
+            await Frames(1);
+            foreach (var m in All<LoadingMovie>(Root)) if (m.Dialog is { Released: false }) { covers++; Movie(m.Dialog, "the field's load", new(new(1280, 720), 1.15f, 100)); }
+            if (GetTree().CurrentScene is HudScene h && Field.LoadComplete) hud = h;
+        }
+        if (covers == 0) Fail("the load showed no loading screen", "");
+        await Frames(60);
+        Movies("after the field's load", new(new(1280, 720), 1.15f, 100));
+        if (!Wants("hud")) return;
+
+        await Sweep("hud");
+        hud.OpenWorldMapScripted();
+        await Frames(40);
+        await Sweep("world map");
+        Call(hud, "ToggleWorldMap");
+        await Frames(20);
+
+        Call(hud, "OpenAutoRevive", 600_000);
+        await Frames(20);
+        await Sweep("revive");
+
+        var cine = new CutSceneCinematic();
+        Call(hud, "OpenCinematicPane", cine);
+        var pane = (MovieDialog)Get(hud, "cinematicMovie");
+        pane.Visible = true;
+        await Frames(5);
+        pane.Host.Invoke("setCinematic", (uint)1, "text");
+        await Frames(40);
+        await Sweep("cut scene");
+        Call(hud, "UnloadCinematicPane");
+
+        var talk = NpcTalk.Current;
+        var npc = (Get(talk, "npcs") as List<FieldNpcs.Placed>)?.FirstOrDefault(n => n.Row != null && !n.Mob);
+        if (npc == null) Fail("no npc to talk to", "");
+        else
+        {
+            talk.Start(npc);
+            if (!await Until(() => Get(talk, "window") is MovieDialog { Host.Controller: TalkCinematicController { IsLoaded: true } }, 60)) Fail("the talk did not open", "");
+            await Frames(40);
+            await Sweep("talk");
+            talk.End();
+            await Until(() => Get(talk, "window") == null, 20);
+        }
+
+        var fall = All<VoidFallFadeLayer>(Root).FirstOrDefault();
+        if (fall == null) Fail("no fall fade layer", "");
+        MessageBoxQueue.ShowWithCallback("message", 1, (_, _) => true);
+        Call(hud, "ShowReconnectNotify", 1, 3);
+        await Frames(20);
+        await Sweep("message box and reconnect");
+        Call(hud, "HideReconnectNotify");
+
+        MovieLayerHost.Layers.EnterCutScene();
+        var film = new CutSceneMovie(_ => { }) { Layers = MovieLayerHost.Layers };
+        hud.OfflineCutSceneMovie = film;
+        film.Start("common\\Common_Opening.usm", 1);
+        if (!await Until(() => hud.CutSceneVideoShown, 60)) Fail("the cut scene movie did not start", "");
+        await Frames(10);
+        await Sweep("cut scene movie");
+        film.Stop();
+    }
+
+    // ---- the sweep ---------------------------------------------------------------------------------------------------
+
+    async Task Apply(Case c)
+    {
+        Root.Size = c.Window;
+        UiScale.SetOptionScale(c.Option);
+        UiScale.SetExtraScale(c.Extra);
+        await Frames(3);
+    }
+
+    async Task Sweep(string name)
+    {
+        await Apply(Base);
+        await Frames(5);
+        var rects = All<Control>(Root).Where(c => Shown(c) && Covers(Rect(c), Base.Window)).ToList();
+        var parts = new List<(MovieDialog Movie, AsDisplayObject Part)>();
+        foreach (var m in Dialogs()) if (MovieDialog.IsViewShown(m)) Parts(m, m.Player.Root, 0, parts);
+        GD.Print($"full screen layers: {name}: {rects.Count} pictures ({string.Join(", ", rects.Select(r => r.Name))}), "
+            + $"{parts.Count} movie parts ({string.Join(", ", parts.Select(PartName).Distinct())})");
+        foreach (var c in cases)
+        {
+            await Apply(c);
+            Movies(name, c);
+            foreach (var r in rects)
+            {
+                if (!IsInstanceValid(r) || !Shown(r)) continue;
+                checks++;
+                if (!Covers(Rect(r), c.Window)) Fail($"{name}: picture {r.Name} does not cover the window", $"{c}: {Rect(r)}");
+            }
+            foreach (var p in parts)
+            {
+                if (!IsInstanceValid(p.Movie) || p.Movie.Released || !MovieDialog.IsViewShown(p.Movie) || p.Part.stage == null || !p.Part.EffectivelyVisible) continue;
+                checks++;
+                var b = Shows(p.Part);
+                if (!CoversStage(p.Movie, b) && !(c.Window.X >= 2 * c.Window.Y && FixedShape(p, b))) Fail($"{name}: {PartName(p)} does not cover its stage", $"{c}: {b.X:0},{b.Y:0} {b.W:0}x{b.H:0} of {p.Movie.Player.StageW}x{p.Movie.Player.StageH}");
+            }
+        }
+        await Apply(Base);
+    }
+
+    /// <summary>The movie and the instance names down to the part; one without a name is its index in its parent.</summary>
+    static string PartName((MovieDialog Movie, AsDisplayObject Part) p)
+    {
+        string path = "";
+        for (var o = p.Part; o?.Parent != null; o = o.Parent)
+            path = "/" + (string.IsNullOrEmpty(o.name) ? o.Parent.Children.IndexOf(o).ToString() : o.name) + path;
+        return p.Movie.Host.Controller.Movie + path;
+    }
+
+    /// <summary>Parts whose movie keeps their shape: centred at the full height on a window of 2:1 and wider, with a part behind
+    /// them that covers it. The job page's size marker (m_fullBg takes the stage's size), the cut scene's 16:10 caption area
+    /// (setStageSize widens only m_bgLayer) and the cut scene movie's video (scaleMode maintainAspectRatio, on a black picture).</summary>
+    internal static readonly (string Movie, string Part)[] FixedShapes =
+        { ("uicharactercreateselectdialog", "/m_content/m_size/0"), ("uicutscenecinematic", "/m_captionLayer/0"), ("uicutscenemovie", "/uicutscenemovie/0/1") };
+
+    static bool FixedShape((MovieDialog Movie, AsDisplayObject Part) p, RectD b)
+    {
+        string name = PartName(p);
+        return FixedShapes.Any(f => name.StartsWith(f.Movie + "/") && name.EndsWith(f.Part))
+            && b.Y <= 1.5 && b.Y + b.H >= p.Movie.Player.StageH - 1.5 && Math.Abs(b.X + b.W / 2 - p.Movie.Player.StageW / 2.0) <= 2;
+    }
+
+    /// <summary>What a part shows on the stage: without what its masks hide (the world map's panned map is larger than its window).</summary>
+    static RectD Shows(AsDisplayObject o)
+    {
+        RectD r;
+        if (o is AsContainer c)
+        {
+            r = c.ToGlobalMatrix().Apply(c.VisibleBounds());    // knows the timeline's masks, not the script's
+            if (c.Children.Count > 0)
+            {
+                var kids = RectD.None;
+                foreach (var k in c.Children) if (k is { IsVisible: true, MaskOwner: null }) kids = kids.Union(Shows(k));
+                r = Cut(r, kids);
+            }
+        }
+        else r = o.GetBounds(null);
+        return o.mask is { } m ? Cut(r, m.GetBounds(null)) : r;
+    }
+
+    static RectD Cut(RectD a, RectD b)
+    {
+        double x = Math.Max(a.X, b.X), y = Math.Max(a.Y, b.Y), w = Math.Min(a.X + a.W, b.X + b.W) - x, h = Math.Min(a.Y + a.H, b.Y + b.H) - y;
+        return a.IsEmpty || b.IsEmpty || w <= 0 || h <= 0 ? RectD.None : new RectD(x, y, w, h);
+    }
+
+    /// <summary>The parts of a movie that cover its stage, the innermost of each branch.</summary>
+    static bool Parts(MovieDialog m, AsDisplayObject o, int depth, List<(MovieDialog, AsDisplayObject)> into)
+    {
+        if (o == null || !o.EffectivelyVisible || !CoversStage(m, Shows(o))) return false;
+        bool inner = false;
+        if (o is AsContainer c && depth < 8)
+            for (int i = 0; i < c.Children.Count; i++) inner |= Parts(m, c.Children[i], depth + 1, into);
+        if (!inner) into.Add((m, o));
+        return true;
+    }
+
+    static bool CoversStage(MovieDialog m, RectD b) =>
+        !b.IsEmpty && b.X <= 1.5 && b.Y <= 1.5 && b.X + b.W >= m.Player.StageW - 1.5 && b.Y + b.H >= m.Player.StageH - 1.5;
+
+    static bool Shown(Control c) => c.IsVisibleInTree();
+    static Rect2 Rect(Control c) => c.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, c.Size);
+    static bool Covers(Rect2 r, Vector2 window) => r.Position.X <= 0.5f && r.Position.Y <= 0.5f && r.End.X >= window.X - 0.5f && r.End.Y >= window.Y - 0.5f;
+
+    IEnumerable<T> All<T>(Node n) where T : Node
+    {
+        for (int i = 0; i < n.GetChildCount(); i++)
+        {
+            var c = n.GetChild(i);
+            if (c is SubViewport) continue;     // a picture of its own, not the window
+            if (c is T t) yield return t;
+            foreach (var x in All<T>(c)) yield return x;
+        }
+    }
+
+    IEnumerable<MovieDialog> Dialogs() => All<MovieDialog>(Root).Where(m => !m.Released);
+
+    void Movies(string where, Case c) { foreach (var m in Dialogs()) Movie(m, where, c); }
+
+    static readonly MethodInfo OptionOf = typeof(MovieDialog).GetMethod("Option", Private), WindowOf = typeof(MovieDialog).GetMethod("LayoutWindow", Private);
+
+    /// <summary>The movie has the stage and the draw scale of its window, and a full-screen one reaches the window's far corner.</summary>
+    void Movie(MovieDialog m, string where, Case c)
+    {
+        checks++;
+        var at = WindowOf.Invoke(m, new object[] { (Vector2)ScreenMode.PixelSize(Root) });
+        var w = at is ValueTuple<Vector2, float> v ? v.Item1 : (Vector2)at;
+        float option = (float)OptionOf.Invoke(m, new object[] { w });
+        var stage = UiScale.MovieStage(w, option);
+        float scale = UiScale.For(w, option);
+        string movie = m.Host.Controller.Movie;
+        if (m.Player.StageW != stage.X || m.Player.StageH != stage.Y || Math.Abs(m.View.StageScale - scale) > 1e-4f)
+            Fail($"{where}: {movie} is not laid out for the window", $"{c}: stage {m.Player.StageW}x{m.Player.StageH} drawn at {m.View.StageScale:0.000}, "
+                + $"should be {stage.X}x{stage.Y} at {scale:0.000}; covers {m.Player.StageW * m.View.StageScale:0}x{m.Player.StageH * m.View.StageScale:0}");
+    }
+}
