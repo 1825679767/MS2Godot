@@ -92,7 +92,7 @@ public sealed class BagSlotLook
         Add(members, Marks);
         if (enchant > 0) Over.Add(Badge("export_icon_enchant", "+", enchant));
         if (unlimited > 0) Over.Add(Badge("export_icon_unlimited", "*", unlimited));
-        if (Text(members, "itemCount") is { Length: > 0 } count) Over.Add(new("export_slot_itemcount", 0, 39, 1, count));
+        if (Find(members, "itemCount", out var c) && Convert.ToString(c, System.Globalization.CultureInfo.InvariantCulture) is { Length: > 0 } count && count != "0") Over.Add(new("export_slot_itemcount", 0, 39, 1, count));
         if (Text(members, "itemSeason") is { Length: > 0 } season) Over.Add(new("export_icon_item_season", 0, 44, 1, season));
         AddLast(members, Covers);
         if (On(members, "updateIconSearchOn")) Over.Add(new("export_slot_search_on", 0, 0));
