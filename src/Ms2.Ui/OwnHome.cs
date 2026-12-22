@@ -13,7 +13,7 @@ public sealed class OwnHome
     public ResponseCubeHomeInfo Info { get; private set; }
 
     /// <summary>MyPC::HasNoHome (mypc.cpp:2075): no info, or its +0x30 value is 0.</summary>
-    public bool HasNoHome => Info == null || Info.HomeId == 0;
+    public bool HasNoHome => Info == null || Info.HomeExpiry == 0;
 
     /// <summary>The plot id (+0x1c); 0 without info.</summary>
     public int PlotId => Info?.PlotId ?? 0;
@@ -39,7 +39,7 @@ public sealed class OwnHome
     {
         changed = false;
         if (m == null || m.OwnerObjectId != localObjectId) return false;
-        if (Info != null && !HasNoHome && Info.HomeId != m.HomeId) changed = true;
+        if (Info != null && !HasNoHome && Info.HomeExpiry != m.HomeExpiry) changed = true;
         Info = m;
         Result = m.Result;
         return true;

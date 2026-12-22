@@ -862,6 +862,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         if (live) Live = this;
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         Relayout();
     }
 
@@ -872,6 +873,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         // the field's PCs go with the field: each one's couple system released (SetEffectMode(1))
         foreach (var x in pcs.Values) x.Gems.CharEffect?.Remove();
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         if (Live == this) Live = null;
         assets?.DropPrefetched(portraitReads);
     }

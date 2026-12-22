@@ -95,6 +95,32 @@ public class OptionGuardTests
             "GameOptions static fields not cleared/reloaded by GameOptions.ReloadAfterImport: " + string.Join(", ", missing));
     }
 
+    /// <summary>A settings import replaces the objects <c>GameOptions</c> holds, so nothing in game/ may keep one: a local read once
+    /// from <c>GameOptions</c> and handed on by a lambda would answer with the old options until the next field.</summary>
+    [Test]
+    public void NoLambdaKeepsAnOptionObjectReadBeforeAnImport()
+    {
+        string gameDir = FindGameDir();
+        var kept = new List<string>();
+        int files = 0;
+        foreach (string dir in new[] { "net", "scripts", "ui" })
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(gameDir, dir), "*.cs", SearchOption.AllDirectories))
+            {
+                files++;
+                string src = File.ReadAllText(file);
+                if (!src.Contains("GameOptions.", StringComparison.Ordinal)) continue;
+                src = StripComments(src);
+                foreach (Match m in Regex.Matches(src, @"\b\w+ (\w+) = GameOptions\.(\w+);"))
+                {
+                    int end = src.IndexOf("\n    }", m.Index, StringComparison.Ordinal);   // the method's end
+                    string rest = src[m.Index..(end < 0 ? src.Length : end)];
+                    if (Regex.IsMatch(rest, @"=>\s*" + m.Groups[1].Value + @"\b")) kept.Add(Path.GetFileName(file) + ": " + m.Value);
+                }
+            }
+        Assert.That(files, Is.GreaterThan(100));
+        Assert.That(kept, Is.Empty, "read GameOptions inside the lambda instead");
+    }
+
     /// <summary>The packet loss row is locked where no counters can be read (macOS, Android, a Windows without SIO_TCP_INFO),
     /// like the headphone row on an engine without spatial audio: the row never toggles something that cannot show.</summary>
     [Test]

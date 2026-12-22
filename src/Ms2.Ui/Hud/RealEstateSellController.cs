@@ -146,7 +146,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
     /// </summary>
     void Fill()
     {
-        if (!HasPlayer() || OwnInfo() is not { HomeId: not 0 } info) return;
+        if (!HasPlayer() || OwnInfo() is not { HomeExpiry: not 0 } info) return;
         if (Host?.Entity is not { } e) return;
         var maps = Maps();
         if (maps?.GroupOf(info.Field20, info.Field24) == null) return;
@@ -155,7 +155,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
             ("houseName", ShownName(PlayerName(), true)),
             ("address", MapText(info.Field20) ?? ""),
         };
-        long days = (info.HomeId - ServerTime()) / 86400;   // CTimeSpan::GetDays truncates toward zero
+        long days = (info.HomeExpiry - ServerTime()) / 86400;   // CTimeSpan::GetDays truncates toward zero
         if (days >= 0) members.Add(("expire", F(0x7ce, days)));
         members.Add(("priceType", 0));
         var contract = maps.Price(info.Field20, info.Field24, false, MesoOrMerat, ContractSaleRate()) ?? (0, 0);

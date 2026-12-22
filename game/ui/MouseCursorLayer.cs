@@ -183,9 +183,11 @@ public partial class MouseCursorLayer : CanvasLayer
     }
 
     /// <summary>The cursor movie was restored (by the layer or the HUD): with the system cursor option, its shapes are drawn
-    /// again when the screen scale changed (<see cref="ApplySystemCursor"/>).</summary>
+    /// again when the screen scale changed (<see cref="ApplySystemCursor"/>). The clip stands in stage units, so a mouse at
+    /// rest is taken again at the new scale: the clip stays under it and does not wait for the next motion.</summary>
     void MovieLaidOut()
     {
+        TakeMouse(lastMousePos);
         if (Settings.SystemCursor) ApplySystemCursor();
     }
 
@@ -437,7 +439,14 @@ public partial class MouseCursorLayer : CanvasLayer
             return;
         }
         if (e is not InputEventMouseMotion mm) return;
-        var p = view.GetGlobalTransformWithCanvas().AffineInverse() * mm.Position;
+        TakeMouse(mm.Position);
+    }
+
+    /// <summary>The mouse at <paramref name="at"/> in the window (NaN: it has not moved yet), in stage units, to the movie.</summary>
+    void TakeMouse(Vector2 at)
+    {
+        if (!at.IsFinite() || view == null || !view.IsInsideTree() || movie.Player == null) return;
+        var p = view.GetGlobalTransformWithCanvas().AffineInverse() * at;
         movie.Player.MouseMove(p.X, p.Y);
     }
 }

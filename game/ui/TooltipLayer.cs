@@ -62,6 +62,7 @@ public partial class TooltipLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
         GameOptions.LanguageSwitched += FollowLanguage;
         FollowLanguage();   // a switch between Build and the deferred add
@@ -87,6 +88,7 @@ public partial class TooltipLayer : CanvasLayer
         GameOptions.LanguageSwitched -= FollowLanguage;
         MovieLayerHost.Layers.MoviesHiddenChanged -= MoviesHiddenChanged;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         if (UiHost.Tooltips == controller) UiHost.Tooltips = null;
         if (instance == this) instance = null;
     }

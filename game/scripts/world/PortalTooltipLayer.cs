@@ -129,6 +129,7 @@ public sealed partial class PortalTooltipLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         Relayout();
     }
 
@@ -141,6 +142,7 @@ public sealed partial class PortalTooltipLayer : CanvasLayer
     public override void _ExitTree()
     {
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         Unbind();
     }
 

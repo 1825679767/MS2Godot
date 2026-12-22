@@ -2005,7 +2005,7 @@ public sealed partial class RemoteLayer : Node3D
                 if (to == null) break;
                 var rec = SyncRecord.From(mv.Record, Tracker.Profile);
                 if (!LiveSession.NoPlayout) to.States.Playout ??= pcPlayout;
-                to.States.Receive(rec);
+                if (mv.Early) to.States.ReceiveEarly(rec); else to.States.Receive(rec);
                 if (pathTraceOn && LivePathTrace.On) LivePathTrace.Event(3, mv.ObjectId, new Vector3(rec.Time, rec.State, rec.Move == System.Numerics.Vector2.Zero ? 0 : 1), (float)pcPlayout.Delay);
                 if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
                     GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");

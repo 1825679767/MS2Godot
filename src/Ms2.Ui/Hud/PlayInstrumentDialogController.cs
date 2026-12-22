@@ -88,8 +88,9 @@ public sealed class PlayInstrumentDialogController : UiController
     public Func<int, bool> WasKeyReleased = _ => false;
     /// <summary>CUIService::IsTextFieldFocused (uiplayinstrumentdialog.cpp:560).</summary>
     public Func<bool> IsTextFieldFocused = () => false;
-    /// <summary>The unfinished score page's saved tab and ensemble choice (the movie's history).</summary>
+    /// <summary>The page the dialog opens on: 0 the keyboard, 1 the scores (<see cref="LoadSettings"/>).</summary>
     public int SavedTab;
+    ImportedIndex importedTab;      // ours: the page of a file replaced while the dialog is up
 
     string Common(string key) => Model.Tables.Common(key) ?? "";
 
@@ -160,6 +161,29 @@ public sealed class PlayInstrumentDialogController : UiController
         SlotCount = inst.SoloRelayScoreCount;
         UpdateSlotCount();
         if (InventoryClosed()) OpenInventoryAtTab(7);
+    }
+
+    /// <summary>vfunc_54 (@0x14100aec0, uiplayinstrumentdialog.cpp:503-508): after UIDialog's own, the saved tab (child "Histroy", the
+    /// client's spelling, attribute lastRadioIndex); a file without it keeps the value.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        importedTab.Clear();
+        s.Get("Histroy", "lastRadioIndex", ref SavedTab);
+    }
+
+    /// <summary>vfunc_53 (@0x14100af20, :511-518): the tab bar's selected index becomes the saved tab and is written.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (ShownTab() is { } shown) SavedTab = importedTab.Save(SavedTab, shown);
+        s.Set("Histroy", "lastRadioIndex", SavedTab);
+    }
+
+    int? ShownTab() => tab != null ? Rt.ToInt32(Host.Get(tab, "selectedIndex")) : null;
+
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        importedTab.Hold(ShownTab());
     }
 
     /// <summary>BindKeyButtons @0x14100e060 (uiplayinstrumentdialog.cpp:1090-1141): binds m_key1..m_key24 and octave keys.</summary>

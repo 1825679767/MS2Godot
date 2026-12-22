@@ -1596,6 +1596,32 @@ public class GameOptionDialogTests
         return (page, before);
     }
 
+    /// <summary>Options replaced from outside (a settings import): an open dialog closes, its unsaved changes are dropped and
+    /// a display question still open no longer puts the old window back over the new options.</summary>
+    [Test]
+    public void CloseForReloadLeavesNothingOldToSave()
+    {
+        var (d, h) = Open();
+        var (page, _) = SaveWindowedSwitch(d, h);
+        Assume.That(page.PendingRevert, Is.Not.Null);
+        h.Log.Clear();
+        h.Windows.Clear();
+
+        var pending = page.PendingRevert;
+        Assert.That(d.CloseForReload(), Is.EqualTo(pending), "the display the player last confirmed");
+        Assert.That(d.CloseForReload(), Is.Null);
+        Assert.That(h.Log, Does.Contain("close"));
+        h.Opt = new GameOption(2);
+        h.Opt.GraphicOption.ScreenMode = 1;
+        h.Opt.GraphicOption.Brightness = 7;
+        h.Log.Clear();
+        page.Answer(GraphicOptionPage.KeepDisplayTag, 1);
+        Assert.That(page.PendingRevert, Is.Null);
+        Assert.That(h.Windows, Is.Empty, "the question's no changes nothing");
+        Assert.That(h.Log, Does.Not.Contain("save"));
+        Assert.That(h.Opt.GraphicOption.Brightness, Is.EqualTo(7));
+    }
+
     [Test]
     public void DisplaySwitchAsksToKeepAndNoRevertsIt()
     {

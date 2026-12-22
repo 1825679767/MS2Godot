@@ -1442,7 +1442,7 @@ public partial class LiveSession
     {
         if (!Home.Apply(m, selfObject, out bool changed)) return;
         CubeMap.ConstructExpNoticeArmed = true;
-        GD.Print($"live: home info plot {m.PlotId} home {m.HomeId} open type {m.OpenType} changed {changed}");
+        GD.Print($"live: home info plot {m.PlotId} home expiry {m.HomeExpiry} open type {m.OpenType} changed {changed}");
         HomeInfoApplied?.Invoke(changed);
         if (Home.HasNoHome && CubeCraft.InCubeMode) SendCraftModeOff();
         HomeTaxiRerun?.Invoke(m.Result == 0);
