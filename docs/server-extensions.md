@@ -52,7 +52,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 0 | Channel load: busy / normal / quiet in the channel lists | Fork counts the characters per channel; client draws | Channel rows read as today |
 | 1 | Logout rules (reserved, see below) | Fork | Logout as today |
 | 2 | Smoother other players: a movement record goes out when it is made, not up to 100 ms later (see below) | Client sends the early copy and plays it; fork passes it on to capable clients | Retail sends and movement |
-| 3 | Own movement prediction with server correction | Client predicts; fork sends corrections only to capable clients | Retail movement sends, no corrections |
+| 3 | Own movement correction by the server (reserved, see below) | Fork | Retail movement sends, no corrections |
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field) | Fork holds the session; client rejoins with a resume token | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
@@ -162,6 +162,19 @@ UserSync and RideSync stay exactly as they are, so a client or a server without 
   units is eased out over about a tenth of a second. A larger one, a warp, a portal, a seat or a new field is shown at once, never as a move.
 - A stall longer than 250 ms (a lost packet on a far connection: the game's connection is TCP, so everything behind it waits too)
   still shows as a pause and a catch-up.
+
+## Own movement correction (bit 3, reserved)
+
+Own movement is already predicted: the client moves its player at once and tells the server where it went. A correction would need a
+server that works out the move itself and finds a small difference. The fork does not: it has no ground, jump or swim physics for
+players, and only checks that a position is not more than 1,800 units (at walking speed 350 a second) from one of a second before.
+Whatever fails that check is far off, so there is nothing small to ease out, and a player put back that far has to be shown there at once.
+
+Measured on a fork that puts players back (`MS2_MOVE_CHECKS=enforce`): walking, turning and jumping on foot,
+40 s each at 0 ms, at 200 ms with 12 ms jitter, the same with 2 % loss, and at 300 ms with 40 ms jitter and 6 % loss. No position was
+refused and the player was never put back; a mount ride and a glide in the same four conditions gave the same. The delay does not move the player away from the server's position either, since the
+server's position is the client's own, only later. So this step adds no code: bit 3 stays reserved, nothing sends or reads it. It
+becomes useful once the server simulates player movement.
 
 ## Channel load (bit 0)
 
