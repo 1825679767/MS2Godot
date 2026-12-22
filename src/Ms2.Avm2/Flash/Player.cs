@@ -501,6 +501,7 @@ namespace Ms2.Avm2.Flash
         /// </summary>
         void BuildFrame(AsMovieClip mc, int f)
         {
+            mc.SettleMoves();
             int prev = mc.Frame;
             mc.Frame = f;
             if (mc.TL == null) return;
@@ -625,6 +626,47 @@ namespace Ms2.Avm2.Flash
         }
 
         /// <summary>
+        /// Lets a clip nothing draws pass its frame without applying the moves (<see cref="AsMovieClip.MovesHeld"/>). False when
+        /// the frame has to be built: the timeline does more than move, a script took a placed object away, or something under
+        /// the clip masks or stands in for an object elsewhere.
+        /// </summary>
+        static bool HoldFrame(AsMovieClip mc, int next)
+        {
+            if (mc.Lent || !mc.TL.MovesOnly) return false;
+            if (!mc.MovesHeld)
+            {
+                var tracks = mc.TL.Tracks; var live = mc.Live;
+                if (live == null || live.Length < tracks.Length) return false;
+                for (int i = 0; i < tracks.Length; i++) if (live[i] is not { } o || o.Parent != mc) return false;
+                mc.MovesHeld = true; mc.HeldPastEnd = false;
+                // marked now, once: whatever draws or measures the clip later finds the change without another mark
+                for (int i = 0; i < tracks.Length; i++)
+                    if (tracks[i].Moves != null) { live[i].MarkChanged(true); live[i].MovesDue = true; }
+            }
+            if (next == 0) mc.HeldPastEnd = true;
+            mc.Frame = next;
+            return true;
+        }
+
+        /// <summary>
+        /// Applies what the held frames would have left on the clip's children: the moves of its current frame, over those of
+        /// the last frame when the clip went round (a placement without a matrix of its own keeps the one it had until its
+        /// first move). A script's own matrix or colour stays, as in <see cref="ApplyMoves"/>: setting it took the moves first.
+        /// </summary>
+        internal static void ApplyHeldMoves(AsMovieClip mc)
+        {
+            mc.MovesHeld = false;
+            var tracks = mc.TL.Tracks; var pls = mc.TL.Placements; var live = mc.Live;
+            for (int i = 0; i < tracks.Length; i++) if (live[i] is { } o) o.MovesDue = false;
+            for (int i = 0; i < tracks.Length; i++)
+            {
+                if (live[i] is not { } o || tracks[i].Moves == null) continue;
+                if (mc.HeldPastEnd) ApplyMoves(o, pls[i], tracks[i], mc.TL.Frames - 1, MoveSpan.Same);
+                ApplyMoves(o, pls[i], tracks[i], mc.Frame, MoveSpan.Same);
+            }
+        }
+
+        /// <summary>
         /// The filters, blend mode and ratio the moves give <paramref name="o"/>. Only when a tag sets them
         /// (DisplayList::MoveDisplayObject @0x1425fa410, sfr_gfx_06c.cpp:291): a frame without a move for the object leaves a
         /// script's blendMode and filters as they are, and an object a script moved or coloured (AcceptAnimMoves cleared,
@@ -654,6 +696,7 @@ namespace Ms2.Avm2.Flash
         public void GotoFrame(AsMovieClip mc, int f)
         {
             if (f == mc.Frame) return;
+            mc.SettleMoves();
             if (f < mc.Frame && mc.Live is { } placed)
             {
                 // going back: placements first shown after the target frame go; ones shown before it are kept or rebuilt.
@@ -1172,16 +1215,20 @@ namespace Ms2.Avm2.Flash
             }
             if (any == 0) return;
             advancing = true;
-            try { Advance(Stage); }
+            try { Advance(Stage, false); }
             finally { advancing = false; advanceBuf.Clear(); }
         }
 
-        void Advance(AsDisplayObject o)
+        // unseen: an ancestor is hidden, so nothing draws or hits what is under it but a mask or a hit area of something else
+        void Advance(AsDisplayObject o, bool unseen)
         {
+            if (!o.IsVisible && o.ClipDepth is not > 0) unseen = true;
+            if (unseen && o.Lent && (o.MaskOwner != null || o is AsSprite { IsHitAreaOf: not null })) unseen = false;
             if (o is AsMovieClip mc && mc.CanAdvance)
             {
                 int next = (mc.Frame + 1) % mc.totalFrames;
-                if (next == 0)
+                bool held = unseen && HoldFrame(mc, next);
+                if (next == 0 && !held)
                 {
                     bool any = false;
                     var placed = mc.Live; var pls = mc.TL.Placements;
@@ -1206,7 +1253,7 @@ namespace Ms2.Avm2.Flash
                         finally { Array.Clear(wrapBuf, 0, count); }
                     }
                 }
-                BuildFrame(mc, next);
+                if (!held) BuildFrame(mc, next);
                 MarkScript(mc, inOrder: true);
             }
             // the children as they are now (a child added later in this tick is advanced next tick), in a reused buffer; a
@@ -1219,7 +1266,7 @@ namespace Ms2.Avm2.Flash
                 try
                 {
                     for (int i = start; i < start + n; i++)
-                        if (advanceBuf[i].AdvanceEpoch == advanceEpoch) Advance(advanceBuf[i]);
+                        if (advanceBuf[i].AdvanceEpoch == advanceEpoch) Advance(advanceBuf[i], unseen);
                 }
                 finally { advanceBuf.RemoveRange(start, n); }
             }
