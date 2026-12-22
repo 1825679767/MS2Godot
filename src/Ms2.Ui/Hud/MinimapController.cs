@@ -910,6 +910,14 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
     }
 
+    /// <summary>With <see cref="RememberState"/> the mode, zoom, size and filters read back go to the movie.</summary>
+    public override void ReloadAfterImport()
+    {
+        LoadTransform();
+        saveDirty = false;      // a zoom waiting to be saved is the replaced file's
+        if (RememberState && uiInitialized && Host?.Entity != null) BuildUIData();
+    }
+
     /// <summary>BuildUIData (uiminimapentity.cpp:3456): initData(obj).</summary>
     void BuildUIData()
     {

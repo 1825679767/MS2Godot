@@ -254,7 +254,13 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (double.IsNaN(sp)) sp = 0;
         // drawButtons places a button only while _height > its y + height + spacing, so the last one needs one more pixel
         double need = entries * (bh + sp) + 1;
-        if (Rt.ToNumber(Host.Get(category, "height")) < need) Host.Set(category, "height", need);
+        if (Rt.ToNumber(Host.Get(category, "height")) >= need) return;
+        Host.Set(category, "height", need);
+        // The new height asks for a layout, and one of a bar that has no entries yet drops its selection to -1. Left for
+        // later it ran in setLobbyTab's validateNow, and the lobby opened on no page: run it now, then select the first
+        // entry again as initData does.
+        Host.Invoke(category, "validateNow");
+        Host.Set(category, "selectedIndex", 0);
     }
 
     /// <summary>Forgets our entries and every tab built from them (a new movie places them again).</summary>

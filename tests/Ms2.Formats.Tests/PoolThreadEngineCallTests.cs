@@ -302,6 +302,9 @@ public class PoolThreadEngineCallTests
             "(FindTexture with no effect folder and no warning, then the static FindTexture over PackSet.FindByFileName under the " +
             "pack set's lock, Ms2.Formats: no GD, ProjectSettings, OS, server, deferred call or new engine object) and counts with " +
             "Interlocked/Volatile on a plain int array; the scene sets its stop flag and waits for the task before it goes on"),
+        new("tests/ShopBannersAndDesignerCheck.cs", "Task.Run(Accept)", null,
+            "the shop banner check's own loopback proxy: accepts connections and answers with picture bytes made on the main thread " +
+            "before it starts (System.Net.Sockets, counters by Interlocked, no engine); it ends when the check stops its listener"),
         new("tests/PlayerFilesCheck.cs", "using var client = listener.AcceptTcpClient()", null,
             "the web answer check's own loopback server: it accepts one connection and writes the answer (System.Net.Sockets, no " +
             "engine), and the check waits for it before it goes on"),

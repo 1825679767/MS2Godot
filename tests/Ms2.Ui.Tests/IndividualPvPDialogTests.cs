@@ -274,6 +274,24 @@ public class IndividualPvPDialogTests
         Assert.That(Open(folder: folder).C.Selected, Is.EqualTo(1));
     }
 
+    /// <summary>The file replaced while the dialog is up (a settings import): the imported page stays until another arena is picked.</summary>
+    [Test, GameData]
+    public void AnImportedLastPageIsNotOverwrittenByTheOpenDialog()
+    {
+        var folder = new MemoryFolder();
+        var e = Open(folder: folder);
+        e.C.SaveTransform();
+        folder.Files["IndividualPvPDialog.xml"] = folder.Files["IndividualPvPDialog.xml"].Replace("lastPage=\"1\"", "lastPage=\"3\"");
+        e.C.ReloadAfterImport();
+        e.C.SaveTransform();
+        Assert.That(folder.Files["IndividualPvPDialog.xml"], Does.Contain("lastPage=\"3\""), "the page of the replaced file");
+        e.C.OnClickArena(3);
+        e.C.SaveTransform();
+        e.C.OnClickArena(1);
+        e.C.SaveTransform();
+        Assert.That(folder.Files["IndividualPvPDialog.xml"], Does.Contain("lastPage=\"1\""), "the player's own pick after it");
+    }
+
     /// <summary>The wait labels (UpdateWaitTimeLabels) after Pvp 12: arena 2 keeps the renovation label.</summary>
     [Test, GameData]
     public void TheWaitLabelsSkipArenaTwo()

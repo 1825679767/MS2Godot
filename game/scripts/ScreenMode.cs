@@ -112,19 +112,7 @@ public static class ScreenMode
         }
         var g = GameOptions.Current.GraphicOption;
         var desk = Desktop();
-        int? benchQuality = null;
-        GraphicOptionTable qualityTable = null;
-        if (GameOptions.FromDefault && Settings.DataDir is { Length: > 0 } dataDir && Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, "Xml.m2d") != null)
-        {
-            try
-            {
-                var packs = Ms2.Formats.Pack.PackSet.Shared(dataDir);
-                if (packs.Exists("Xml", "table/graphicoption.xml"))
-                    qualityTable = GraphicOptionTable.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")));
-                benchQuality = ResolveBenchmarkLevel(packs);
-            }
-            catch (Exception e) { GD.PushWarning("display benchmark: " + e.Message); }
-        }
+        var (benchQuality, qualityTable) = GameOptions.FromDefault ? FirstStartQuality() : default;
         var req = Modes.Startup(g, GameOptions.FromDefault, desk.Width, desk.Height, out bool save, benchQuality, qualityTable);
         bool embedded = Engine.IsEmbeddedInEditor();
         var winSize = PixelSize(Root);
@@ -138,6 +126,35 @@ public static class ScreenMode
         Apply(req);
         if (save) GameOptions.Save();
         else StartupDisplay.Write(g);   // a file saved by an older build has no startup window yet
+    }
+
+    /// <summary>The hardware benchmark tier and the quality rows a first start uses; nulls when the data has none.</summary>
+    static (int? Level, GraphicOptionTable Table) FirstStartQuality()
+    {
+        int? level = null;
+        GraphicOptionTable table = null;
+        if (Settings.DataDir is { Length: > 0 } dataDir && Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, "Xml.m2d") != null)
+        {
+            try
+            {
+                var packs = Ms2.Formats.Pack.PackSet.Shared(dataDir);
+                if (packs.Exists("Xml", "table/graphicoption.xml"))
+                    table = GraphicOptionTable.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")));
+                level = ResolveBenchmarkLevel(packs);
+            }
+            catch (Exception e) { GD.PushWarning("display benchmark: " + e.Message); }
+        }
+        return (level, table);
+    }
+
+    /// <summary>The options read back after a settings import put in force (<see cref="GameOptionReapply"/>), and the next
+    /// start's window written from them (<see cref="StartupDisplay"/>).</summary>
+    public static void ReapplyOptions(IGameOptionDialogHost host, GameOption before, bool mouseControlBefore)
+    {
+        var desk = Desktop();
+        bool fresh = GameOptions.FromDefault;
+        bool saved = GameOptionReapply.Apply(host, before, mouseControlBefore, fresh, desk.Width, desk.Height, fresh ? FirstStartQuality().Table : null);
+        if (!saved) StartupDisplay.Write(GameOptions.Current.GraphicOption);   // a save writes it
     }
 
     static int? cachedBenchmarkLevel;

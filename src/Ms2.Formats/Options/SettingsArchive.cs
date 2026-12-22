@@ -43,7 +43,11 @@ public sealed record SettingsExportResult(
     int FileCount,
     int KeybindCount,
     int AccountFileCount,
-    int CharacterFileCount);
+    int CharacterFileCount)
+{
+    /// <summary>Names of the install's files that do not read and stayed out: an archive with one of them could not be imported.</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>Inputs for importing a settings archive (zip or folder) after backing up the current set.</summary>
 public sealed record SettingsImportOptions(
@@ -64,7 +68,14 @@ public sealed record SettingsImportResult(
     IReadOnlyList<string> RestoredAccountFiles,
     IReadOnlyList<string> RestoredCharacterFiles,
     ulong? TargetAccountId,
-    ulong? TargetCharacterId);
+    ulong? TargetCharacterId)
+{
+    /// <summary>What the imported settings still wait for; set by the game after it put the others in force.</summary>
+    public SettingsWait Waits { get; init; }
+    /// <summary>The display until the import, when the imported one is another: the player is asked to keep it, else it goes
+    /// back to this. Null when the display stayed as it was.</summary>
+    public GraphicOptionPage.DisplayState? DisplayBefore { get; init; }
+}
 
 /// <summary>
 /// Pure-C# settings export and import (no Godot dependency): bundles sanitized <c>settings.cfg</c> (without
@@ -78,7 +89,8 @@ public sealed record SettingsImportResult(
 public static class SettingsArchive
 {
     public const int CurrentFormatVersion = 1;
-    public const int MaxEntries = 256;
+    /// <summary>Every window that was ever moved has a file, so an own archive can hold some hundred.</summary>
+    public const int MaxEntries = 1024;
     public const int MaxSingleFileBytes = 2 * 1024 * 1024;
     public const int MaxTotalBytes = 16 * 1024 * 1024;
 
@@ -221,6 +233,7 @@ public static class SettingsArchive
         int keybindCount = 0;
         var accountFiles = new List<string>();
         var characterFiles = new List<string>();
+        var skipped = new List<string>();
 
         if (!string.IsNullOrWhiteSpace(options.SettingsCfgPath) && File.Exists(options.SettingsCfgPath))
         {
@@ -236,9 +249,12 @@ public static class SettingsArchive
         if (!string.IsNullOrWhiteSpace(options.GameOptionXmlPath) && File.Exists(options.GameOptionXmlPath))
         {
             byte[] rawXml = File.ReadAllBytes(options.GameOptionXmlPath);
-            byte[] sanitizedXml = SanitizeGameOptionXml(rawXml);
-            entries.Add((GameOptionXmlEntry, sanitizedXml));
-            hasGameOptionXml = true;
+            if (IsImportableXml(rawXml, "ms2"))
+            {
+                entries.Add((GameOptionXmlEntry, SanitizeGameOptionXml(rawXml)));
+                hasGameOptionXml = true;
+            }
+            else skipped.Add(GameOptionXmlEntry);
         }
 
         // Keybinds: prefer live KeyTable snapshot; otherwise fall back to any stored keybinds.xml for this character or config root.
@@ -269,7 +285,13 @@ public static class SettingsArchive
                 {
                     string name = Path.GetFileName(f);
                     if (!IsSafeLeafXmlName(name) || IsInternalHelperFile(name)) continue;
-                    entries.Add((AccountPrefix + name, File.ReadAllBytes(f)));
+                    byte[] bytes = File.ReadAllBytes(f);
+                    if (!IsImportableXml(bytes))
+                    {
+                        skipped.Add(name);
+                        continue;
+                    }
+                    entries.Add((AccountPrefix + name, bytes));
                     accountFiles.Add(name);
                 }
             }
@@ -283,7 +305,13 @@ public static class SettingsArchive
                 {
                     string name = Path.GetFileName(f);
                     if (!IsSafeLeafXmlName(name) || IsInternalHelperFile(name)) continue;
-                    entries.Add((CharacterPrefix + name, File.ReadAllBytes(f)));
+                    byte[] bytes = File.ReadAllBytes(f);
+                    if (!IsImportableXml(bytes))
+                    {
+                        skipped.Add(name);
+                        continue;
+                    }
+                    entries.Add((CharacterPrefix + name, bytes));
                     characterFiles.Add(name);
                 }
             }
@@ -328,7 +356,22 @@ public static class SettingsArchive
             }
         }
 
-        return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count);
+        return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count)
+        {
+            Skipped = skipped,
+        };
+    }
+
+    /// <summary>True for a file the import takes: within the size limit, UTF-8, XML without a DTD, with the root it must have.</summary>
+    static bool IsImportableXml(byte[] bytes, string root = null)
+    {
+        if (bytes.Length > MaxSingleFileBytes) return false;
+        try
+        {
+            return TryParseSecureXml(DecodeText(bytes), out var doc, out _)
+                && (root == null || string.Equals(doc.Root.Name.LocalName, root, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (DecoderFallbackException) { return false; }
     }
 
     /// <summary>Inspects and strictly validates a zip archive or folder without modifying any local settings.</summary>
@@ -382,13 +425,14 @@ public static class SettingsArchive
         var plannedDeletes = new List<string>();
         bool restoredCfg = false;
         bool restoredGameOpt = false;
+        string gameOptionPath = null;
         var restoredAccount = new List<string>();
         var restoredCharacter = new List<string>();
 
         if (payload.TryGetValue(SettingsCfgEntry, out var cfgBytes) && !string.IsNullOrWhiteSpace(options.SettingsCfgPath))
         {
             string existingCfg = File.Exists(options.SettingsCfgPath) ? File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8) : "";
-            string importedCfg = StrictUtf8.GetString(cfgBytes);
+            string importedCfg = DecodeText(cfgBytes);
             string mergedCfg = MergeSettingsCfgPreservingPaths(existingCfg, importedCfg);
             plannedWrites.Add((Path.GetFullPath(options.SettingsCfgPath), StrictUtf8.GetBytes(mergedCfg)));
             restoredCfg = true;
@@ -398,7 +442,8 @@ public static class SettingsArchive
         {
             byte[] existingGameOpt = File.Exists(options.GameOptionXmlPath) ? File.ReadAllBytes(options.GameOptionXmlPath) : null;
             byte[] mergedGameOpt = MergeGameOptionXmlPreservingConnect(existingGameOpt, gameOptBytes);
-            plannedWrites.Add((Path.GetFullPath(options.GameOptionXmlPath), mergedGameOpt));
+            gameOptionPath = Path.GetFullPath(options.GameOptionXmlPath);
+            plannedWrites.Add((gameOptionPath, mergedGameOpt));
             restoredGameOpt = true;
         }
 
@@ -456,6 +501,12 @@ public static class SettingsArchive
             if (damaged) AtomicFile.KeepDamaged(options.SettingsCfgPath);
         }
 
+        // The backup leaves out an xml file that does not read: keep the ones that are written over or deleted beside them.
+        foreach (var path in plannedDeletes.Concat(plannedWrites.Select(static w => w.Path)))
+            if (path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && File.Exists(path)
+                && !IsImportableXml(File.ReadAllBytes(path), path == gameOptionPath ? "ms2" : null))
+                AtomicFile.KeepDamaged(path);
+
         // Phase 4: Snapshot exact pre-import bytes of every touched path for atomic rollback on failure.
         var rollback = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var path in plannedDeletes)
@@ -504,7 +555,7 @@ public static class SettingsArchive
         error = null;
         try
         {
-            text = StrictUtf8.GetString(bytes);
+            text = DecodeText(bytes);
         }
         catch (DecoderFallbackException)
         {
@@ -516,12 +567,44 @@ public static class SettingsArchive
             error = "settings.cfg contains NUL bytes.";
             return false;
         }
-        if (!TryParseIniSections(text, out _, out error))
+        if (!TryParseIniSections(text, out var sections, out error))
         {
             error = "settings.cfg has invalid syntax: " + error;
             return false;
         }
+        foreach (var (section, lines) in sections)
+        {
+            if (!ConfigSalvage.IsPlainSection(section))
+            {
+                error = $"settings.cfg has an unsupported section name: [{Shorten(section)}].";
+                return false;
+            }
+            foreach (var line in lines)
+            {
+                if (ConfigSalvage.TryPlainEntry(line, out _)) continue;
+                error = $"settings.cfg has an unsupported value in [{section}]: {Shorten(line)}";
+                return false;
+            }
+        }
         return true;
+    }
+
+    static string Shorten(string text) => text.Length <= 60 ? text : text[..60] + "...";
+
+    /// <summary>The entries of an own settings.cfg that go into an archive: those the import takes. No setting is saved as anything
+    /// else, so what stays out was typed into the file by hand.</summary>
+    static List<(string Section, List<string> Lines)> PlainSections(List<(string Section, List<string> Lines)> sections)
+    {
+        var plain = new List<(string Section, List<string> Lines)>();
+        foreach (var (section, lines) in sections)
+        {
+            if (!ConfigSalvage.IsPlainSection(section)) continue;
+            var kept = new List<string>();
+            foreach (var line in lines)
+                if (ConfigSalvage.TryPlainEntry(line, out string entry)) kept.Add(entry);
+            plain.Add((section, kept));
+        }
+        return plain;
     }
 
     static bool TryParseIniSections(string text, out List<(string Section, List<string> Lines)> sections, out string error)
@@ -574,7 +657,7 @@ public static class SettingsArchive
 
     static string StripPathsSection(string rawCfg)
     {
-        return FormatIniSections(ReadableSections(rawCfg, out _), includePaths: false);
+        return FormatIniSections(PlainSections(ReadableSections(rawCfg, out _)), includePaths: false);
     }
 
     /// <summary>The sections of the install's own settings.cfg: all of them, or (<paramref name="damaged"/>) the entries that
@@ -605,7 +688,7 @@ public static class SettingsArchive
                 merged.Add((sec, new List<string>(lines)));
         if (TryParseIniSections(importedCfg, out var importedSections, out _))
         {
-            foreach (var (sec, lines) in importedSections)
+            foreach (var (sec, lines) in PlainSections(importedSections))
                 if (!string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
                     merged.Add((sec, new List<string>(lines)));
         }
@@ -632,7 +715,7 @@ public static class SettingsArchive
 
     static byte[] SanitizeGameOptionXml(byte[] rawBytes)
     {
-        string text = StrictUtf8.GetString(rawBytes);
+        string text = DecodeText(rawBytes);
         if (!TryParseSecureXml(text, out var doc, out string err))
             throw new InvalidDataException("Invalid GameOption.xml: " + err);
         StripConnectIdentity(doc);
@@ -641,7 +724,7 @@ public static class SettingsArchive
 
     static byte[] MergeGameOptionXmlPreservingConnect(byte[] existingTargetBytes, byte[] importedBytes)
     {
-        string importedText = StrictUtf8.GetString(importedBytes);
+        string importedText = DecodeText(importedBytes);
         if (!TryParseSecureXml(importedText, out var importedDoc, out string err))
             throw new InvalidDataException("Invalid imported GameOption.xml: " + err);
 
@@ -651,7 +734,7 @@ public static class SettingsArchive
         {
             try
             {
-                string existingText = StrictUtf8.GetString(existingTargetBytes);
+                string existingText = DecodeText(existingTargetBytes);
                 if (TryParseSecureXml(existingText, out var existingDoc, out _)
                     && existingDoc.Root?.Element("connect") is { } existingConnect
                     && importedDoc.Root != null)
@@ -680,6 +763,12 @@ public static class SettingsArchive
                 connect.Remove();
         }
     }
+
+    /// <summary>A file's bytes as strict UTF-8 text without a leading byte order mark. The files written with XDocument.Save on
+    /// a stream (the blocked list, the group chat windows) and those saved in a text editor start with one, and neither the XML
+    /// reader on a string nor the settings.cfg section parser skips it.</summary>
+    static string DecodeText(ReadOnlySpan<byte> bytes) =>
+        StrictUtf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
 
     static byte[] SerializeXml(XDocument doc) =>
         StrictUtf8.GetBytes((doc.Declaration != null ? doc.Declaration + "\n" : "") + doc.Root);
@@ -749,7 +838,8 @@ public static class SettingsArchive
     static Dictionary<string, byte[]> ReadSource(string sourcePath, out string error)
     {
         error = null;
-        var map = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        // the names of two entries that differ in case only are one file on Windows
+        var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         long totalBytes = 0;
 
         if (Directory.Exists(sourcePath))
@@ -842,6 +932,11 @@ public static class SettingsArchive
                 error = $"Unsafe or unsupported archive entry: {candidate}";
                 return;
             }
+            if (map.ContainsKey(normalized))
+            {
+                error = $"Duplicate archive entry: {normalized}";
+                return;
+            }
             using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             var bytes = ReadBoundedBytes(fs, MaxSingleFileBytes, ref totalBytes, out error);
             if (error != null) return;
@@ -892,7 +987,11 @@ public static class SettingsArchive
         ManifestDto m;
         try
         {
-            m = JsonSerializer.Deserialize<ManifestDto>(manifestBytes);
+            m = JsonSerializer.Deserialize<ManifestDto>(DecodeText(manifestBytes));
+        }
+        catch (DecoderFallbackException)
+        {
+            return Invalid("manifest.json is not valid UTF-8.");
         }
         catch (JsonException ex)
         {
@@ -915,7 +1014,7 @@ public static class SettingsArchive
         if (hasGameOpt)
         {
             string xmlText;
-            try { xmlText = StrictUtf8.GetString(gameOptBytes); }
+            try { xmlText = DecodeText(gameOptBytes); }
             catch (DecoderFallbackException) { return Invalid("GameOption.xml is not valid UTF-8."); }
             if (!TryParseSecureXml(xmlText, out var doc, out string xmlErr))
                 return Invalid("Invalid GameOption.xml: " + xmlErr);
@@ -927,7 +1026,7 @@ public static class SettingsArchive
         if (payload.TryGetValue(KeybindsXmlEntry, out var kbBytes))
         {
             string kbText;
-            try { kbText = StrictUtf8.GetString(kbBytes); }
+            try { kbText = DecodeText(kbBytes); }
             catch (DecoderFallbackException) { return Invalid("keybinds.xml is not valid UTF-8."); }
             if (!TryParseKeybindsXmlStrict(kbText, out parsedKeybinds, out string kbErr))
                 return Invalid(kbErr);
@@ -941,7 +1040,7 @@ public static class SettingsArchive
             if (k.StartsWith(AccountPrefix, StringComparison.Ordinal))
             {
                 string xmlText;
-                try { xmlText = StrictUtf8.GetString(bytes); }
+                try { xmlText = DecodeText(bytes); }
                 catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
                 if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
                     return Invalid($"Invalid XML in {k}: {xmlErr}");
@@ -950,7 +1049,7 @@ public static class SettingsArchive
             else if (k.StartsWith(CharacterPrefix, StringComparison.Ordinal))
             {
                 string xmlText;
-                try { xmlText = StrictUtf8.GetString(bytes); }
+                try { xmlText = DecodeText(bytes); }
                 catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
                 if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
                     return Invalid($"Invalid XML in {k}: {xmlErr}");
@@ -1037,7 +1136,16 @@ public static class SettingsArchive
         if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || name.Contains("..", StringComparison.Ordinal)) return false;
         if (!name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) return false;
         for (int i = 0; i < name.Length; i++)
-            if (char.IsControl(name[i])) return false;
-        return true;
+            if (char.IsControl(name[i]) || "<>:\"|?*".Contains(name[i])) return false;
+        // Windows drops spaces and dots at a name's end, and takes a device's name with any extension as the device
+        string stem = name[..^4];
+        if (stem.Length == 0 || stem[0] is ' ' or '.' || stem[^1] is ' ' or '.') return false;
+        int dot = stem.IndexOf('.');
+        return !IsDeviceName((dot < 0 ? stem : stem[..dot]).TrimEnd());
     }
+
+    static bool IsDeviceName(string stem) =>
+        stem.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+        || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+            && stem[3] is (>= '0' and <= '9') or '\u00B9' or '\u00B2' or '\u00B3';
 }
