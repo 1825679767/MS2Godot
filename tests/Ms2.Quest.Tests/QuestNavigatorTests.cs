@@ -142,18 +142,30 @@ public class QuestNavigatorTests
     }
 
     [Test]
-    public void AFieldQuestIsTrackedWithoutTheTrackingFlag()
+    // the quest's first field, whatever the flag; a room inside it (field 11 lies in 10); its second field, another field, no field
+    [TestCase("10,20", 10, 0, true)]
+    [TestCase("10,20", 11, 0, true)]
+    [TestCase("10,20", 20, 1, false)]
+    [TestCase("10,20", 30, 1, false)]
+    [TestCase(null, 10, 1, false)]
+    public void AFieldQuestIsTrackedOnItsFirstFieldOnly(string fields, int field, int flag, bool tracked)
     {
-        // CQuest::GetTrackingState (questmanager_1.cpp:203-207, questdata.cpp:1693-1701): a type 8 quest counts as tracked even with Tracking=0
-        var table = Table(@"<quest id=""80001""><basic questType=""8"" useNavi=""1""/><complete npc=""90""/></quest>");
+        // CFieldQuest::GetTrackingState (stringtable.cpp:372-375) -> CQuestCommon::FUN_140744b90 (questdata.cpp:294-313): the flag is not read
+        var table = Table(@"<quest id=""80001""><basic questType=""8"" useNavi=""1""/><complete npc=""90""/>"
+            + (fields == null ? "" : $@"<progressMap progressMap=""{fields}""/>") + "</quest>");
         var state = new State();
-        var rec = new QuestRecord(80001, 1, 0, 0, 0, false, false);
+        var rec = new QuestRecord(80001, 1, 0, 0, flag, false, false);
         state.List.Add(rec);
-        var nav = new QuestNavigator(table, state);
+        QuestNavigator Nav() => new(table, state) { FieldId = () => field, ParentField = f => f == 11 ? 10 : null, LoadTracked = () => 80001 };
+        var nav = Nav();
         nav.OnQuestAccepted(rec);
-        Assert.That(nav.Result.QuestId, Is.EqualTo(80001), "the field quest is selected on accept");
+        Assert.That(nav.IsSelected(80001), Is.EqualTo(tracked), "selected on accept");
+        nav.SelectQuest(80001);
         nav.OnQuestTracking(rec);
-        Assert.That(nav.Result.QuestId, Is.EqualTo(80001), "and stays selected when its tracking change comes");
+        Assert.That(nav.IsSelected(80001), Is.EqualTo(tracked), "kept when its tracking change comes");
+        nav = Nav();
+        nav.OnCreateMyPc();
+        Assert.That(nav.IsSelected(80001), Is.EqualTo(tracked), "restored in the field");
     }
 
     [Test]

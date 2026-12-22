@@ -44,6 +44,8 @@ public sealed class QuestGuideController : UiController
     public IDictionary<long, int> SavedPages;
     /// <summary>The goto buttons of a quest (SetQuestGotoButtons' checks, QuestCommon); null = the array is not set.</summary>
     public Func<QuestData, QuestRecord, List<string>> GotoButtons;
+    /// <summary>CQuest::HasMultiUserRoom in this field (<see cref="QuestCommon.HasMultiUserRoom"/>).</summary>
+    public Func<QuestData, QuestRecord, bool> HasMultiUserRoom;
     /// <summary>CMsTime of a server time: the server's calendar time.</summary>
     public Func<long, DateTime> LocalTm = t => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime;
     /// <summary>CFeatureManager::IsFeatureEnabled by id.</summary>
@@ -418,6 +420,22 @@ public sealed class QuestGuideController : UiController
         if (Table.Quest(id)?.Type == 0) recommendDirty = true;
     }
 
+    /// <summary>
+    /// FUN_141aab840 (@0x141aab840, uiquesteventlistener.cpp:706), the tracker's handler of the party packet: a member, leader or
+    /// match search change (modes 2, 3, 7, 8, 9 and 0x1e) updates every tracked quest with a room for more than one user, whose
+    /// party search button follows the search.
+    /// </summary>
+    public void OnParty(int mode)
+    {
+        if (!Loaded || HasMultiUserRoom == null || mode is not (2 or 3 or 7 or 8 or 9 or 0x1e)) return;
+        foreach (var r in State.Records)
+        {
+            if (r.State != 1 || TrackingState(r) == 0) continue;
+            var d = Table.Quest(r.Id);
+            if (d != null && QuestCommon.InMainQuestMap(d) && HasMultiUserRoom(d, r)) UpdateQuestEntity(r);
+        }
+    }
+
     /// <summary>OnQuest mode 9 (the tracking flag), vfunc_o178_6 (@0x141aab570): unless the tracker is closed (vfunc_55), a
     /// tracked quest is added, an untracked one removed.</summary>
     public void OnQuestTracking(int id)
@@ -561,8 +579,7 @@ public sealed class QuestGuideController : UiController
         Host.Invoke("updateEntity", o);
     }
 
-    /// <summary>CQuest::GetTrackingState: a forced quest (FUN_14074b790) is always tracked, else the record's flag.</summary>
-    int TrackingState(QuestRecord r) => Table.ForceRegist(r.Id) ? 1 : r.Tracking;
+    int TrackingState(QuestRecord r) => QuestCommon.TrackingState(Table, r, FieldId, ParentField);
 
     /// <summary>FUN_141aad6b0 (uiquesteventlistener.cpp:1038): one tracked quest's entity.</summary>
     internal Dictionary<string, object> QuestEntity(QuestRecord r)

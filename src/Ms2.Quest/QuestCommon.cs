@@ -253,6 +253,26 @@ public static class QuestCommon
     }
 
     /// <summary>
+    /// CQuest::GetTrackingState, a virtual. The base (@0x1416c6b70, questmanager_1.cpp:203-207): 1 for a forced quest
+    /// (FUN_14074b790), else the record's flag. A field quest (type 8, the CFieldQuest CreateQuestByType makes, @0x1416ca9d0)
+    /// overrides it (@0x141810070, stringtable.cpp:372-375) with <see cref="FieldQuestTracked"/>, whatever its flag says.
+    /// </summary>
+    public static int TrackingState(QuestTable table, QuestRecord r, int field, Func<int, int?> parentField) =>
+        table.Quest(r.Id) is { Type: 8 } d ? FieldQuestTracked(d, field, parentField) ? 1 : 0
+        : table.ForceRegist(r.Id) ? 1 : r.Tracking;
+
+    /// <summary>
+    /// CQuestCommon::FUN_140744b90 (@0x140744b90, questdata.cpp:294-313): the quest's first field is this field or the field this
+    /// one lies in (CFieldMetaTable::GetParentField); false for a quest without fields.
+    /// </summary>
+    public static bool FieldQuestTracked(QuestData d, int field, Func<int, int?> parentField)
+    {
+        if (d.Fields.Length == 0) return false;
+        int first = (int)d.Fields[0];
+        return first == field || parentField?.Invoke(field) == first;
+    }
+
+    /// <summary>
     /// CQuest::HasMultiUserRoom (questmanager_1.cpp:231-241): feature DirectQuestFindParty, the gotoDungeon button, and a
     /// room with more than one user.
     /// </summary>
