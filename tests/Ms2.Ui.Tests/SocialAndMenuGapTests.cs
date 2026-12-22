@@ -22,7 +22,7 @@ public class SocialAndMenuGapTests
 {
     static readonly BanTextChecker NoBans = new(_ => null);
 
-    static UiHost OpenMovie(UiController c, Ms2.Formats.Pack.PackSet packs, UiModel model)
+    internal static UiHost OpenMovie(UiController c, Ms2.Formats.Pack.PackSet packs, UiModel model)
     {
         var src = TestData.Movies(packs);
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);

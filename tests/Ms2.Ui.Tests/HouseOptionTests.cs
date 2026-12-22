@@ -152,6 +152,8 @@ public class HouseOptionTests
         public void SendRow(int row, bool on, int level) => Log.Add($"row {row} {on} {level}");
         public bool OwnsHome = true;
         bool IHomeOptionHost.OwnsHome => OwnsHome;
+        bool IHomeOptionHost.IsGms2 => false;
+        bool? IHomeOptionHost.Password => null;
         public void SendKickUsers() => Log.Add("kick");
     }
 
@@ -222,7 +224,7 @@ public class HomeOptionDialogTests
         }
     }
 
-    sealed class TestHost : IHomeOptionHost
+    internal sealed class TestHost : IHomeOptionHost
     {
         public bool HasService = true, CanChange = true, OwnsHome = true;
         public int? OpenType = 1;
@@ -232,6 +234,8 @@ public class HomeOptionDialogTests
         bool IHomeOptionHost.CanChange => CanChange;
         bool IHomeOptionHost.OwnsHome => OwnsHome;
         int? IHomeOptionHost.OpenType => OpenType;
+        public bool IsGms2 { get; set; }
+        public bool? Password { get; set; }
         public bool RowOn(int row) => On[row];
         public int RowLevel(int row) => Levels[row];
         public void SendKickUsers() => Log.Add("kick");
@@ -250,6 +254,38 @@ public class HomeOptionDialogTests
         Assert.That(e.D.Members().Select(x => x.Key), Does.Not.Contain("opentype"));
         e.H.HasService = false;
         Assert.That(e.D.Members(), Is.Null);
+    }
+
+    [Test] public void AGms2SessionHandsThePasswordFlagInsteadOfTheOpenType()
+    {
+        // the GMS2 client's setData has "password", whether the home's password still runs, and the same nine rows; it knows no "opentype"
+        string[] rows = { "jump", "climb", "skill", "playInstrument", "potion", "ride_ground", "ride_air", "pet_summon", "revival_here" };
+        var e = new Env(h => { h.IsGms2 = true; h.Password = true; });
+        Assert.That(e.D.Members().Select(x => x.Key), Is.EqualTo(rows.Prepend("password")));
+        Assert.That(e.D.Members()[0].Value, Is.True);
+        e.H.Password = false;
+        Assert.That(e.D.Members()[0].Value, Is.False);
+        e.H.Password = null;
+        Assert.That(e.D.Members().Select(x => x.Key), Is.EqualTo(rows), "no map info: no password member");
+        // the KMS dialog never gets it
+        e.H.IsGms2 = false; e.H.Password = true;
+        Assert.That(e.D.Members().Select(x => x.Key), Is.EqualTo(rows.Prepend("opentype")));
+    }
+
+    [Test] public void AGms2SessionSendsThePasswordWithEitherType()
+    {
+        var e = new Env(h => h.IsGms2 = true);
+        e.D.OnCallback("apply", new object[] { false, "654321", 0, 0, 0, 0, 0, 0, 0 });
+        e.D.OnCallback("apply", new object[] { true, "654321", 0, 0, 0, 0, 0, 0, 0 });
+        Assert.That(e.H.Log.Where(l => l.StartsWith("setting")), Is.EqualTo(new[] { "setting 0 '654321' True", "setting 1 '654321' True" }));
+    }
+
+    [Test] public void AHomesPasswordRunsUntilItsExpiry()
+    {
+        var home = new OwnHome();
+        Assert.That(home.PasswordRuns(0), Is.Null);
+        home.Apply(new Ms2.Net.Packets.ResponseCubeHomeInfo(7, 1, 0, 0, "", 5, 1000, 0, 0), 7, out _);
+        Assert.That((home.PasswordRuns(999), home.PasswordRuns(1000)), Is.EqualTo(((bool?)true, (bool?)false)));
     }
 
     [Test] public void TheFiveCallsOpenTheirBoxesWithTheirTags()
@@ -336,5 +372,25 @@ public class HomeOptionDialogTests
         Assert.That(e.Notices.Count, Is.EqualTo(1));
         e.D.OnMessageBox(null, 1, "OnKickUser");
         Assert.That(e.H.Log.Count, Is.EqualTo(2));
+    }
+}
+
+[DataFixture]
+public class HomeOptionMovieTests
+{
+    /// <summary>The set's own movie: the private button and the password field follow what the session's client sends it.</summary>
+    [Test, GameData]
+    public void TheMoviesPrivateButtonFollowsTheSetsMember()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        bool gms2 = !DataSets.HoldsKmsData;
+        foreach (bool on in new[] { true, false })
+        {
+            var h = new HomeOptionDialogTests.TestHost { IsGms2 = gms2, Password = on, OpenType = on ? 1 : 0 };
+            var c = new HomeOptionDialogController(new HomeOptionController(h));
+            var host = SocialAndMenuGapTests.OpenMovie(c, packs, new UiModel(GameTables.Shared(packs, "en")));
+            var button = host.Get(host.Entity, gms2 ? "m_private" : "m_privatePassword");
+            Assert.That(Ms2.Avm2.Rt.ToBoolean(host.Get(button, "selected")), Is.EqualTo(on), $"password {on}");
+        }
     }
 }

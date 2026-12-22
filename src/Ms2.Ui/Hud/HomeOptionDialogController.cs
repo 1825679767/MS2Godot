@@ -51,7 +51,8 @@ public class HomeOptionDialogController : UiController, IMessageBoxListener
         SetData();
     }
 
-    /// <summary>FUN_140fa97a0 (:201-229): m_30->Invoke("setData", {opentype (when known), the nine rows}); nothing without the service.</summary>
+    /// <summary>FUN_140fa97a0 (:201-229): m_30->Invoke("setData", {opentype (when known), the nine rows}); nothing without the service.
+    /// The GMS2 movie reads "password" (bool) in opentype's place: its private button and the password field stand by it.</summary>
     public void SetData()
     {
         if (Members() is not { } members) return;
@@ -64,6 +65,7 @@ public class HomeOptionDialogController : UiController, IMessageBoxListener
         if (logic.SetData() is not { } d) return null;
         var members = new List<(string, object)>();
         if (d.OpenType is int open) members.Add(("opentype", open));
+        if (d.Password is bool password) members.Add(("password", password));
         for (int i = 0; i < d.Rows.Length; i++) members.Add((RowNames[i], d.Rows[i]));
         return members.ToArray();
     }

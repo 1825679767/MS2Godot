@@ -9,6 +9,10 @@ public interface IHomeOptionHost
     bool CanChange { get; }
     /// <summary>The home's open type (UserUGCMapInfo +0x40); null without the local player's map info.</summary>
     int? OpenType { get; }
+    /// <summary>The session's client is the GMS2 one, whose dialog gets "password" instead of "opentype".</summary>
+    bool IsGms2 { get; }
+    /// <summary>The home's password still runs: the server time is before its expiry (UserUGCMapInfo +0x38, GMS2 +0x40); null without the local player's map info.</summary>
+    bool? Password { get; }
     /// <summary>FUN_1410c3e00(row): the row's permission is on.</summary>
     bool RowOn(int row);
     /// <summary>FUN_1410c3e80(row): the row's level.</summary>
@@ -37,13 +41,14 @@ public sealed class HomeOptionController
     public Action<int> ShowCommon = id => MessageBoxQueue.ShowCommon(id, 0, null, "");
 
     /// <summary>FUN_140fa97a0 (@0x140fa97a0, :201): "opentype" when the map info is known, then the nine row values (0 off, else level + 1).
+    /// The GMS2 client has no "opentype": it hands "password", whether the home's password still runs, before the same nine rows.
     /// Null without the service: the client returns before setData.</summary>
-    public (int? OpenType, int[] Rows)? SetData()
+    public (int? OpenType, bool? Password, int[] Rows)? SetData()
     {
         if (!host.HasService) return null;
         var rows = new int[Rows];
         for (int i = 0; i < Rows; i++) rows[i] = host.RowOn(i) ? host.RowLevel(i) + 1 : 0;
-        return (host.OpenType, rows);
+        return host.IsGms2 ? (null, host.Password, rows) : (host.OpenType, null, rows);
     }
 
     /// <summary>The "apply" call (vfunc_28, :128-157): the options must be changeable (else common string 0x6e1) and the password six characters (else 0xb0a); then
@@ -59,10 +64,10 @@ public sealed class HomeOptionController
         return true;
     }
 
-    /// <summary>SetHomeOpenType (@0x140fa99b0, :233): the password only goes with kind 1.</summary>
+    /// <summary>SetHomeOpenType (@0x140fa99b0, :233): the password only goes with kind 1. The GMS2 client sends it with either kind.</summary>
     public void SetHomeOpenType(byte openType, string password)
     {
-        if (openType != 1) password = "";
+        if (openType != 1 && !host.IsGms2) password = "";
         host.SendHouseSetting(openType, password, true);
     }
 

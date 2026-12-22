@@ -30,37 +30,6 @@ public class RcUiBridgeTableTests
         Assert.That(names, Does.Not.Contain("LongTermAttendGiftDialog"));
     }
 
-    sealed class HomeHost : IHomeOptionHost
-    {
-        public bool HasService = true;
-        public bool CanChange = true;
-        public bool OwnsHome = true;
-        public int? OpenType = 1;
-        public bool[] On = new bool[9];
-        public int[] Levels = new int[9];
-        bool IHomeOptionHost.HasService => HasService;
-        bool IHomeOptionHost.CanChange => CanChange;
-        bool IHomeOptionHost.OwnsHome => OwnsHome;
-        int? IHomeOptionHost.OpenType => OpenType;
-        public bool RowOn(int row) => On[row];
-        public int RowLevel(int row) => Levels[row];
-        public void SendKickUsers() { }
-        public bool SendHouseSetting(int kind, string value, bool flag) => true;
-        public void SendRow(int row, bool on, int level) { }
-    }
-
-    [Ignore("setData still sends opentype and nine rows")]
-    [Test]
-    public void TheHomeOptionSetDataSendsAPassword()
-    {
-        var d = new HomeOptionDialogController(new HomeOptionController(new HomeHost()));
-        var members = d.Members();
-        Assert.That(members, Is.Not.Null);
-        Assert.That(members.Select(m => m.Key), Is.EqualTo(new[]
-            { "password", "jump", "climb", "skill", "playInstrument", "potion", "ride_ground", "ride_air" }));
-        Assert.That(members.Single(m => m.Key == "password").Value, Is.EqualTo(true));
-    }
-
     [Ignore("the community tabs still accept 4")]
     [Test]
     public void TheCommunityTabsStopAtThree()

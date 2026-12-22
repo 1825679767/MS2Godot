@@ -21,6 +21,9 @@ public sealed class OwnHome
     /// <summary>The open type (+0x40); null without info.</summary>
     public int? OpenType => Info?.OpenType;
 
+    /// <summary>The home's password still runs: the server time is before its expiry (+0x38; GMS2 +0x40); null without info.</summary>
+    public bool? PasswordRuns(long serverTime) => Info == null ? null : serverTime < Info.PasswordExpiry;
+
     /// <summary>The nResult of the last applied info (the taxi refresh reads it).</summary>
     public byte Result { get; private set; }
 

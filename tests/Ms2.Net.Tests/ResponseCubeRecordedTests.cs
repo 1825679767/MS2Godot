@@ -26,7 +26,7 @@ public class ResponseCubeRecordedTests {
         var h = ResponseCubeHomeInfo.Read(r, ProtocolProfile.Gms2);
         Assert.That((h.OwnerObjectId, h.PlotId, h.Field20, h.Field24), Is.EqualTo((442495, 62000000, 2010002, 5)));
         Assert.That(h.Field28, Has.Length.EqualTo(6));
-        Assert.That((h.HomeId, h.Field38, h.Result, h.OpenType), Is.EqualTo((0x1111111111111111L, 0x1111111111111111L, (byte) 1, (byte) 0)), "the two recorded i64 ids are masked");
+        Assert.That((h.HomeId, h.PasswordExpiry, h.Result, h.OpenType), Is.EqualTo((0x1111111111111111L, 0x1111111111111111L, (byte) 1, (byte) 0)), "the two recorded i64 ids are masked");
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
