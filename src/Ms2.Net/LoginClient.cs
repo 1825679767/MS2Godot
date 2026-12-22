@@ -59,8 +59,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("character create timed out");
                 await Task.Delay(5, ct);
                 continue;
@@ -80,8 +80,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("character delete timed out");
                 await Task.Delay(5, ct);
                 continue;
@@ -105,8 +105,8 @@ public sealed class LoginClient {
         bool listing = false;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("character rename timed out");
                 await Task.Delay(5, ct);
                 continue;
@@ -153,8 +153,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed before the server list", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed before the server list", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("server list timed out");
                 await Task.Delay(5, ct);
                 continue;
@@ -204,8 +204,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + ChannelLoadWaitMs;
         while (Environment.TickCount64 <= deadline) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) return null;
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) return null;
                 await Task.Delay(5, ct);
                 continue;
             }
@@ -282,8 +282,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("login timed out");
                 await Task.Delay(5, ct);
                 continue;
@@ -355,8 +355,8 @@ public sealed class LoginClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (!transport.Incoming.TryDequeue(out var p)) {
-                if (transport.IsClosed) throw new IOException("login connection closed (" + GameClient.EndpointText(host, port) + ")", transport.Failure);
+            if (!transport.TryNext(out var p, out bool ended)) {
+                if (ended) throw new IOException("login connection closed (" + GameClient.EndpointText(host, port) + ")", transport.Failure);
                 if (Environment.TickCount64 > deadline) throw new TimeoutException("login return timed out (" + GameClient.EndpointText(host, port) + (transport.Channel?.Ready == true ? ")" : ", no hello)"));
                 await Task.Delay(5, ct);
                 continue;

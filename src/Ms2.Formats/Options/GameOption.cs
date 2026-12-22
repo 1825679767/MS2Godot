@@ -108,6 +108,25 @@ public sealed class GameOption
         });
     }
 
+    /// <summary>An option file from disk: null when there is none or it is no xml. <paramref name="unread"/>: the file is there but
+    /// could not be read (locked or refused, asked three times), so its content is unknown: the caller must neither delete nor
+    /// write over it.</summary>
+    public static XDocument ReadFile(string path, out bool unread)
+    {
+        unread = false;
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return System.IO.File.Exists(path) ? Ms2.Formats.Text.PackXml.Parse(System.IO.File.ReadAllBytes(path)) : null; }
+            catch (System.Xml.XmlException) { return null; }
+            catch (System.IO.FileNotFoundException) { return null; }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 2) { unread = true; return null; }
+                System.Threading.Thread.Sleep(20);
+            }
+        }
+    }
+
     static XElement Section(XDocument doc, string name) => doc.Root?.Element(name);
 
     /// <summary>The memcmp the option pages use for "changed" (vfunc_14): every public field of the two blocks is equal.</summary>
@@ -133,16 +152,17 @@ public sealed class GameOption
             CameraFovStepMouseMode = Math.Clamp(CameraFovStepMouseMode, 70, 130);
         }
 
-        /// <summary>The mouse-mode fov step is read back from the document, not written (gameoptionstruct.cpp:1161).</summary>
         public Camera Clone() => (Camera)MemberwiseClone();
 
+        /// <summary>The client reads the mouse-mode fov step back from the document here instead of writing it
+        /// (gameoptionstruct.cpp:1161), so the step set for click-to-move is lost at the next start. Written here.</summary>
         public void Save(XDocument d)
         {
             Xml.WriteBool(d, "camera", "bgTransparency", BgTransparency);
             Xml.WriteBool(d, "camera", "vibrateEffect", VibrateEffect);
             Xml.WriteInt(d, "camera", "cameraLooseStep", CameraLooseStep);
             Xml.WriteInt(d, "camera", "cameraFovStep", CameraFovStep);
-            Xml.ReadInt(d, "camera", "cameraFovStepMouseMode", ref CameraFovStepMouseMode);
+            Xml.WriteInt(d, "camera", "cameraFovStepMouseMode", CameraFovStepMouseMode);
         }
     }
 

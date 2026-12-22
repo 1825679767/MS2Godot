@@ -118,6 +118,7 @@ public sealed record ResponseCubeHomeHelpers(long[] CharacterIds)
     public static ResponseCubeHomeHelpers Read(ByteReader r)
     {
         int n = r.ReadInt();
+        if (n > r.Available / 8) throw new PacketLayoutException($"ResponseCube 0x3b count {n}");
         var ids = new long[Math.Max(n, 0)];
         for (int i = 0; i < ids.Length; i++) ids[i] = r.ReadLong();
         return new ResponseCubeHomeHelpers(ids);

@@ -50,6 +50,7 @@ public partial class OptionStoreCheck : Node
         CheckRealExperimentalOptions();
         CheckHeadphoneSpatialAudioNotes();
         CheckSettingsReloadByReflection();
+        CheckUnreadableFilesAreKept();
 
         GD.Print($"option store: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
         GetTree().Quit(failures == 0 ? 0 : 1);
@@ -198,6 +199,71 @@ public partial class OptionStoreCheck : Node
             }
         }
         GD.Print($"option store: Settings.ReloadFromDisk checked {injected.Count} cached fields via reflection ({stillStale} stale)");
+    }
+
+    /// <summary>A character's or the game's option file that another program holds while it is read: its owner's file stays as
+    /// it is (not deleted, not written over with the defaults or the last character's values), and is read again later.</summary>
+    void CheckUnreadableFilesAreKept()
+    {
+        string root = System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "option-files");
+        string game = System.IO.Path.Combine(root, "GameOption.xml");
+        string Character(long id) => System.IO.Path.Combine(root, "5001", id.ToString(), "CharacterOption.xml");
+        static Ms2.Net.Packets.CharacterEntry Entry(long id) => new()
+        {
+            User = new Ms2.Net.Packets.UserBlock { AccountId = 5001, CharacterId = id, Name = "options", Level = 1, JobCode = 10, Gender = 1 }
+        };
+        void Enter(long id)
+        {
+            Ms2Godot.Flow.Session.Chosen = Entry(id);
+            try { _ = GameOptions.GamePad; }
+            catch (System.IO.IOException ex) { Fail("a held option file stopped the entry: " + ex.Message); }
+        }
+        var before = (GameOptions.FilePathOverride, Ms2Godot.Flow.Session.Chosen);
+        System.IO.Directory.CreateDirectory(root);
+        GameOptions.FilePathOverride = game;
+        try
+        {
+            GameOptions.ReloadAfterImport();
+            Enter(7001);
+            GameOptions.GamePad.Use = false;
+            GameOptions.SaveCharacterSettings();
+            Enter(7002);
+            GameOptions.GamePad.Use = true;
+            GameOptions.SaveCharacterSettings();
+            byte[] second = System.IO.File.ReadAllBytes(Character(7002));
+
+            Enter(7001);
+            if (GameOptions.GamePad.Use) Fail("the first character reads the second one's value");
+            using (new System.IO.FileStream(Character(7002), System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None))
+            {
+                Enter(7002);
+                GameOptions.GamePad.Use = false;
+            }
+            GameOptions.SaveCharacterSettings();
+            if (!System.IO.File.Exists(Character(7002)) || !System.IO.File.ReadAllBytes(Character(7002)).AsSpan().SequenceEqual(second))
+                Fail("the second character's file, held while it was read, was written over");
+            Enter(7001);
+            Enter(7002);
+            if (!GameOptions.GamePad.Use) Fail("the second character's own value is lost");
+
+            GameOptions.Save();
+            byte[] kept = System.IO.File.ReadAllBytes(game);
+            using (new System.IO.FileStream(game, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None))
+            {
+                try { GameOptions.ReloadAfterImport(); _ = GameOptions.Current; }
+                catch (System.IO.IOException ex) { Fail("a held GameOption.xml stopped the load: " + ex.Message); }
+            }
+            GameOptions.Current.CameraOption.CameraFovStep += 3;
+            GameOptions.Save();
+            if (!System.IO.File.Exists(game) || !System.IO.File.ReadAllBytes(game).AsSpan().SequenceEqual(kept))
+                Fail("GameOption.xml, held while it was read, was written over");
+        }
+        finally
+        {
+            (GameOptions.FilePathOverride, Ms2Godot.Flow.Session.Chosen) = before;
+            GameOptions.ReloadAfterImport();
+        }
+        GD.Print("option store: held option files checked");
     }
 
     static bool TryMakeSentinel(Type t, object current, out object sentinel)

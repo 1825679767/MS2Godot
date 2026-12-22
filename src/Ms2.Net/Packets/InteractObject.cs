@@ -128,7 +128,7 @@ public sealed class InteractObjectMessage
             case ModeStates:
             {
                 int count = r.ReadInt();
-                m.Entries = new List<StateEntry>(Math.Max(0, count));
+                m.Entries = new List<StateEntry>(r.Room(count, 4));
                 for (int i = 0; i < count; i++)
                 {
                     string name = r.ReadString();

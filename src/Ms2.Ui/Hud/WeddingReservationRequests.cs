@@ -81,7 +81,7 @@ public sealed class WeddingReservationRequests
             case 0x13:
                 return Str("s_wedding_hall_reserve_cancel_ok");
             case 0x16 when m.Ticket is { } t:
-                return Fmt("s_wedding_hall_reserve_change_ok", HallName(Halls.FieldId(t.PackageId, t.HallId, t.Time != 0)), DateText(t.Time), MeratText(m.Cost));
+                return Fmt("s_wedding_hall_reserve_change_ok", Hall(t), DateText(t.Time), MeratText(m.Cost));
         }
         return null;
     }

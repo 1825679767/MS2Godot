@@ -62,7 +62,10 @@ public abstract record QuestMessage {
     public sealed record ResetDailyField : QuestMessage;
     /// <summary>Mode 0x26, no body: every quest of the type 10 list is removed (questmanager_2.cpp:1172-1180).</summary>
     public sealed record DropType10 : QuestMessage;
-    /// <summary>Modes the quest book does not apply: 0x22 and 0x23 are map-only or UI-only. 0x19 (drop the guide 3/4 and expired
+    /// <summary>Modes 0x22 (accept all) and 0x23 (complete all), u16 alliance: the server has done the alliance dialog's request for
+    /// every quest (questmanager_2.cpp:1159-1171). Nothing of the book changes with it; the dialog closes and a side popup tells it.</summary>
+    public sealed record AllianceAll(bool Completed, int Alliance) : QuestMessage;
+    /// <summary>Modes the quest book does not apply. 0x19 (drop the guide 3/4 and expired
     /// guide 5 type 3 quests, questmanager_2.cpp:1083-1107) changes the client's book and is not applied here yet (it needs the
     /// quest table's guide type).</summary>
     public sealed record Other(int Mode) : QuestMessage;
@@ -114,6 +117,7 @@ public abstract record QuestMessage {
             case 0x17: return new Pinned(IdList(r));
             case 0x1a: return new ExplorationReward(r.ReadInt());
             case 0x1e: return new ResetDailyField();
+            case 0x22: case 0x23: return new AllianceAll(mode == 0x23, (ushort) r.ReadShort());
             case 0x26: return new DropType10();
             case 0x1f: case 0x20: { bool drop = r.ReadByte() != 0; return new Counts(mode == 0x20, drop, IdList(r)); }
             default: return new Other(mode);
@@ -196,6 +200,8 @@ public sealed class QuestBook {
     /// <summary>After OnQuest mode 0x1a set <see cref="Group"/> (questmanager_2.cpp:1108-1111): the open world map's
     /// UpdateFieldMission (@0x141b5be10).</summary>
     public event Action ExplorationRewarded;
+    /// <summary>Modes 0x22 and 0x23 (<see cref="QuestMessage.AllianceAll"/>): whether it was complete all, and the alliance.</summary>
+    public event Action<bool, int> AllianceAllDone;
 
     /// <summary>CountCompletedQuests80 (@0x1416d0150, questmanager_2.cpp:1589): the quests of m_quests80, the field missions
     /// (questType 4, AddQuest :848), in state 2. 0 without <see cref="QuestInfo"/>.</summary>
@@ -391,6 +397,7 @@ public sealed class QuestBook {
                 if (dropped.Count > 0) Reloaded?.Invoke();
                 break; }
             case QuestMessage.ExplorationReward x: Group = x.Group; ExplorationRewarded?.Invoke(); break;
+            case QuestMessage.AllianceAll x: AllianceAllDone?.Invoke(x.Completed, x.Alliance); break;
             case QuestMessage.Error x: ErrorReceived?.Invoke(x.Code); break;
             case QuestMessage.Talk x: NpcOffer?.Invoke(x.NpcId, x.Ids); break;
         }

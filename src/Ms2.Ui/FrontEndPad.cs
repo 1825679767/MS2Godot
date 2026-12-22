@@ -17,6 +17,10 @@ public sealed class FrontEndPad
     /// <summary>Repeat cadence for held D-pad or left-stick navigation outside cursor mode (seconds).</summary>
     public const float NavInitialDelay = 0.30f, NavRepeatInterval = 0.12f;
 
+    /// <summary>The most one frame counts as hold time (seconds). A step on the character list builds that character's scene, and a
+    /// release made during such a long frame is only seen after it: counted in full, a short tap would step a second time.</summary>
+    public const float NavMaxFrame = 0.05f;
+
     int navXDir, navYDir;
     float navXWait, navYWait;
     bool confirmLeftDown;
@@ -42,6 +46,20 @@ public sealed class FrontEndPad
         navXWait = navYWait = 0f;
         bool release = confirmLeftDown;
         confirmLeftDown = false;
+        return release;
+    }
+
+    /// <summary>
+    /// A front-end frame without a poll (the scene is reloaded, as after each step on the character list): the held click is let go
+    /// as in <see cref="Reset"/>, but a held direction stays known, so it is not taken for a new press on the next poll; its repeat
+    /// delay starts again.
+    /// </summary>
+    public bool Pause()
+    {
+        int x = navXDir, y = navYDir;
+        bool release = Reset();
+        navXDir = x; navYDir = y;
+        navXWait = navYWait = NavInitialDelay;
         return release;
     }
 
@@ -133,7 +151,7 @@ public sealed class FrontEndPad
             return s;
         }
 
-        float dt = frames60 / 60f;
+        float dt = Math.Min(frames60 / 60f, NavMaxFrame);
         int rawX = AxisDir(pad.IsKeyDown(GamePadKeys.DpadLeft) || pad.IsKeyDown(PadInput.LeftStickLeft),
                            pad.IsKeyDown(GamePadKeys.DpadRight) || pad.IsKeyDown(PadInput.LeftStickRight));
         int rawY = AxisDir(pad.IsKeyDown(GamePadKeys.DpadUp) || pad.IsKeyDown(PadInput.LeftStickUp),

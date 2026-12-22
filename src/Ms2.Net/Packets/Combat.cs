@@ -247,7 +247,12 @@ public sealed record PlayerStat(int ObjectId, IReadOnlyDictionary<byte, long[]> 
 public sealed record PcStat(int ObjectId, IReadOnlyDictionary<byte, long[]> Values) {
     public const byte Health = 4, AttackSpeed = 0xd, MovementSpeed = 0xe, MountSpeed = 0x20, JumpHeight = 0x16;
     public static PcStat Read(ByteReader r) {
-        int id = r.ReadInt(); r.ReadByte(); byte count = r.ReadByte();
+        int id = r.ReadInt(); r.ReadByte();
+        return new PcStat(id, ReadRows(r, r.ReadByte()));
+    }
+
+    /// <summary>The body after the count, by stat: 3 values (total, base, current).</summary>
+    public static Dictionary<byte, long[]> ReadRows(ByteReader r, byte count) {
         var d = new Dictionary<byte, long[]>();
         if (count == 0x23) {
             for (byte kind = 0; kind < 3; kind++) {
@@ -263,7 +268,7 @@ public sealed record PcStat(int ObjectId, IReadOnlyDictionary<byte, long[]> Valu
                 d[s] = v;
             }
         }
-        return new PcStat(id, d);
+        return d;
     }
     public bool TryGet(byte stat, out long total, out long current) {
         if (Values.TryGetValue(stat, out var v)) { total = v[0]; current = v[2]; return true; }

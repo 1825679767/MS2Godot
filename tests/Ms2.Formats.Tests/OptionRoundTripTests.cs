@@ -66,7 +66,7 @@ public class OptionRoundTripTests
         Assert.That(lost, Is.Empty, typeof(T).Name + " fields lost on a restart: " + string.Join(", ", lost));
     }
 
-    [Test] public void Camera() => RoundTrip(() => new GameOption.Camera(), (b, d) => b.Save(d), (b, d) => b.Load(d), "CameraFovStepMouseMode");   // read, never written (gameoptionstruct.cpp:1161)
+    [Test] public void Camera() => RoundTrip(() => new GameOption.Camera(), (b, d) => b.Save(d), (b, d) => b.Load(d));
     [Test] public void Interface() => RoundTrip(() => new GameOption.Interface(), (b, d) => b.Save(d), (b, d) => b.Load(d, true),
         "IndividualDamageMeterAllowed", "ChaosDamageMeterAllowed");   // not in the file (:1268-1280)
     [Test] public void Status() => RoundTrip(() => new GameOption.Status(true), (b, d) => b.Save(d), (b, d) => b.Load(d),
@@ -93,7 +93,7 @@ public class OptionRoundTripTests
     [Test]
     public void TheGameFileKeepsEveryBlock()
     {
-        var byDesign = new HashSet<string> { "CameraFovStepMouseMode", "IndividualDamageMeterAllowed", "ChaosDamageMeterAllowed", "DisplayHideOtherPet",
+        var byDesign = new HashSet<string> { "IndividualDamageMeterAllowed", "ChaosDamageMeterAllowed", "DisplayHideOtherPet",
             "AdvancedEffect", "OuterGlow", "SaveUserName", "CharName" };
         var attempt = new Dictionary<string, int>();   // a field a block clamps is tried again with its next candidate
         var lost = new List<string>();

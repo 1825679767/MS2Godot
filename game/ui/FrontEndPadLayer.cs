@@ -236,7 +236,7 @@ public partial class FrontEndPadLayer : Node
         if (!FrontEndPad.ShouldPollFrontEnd(isFrontEnd, loadingCoverUp, loadingOrGame))
         {
             pendingFirstButtons = 0;
-            if (activeInFrontEnd) ReleaseHeldClicks();
+            if (activeInFrontEnd) ReleaseHeldClicks(keepHeldDirection: true);
             if (osk.Shown) SyncVirtualKeyboard(false);
             return;
         }
@@ -374,9 +374,9 @@ public partial class FrontEndPadLayer : Node
         if (shared.CursorMode || !PadPoll.Enabled) shared.Clear();
     }
 
-    void ReleaseHeldClicks()
+    void ReleaseHeldClicks(bool keepHeldDirection = false)
     {
-        bool confirmLeft = frontEnd.Reset();
+        bool confirmLeft = keepHeldDirection ? frontEnd.Pause() : frontEnd.Reset();
         var pad = PadInput.Shared;
         pad.LetGoClicks();
         bool left = confirmLeft, right = false;

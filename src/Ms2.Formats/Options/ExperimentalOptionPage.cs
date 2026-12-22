@@ -423,7 +423,17 @@ public sealed class OwnOptionSlice
                 string v = store.GetChoiceValue(c.Key);
                 if (string.IsNullOrEmpty(v)) v = c.DefaultStringValue;
                 choiceStringStored[i] = choiceStringValues[i] = v;
-                choiceItems[i] = store.ChoicesOf(c.Key);
+                var items = store.ChoicesOf(c.Key);
+                if (items is { Count: > 0 } && !HasStringValue(items, v))
+                {
+                    // the stored one is not there now (a voice removed, or not listed yet): its row stays, so opening the tab and
+                    // pressing OK keeps it
+                    var withStored = new List<(string Value, string Label)>(items.Count + 1);
+                    withStored.AddRange(items);
+                    withStored.Add((v, $"{v} (not installed)"));
+                    items = withStored;
+                }
+                choiceItems[i] = items;
                 choiceStored[i] = choiceValues[i] = IndexOfDynamicValue(choiceItems[i], v);
             }
             else
@@ -438,6 +448,13 @@ public sealed class OwnOptionSlice
 
     /// <summary>Marks stored state stale on dialog reload (Open(0)), without reading the store until the tab fills.</summary>
     public void ResetLoaded() => loaded = false;
+
+    static bool HasStringValue(IReadOnlyList<(string Value, string Label)> items, string value)
+    {
+        for (int i = 0; i < items.Count; i++)
+            if (string.Equals(items[i].Value, value, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
     static int DropdownIndexOf(in ExperimentalOptionPage.IntOption o, int value)
     {

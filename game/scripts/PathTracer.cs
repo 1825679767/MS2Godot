@@ -21,6 +21,8 @@ public static class PathTracer
         TlasInstances = 3, BlasBuilds, BlasRefits, TrianglesBuilt, TrianglesRefit, DynamicRebakes, DynamicRebakeVertices,
         CapturedMeshes, CapturedVertices, DynamicUpdated, DynamicHeld, DynamicBudgetLimited, PendingSurfaces,
         ScratchUsedKb, ScratchSizeKb, ScratchRollovers, CaptureArenaUsedKb, CaptureArenaSizeKb,
+        /// <summary>1 when the viewport's last frame was traced, 0 when the engine rasterized it.</summary>
+        Traced,
     }
 
     /// <summary>Environment.pathtracing_denoiser values.</summary>
@@ -156,6 +158,9 @@ public static class PathTracer
     /// <summary>The traced hit shaders are built: the field's lights and sky can switch to their traced forms.</summary>
     public static bool ShadersReady => (NotReady() & RtShaderCompilation) == 0;
 
-    public static long Read(Viewport vp, Counter c) =>
-        RenderingServer.ViewportGetRenderInfo(vp.GetViewportRid(), RenderingServer.ViewportRenderInfoType.Visible, (RenderingServer.ViewportRenderInfo)(int)c);
+    public static long Read(Viewport vp, Counter c) => Read(vp.GetViewportRid(), c);
+
+    /// <summary>A viewport's counter. From the main thread a render-thread round trip.</summary>
+    public static long Read(Rid vp, Counter c) =>
+        RenderingServer.ViewportGetRenderInfo(vp, RenderingServer.ViewportRenderInfoType.Visible, (RenderingServer.ViewportRenderInfo)(int)c);
 }

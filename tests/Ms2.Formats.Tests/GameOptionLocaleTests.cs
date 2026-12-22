@@ -105,9 +105,17 @@ public class GameOptionLocaleTests
     {
         Assert.That(GameOptionLocale.LanguageByCode("en", 0), Is.EqualTo(2));
         Assert.That(GameOptionLocale.LanguageByCode("DE", 0), Is.EqualTo(5));
-        Assert.That(GameOptionLocale.LanguageByCode("fr", 0), Is.EqualTo(4), "SetLanguageByCode compares FUN_140652030's \"FR\", not GetLanguageId's \"FR)\"");
+        Assert.That(GameOptionLocale.LanguageByCode("fr", 0), Is.EqualTo(4));
         Assert.That(GameOptionLocale.LanguageByCode("xx", 3), Is.EqualTo(3));
         Assert.That(GameOptionLocale.LanguageByCode(null, 1), Is.EqualTo(1));
+    }
+
+    /// <summary>The option rows' index of a language is the language's own, for each of the eight.</summary>
+    [Test]
+    public void EveryLanguageCodeHasItsOwnIndex()
+    {
+        Assert.That(Enumerable.Range(0, 8).Select(l => GameOptionLocale.GetLanguageId(GameOptionLocale.LanguageCode(l))), Is.EqualTo(Enumerable.Range(0, 8)));
+        Assert.That((GameOptionLocale.GetLanguageId("fr"), GameOptionLocale.GetLanguageId("xx")), Is.EqualTo((4, 0)));
     }
 
     [Test]

@@ -57,7 +57,12 @@ public sealed record SettingsImportOptions(
     string BackupDirectoryPath,
     ulong? TargetAccountId = null,
     ulong? TargetCharacterId = null,
-    IReadOnlyList<KeyBindEntry> CurrentKeybinds = null);
+    IReadOnlyList<KeyBindEntry> CurrentKeybinds = null)
+{
+    /// <summary>The character <see cref="CurrentKeybinds"/> belong to: the backup of another character's files holds that
+    /// character's stored keys instead. Null when nobody is in the game.</summary>
+    public (ulong AccountId, ulong CharacterId)? KeybindsOwner { get; init; }
+}
 
 /// <summary>Outcome of <see cref="SettingsArchive.Import"/>.</summary>
 public sealed record SettingsImportResult(
@@ -89,6 +94,11 @@ public sealed record SettingsImportResult(
 public static class SettingsArchive
 {
     public const int CurrentFormatVersion = 1;
+
+    /// <summary>Whether the keys in force are the ones to export, back up or replace: those of the character who is in the
+    /// game, so not when the files are another character's.</summary>
+    public static bool KeysInForceAreOf(ulong? accountId, ulong? characterId, (ulong AccountId, ulong CharacterId)? active) =>
+        accountId is not { } account || characterId is not { } character || active is not { } a || a == (account, character);
     /// <summary>Every window that was ever moved has a file, so an own archive can hold some hundred.</summary>
     public const int MaxEntries = 1024;
     public const int MaxSingleFileBytes = 2 * 1024 * 1024;
@@ -120,6 +130,29 @@ public static class SettingsArchive
         public int KeybindCount { get; set; }
         public List<string> AccountFiles { get; set; }
         public List<string> CharacterFiles { get; set; }
+    }
+
+    /// <summary>The files the manifest in an export folder lists, by their entry names: what an earlier export wrote there. A
+    /// folder without a readable manifest has none, and a name an export never writes is left out.</summary>
+    static List<string> ListedFiles(string folder)
+    {
+        var names = new List<string>();
+        ManifestDto m;
+        try
+        {
+            string path = Path.Combine(folder, ManifestFileName);
+            if (!File.Exists(path)) return names;
+            m = JsonSerializer.Deserialize<ManifestDto>(File.ReadAllBytes(path), JsonOptions);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return names; }
+        if (m == null) return names;
+        if (m.HasSettingsCfg) names.Add(SettingsCfgEntry);
+        if (m.HasGameOptionXml) names.Add(GameOptionXmlEntry);
+        if (m.KeybindCount > 0) names.Add(KeybindsXmlEntry);
+        foreach (var (prefix, files) in new[] { (AccountPrefix, m.AccountFiles), (CharacterPrefix, m.CharacterFiles) })
+            foreach (string f in files ?? new List<string>())
+                if (TryNormalizeArchiveEntry(prefix + f, out string name)) names.Add(name);
+        return names;
     }
 
     /// <summary>Discovers existing character folders under <c>&lt;configRoot&gt;/&lt;accountId&gt;/&lt;characterId&gt;</c>.</summary>
@@ -349,11 +382,16 @@ public static class SettingsArchive
         {
             string full = Path.GetFullPath(destinationPath);
             Directory.CreateDirectory(full);
+            var old = ListedFiles(full);
             foreach (var (entryPath, bytes) in entries)
             {
-                string outPath = Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
-                AtomicFile.Write(outPath, bytes);
+                // the manifest is the last: the files of the export before go while its own still lists them
+                if (entryPath == ManifestFileName)
+                    foreach (string stale in old.Where(o => !entries.Any(e => string.Equals(e.EntryPath, o, StringComparison.OrdinalIgnoreCase))))
+                        File.Delete(OutPath(stale));
+                AtomicFile.Write(OutPath(entryPath), bytes);
             }
+            string OutPath(string entryPath) => Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
         }
 
         return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count)
@@ -492,7 +530,7 @@ public static class SettingsArchive
             options.ConfigRootPath,
             targetAcct,
             targetChar,
-            options.CurrentKeybinds));
+            KeysInForceAreOf(targetAcct, targetChar, options.KeybindsOwner) ? options.CurrentKeybinds : null));
 
         // A settings.cfg that does not parse whole is in the backup only as far as it could be read: keep the file itself too.
         if (restoredCfg && File.Exists(options.SettingsCfgPath))

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 03:01:18 -0600
+Subject: [PATCH] Saturate each blend on the rasterized frames of a path traced
+ view
+
+The 8-bit transparent pass (rendering/transparency/saturate_each_blend) was off
+whenever the environment asks for path tracing. The path tracer draws a traced
+frame itself and never gets to this pass; it calls it only for a frame it does
+not trace: while its hit groups compile, on a device without ray tracing, or when
+a build failed. On those frames stacked additive effects added up past white, so
+the picture changed when a shader compiled, and on a device that cannot trace it
+stayed that way.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../forward_clustered/render_forward_clustered.cpp           | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 662535b..3c72cd5 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -2781,15 +2781,15 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 
+ 	// The transparent list blends in an 8-bit target when the project asks for it (rendering/transparency/saturate_each_blend)
+ 	// and the viewport has not turned it off (RenderingServer.viewport_set_saturate_each_blend, e.g. for HDR output, which
+-	// keeps values above 1 on purpose): not for reflection probes, stereo, path tracing (its scene holds linear values above
+-	// 1) or an 8-bit buffer. Everything in the alpha list goes through it, editor gizmos included.
++	// keeps values above 1 on purpose): not for reflection probes, stereo or an 8-bit buffer. A traced frame does not come
++	// here; one the path tracer hands back to be rasterized does, and blends like any other. Everything in the alpha list
++	// goes through it, editor gizmos included.
+ 	// The screen texture (hint_screen_texture) is copied before this pass, so it holds the opaque scene unclamped.
+ 	// With MSAA the OIT pass would composite into the MSAA color this skips, so the pass is off then; without MSAA the OIT
+ 	// pass composites after it, unclamped.
+ 	const bool alpha_saturate_wanted = saturate_each_blend && rb_data.is_valid() && rb->get_saturate_each_blend();
+ 	const bool alpha_saturate = alpha_saturate_wanted && !is_reflection_probe && rb->get_view_count() == 1 && render_list[RENDER_LIST_ALPHA].elements.size() > 0 &&
+ 			rb->get_base_data_format() != RD::DATA_FORMAT_R8G8B8A8_UNORM &&
+-			!(p_render_data->environment.is_valid() && environment_get_pathtracing_enabled(p_render_data->environment)) &&
+ 			!(use_msaa && scene_state.oit_pass_available && render_list[RENDER_LIST_OIT].elements.size() > 0);
+ 	if (!alpha_saturate_wanted && rb.is_valid() && rb->has_texture(RB_SCOPE_ALPHA_SATURATE, RB_TEX_ALPHA_SATURATE)) {
+ 		// Turned off for this viewport: free the 8-bit targets (they come back on the next use).
+-- 
+2.56.1
+
