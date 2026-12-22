@@ -239,8 +239,8 @@ public static partial class Gen
 
     // ---- for-in ----------------------------------------------------------------------------------------------
 
-    public static object NextName(Runtime rt, object o, object i) => Interp.EnumName(rt, o, Rt.ToInt32(i));
-    public static object NextValue(Runtime rt, object o, object i) => Interp.EnumValue(rt, o, Rt.ToInt32(i));
+    public static object NextName(Runtime rt, object o, object i) => Interp.EnumName(o, Rt.ToInt32(i));
+    public static object NextValue(Runtime rt, object o, object i) => Interp.EnumValue(o, Rt.ToInt32(i));
     public static object HasNext(object o, object i) => Rt.Box(Interp.EnumNext(o, Rt.ToInt32(i)));
     public static object HasNext2(ref object o, ref object i)
     {

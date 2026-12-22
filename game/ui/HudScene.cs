@@ -6356,7 +6356,7 @@ public partial class HudScene : Node, IUiStageHost
         var data = p.Call(rt.GetClass("scaleform.ms2.Data.MS2DataModel"), "getUserData", new object[] { id, request }.Concat(args).ToArray());
         var what = request + " " + string.Join(",", args);
         if (Ms2.Avm2.Rt.IsNullish(data)) return what + " gave nothing";
-        int errors = rt.Errors.Count;
+        long errors = rt.ErrorCount;
         // both methods are not public names of the class: call them in the namespace their trait has
         object CallOwn(string local, params object[] args)
         {
@@ -6368,7 +6368,7 @@ public partial class HudScene : Node, IUiStageHost
         CallOwn("destroyTooltipByOwner", field);
         CallOwn("createTooltip", data, field);
         var shown = Ms2.Ui.UiHost.Tooltips is Ms2.Ui.TooltipController t ? t.Open.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "no tooltip movie";
-        var failed = rt.Errors.Count > errors ? "; " + string.Join("; ", rt.Errors.Skip(errors)) : "";
+        var failed = rt.ErrorCount > errors ? "; " + string.Join("; ", rt.ErrorsSince(errors)) : "";
         return $"{what} -> createTooltip on {field.name}, tooltip movie open {shown}{failed}";
     }
 

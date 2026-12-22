@@ -577,8 +577,7 @@ static class Builtins
                     (s, x, y) => { double dx = Rt.ToNumber(x); return Rt.Num(Pick(dx, Rt.ToNumber(y), max)); }),
             });
         }
-        var rnd = new Random(12345);
-        Runtime.Method(m.Traits, "random", (s, a) => rnd.NextDouble());
+        Runtime.Method(m.Traits, "random", (s, a) => rt.Random.NextDouble());   // @0x142429fb0
     }
 
     // ---- errors -------------------------------------------------------------------------------------------------
@@ -703,12 +702,17 @@ static class Builtins
             }
             return n == 0 ? double.NaN : Rt.Num(neg ? -v : v);
         });
-        rt.Function("escape", a => Uri.EscapeDataString(Rt.ToString(A(a, 0))));
-        rt.Function("unescape", a => Uri.UnescapeDataString(Rt.ToString(A(a, 0))));
-        rt.Function("encodeURIComponent", a => Uri.EscapeDataString(Rt.ToString(A(a, 0))));
-        rt.Function("decodeURIComponent", a => Uri.UnescapeDataString(Rt.ToString(A(a, 0))));
-        rt.Function("encodeURI", a => Uri.EscapeUriString(Rt.ToString(A(a, 0))));
-        rt.Function("decodeURI", a => Uri.UnescapeDataString(Rt.ToString(A(a, 0))));
+        // no argument is "undefined", an explicit null or undefined "null" (escape @0x1424282f0, unescape @0x14242b590)
+        static string Text(object[] a) => a.Length == 0 ? "undefined" : a[0] is null or Undefined ? "null" : Rt.ToString(a[0]);
+        rt.Function("escape", a => UriText.Encode(Text(a), UriText.Escape));
+        rt.Function("unescape", a => { UriText.Decode(Text(a), out var s); return s; });
+        rt.Function("encodeURI", a => UriText.Encode(Rt.ToString(A(a, 0)), UriText.Uri));   // @0x142428140
+        rt.Function("encodeURIComponent", a => UriText.Encode(Rt.ToString(A(a, 0)), UriText.UriComponent));   // @0x142428210
+        // both name "decodeURI" in the error (@0x142427cf0, @0x142427e00)
+        Func<object[], object> decode = a => UriText.Decode(Rt.ToString(A(a, 0)), out var s) ? s
+            : throw rt.MakeError("URIError", "Error #1052: Invalid URI passed to decodeURI function.", 1052);
+        rt.Function("decodeURI", decode);
+        rt.Function("decodeURIComponent", decode);
         rt.Function("isXMLName", a => Rt.False);
 
         var dict = rt.NewNativeClass("flash.utils.Dictionary", rt.ObjectClass, c => new AsDictionary(), true);

@@ -80,13 +80,14 @@ public class AsObject
     public bool IsPrototypeObject;           // the class's instance traits, or own traits (class objects, activations, scripts)
     public object[] Slots;
     // dynamic properties in the order they were added: key and value arrays read in order (most objects have a few, and
-    // a Dictionary plus an order List per object was 5 allocations), with a key index past DynIndexMin keys
+    // a Dictionary plus an order List per object was 5 allocations), with a key index past DynIndexMin keys. A deleted key
+    // leaves its slot empty (a null key): a for-in reads by slot, so no key moves under a running loop
     string[] dynKeys;
     object[] dynVals;
-    int dynN;
+    int dynN;                                // slots used, the empty ones too
+    int dynDead;                             // empty slots among them
     Dictionary<string, int> dynIndex;
     const int DynIndexMin = 8;
-    int dynVersion;                          // bumped when a dynamic key is added or deleted (for-in key lists)
     // the method closures made of this object, kept so one method gives the same closure each time: the one closure itself
     // (most display objects make one, their listener), an AsMethodClosure[] read in order for a few (a Dictionary per object
     // was 3 arrays), a Dictionary past ClosureListMax
@@ -117,7 +118,9 @@ public class AsObject
     }
 
     public bool HasDynamic(string k) => DynFind(k) >= 0;
-    public IEnumerable<string> DynamicKeys => dynN == 0 ? Array.Empty<string>() : new ArraySegment<string>(dynKeys, 0, dynN);
+    public IEnumerable<string> DynamicKeys => dynN == dynDead ? Array.Empty<string>()
+        : dynDead == 0 ? new ArraySegment<string>(dynKeys, 0, dynN)
+        : new ArraySegment<string>(dynKeys, 0, dynN).Where(k => k != null);
     public object GetDynamic(string k) { int i = DynFind(k); return i >= 0 ? dynVals[i] : Rt.Undef; }
 
     /// <summary>Room for <paramref name="n"/> more dynamic properties (an object literal knows its count).</summary>
@@ -134,34 +137,49 @@ public class AsObject
         int i = DynFind(k);
         if (i >= 0) { dynVals[i] = v; return; }
         if (dynKeys == null) { dynKeys = new string[4]; dynVals = new object[4]; }
-        else if (dynN == dynKeys.Length) { Array.Resize(ref dynKeys, dynN * 2); Array.Resize(ref dynVals, dynN * 2); }
+        else if (dynN == dynKeys.Length)
+        {
+            if (dynDead * 2 >= dynN) CloseDynamicGaps();
+            else { Array.Resize(ref dynKeys, dynN * 2); Array.Resize(ref dynVals, dynN * 2); }
+        }
         dynKeys[dynN] = k;
         dynVals[dynN] = v;
         if (dynIndex != null) dynIndex[k] = dynN;
         else if (dynN + 1 > DynIndexMin)
         {
             dynIndex = new Dictionary<string, int>(dynN * 2);
-            for (int j = 0; j <= dynN; j++) dynIndex[dynKeys[j]] = j;
+            for (int j = 0; j <= dynN; j++) if (dynKeys[j] != null) dynIndex[dynKeys[j]] = j;
         }
         dynN++;
-        dynVersion++;
+    }
+
+    // full arrays, half of them empty slots: the keys move together instead of the arrays growing (the client's table moves
+    // its keys when it is full too)
+    void CloseDynamicGaps()
+    {
+        int n = 0;
+        for (int j = 0; j < dynN; j++)
+        {
+            if (dynKeys[j] == null) continue;
+            dynKeys[n] = dynKeys[j];
+            dynVals[n] = dynVals[j];
+            if (dynIndex != null) dynIndex[dynKeys[n]] = n;
+            n++;
+        }
+        Array.Clear(dynKeys, n, dynN - n);
+        Array.Clear(dynVals, n, dynN - n);
+        dynN = n;
+        dynDead = 0;
     }
 
     public bool DeleteDynamic(string k)
     {
         int i = DynFind(k);
         if (i < 0) return false;
-        dynN--;
-        Array.Copy(dynKeys, i + 1, dynKeys, i, dynN - i);
-        Array.Copy(dynVals, i + 1, dynVals, i, dynN - i);
-        dynKeys[dynN] = null;
-        dynVals[dynN] = null;
-        if (dynIndex != null)
-        {
-            dynIndex.Remove(k);
-            for (int j = i; j < dynN; j++) dynIndex[dynKeys[j]] = j;
-        }
-        dynVersion++;
+        dynKeys[i] = null;
+        dynVals[i] = null;
+        dynIndex?.Remove(k);
+        dynDead++;
         return true;
     }
 
@@ -211,24 +229,24 @@ public class AsObject
         return made;
     }
 
-    /// <summary>for-in / for-each enumeration: the dynamic properties (arrays and dictionaries add their keys).</summary>
-    public virtual IList<object> EnumKeys()
+    /// <summary>for-in / for-each: the place after <paramref name="i"/> (0 starts) that holds a key, 0 when there is none.
+    /// A place is a slot of the dynamic properties, as in the client (Object::GetNextDynPropIndex @0x14250be40,
+    /// sfr_as3_18.cpp:255, with the name and the value read by the same place, @0x14250c010 and @0x14250c060): deleting a
+    /// key during the loop moves no other key. The client's order is its hash table's, ours the order the keys were added.
+    /// STILL-OPEN: after an object's own keys the client goes on with its class prototypes' (hasnext2, sfr_as3_19.cpp:7569);
+    /// no movie sets a prototype property.</summary>
+    internal virtual int EnumNext(int i) => NextDynamic(i);
+    /// <summary>The key at a place <see cref="EnumNext"/> gave.</summary>
+    internal virtual object EnumKey(int i) => DynamicKeyAt(i) ?? Rt.Undef;
+    /// <summary>The value at a place <see cref="EnumNext"/> gave.</summary>
+    internal virtual object EnumValue(int i) => DynamicKeyAt(i) != null ? dynVals[i - 1] : Rt.Undef;
+
+    protected int NextDynamic(int i)
     {
-        var l = new List<object>(DynCount);
-        AddDynamicKeys(l);
-        return l;
+        for (int j = Math.Max(i, 0); j < dynN; j++) if (dynKeys[j] != null) return j + 1;
+        return 0;
     }
-
-    protected int DynCount => dynN;
-    protected void AddDynamicKeys(List<object> l) { for (int i = 0; i < dynN; i++) l.Add(dynKeys[i]); }
-
-    /// <summary>A count that changes whenever <see cref="EnumKeys"/> would give other keys (the runtime keeps a key list
-    /// while it is unchanged, see <see cref="Runtime.EnumKeysOf"/>).</summary>
-    internal virtual long EnumVersion => dynVersion;
-
-    /// <summary>Whether <paramref name="keys"/>, built by <see cref="EnumKeys"/> at <paramref name="version"/>, is still what
-    /// it would build now.</summary>
-    internal virtual bool EnumStill(IList<object> keys, long version) => version == EnumVersion;
+    string DynamicKeyAt(int i) => i >= 1 && i <= dynN ? dynKeys[i - 1] : null;
 
     static readonly string[] numberFirst = { "valueOf", "toString" }, stringFirst = { "toString", "valueOf" };
 
@@ -315,14 +333,17 @@ public abstract class AsFunction : AsObject
     public abstract object Call(object self, object[] args);
     /// <summary><see cref="Call"/> with one argument (<see cref="MethodImpl.Invoke1"/>).</summary>
     public virtual object Call1(object self, object arg) => Call(self, new[] { arg });
+    /// <summary>
+    /// new f(): the body runs on a new plain object and that object is the result, whatever the body returns
+    /// (Instances::FunctionBase::Construct @0x142407230, sfr_as3_03.cpp:2098). A prototype set on the function is linked
+    /// beside the object's own keys, so for-in and hasOwnProperty see only what the body wrote.
+    /// </summary>
     public virtual AsObject Construct(object[] args)
     {
-        var rt = Class.Runtime;
-        var o = new AsObject(rt.ObjectClass);
-        var proto = GetDynamic("prototype");
-        if (proto is AsObject p) o.SetDynamic("__proto__", p);
-        var r = Call(o, args);
-        return r as AsObject ?? o;
+        var o = new AsObject(Class.Runtime.ObjectClass);
+        if (GetDynamic("prototype") is AsObject p) o.ProtoParent = p;
+        Call(o, args);
+        return o;
     }
     public override string DefaultString() => "function Function() {}";
 }

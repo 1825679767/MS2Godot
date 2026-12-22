@@ -75,8 +75,8 @@ public class AsDisplayObject : AsEventDispatcher
     /// (0x142452a80, sfr_as3_07.cpp:1682) rounds each value to a whole pixel (IRound); a script mask and a window exclude
     /// each other (SetMask 0x1425f4a10, sfr_gfx_06.cpp:1449).
     /// Not drawn here: no movie of either data set sets it (0 of 1357 KMS movies, 0 of 1335 GMS2 movies), so the view
-    /// neither shifts nor clips by it. Only the hit test's size check (Player) reads it; the scroll shift, the getter
-    /// rounding and the mask exclusion are not ported.
+    /// neither shifts nor clips by it. Only the hit test's size check (Player) reads it; the scroll shift and the getter
+    /// rounding are not ported.
     /// </summary>
     public RectD? ScrollRect { get => rare?.ScrollRect; set { if (value != null || rare != null) Rare.ScrollRect = value; } }
     public object Filters { get => rare?.ScriptFilters; set { if (Filters != value) { Rare.ScriptFilters = value; MarkChanged(); } } }
@@ -327,15 +327,45 @@ public class AsDisplayObject : AsEventDispatcher
         get => MaskObject;
         set
         {
-            if (MaskObject != null && MaskObject.MaskOwner == this) MaskObject.MaskOwner = null;
-            MaskObject = value;
-            if (value != null) value.MaskOwner = this;
+            // the same mask again changes nothing but the clip depths, which a timeline may have placed anew
+            if (value != null && value != this && MaskObject == value) { ResetClipDepth(); value.ResetClipDepth(); }
+            else SetMask(value);
         }
     }
+    /// <summary>
+    /// DisplayObject::SetMask @0x1425f4a10 (sfr_gfx_06.cpp:1441, maskSet sfr_as3_07.cpp:3135) with SetMaskOwner
+    /// @0x1425f4d00 (:1496): a script mask overrides the timeline's (both lose their clip depth), and an object has one
+    /// mask or is the mask of one object, never both. So the scroll window goes, an object that was a mask leaves its owner,
+    /// a mask that served another object leaves that one unmasked, and the mask loses a mask of its own.
+    /// An object as its own mask makes the client call SetMask and SetMaskOwner in turn without end; here it has no mask.
+    /// </summary>
+    void SetMask(AsDisplayObject value)
+    {
+        ResetClipDepth();
+        if (value != null)
+        {
+            ScrollRect = null;
+            value.ResetClipDepth();
+        }
+        if (MaskObject is { } old) { old.MaskOwner = null; MaskObject = null; }
+        MaskOwner?.SetMask(null);
+        if (value == null || value == this) return;
+        value.MaskOwner?.SetMask(null);
+        if (value.MaskObject != null) value.SetMask(null);
+        MaskObject = value;
+        value.MaskOwner = this;
+    }
+    /// <summary>DisplayObject::ResetClipDepth @0x1425f3ca0 (sfr_gfx_06.cpp:944): a timeline mask becomes a plain child.</summary>
+    void ResetClipDepth() { if (ClipDepth is not (null or 0)) ClipDepth = null; }
     [As] public AsRectangle scrollRect
     {
         get => ScrollRect is { } r ? AsRectangle.New(RT, r) : null;
-        set => ScrollRect = value == null ? null : value.R;
+        // SetScrollRect @0x1425f5a70 (sfr_gfx_06.cpp:1723): any set takes the script mask off, and a mask gets no window
+        set
+        {
+            if (MaskObject != null) SetMask(null);
+            if (MaskOwner == null) ScrollRect = value == null ? null : value.R;
+        }
     }
     /// <summary>DisplayObject::scale9GridGet (sfr_as3_07.cpp:1617): a new Rectangle of the node's grid, null without one. A
     /// symbol's DefineScale9Grid is that grid from the start, until a setter replaces it (scale9GridSet, sfr_as3_07.cpp:1833).</summary>
@@ -1588,7 +1618,8 @@ public class AsLoader : AsContainer
     AsLoaderInfo info;
     [As] public AsLoaderInfo contentLoaderInfo => info ??= NewInfo();
     AsLoaderInfo NewInfo() { var i = (AsLoaderInfo)RT.GetClass("flash.display.LoaderInfo").Construct(); i.loader = this; return i; }
-    [As] public AsDisplayObject content => Children.FirstOrDefault();
+    /// <summary>Loader::contentGet (@0x142448f50, sfr_as3_07.cpp:4130): the first child, null without one.</summary>
+    [As] public AsDisplayObject content => Children.Count > 0 ? Children[0] : null;
     [As] public void load(AsObject request, AsObject context = null) => P?.LoadInto(this, request?.GetPublic("url") is string u ? u : null);
     [As] public void loadBytes(params object[] a) { }
     internal AsLoaderInfo InfoIfAny => info;
@@ -1601,7 +1632,8 @@ public class AsLoader : AsContainer
     /// an image loader's unload stops no timer. See <see cref="Player.UnloadMovie"/> for what stays STILL-OPEN.
     /// </summary>
     [As] public void unloadAndStop(bool gc = true) { if (P is { } p) p.UnloadMovie(this, true); else unload(); }
-    [As] public void close() { }
+    /// <summary>Loader::close (@0x142448b80, sfr_as3_07.cpp) is UnloadMovie with dropAll false, the same as unload.</summary>
+    [As] public void close() => unload();
 }
 
 [AsClass("flash.display.BlendMode")]

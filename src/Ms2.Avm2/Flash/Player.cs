@@ -935,7 +935,8 @@ namespace Ms2.Avm2.Flash
 
         /// <summary>
         /// MovieRoot::UnloadMovie (@0x1425305f0, sfr_as3_19.cpp:8453), for Loader::unload (dropAll false) and unloadAndStop
-        /// (dropAll true, sfr_as3_07.cpp:5160): the content's loaderInfo hears "unload" first (8457-8460), the content leaves
+        /// (dropAll true, sfr_as3_07.cpp:5160): the loader's loaderInfo hears "unload" first, with or without content (8457-8460), and
+        /// loses its content (ResetContent); every load of this loader still waiting is canceled; then the content leaves
         /// the loader and is shut down either way (OnEventUnload and ForceShutdown, 8479-8480: Sprite::ForceShutdown,
         /// sfr_gfx_05b.cpp:1256, empties its display list and takes it off the play list, so it runs no more frames; here
         /// its listeners and queued frame actions go), and its movie definition loses a user. When that was the
@@ -950,8 +951,9 @@ namespace Ms2.Avm2.Flash
         internal void UnloadMovie(AsLoader loader, bool dropAll)
         {
             var li = loader == HostLoader ? rootInfo : loader.InfoIfAny;
-            var content = loader.Children.FirstOrDefault();
-            if (li != null && content != null) RT.Guard("unload event", () => li.Send("flash.events.Event", "unload"));
+            if (li != null) RT.Guard("unload event", () => li.Send("flash.events.Event", "unload"));
+            if (li != null) li.content = null;
+            CancelLoads(loader);
             foreach (var c in loader.Children.ToList())
             {
                 loader.RemoveChildInternal(c, true);
@@ -1331,28 +1333,63 @@ namespace Ms2.Avm2.Flash
             return (AsBitmap)RT.GetClass("flash.display.Bitmap").Construct(bd);
         }
 
+        /// <summary>A load waiting for the next frame (LoadQueueEntry; Canceled as the client's entry has it).</summary>
+        sealed class WaitingLoad { public AsLoader Loader; public string Url; public bool Canceled; }
+        readonly List<WaitingLoad> loads = new();
+
+        /// <summary>Marks the waiting loads of a loader canceled (UnloadMovie's walks over both load queues, sfr_as3_19.cpp:8453).</summary>
+        void CancelLoads(AsLoader l, bool imagesToo = true)
+        {
+            foreach (var w in loads) if (w.Loader == l && (imagesToo || !IsProtocolImage(w.Url, out _))) w.Canceled = true;
+        }
+
+        /// <summary>
+        /// LoaderImpl::IsProtocolImage (@0x1425ab490, sfr_gfx_02f.cpp:1046-1074): "img://" and "imgps://" name an image of the
+        /// game; an 's' before them ("simg://", "simgps://") loads it inside load().
+        /// </summary>
+        static bool IsProtocolImage(string url, out bool sync)
+        {
+            sync = false;
+            if (url == null || url.Length <= 6) return false;
+            sync = url[0] is 's' or 'S';
+            var u = url.AsSpan(sync ? 1 : 0);
+            if (u.StartsWith("img://", StringComparison.OrdinalIgnoreCase) || u.StartsWith("imgps://", StringComparison.OrdinalIgnoreCase)) return true;
+            sync = false;
+            return false;
+        }
+
+        /// <summary>
+        /// Loader::load (@0x14244fe10, sfr_as3_07.cpp:5057): a loader whose loaderInfo has content unloads it first, then the load
+        /// goes on the queue (MovieRoot::AddNewLoadQueueEntry @0x1424e9090, sfr_as3_16.cpp:2162-2183). A synchronous image
+        /// protocol loads at once. Everything else fires its init / complete events when the queue runs
+        /// (ProcessLoadQueueEntry @0x14251e560, sfr_as3_18.cpp:8314), so a listener added after load() still hears them.
+        /// A url that is no protocol image cancels the loader's older ones of that kind still waiting (AddLoadQueueEntryMT
+        /// @0x1424e8c20, sfr_as3_16.cpp:2121); a waiting "img://" stays, and the later image is drawn over it.
+        /// </summary>
         internal void LoadInto(AsLoader l, string url)
         {
-            // Only the "simg://" and "simgps://" protocols load inside load() (LoaderImpl::IsProtocolImage sets sync for
-            // the 's' prefix only, sfr_gfx_02f.cpp:1046-1074; MovieRoot::AddNewLoadQueueEntry processes those at once,
-            // sfr_as3_16.cpp:2162-2183). Everything else, "img://" included, goes on the load queue and fires its
-            // init / complete events when MovieRoot::ProcessLoadQueueEntry runs it (sfr_as3_18.cpp:8314), so a listener
-            // added after load() still hears them.
-            bool sync = url != null && (url.StartsWith("simg://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("simgps://", StringComparison.OrdinalIgnoreCase));
-            if (sync) Finish(); else Later(Finish);
-            void Finish()
+            if (l.InfoIfAny?.content != null) UnloadMovie(l, false);
+            bool image = IsProtocolImage(url, out bool sync);
+            if (image && sync) { FinishLoad(l, url); return; }
+            if (!image) CancelLoads(l, imagesToo: false);
+            var w = new WaitingLoad { Loader = l, Url = url };
+            loads.Add(w);
+            Later(() => { loads.Remove(w); if (!w.Canceled) FinishLoad(l, url); });
+        }
+
+        void FinishLoad(AsLoader l, string url)
+        {
+            int before = l.Children.Count;
+            LoadUrl?.Invoke(l, url);
+            if (l.Children.Count == before && url != null && !url.EndsWith(".swf", StringComparison.OrdinalIgnoreCase) && !url.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase))
             {
-                LoadUrl?.Invoke(l, url);
-                if (l.Children.Count == 0 && url != null && !url.EndsWith(".swf", StringComparison.OrdinalIgnoreCase) && !url.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase))
-                {
-                    var size = ImageSize == null ? (0, 0) : ImageSize(url);
-                    if (size is { } sz) { var bm = NewBitmap(url, sz.W, sz.H); l.Children.Add(bm); bm.Parent = l; }
-                }
-                if (l.Children.Count == 0) { l.contentLoaderInfo.Send("flash.events.IOErrorEvent", "ioError"); return; }
-                l.contentLoaderInfo.content = l.Children.FirstOrDefault();
-                l.contentLoaderInfo.Send("flash.events.Event", "init");
-                l.contentLoaderInfo.Send("flash.events.Event", "complete");
+                var size = ImageSize == null ? (0, 0) : ImageSize(url);
+                if (size is { } sz) { var bm = NewBitmap(url, sz.W, sz.H); l.Children.Add(bm); bm.Parent = l; }
             }
+            if (l.Children.Count == before) { l.contentLoaderInfo.Send("flash.events.IOErrorEvent", "ioError"); return; }
+            l.contentLoaderInfo.content = l.Children[^1];
+            l.contentLoaderInfo.Send("flash.events.Event", "init");
+            l.contentLoaderInfo.Send("flash.events.Event", "complete");
         }
 
         /// <summary>
@@ -1406,7 +1443,8 @@ namespace Ms2.Avm2.Flash
             }
             AsDisplayObject HitIn(AsDisplayObject o, bool area = false)
             {
-                if (!o.IsVisible && !area || o.HitTestDisabled) return null;
+                // a script mask takes no hit itself (IsUsedAsMask, sfr_gfx_06d.cpp:300)
+                if (!o.IsVisible && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
                 // the script mask by its shape (DisplayObjContainer::GetTopMostMouseEntity, sfr_gfx_06d.cpp:318: PointTestLocal
                 // with HitTest_TestShape), the hit area by its own shapes (:425)
                 if (o.MaskObject != null && !AreaHit(o.MaskObject, x, y)) return null;

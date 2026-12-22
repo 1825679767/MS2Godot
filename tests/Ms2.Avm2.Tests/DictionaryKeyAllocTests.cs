@@ -58,9 +58,9 @@ public class DictionaryKeyAllocTests
         d.TryDeleteKey(2.0, out var done2);
         d.TryDeleteKey(Rt.Box(3), out var done3);
         Assert.That(new[] { done1, done2, done3 }, Is.All.True);
-        Assert.That(d.EnumKeys(), Is.Empty);
+        Assert.That(DynamicPropertyTests.ForIn(d), Is.Empty);
         d.TrySetKey(Rt.Box(1), Rt.False);
-        Assert.That(d.EnumKeys().Select(Rt.ToString), Is.EqualTo(new[] { "1" }));
+        Assert.That(DynamicPropertyTests.ForIn(d).Select(Rt.ToString), Is.EqualTo(new[] { "1" }));
     }
 
     [Test]

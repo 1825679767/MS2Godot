@@ -253,7 +253,7 @@ public class As3EquivalenceTests
     static (Runtime, Player) OpenDialog(Dlg d, StringBuilder sb, bool sweep)
     {
         var c = d.Make();
-        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
+        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.Random = new AsRandom(12345); r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
         rt.Trace = s => sb.Append("T ").Append(s).Append('\n');
@@ -298,7 +298,7 @@ public class As3EquivalenceTests
         {
             var d = Dialogs[name];
             var c = d.Make();
-            var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
+            var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.Random = new AsRandom(12345); r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             var h = new UiHost(p, c, Model());
@@ -327,7 +327,7 @@ public class As3EquivalenceTests
     {
         var d = Dialogs["mainplayerinfo"];
         var c = d.Make();
-        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
+        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.Random = new AsRandom(12345); r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
         var h = new UiHost(p, c, Model());
@@ -366,7 +366,7 @@ public class As3EquivalenceTests
             movies++;
             (Runtime, Player) Flow(StringBuilder sb)
             {
-                var (rt, p) = src.Open(key, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
+                var (rt, p) = src.Open(key, r => { r.Budget = 20_000_000; r.Random = new AsRandom(12345); r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
                 p.StageW = 1280; p.StageH = 720;
                 p.External = (n, a) => null;
                 rt.Trace = s => sb.Append("T ").Append(s).Append('\n');
@@ -412,7 +412,7 @@ public class As3EquivalenceTests
                      (new VisitorsBookDialogController { CubeMap = () => map }, 64),
                  })
         {
-            var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
+            var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.Random = new AsRandom(12345); r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); }, c.Libraries);
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             var h = new UiHost(p, c, Model());

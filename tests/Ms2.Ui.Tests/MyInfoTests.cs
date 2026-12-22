@@ -2082,8 +2082,10 @@ public partial class MyInfoTests
         Assert.That(area, Is.Not.Null);
         var b = area.GetBounds(null);
         TestContext.WriteLine($"urls: {string.Join(", ", urls)}; area {b.X},{b.Y} {b.W}x{b.H}");
-        // and once more from the avatar's loaded event (vfunc_o178_1 @0x141a5d450 calls LoadRenderTarget before its initData)
-        Assert.That(urls.Count(u => System.Text.RegularExpressions.Regex.IsMatch(u, $@"^img://{h.Id}:avatar/[1-9]\d*/[1-9]\d*$")), Is.EqualTo(2));
+        // and once more from the avatar's loaded event (vfunc_o178_1 @0x141a5d450 calls LoadRenderTarget before its initData). Both calls
+        // come before the load queue runs, and the movie's loadRenderTarget unloads the target's loader first (Common.unloadLoader:
+        // removeChildAt(0), unloadAndStop), which drops the waiting load: one image is read, the second call's.
+        Assert.That(urls.Count(u => System.Text.RegularExpressions.Regex.IsMatch(u, $@"^img://{h.Id}:avatar/[1-9]\d*/[1-9]\d*$")), Is.EqualTo(1));
         Assert.That(c.Avatar, Is.Not.Null);
         // FUN_1418b9e40 reads the copy's facing 90 back as -90: 270 (GitHub issue #14)
         Assert.That(c.Avatar.Angle, Is.EqualTo((0f, 0f, 270f)));

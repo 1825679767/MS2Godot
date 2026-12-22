@@ -9,7 +9,16 @@ namespace Ms2.Avm2.Tests;
 /// </summary>
 public class DynamicPropertyTests
 {
-    static string[] Keys(AsObject o) => o.EnumKeys().Select(k => (string)k).ToArray();
+    static string[] Keys(AsObject o) => ForIn(o).Select(k => (string)k).ToArray();
+
+    /// <summary>The keys a for-in over <paramref name="o"/> gives.</summary>
+    internal static List<object> ForIn(AsObject o)
+    {
+        var l = new List<object>();
+        object obj = o, i = 0;
+        while (Gen.HasNext2(ref obj, ref i) is true) l.Add(Gen.NextName(null, obj, i));
+        return l;
+    }
 
     [TestCase(3)]
     [TestCase(20)]
@@ -49,19 +58,39 @@ public class DynamicPropertyTests
         Assert.That(o.HasDynamic("null"), Is.False);
     }
 
-    [Test]
-    public void DeleteAndAddChangeTheEnumVersionButOverwritesDoNot()
+    /// <summary>A deleted key leaves an empty slot; adding and deleting for ever fills no more than the live keys need, and
+    /// the order and the values hold through every move, below and past the key index threshold.</summary>
+    [TestCase(1)]
+    [TestCase(6)]
+    [TestCase(40)]
+    public void AddAndDeleteForEverKeepsOrderValuesAndSize(int live)
     {
         var o = new AsObject();
-        o.SetDynamic("a", 1);
-        long v = o.EnumVersion;
-        o.SetDynamic("a", 2);
-        Assert.That(o.EnumVersion, Is.EqualTo(v));
-        o.SetDynamic("b", 1);
-        Assert.That(o.EnumVersion, Is.Not.EqualTo(v));
-        v = o.EnumVersion;
-        o.DeleteDynamic("a");
-        Assert.That(o.EnumVersion, Is.Not.EqualTo(v));
+        var d = new AsDictionary();
+        int first = 0, next = 0;
+        while (next < live) { o.SetDynamic("k" + next, next); d.TrySetKey("k" + next, next); next++; }
+        var names = Enumerable.Range(0, live + 6000).Select(i => "k" + i).ToArray();
+        var boxes = Enumerable.Range(0, live + 6000).Select(i => (object)i).ToArray();
+        void Turn(int n)
+        {
+            for (int t = 0; t < n; t++)
+            {
+                o.DeleteDynamic(names[first]); d.TryDeleteKey(names[first], out _); first++;
+                o.SetDynamic(names[next], boxes[next]); d.TrySetKey(names[next], boxes[next]); next++;
+            }
+        }
+        Turn(1000);
+        Assert.That(Alloc.Least(() => Turn(1000)), Is.EqualTo(0), "no growth once the arrays fit");
+        var want = names[first..next];
+        Assert.That(Keys(o), Is.EqualTo(want));
+        Assert.That(o.DynamicKeys, Is.EqualTo(want));
+        Assert.That(ForIn(d), Is.EqualTo(want));
+        for (int i = first; i < next; i++)
+        {
+            Assert.That(o.GetDynamic(names[i]), Is.EqualTo(i));
+            d.TryGetKey(names[i], out var v);
+            Assert.That(v, Is.EqualTo(i));
+        }
     }
 
     [Test]

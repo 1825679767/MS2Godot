@@ -39,7 +39,24 @@ public sealed partial class Runtime
 
     /// <summary>Unimplemented things the code reached: "flash.display.MovieClip.foo", "class flash.net.Socket", ...</summary>
     public readonly Dictionary<string, int> Missing = new();
+    /// <summary>The latest script errors, oldest first: at most <see cref="MaxErrors"/>, so a movie that fails every frame
+    /// does not grow it for the whole session. <see cref="ErrorCount"/> counts them all.</summary>
     public readonly List<string> Errors = new();
+    public const int MaxErrors = 256;
+    /// <summary>Every error recorded so far, the dropped ones too.</summary>
+    public long ErrorCount { get; private set; }
+
+    void AddError(string text)
+    {
+        if (Errors.Count >= MaxErrors) Errors.RemoveRange(0, MaxErrors / 2);
+        Errors.Add(text);
+        ErrorCount++;
+    }
+
+    /// <summary>The errors recorded after <see cref="ErrorCount"/> was <paramref name="count"/>, as far as they are kept.</summary>
+    public IEnumerable<string> ErrorsSince(long count) => Errors.TakeLast((int)Math.Min(ErrorCount - count, Errors.Count));
+    /// <summary>What Math.random draws from: the process's generator, as in the client. A test sets a seeded one.</summary>
+    public AsRandom Random = AsRandom.Shared;
     public Action<string> Trace = s => { };
     /// <summary>The shared objects getLocal handed out, by name (the client has one VM, so this is its scope).</summary>
     internal readonly Dictionary<string, Flash.AsSharedObject> SharedObjects = new();
@@ -58,28 +75,6 @@ public sealed partial class Runtime
     /// <summary>Instruction budget per top-level call (guards against endless loops in a scan); 0 = none.</summary>
     public long Budget;
     internal long budgetLeft;
-
-    // for-in / for-each read the key list at every step; the last few objects' lists are kept with the version they were
-    // built at and built again only when the object says they are no longer what EnumKeys would give
-    const int EnumKept = 4;
-    readonly AsObject[] enumObjects = new AsObject[EnumKept];
-    readonly IList<object>[] enumLists = new IList<object>[EnumKept];
-    readonly long[] enumVersions = new long[EnumKept];
-    int enumNext;
-
-    /// <summary>The object's for-in keys as <see cref="AsObject.EnumKeys"/> gives them now. The list is the runtime's:
-    /// read it, never keep or change it.</summary>
-    internal static IList<object> EnumKeysOf(AsObject o)
-    {
-        var rt = o.Rt0;
-        if (rt == null) return o.EnumKeys();
-        int k = EnumKept - 1;
-        while (k >= 0 && !ReferenceEquals(rt.enumObjects[k], o)) k--;
-        if (k < 0) { k = rt.enumNext; rt.enumNext = (k + 1) % EnumKept; rt.enumObjects[k] = o; rt.enumLists[k] = null; }
-        else if (o.EnumStill(rt.enumLists[k], rt.enumVersions[k])) return rt.enumLists[k];
-        rt.enumVersions[k] = o.EnumVersion;
-        return rt.enumLists[k] = o.EnumKeys();
-    }
 
     public Runtime()
     {
@@ -212,7 +207,6 @@ public sealed partial class Runtime
 
     internal AsObject ProtoOf(AsObject o)
     {
-        if (o.HasDynamic("__proto__") && o.GetDynamic("__proto__") is AsObject p0) return p0;
         if (o.ProtoParent != null) return o.ProtoParent;
         if (o.IsPrototypeObject) return null;
         return o.Class?.Prototype;
@@ -450,8 +444,8 @@ public sealed partial class Runtime
         guardDepth++;
         try { a(state); return true; }
         catch (AsThrow t) { OutputError(what, detail, t); return false; }
-        catch (BudgetExceeded) when (guardDepth == 1) { Errors.Add(Label(what, detail) + ": instruction budget exceeded"); return false; }
-        catch (Exception e) when (e is not OutOfMemoryException) { Errors.Add(Label(what, detail) + ": internal " + e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("Ms2.Avm2"))?.Trim()); return false; }
+        catch (BudgetExceeded) when (guardDepth == 1) { AddError(Label(what, detail) + ": instruction budget exceeded"); return false; }
+        catch (Exception e) when (e is not OutOfMemoryException) { AddError(Label(what, detail) + ": internal " + e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("Ms2.Avm2"))?.Trim()); return false; }
         finally { guardDepth--; Current = prev is { released: false } ? prev : released ? null : this; }
     }
     static string Label(string what, string detail) => detail == null ? what : what + " " + detail;
@@ -459,7 +453,7 @@ public sealed partial class Runtime
     /// <summary>Records an AS3 exception the caller ignores and goes on from (VM::OutputAndIgnoreException, sfr_as3_09.cpp:
     /// the error is output and cleared).</summary>
     public void OutputError(string what, string detail, AsThrow t) =>
-        Errors.Add(Label(what, detail) + ": " + Rt.Describe(t.Value) + (t.AsStack.Length > 0 ? "   [in " + t.AsStack + "]" : ""));
+        AddError(Label(what, detail) + ": " + Rt.Describe(t.Value) + (t.AsStack.Length > 0 ? "   [in " + t.AsStack + "]" : ""));
     int guardDepth;
 }
 
