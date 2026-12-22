@@ -57,7 +57,12 @@ public sealed record SettingsImportOptions(
     string BackupDirectoryPath,
     ulong? TargetAccountId = null,
     ulong? TargetCharacterId = null,
-    IReadOnlyList<KeyBindEntry> CurrentKeybinds = null);
+    IReadOnlyList<KeyBindEntry> CurrentKeybinds = null)
+{
+    /// <summary>The character <see cref="CurrentKeybinds"/> belong to: the backup of another character's files holds that
+    /// character's stored keys instead. Null when nobody is in the game.</summary>
+    public (ulong AccountId, ulong CharacterId)? KeybindsOwner { get; init; }
+}
 
 /// <summary>Outcome of <see cref="SettingsArchive.Import"/>.</summary>
 public sealed record SettingsImportResult(
@@ -89,6 +94,11 @@ public sealed record SettingsImportResult(
 public static class SettingsArchive
 {
     public const int CurrentFormatVersion = 1;
+
+    /// <summary>Whether the keys in force are the ones to export, back up or replace: those of the character who is in the
+    /// game, so not when the files are another character's.</summary>
+    public static bool KeysInForceAreOf(ulong? accountId, ulong? characterId, (ulong AccountId, ulong CharacterId)? active) =>
+        accountId is not { } account || characterId is not { } character || active is not { } a || a == (account, character);
     /// <summary>Every window that was ever moved has a file, so an own archive can hold some hundred.</summary>
     public const int MaxEntries = 1024;
     public const int MaxSingleFileBytes = 2 * 1024 * 1024;
@@ -492,7 +502,7 @@ public static class SettingsArchive
             options.ConfigRootPath,
             targetAcct,
             targetChar,
-            options.CurrentKeybinds));
+            KeysInForceAreOf(targetAcct, targetChar, options.KeybindsOwner) ? options.CurrentKeybinds : null));
 
         // A settings.cfg that does not parse whole is in the backup only as far as it could be read: keep the file itself too.
         if (restoredCfg && File.Exists(options.SettingsCfgPath))

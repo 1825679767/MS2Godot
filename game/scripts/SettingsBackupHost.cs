@@ -32,10 +32,12 @@ public static class SettingsBackupHost
 
     public static List<CharacterSlot> DiscoverCharacters() => SettingsArchive.DiscoverCharacters(ConfigRootPath);
 
-    /// <summary>Exports settings, keybinds (keyboard + pad), GameOption.xml, and optional per-character layout files.</summary>
+    /// <summary>Exports settings, keybinds (keyboard + pad), GameOption.xml, and optional per-character layout files. The keys
+    /// in force go with the character who is in the game; another one's export takes that character's stored keys.</summary>
     public static SettingsExportResult ExportNow(string destinationPath, ulong? accountId, ulong? characterId)
     {
-        IReadOnlyList<KeyBindEntry> keybinds = KeyTable.Game?.ExportBindings();
+        IReadOnlyList<KeyBindEntry> keybinds = SettingsArchive.KeysInForceAreOf(accountId, characterId, ActiveCharacter())
+            ? KeyTable.Game?.ExportBindings() : null;
         var options = new SettingsExportOptions(
             SettingsCfgPath,
             GameOptionXmlPath,
@@ -71,6 +73,7 @@ public static class SettingsBackupHost
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
+        var active = ActiveCharacter();
         IReadOnlyList<KeyBindEntry> currentKeybinds = KeyTable.Game?.ExportBindings();
         var options = new SettingsImportOptions(
             SettingsCfgPath,
@@ -79,7 +82,8 @@ public static class SettingsBackupHost
             BackupDirectoryPath,
             targetAccountId,
             targetCharacterId,
-            currentKeybinds);
+            currentKeybinds)
+        { KeybindsOwner = active };
 
         var optionHost = CurrentOptionHost();
         var optionsBefore = GameOptions.Current;
@@ -137,19 +141,21 @@ public static class SettingsBackupHost
             finally { Applying = false; }
         });
 
-        // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
+        // The imported keyboard and gamepad keys: at once for the character who is in the game, else at the next field entry
+        // of the character they were imported for.
         Apply(() =>
         {
             if (result.ImportedKeybinds.Count == 0) return;
             string xml = SettingsArchive.SerializeKeybindsXml(result.ImportedKeybinds);
             WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.KeybindsXmlEntry, xml);
-            if (KeyTable.Game != null)
+            if (KeyTable.Game != null && SettingsArchive.KeysInForceAreOf(result.TargetAccountId, result.TargetCharacterId, active))
             {
                 KeyTable.Game.ApplyImportedBindings(result.ImportedKeybinds, sendToServer: true);
             }
             else
             {
                 WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.PendingKeybindsFileName, xml);
+                waits |= SettingsWait.NextEntry;
             }
         });
 

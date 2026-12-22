@@ -166,6 +166,49 @@ public sealed class SettingsArchiveTests
         Assert.That(File.ReadAllText(Path.Combine(configRoot, "5555", "9999", "CharacterOption.xml")), Does.Contain("gamepad use=\"1\""));
     }
 
+    /// <summary>The keys in force are the entered character's: the backup before an import onto another character holds that
+    /// character's stored keys, also when the archive names the character.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheBackupOfAnotherCharacterDoesNotHoldTheKeysInForce(bool named)
+    {
+        string userRoot = Path.Combine(workDir, "user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        SeedUserDir(userRoot, 5555, 9999);
+        var stored = new List<KeyBindEntry> { new(0x12, 1, 777777, 0, 1) };
+        File.WriteAllText(Path.Combine(configRoot, "5555", "9999", SettingsArchive.KeybindsXmlEntry), SettingsArchive.SerializeKeybindsXml(stored));
+        string zipPath = Path.Combine(workDir, "char-export.zip");
+        SettingsArchive.Export(zipPath, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, 5555, 9999, SampleKeybinds()));
+
+        var inForce = new List<KeyBindEntry> { new(0x11, 1, 999999, 0, 1), new(0x13, 1, 999998, 0, 1) };
+        KeyBindEntry[] BackupKeys((ulong, ulong)? owner)
+        {
+            var imp = SettingsArchive.Import(zipPath, new SettingsImportOptions(cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"),
+                named ? 5555 : null, named ? 9999 : null, inForce) { KeybindsOwner = owner });
+            Assert.That((imp.TargetAccountId, imp.TargetCharacterId), Is.EqualTo(((ulong?)5555, (ulong?)9999)));
+            using var zip = ZipFile.OpenRead(imp.BackupPath);
+            using var r = new StreamReader(zip.GetEntry(SettingsArchive.KeybindsXmlEntry)!.Open());
+            return SettingsArchive.ParseKeybindsXml(r.ReadToEnd()).ToArray();
+        }
+
+        Assert.That(BackupKeys((1001, 2002)), Is.EqualTo(stored));
+        Assert.That(BackupKeys((5555, 9999)), Is.EqualTo(inForce));
+        Assert.That(BackupKeys(null), Is.EqualTo(inForce));
+    }
+
+    [Test]
+    public void TheKeysInForceAreOnlyTheEnteredCharactersOwn()
+    {
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2002, (1001, 2002)), Is.True);
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2003, (1001, 2002)), Is.False);
+        Assert.That(SettingsArchive.KeysInForceAreOf(1002, 2002, (1001, 2002)), Is.False);
+        Assert.That(SettingsArchive.KeysInForceAreOf(null, null, (1001, 2002)), Is.True, "no character named: the shared set");
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2002, null), Is.True, "nobody in the game");
+    }
+
     [Test]
     public void RejectsTraversalAndCorruptArchives()
     {
