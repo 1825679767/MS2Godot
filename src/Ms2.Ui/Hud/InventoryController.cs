@@ -1254,7 +1254,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         string error = play.AddScoreError(item);
         if (error == null) play.AddScore(item);
-        else SystemNotice?.Invoke(Model.Tables.Common(error) ?? error);
+        else NoticeText?.Invoke(Model.Tables.Common(error) ?? error);
     }
 
     /// <summary>FUN_1414056b0 (invenslot.cpp:601), the right click's layer for putting <paramref name="item"/> on: 0 for a non-skin
@@ -1868,7 +1868,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (item == null || Model == null) return false;
         if (!LockAllows(item)) return false;
         if (ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out int reason)) return true;
-        SystemNotice?.Invoke(reason == 2 ? Model.Tables.Common("s_blackmarket_error_disable_registitem_by_gemstone") ?? "" : Model.Tables.Common(0x92c));
+        NoticeText?.Invoke(reason == 2 ? Model.Tables.Common("s_blackmarket_error_disable_registitem_by_gemstone") ?? "" : Model.Tables.Common(0x92c));
         return false;
     }
 

@@ -196,7 +196,7 @@ public partial class InventoryTests
         var model = NewModel(); model.HasLocalPlayer = true;
         if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
         var (_, c) = OneItemBag(model, Listable(WearId, 65));
-        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var notices = new List<string>(); c.NoticeText += notices.Add;
         var given = new List<(long Uid, object Slot)>(); c.BlackMarketRegister = (it, slot) => given.Add((it.Uid, slot));
         model.ListOpenDialog(BlackMarketDialogController.UiId);
         string slotName = c.SlotNameOfItem(WearId);
@@ -254,7 +254,7 @@ public partial class InventoryTests
         var model = NewModel(); model.HasLocalPlayer = true;
         if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
         var (_, c) = OneItemBag(model, Wear(WearId, 64));
-        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var notices = new List<string>(); c.NoticeText += notices.Add;
         var play = new PlayInstrumentDialogController();
         c.InstrumentDialog = () => play;
         model.ListOpenDialog(PlayInstrumentDialogController.UiId);
