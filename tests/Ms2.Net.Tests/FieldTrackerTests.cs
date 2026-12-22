@@ -18,7 +18,7 @@ public class FieldTrackerTests {
 
     /// <summary>A FieldAddUser in the client's layout (the reader of Field.cs decodes to its last byte), a member of the
     /// field with no equips, no buffs and no pet, so the tracker's actor table has the id the stat packets name.</summary>
-    static void AddUser(FieldTracker t, int objectId, long characterId) {
+    static void AddUser(FieldTracker t, int objectId, long characterId, byte[] held = null) {
         var w = new ByteWriter();
         w.WriteInt(objectId);
         // UserBlock (locale KR)
@@ -55,7 +55,7 @@ public class FieldTrackerTests {
         w.WriteInt(0); w.WriteLong(0); w.WriteInt(0); w.WriteInt(0);
         void Block(params byte[] body) { w.WriteBool(false); w.WriteInt(body.Length); w.WriteBytes(body); }
         Block(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); // equips: none, no skin tabs
-        Block(0);                                                      // the unknown block
+        Block(held ?? new byte[] { 0 });                               // the held items: none
         Block(0);                                                      // badges: none
         w.WriteShort(0);                                               // buffs
         w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteInt(0); w.WriteByte(0); w.WriteByte(0);
@@ -74,6 +74,35 @@ public class FieldTrackerTests {
         Assert.That(t.SelfObjectId, Is.EqualTo(77));
         Assert.That(t.Events.OfType<UserAddedEvent>().Single().IsSelf, Is.True);
     }
+
+    /// <summary>The held items of a user added with these entries (PCItemCooldowns::ReadFromStream @0x140c860b0, pcitemcooldowns.cpp:45):
+    /// u8 count, then i32 id, i64 uid, i16 slot, i32 rarity and the item body.</summary>
+    static EquipItem[] Held(int count, params (int Id, short Slot)[] entries) {
+        var r = new ByteReader(new byte[400]);
+        ItemReader.ReadInventory(r, ProtocolProfile.Kms2525, false);
+        int body = r.Position - 18;
+        var w = new ByteWriter();
+        w.WriteByte((byte) count);
+        foreach (var (id, slot) in entries) { w.WriteInt(id); w.WriteLong(id + 1000L); w.WriteShort(slot); w.WriteInt(3); w.WriteBytes(new byte[body]); }
+        var t = new FieldTracker();
+        AddUser(t, 77, 2, Bytes(w));
+        return t.Events.OfType<UserAddedEvent>().Single().User.HeldItems;
+    }
+
+    [Test]
+    public void HeldItemsGoToTheirSlots() {
+        var held = Held(3, (11, 0), (12, 3), (13, 0));
+        Assert.That(held.Select(i => i?.Id), Is.EqualTo(new int?[] { 13, null, null, 12 }), "a later entry of a slot replaces the earlier one");
+        Assert.That((held[3].Uid, held[3].Rarity), Is.EqualTo((1012L, 3)));
+    }
+
+    [Test]
+    public void AHeldItemPastTheFourSlotsEndsTheBlock() =>
+        Assert.That(Held(3, (11, 1), (12, 4), (13, 2)).Select(i => i?.Id), Is.EqualTo(new int?[] { null, 11, null, null }));
+
+    [Test]
+    public void AHeldItemBeforeTheFirstSlotIsRefused() =>
+        Assert.Throws<PacketLayoutException>(() => Held(1, (11, -1)));
 
     [Test]
     public void PlayerStatRoutesToUserStat() {

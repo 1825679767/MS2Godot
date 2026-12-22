@@ -349,6 +349,9 @@ public sealed class FieldAddUser {
     public byte CubeMode; public CubeItemInfo CubeItem; public int CraftMode;
     public SkinColor Skin; public string Picture;
     public List<EquipItem> Equips = new(); public List<EquipItem> Outfit2 = new(); public List<EquipItem> Badges = new();
+    /// <summary>The player's four-slot item holder (PCItemCooldowns::ReadFromStream @0x140c860b0, pcitemcooldowns.cpp:45), by slot;
+    /// null where the slot is empty. Nothing in the client was found that shows another player's.</summary>
+    public readonly EquipItem[] HeldItems = new EquipItem[4];
     public long SkinTabStart, SkinTabEnd;
     public short BuffCount;
     /// <summary>The revival end tick, revival count and revival flag after the buffs (scenestategame.cpp:11280-11281).</summary>
@@ -414,7 +417,7 @@ public sealed class FieldAddUser {
             for (int i = 0; i < n; i++) { var it = ItemReader.ReadEquip(b, profile); it.Variant = 2; f.Outfit2.Add(it); }   // SetVariant(2), scenestategame.cpp:11263
             b.ExpectEnd("FieldAddUser equips");
         }
-        using (var b = r.ReadDeflated()) { b.ReadByte(); b.ExpectEnd("FieldAddUser unknown block"); }
+        using (var b = r.ReadDeflated()) ReadHeldItems(b, f.HeldItems, profile);
         using (var b = r.ReadDeflated()) {
             int n = b.ReadByte();
             for (int i = 0; i < n; i++) f.Badges.Add(ItemReader.ReadBadge(b, profile));
@@ -433,5 +436,24 @@ public sealed class FieldAddUser {
         f.WeddingState = r.ReadShort();
         r.ExpectEnd("FieldAddUser");
         return f;
+    }
+
+    /// <summary>
+    /// PCItemCooldowns::ReadFromStream @0x140c860b0 (pcitemcooldowns.cpp:45): u8 count, then per entry i32 item id, i64 uid, i16 slot,
+    /// i32 rarity and the item body; a later entry of a slot replaces the earlier one. A slot of 4 or more ends the read there and the
+    /// rest of the block stays unread (<c>if (nSlot >= 4) break;</c>). STILL-OPEN: no GMS2 packet with an entry was seen, its body is
+    /// read in that profile's item layout.
+    /// </summary>
+    static void ReadHeldItems(ByteReader b, EquipItem[] slots, ProtocolProfile profile) {
+        int n = b.ReadByte();
+        for (int i = 0; i < n; i++) {
+            int id = b.ReadInt(); long uid = b.ReadLong(); short slot = b.ReadShort(); int rarity = b.ReadInt();
+            if (slot >= slots.Length) return;
+            if (slot < 0) throw new PacketLayoutException($"FieldAddUser held item slot {slot}");
+            var it = ItemReader.ReadItem(b, id, rarity, profile);
+            it.Uid = uid;
+            slots[slot] = it;
+        }
+        b.ExpectEnd("FieldAddUser held items");
     }
 }
