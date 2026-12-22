@@ -187,6 +187,14 @@ public static class Settings
     public static string ServerType =>
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
+    /// <summary>
+    /// The bag window the next open builds (<see cref="Ms2.Ui.BagUi"/>): the launch argument --bag-ui=classic|direct|native,
+    /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, else classic. Read from the files each time (once per
+    /// open of the bag), so nothing is kept that a settings import would have to clear.
+    /// </summary>
+    public static Ms2.Ui.BagUiMode BagUiMode =>
+        Ms2.Ui.BagUi.Mode(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()), CfgText(Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key));
+
     /// <summary>The first [section] key value in res://local.cfg, then user://settings.cfg (converted via ToString so
     /// bare numbers and empty strings in local.cfg still stop fallback to user://settings.cfg); else null.</summary>
     static string CfgSectionValue(string section, string key)
