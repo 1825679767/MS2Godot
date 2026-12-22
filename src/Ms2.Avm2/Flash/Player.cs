@@ -639,9 +639,14 @@ namespace Ms2.Avm2.Flash
                 if (live == null || live.Length < tracks.Length) return false;
                 for (int i = 0; i < tracks.Length; i++) if (live[i] is not { } o || o.Parent != mc) return false;
                 mc.MovesHeld = true; mc.HeldPastEnd = false;
-                // marked now, once: whatever draws or measures the clip later finds the change without another mark
+                // marked now, once: whatever draws or measures the clip later finds the change without another mark. One still
+                // marked from the last time (nothing drew it since) only ends the bounds a reader made in between
                 for (int i = 0; i < tracks.Length; i++)
-                    if (tracks[i].Moves != null) { live[i].MarkChanged(true); live[i].MovesDue = true; }
+                {
+                    if (tracks[i].Moves == null) continue;
+                    if (live[i].ChangedDeep) live[i].BoundsChanged(); else live[i].MarkChanged(true);
+                    live[i].MovesDue = true;
+                }
             }
             if (next == 0) mc.HeldPastEnd = true;
             mc.Frame = next;
@@ -652,6 +657,8 @@ namespace Ms2.Avm2.Flash
         /// Applies what the held frames would have left on the clip's children: the moves of its current frame, over those of
         /// the last frame when the clip went round (a placement without a matrix of its own keeps the one it had until its
         /// first move). A script's own matrix or colour stays, as in <see cref="ApplyMoves"/>: setting it took the moves first.
+        /// A child nothing drew since the moves were held is no new change: a mouse test that reads the clip's bounds would else
+        /// ask for the next mouse test, and so on for as long as the clip plays unseen.
         /// </summary>
         internal static void ApplyHeldMoves(AsMovieClip mc)
         {
@@ -661,8 +668,11 @@ namespace Ms2.Avm2.Flash
             for (int i = 0; i < tracks.Length; i++)
             {
                 if (live[i] is not { } o || tracks[i].Moves == null) continue;
+                bool marked = o.ChangedDeep;
+                long marks = mc.RT.DisplayMarks;
                 if (mc.HeldPastEnd) ApplyMoves(o, pls[i], tracks[i], mc.TL.Frames - 1, MoveSpan.Same);
                 ApplyMoves(o, pls[i], tracks[i], mc.Frame, MoveSpan.Same);
+                if (marked) mc.RT.DisplayMarks = marks;     // counted when the moves were first held
             }
         }
 

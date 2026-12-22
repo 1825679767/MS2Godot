@@ -174,6 +174,27 @@ public class HiddenClipMovesTests
         }
     }
 
+    /// <summary>A mouse test reads the bounds of the clip's parents. It must not count as a change: the view tests the mouse
+    /// again after every change, so one read would go on for as long as the clip plays unseen.</summary>
+    [Test]
+    public void ReadingTheBoundsOfAHiddenLoopIsNoChange()
+    {
+        var s = Make();
+        s.Open.stop(); ((AsMovieClip)Child(s.Open, "inner")).stop();
+        s.Tick(Frames);
+        long marks = s.Rt.DisplayMarks;
+        for (int i = 0; i < 2 * Frames + 5; i++)
+        {
+            s.P.Tick();
+            s.P.TopMost(400, 300, true); s.P.MouseTarget(400, 300);
+            Assert.That(s.Hidden.MemoBounds(), Is.EqualTo(s.Hidden.LocalBounds()), "the bounds are the frame's");
+        }
+        Assert.That(s.Rt.DisplayMarks, Is.EqualTo(marks));
+        s.Hidden.parent.visible = true;
+        Assert.That(s.Rt.DisplayMarks, Is.GreaterThan(marks), "shown is a change");
+        NoErrors(s);
+    }
+
     [Test]
     public void ShownAgainItGoesOnWhereItWouldBe([Range(1, 2 * Frames + 2)] int ticks)
     {
