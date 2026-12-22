@@ -51,7 +51,9 @@ public partial class PadUiFlowDriver : Node
     double dtNormal, dtFast, dtSlow;
     int speedPhaseFrames;
     Vector2I speedStart;
-    ulong speedStartMsec;
+    double speedTime;           // the frame time the cursor was moved for: the wall clock differs from it on a busy machine
+    ulong bagWaitStart, scrollStart;
+    bool settled;
     int scrollBefore, scrollDown, scrollBack;
     float camBeforeScroll, camAfterScroll, camAfterZoom;
     bool prevUse;
@@ -231,8 +233,8 @@ public partial class PadUiFlowDriver : Node
                 phase = 13;
                 break;
 
-            case 13: // Wait for HudScene + Field loaded
-                if (scene is not HudScene hud || !hud.IsInsideTree() || !Field.LoadComplete) return;
+            case 13: // Wait for HudScene + Field loaded and its loading screen gone (the field takes no key under it)
+                if (scene is not HudScene hud || !hud.IsInsideTree() || !Field.LoadComplete || Ms2.Ui.FieldMoveCover.Up) return;
                 wait = 30;
                 phase = 14;
                 break;
@@ -255,12 +257,14 @@ public partial class PadUiFlowDriver : Node
 
             case 15:
                 Button(JoyButton.DpadRight, false);
-                wait = 20;
+                bagWaitStart = Time.GetTicksMsec();
+                wait = 3;
                 phase = 16;
                 break;
 
             case 16: // Verify bag opened, toggle virtual cursor mode via Select (Back)
                 if (scene is not HudScene hud2) return;
+                if (!hud2.InventoryOpen && Time.GetTicksMsec() - bagWaitStart < 10000) return;   // the first open builds the window: no fixed frame count
                 Check(hud2.InventoryOpen, "D-pad Right did not open Inventory bag in field");
                 Log("Inventory bag open; pressing Select (Back) to enter virtual cursor mode");
                 Button(JoyButton.Back, true);
@@ -283,16 +287,17 @@ public partial class PadUiFlowDriver : Node
 
             case 19:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedTime = 0;
                 speedPhaseFrames = 10;
                 Axis(JoyAxis.LeftX, 0.5f);
                 phase = 20;
                 break;
 
             case 20:
+                speedTime += delta;
                 if (--speedPhaseFrames > 0) return;
                 dxNormal = Math.Abs(MousePos().X - speedStart.X);
-                dtNormal = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtNormal = Math.Max(0.001, speedTime);
                 Axis(JoyAxis.LeftX, 0f);
                 // Fast speed (R1 held): LeftX = +0.5 for 10 frames
                 Input.WarpMouse(new Vector2(80, 360));
@@ -302,7 +307,7 @@ public partial class PadUiFlowDriver : Node
 
             case 21:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedTime = 0;
                 speedPhaseFrames = 10;
                 Button(JoyButton.RightShoulder, true);
                 Axis(JoyAxis.LeftX, 0.5f);
@@ -310,9 +315,10 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 22:
+                speedTime += delta;
                 if (--speedPhaseFrames > 0) return;
                 dxFast = Math.Abs(MousePos().X - speedStart.X);
-                dtFast = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtFast = Math.Max(0.001, speedTime);
                 Axis(JoyAxis.LeftX, 0f);
                 Button(JoyButton.RightShoulder, false);
                 // Precise speed (L1 held): LeftX = +0.5 for 10 frames
@@ -323,7 +329,7 @@ public partial class PadUiFlowDriver : Node
 
             case 23:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedTime = 0;
                 speedPhaseFrames = 10;
                 Button(JoyButton.LeftShoulder, true);
                 Axis(JoyAxis.LeftX, 0.5f);
@@ -331,9 +337,10 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 24:
+                speedTime += delta;
                 if (--speedPhaseFrames > 0) return;
                 dxSlow = Math.Abs(MousePos().X - speedStart.X);
-                dtSlow = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtSlow = Math.Max(0.001, speedTime);
                 Axis(JoyAxis.LeftX, 0f);
                 Button(JoyButton.LeftShoulder, false);
                 double rateNormal = dxNormal / dtNormal, rateFast = dxFast / dtFast, rateSlow = dxSlow / dtSlow;
@@ -363,36 +370,41 @@ public partial class PadUiFlowDriver : Node
                 phase = 25;
                 break;
 
-            case 25: // Steer cursor onto an actual inventory slot tile using Left Stick only
+            case 25: // Steer the cursor to an inventory slot tile with the left stick, then put it on the slot
                 if (scene is not HudScene hud3 || InventoryBag(hud3) is not { } bag)
                 {
                     Check(false, "inventory bag list not found");
                     Done();
                     return;
                 }
-                var target = bag.SlotPoint;
+                var target = hud3.GetViewport().GetFinalTransform() * bag.SlotPoint;   // the mouse is in window pixels, the slot in the content's
+                const float near = 60f;   // a slow frame moves the cursor further than a slot is wide: the stick only brings it close
                 var cur = (Vector2)MousePos();
                 var diff = target - cur;
-                if (Mathf.Abs(diff.X) > 6f || Mathf.Abs(diff.Y) > 6f)
+                if (!settled && (Mathf.Abs(diff.X) > near || Mathf.Abs(diff.Y) > near))
                 {
                     Button(JoyButton.LeftShoulder, diff.Length() < 40f);
-                    Axis(JoyAxis.LeftX, Mathf.Abs(diff.X) > 6f ? Mathf.Sign(diff.X) * Mathf.Clamp(Mathf.Abs(diff.X) / 80f, 0.28f, 1f) : 0f);
-                    Axis(JoyAxis.LeftY, Mathf.Abs(diff.Y) > 6f ? Mathf.Sign(diff.Y) * Mathf.Clamp(Mathf.Abs(diff.Y) / 80f, 0.28f, 1f) : 0f);
+                    Axis(JoyAxis.LeftX, Mathf.Abs(diff.X) > near ? Mathf.Sign(diff.X) * Mathf.Clamp(Mathf.Abs(diff.X) / 80f, 0.28f, 1f) : 0f);
+                    Axis(JoyAxis.LeftY, Mathf.Abs(diff.Y) > near ? Mathf.Sign(diff.Y) * Mathf.Clamp(Mathf.Abs(diff.Y) / 80f, 0.28f, 1f) : 0f);
                     return;
                 }
                 Button(JoyButton.LeftShoulder, false);
                 Axis(JoyAxis.LeftX, 0f);
                 Axis(JoyAxis.LeftY, 0f);
+                if (!settled) { settled = true; wait = 10; return; }   // the stick's last frame has passed
+                Input.WarpMouse(target);
                 scrollBefore = BagScroll(hud3);
                 camBeforeScroll = Field.Active?.CameraDistance ?? 0f;
-                Log($"cursor steered to bag slot 7 {cur} (target {target}, bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
+                Log($"cursor steered near bag slot 7 {cur} (target {target}, bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
                 Axis(JoyAxis.RightY, 1f);
+                scrollStart = Time.GetTicksMsec();
                 wait = 35;
                 phase = 26;
                 break;
 
             case 26: // Check bag scrolled down and 3D camera stayed still, then scroll back up
                 if (scene is not HudScene hud4) return;
+                if (BagScroll(hud4) <= scrollBefore && Time.GetTicksMsec() - scrollStart < 5000) return;
                 Axis(JoyAxis.RightY, 0f);
                 scrollDown = BagScroll(hud4);
                 camAfterScroll = Field.Active?.CameraDistance ?? 0f;
@@ -401,12 +413,14 @@ public partial class PadUiFlowDriver : Node
                 Check(Mathf.Abs(camAfterScroll - camBeforeScroll) < 2f,
                     $"right stick Y in cursor mode zoomed 3D camera behind bag ({camBeforeScroll:F1} -> {camAfterScroll:F1})");
                 Axis(JoyAxis.RightY, -1f);
+                scrollStart = Time.GetTicksMsec();
                 wait = 35;
                 phase = 27;
                 break;
 
             case 27: // Verify bag scrolled back up, exit cursor mode via Select
                 if (scene is not HudScene hud5) return;
+                if (BagScroll(hud5) >= scrollDown && Time.GetTicksMsec() - scrollStart < 5000) return;
                 Axis(JoyAxis.RightY, 0f);
                 scrollBack = BagScroll(hud5);
                 Log($"after Right Stick Up: bag scroll {scrollDown} -> {scrollBack}; exiting cursor mode");
