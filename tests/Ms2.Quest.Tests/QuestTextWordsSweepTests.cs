@@ -100,6 +100,55 @@ public class QuestTextWordsSweepTests
     }
 
     /// <summary>
+    /// The quest tracker, log, guide and progress notice read the quest table's word tables (ReservedWords, which the field
+    /// missions share). On an English client no shown text keeps the plural tables' marker (the "Gather &lt;Korean name&gt;:s
+    /// (11/20)" the data gives as it stands), and each plural row is the one the other surfaces read (GameStrings.Table):
+    /// Korean only where the singular name is Korean too.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoShownQuestTextKeepsThePluralMarker()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var languages = new[] { "en", "kr" };
+        var t = QuestTable.Load(packs, languages, "KR", _ => true);
+        var missions = FieldMissions.Load(packs, languages, "KR", _ => true);
+        var bad = new List<string>();
+        int texts = 0, rows = 0, built = 0, korean = 0;
+        foreach (var (where, text) in ShownTexts(t))
+        {
+            texts++;
+            if (text != null && Regex.IsMatch(text, @":s(?![A-Za-z0-9])")) bad.Add($"{where}: {text}");
+        }
+        foreach (var (plural, singular, file) in new[] { (ReservedWords.NpcNamePlural, ReservedWords.NpcName, "npcnameplural"),
+                     (ReservedWords.ItemNamePlural, ReservedWords.ItemName, "itemnameplural"), (ReservedWords.MasteryRecipeNamePlural, ReservedWords.MasteryRecipeName, "stringmasteryreceipenameplural") })
+            foreach (var id in PluralIds(packs, file, languages))
+            {
+                rows++;
+                foreach (var w in new[] { t.Words, missions.Words })
+                {
+                    string name = w.Get(plural, id.Id);
+                    if (name.EndsWith(":s", StringComparison.Ordinal)) bad.Add($"{file} {id.Id}: {name}");
+                    else if (Ms2.Formats.World.GameStrings.HasHangul(name) && w.Get(singular, id.Id) is { Length: > 0 } s && !Ms2.Formats.World.GameStrings.HasHangul(s)) bad.Add($"{file} {id.Id}: {name}, singular {s}");
+                }
+                if (id.Marked && t.Words.Get(plural, id.Id).Length > 0) { if (Ms2.Formats.World.GameStrings.HasHangul(t.Words.Get(plural, id.Id))) korean++; else built++; }
+            }
+        TestContext.Out.WriteLine($"{DataSets.Var}: {texts} quest texts, {rows} plural rows; of the rows with a marker {built} read English, {korean} Korean (no English name in the data); {bad.Count} wrong");
+        Assert.That(rows, Is.GreaterThan(10000));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
+    }
+
+    static IEnumerable<(long Id, bool Marked)> PluralIds(PackSet packs, string file, string[] languages)
+    {
+        var ids = new Dictionary<long, bool>();
+        foreach (var lang in languages)
+            if (packs.Exists("Xml", $"string/{lang}/{file}.xml"))
+                foreach (var k in Ms2.Formats.World.GameStrings.Parse(packs.Read("Xml", $"string/{lang}/{file}.xml")).Descendants("key"))
+                    ids.TryAdd(FieldMissions.Long((string)k.Attribute("id")), ((string)k.Attribute("name") ?? "").EndsWith(":s", StringComparison.Ordinal));
+        return ids.Select(kv => (kv.Key, kv.Value));
+    }
+
+    /// <summary>
     /// The client keeps every available row with text of these tables as it stands (LoadNames, FUN_141814310,
     /// stringtable.cpp:1076-1106: no marker test) and reads only its own kr folder, which holds no localisation marker in them.
     /// The other folders do (the KMS2 en skill names hold over a thousand "SKILLNAME_&lt;id&gt;_NAME:[F]Develop"): those rows

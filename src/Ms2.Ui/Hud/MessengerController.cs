@@ -525,7 +525,8 @@ public sealed class MessengerController : UiController
             double sx = Host.Player.MouseX, sy = Host.Player.MouseY;
             var (lx, ly) = tf.GlobalToLocal(sx, sy);
             string link = tf.EventLinkAt(lx, ly);
-            if (link != null)
+            // a web link (ChatWebLinks, ours) is the line's text to the menu, so its address can be copied
+            if (link != null && !link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal))
             {
                 if (!link.StartsWith("userSelect,", StringComparison.OrdinalIgnoreCase)) return Rt.Undef;
                 var parts = link.Split(',');
@@ -1453,6 +1454,8 @@ public sealed class MessengerController : UiController
     /// <see cref="IsPreviewHudOn"/>; nothing when the uid links none, and nothing returned either way.
     /// "whisper": a whisper to the argument's name (FUN_141a14bb0, <see cref="WhisperTo"/>), nothing returned.
     /// "hyperLinkLeft": a click on a party link, <see cref="PartyLinks.Handle(string)"/> (nothing without the browser's links).
+    /// The movie's showTooltipTextLinkEvent sends every link name it does not know here with the link's whole text, so our
+    /// "chatWebLink,..." web links (<see cref="ChatWebLinks"/>) arrive here too and go to <see cref="ConfirmWebLink"/>.
     /// "getAchieve": a click on a trophy link, <see cref="Achieve"/>.
     /// "moveToHome" (:4699): name, account and character (_wtoi64) to <see cref="MessengerBrowser.MoveToHome"/>, the home
     /// visit gate and confirm box. "billDialog" (:4714): the product id (the first, unsigned) to
@@ -1466,6 +1469,27 @@ public sealed class MessengerController : UiController
     /// <see cref="MessengerBrowser.SendWeddingInvitation"/> with the id.
     /// </summary>
     static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
+
+    /// <summary>A click on a web address in a chat line (<see cref="ChatWebLinks"/>, our own addition): an OK / Cancel box
+    /// with the site and the full address; only its OK button opens it in the system browser. Enter does not answer it (the
+    /// box takes keys while a text field has the focus, so the Enter of a chat line being typed would open the page);
+    /// Escape cancels. A field <see cref="ChatWebLinks.Check"/> does not take opens no box, nor does a click while the box
+    /// of an earlier one is open or waits.</summary>
+    void ConfirmWebLink(string field)
+    {
+        if (MessageBoxQueue.Contains(Browser.WebLinkBox) || ChatWebLinks.Address(field) is not { } target) return;
+        var box = Browser.WebLinkBox = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
+        box.SetButtonPreset(2);
+        // without a second label the movie gives Escape to the first button, which opens the page
+        if (box.Btn0.Length == 0 || box.Btn1.Length == 0) box.SetButtonLabels("OK", "Cancel", "");
+        box.EnterAllowed = false;
+        box.Callback = (button, _) =>
+        {
+            if (button == 0) Model?.OpenExternalWeb?.Invoke(target);
+            return true;
+        };
+        (Browser.ShowBox ?? MessageBoxQueue.Show)(box);
+    }
 
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
@@ -1487,7 +1511,10 @@ public sealed class MessengerController : UiController
         }
         if (name == "hyperLinkLeft")                                  // :4756, HandlePartyLink; nothing returned
         {
-            Browser.PartyLinks?.Handle(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            string link = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            // the movie hands a link name it does not know here with its whole text: our web links (not a client link)
+            if (link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal)) ConfirmWebLink(link.Substring(ChatWebLinks.Prefix.Length));
+            else Browser.PartyLinks?.Handle(link);
             return null;
         }
         if (string.Equals(name, "moveToHome", StringComparison.OrdinalIgnoreCase))     // :4699-4713

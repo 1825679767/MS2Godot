@@ -48,7 +48,7 @@ public class FieldVibratesDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { failed++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { failed++; continue; }
             maps++;
             var v = new FieldVibrates();
             int n = v.AttachField(map.Entities, 0);
@@ -114,7 +114,7 @@ public class FieldVibratesDataTests
         foreach (var entry in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")).OrderBy(n => n, StringComparer.Ordinal))
         {
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, entry["xblock/".Length..^".xblock".Length]); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, entry["xblock/".Length..^".xblock".Length], out map)) { continue; }
             maps++;
             var v = new FieldVibrates { Random01 = () => 0.5f, RandomBit = () => 1 };
             if (v.AttachField(map.Entities, 0) == 0) continue;
@@ -164,7 +164,7 @@ public class FieldVibratesDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             maps++;
             var v = new FieldVibrates();
             if (v.AttachField(map.Entities, 0) == 0) continue;
@@ -221,7 +221,7 @@ public class FieldVibratesDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             maps++;
             foreach (var e in map.Entities.Where(FieldVibrates.Registers))
             {

@@ -41,7 +41,7 @@ public class NightLampsCensusTests
         {
             var byModel = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, xblock); } catch (Exception) { return byModel; }
+            if (!SweepMap.TryLoad(packs, flats, xblock, out map)) { return byModel; }
             foreach (var e in map.Entities)
             {
                 // only an EffectMesh entity can play as an effect (FieldEntity.IsEffectModel): the rest need no model read

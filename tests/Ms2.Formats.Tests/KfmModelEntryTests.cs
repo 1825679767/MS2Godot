@@ -149,7 +149,7 @@ public class KfmModelEntryTests
         foreach (var x in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")))
         {
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, x["xblock/".Length..^".xblock".Length]); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, x["xblock/".Length..^".xblock".Length], out map)) { continue; }
             fields++;
             foreach (var e in map.Entities)
             {

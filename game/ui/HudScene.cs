@@ -2970,6 +2970,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        ChatLog.SetWebLinks(Settings.ChatWebLinks);
         EnsureChatFileLogger();
     }
 
@@ -2986,6 +2987,7 @@ public partial class HudScene : Node, IUiStageHost
         var window = ScreenMode.PixelSize(GetWindow());
         ChatLog.TimestampMode = Settings.ChatTimestamps;
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        ChatLog.SetWebLinks(Settings.ChatWebLinks);
         EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
