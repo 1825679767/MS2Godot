@@ -642,6 +642,38 @@ public class GameOptionDialogTests
         Assert.That(Array.FindIndex(rows, r => r.Name == "m_fsrSharpness"), Is.GreaterThan(fsr));
     }
 
+    /// <summary>A stored voice the list does not have now (removed, or not listed yet) keeps its row: opening the tab and
+    /// pressing OK, or changing another row, does not turn it to "auto".</summary>
+    [Test]
+    public void AStoredVoiceMissingFromTheListIsKept()
+    {
+        var store = new Store
+        {
+            ChoiceItems =
+            {
+                ["tts_voice"] = new[] { ("auto", "Auto"), ("en-1", "English"), ("ko-1", "Korean") },
+                ["tts_rate"] = new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
+            },
+            ChoiceValues = { ["tts_voice"] = "gone-1", ["tts_rate"] = "1.0" },
+        };
+        var (d, h, _, _, _) = OpenWithBoth(13, store);
+        Show(d, OwnOptionTab.Accessibility);
+        Assert.That(h.T.Index["m_ttsVoice"], Is.EqualTo(3), "its own row after the listed ones");
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.Empty, "OK without a change writes nothing");
+
+        Reopen(d, OwnOptionTab.Accessibility);
+        h.T.Index["m_ttsRate"] = 2;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "tts_rate=1.5" }), "another row's change leaves the voice");
+
+        store.Saves.Clear();
+        Reopen(d, OwnOptionTab.Accessibility);
+        h.T.Index["m_ttsVoice"] = 1;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "tts_voice=en-1" }));
+    }
+
     /// <summary>Accessibility dropdown choices on the Interface tab fill, save changed values only, drop changes on Cancel,
     /// reset to defaults, and grey with their reason when locked (e.g. TTS unavailable).</summary>
     [Test]
