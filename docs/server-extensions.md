@@ -61,6 +61,19 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
 | 10 | Design Lab scripts: the server sends the owner a project's stored script | Fork sends it; client shows it in the script editor | The editor says it does not show the stored script and asks before a save replaces it |
 
+Extension commands (the byte after opcode 0x7E00) are given out the same way, one owner each:
+
+| Command | Feature |
+|---|---|
+| 1 | Channel load (bit 0) |
+| 2 | Login by HTTPS ticket (bit 8) |
+| 3 | Design Lab scripts (bit 10) |
+| 4 | Smoother other players (bit 2) |
+| 5 | Session resume (bit 5) |
+| 6 | Balance tables (bit 9) |
+| 7 | Seamless channel switch (bit 7) |
+| 8 | Lag-compensated hits (bit 4) |
+
 Notes for the later items:
 
 - **Compression (bit 6)** must be agreed before the first compressed packet: the fork only compresses after it has read the
