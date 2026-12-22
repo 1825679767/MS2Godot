@@ -49,6 +49,23 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
 
     public QuestRecord Get(int questId) => book.Get(questId) is { } q ? Map(q) : null;
 
+    /// <summary>
+    /// The quest walk of CQuestManager::FUN_1416d3010 (@0x1416d3010, questmanager_2.cpp:2161-2172): the started quests (state 1) whose
+    /// time ran out (CQuest::IsExpired) and that were not reported yet, marked as reported. Null when there is none. A quest whose
+    /// end is not known yet (its term tag) is asked again the next time.
+    /// </summary>
+    public List<int> TakeExpired()
+    {
+        List<int> ids = null;
+        foreach (var q in book.All)
+        {
+            if (q.State != 1 || q.ExpiryReported || rules.IsExpired(table.Quest(q.Id), q.StartTime) != true) continue;
+            q.ExpiryReported = true;
+            (ids ??= new()).Add(q.Id);
+        }
+        return ids;
+    }
+
     public bool CanStart(int questId) => rules.CanStart(questId) == true;
 
     /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0); null when an input it reads is unknown.</summary>

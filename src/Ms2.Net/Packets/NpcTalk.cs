@@ -322,6 +322,13 @@ public sealed record QuestAbandonRequest(int QuestId) : IOutPacket {
     public void Write(ByteWriter w) { w.WriteByte(6); w.WriteInt(QuestId); }
 }
 
+/// <summary>Outbound 0x29 mode 7 (CQuestManager::FUN_1416d3010 @0x1416d3010, questmanager_2.cpp:2173-2180): u8 7, i32 count, count x i32 quest id.
+/// The started quests whose time ran out; the server answers with the inbound mode 7 that removes them. Never sent empty (:2173).</summary>
+public sealed record QuestExpiredRequest(IReadOnlyList<int> QuestIds) : IOutPacket {
+    public Outbound Op => Outbound.Quest;
+    public void Write(ByteWriter w) { w.WriteByte(7); w.WriteInt(QuestIds.Count); foreach (int id in QuestIds) w.WriteInt(id); }
+}
+
 /// <summary>Outbound 0x29 mode 9 (CQuest::RequestTrackingState @0x1416c6bf0, questmanager_1.cpp:215): u8 9, i32 quest, u8 the state (1 tracked, 0 not).
 /// The quest log's star, the tracker's close button and its overflow all send it; the server keeps it on the quest and echoes it.</summary>
 public sealed record QuestTrackingRequest(int QuestId, bool Tracked) : IOutPacket {
