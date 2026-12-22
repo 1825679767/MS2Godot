@@ -81,4 +81,5 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 - `src/Ms2.Ui/Touch`: layout, gesture reader, key holding and touch ownership. No Godot, so the unit tests run it alone.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/TouchView.cs`: draws the controls.
-- `game/scripts/movement/TouchInput.cs`: the stick and the camera drag.
+- `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
+- `game/scripts/Field.cs` (`TouchLook`): the camera drag.
