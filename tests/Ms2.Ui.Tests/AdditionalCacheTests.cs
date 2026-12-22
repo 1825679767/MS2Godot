@@ -160,6 +160,62 @@ public class AdditionalCacheTests
         }
     }
 
+    /// <summary>Every public field and property of every effect and level comes back from the cache as the XML read it: the
+    /// field list is the type's own, so a field added to the table without a cache write fails here.</summary>
+    [Test]
+    [GameData]
+    public void EveryFieldComesBackFromTheCache()
+    {
+        var d = DataSets.Dir();
+        var dir = Path.Combine(Path.GetTempPath(), "ms2-additional-fields-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(dir, AdditionalCache.FileName("test"));
+        var keep = GameTables.AdditionalCacheOf;
+        try
+        {
+            using var packs = new PackSet(d);
+            AdditionalCache.Build(packs, path);
+            var xml = new GameTables(packs, "en");
+            GameTables.AdditionalCacheOf = _ => path;
+            var cached = new GameTables(packs, "en");
+            var lost = new SortedDictionary<string, List<string>>();
+            int effects = 0, levels = 0;
+            foreach (var a in xml.Additional.LoadAll())
+            {
+                var b = cached.Additional.GetAdditional(a.Id);
+                Assert.That(b, Is.Not.Null, $"effect {a.Id}");
+                effects++;
+                Assert.That(b.Levels.Count, Is.EqualTo(a.Levels.Count), $"effect {a.Id} level count");
+                foreach (var diff in FieldCompare.Differences(a, b, nameof(AdditionalData.Levels)))
+                    Note(lost, diff.Split(':')[0], $"{a.Id}:{diff}");
+                for (int i = 0; i < a.Levels.Count; i++)     // by position: an effect can list one level number twice
+                {
+                    var la = a.Levels[i];
+                    var lb = b.Levels[i];
+                    levels++;
+                    Assert.That(lb.Parent, Is.SameAs(b), $"effect {a.Id} level {la.Level} parent");
+                    foreach (var diff in FieldCompare.Differences(la, lb, nameof(AdditionalLevelData.Parent)))
+                        Note(lost, diff.Split(':')[0], $"{a.Id}/{la.Level}:{diff}");
+                }
+            }
+            foreach (var (k, l) in lost) TestContext.Progress.WriteLine($"additional cache: {k} differs on {l.Count} entries, e.g. {string.Join(" | ", l.Take(3))}");
+            TestContext.Progress.WriteLine($"additional cache: {effects} effects, {levels} levels, {FieldCompare.Names(typeof(AdditionalLevelData), nameof(AdditionalLevelData.Parent)).Count()} level members compared");
+            Assert.That(lost.Keys, Is.Empty, "members the cache does not keep");
+            Assert.That(levels, Is.GreaterThan(5000));
+        }
+        finally
+        {
+            GameTables.AdditionalCacheOf = keep;
+            if (File.Exists(path)) File.Delete(path);
+            if (Directory.Exists(dir)) Directory.Delete(dir);
+        }
+    }
+
+    static void Note(SortedDictionary<string, List<string>> lost, string member, string line)
+    {
+        if (!lost.TryGetValue(member, out var l)) lost[member] = l = new();
+        l.Add(line);
+    }
+
     [Test]
     [GameData]
     public void BadCacheFallsBackToTheXml()
