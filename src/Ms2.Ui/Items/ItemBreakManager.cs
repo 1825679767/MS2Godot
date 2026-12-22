@@ -68,7 +68,8 @@ public sealed class ItemBreakManager
     public Func<int, bool> Shutdown { get; set; } = _ => false;
     /// <summary>The CContentShutdown content FUN_140531510 reads: shut down, a gacha box takes the normal checks.</summary>
     public const int GachaBreakContent = 0x71;
-    /// <summary>The client's PC bang item, FUN_140635870: the item's lock owner refuses.</summary>
+    /// <summary>CItemTransfer::FUN_140635870 (itemsocketsystemutil.cpp:3020) answering 0: its item is locked (CItem::FUN_140528e20). No host
+    /// sets it: <see cref="IsLocked"/> tests the same lock.</summary>
     public Func<Item, bool> TransferLocked { get; set; } = _ => false;
     /// <summary>IsBreakDialogOpen's dialog half: 0x4e8d or 0x4e8e exists.</summary>
     public bool DialogOpen { get; set; }
