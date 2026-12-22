@@ -5400,7 +5400,7 @@ public partial class LiveSession
                     lastCast = cid;
                     if (held) during++; else after++;
                     seq.Add($"{csk}@{frame}{(held ? "" : "u")}");
-                    GD.Print($"live: combat {step}: cast {csk} id {cid} at frame {frame} {(held ? "held" : "after release")}, sent {live.CastsSent - c0}");
+                    GD.Print($"live: combat {step}: cast {csk} id {cid} at frame {frame} {(held ? "held" : "after release")}, sent {live.CastsSent - c0}, sp {Ms2Godot.Ui.StubHudData.Instance.SpCurrent}");
                 }
                 Input.ParseInputEvent(new InputEventKey { Keycode = hk, PhysicalKeycode = hk, Pressed = true });
                 for (; frame < hold; frame++)
