@@ -60,3 +60,4 @@ closed_retention	-			900
 cube_dup	-		--dir @TMP@ --frames 40	
 language_pick	-	NO_LOAD_ERRORS=1	--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg
 language_tables	-	NO_LOAD_ERRORS=1	--options-file @OPTS@
+window_compare	-		--rounds 1 --heavy 1	
