@@ -2736,6 +2736,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questGuideSide != null)
         {
             questGuideSide.FieldId = xblockFieldId;
+            WaitQuestNavigation();
             // the client's tracker movie loads again in the new field, and OnLoadComplete (uiquesteventlistener.cpp:409)
             // runs BuildAll: the field mission panel, forceRegistGuide and the recommended quest's "Find <npc> ..." line
             // are read for the new field; the movie stays loaded here, so its bars go back to their loaded place and the
@@ -3601,9 +3602,9 @@ public partial class HudScene : Node, IUiStageHost
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
             MaxCount = constants.Int("QuestGuideMaxCount", 40),
-            // GetQuestNavigator(): the field's navigator once its contents are up, before that the tracked id it restores
-            IsTraced = id => questNavigator?.IsSelected(id) ?? (id != 0 && questNavigationTracked == id),
-            SelectTraced = id => { if (questNavigator != null) questNavigator.SelectQuest(id); else questNavigationTracked = id; },
+            HasMultiUserRoom = (d, q) => QuestCommon.HasMultiUserRoom(d, q, xblockFieldId, QuestInputs(), hudModel.Tables.DungeonRooms),
+            IsTraced = QuestTraced,
+            SelectTraced = SelectTracedQuest,
             TraceQuest = r => questNavigator is { } n && n.PlayerPosition() != null ? n.TraceQuestTarget(r) : null,
             CameraHAngle = QuestGuideCameraHAngle,
             Clock = () => (long)Time.GetTicksMsec(),
@@ -3628,6 +3629,7 @@ public partial class HudScene : Node, IUiStageHost
         questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(questGuide);
         WatchQuestGuide(questGuideSide);
+        WaitQuestNavigation();
     }
 
     Action unwatchQuestGuide;
@@ -3674,8 +3676,12 @@ public partial class HudScene : Node, IUiStageHost
         // NotifyChangeMyLevel (UIQuestGuideDialog::OnChangeMyLevel, uiquesteventlistener.cpp:692): the status change of the level
         Action<StatusEvent> level = e => { if (e == StatusEvent.Level) c.OnChangeMyLevel(); };
         hudModel.Changed += level;
+        // RegisterHandler(0x53) (OnLoadComplete): the party packet, after the party has taken it
+        Action<Ms2.Net.Packets.PartyMessage> party = m => c.OnParty(m.Mode);
+        live.Party.Applied += party;
         unwatchQuestGuide = () =>
         {
+            live.Party.Applied -= party;
             hudModel.Changed -= level;
             quests.Started -= started;
             quests.ProgressUpdated -= progress;
@@ -3812,7 +3818,7 @@ public partial class HudScene : Node, IUiStageHost
                 : live?.GameSession != null
                     ? live.QuestStartState(assets.Packs, questTable)   // kept by the quest tracker across level-ups and job changes: asked again at each use
                     : new NoQuestState(data.Player.Level);
-            return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes };
+            return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes, CurrentField = () => xblockFieldId };
         }
         catch (Exception e) { GD.PushWarning("quest log: " + e.Message); return null; }
     }

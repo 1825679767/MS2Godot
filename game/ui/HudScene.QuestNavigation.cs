@@ -57,6 +57,41 @@ public partial class HudScene
     void QuestNavigationSlot(Control ui) =>
         ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = QuestNavigationLayer, MouseFilter = Control.MouseFilterEnum.Ignore });
 
+    // the navigator while the field's contents are not up yet (QuestNavigatorEvents.WatchUntilFieldIsUp)
+    QuestNavigator questNavigatorWaiting;
+    Action unwatchQuestNavigatorWaiting;
+
+    /// <summary>A field is entered: until <see cref="OpenQuestNavigation"/> the quest events select and drop the tracked quest here.</summary>
+    void WaitQuestNavigation()
+    {
+        StopWaitingQuestNavigation();
+        if (questNavigator != null || questTable == null || questGuideSide?.State is not { } state || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        questNavigatorWaiting = new QuestNavigator(questTable, state)
+        {
+            FieldId = () => xblockFieldId,
+            ParentField = ParentFieldOf,
+            LoadTracked = () => questNavigationTracked,
+            SaveTracked = id => questNavigationTracked = id,
+        };
+        unwatchQuestNavigatorWaiting = QuestNavigatorEvents.WatchUntilFieldIsUp(live.Quests, questNavigatorWaiting, state.Get);
+    }
+
+    void StopWaitingQuestNavigation()
+    {
+        unwatchQuestNavigatorWaiting?.Invoke();
+        unwatchQuestNavigatorWaiting = null;
+        questNavigatorWaiting = null;
+    }
+
+    /// <summary>GetQuestNavigator()->IsSelected: before any navigator (offline, while the field loads) the saved id.</summary>
+    bool QuestTraced(int id) => (questNavigator ?? questNavigatorWaiting)?.IsSelected(id) ?? (id != 0 && questNavigationTracked == id);
+
+    void SelectTracedQuest(int id)
+    {
+        if ((questNavigator ?? questNavigatorWaiting) is { } n) n.SelectQuest(id);
+        else questNavigationTracked = id;
+    }
+
     /// <summary>The field is up: the navigator and the movie are made and every object of the field gets its marker.</summary>
     void OpenQuestNavigation(World.FieldContents fc)
     {
@@ -71,6 +106,7 @@ public partial class HudScene
         {
             Map = questNavigationMap,
             FieldId = FieldNow,
+            ParentField = ParentFieldOf,
             PlayerPosition = QuestNavigationPlayer,
             NearestNpc = QuestNavigationNearestNpc,
             NearestInteract = QuestNavigationNearestInteract,
@@ -100,7 +136,8 @@ public partial class HudScene
         questNavigationPropActive = name => QuestNavigationPropActive(name) == true;
         // NotifyCreateMyPC: the tracked quest back; the quest guide lists its entities with the navigator's state
         // (SetQuestNavigationState), so a tracked id the restore dropped is listed again without the top slot
-        int trackedBefore = questNavigationTracked;
+        int trackedBefore = questNavigatorWaiting?.Result.QuestId ?? questNavigationTracked;
+        StopWaitingQuestNavigation();
         nav.OnCreateMyPc();
         if (nav.Result.QuestId != trackedBefore) questGuideSide?.QueueRebuild();
         // the object notifies: OnAddNpc, OnAddInteract, OnAddPortal
@@ -224,6 +261,7 @@ public partial class HudScene
 
     void CloseQuestNavigation()
     {
+        StopWaitingQuestNavigation();
         unwatchQuestNavigation?.Invoke();
         unwatchQuestNavigation = null;
         RemoveQuestNavigationBeam();

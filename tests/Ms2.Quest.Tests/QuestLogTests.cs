@@ -162,6 +162,36 @@ public class QuestLogTests
         Assert.That(Log(s, 0, 0).Build().Nodes, Is.Empty);                     // 100 is 10 levels below; 200 is a tutorial
     }
 
+    // the log's track mark of a field quest: its first field or a room inside it (field 11 lies in 10), not its flag
+    [TestCase(10, 0, 1)]
+    [TestCase(11, 0, 1)]
+    [TestCase(20, 1, 0)]
+    public void AFieldQuestsTrackMarkFollowsTheField(int field, int flag, int regist)
+    {
+        var t = new QuestTable("KR", _ => true);
+        t.AddQuests(XDocument.Parse(@"<ms2><quest id=""800""><basic chapterID=""80"" questType=""8"" standardLevel=""10"" />
+            <progressMap progressMap=""10,20"" /></quest></ms2>"));
+        t.BuildIndexes();
+        t.AddChapters(XDocument.Parse(@"<ms2><chapter id=""80"" name=""Ch80"" /></ms2>"));
+        t.AddDescriptions(XDocument.Parse(@"<ms2><quest questID=""800"" name=""F"" /></ms2>"));
+        t.Common = _ => "{0}";
+        var s = new FakeState();
+        s.ById[800] = new QuestRecord(800, 1, 0, 0, flag, false, false);
+        var meta = new FieldMeta();
+        meta.ParentFields[11] = 10;
+        var nodes = new List<QuestLogNode>();
+        void Walk(QuestLogNode n)
+        {
+            if (n.Id == 800) nodes.Add(n);
+            foreach (var c in n.Nodes ?? new()) Walk(c);
+        }
+        for (int tab = 0; tab < 4; tab++)
+            for (int sub = 0; sub < 3; sub++)
+                Walk(new QuestLog(t, s) { Tab = tab, SubTab = sub, Meta = meta, CurrentField = () => field }.Build());
+        Assert.That(nodes, Is.Not.Empty, "the quest is in no list");
+        Assert.That(nodes.Select(n => n.Regist), Is.All.EqualTo(regist));
+    }
+
     [Test]
     public void CloseChapterClosesTheFlagOnceEveryQuestOfTheChapterIsRewarded()
     {
