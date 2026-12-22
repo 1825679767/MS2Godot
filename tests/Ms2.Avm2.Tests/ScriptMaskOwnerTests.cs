@@ -120,4 +120,16 @@ public class ScriptMaskOwnerTests
         b.scrollRect = null;
         Free(b, n);
     }
+
+    [Test]
+    public void TheMaskTakesNoTopmostHit()
+    {
+        m.graphics.beginFill(0xffffff); m.graphics.drawRect(0, 0, 100, 100);
+        b.graphics.beginFill(0xffffff); b.graphics.drawRect(0, 0, 200, 200);
+        var p = rt.Player;
+        Assert.That(p.TopMost(50, 50, true), Is.SameAs(m));
+        b.mask = m;
+        Assert.That(p.TopMost(50, 50, true), Is.SameAs(b));
+        Assert.That(p.TopMost(150, 150, true), Is.Not.SameAs(b));
+    }
 }

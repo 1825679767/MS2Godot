@@ -1443,7 +1443,8 @@ namespace Ms2.Avm2.Flash
             }
             AsDisplayObject HitIn(AsDisplayObject o, bool area = false)
             {
-                if (!o.IsVisible && !area || o.HitTestDisabled) return null;
+                // a script mask takes no hit itself (IsUsedAsMask, sfr_gfx_06d.cpp:300)
+                if (!o.IsVisible && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
                 // the script mask by its shape (DisplayObjContainer::GetTopMostMouseEntity, sfr_gfx_06d.cpp:318: PointTestLocal
                 // with HitTest_TestShape), the hit area by its own shapes (:425)
                 if (o.MaskObject != null && !AreaHit(o.MaskObject, x, y)) return null;
