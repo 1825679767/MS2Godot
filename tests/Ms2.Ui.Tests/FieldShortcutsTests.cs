@@ -96,6 +96,33 @@ public class FieldShortcutsTests
         Assert.That(FieldShortcuts.DialogOfKey(keys, old, AllFeatures, out _), Is.Zero, "the old key no longer opens it");
     }
 
+    /// <summary>The closet shortcuts (uiscenegame.cpp:1590-1599): each of the ten actions answers from the key it is bound to, a
+    /// rebind moves it, and feature 0xe3 gates them.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AClosetShortcutAnswersFromItsBoundKey(string variable)
+    {
+        const int first = Hud.ClosetDialogController.FirstKeyId;
+        static bool Closet(int f) => f == Hud.ClosetDialogController.ClosetFeature;
+        var keys = Table(variable);
+        var free = Enumerable.Range(1, 0xcf).Where(k => KeyTable.IsKeyRebindable(k) && keys.TryGetBinding(k, out var b) && b.Code == 0).Take(2).ToArray();
+        Assert.That(free, Has.Length.EqualTo(2));
+        for (int i = 0; i < 0xd0; i++) Assert.That(FieldShortcuts.ClosetTabOfKey(keys, i, Closet), Is.Zero, "no default key");
+        for (long action = first; action <= 0xdbbaa; action++)
+        {
+            Assert.That(keys.SetBinding(free[0], 2, action, 0, 0), Is.True);
+            Assert.That(FieldShortcuts.ClosetTabOfKey(keys, free[0], Closet), Is.EqualTo(action));
+            Assert.That(FieldShortcuts.ClosetTabOfKey(keys, free[0], _ => false), Is.Zero, "feature 0xe3 off");
+            Assert.That(FieldShortcuts.DialogOfKey(keys, free[0], AllFeatures, out _), Is.Zero, "no dialog row");
+        }
+        Assert.That(keys.SetBinding(free[0], 2, first + 10, 0, 0), Is.False, "the key table has ten closet actions");
+        keys.SetBinding(free[0], 0, 0, 0, 0);
+        keys.SetBinding(free[1], 2, first, 0, 0);
+        Assert.That((FieldShortcuts.ClosetTabOfKey(keys, free[0], Closet), FieldShortcuts.ClosetTabOfKey(keys, free[1], Closet)), Is.EqualTo((0L, (long)first)));
+        Assert.That(FieldShortcuts.ClosetTabOfKey(null, free[1], Closet), Is.Zero);
+    }
+
     [Test]
     public void FeatureGatedRowsOpenOnlyWithTheirFeature()
     {

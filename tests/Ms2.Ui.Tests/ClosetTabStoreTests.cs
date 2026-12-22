@@ -94,6 +94,18 @@ public class ClosetTabStoreTests
         Assert.That(Regex.Matches(Source("ui", "HudScene.cs"), @"^\s+WireClosetTabs\(\);", RegexOptions.Multiline), Has.Count.EqualTo(1));
     }
 
+    /// <summary>The scene's shortcut row works without the window: the key route (keyboard and pad) asks for the closet's action
+    /// and puts the session's tab on.</summary>
+    [Test]
+    public void TheKeyRouteAsksTheSessionsTabs()
+    {
+        string keys = Source("ui", "HudScene.FieldShortcuts.cs");
+        int body = keys.IndexOf("bool FieldShortcutKeyId(int key)", System.StringComparison.Ordinal);
+        Assert.That(body, Is.Positive);
+        Assert.That(keys[body..keys.IndexOf("\n    }", body, System.StringComparison.Ordinal)], Does.Contain("FieldShortcuts.ClosetTabOfKey(hudModel.Keys, key, hudModel.IsFeatureEnabled)"));
+        Assert.That(Source("ui", "HudScene.Closet.cs"), Does.Contain("live.ClosetTabs.RequestById(keyId, live.SelfInBattle,"));
+    }
+
     static string Source(string folder, string file)
     {
         for (var d = new DirectoryInfo(System.AppContext.BaseDirectory); d != null; d = d.Parent)

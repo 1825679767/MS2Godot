@@ -27,6 +27,15 @@ public partial class HudScene
         if (hudModel.Keys != null) hudModel.Keys.ClosetTabName = live.ClosetTabs.NameOf;
     }
 
+    /// <summary>UIClosetDialog::RequestById (@0x140be1910) from the scene's shortcut row (uiscenegame.cpp:1590-1599), the window
+    /// open or closed: the tab with the shortcut is put on.</summary>
+    void ClosetShortcut(long keyId)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || !hudModel.HasLocalPlayer) return;
+        live.ClosetTabs.RequestById(keyId, live.SelfInBattle,
+            () => SystemNoticeText(hudModel.Tables.Common("s_closet_msg_cant_use_when_battle_state") ?? ""), live.SendWardrobe);
+    }
+
     /// <summary>ToggleDialog(0x4f76): an open window closes, a closed one opens (not in the battle state: vfunc_73).</summary>
     void ToggleCloset()
     {
