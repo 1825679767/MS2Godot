@@ -302,7 +302,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     }
 
     string ShownGroup(string name) => NameModel is { } m ? m.StreamerNames.GroupLabel(name, m.IsStreamerMode) : name ?? "";
-    string RealGroup(string shown) => NameModel is { } m ? m.StreamerNames.RealGroup(shown) : shown ?? "";
+    string RealGroup(string shown) => NameModel is { } m ? m.StreamerNames.RealGroup(shown, m.IsStreamerMode) : shown ?? "";
     UiModel NameModel => Host?.Model ?? Names.Model;
 
     public override void OnStreamerModeChanged() => RefreshWindowList();
@@ -387,7 +387,12 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         if (Book.ChatCount == 0) { Book.Create(name); return; }
         var box = MessageBoxQueue.Create(0x16, Common(0x81a), this, GroupListTag);
         var choices = new List<string> { Common(0x5d1) };
-        foreach (var w in windows.Values) choices.Add(ShownGroup(w.Name));
+        box.ChoiceNames.Add(null);
+        foreach (var w in windows.Values)
+        {
+            choices.Add(ShownGroup(w.Name));
+            box.ChoiceNames.Add(w.Name);
+        }
         box.SetChoices(name, choices);
         MessageBoxQueue.Show(box);
     }
@@ -408,7 +413,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         {
             string name = box.DefaultChoice;
             MessageBoxQueue.Next();
-            if (FindWindowByName(RealGroup(label)) is { } w) Book.Invite(w.GroupId, name);
+            if (FindWindowByName(box.ChoiceName(label)) is { } w) Book.Invite(w.GroupId, name);
             else Book.Create(name);
             return;
         }

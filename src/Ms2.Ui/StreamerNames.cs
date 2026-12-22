@@ -69,6 +69,8 @@ public sealed class StreamerNames
         return (group ? groups : names).TryGetValue(label, out name);
     }
 
-    /// <summary>The club's or group chat's name behind a text a movie sent back; a text that is no label is the name.</summary>
-    public string RealGroup(string shown) => shown == null ? "" : groups.TryGetValue(shown, out string name) ? name : shown;
+    /// <summary>The club's or group chat's name behind a text a movie sent back. Only with the mode on: a chat's name is free text and
+    /// may itself be "Club 1", so with the mode off, where the windows draw the names, the text is the name.</summary>
+    public string RealGroup(string shown, bool enabled) =>
+        shown == null ? "" : enabled && groups.TryGetValue(shown, out string name) ? name : shown;
 }

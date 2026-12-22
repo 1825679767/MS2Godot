@@ -529,6 +529,30 @@ public class StreamerModeMemberActionTests
         Assert.That(sent, Is.EqualTo(new[] { new UserChatRequest(4, "hi", "Player", 0), new UserChatRequest(4, "1 hi", "Player", 0) }));
     }
 
+    /// <summary>A label the window put in the line counts only until the mode is turned off; a target that reads like somebody's label
+    /// is that text with the mode off.</summary>
+    [Test, GameData]
+    public void WithTheModeOffATargetThatReadsLikeALabelIsThatText()
+    {
+        bool on = true;
+        var c = Chat(() => on, out var h, out var sent);
+        c.WhisperTo(First);
+        Tick(h);
+        string label = c.Host.Model.StreamerNames.Label(First, false, true);
+        Assert.That(Typed(h), Does.Contain(label));
+        var asTyped = new UserChatRequest(4, label.Split(' ')[1] + " hi", label.Split(' ')[0], 0);
+        on = false;
+        c.OnStreamerModeChanged();
+        Tick(h);
+        c.SubmitLine("/w " + label + " hi", "");
+        Assert.That(sent, Is.EqualTo(new[] { asTyped }), "typed after the toggle");
+        sent.Clear();
+        c.WhisperTo(label);
+        Tick(h);
+        Say(c, h, "hi");
+        Assert.That(sent, Is.EqualTo(new[] { asTyped }), "put in the line with the mode off");
+    }
+
     // ---- chat report, motto, report window
 
     /// <summary>The report's chat history (uipopupmenu's report of a chat name) carries the line as it was said.</summary>

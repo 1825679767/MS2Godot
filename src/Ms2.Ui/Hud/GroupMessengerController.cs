@@ -678,7 +678,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
                 if (movieBox != null && !Rt.IsNullish(movieBox) && sender.Host.Get(movieBox, "m_textInput") is { } input && !Rt.IsNullish(input))
                 {
                     string name = Rt.ToString(sender.Host.Get(input, "text")) ?? "";
-                    name = NameModel?.StreamerNames.RealGroup(name) ?? name;     // the box shows the label; left as it is, the name stays
+                    // in streamer mode the box shows the label: left as it was drawn, the name stays; any other text is typed
+                    if (MessageBoxQueue.Current() is { Args.Count: > 0 } box && name == box.Args[0]) name = Name;
                     if (NameTaken(name)) return;
                     Name = name;
                 }

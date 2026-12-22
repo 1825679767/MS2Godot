@@ -274,6 +274,76 @@ public class MessageBoxTests
         Assert.That(errors, Is.Empty);
     }
 
+    /// <summary>A group chat's name is free text, so one chat may be named like another one's streamer mode label ("Club 1"): the
+    /// rename, the chosen row of the groupList box and the chat bar's toggle still mean the chat that was drawn.</summary>
+    [Test]
+    [GameData]
+    public void AChatNamedLikeAnotherChatsLabelIsStillItself()
+    {
+        var (h, c) = Load();
+        bool on = true;
+        var sent = new List<IOutPacket>();
+        var b = new GroupMessengerBrowserController
+        {
+            Common = id => $"c{id:x}", LocalName = () => "Me", LocalCharacterId = () => PartyFixture.SelfCharacterId,
+        };
+        b.Book.Common = b.Common;
+        b.Book.Send = sent.Add;
+        b.Book.LocalName = b.LocalName;
+        b.Book.Messenger = () => b;
+        b.OpenWindow = _ => true;
+        b.Names.Model = new UiModel(null) { HasLocalPlayer = true, StreamerMode = () => on };
+        b.Book.AddChat(new GroupChat { Oid = 7 }.With(PartyFixture.SelfCharacterId));
+        b.Book.AddChat(new GroupChat { Oid = 9 }.With(PartyFixture.SelfCharacterId));
+        b.OpenJoinedChatWindows();
+        var first = b.FindWindowByGroupId(7);
+        var second = b.FindWindowByGroupId(9);
+        string firstName = first.Name, label = b.Names.Model.StreamerNames.GroupLabel(first.Name, true);
+
+        void Edit(string text)
+        {
+            second.OnCallback("onShowConfigDialog", System.Array.Empty<object>());
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            if (text != null) Assert.That(c.SetInputText(MessageBoxQueue.Current(), text), Is.True);
+            Click(h, "m_button0");
+            Assert.That(MessageBoxQueue.Current(), Is.Null, "OK closes the edit box");
+        }
+        void InviteTo(int row, bool toggle)
+        {
+            sent.Clear();
+            b.InviteOrCreate("Bo");
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            h.Set(h.Get(Box(h), "m_dropdown"), "selectedIndex", row);
+            if (toggle) on = !on;
+            Click(h, "m_button0");
+        }
+
+        string secondName = second.Name;
+        Edit(null);
+        Assert.That(second.Name, Is.EqualTo(secondName), "the drawn label left as it is keeps the name");
+        Edit(label);
+        Assert.That(second.Name, Is.EqualTo(label), "a typed name is that name");
+
+        foreach (bool mode in new[] { false, true })
+            foreach (bool toggle in new[] { false, true })
+                foreach (var (row, gid) in new[] { (1, 7), (2, 9) })
+                {
+                    on = mode;
+                    InviteTo(row, toggle);
+                    Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Bo", gid) }), $"row {row}, mode {mode}, switched {toggle}");
+                }
+
+        on = false;
+        bool was = first.Minimized;
+        b.OnCallback("OnToggleDialog", new object[] { second.Name });
+        Assert.That((first.Minimized, second.Minimized), Is.EqualTo((was, true)), "the bar's toggle");
+        on = true;
+        b.OnCallback("OnToggleDialog", new object[] { label });
+        Assert.That((first.Minimized, second.Minimized), Is.EqualTo((!was, true)), "the same text is the other chat's label with the mode on");
+        Assert.That(first.Name, Is.EqualTo(firstName));
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>UIGroupMessenger OnMessage (uigroupmessenger.cpp:555 @0x141949130): msg 0 takes no tag, so the edit box
     /// (0x15 "groupEdit") and the leave box (1 "groupExit") are answered as UIMsg 0x7d1 (uimessagebox.cpp:872-890), and
     /// each answer ends with FUN_14151f200: OK and Cancel both close the box; OK renames the window, a leave OK sends

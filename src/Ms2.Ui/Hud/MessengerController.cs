@@ -1326,16 +1326,16 @@ public sealed class MessengerController : UiController
 
     /// <summary>BeginWhisper (@0x141a17900, :2482): "{whisper command} " or "{whisper command} {target} " (common 0xaa5).</summary>
     void BeginWhisper(string target) =>
-        BeginLine(0xaa5, Model.StreamerNames.Label(target, false, Browser.IsStreamerMode));
+        BeginLine(0xaa5, target, Model.StreamerNames.Label(target, false, Browser.IsStreamerMode));
     /// <summary>BeginTalk (@0x141a17a60): the same with the club command (common 0xaa6).</summary>
     void BeginTalk(string target) =>
-        BeginLine(0xaa6, Model.StreamerNames.GroupLabel(target, Browser.IsStreamerMode));
+        BeginLine(0xaa6, target, Model.StreamerNames.GroupLabel(target, Browser.IsStreamerMode));
 
-    void BeginLine(int id, string target)
+    void BeginLine(int id, string target, string shown)
     {
         string command = Model.Tables.Common(id);
-        placedLabel = target ?? "";
-        SetInputText(string.IsNullOrEmpty(target) ? command + " " : command + " " + target + " ", true);
+        placedLabel = shown != target ? shown : "";      // a club may be named like a label ("Club 1")
+        SetInputText(string.IsNullOrEmpty(shown) ? command + " " : command + " " + shown + " ", true);
     }
 
     // Streamer mode: the input shows a whisper's or club line's target as its label (StreamerNames); the line goes out, and into
@@ -1397,7 +1397,7 @@ public sealed class MessengerController : UiController
         if (textInput == null || Host?.Entity == null || Model == null) return;
         string text = Rt.ToString(Host.Get(textInput, "text")), html = Rt.ToString(Host.Get(textInput, "htmlText"));
         int at = TargetStart(text, out _);
-        if (at < 0) return;
+        if (at < 0) { placedLabel = ""; return; }
         string shown = text;
         if (Browser.IsStreamerMode)
         {
@@ -1409,6 +1409,7 @@ public sealed class MessengerController : UiController
         else
         {
             RealTarget(ref shown, ref html);
+            placedLabel = "";       // the input shows the name again: what is typed from here on is no label
             if (shown == text) return;
         }
         SetInputText(html, false);

@@ -152,6 +152,16 @@ public sealed class MessageBoxData
     public string DefaultChoice = "";
     /// <summary>m_choices' m_list (SetChoices): the rows FillGroupListObj gives a "groupList" box's dropdown.</summary>
     public readonly List<string> Choices = new();
+    /// <summary>The names behind <see cref="Choices"/>, row by row, when streamer mode draws labels for them (null: the row is its own
+    /// text). They stay with the box, so its answer means the row that was drawn whatever the mode is by then.</summary>
+    public readonly List<string> ChoiceNames = new();
+
+    /// <summary>The name behind the drawn row <paramref name="label"/>.</summary>
+    public string ChoiceName(string label)
+    {
+        int at = Choices.IndexOf(label);
+        return (uint)at < (uint)ChoiceNames.Count ? ChoiceNames[at] ?? label : label;
+    }
     /// <summary>m_spItem (SetItemEntry @0x141a01ee0, flag 1): the item FillObj binds as "MsgBoxData_&lt;id&gt;".</summary>
     public MessageBoxItem ItemEntry;
     /// <summary>m_spItem2 (SetSecondItem @0x141a02220, flag 0x20): the second item FillObj binds as "MsgBoxData2_&lt;id&gt;".</summary>
