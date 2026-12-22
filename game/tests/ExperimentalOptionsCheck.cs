@@ -59,7 +59,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -158,6 +158,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screenshot_map_name" => Settings.ScreenshotMapName,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "night_mode" => Settings.NightMode,
+        "music_short_pause" => Settings.MusicShortPause,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
         "audio_mono" => AudioOutput.MonoOn,   // the downmix on Master, not only the stored flag
@@ -1048,6 +1049,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "bg_volume", 40);
             cfg.SetValue("render", "combat_volume", 30);
             cfg.SetValue("render", "night_mode", true);
+            cfg.SetValue("render", "music_short_pause", true);
             cfg.SetValue("render", "other_volume", 60);
             cfg.SetValue("render", "ui_scale", 130);
             cfg.SetValue("render", "hdr_peak_nits", 1200f);
@@ -1099,6 +1101,7 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
             cfg.SetValue("render", "combat_volume", SoundMix.DefaultCombatVolume);
             cfg.SetValue("render", "night_mode", false);
+            cfg.SetValue("render", "music_short_pause", false);
             cfg.SetValue("render", "other_volume", SoundMix.DefaultOtherPlayersVolume);
             cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
             cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);

@@ -1117,6 +1117,11 @@ public static class ExperimentalOptionPage
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
         }),
+        (OwnOptionTab.Sound, "Music", new[]
+        {
+            B("music_short_pause", "m_musicShortPause", "Shorter pause between songs",
+                "Skips the long silence between songs. Applies at once."),
+        }),
         (OwnOptionTab.SoundOutput, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",

@@ -120,6 +120,7 @@ public static class OptionTooltips
         ["combat_volume"] = "Volume of skills, hits and monsters.\n\n<FONT color='#FFD200' >Default: 100%.</FONT>",
         ["other_volume"] = "Volume of other players' skills, hits, voices and instruments.\n\n<FONT color='#FFD200' >Default: 100%.</FONT>",
         ["night_mode"] = "Softens loud hits so voices stay clear at low volume.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
+        ["music_short_pause"] = "Starts a map's song again after a few seconds, not after about 35.\n\n<FONT color='#FFD200' >Default: Off. Off = the original's pause.</FONT>",
         ["headphone_spatial_audio"] = "3D sound for headphones: you hear where sounds come from.\n\n<FONT color='#FFD200' >Default: Off. Use it with headphones only.</FONT>",
         ["readable_font"] = "Uses a plain, easy to read font for interface text.\n\n<FONT color='#FFD200' >Default: Off. Off = the original's font.</FONT>",
         ["text_size"] = "Scales reading text in windows. The fixed HUD keeps its size.\n\n<FONT color='#FFD200' >Default: 100%.</FONT>",

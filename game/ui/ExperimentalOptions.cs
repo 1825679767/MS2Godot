@@ -92,6 +92,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "night_mode" => Settings.NightMode,
+        "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
         "camera_smooth_follow" => Settings.CameraSmoothFollow,
@@ -217,6 +218,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.NightMode = on;
                 NightMode.Apply();
                 break;
+            case "music_short_pause": Settings.MusicShortPause = on; break;
             case "day_night": Settings.DayNight = on; break;
             case "camera_smooth_collision": Settings.CameraSmoothCollision = on; break;
             case "camera_smooth_follow": Settings.CameraSmoothFollow = on; break;

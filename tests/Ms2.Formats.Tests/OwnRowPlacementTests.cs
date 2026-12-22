@@ -31,7 +31,7 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Lighting, "day_night rt_shadows rt_ao path_tracing pt_ray_reconstruction pt_rr_upscale pt_effect_glow"),
         (OwnOptionTab.HdrMonitor, "hdr_output hdr_peak_nits hdr_paper_white_nits"),
         (OwnOptionTab.SoundOutput, "audio_device audio_mono headphone_spatial_audio"),
-        (OwnOptionTab.Sound, "bg_volume combat_volume other_volume night_mode"),
+        (OwnOptionTab.Sound, "bg_volume combat_volume other_volume night_mode music_short_pause"),
         (OwnOptionTab.Accessibility, "readable_font text_size tts tts_notices tts_chat screen_reader tts_voice tts_rate reduce_flashing colour_blind reduce_ui_motion"),
     };
 
@@ -50,6 +50,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(131));
+        Assert.That(n, Is.EqualTo(132));
     }
 }

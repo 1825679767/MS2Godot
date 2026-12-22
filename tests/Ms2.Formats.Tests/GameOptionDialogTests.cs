@@ -1058,6 +1058,29 @@ public class GameOptionDialogTests
         Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
     }
 
+    [Test]
+    public void SoundTabShorterPauseBetweenSongsDefaultsOffSavesAndResets()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var sound = d.ExtrasOf(OwnOptionTab.Sound);
+        d.Call("OnOpenTab", 7);
+        d.Call("OnTabInit", 7);
+
+        Assert.That(ExperimentalOptionPage.DefaultOf("music_short_pause"), Is.False, "off is the client's pause");
+        Assert.That(page.Has("music_short_pause"), Is.False);
+        Assert.That(sound.Value("music_short_pause"), Is.False);
+        Assert.That(h.T.Selected["m_musicShortPause"], Is.False);
+
+        h.T.Selected["m_musicShortPause"] = true;
+        d.Call("OnSave");
+        Assert.That(sound.Value("music_short_pause"), Is.True);
+
+        d.ResetPages(0);
+        d.Call("OnSave");
+        Assert.That(sound.Value("music_short_pause"), Is.False);
+    }
+
     public void SoundTabHeadphoneSpatialAudioDefaultsOffAndSaves()
     {
         var store = new Store();
@@ -3433,6 +3456,7 @@ public class GameOptionDialogTests
             ["combat_volume"] = OwnOptionTab.Sound,
             ["other_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
+            ["music_short_pause"] = OwnOptionTab.Sound,
             // Sound > Output
             ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,
             // Accessibility > Accessibility
