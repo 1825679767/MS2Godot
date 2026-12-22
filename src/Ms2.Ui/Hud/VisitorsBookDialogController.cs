@@ -70,7 +70,7 @@ public sealed class VisitorsBookDialogController : UiController
         Host.Set(e, "x", Math.Floor(Rt.ToNumber(Host.Get(e, "x"))));
         Host.Set(e, "y", Math.Floor(Rt.ToNumber(Host.Get(e, "y"))));
         var map = CubeMap();
-        Host.Invoke(e, "setHomeOwnerName", map?.Name ?? "");
+        Host.Invoke(e, "setHomeOwnerName", ShownName(map?.Name));
         ShowBrowser(true);                                              // vfunc_84(true)
         PendingUrl = ExpandUrlPrefix(string.Format(VisitorBookUrl, (ulong)(map?.Owner ?? 0))) ?? "";
     }

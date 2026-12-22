@@ -102,8 +102,8 @@ public sealed class PvPRankDuelResultDialogController : UiController
         if (OwnCharacterId() is not long me) return;
         var t = Tables;
         string left = RatingText(r.Left), right = RatingText(r.Right);
-        Host.Invoke(Host.Entity, "setLeftData", r.Left.CharacterId == r.WinnerId, me == r.Left.CharacterId, r.Left.Score, r.Left.Name ?? "", left);
-        Host.Invoke(Host.Entity, "setRightData", r.Right.CharacterId == r.WinnerId, me == r.Right.CharacterId, r.Right.Score, r.Right.Name ?? "", right);
+        Host.Invoke(Host.Entity, "setLeftData", r.Left.CharacterId == r.WinnerId, me == r.Left.CharacterId, r.Left.Score, ShownName(r.Left.Name), left);
+        Host.Invoke(Host.Entity, "setRightData", r.Right.CharacterId == r.WinnerId, me == r.Right.CharacterId, r.Right.Score, ShownName(r.Right.Name), right);
         LastRatingTexts = (left, right);
         SetPlayerProfile(r.Left.CharacterId, true);
         SetPlayerProfile(r.Right.CharacterId, false);

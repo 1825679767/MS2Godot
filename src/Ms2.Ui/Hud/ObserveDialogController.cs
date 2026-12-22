@@ -22,7 +22,7 @@ public sealed class ObserveDialogState
     {
         Name = name ?? "";
         CenterCamera = false;
-        Loaded?.Host.Invoke("ChangePlayerName", new object[] { Name });
+        Loaded?.Host.Invoke("ChangePlayerName", new object[] { Loaded.Drawn(Name) });
     }
 
     /// <summary>SetCenterCamera (@0x141a736c0, uiobservedialog.cpp:111): the name cleared, the flag kept, and the movie's
@@ -57,6 +57,7 @@ public class ObserveDialogController : UiController
 
     public override string Movie => "uiobservedialog";
     /// <summary>A method only ObserveDialog has.</summary>
+    internal string Drawn(string name) => ShownName(name);
     protected override string EntityMethod => "ChangePlayerName";
     public override string TypeName => "ObserveDialog";
     public override bool KeysWhileTextFocused => true;
@@ -67,7 +68,7 @@ public class ObserveDialogController : UiController
     {
         base.OnLoadComplete();
         State.Loaded = this;
-        Host.Invoke("initData", new object[] { State.Name, State.CenterCamera });
+        Host.Invoke("initData", new object[] { ShownName(State.Name), State.CenterCamera });
         KeyInput.MoveAndSkill(false, UiId);
     }
 

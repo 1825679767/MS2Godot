@@ -164,7 +164,7 @@ public class HomeInfoDialogController : UiController
         else if (Is(name, "OnRemoveUser"))
         {
             // ASData::SetArgsIfAny: only with an argument; its string is the name
-            if (args != null && args.Length > 0) host.Send(new HomeHelperRemoveRequest(Rt.ToString(args[0])));
+            if (args != null && args.Length > 0) host.Send(new HomeHelperRemoveRequest(RealName(Rt.ToString(args[0]))));
         }
         else return false;
         return true;
@@ -420,7 +420,7 @@ public class HomeInfoDialogController : UiController
             bool owner = Owns;
             foreach (long id in m.Helpers)
                 if (host.FieldCharacterName(id) is { } name && !Rt.IsNullish(dp))
-                    Host.Invoke(dp, "push", Host.Obj(("charName", name), ("myHome", owner)));
+                    Host.Invoke(dp, "push", Host.Obj(("charName", ShownName(name)), ("myHome", owner)));
         }
         Host.Invoke(list, "invalidate");
         Host.Invoke(list, "validateNow");
@@ -444,7 +444,7 @@ public class HomeInfoDialogController : UiController
         if (!host.BlueprintAvailable) return;
         if (host.CubeMap is not { PlotMode: 2 } m) return;
         if (PanelChild("m_itemName") is { } n) Host.Set(n, "text", itemName ?? "");
-        if (PanelChild("m_creator") is { } c) Host.Set(c, "text", creator ?? "");
+        if (PanelChild("m_creator") is { } c) Host.Set(c, "text", ShownName(creator));
         if (PanelChild("m_extensionArea") is { } a) Host.Set(a, "text", ClientFormat.Format(Str("s_home_info_title_area"), m.Area));
         if (PanelChild("m_extensionHeight") is { } h) Host.Set(h, "text", ClientFormat.Format(Str("s_home_info_title_height"), m.Height));
     }

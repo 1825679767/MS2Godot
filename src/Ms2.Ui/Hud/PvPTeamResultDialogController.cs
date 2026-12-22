@@ -152,7 +152,7 @@ public sealed class PvPTeamResultDialogController : UiController
         return new Dictionary<string, object>
         {
             ["index"] = index,
-            ["charName"] = r.Name,
+            ["charName"] = ShownName(r.Name),
             ["kill"] = r.Win,
             ["death"] = r.Lose,
             ["steal"] = r.Kill,

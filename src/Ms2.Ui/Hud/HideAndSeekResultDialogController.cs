@@ -110,7 +110,7 @@ public sealed class HideAndSeekResultDialogController : UiController
         {
             if (r.Team == 0) continue;
             if (r.IsMe) Reward(mine);
-            rows.Add(Host.Obj(("team", r.Team), ("job", r.Job), ("charName", r.Name), ("kill", (uint)r.Kills),
+            rows.Add(Host.Obj(("team", r.Team), ("job", r.Job), ("charName", ShownName(r.Name, r.IsMe)), ("kill", (uint)r.Kills),
                 ("death", r.Caught ? 1 : 0), ("exp", r.Exp), ("isMe", r.IsMe)));
             shown.Add(r);
         }

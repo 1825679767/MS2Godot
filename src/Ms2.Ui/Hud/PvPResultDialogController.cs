@@ -175,7 +175,7 @@ public sealed class PvPResultDialogController : UiController
         return new Dictionary<string, object>
         {
             ["rank"] = rank,
-            ["charName"] = entry.Name,
+            ["charName"] = ShownName(entry.Name),
             ["rankText"] = entry.HasRank && entry.Online ? rank.ToString() : "-",
             ["score"] = entry.Score,
             ["kill"] = entry.Kill,

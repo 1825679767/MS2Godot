@@ -92,7 +92,7 @@ public sealed class WeddingHallListDialogController : UiController
         foreach (var (sn, t) in Manager.CollectTickets(now))
         {
             if (!Halls.HasPackage(t.PackageId) || Halls.Find(t.PackageId, t.HallId) == null) continue;
-            var row = Host.Obj(("name", ClientFormat.Format(nameFmt, t.Groom, t.Bride)),
+            var row = Host.Obj(("name", ClientFormat.Format(nameFmt, ShownName(t.Groom), ShownName(t.Bride))),
                 ("hall", HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)))),
                 ("weddingSN", sn.ToString(CultureInfo.InvariantCulture)));
             bool isOpen = t.Time > now;

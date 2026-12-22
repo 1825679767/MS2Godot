@@ -203,7 +203,7 @@ public sealed class PvPObserverDialogController : UiController
         var t = Model.Tables;
         string status = Duel ? ClientFormat.Format(t.Common("s_rank_duel_ui_rating") ?? "", s.Rating)
             : s.Wins > 0 ? ClientFormat.Format(t.Common(0x89a), s.Wins) : t.Common(0x89b);
-        return (pc.Name ?? "", status, "_" + pc.SubJob, pc.ProfileUrl ?? "", pc.Enemy, true);
+        return (ShownName(pc.Name), status, "_" + pc.SubJob, pc.ProfileUrl ?? "", pc.Enemy, true);
     }
 
     /// <summary>SetFighterHp (@0x141a92b10): the side of the character id keeps the hp and gets setHpBarLeft / setHpBarRight; an id

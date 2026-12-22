@@ -103,7 +103,7 @@ public sealed class PvPRankingDialogController : UiController
         {
             ["rank"] = rank,
             ["rankText"] = entry.HasRank ? rank.ToString() : "-",
-            ["charName"] = entry.Name,
+            ["charName"] = ShownName(entry.Name),
             ["score"] = entry.Score,
         };
         if (FieldPcSubJob(entry.CharacterId) is int job) row["job"] = job;

@@ -556,7 +556,7 @@ public sealed class WeddingHallReservationDialogController : UiController
         long time = fromTicket ? t.Time : Time;
         bool night = fromTicket ? t.Public : Night;
         var proxy = Manager.Proxy;
-        string groom = proxy?.Groom.Name ?? "", bride = proxy?.Bride.Name ?? "";
+        string groom = ShownName(proxy?.Groom.Name), bride = ShownName(proxy?.Bride.Name);
         long price = Halls.Merat(pkg, hall);
         if (CurrentPage == PageConfirm && Mode == ModeChange) price -= Halls.Merat(t.PackageId, t.HallId);
         Host.Invoke(clip, "setData", Host.Obj(

@@ -321,7 +321,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
 
     void SetHomeName(string name)
     {
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "setHomeName", name ?? "");
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "setHomeName", ShownName(name));
     }
 
     void SetWaitingDate(long time)

@@ -173,8 +173,8 @@ public sealed class PvPGuildTeamDialogController : UiController
     void ShowGuilds(PvpGuildTeams g)
     {
         bool ownA = IsOwnGuildId(g.A.GuildId);
-        Host.SetChildText("m_leftGuildName", (ownA ? g.A : g.B).Name ?? "");
-        Host.SetChildText("m_rightGuildName", (ownA ? g.B : g.A).Name ?? "");
+        Host.SetChildText("m_leftGuildName", ShownGuild((ownA ? g.A : g.B).Name) ?? "");
+        Host.SetChildText("m_rightGuildName", ShownGuild((ownA ? g.B : g.A).Name) ?? "");
         SetGuildMark(g.A.GuildId, g.A.Mark);
         SetGuildMark(g.B.GuildId, g.B.Mark);
     }
@@ -286,7 +286,7 @@ public sealed class PvPGuildTeamDialogController : UiController
     {
         slots[(ulong)pc.CharacterId] = slot;
         if (slot == null) return;
-        Host.Invoke(slot, "showCharInfo", pc.Name ?? "", pc.SubJob.ToString(), (double)pc.Hp, (double)pc.MaxHp);
+        Host.Invoke(slot, "showCharInfo", ShownName(pc.Name), pc.SubJob.ToString(), (double)pc.Hp, (double)pc.MaxHp);
         bool observed = string.Equals(pc.Name ?? "", Observed, StringComparison.OrdinalIgnoreCase);
         if (FindChild("m_observeButton", slot) is not { } button) return;
         if (playing) Host.Set(button, "enabled", false);
@@ -319,7 +319,7 @@ public sealed class PvPGuildTeamDialogController : UiController
         {
             if (args is { Length: > 0 })
             {
-                string who = Rt.ToString(args[0]) ?? "";
+                string who = RealName(Rt.ToString(args[0]));
                 if (string.Equals(who, Observed, StringComparison.OrdinalIgnoreCase)) StopObserving();
                 else ObservePlayer(who);
             }
@@ -328,7 +328,7 @@ public sealed class PvPGuildTeamDialogController : UiController
         if (string.Equals(name, "OnGuildMemberPopupMenu", StringComparison.OrdinalIgnoreCase))
         {
             if (args is { Length: >= 3 })
-                MemberPopup((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), Rt.ToString(args[2]) ?? "");
+                MemberPopup((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), RealName(Rt.ToString(args[2])));
             return true;
         }
         return false;

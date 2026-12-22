@@ -189,7 +189,7 @@ public sealed class WeddingGuestDialogController : UiController
     {
         var members = new List<(string, object)>
         {
-            ("name", name),
+            ("name", ShownName(name)),
             ("accSN", account.ToString(CultureInfo.InvariantCulture)),
             ("charSN", character.ToString(CultureInfo.InvariantCulture)),
             ("selected", IsGuestSelected(name)),
@@ -204,7 +204,7 @@ public sealed class WeddingGuestDialogController : UiController
     {
         if (!name.Equals("onSelectCheckbox", StringComparison.OrdinalIgnoreCase) || args is not { Length: > 0 }) return false;
         bool selected = BoolArg(args, 0);
-        string who = Arg(args, 1);
+        string who = RealName(Arg(args, 1));
         if (page == PageFriend)
         {
             var b = Buddies.FindByName(who);
@@ -231,7 +231,7 @@ public sealed class WeddingGuestDialogController : UiController
         if (name.Equals("onSelectCheckbox", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 })
         {
             bool selected = BoolArg(args, 0);
-            string who = Arg(args, 1);
+            string who = RealName(Arg(args, 1));
             if (strangers.TryGetValue(who, out var g))
             {
                 if (selected) AddGuest(g); else RemoveGuest(who);

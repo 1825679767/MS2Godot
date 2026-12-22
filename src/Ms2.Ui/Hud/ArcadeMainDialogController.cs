@@ -304,7 +304,7 @@ public sealed class ArcadeMainDialogController : UiController
         for (int i = 0; i < RankRows; i++)
         {
             if (Host.Child("m_rank" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), rankView) is not { } row) continue;
-            Text(row, "m_charName", board[i].Name);
+            Text(row, "m_charName", ShownName(board[i].Name));
             Text(row, "m_score", ScoreText(board[i].Score));
             if (Host.Child("m_rankIcon", row) is { } icon) Host.Invoke(icon, "gotoAndStop", i + 1);
         }
