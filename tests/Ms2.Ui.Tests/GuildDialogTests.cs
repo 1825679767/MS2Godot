@@ -1856,6 +1856,34 @@ public class GuildDialogTests
         }
     }
 
+    /// <summary>A question asked in one guild and answered yes in another does nothing there but close its box; in the guild it was asked
+    /// in (again after a new question) the answer counts. The client keeps no guild with the box.</summary>
+    [Test]
+    public void AYesToAnotherGuildsQuestionSendsNothing()
+    {
+        var b = InGuild();
+        var boxes = new List<MessageBoxData>();
+        var c = new GuildDialogController(b) { Common = id => $"c{id:x}", CommonByKey = k => k, ShowBox = boxes.Add };
+        var sent = new List<IOutPacket>();
+        c.ConfirmLeave();
+        c.ShowChampionGuildConfirm();
+        Assert.That(boxes.Select(x => x.Extra), Is.EqualTo(new[] { "leaveGuild", "checkChampionGuild" }));
+
+        var other = new GuildInfo { Id = 8, Name = "Ot", MaxMembers = 50, MasterCharId = 13 };
+        other.Members.Add(new GuildMember { Mode = 3, Grade = 0, Name = "Ma", CharId = 12, Level = 40, Triple = (0, 0, 0) });
+        other.Grades.Add(new GuildGrade(0, "Master", 4095));
+        b.Apply(new GuildMessage((byte)0) { GuildId = 8, Info = other });
+        Assert.That(b.GuildId, Is.EqualTo(8));
+        b.Send = sent.Add;
+        Assert.That(c.OnMessageBox(null, 0, "leaveGuild"), Is.True);
+        Assert.That(c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1"), Is.True);
+        Assert.That(sent, Is.Empty, "asked in guild 7, answered in guild 8");
+
+        c.ShowChampionGuildConfirm();
+        c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(4) }), "asked again in guild 8");
+    }
+
     /// <summary>onClickCreateGuild while action 7 is blocked (kind 3): FindBlockedAction(7) -> ShowBlockNotice with listener 0
     /// (uiguilddialog.cpp:737), so the notice has no listener and no create box opens; with no block the create box is the dialog's.</summary>
     [Test]
