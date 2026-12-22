@@ -175,8 +175,8 @@ public sealed class GameClient {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true) {
             ct.ThrowIfCancellationRequested();
-            if (t.Incoming.TryDequeue(out var p)) return p;
-            if (t.IsClosed) throw new IOException("connection closed", t.Failure);
+            if (t.TryNext(out var p, out bool ended)) return p;
+            if (ended) throw new IOException("connection closed", t.Failure);
             if (Environment.TickCount64 > deadline) throw new TimeoutException("no packet");
             await Task.Delay(5, ct);
         }

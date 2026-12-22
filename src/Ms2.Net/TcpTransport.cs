@@ -60,6 +60,18 @@ public sealed class TcpTransport : IDisposable {
         if (Faults.Count < MaxFaults) Faults.Enqueue(LastFault);
     }
 
+    /// <summary>The next received packet. <paramref name="ended"/>: there is none and none will come. The connection's end is looked at
+    /// before the queue: the read loop queues its last packet and then closes, so a queue looked at first could be empty and the
+    /// connection closed right after with that packet unread.</summary>
+    public bool TryNext(out RawPacket p, out bool ended) => TryTake(Incoming, () => IsClosed, out p, out ended);
+
+    public static bool TryTake<T>(ConcurrentQueue<T> queue, Func<bool> closed, out T item, out bool ended) {
+        bool last = closed();
+        bool any = queue.TryDequeue(out item);
+        ended = last && !any;
+        return any;
+    }
+
     /// <summary>The read loop's error when it ended on its own (stream closed by the peer, socket error, bad frame); null while open, after a
     /// clean Dispose, and when Dispose raced the error (the loop then ends by cancellation or a disposed socket, which is not a failure).
     /// <see cref="IsClosed"/> is true after either, and as soon as Dispose is called.</summary>
