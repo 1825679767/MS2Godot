@@ -17,7 +17,10 @@ public partial class HudScene
     WeaponAction compactHeld;
     Func<long, bool> compactActionDown, compactShortKey;
     Action<int> compactNotice;
-    uint compactRefused;                               // the pick the idle poll's request refused, until the pick changes
+    uint compactRefused;                               // the pick the idle poll's request refused, and what it came to
+    SkillCast.Outcome compactRefusedAs;
+    SkillData compactAsked;                            // the skill state's last compact request (CompactPress), and what it came to
+    SkillCast.Outcome compactAskedAs;
 
     bool CompactOn => hudModel?.IsFeatureEnabled(0x10) == true;   // CompactControl
 
@@ -100,10 +103,12 @@ public partial class HudScene
         if (OwnSkillStateRuns() || player == null || CubeModeHoldsPick()) return;   // mypc.cpp:1673: before the compact pick
         if (player.State is not (Player.MoveState.Idle or Player.MoveState.Walk or Player.MoveState.Jump or Player.MoveState.Fall)) return;
         uint id = CompactPick(false, false);
-        if (id == 0 || id != compactRefused) compactRefused = 0;
-        if (id == 0 || id == compactRefused) return;
+        if (id == 0) { compactRefused = 0; return; }
+        var o = PeekOwn(w, id, compactHeld, 0);
+        if (id == compactRefused && o.Same(compactRefusedAs)) return;   // still refused: the same request (HeldAsk)
+        compactRefused = 0;
         if (RequestOwn(w, id, compactHeld, 0) is { } r) RouteOwn(r, false);   // the per-frame poll: a held key re-press is dropped silently, as the client does (FUN_1417eed70)
-        else compactRefused = id;
+        else { compactRefused = id; compactRefusedAs = o; }
     }
 
     /// <summary>New tabs: with <paramref name="force"/> SetCompactConfigs @0x141767d90 (skillslot.cpp:2551-2556, the window's
@@ -123,8 +128,9 @@ public partial class HudScene
     void CompactUsed(CastRecord r) => compact.Used(CompactOn, r.Skill, r.Level.Level);
 
     /// <summary>The compact pick as a press while the own skill state runs (vfunc_104's first ask in FUN_1417eeb10's poll,
-    /// stateskill.cpp:638-639, and FUN_1417ee120's end poll): the record with key 0, null for none. A pick already the state's
-    /// next cast, or refused in the same window, is not asked again (0 B while held).</summary>
+    /// stateskill.cpp:638-639, and FUN_1417ee120's end poll): the record with key 0, null for none. A pick whose request
+    /// still comes to the state's next cast, or to the same refusal in the same window, is not asked again (<see cref="HeldAsk"/>;
+    /// 0 B while held).</summary>
     CastRecord CompactPress(in SkillFollow.Window window, out bool picked)
     {
         picked = false;
@@ -135,11 +141,13 @@ public partial class HudScene
         var w = CompactWorld();
         var s = w.Tables.GetSkillData(id);
         if (s == null) return null;
-        if (ownNext != null && ownNext.Key == 0 && (object)ownNext.Skill == s) return null;
-        if (ownQueued != null && ownQueued.Key == 0 && (object)ownQueued.Skill == s) return ownQueued;
-        if (PollRefused(0, s, window)) return null;
+        var o = PeekOwn(w, id, compactHeld, 0);
+        if (ownNext != null && ownNext.Key == 0 && !ownNext.Attached && (o.Level == null || ownAsk.Keeps(ownNext, o))) return null;
+        if (ownQueued != null && ownQueued.Key == 0 && ownAsk.Keeps(ownQueued, o)) return ownQueued;
+        if (ownAsk.IsRefused(0, s, ownCast, window, o)) return null;
+        compactAsked = s; compactAskedAs = o;
         var r = RequestOwn(w, id, compactHeld, 0);
-        if (r == null) RefusePoll(0, s, window);
+        if (r == null) ownAsk.Refuse(0, s, ownCast, window, o, true);
         return r;
     }
 }

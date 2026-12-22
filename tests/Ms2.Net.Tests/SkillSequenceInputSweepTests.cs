@@ -709,10 +709,15 @@ public class SkillSequenceInputSweepTests
         // cooldown from
         // the request's skill goes to the running record's combo output (SkillCast.CreateRecord: SlotWorld.OutputSkill with
         // the HUD's RunningLevel, then its highest level); null when that skill has no level
-        CastRecord Request(int dik)
+        (SkillData Skill, SkillLevelData Level) Created(int dik)
         {
             var s = SkillOf(dik);
-            var (d, lv) = c.Created(runningWorld.OutputSkill(s.Id), s, dik == 1 ? c.Level : c.OutLevel);
+            return c.Created(runningWorld.OutputSkill(s.Id), s, dik == 1 ? c.Level : c.OutLevel);
+        }
+
+        CastRecord Request(int dik)
+        {
+            var (d, lv) = Created(dik);
             if (d == null) return null;
             return new()
             {
@@ -720,8 +725,7 @@ public class SkillSequenceInputSweepTests
             };
         }
         readonly SlotWorld runningWorld = new();
-        CastRecord ownNextFromPoll;     // HudScene.ownNextFromPoll / ownNextPollSkill
-        SkillData ownNextPollSkill;
+        readonly HeldAsk ownAsk = new();   // HudScene.ownAsk
 
         void Stop(string token)
         {
@@ -861,9 +865,11 @@ public class SkillSequenceInputSweepTests
             int dik = PollKey();
             if (dik == 0) return;
             var s = SkillOf(dik);
-            if (ownNext != null && ownNext.Key == dik && ((object)ownNext.Skill == s || (ownNext == ownNextFromPoll && (object)ownNextPollSkill == s))) return;
+            var level = Created(dik).Level;
+            var o = new SkillCast.Outcome(level, 0, null);
+            if (ownAsk.Next(dik, s, ownCast, ownWindow, ownNext, o) != HeldAsk.Step.Ask) return;
             var r = Request(dik);
-            if (r != null && OwnPress(r)) { ownNextFromPoll = r; ownNextPollSkill = s; }
+            if (r != null && OwnPress(r)) ownAsk.Queue(r, o);
         }
 
         /// <summary>HudScene.TryChainOwn (the auto change veto is not swept).</summary>
