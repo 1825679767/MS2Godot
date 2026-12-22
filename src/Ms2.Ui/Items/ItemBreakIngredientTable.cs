@@ -15,8 +15,9 @@ public sealed class ItemBreakIngredientTable
 {
     /// <summary>Precompiled Lua globals ItemBreak_luckyBagCoupon_ID and ItemBreak_freeluckyBagCoupon_ID.</summary>
     public const int LuckyBagCouponId = 40100027, FreeLuckyBagCouponId = 40100032;
-    /// <summary>Precompiled Lua calcMeratSkinItemBreakRefundPercent (75 in both KMS and GMS2 Precompiled.m2d).</summary>
-    public const int SkinBreakRefundPercent = 75;
+    /// <summary>Precompiled Lua calcMeratSkinItemBreakRefundPercent (CLua::CalcMeratSkinItemBreakRefundPercent, luautil.cpp): 75
+    /// in the KMS chunk; the GMS2 chunk returns 0 when its g_locale (set_locale) is NA.</summary>
+    public static int SkinBreakRefundPercent(bool isNaLocale) => isNaLocale ? 0 : 75;
 
     readonly PackSet packs;
     readonly GachaBoxTable gacha;
@@ -70,7 +71,9 @@ public sealed class ItemBreakIngredientTable
     /// <summary>
     /// FUN_140530c90 (@0x140530c90, itembreakmanager.cpp:230-266): skin break reward calculation.
     /// Requires feature 0x3a and skinType != 0; adds CalcMeratSkinReward plus socket-unlock refund
-    /// (GetSocketUnlockCost scaled by 75% per open socket, clamped to at least 1 per socket) merged by item id.
+    /// (GetSocketUnlockCost scaled by <see cref="SkinBreakRefundPercent"/> per open socket, clamped to at least 1 per socket)
+    /// merged by item id. At 0 percent every refund count is 0 (:252) and CIngredientContainer::Merge (commonstruct_wa.cpp:269)
+    /// skips an entry without a count, so nothing is added.
     /// </summary>
     public static IReadOnlyList<(int ItemId, int Count)> CalcSkinIngredients(
         ItemData data, int grade, int openSockets, bool skinFeature, bool isNaLocale, ItemDataTable items)
@@ -79,14 +82,15 @@ public sealed class ItemBreakIngredientTable
         var list = new List<(int ItemId, int Count)>();
         if (CalcMeratSkinReward(data.SkinType, grade, isNaLocale) is { } baseReward)
             list.Add(baseReward);
-        if (openSockets > 0)
+        int percent = SkinBreakRefundPercent(isNaLocale);
+        if (openSockets > 0 && percent != 0)
         {
             var extra = SocketUnlockPage.UnlockCost(grade, data.LevelLimit, data.SkinType, isNaLocale ? 1 : 0);
             foreach (var (tag, rawCount) in extra)
             {
                 int ingId = items != null ? items.TagItemId(tag) : 0;
                 if (ingId == 0) continue;
-                int perSocket = Math.Max(1, rawCount * SkinBreakRefundPercent / 100);
+                int perSocket = Math.Max(1, rawCount * percent / 100);
                 int amount = perSocket * openSockets;
                 int existing = list.FindIndex(x => x.ItemId == ingId);
                 if (existing >= 0) list[existing] = (ingId, list[existing].Count + amount);
