@@ -175,8 +175,9 @@ public sealed class TcpTransport : IDisposable {
     public static bool KeptWhileResuming(IOutPacket packet) =>
         packet is ResponseFieldEnter or RequestLoadUgcMap or UgcLoadBannersRequest || packet.Op == Outbound.StateFallDamage;
 
-    /// <summary>Seconds without one packet after which a connection counts as dead: the server's time sync comes about every second, so a
-    /// live one is never this quiet, and a socket whose network went away may not say so for minutes. Shorter during a resume's attempt.</summary>
+    /// <summary>Seconds without one packet after which a connection counts as dead: a server that holds sessions
+    /// sends something at least every 5 s, so a live one is never this quiet, and a socket whose network went away may not say so for minutes.
+    /// Shorter during a resume's attempt.</summary>
     public const int SilentSeconds = 10, SilentAttemptSeconds = 5;
 
     void OnResumeReady() {
