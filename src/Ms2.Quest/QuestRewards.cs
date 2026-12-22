@@ -216,7 +216,7 @@ public sealed class QuestRewards
     }
 
     /// <summary>FUN_140768040 (questmasktable.cpp:477): the percent roll, GetRandomRange(10000, 0) &lt; chance. Replaceable by a test.</summary>
-    public Func<uint, bool> PercentRoll = chance => (uint)Random.Shared.Next(0, 10000) < chance;
+    public Func<uint, bool> PercentRoll;
 
     /// <summary>RewardContentsTable::ReadContents (RewardContents::Load): each available row with a rewardID, a later one replacing.</summary>
     public void ReadContents(XDocument doc, Func<XElement, bool> available)
@@ -293,7 +293,7 @@ public sealed class QuestRewards
             {
                 if ((g.MinLevel != 0 || g.MaxLevel != 0) && (level < g.MinLevel || level > g.MaxLevel)) continue;
                 foreach (var item in g.Items)
-                    if (item.Prob == 0 || PercentRoll(item.Prob)) result.Items.Add(item);
+                    if (item.Prob == 0 || (PercentRoll?.Invoke(item.Prob) ?? (uint)Random.Shared.Next(0, 10000) < item.Prob)) result.Items.Add(item);
                 break;
             }
         return true;
