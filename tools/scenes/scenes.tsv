@@ -21,6 +21,7 @@ camera_option	-		--options-file @OPTS@ --field 52000100_qd --no-npcs ;; --option
 multisample_option	-		--options-file @OPTS@
 option_window	-		--options-file @OPTS@
 character_order	-		--options-file @OPTS@
+character_window	-		--options-file @OPTS@ --window-ui=native --part open ;; --options-file @OPTS@ --window-ui=native --part drag ;; --options-file @OPTS@ --window-ui=native --part keys ;; --options-file @OPTS@ --window-ui=native --part look ;; --options-file @OPTS@ --window-ui=classic --part open ;; --options-file @OPTS@ --window-ui=classic --part drag ;; --options-file @OPTS@ --window-ui=classic --part keys ;; --options-file @OPTS@ --window-ui=classic --part look
 front_end_options	-		--options-file @OPTS@
 music_route	-		--options-file @OPTS@
 music_switch	-		--options-file @OPTS@
