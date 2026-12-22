@@ -50,8 +50,14 @@ public partial class HudScene
         var live = Ms2Godot.Net.LiveSession.Instance;
         var worn = another ? live?.Me.Equips?.Select(w => w.Uid).ToHashSet() : null;     // a second copy: the one not worn yet
         if (live?.Items.All.FirstOrDefault(e => e.Id == itemId && worn?.Contains(e.Uid) != true) is not { } e) return false;
+        return EquipOwnScripted(e.Uid);
+    }
+
+    /// <summary>The same for the one bag item with this uid.</summary>
+    public bool EquipOwnScripted(long uid)
+    {
         if (inventory == null || inventory.IsClosed) OpenInventory();
-        if (inventory?.FindItem(e.Uid) is not { } item) return false;
+        if (inventory?.FindItem(uid) is not { } item) return false;
         inventory.PutOn(item);
         if (inventory is { IsClosed: false }) inventory.Close();     // the window would cover the field in the shots
         return true;

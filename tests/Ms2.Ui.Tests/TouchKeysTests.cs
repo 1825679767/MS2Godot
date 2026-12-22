@@ -1,0 +1,116 @@
+using System;
+using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The keys the touch buttons hold (<see cref="TouchKeys"/>), whose a finger is (<see cref="TouchRoute"/>) and the
+/// options' values (<see cref="TouchOptions"/>).</summary>
+public class TouchKeysTests
+{
+    const int Q = 16, W = 17;
+
+    [Test]
+    public void AHeldKeyIsDownUntilItIsLetGo()
+    {
+        var k = new TouchKeys();
+        k.Press(0, Q);
+        for (int i = 0; i < 100; i++) k.Frame();
+        Assert.That(k.NextTapEnd(1000, out _, out _), Is.False);
+        Assert.That((k.Any, k.Down(Q), k.Down(W), k.Down(0)), Is.EqualTo((true, true, false, false)));
+        Assert.That(k.Release(0), Is.EqualTo(Q));
+        Assert.That((k.Any, k.Down(Q), k.Release(0)), Is.EqualTo((false, false, 0)));
+    }
+
+    /// <summary>A tap stays down through one whole frame and one physics step, whichever is longer.</summary>
+    [Test]
+    public void ATapIsSeenByAFrameAndAPhysicsStep()
+    {
+        var k = new TouchKeys();
+        k.Tap(3, W, 50);
+        k.Frame();
+        Assert.That(k.NextTapEnd(51, out _, out _), Is.False, "the frame it came in");
+        k.Frame();
+        Assert.That(k.NextTapEnd(50, out _, out _), Is.False, "no physics step yet");
+        Assert.That(k.Down(W), Is.True);
+        k.Frame();
+        Assert.That(k.NextTapEnd(51, out int source, out int key), Is.True);
+        Assert.That((source, key, k.Any), Is.EqualTo((3, W, false)));
+        Assert.That(k.NextTapEnd(51, out _, out _), Is.False);
+    }
+
+    [Test]
+    public void TwoSourcesOnOneKeyHoldItTogether()
+    {
+        var k = new TouchKeys();
+        k.Press(0, Q);
+        k.Press(TouchKeys.SourceOf(TouchButton.Dash), Q);
+        k.Release(0);
+        Assert.That(k.Down(Q), Is.True);
+        k.Clear();
+        Assert.That((k.Any, k.Down(Q)), Is.EqualTo((false, false)));
+    }
+
+    [Test]
+    public void ASecondTapStartsAgain()
+    {
+        var k = new TouchKeys();
+        k.Tap(0, Q, 1);
+        k.Frame();
+        k.Frame();
+        k.Tap(0, Q, 2);
+        k.Frame();
+        Assert.That(k.NextTapEnd(9, out _, out _), Is.False);
+        k.Frame();
+        Assert.That(k.NextTapEnd(9, out _, out _), Is.True);
+    }
+
+    [Test]
+    public void ATapMarksWhatIsUnderTheFinger()
+    {
+        Assert.That(TouchRoute.Marked(7, 7, false), Is.EqualTo(7));
+        Assert.That(TouchRoute.Marked(7, 7, true), Is.EqualTo(7), "a monster before the npc behind it");
+        Assert.That(TouchRoute.Marked(0, 7, false), Is.EqualTo(7), "a near miss");
+        Assert.That(TouchRoute.Marked(0, 7, true), Is.Zero, "an npc under the finger before a monster beside it");
+        Assert.That(TouchRoute.Marked(0, 0, false), Is.Zero, "the free ground takes the mark away");
+    }
+
+    [Test]
+    public void WindowsGetAFingerBeforeTheControls()
+    {
+        Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, true, true), Is.EqualTo(TouchOwner.Ui));
+        Assert.That(TouchRoute.Of(CommonDepth.PopupModal, false, true, false), Is.EqualTo(TouchOwner.Ui));
+        Assert.That(TouchRoute.Of(int.MaxValue, false, true, true), Is.EqualTo(TouchOwner.Ui), "a movie outside the layers");
+        Assert.That(TouchRoute.Of(-1, true, true, true), Is.EqualTo(TouchOwner.Ui), "an engine control");
+        Assert.That(TouchRoute.Of(-1, false, false, true), Is.EqualTo(TouchOwner.Controls));
+        const int hud = 5;
+        Assert.That(TouchRoute.IsWindow(hud), Is.False);
+        Assert.That(TouchRoute.Of(hud, false, true, false), Is.EqualTo(TouchOwner.Controls), "a button over a HUD piece");
+        Assert.That(TouchRoute.Of(hud, false, false, true), Is.EqualTo(TouchOwner.Either));
+        Assert.That(TouchRoute.Of(hud, false, false, false), Is.EqualTo(TouchOwner.Ui));
+        int chat = TouchRoute.LayerOf(CommonDepth.Dialog, true);
+        Assert.That(TouchRoute.IsWindow(chat), Is.False, "a standing HUD piece in the windows' layer");
+        Assert.That(TouchRoute.Of(chat, false, false, true), Is.EqualTo(TouchOwner.Either));
+        Assert.That(TouchRoute.LayerOf(CommonDepth.Dialog, false), Is.EqualTo(CommonDepth.Dialog));
+        Assert.That(TouchRoute.LayerOf(CommonDepth.PopupModal, true), Is.EqualTo(CommonDepth.PopupModal));
+        foreach (int notice in new[] { CommonDepth.HeadUpDisplay, CommonDepth.SystemText, CommonDepth.Tooltip, CommonDepth.TopLayerNotify })
+            Assert.That(TouchRoute.IsWindow(notice), Is.False, notice.ToString());
+    }
+
+    [Test]
+    public void OptionValues()
+    {
+        foreach (var m in Enum.GetValues<TouchOptions.Mode>())
+            Assert.That(TouchOptions.ParseMode(TouchOptions.ModeValue(m)), Is.EqualTo(m));
+        Assert.That(TouchOptions.ParseMode(null), Is.EqualTo(TouchOptions.Mode.Auto));
+        Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Auto, false), Is.False, "a desktop keeps its controls");
+        Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Auto, true), Is.True);
+        Assert.That(TouchOptions.Wanted(TouchOptions.Mode.On, false), Is.True);
+        Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Off, true), Is.False);
+        Assert.That(TouchOptions.ParseNumber("999", 100, 90, 150), Is.EqualTo(150));
+        Assert.That(TouchOptions.ParseNumber("x", 100, 90, 150), Is.EqualTo(100));
+        Assert.That(TouchOptions.Snap(104, 90, 150, 10), Is.EqualTo(100));
+        Assert.That(TouchOptions.Snap(105, 90, 150, 10), Is.EqualTo(110));
+    }
+}

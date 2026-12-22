@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 /// Args after "--": --out DIR saves a picture per sample; --only TEXT takes the samples whose name has the text;
 /// --wait N lets each stand N frames before its picture;
 /// --boxes DIR writes where each drawn piece of a tooltip lies; --same checks instead that the original tooltip and ours lie at
-/// the same place, and that an open one follows the options. Quits with 0 when every sample showed, else 1.
+/// the same place, and that an open one follows the options; --every I/N compares the texts of every item instead. Quits with 0 when every sample showed, else 1.
 /// </summary>
 public partial class ItemTooltipLookCheck : Node
 {
@@ -220,7 +220,7 @@ public partial class ItemTooltipLookCheck : Node
 
     async Task Run()
     {
-        string outDir = null, boxes = null, only = "";
+        string outDir = null, boxes = null, every = null, list = null, only = "";
         bool same = false;
         int wait = 5;
         var args = OS.GetCmdlineUserArgs();
@@ -229,6 +229,8 @@ public partial class ItemTooltipLookCheck : Node
         {
             if (args[i] == "--out") outDir = args[i + 1];
             else if (args[i] == "--boxes") boxes = args[i + 1];
+            else if (args[i] == "--every") every = args[i + 1];
+            else if (args[i] == "--list") list = args[i + 1];
             else if (args[i] == "--only") only = args[i + 1];
             else if (args[i] == "--wait") wait = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
         }
@@ -241,6 +243,15 @@ public partial class ItemTooltipLookCheck : Node
         ground.AddChild(new ColorRect { Color = new Color(0.35f, 0.45f, 0.5f), AnchorRight = 1, AnchorBottom = 1 });
         AddChild(ground);
         MakeSamples();
+        if (same)
+        {
+            // the player goes to the original windows and back in the options: the worker makes our pictures, not the first hover
+            Expect(!layer.ItemsPrepared, "the pictures were asked for before the switch: the next line proves nothing");
+            bool original = Settings.OriginalInventory;
+            foreach (bool on in new[] { true, false }) { Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); }
+            Expect(layer.ItemsPrepared, "a switch back to our windows does not start on their pictures");
+            Settings.OriginalInventory = original;
+        }
         int id = 7000, failed = 0, native = 0, ran = 0;
         var rect = new Dictionary<string, object> { ["x"] = 8.0, ["y"] = 8.0, ["width"] = 32.0, ["height"] = 32.0 };
         var opener = samples[0];
@@ -253,6 +264,7 @@ public partial class ItemTooltipLookCheck : Node
             if (up) break;
         }
         if (same) { await Same(layer, only); return; }
+        if (every != null) { await Every(layer, every, list, only, outDir); return; }
         foreach (var s in samples)
         {
             if (!only.Split(',').Any(s.Name.Contains)) continue;

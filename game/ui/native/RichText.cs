@@ -98,7 +98,7 @@ public sealed partial class TextPainter
 
     /// <summary>
     /// Lays out <paramref name="html"/> as the field of <paramref name="style"/> shows it (<see cref="TextNode"/>'s layout: the
-    /// engine's line breaks at the raster size, the client's line heights). <paramref name="width"/> is the field's; lines
+    /// client's line breaks over the advances at the raster size, its line heights). <paramref name="width"/> is the field's; lines
     /// break in it when the field wraps. <paramref name="image"/> gives an IMG char's box.
     /// </summary>
     public RichText Rich(PaintStyle style, string html, float width, Func<HtmlImage, TextNode.ImageBox> image)
@@ -118,6 +118,10 @@ public sealed partial class TextPainter
         blockCount++;
         return blocks[html] = block;
     }
+
+    /// <summary>The size a paragraph is shaped at to find its line breaks: the fonts are built with 2048 units to the em (TtfWriter), so a
+    /// char's advance is whole there. The client rounds it to a twip (GlyphAdvance = GetAdvance * size / 1024, ParagraphFormatter::Format, sfr_render_03b.cpp).</summary>
+    const int Em = 2048;
 
     static float Whole(float twips) => MathF.Floor(twips + 0.5f);
 
@@ -149,10 +153,11 @@ public sealed partial class TextPainter
             return box;
         }
 
-        var flags = TextServer.LineBreakFlag.Mandatory;
-        if (room >= 0) flags |= TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces | TextServer.LineBreakFlag.TrimEndEdgeSpaces;
-        int pixels = room >= 0 ? (int)(room / k) : 0;
         var lines = new List<RichText.Line>();
+        var ranges = new List<(int First, int Last)>();
+        var units = new List<int>();
+        int[] chars = System.Array.Empty<int>();
+        float[] advances = System.Array.Empty<float>(), widths = advances;
         float fontHeight = font.GetHeight(ramp), engineBaseline = TextNode.GodotBaseline(font, ramp);
         bool sized = false, formatted = false;
         for (int i = 0; i < text.Length && i < formats.Length; i++)
@@ -172,6 +177,41 @@ public sealed partial class TextPainter
             plain?.Dispose();
             return (asc + Math.Max(0, fontHeight - asc - desc) / 2 - engineBaseline) * k;
         }
+        // adds the text from start to end to a shaped paragraph, each run at its raster size or all at one size
+        void Shape(Rid rid, int start, int end, Godot.Collections.Array<Rid> faces, int all)
+        {
+            int runStart = start;
+            for (int i = start + 1; i <= end; i++)
+                if (i == end || SizeAt(i) != SizeAt(runStart) || ImageAt(i) != null || ImageAt(runStart) != null)
+                {
+                    if (ImageAt(runStart) is { } box)
+                    {
+                        ts.ShapedTextAddObject(rid, runStart, new Vector2(box.Advance / k, box.H / k), InlineAlignment.Center, 1);
+                        if (i == end) ts.ShapedTextAddString(rid, "\u200B", faces, all > 0 ? all : ramp, features, lang);
+                    }
+                    else ts.ShapedTextAddString(rid, i == end ? text.Substring(runStart, i - runStart) + "\u200B" : text.Substring(runStart, i - runStart),
+                        faces, all > 0 ? all : ShapeSize(SizeAt(runStart)), features, lang);
+                    runStart = i;
+                }
+            if (start == end) ts.ShapedTextAddString(rid, "\u200B", faces, all > 0 ? all : ShapeSize(SizeAt(Math.Min(end, text.Length - 1))), features, lang);
+        }
+        // the advance of each char of a shaped paragraph in field units, and their sum
+        float Advances(Rid rid, int all)
+        {
+            int count = units.Count - 1;
+            float sum = 0;
+            System.Array.Clear(advances, 0, count);
+            foreach (ref readonly var g in ShapedGlyphs.Read(ts, rid))
+            {
+                if (g.Start < 0 || g.Start >= count) continue;      // the mark that ends the paragraph
+                float size = SizeAt(units[g.Start]);
+                float by = ImageAt(units[g.Start]) is { } box ? box.Advance
+                    : all > 0 ? Whole(g.Advance * g.Repeat * size * 20 / all) / 20 : g.Advance * g.Repeat * size / ShapeSize(size);
+                advances[g.Start] += by;
+                sum += by;
+            }
+            return sum;
+        }
         float fieldAscent = ascRatio * style.Size, top = 0, bottom = 0, widest = 0, firstHeight = 0;
         for (int start = 0; start <= text.Length;)
         {
@@ -180,36 +220,35 @@ public sealed partial class TextPainter
             var rid = ts.CreateShapedText();
             ts.ShapedTextSetDirection(rid, TextServer.Direction.Ltr);
             // the engine counts code points, the formats UTF-16 units
-            var units = new List<int>();
+            units.Clear();
             for (int i = start; i < end; i += char.IsSurrogatePair(text, i) ? 2 : 1) units.Add(i);
             units.Add(end);
-            int runStart = start;
-            for (int i = start + 1; i <= end; i++)
-                if (i == end || SizeAt(i) != SizeAt(runStart) || ImageAt(i) != null || ImageAt(runStart) != null)
-                {
-                    if (ImageAt(runStart) is { } box)
-                    {
-                        ts.ShapedTextAddObject(rid, runStart, new Vector2(box.Advance / k, box.H / k), InlineAlignment.Center, 1);
-                        if (i == end) ts.ShapedTextAddString(rid, "\u200B", fontRids, ramp, features, lang);
-                    }
-                    else ts.ShapedTextAddString(rid, i == end ? text.Substring(runStart, i - runStart) + "\u200B" : text.Substring(runStart, i - runStart),
-                        fontRids, ShapeSize(SizeAt(runStart)), features, lang);
-                    runStart = i;
-                }
-            if (start == end) ts.ShapedTextAddString(rid, "\u200B", fontRids, ShapeSize(SizeAt(Math.Min(end, text.Length - 1))), features, lang);
+            Shape(rid, start, end, fontRids, 0);
 
-            var breaks = ts.ShapedTextGetLineBreaks(rid, pixels, 0, flags);
-            if (breaks.Length > 2 && room >= 0)
-                breaks = HangingSpaces.Fit(breaks, i => i < units.Count - 1 && text[units[i]] == ' ', (a, b) =>
-                {
-                    var sub = ts.ShapedTextSubstr(rid, a, b - a);
-                    double w = ts.ShapedTextGetSize(sub).X;
-                    ts.FreeRid(sub);
-                    return w;
-                }, pixels);
-            for (int b = 0; b + 1 < breaks.Length; b += 2)
+            ranges.Clear();
+            int count = units.Count - 1;
+            if (room < 0 || count == 0) ranges.Add((0, count));
+            else
             {
-                int from = units[Math.Min(breaks[b], units.Count - 1)], to = units[Math.Min(breaks[b + 1], units.Count - 1)];
+                if (chars.Length < count) (chars, advances, widths) = (new int[count * 2], new float[count * 2], new float[count * 2]);
+                for (int i = 0; i < count; i++) chars[i] = ImageAt(units[i]) != null ? 0 : text[units[i]];
+                // the advances at the raster size are rounded to a part of a pixel, over a line that adds up: a paragraph
+                // that may break is measured again in the font's own units, each advance rounded to a twip as the client does
+                if (Advances(rid, 0) > room - 2)
+                {
+                    using var plain = (Godot.Collections.Array)assets.FontFor(style.FontClass).GetRids();
+                    var big = ts.CreateShapedText();
+                    ts.ShapedTextSetDirection(big, TextServer.Direction.Ltr);
+                    Shape(big, start, end, new Godot.Collections.Array<Rid>(plain), Em);
+                    Advances(big, Em);
+                    ts.FreeRid(big);
+                }
+                for (int i = 0; i < count; i++) widths[i] = ImageAt(units[i]) is { } box ? box.W : advances[i];
+                LineWrap.Lines(chars.AsSpan(0, count), advances.AsSpan(0, count), widths.AsSpan(0, count), room, ranges);
+            }
+            foreach (var (first, last) in ranges)
+            {
+                int from = units[first], to = units[last];
                 // the line's height as the client takes it: its highest ascent and lowest descent, in twips
                 float asc = 0, desc = 0, lead = 0;
                 for (int i = from; i < to; i++)
@@ -226,7 +265,7 @@ public sealed partial class TextPainter
                 float height = Whole(asc + desc), advance = Whole(height + Whole(style.Leading is { } set ? set * 20 : lead));
 
                 glyphCount = 0;
-                var line = ts.ShapedTextSubstr(rid, breaks[b], breaks[b + 1] - breaks[b]);
+                var line = ts.ShapedTextSubstr(rid, first, last - first + (last == count ? 1 : 0));
                 float pen = 0, shown = 0;
                 foreach (ref readonly var g in ShapedGlyphs.Read(ts, line))
                 {

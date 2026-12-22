@@ -1455,6 +1455,40 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// has a move (m_vMove is not zero).</summary>
     public bool MouseMoving => MouseMode && mouseMove.Moving;
 
+    /// <summary>Whether a click there picks an npc, a portal or an object; false with the keyboard control.</summary>
+    public bool MousePicksAt(Vector2 at) => MouseMode && mouseMove.PicksAt(at);
+
+    /// <summary>A finger's drag on the free field, in pixels (the touch controls, not in the client). In the free camera and the
+    /// photo mode it is the mouse's move. In the follow camera it turns the view round the player and, when the drag is mostly
+    /// up or down, tilts it; the original follow camera has a fixed yaw, so the option for it can be off. The cameras a field,
+    /// a trigger or the house sets stay as they are.</summary>
+    public void TouchLook(float dx, float dy, float screenWidth)
+    {
+        int pct = Settings.CameraMouseSensitivity;
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending)
+        {
+            freeMouseX += Ms2.Formats.Options.CameraSensitivity.MouseDelta(dx, pct, false);
+            freeMouseY += Ms2.Formats.Options.CameraSensitivity.MouseDelta(dy, pct, Settings.CameraMouseInvertY);
+            return;
+        }
+        if (!TouchLookFree || screenWidth <= 0f) return;
+        float k = Mathf.Pi / screenWidth;
+        camYaw -= Ms2.Formats.Options.CameraSensitivity.MouseDelta(dx, pct, false) * k;
+        if (Mathf.Abs(dy) <= Mathf.Abs(dx)) return;
+        float pitch = zoom.Pitch ?? zoom.PitchOf(zoom.Distance);
+        zoom.Pitch = Mathf.Clamp(pitch + Ms2.Formats.Options.CameraSensitivity.MouseDelta(dy, pct, Settings.CameraMouseInvertY) * k, 0.15f, 1.57f);
+    }
+
+    /// <summary>Back to the field's own camera direction and tilt: the option that lets a finger turn it went off.</summary>
+    public void TouchLookBack()
+    {
+        camYaw = 0f;
+        zoom.Pitch = null;
+    }
+
+    /// <summary>The follow camera is on, so a finger may turn it.</summary>
+    public bool TouchLookFree => CameraModeType == World.TriggerCamera.Target && !homeCameraOn && homeCameraPending == null;
+
     /// <summary>CMouseController::SetEnabled (@0x140ad20f0, unit_140ad1860_mousecontroller.cpp:409-421; called from
     /// gameoptionstruct.cpp:1321-1328): toggles click-to-move on the active field, then puts the fov of the new mode's
     /// fov step on the camera when it differs (FUN_141bcfc50, FUN_140ad4b40, FUN_140ad4ff0).</summary>

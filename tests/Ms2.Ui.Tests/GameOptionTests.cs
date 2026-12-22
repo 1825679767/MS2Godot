@@ -1683,8 +1683,8 @@ public class GameOptionTests
         });
         var d = host.Dialog;
         var tabs = (AsArray)h.Get(h.Entity, "m_tabInstance");
-        // Game 5 + 9 own, Graphics 1 + 3 own, Sound + Output, Gamepad Settings + the client's 4 input pages
-        Assert.That(tabs.Items.Select(g => ((AsArray)g).Items.Count), Is.EqualTo(new[] { 14, 4, 2, 5, 1, 1, 1 }));
+        // Game 5 + 9 own, Graphics 1 + 3 own, Sound + Output, Gamepad Settings + the client's 4 input pages + Touch
+        Assert.That(tabs.Items.Select(g => ((AsArray)g).Items.Count), Is.EqualTo(new[] { 14, 4, 2, 6, 1, 1, 1 }));
         int outputAt = d.MovieIndexOf(output);
         Assert.That(outputAt, Is.EqualTo(d.MovieIndex(7) + 1), "Output follows Sound");
         Assert.That(d.GetPageByIndex(outputAt), Is.SameAs(output));

@@ -24,7 +24,7 @@ public static class ItemTooltipSpot
         bool above = !compare && TooltipPlacement.AboveOwner(align);
         int side = compare || align == NoAlign ? RightFirst : align;
         if (above) x = owner.X;
-        else if (side == RightFirst) x = right + w <= stageW ? right : left;
+        else if (side == RightFirst) x = right + w > stageW && left >= 0 ? left : right;     // with room on neither side it ends at the right edge
         else if (side == LeftFirst) x = left >= 0 ? left : right;
         else x = left;
         x = Math.Floor(Math.Clamp(x, 0, Math.Max(0, stageW - w)));

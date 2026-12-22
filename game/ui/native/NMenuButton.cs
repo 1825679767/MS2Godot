@@ -86,7 +86,7 @@ public partial class NMenuButton : Control
     {
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         if (mb.Pressed) SetState("down");
-        else { SetState("over"); if (Items.Count == 0) EmitSignal(SignalName.Menu, LayerName); }
+        else { SetState("over"); if (Items.Count == 0 && !mb.Canceled) EmitSignal(SignalName.Menu, LayerName); }
         AcceptEvent();
     }
 

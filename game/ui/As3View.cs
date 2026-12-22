@@ -1217,6 +1217,32 @@ public partial class As3View : Node2D
         return false;
     }
 
+    /// <summary>The highest <see cref="Ms2.Ui.CommonDepth"/> layer of the movies whose shapes are at the point, tested there and not
+    /// at the last mouse sample (a finger that lands gives no move before it); int.MaxValue for a movie with no dialog layer, -1
+    /// when no movie is there.</summary>
+    public static int TopLayerAt(Viewport vp, Vector2 at)
+    {
+        bool photoMode = Ms2.Ui.InputBlock.PhotoModeActive;
+        int top = -1;
+        foreach (var v in inTree)
+        {
+            if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
+            int layer = v.GetParent() is MovieDialog d ? d.TouchLayer : int.MaxValue;
+            if (layer > top && v.HitsShapesAt(at)) top = layer;
+        }
+        return top;
+    }
+
+    /// <summary>How many windows are up in <paramref name="vp"/> (<see cref="Ms2.Ui.Touch.TouchRoute.IsWindow"/>): the touch
+    /// controls let go of every finger when one opens. 0 B.</summary>
+    public static int WindowsIn(Viewport vp)
+    {
+        int n = 0;
+        foreach (var v in inTree)
+            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
+        return n;
+    }
+
     static ulong mouseFrame = ulong.MaxValue;
     static Viewport mouseViewport;
     static Vector2 mousePosition;
@@ -1800,6 +1826,7 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
+                if (mb.Canceled && !mb.Pressed) { ReleaseIfHeldCovered(mb); return; }    // a lost finger: let go, no click
                 bool shown = ViewShown();
                 bool inClip = InClip(mb.Position);
                 bool occluded = shown && inClip && CoveredAt(vp, mb.Position, higherLayerOnly: true);
