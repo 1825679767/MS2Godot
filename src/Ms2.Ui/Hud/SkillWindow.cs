@@ -38,12 +38,12 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     /// <summary>The tree and its left column, that the slots stand on.</summary>
     static readonly double[] RankY = { 114, 251 };
 
-    // plain arrays and no lists of own structs: a release build does not hold those lists' code and would compile it at the first open
+    // plain arrays and no lists of own structs or tables of numbers: a release build does not hold their code and would compile it at the first open
     long[] tabIds = [];
     string[] tabNames = [];
     SkillSlotInfo[] skills = new SkillSlotInfo[32];
-    readonly Dictionary<uint, string> marks = new();                // only the ones that are on
-    readonly Dictionary<uint, int> effects = new();
+    string[] marks = new string[32];                                // a skill's needed-skill mark, null while it is off
+    int[] effects = new int[32];                                    // how often its level change light played
     SkillDirty dirty;
     ulong dirtySkills;
     double mouseX, mouseY, pressX, pressY;
@@ -99,9 +99,9 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public double AddTabX => TabX + TabStep * TabCount;
     public SkillSlotLook Look(int i) => LookAt?.Invoke(skills[i].Index) ?? default;
     /// <summary>The needed-skill mark's text, null without one.</summary>
-    public string Mark(uint skill) => marks.GetValueOrDefault(skill);
+    public string Mark(uint skill) => IndexOf(skill) is >= 0 and var i ? marks[i] : null;
     /// <summary>How often the level change light of a skill played.</summary>
-    public int Effect(uint skill) => effects.GetValueOrDefault(skill);
+    public int Effect(uint skill) => IndexOf(skill) is >= 0 and var i ? effects[i] : 0;
 
     public int IndexOf(uint skill)
     {
@@ -199,8 +199,8 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public void ResetTree()
     {
         SkillCount = 0;
-        marks.Clear();
-        effects.Clear();
+        Array.Clear(marks);
+        Array.Clear(effects);
         dirtySkills = 0;
         Mark(SkillDirty.Tree);
         if (Pressed.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next) SetPressed(default);
@@ -227,6 +227,8 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
             var more = new SkillSlotInfo[SkillCount * 2];
             for (int n = 0; n < SkillCount; n++) more[n] = skills[n];
             skills = more;
+            Array.Resize(ref marks, more.Length);
+            Array.Resize(ref effects, more.Length);
         }
         skills[SkillCount++] = Read(skill);
         Mark(SkillDirty.Tree);
@@ -254,16 +256,15 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     {
         int i = IndexOf(skill);
         if (i < 0) return;
-        effects[skill] = Effect(skill) + 1;
+        effects[i]++;
         MarkSkill(i);
     }
 
     public void RequireEffect(uint skill, bool on, string text)
     {
         int i = IndexOf(skill);
-        if (i < 0 || !on && Mark(skill) == null) return;
-        if (on) marks[skill] = Ms2.Formats.Options.OptionSearch.PlainText(text) ?? "";
-        else marks.Remove(skill);
+        if (i < 0 || !on && marks[i] == null) return;
+        marks[i] = on ? Ms2.Formats.Options.OptionSearch.PlainText(text) ?? "" : null;
         MarkSkill(i);
     }
 
