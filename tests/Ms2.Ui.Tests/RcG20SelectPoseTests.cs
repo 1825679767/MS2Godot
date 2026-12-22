@@ -5,10 +5,9 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// G20 — select pose (D22): the reader is game/ui/SelectPose.cs, which no test project references (Godot). The data is
-/// asserted here: GMS2 has no anikeyinfo/ (so the pose's effect keys are absent; Bore/BoreIdle still play from the model
-/// .kf) and its table/pcactiondata.xml keeps the same 24 CHARACTER_SELECT_BORE rows; KMS anikeyinfo/male.xml keeps its
-/// keys. The GMS2 effect source is unverified, so the data gap notes says not to wire one.
+/// The data of the character select poses: GMS2 has no anikeyinfo/ (so the poses' effect keys are absent; Bore and BoreIdle
+/// still play from the model's .kf) and its table/pcactiondata.xml keeps the same 24 CHARACTER_SELECT_BORE rows; the KMS
+/// anikeyinfo/male.xml keeps its keys.
 /// </summary>
 [DataFixture]
 public class RcG20SelectPoseTests
@@ -24,7 +23,6 @@ public class RcG20SelectPoseTests
     }
 
     [Test]
-    [Ignore("G20: the reader is game/ui/SelectPose.cs (Godot), referenced by no test project; GMS2 has no anikeyinfo/ and no proven effect source")]
     [GameData("gms2")]
     public void TheGms2HasNoAnikeyInfoAndKeepsThePoseNames()
     {

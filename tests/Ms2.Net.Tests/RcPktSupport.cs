@@ -140,13 +140,6 @@ static class RcPkt
         return false;
     }
 
-    public static int Count(object o)
-    {
-        if (o is ICollection c) return c.Count;
-        if (o is IEnumerable e) { int n = 0; foreach (var _ in e) n++; return n; }
-        return (int)MemberAny(o, "Count", "Length");
-    }
-
     /// <summary>The reader returned the wrong row kind (for example UgcOther or CinematicPacket.Other).</summary>
     public static void NotType(object o, string name, string layout)
     {
