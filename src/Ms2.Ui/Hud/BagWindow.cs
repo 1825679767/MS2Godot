@@ -192,7 +192,8 @@ public sealed class BagWindow : IBagWindow
 
     /// <summary>The bag slot at a place of the shown page, -1 past the bag's end.</summary>
     public int SlotAt(int shown) { int i = FirstRow * Columns + shown; return i < SlotCount ? i : -1; }
-    int ShownOf(int slot) { int i = slot - FirstRow * Columns; return i is >= 0 and < ShownSlots && slot < SlotCount ? i : -1; }
+    /// <summary>The place of a slot among the shown ones, -1 when it is scrolled out.</summary>
+    public int ShownOf(int slot) { int i = slot - FirstRow * Columns; return i is >= 0 and < ShownSlots && slot < SlotCount ? i : -1; }
     /// <summary>The place in the window of a shown slot.</summary>
     public (double X, double Y) SlotPlace(int shown) => (SlotLeft + shown % Columns * SlotStep, SlotTop + shown / Columns * SlotStep);
     /// <summary>The first slot's place. The client's data sets differ by a pixel here, so the drawing sets it from the layout it draws.</summary>

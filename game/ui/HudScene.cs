@@ -1758,9 +1758,10 @@ public partial class HudScene : Node, IUiStageHost
                 d?.HasCubeTextureMesh ?? false, it is { HasUgc: true, Ugc.Uid: not 0 },
                 !(it.ExpiryTime > 0 && it.ExpiryTime <= now)));      // FUN_140528980: not expired
         }
+        guideInventory.Items = guideItems;
+        if (NativeBag is { } bag) { guideInventory.ScrollPage = bag.FirstRow; return guideInventory; }
         var host = inventoryMovie.Host;
         var list = host.Child("m_itemBagEx");
-        guideInventory.Items = guideItems;
         guideInventory.ScrollPage = list == null ? 0 : (int)Rt.ToNumber(host.Get(list, "scrollPosition"));
         return guideInventory;
     }
@@ -1783,6 +1784,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inv.Tabs.Count; i++)
             if (string.Equals(inv.Tabs[i].Name, name, StringComparison.Ordinal)) { index = i; break; }
         if (index < 0) return null;
+        if (NativeBag != null) return (Ms2.Ui.Hud.BagWindow.TabX, Ms2.Ui.Hud.BagWindow.TabY, 0, index * Ms2.Ui.Hud.BagWindow.TabStep);
         var host = inventoryMovie.Host;
         var bar = host.Child("m_tab");
         if (bar == null) return null;
