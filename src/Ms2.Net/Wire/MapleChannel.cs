@@ -126,23 +126,33 @@ public sealed class MapleChannel {
     /// <summary>CGameSocket::FUN_1412672d0 (@0x1412672d0, gamesocket.cpp:405-412): raised when ResponseKey resets m_sequence and m_out.</summary>
     public event Action SequenceReset;
 
-    /// <summary>Encrypts and sends one packet. Callable from several threads: the iv advances per frame, so encrypt and write stay in order.</summary>
+    /// <summary>
+    /// Encrypts and sends one packet. Callable from several threads: the iv advances per frame, so encrypt and write stay in order.
+    /// A write that fails does not end the round: COutPacketBuffer::FUN_140208960 (clientreconnectionstructs.cpp:71-87) numbers and
+    /// copies every held packet and then this one, whatever the socket's send did, so the reconnect resends them all. The error is
+    /// thrown once they are kept; nothing more is written to the dead socket.
+    /// </summary>
     public async Task SendAsync(Outbound op, Action<ByteWriter> body = null, CancellationToken ct = default) {
         var w = new ByteWriter();
         ushort type = (ushort) Profile.Number(op);
         w.WriteShort((short) type);
         body?.Invoke(w);
         await sendLock.WaitAsync(ct);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo lost = null;
         try {
             foreach (var (pt, pb) in Out.TakePending()) {   // FUN_140208960: the packets held while the socket was down go first, each numbered and copied as it is sent
                 var pw = new ByteWriter();
                 pw.WriteShort((short) pt);
                 pw.WriteBytes(pb);
                 Out.Capture(pt, pb);
-                var pe = enc.Encrypt(pw);
-                await stream.WriteAsync(pe.Buffer.AsMemory(0, pe.Length), ct);
+                if (lost != null) continue;
+                try {
+                    var pe = enc.Encrypt(pw);
+                    await stream.WriteAsync(pe.Buffer.AsMemory(0, pe.Length), ct);
+                } catch (Exception x) { lost = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(x); }
             }
             Out.Capture(type, w.Buffer.AsSpan(2, w.Length - 2));   // numbered and copied (only when kept) as it is sent
+            lost?.Throw();
             var e = enc.Encrypt(w);
             await stream.WriteAsync(e.Buffer.AsMemory(0, e.Length), ct);
             await stream.FlushAsync(ct);
