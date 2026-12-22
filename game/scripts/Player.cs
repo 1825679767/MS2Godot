@@ -467,7 +467,7 @@ public partial class Player : CharacterBody3D
     }
 
     /// <summary>PCBase::CalcMoveDirection (@0x141674a10, pcbase.cpp:2828-2840): input y along the camera's flat forward, x along its side, unit length (zero when PCBase::vfunc_67 gives a zero flat direction).</summary>
-    Vector3 WorldDir(Vector2 input)
+    public Vector3 WorldDir(Vector2 input)
     {
         if (input == Vector2.Zero || !CameraYawValid) return Vector3.Zero;
         var (x, z) = Ms2.Net.CameraMath.MoveWorldDir(CameraYaw, input.X, input.Y);

@@ -313,6 +313,20 @@ public class TouchControlsTests
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotUse, TouchButton.Slot2, 1, 0, 0) }));
     }
 
+    /// <summary>The chain is the first page's: the same place holds its own slot on page 2, and a flick out from it uses that.</summary>
+    [Test]
+    public void TheChainPlaceHoldsItsOwnSlotOnTheOtherPages()
+    {
+        reader.ChainPlace = 1;
+        var (ox, oy) = Out(TouchButton.Slot2);
+        Assert.That(Swipe(TouchButton.Slot2, ox * 8, oy * 8, 120)[0].Slot, Is.EqualTo(TouchReader.SlotOf(1, 1)));
+        reader.TurnPage(1, 200);
+        var (x, y) = At(TouchButton.Slot2);
+        reader.Down(1, x, y, 300);
+        reader.Tick(300 + TouchReader.HoldMs);
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, TouchReader.SlotOf(1, 1), 0, 0) }));
+    }
+
     // ---- several fingers ----
 
     [Test]

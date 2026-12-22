@@ -67,7 +67,8 @@ public sealed class TouchReader
     public TouchLayout Layout { get; }
     /// <summary>How each quick slot reads a finger; the host fills it when the slots change.</summary>
     public readonly TouchUse[] Uses = new TouchUse[TouchLayout.Slots];
-    /// <summary>The arc place whose press runs the chain, -1 for none. It reads as <see cref="TouchUse.Once"/> on every page.</summary>
+    /// <summary>The first page's arc place whose press runs the chain, -1 for none (a use of that slot is the chain's). It reads as
+    /// <see cref="TouchUse.Once"/>; the other pages show their own slots there.</summary>
     public int ChainPlace = -1;
     /// <summary>Keep the page shown instead of going back to the first after a cast or <see cref="PageMs"/>.</summary>
     public bool KeepPage;
@@ -145,7 +146,7 @@ public sealed class TouchReader
     }
 
     TouchUse UseOf(int slot, TouchButton b) =>
-        slot < 0 ? TouchUse.Empty : (int)b == ChainPlace ? TouchUse.Once : Uses[slot];
+        slot < 0 ? TouchUse.Empty : slot == ChainPlace ? TouchUse.Once : Uses[slot];
 
     static bool ActsOnLift(TouchButton b) => b is TouchButton.Item1 or TouchButton.Item2 or TouchButton.NextTarget or TouchButton.Page;
 
@@ -321,7 +322,7 @@ public sealed class TouchReader
                 int flick = FlickOf(f);
                 if (flick is 2 or -2) { TurnPage(flick / 2, now); break; }
                 int slot = SlotOf((int)f.Button, flick > 0 ? 1 : 2);
-                if ((int)f.Button != ChainPlace && UseOf(slot, f.Button) != TouchUse.Empty) Use(f.Button, slot, 0f, 0f);
+                if (UseOf(slot, f.Button) != TouchUse.Empty) Use(f.Button, slot, 0f, 0f);
                 break;
             case Phase.Wait or Phase.Drag:
                 if (use != TouchUse.Empty) Use(f.Button, f.Slot, 0f, 0f);

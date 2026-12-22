@@ -1,0 +1,34 @@
+namespace Ms2.Ui.Touch;
+
+/// <summary>Whose a finger is, decided once where it lands.</summary>
+public enum TouchOwner : byte
+{
+    None,
+    /// <summary>The touch controls': a button, the stick, the camera, a tap on the field.</summary>
+    Controls,
+    /// <summary>A window's or a HUD piece's: it acts as the mouse there.</summary>
+    Ui,
+    /// <summary>On a HUD piece where the stick may start: a drag is the stick, a tap is the piece's click.</summary>
+    Either,
+}
+
+/// <summary>Port extension, not in the client: which of the touch controls and the client's own movies gets a finger.</summary>
+public static class TouchRoute
+{
+    /// <summary>A movie layer (<see cref="CommonDepth"/>) with windows, which get a finger before the controls; the other layers
+    /// are the HUD's own pieces, notices and tips.</summary>
+    public static bool IsWindow(int layer) =>
+        layer == CommonDepth.Scene || (layer >= CommonDepth.Dialog && layer is not (CommonDepth.HeadUpDisplay or CommonDepth.SystemText
+            or CommonDepth.Tooltip or CommonDepth.TopLayerNotify));
+
+    /// <param name="topLayer">The topmost movie's layer under the finger, -1 with none.</param>
+    /// <param name="control">An engine control (a text field, a native window) lies under it.</param>
+    /// <param name="button">A shown button of the controls lies under it.</param>
+    /// <param name="stick">The stick can start there and no finger is on it.</param>
+    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick)
+    {
+        if (control || IsWindow(topLayer)) return TouchOwner.Ui;
+        if (topLayer < 0 || button) return TouchOwner.Controls;
+        return stick ? TouchOwner.Either : TouchOwner.Ui;
+    }
+}

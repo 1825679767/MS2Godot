@@ -195,16 +195,21 @@ public partial class Player : ISkillMotionOwner
     /// keys, else the click move. Both are turned around while the own buffs confuse (m_dir at :486-488, GetMoveDirection at
     /// :380-381; <see cref="Ms2.Ui.ConfusionMove"/>).
     /// </summary>
-    public Vector3 CastAimDirection()
+    public Vector3 CastAimDirection() => CastAimDirection(Vector2.Zero);
+
+    /// <summary><see cref="CastAimDirection()"/>, with <paramref name="drag"/> (x right, y forward; not in the client) in the place
+    /// of the move keys when it is not zero: a skill button dragged on the touch screen aims its cast while the stick walks on.</summary>
+    public Vector3 CastAimDirection(Vector2 drag)
     {
         if (Ms2.Ui.InputBlock.SceneHeld) return Vector3.Zero;
-        var keys = ScriptDriven ? scriptKeys : MoveInput.Read().Move;
+        bool dragged = drag != Vector2.Zero;
+        var keys = dragged ? drag : ScriptDriven ? scriptKeys : MoveInput.Read().Move;
         // the client's UpdateMoveDirection runs first in the cast's frame (unit_141682f80.cpp:454-490): a diagonal let go
         // on this frame is held (m_moving) while its timer still runs at this frame's time, so the hold left after the
         // last step less the coming frame's delta (the last step's, as the frames are paced; the cast comes from an
         // input event, before the frame's step). A hold of last frame cleared by a released key reads 0 here.
         // the held diagonal is the one the step took from the turned input (Ms2.Ui.ConfusionMove.AimInput)
-        var aim = Ms2.Ui.ConfusionMove.AimInput(new(keys.X, keys.Y), diagHold - lastStepDt > 0, new(diagDir.X, diagDir.Y),
+        var aim = Ms2.Ui.ConfusionMove.AimInput(new(keys.X, keys.Y), !dragged && diagHold - lastStepDt > 0, new(diagDir.X, diagDir.Y),
                                                 new(MouseInput.X, MouseInput.Y), Ms2.Ui.ConfusionMove.Own());
         return WorldDir(new Vector2(aim.X, aim.Y));
     }

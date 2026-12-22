@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using Ms2.Ui;
+using Ms2.Ui.ChatEmoticons;
+using Ms2.Ui.Skills;
+using Ms2.Ui.Touch;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>What the touch controls show and do for one quick slot; filled by HudScene.Touch when the slot changes.</summary>
+public sealed class TouchSlot
+{
+    public int SkillId, ItemId;
+    public long ItemUid;
+    public uint Effective;
+    public int Level;
+    public bool Empty = true, IsItem;
+    public TouchSkill Skill;
+    public Texture2D Icon;
+    /// <summary>The item count or the charges left, -1 for neither.</summary>
+    public int Count = -1;
+    public SlotDisableReason Reason;
+    public float Cool, CoolTotal;
+}
+
+/// <summary>A canvas item whose picture is drawn by its owner.</summary>
+public sealed partial class TouchPaint : Node2D
+{
+    readonly Action draw;
+    public TouchPaint(string name, Action draw) { Name = name; this.draw = draw; }
+    public override void _Draw() => draw();
+}
+
+/// <summary>
+/// Port extension, not in the client: the touch controls' picture (HudScene.Touch) in three canvas items, each drawn only when
+/// what it shows changes: the buttons, the cooldowns over them, and what follows a finger (the stick, the aim, the cancel mark,
+/// the target's ring). No node per button and no allocation in a frame.
+/// </summary>
+public sealed partial class TouchView : Node2D
+{
+    static readonly Color Disc = new(0.03f, 0.04f, 0.07f, 0.72f);
+    static readonly Color Rim = new(0.62f, 0.55f, 0.40f, 0.85f);
+    static readonly Color EmptyRim = new(0.45f, 0.45f, 0.50f, 0.55f);
+    static readonly Color Gold = new(1.00f, 0.84f, 0.38f, 1.00f);
+    static readonly Color Glow = new(1.00f, 0.78f, 0.25f, 0.35f);
+    static readonly Color Glyph = new(0.92f, 0.88f, 0.76f, 0.95f);
+    static readonly Color Shade = new(0f, 0f, 0f, 0.62f);
+    static readonly Color Shadow = new(0f, 0f, 0f, 0.90f);
+    static readonly Color White = new(1f, 1f, 1f, 1f);
+    static readonly Color Gray = new(0.38f, 0.38f, 0.42f, 1f);
+    static readonly Color CancelRed = new(0.90f, 0.28f, 0.22f, 0.95f);
+    static readonly Color AimFill = new(0.45f, 0.80f, 1.00f, 0.90f);
+    static readonly Color TargetRed = new(1.00f, 0.36f, 0.24f, 0.95f);
+
+    const int RoundPoints = 28;
+    /// <summary>The aim arrow's length in the field for a skill with no fixed landing spot.</summary>
+    const float ArrowLength = 300f;
+
+    static readonly string[] Numbers = new string[1000];
+    static string NumberText(int n) => Numbers[Math.Clamp(n, 0, 999)] ??= Math.Clamp(n, 0, 999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static readonly string[] PageTexts = { "1/3", "2/3", "3/3" };
+
+    readonly TouchLayout layout;
+    readonly TouchReader reader;
+    readonly TouchSlot[] slots;
+    readonly UiAssets assets;
+    readonly Dictionary<string, Texture2D> icons = new();
+    readonly TouchPaint cool, live;
+    readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
+    readonly Vector2[] tri = new Vector2[3];
+    readonly Color[] one = new Color[1];
+    readonly int[] coolDrawn = new int[TouchLayout.Buttons];
+    Font font;
+    int drawnLayout = -1, drawnReader = -1, drawnSlots = -1, drawnPressed = -1, liveReader = -1, liveStick = -1;
+    bool liveWorld;
+
+    /// <summary>The quick slots of the dash and the two small buttons, -1 for none; the slot the chain place shows.</summary>
+    public int DashSlot = -1, ChainSlot = -1;
+    public readonly int[] ItemSlot = { -1, -1 };
+    /// <summary>What the interact button would do now.</summary>
+    public string InteractText = "";
+    /// <summary>Goes up when a slot or one of the fields above changed.</summary>
+    public int SlotVersion;
+
+    /// <summary>The field's camera, the own player's feet and the marked target's, for the frame.</summary>
+    public Camera3D Camera;
+    public Vector3 PlayerAt, TargetAt, AimDirection;
+    public float TargetRadius;
+    public bool HasTarget;
+
+    public TouchView(TouchLayout layout, TouchReader reader, TouchSlot[] slots, UiAssets assets)
+    {
+        (this.layout, this.reader, this.slots, this.assets) = (layout, reader, slots, assets);
+        Name = "TouchView";
+        for (int i = 0; i < RoundPoints; i++)
+        {
+            float a = Mathf.Tau * i / RoundPoints;
+            unit[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            uvs[i] = new Vector2(0.5f, 0.5f) + unit[i] * 0.5f;
+        }
+        AddChild(cool = new TouchPaint("Cooldowns", DrawCooldowns));
+        AddChild(live = new TouchPaint("Live", DrawLive));
+    }
+
+    public override void _EnterTree() => font = UiAssets.ControlFont(ThemeDB.FallbackFont);
+
+    public Texture2D IconOf(string path)
+    {
+        if (assets == null || string.IsNullOrEmpty(path)) return null;
+        if (!icons.TryGetValue(path, out var tex) || (tex != null && !IsInstanceValid(tex)))
+            icons[path] = tex = assets.ImageFile(ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(path)));
+        return tex;
+    }
+
+    /// <summary>The quick slot a button shows now, -1 for none.</summary>
+    public int SlotOn(TouchButton b)
+    {
+        if (b is >= TouchButton.Slot1 and <= TouchButton.Slot8)
+        {
+            int s = TouchReader.SlotOf((int)b, reader.Page);
+            return s >= 0 && s == reader.ChainPlace && ChainSlot >= 0 ? ChainSlot : s;
+        }
+        return b switch { TouchButton.Dash => DashSlot, TouchButton.Item1 => ItemSlot[0], TouchButton.Item2 => ItemSlot[1], _ => -1 };
+    }
+
+    /// <summary>Once a frame while the controls are up: redraws the items whose content changed.</summary>
+    public void Sync()
+    {
+        int pressed = 0;
+        for (int i = 0; i < TouchLayout.Buttons; i++) if (reader.Pressed((TouchButton)i)) pressed |= 1 << i;
+        bool all = layout.Version != drawnLayout;
+        if (all || reader.Version != drawnReader || SlotVersion != drawnSlots || pressed != drawnPressed)
+        {
+            (drawnLayout, drawnReader, drawnSlots, drawnPressed) = (layout.Version, reader.Version, SlotVersion, pressed);
+            QueueRedraw();
+        }
+        bool coolChanged = all;
+        for (int i = 0; i < TouchLayout.Buttons; i++)
+        {
+            int c = CoolState((TouchButton)i);
+            if (c == coolDrawn[i]) continue;
+            coolDrawn[i] = c;
+            coolChanged = true;
+        }
+        if (coolChanged) cool.QueueRedraw();
+        bool world = HasTarget || reader.CanCancel;     // follows the camera and the player
+        if (all || world || liveWorld || reader.StickVersion != liveStick || reader.Version != liveReader)
+        {
+            (liveWorld, liveStick, liveReader) = (world, reader.StickVersion, reader.Version);
+            live.QueueRedraw();
+        }
+    }
+
+    /// <summary>A button's cooldown as drawn: the slot, the sweep in 1/90 and the seconds shown; 0 for none.</summary>
+    int CoolState(TouchButton b)
+    {
+        int s = layout.Shown(b) ? SlotOn(b) : -1;
+        if (s < 0 || slots[s].Empty || slots[s].Cool <= 0f) return 0;
+        var t = slots[s];
+        int sweep = t.CoolTotal > 0f ? (int)(Math.Clamp(t.Cool / t.CoolTotal, 0f, 1f) * 90f) : 90;
+        return (s + 1) << 20 | sweep << 12 | Math.Min(999, (int)Math.Ceiling(t.Cool));
+    }
+
+    Vector2 At(TouchButton b) => new(layout.X(b), layout.Y(b));
+
+    // ---- the buttons ----
+
+    public override void _Draw()
+    {
+        for (int i = 0; i < TouchLayout.Buttons; i++)
+        {
+            var b = (TouchButton)i;
+            if (b == TouchButton.Cancel || !layout.Shown(b)) continue;
+            var c = At(b);
+            float r = layout.Radius(b), line = Mathf.Max(1f, r * 0.06f);
+            bool down = (drawnPressed & 1 << i) != 0;
+            if (down) DrawCircle(c, r * 1.12f, Glow);
+            DrawCircle(c, r, Disc);
+            int s = SlotOn(b);
+            bool empty = b <= TouchButton.Slot8 && (s < 0 || slots[s].Empty);
+            if (s >= 0 && !slots[s].Empty) DrawSlot(slots[s], c, r);
+            else if (!empty) DrawGlyph(b, c, r);
+            DrawArc(c, r, 0f, Mathf.Tau, 40, down ? Gold : empty ? EmptyRim : Rim, line, true);
+            if (b <= TouchButton.Slot8 && s >= 0 && s == ChainSlot && reader.Page == 0 && (int)b == reader.ChainPlace)
+                DrawArc(c, r * 0.90f, 0f, Mathf.Tau, 40, Gold, line, true);
+        }
+        if (layout.Shown(TouchButton.Interact) && InteractText.Length > 0)
+        {
+            float r = layout.Radius(TouchButton.Interact), w = layout.PxPerMm * 34f;
+            Text(this, InteractText, At(TouchButton.Interact) + new Vector2(-w * 0.5f, -r * 1.35f), w, layout.PxPerMm * 2.4f, White);
+        }
+    }
+
+    void DrawSlot(TouchSlot t, Vector2 c, float r)
+    {
+        var tint = t.Reason is SlotDisableReason.None or SlotDisableReason.Cooldown ? White : Gray;
+        if (t.Icon != null && IsInstanceValid(t.Icon))
+        {
+            for (int i = 0; i < RoundPoints; i++) round[i] = c + unit[i] * (r * 0.92f);
+            one[0] = tint;
+            DrawPolygon(round, one, uvs, t.Icon);
+        }
+        if (t.Count >= 0)
+            Text(this, NumberText(t.Count), c + new Vector2(0f, r * 0.92f), r, r * 0.52f, White);
+    }
+
+    void DrawGlyph(TouchButton b, Vector2 c, float r)
+    {
+        float w = Mathf.Max(1.5f, r * 0.12f), g = r * 0.5f;
+        switch (b)
+        {
+            case TouchButton.Attack:        // a sword
+                DrawLine(c + new Vector2(-g, g), c + new Vector2(g, -g), Glyph, w * 1.4f, true);
+                DrawLine(c + new Vector2(-g * 0.85f, 0f), c + new Vector2(0f, g * 0.85f), Glyph, w, true);
+                break;
+            case TouchButton.Jump:          // two chevrons up
+                Chevron(c + new Vector2(0f, -g * 0.35f), g, w);
+                Chevron(c + new Vector2(0f, g * 0.45f), g, w);
+                break;
+            case TouchButton.Interact:      // an open palm: a ring with a dot
+                DrawArc(c, g, 0f, Mathf.Tau, 32, Glyph, w, true);
+                DrawCircle(c, g * 0.38f, Glyph);
+                break;
+            case TouchButton.NextTarget:    // a cross hair
+                DrawArc(c, g * 0.75f, 0f, Mathf.Tau, 32, Glyph, w, true);
+                DrawLine(c + new Vector2(-g * 1.2f, 0f), c + new Vector2(-g * 0.35f, 0f), Glyph, w, true);
+                DrawLine(c + new Vector2(g * 0.35f, 0f), c + new Vector2(g * 1.2f, 0f), Glyph, w, true);
+                DrawLine(c + new Vector2(0f, -g * 1.2f), c + new Vector2(0f, -g * 0.35f), Glyph, w, true);
+                DrawLine(c + new Vector2(0f, g * 0.35f), c + new Vector2(0f, g * 1.2f), Glyph, w, true);
+                break;
+            case TouchButton.Page:
+                Text(this, PageTexts[Math.Clamp(reader.Page, 0, 2)], c + new Vector2(-r, r * 0.28f), r * 2f, r * 0.8f, reader.Page == 0 ? Glyph : Gold);
+                break;
+        }
+    }
+
+    void Chevron(Vector2 c, float g, float w)
+    {
+        DrawLine(c + new Vector2(-g, g * 0.4f), c + new Vector2(0f, -g * 0.4f), Glyph, w, true);
+        DrawLine(c + new Vector2(0f, -g * 0.4f), c + new Vector2(g, g * 0.4f), Glyph, w, true);
+    }
+
+    // ---- the cooldowns ----
+
+    void DrawCooldowns()
+    {
+        for (int i = 0; i < TouchLayout.Buttons; i++)
+        {
+            int state = coolDrawn[i];
+            if (state == 0) continue;
+            var c = At((TouchButton)i);
+            float r = layout.Radius((TouchButton)i) * 0.92f, left = (state >> 12 & 0xff) / 90f;
+            // the dark part is what is left, and shrinks clockwise from the top
+            if (left > 0f) cool.DrawArc(c, r * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * (1f - left), Mathf.Pi * 1.5f, 40, Shade, r);
+            Text(cool, NumberText(state & 0xfff), c + new Vector2(-r, r * 0.32f), r * 2f, r * 0.9f, White);
+        }
+    }
+
+    // ---- what follows a finger ----
+
+    void DrawLive()
+    {
+        if (HasTarget) DrawGroundRing(TargetAt, TargetRadius, TargetRed);
+        if (reader.CanCancel) DrawAim();
+        if (reader.StickHeld)
+        {
+            var c = new Vector2(reader.StickBaseX, reader.StickBaseY);
+            float r = layout.StickRadius;
+            live.DrawCircle(c, r, new Color(Disc, 0.40f));
+            live.DrawArc(c, r, 0f, Mathf.Tau, 48, Rim, Mathf.Max(1f, r * 0.04f), true);
+            var knob = c + new Vector2(reader.StickX, -reader.StickY) * (reader.StickLean * r);
+            live.DrawCircle(knob, r * 0.42f, new Color(Glyph, 0.80f));
+        }
+        if (!reader.CanCancel) return;
+        var at = At(TouchButton.Cancel);
+        float cr = layout.Radius(TouchButton.Cancel) * (reader.OnCancel ? 1.15f : 1f), g = cr * 0.42f, w = Mathf.Max(1.5f, cr * 0.12f);
+        live.DrawCircle(at, cr, reader.OnCancel ? CancelRed : Disc);
+        live.DrawArc(at, cr, 0f, Mathf.Tau, 40, CancelRed, w, true);
+        live.DrawLine(at + new Vector2(-g, -g), at + new Vector2(g, g), White, w, true);
+        live.DrawLine(at + new Vector2(-g, g), at + new Vector2(g, -g), White, w, true);
+    }
+
+    /// <summary>The held slot's aim in the field: an arrow in the direction, and for a skill that lands ahead of the caster the
+    /// circle at its landing spot.</summary>
+    void DrawAim()
+    {
+        if (reader.OnCancel || reader.AimSlot < 0 || AimDirection == Vector3.Zero || Camera == null) return;
+        var t = slots[reader.AimSlot];
+        if (t.Empty || t.IsItem) return;
+        bool ground = t.Skill.Aim == TouchAim.Ground && t.Skill.Ahead > 0f;
+        var tip = PlayerAt + AimDirection * (ground ? t.Skill.Ahead : ArrowLength);
+        if (ground) DrawGroundRing(tip, Mathf.Max(40f, t.Skill.Radius), AimFill);
+        if (Camera.IsPositionBehind(PlayerAt) || Camera.IsPositionBehind(tip)) return;
+        Vector2 a = Camera.UnprojectPosition(PlayerAt), b = Camera.UnprojectPosition(tip), d = b - a;
+        float n = d.Length(), w = Mathf.Max(2f, layout.PxPerMm * 0.5f), head = layout.PxPerMm * 2.4f;
+        if (n < 1f) return;
+        d /= n;
+        live.DrawLine(a, ground ? b : b - d * head, AimFill, w, true);
+        if (ground) return;
+        var side = new Vector2(-d.Y, d.X) * (head * 0.6f);
+        (tri[0], tri[1], tri[2]) = (b, b - d * head + side, b - d * head - side);
+        one[0] = AimFill;
+        live.DrawPolygon(tri, one);
+    }
+
+    void DrawGroundRing(Vector3 at, float radius, Color col)
+    {
+        if (Camera == null) return;
+        for (int i = 0; i <= RoundPoints; i++)
+        {
+            var u = unit[i % RoundPoints];
+            var p = at + new Vector3(u.X * radius, 2f, u.Y * radius);
+            if (Camera.IsPositionBehind(p)) return;
+            ring[i] = Camera.UnprojectPosition(p);
+        }
+        live.DrawPolyline(ring, col, Mathf.Max(2f, layout.PxPerMm * 0.45f), true);
+    }
+
+    /// <summary>One line centred in <paramref name="width"/> from <paramref name="at"/> (the base line's left end).</summary>
+    void Text(CanvasItem on, string s, Vector2 at, float width, float size, Color col)
+    {
+        if (font == null || s.Length == 0) return;
+        int px = UiAssets.ScaledControlSize(Mathf.Max(8, (int)size));
+        on.DrawString(font, at + new Vector2(1f, 1f), s, HorizontalAlignment.Center, width, px, Shadow);
+        on.DrawString(font, at, s, HorizontalAlignment.Center, width, px, col);
+    }
+}

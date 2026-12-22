@@ -79,6 +79,7 @@ public partial class MouseMove : Node
     public override void _Input(InputEvent e)
     {
         NoteMotion(e);
+        if (TouchInput.Active && TouchInput.OwnsMouse?.Invoke(e) == true) return;   // the test mouse as a finger on the touch controls, not a click
         if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         var vp = GetViewport();
