@@ -346,8 +346,14 @@ public class CharacterWindowTests
         c.OpenStats(9, 24, 18);
         void Sweep() { for (int y = 60; y < 720; y += 7) for (int x = 5; x < 1080; x += 9) c.W.MouseMove(x, y); }
         Sweep(); c.Drawn();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Sweep();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        // the smallest of a few: a collection another test starts counts the thread's unused allocation buffer as allocated
+        long least = long.MaxValue;
+        for (int i = 0; i < 5; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Sweep();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.Zero);
     }
 }
