@@ -450,13 +450,17 @@ public partial class ExperimentalOptionsDriver : Node
         Done(null);
     }
 
+    /// <summary>Answers the notice a save raises for a row that waits for a restart or the next map; each save has its own.</summary>
+    async System.Threading.Tasks.Task CloseNotice(string where)
+    {
+        if (MessageBoxLayer.Instance?.Shown != true) return;
+        Key(Godot.Key.Escape);
+        if (!await Until(() => MessageBoxLayer.Instance?.Shown != true, 60)) Fail($"{where}: Escape did not close the notice");
+    }
+
     async System.Threading.Tasks.Task Close(string where, FrontEndOptions o)
     {
-        if (MessageBoxLayer.Instance?.Shown == true)   // the notice OK raises for a row that waits for a restart or the next map
-        {
-            Key(Godot.Key.Escape);
-            if (!await Until(() => MessageBoxLayer.Instance?.Shown != true, 60)) Fail($"{where}: Escape did not close the notice");
-        }
+        await CloseNotice(where);
         Key(Godot.Key.Escape);
         await Frames(10);
         if (o.IsOpen && MessageBoxLayer.Instance?.Shown == true) Key(Godot.Key.Escape);   // the modified box: cancel
@@ -965,10 +969,10 @@ public partial class ExperimentalOptionsDriver : Node
         h = c.Host;
         if (!o.Dialog.Simple) Fail("simple: the login scene's dialog is not in simple mode");
         bool ButtonOn(int i) => Ms2.Avm2.Rt.ToBoolean(h.Get(h.Invoke(h.Get(h.Entity, "m_option"), "getButtonAt", i), "enabled"));
-        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 7).Select(i => ButtonOn(i) ? "on" : "off"))}");
-        if (!ButtonOn(5) || !ButtonOn(6)) Fail("simple: one of our tab buttons is greyed");
+        GD.Print($"experimental options: simple buttons {string.Join(",", Enumerable.Range(0, 6).Select(i => ButtonOn(i) ? "on" : "off"))}");
+        if (!ButtonOn(1) || !ButtonOn(2) || !ButtonOn(4) || !ButtonOn(5)) Fail("simple: Graphics, Sound, Language or Accessibility is greyed");
         if (ButtonOn(0) || ButtonOn(3)) Fail("simple: a client button the lobby greys is usable");
-        // Graphics tab (opened by default in simple mode) holds the settings backup and saves rt_shadows cleanly
+        // Graphics tab (opened by default in simple mode) holds the settings backup
         if (o.Dialog.Tab != o.Dialog.MovieIndex(6)) Fail($"simple: the dialog did not open on Graphics (tab {o.Dialog.Tab})");
         if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
             || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
@@ -977,9 +981,11 @@ public partial class ExperimentalOptionsDriver : Node
             || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_openLogFolder", -1)))
             Fail("simple: bug report buttons missing on the Graphics tab in lobby mode");
         CheckBugReportActions();
+        await To(o, "rt_shadows");      // a page's rows are there once it was opened
         c.SetSelected(Control("rt_shadows"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple", new Dictionary<string, bool> { ["rt_shadows"] = true });
+        await CloseNotice("simple");
         c.SetSelected(Control("rt_shadows"), false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("simple off", allOff);
