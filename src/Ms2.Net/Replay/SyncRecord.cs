@@ -65,6 +65,9 @@ public sealed class SyncRecord
     public byte[] SpecialTail = Array.Empty<byte>();
     /// <summary>m_nA8 (+0xa8): set once the queue has played the record.</summary>
     public bool Fired;
+    /// <summary>When the sender made the record, on the playing PC's clock (<see cref="RemotePcStates.Receive"/>); NaN without a
+    /// playout clock. Not a client field.</summary>
+    public double Stamp = double.NaN;
 
     /// <summary>StatePlayInstrument's state id.</summary>
     const byte StatePlayInstrument = 0x2f;

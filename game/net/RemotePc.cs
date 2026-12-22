@@ -93,8 +93,13 @@ public sealed partial class RemotePc : IRemotePc
     }
 
     /// <summary>PCBase::FUN_141678290 (pcbase.cpp:3453-3457): a record's marker becomes this body's carry anchor.</summary>
-    public void AnchorMarker(string name, System.Numerics.Vector3 position) =>
+    public void AnchorMarker(string name, System.Numerics.Vector3 position)
+    {
+        // put on another object than the one last touched: its next move looks for what it stands on, else a standing body
+        // skips the move (Move's still frame) and the marker leaves without it
+        if (!string.Equals(hitBreakable, name, StringComparison.OrdinalIgnoreCase)) ClearHits();
         carry.Anchor(Platforms?.Find(name)?.Name ?? name, new Ms2.Formats.Model.Vec3(position.X, position.Y, position.Z));
+    }
 
     /// <summary>The viewer's camera gate on the turn toward the target yaw (PCBase::vfunc_68, pcbase.cpp:1864-1869); null:
     /// always turns. Set by the active field (<see cref="Field.RemoteCameraLetsTurn"/>).</summary>
@@ -303,6 +308,15 @@ public sealed partial class RemotePc : IRemotePc
         jumpTime = 0; jumpH = 0;
         jumping = true;
         kVel = G(dir * speed);
+    }
+
+    /// <summary>The jump's and the fall's clocks <paramref name="s"/> seconds earlier, at most at their start.</summary>
+    public void RewindAir(float s)
+    {
+        airTime = MathF.Max(0f, airTime - s);
+        if (!jumping) return;
+        jumpTime = MathF.Max(0f, jumpTime - s);
+        jumpH = jumpV0 * jumpTime + 0.5f * gravity * jumpTime * jumpTime;
     }
 
     public void SetVelocity(System.Numerics.Vector3 v) => kVel = G(v);
