@@ -54,17 +54,18 @@ public partial class HudScene
                 if (live == null) return (FittingDollDialogController.NoDoll, false);
                 var entity = live.FittingDolls.Get(id);
                 bool owns = live.CubeMap is { Owner: not 0 } cm && live.Me.User != null && FittingDollStore.OwnsPlot(cm.Owner, live.Me.User.AccountId);
-                var candidate = entity != null && entity.Skin
-                    ? (live.Me.Outfit2 ?? System.Array.Empty<EquipItem>())
-                    : (live.Me.Equips ?? System.Array.Empty<EquipItem>());
+                if (entity == null || live.Me.User == null) return (FittingDollDialogController.NoDoll, false);
+                var models = hudModel.Tables.ItemModels;
+                EquipSlot SlotOf(int itemId) => (EquipSlot)(models.Get(itemsTable.Get(itemId)?.ItemPreset ?? 0)?.FirstSlotType ?? 0);
                 return FittingDollStore.CanWearEquipment(
                     entity,
                     live.Me.Dead,
                     owns,
-                    candidate,
-                    e => itemsTable.Get(e.Id)?.HasSkinType == true,
-                    (e, g) => itemsTable.Get(e.Id) is not { } d || d.IsGenderAllowed(g),
-                    e => e.Transfer.HasBinding);
+                    EquipmentSlots.Of(entity.VisualEquips(SlotOf), null, itemsTable, models),
+                    EquipmentSlots.Of(live.Me.Equips, live.Me.Outfit2, itemsTable, models),
+                    models,
+                    item => itemUse?.Error(item) ?? 11,
+                    (item, slot) => liveEquip?.CanEquipItem(item, slot, 0) == true);
             },
             CreateBag = (bag, id, _) => BuildFittingDollBag(live, bag, id),
             FreeBag = FreeFittingDollBag,

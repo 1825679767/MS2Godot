@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Ms2.Net.Packets;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
@@ -192,32 +193,61 @@ public sealed class FittingDollStore
     public static string ActionCaption(string baseAction, string itemName) => $"{baseAction} - {itemName}";
 
     /// <summary>
-    /// UIFittingDollDialog::CanWearEquipment (@0x141934430) &amp; FittingDollPC::FUN_14121c870 / FUN_14121c910
-    /// (fittingdollslot_1.cpp:472-499): checks doll existence, player liveness, plot ownership, and each item's skin kind
-    /// (codes 3/4), gender (codes 7/8), and binding state (triggers confirm box 0x303).
+    /// UIFittingDollDialog::CanWearEquipment (@0x141934430, uifittingdolldialog.cpp:411-487): whether the player can swap
+    /// equipment with the doll, 0 yes, else the notice's code, in the client's order.
+    /// 1. No doll, player or plot: <see cref="FittingDollDialogController.NoDoll"/>; the plot of another account: 2.
+    /// 2. The items the doll shows (CollectShownItems), its default ones too, except the body kinds (hair, face, face
+    ///    decoration, ear): FittingDollPC::FUN_14121c870 (@0x14121c870, fittingdollslot_1.cpp:472-486) asks whether the player can
+    ///    put it on: 0xb a dead player, 6 an item use error, 5 CanEquipItem refuses (which shows its own box). A dead player is
+    ///    only refused here, at an item. One of them with a binding rule and no binding yet becomes the player's: Bound, which
+    ///    asks first (:442-443, box 0x303).
+    /// 3. The player's worn items of layers 1 and 0 (FUN_1411e22c0(1), equipment.cpp:936; never the variant-2 outfit): the
+    ///    body kinds and the doll's other kind are skipped (:453-458), so a costume is no reason to refuse a game doll; the rest
+    ///    must allow the doll's gender (FUN_14121c910, :490-500: 7 a male doll, 8 a female one). Its own kind codes 3 and 4
+    ///    can't come up after the skip.
     /// </summary>
+    /// <param name="dollItems">The doll's slots, <see cref="FittingDollEntity.VisualEquips"/>.</param>
+    /// <param name="worn">The player's slots.</param>
+    /// <param name="useError">Unk_Inventory::GetItemUseError.</param>
+    /// <param name="canEquip">Unk_Inventory::CanEquipItem(item, slot, 0) (FUN_140a63900, inventory.cpp:1412).</param>
     public static (int Result, bool Bound) CanWearEquipment(
         FittingDollEntity doll,
         bool playerDead,
         bool ownsPlot,
-        IEnumerable<EquipItem> candidateItems,
-        Func<EquipItem, bool> hasSkin,
-        Func<EquipItem, int, bool> genderAllowed,
-        Func<EquipItem, bool> isBound)
+        EquipmentSlots dollItems,
+        EquipmentSlots worn,
+        ItemModelTable models,
+        Func<Item, int> useError,
+        Func<Item, int, bool> canEquip)
     {
         if (doll == null) return (FittingDollDialogController.NoDoll, false);
-        if (playerDead) return (0xb, false);
         if (!ownsPlot) return (2, false);
         bool bound = false;
-        foreach (var item in candidateItems ?? Array.Empty<EquipItem>())
-        {
-            if (item == null) continue;
-            if (hasSkin != null && hasSkin(item) != doll.Skin)
-                return (doll.Skin ? 4 : 3, false);
-            if (genderAllowed != null && !genderAllowed(item, doll.Gender))
-                return (doll.Gender == 0 ? 7 : 8, false);
-            if (isBound != null && isBound(item)) bound = true;
-        }
+        if (dollItems != null)
+            foreach (var item in dollItems.Shown())
+            {
+                if (WornEquipment.IsBodyKind(item.Data, models)) continue;
+                if (playerDead) return (0xb, false);
+                if (useError(item) != 0) return (6, false);
+                if (!canEquip(item, EquipSlotOf(item, models))) return (5, false);
+                if (InventoryController.NeedsBindConfirm(item)) bound = true;
+            }
+        if (worn != null)
+            foreach (var item in worn.ShownDownFrom(1))
+            {
+                var d = item.Data;
+                if (WornEquipment.IsBodyKind(d, models)) continue;
+                // FUN_14053c810 for a skin doll, FUN_14053c870 for a game one (itemdata.cpp:572, :584)
+                if (doll.Skin ? d.EquipSubtype is 0x13 or 0x15 : d.EquipSubtype == 0) continue;
+                if (d.HasSkinType != doll.Skin) continue;
+                if (!d.IsGenderAllowed(doll.Gender)) return (doll.Gender == 0 ? 7 : 8, false);
+            }
         return (0, bound);
     }
+
+    /// <summary>CItem::FUN_140527a20 (@0x140527a20, item.cpp:1278): the slot an item is put on at: its own for a dual-wield
+    /// weapon that has one, else its model's first group.</summary>
+    static int EquipSlotOf(Item item, ItemModelTable models) =>
+        item.Record is { Slot: not 0 } r && WornEquipment.IsDualWieldWeapon(item.Data)
+            ? (int)r.Slot : models.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0;
 }

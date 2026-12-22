@@ -4,6 +4,7 @@ using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 using Maple2.PacketLib.Tools;
 
@@ -197,9 +198,9 @@ public class FittingDollDialogTests
 
     /// <summary>FittingDollStore (CSceneStateGame::OnFittingDoll @0x14172b350, fittingdollslot_1.cpp:258-509) and
     /// FittingDollAction (actionkeyobject.cpp:2124-2193): spawn/equip/unequip/pose/remove lifecycle, nearest search,
-    /// ActionKeyTarget.FittingDoll priority, CanWearEquipment checks, and slot bag bindings.</summary>
+    /// ActionKeyTarget.FittingDoll priority, and slot bag bindings.</summary>
     [Test]
-    public void FittingDollStoreTracksLifecycleActionPriorityAndCanWear()
+    public void FittingDollStoreTracksLifecycleAndActionPriority()
     {
         var store = new FittingDollStore
         {
@@ -257,14 +258,7 @@ public class FittingDollDialogTests
         }
         Assert.That(least, Is.Zero);
 
-        // CanWearEquipment: missing doll, dead player, not owner, skin mismatch, gender mismatch, bound item, clean ok
-        Assert.That(FittingDollStore.CanWearEquipment(null, false, true, null, null, null, null), Is.EqualTo((FittingDollDialogController.NoDoll, false)));
-        Assert.That(FittingDollStore.CanWearEquipment(doll, true, true, null, null, null, null), Is.EqualTo((0xb, false)));
-        Assert.That(FittingDollStore.CanWearEquipment(doll, false, false, null, null, null, null), Is.EqualTo((2, false)));
         var equip = new[] { new EquipItem { Id = 11400002, Uid = 501 } };
-        Assert.That(FittingDollStore.CanWearEquipment(doll, false, true, equip, _ => false, (_, _) => true, _ => false), Is.EqualTo((4, false)), "non-skin on skin doll");
-        Assert.That(FittingDollStore.CanWearEquipment(doll, false, true, equip, _ => true, (_, _) => false, _ => false), Is.EqualTo((8, false)), "gender mismatch on female doll");
-        Assert.That(FittingDollStore.CanWearEquipment(doll, false, true, equip, _ => true, (_, _) => true, _ => true), Is.EqualTo((0, true)), "bound triggers confirm");
 
         // Equip, Unequip, Pose (0x19 does not pose), Remove
         store.Apply(new FittingDollMessage.Equip(9001, new FittingDollMessage.DollItem(501, (byte)EquipSlot.SH, equip[0])));
@@ -611,5 +605,113 @@ public class FittingDollDialogTests
         r.Sent.Clear();
         Assert.That(r.C.OnCallback("notifySlotUse", new object[] { name, 1 }), Is.True);
         Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new FittingDollUnequipRequest(77, (byte)pickSlot) }));
+    }
+
+    /// <summary>UIFittingDollDialog::CanWearEquipment (uifittingdolldialog.cpp:411-487) with FittingDollPC::FUN_14121c870 and
+    /// FUN_14121c910 (fittingdollslot_1.cpp:472-500) on real items: the doll's items are asked for the player's use, equip
+    /// and binding, the player's worn items only for the doll's gender and only when they are of the doll's kind.</summary>
+    [Test, GameData]
+    public void ATransformAsksTheDollsItemsThenTheWornOnesOfItsKind()
+    {
+        var t = Tables();
+        var items = t.Items;
+        var models = t.ItemModels;
+        int Pick(System.Func<ItemData, bool> ok) =>
+            items.Ids().OrderBy(i => i)
+                .First(i => items.Get(i) is { Type: 1 } d && models.Get(d.ItemPreset)?.FirstSlotType == 8 && ok(d));
+        int game = Pick(d => !d.HasSkinType && d.GenderLimit == 2);
+        int skin = Pick(d => d.HasSkinType && d.GenderLimit == 2);
+        int skinMale = Pick(d => d.HasSkinType && d.GenderLimit == 0);
+        int skinFemale = Pick(d => d.HasSkinType && d.GenderLimit == 1);
+        int hair = items.Ids().Where(i => i / 100000 == 102).First(i => items.Get(i) is { } d && WornEquipment.IsBodyKind(d, models));
+
+        EquipItem At(int id, EquipSlot slot = EquipSlot.CL) => new() { Id = id, Uid = id, Rarity = 1, Slot = slot };
+        FittingDollEntity Doll(bool skinDoll, int gender, params EquipItem[] on)
+        {
+            var d = new FittingDollEntity { ObjectId = 1, InstanceId = 2, ItemId = 3, Skin = skinDoll, Gender = gender };
+            foreach (var e in on) d.Worn[(byte)e.Slot] = e;
+            return d;
+        }
+        var asked = new List<(int Id, int Slot)>();
+        (int, bool) Ask(FittingDollEntity doll, EquipItem[] worn = null, EquipItem[] outfit2 = null, bool dead = false, bool owns = true,
+            int useError = 0, bool canEquip = true)
+        {
+            asked.Clear();
+            return FittingDollStore.CanWearEquipment(doll, dead, owns,
+                doll == null ? null : EquipmentSlots.Of(doll.VisualEquips(), null, items, models),
+                EquipmentSlots.Of(worn ?? System.Array.Empty<EquipItem>(), outfit2, items, models), models,
+                _ => useError, (item, slot) => { asked.Add((item.ItemId, slot)); return canEquip; });
+        }
+        EquipItem Binds(int id, bool bound) { var e = At(id); e.Transfer.Rule = 8 | 1; e.Transfer.HasBinding = bound; return e; }
+
+        Assert.Multiple(() =>
+        {
+            // the doll and the plot first
+            Assert.That(Ask(null, dead: true, owns: false), Is.EqualTo((FittingDollDialogController.NoDoll, false)));
+            Assert.That(Ask(Doll(false, 0, At(game)), dead: true, owns: false), Is.EqualTo((2, false)), "the plot before the player's death");
+
+            // the worn items: the other kind is skipped, the doll's kind has to allow its gender
+            Assert.That(Ask(Doll(false, 1), new[] { At(skinMale) }), Is.EqualTo((0, false)), "a costume, game doll");
+            Assert.That(Ask(Doll(true, 1), new[] { At(game) }), Is.EqualTo((0, false)), "game gear, skin doll");
+            Assert.That(Ask(Doll(false, 1), new[] { At(game), At(skinMale) }), Is.EqualTo((0, false)), "gear under a male costume, female game doll");
+            Assert.That(Ask(Doll(true, 1), new[] { At(game), At(skinMale) }), Is.EqualTo((8, false)), "a male costume, female skin doll");
+            Assert.That(Ask(Doll(true, 0), new[] { At(game), At(skinFemale) }), Is.EqualTo((7, false)), "a female costume, male skin doll");
+            Assert.That(Ask(Doll(true, 0), new[] { At(game), At(skinMale) }), Is.EqualTo((0, false)), "a male costume, male skin doll");
+            Assert.That(Ask(Doll(true, 1), null, new[] { At(skinMale) }), Is.EqualTo((0, false)), "the variant-2 outfit is never asked");
+            Assert.That(Ask(Doll(false, 0), new[] { Binds(game, true) }), Is.EqualTo((0, false)), "the player's bound item is no reason to ask");
+            Assert.That(asked, Is.Empty, "the worn items are not asked for the player's use");
+
+            // the doll's items: the player's use of them
+            Assert.That(Ask(Doll(false, 0, At(game)), dead: true), Is.EqualTo((0xb, false)));
+            Assert.That(Ask(Doll(false, 0), dead: true), Is.EqualTo((0, false)), "death is only asked at a doll item");
+            Assert.That(Ask(Doll(false, 0, At(game)), useError: 3), Is.EqualTo((6, false)));
+            Assert.That(asked, Is.Empty, "the use error comes before CanEquipItem");
+            Assert.That(Ask(Doll(false, 0, At(game)), canEquip: false), Is.EqualTo((5, false)));
+            Assert.That(asked, Is.EqualTo(new[] { (game, 8) }), "at the model's first group");
+            Assert.That(Ask(Doll(false, 0, At(hair, EquipSlot.HR)), dead: true, useError: 3, canEquip: false), Is.EqualTo((0, false)), "hair is skipped");
+
+            // the doll's items that become bound
+            Assert.That(Ask(Doll(false, 0, Binds(game, false))), Is.EqualTo((0, true)), "becomes bound: asks first");
+            Assert.That(Ask(Doll(false, 0, Binds(game, true))), Is.EqualTo((0, false)), "bound already");
+            Assert.That(Ask(Doll(false, 0, At(game))), Is.EqualTo((0, false)), "no binding rule");
+            Assert.That(Ask(Doll(true, 1, Binds(skin, false)), new[] { At(skinMale) }), Is.EqualTo((8, false)), "a refusal comes before the box");
+        });
+    }
+
+    /// <summary>A dual-wield weapon (FUN_14053d510) goes back to the hand the doll holds it in (CItem::FUN_140527a20,
+    /// item.cpp:1278), any other weapon to its model's first group.</summary>
+    [Test, GameData]
+    public void ADollsDualWieldWeaponIsAskedAtItsHand()
+    {
+        var t = Tables();
+        int dagger = t.Items.Ids().OrderBy(i => i).First(i => t.Items.Get(i) is { HasSkinType: false } d && WornEquipment.IsDualWieldWeapon(d)
+            && t.ItemModels.Get(d.ItemPreset)?.FirstSlotType == EquipmentSlots.OwnSlotGroup);
+        var doll = new FittingDollEntity { ObjectId = 1, InstanceId = 2 };
+        doll.Worn[(byte)EquipSlot.RH] = new EquipItem { Id = dagger, Uid = 1, Slot = EquipSlot.RH };
+        doll.Worn[(byte)EquipSlot.LH] = new EquipItem { Id = dagger, Uid = 2, Slot = EquipSlot.LH };
+        var slots = new List<int>();
+        FittingDollStore.CanWearEquipment(doll, false, true, EquipmentSlots.Of(doll.VisualEquips(), null, t.Items, t.ItemModels), null,
+            t.ItemModels, _ => 0, (_, slot) => { slots.Add(slot); return true; });
+        Assert.That(slots, Is.EquivalentTo(new[] { (int)EquipSlot.RH, (int)EquipSlot.LH }));
+    }
+
+    /// <summary>Every fitting doll of the data: its default items (InitFromItem, fittingdollslot_1.cpp:276-286) are body
+    /// kinds only, so a transform never asks for the player's use of them.</summary>
+    [Test, GameData]
+    public void EveryDollsDefaultItemsAreBodyKinds()
+    {
+        var t = Tables();
+        int dolls = 0, body = 0;
+        var other = new List<int>();
+        foreach (int id in t.Items.Ids())
+        {
+            if (t.Items.Get(id) is not { InstallObjCode: not 0 } || FittingDollStore.ResolveFromTables(t, id) is not { } meta) continue;
+            dolls++;
+            foreach (int item in meta.DefaultItems)
+                if (WornEquipment.IsBodyKind(t.Items.Get(item), t.ItemModels)) body++; else other.Add(item);
+        }
+        Assert.That(dolls, Is.GreaterThan(300));
+        Assert.That(body, Is.GreaterThan(0));
+        Assert.That(other, Is.Empty);
     }
 }

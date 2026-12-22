@@ -93,6 +93,17 @@ public sealed class EquipmentSlots
                 if (items[slot, layer] is { } item && shown[slot, layer]) yield return item;
     }
 
+    /// <summary>
+    /// CEquipment::FUN_1411e22c0 (@0x1411e22c0, equipment.cpp:936-950): per slot, the shown item of each layer from
+    /// <paramref name="layer"/> down to 0.
+    /// </summary>
+    public IEnumerable<Item> ShownDownFrom(int layer)
+    {
+        for (int slot = 0; slot < SlotCount; slot++)
+            for (int l = Math.Min(layer, LayerCount - 1); l >= 0; l--)
+                if (items[slot, l] is { } item && shown[slot, l]) yield return item;
+    }
+
     /// <summary>CEquipment::GetItemAt(slot, layer): the item in the slot at the layer, null when none.</summary>
     public Item At(int slot, int layer) =>
         slot >= 0 && slot < SlotCount && layer >= 0 && layer < LayerCount ? items[slot, layer] : null;

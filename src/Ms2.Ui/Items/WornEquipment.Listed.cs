@@ -25,7 +25,14 @@ public sealed partial class WornEquipment
     public static bool IsCustomizeKind(ItemData d, ItemModelTable models)
     {
         if (d == null) return false;
-        if (d.Id == AvatarColorItemId) return true;
+        return d.Id == AvatarColorItemId || IsBodyKind(d, models);
+    }
+
+    /// <summary>CItemData::FUN_14053d550 (@0x14053d550, itemdata.cpp:937): the item's first group type is one of the body's
+    /// (0x12, 3, 2, 1); false without data.</summary>
+    public static bool IsBodyKind(ItemData d, ItemModelTable models)
+    {
+        if (d == null) return false;
         int first = d.ItemPreset != 0 ? models.Get(d.ItemPreset)?.FirstSlotType ?? 0 : 0;   // GetModelOrEmpty()->GetFirstGroupType()
         return first is 3 or 1 or 2 or 0x12;
     }
