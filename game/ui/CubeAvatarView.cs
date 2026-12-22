@@ -81,7 +81,11 @@ public sealed partial class CubeAvatarView : Node
                 if (Array.IndexOf(builder.TextureArchives, pack) < 0) builder.TextureArchives = [pack, .. builder.TextureArchives];
                 model = builder.Build(builder.LoadModel(pack, entry), "CubePreview");
             }
-            else model.Name = "CubePreview";
+            else
+            {
+                model.Name = "CubePreview";
+                World.OffscreenAnimation.Release(model);   // an actor preset comes from the field's spawner, with the field's gate
+            }
             preset = null;
             v.turn = new Node3D { Name = "Turn" };
             v.turn.AddChild(model);

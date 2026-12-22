@@ -287,6 +287,20 @@ public sealed partial class OffscreenAnimation : Node
         Count = entries.Count;
     }
 
+    /// <summary>Takes every player under <paramref name="model"/> out of the gate it is in, running again with the time it owed
+    /// paid: the model goes to a window's own view, whose camera sees it whatever the field's does.</summary>
+    public static void Release(Node model)
+    {
+        if (model is AnimationPlayer p && gateOf.TryGetValue(p, out var g))
+        {
+            g.Settle(p);
+            p.ProcessMode = ProcessModeEnum.Inherit;
+            g.Remove(p);
+        }
+        int c = model.GetChildCount();
+        for (int i = 0; i < c; i++) Release(model.GetChild(i));
+    }
+
     static bool Casts(Node n)
     {
         if (n is GeometryInstance3D g && g.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) return true;

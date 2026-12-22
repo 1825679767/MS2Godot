@@ -2118,19 +2118,26 @@ void fragment() {
         z.Dispose();
     }
 
-    // the frame's camera, fetched once per frame for all effects (one viewport holds them); its position is still read
-    // per effect, as the camera may move between two effects' _Process
-    static ulong camFrame = ulong.MaxValue; static Camera3D camThisFrame;
-    Camera3D FrameCamera() => inTree ? FrameCamera(this) : null;
+    // the frame's camera of one viewport: the field's effects share one fetch, and a window's model view, which draws its
+    // effects with a camera of its own, takes another; its position is still read per effect, as the camera may move between
+    // two effects' _Process
+    static ulong camFrame = ulong.MaxValue; static Viewport camOf; static Camera3D camThisFrame;
+    Camera3D FrameCamera() => inTree ? FrameCamera(viewport ??= GetViewport()) : null;
 
-    /// <summary>The camera of the viewport the field's effects are drawn in, fetched once per frame for every effect node
-    /// (these instances, beams, lightning) that asks; <paramref name="effect"/> is in the tree.</summary>
-    internal static Camera3D FrameCamera(Node effect)
+    /// <summary>The camera of <paramref name="of"/>, the viewport an effect node (these instances, beams, ribbons, lightning)
+    /// is drawn in and keeps while it is in the tree: fetched once per frame for all of one viewport's that ask in a row.</summary>
+    internal static Camera3D FrameCamera(Viewport of)
     {
         ulong f = Engine.GetProcessFrames();
-        if (f != camFrame || camThisFrame == null || !IsInstanceValid(camThisFrame)) { camFrame = f; camThisFrame = effect.GetViewport()?.GetCamera3D(); }
+        if (f != camFrame || camOf != of || camThisFrame == null || !IsInstanceValid(camThisFrame)) { camFrame = f; camOf = of; camThisFrame = of?.GetCamera3D(); }
         return camThisFrame;
     }
+
+#if MS2_TESTHOOKS
+    /// <summary>For checks: whether the effect reads a camera, and where the camera it last stepped with stands in the world.</summary>
+    internal bool ReadsCamera => needCam;
+    internal Vector3 CameraPlace => zWorld * camLocalFx;
+#endif
 
     Transform3D Local(int i, float t)
     {
