@@ -276,8 +276,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower, t.Scale);
     }
 
-    /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
+    /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    /// <summary>The width <see cref="DrawText"/> gives a text: one the text size option made too wide for its field is smaller again.</summary>
+    protected float DrawnWidth(PictureText t, string s)
+    {
+        float width = TextWidth(t, s);
+        return width * TextPainter.Shrink(StyleOf(t), width, t.Rect, t.Scale);
+    }
 
     static readonly Vector4 Grays = new(0.3086f, 0.6094f, 0.082f, 0);
     static readonly ColorMap GrayMap = new(Grays, Grays, Grays, new Vector4(0, 0, 0, 1), Vector4.Zero);
@@ -292,7 +299,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (grown.TryGetValue(t.Style, out var s)) return s;
         s = t.Style;
         var size = t.Rect.Size / t.Scale;
-        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, false,
+        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, s.Input,
             t.Name, movie, 1);
         return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
     }
