@@ -60,6 +60,14 @@ public class TradePacketTests {
     }
 
     [Test]
+    public void AConfirmIsTakenWithAndWithoutItsSideByte() {
+        var r = R(w => { w.WriteByte(13); w.WriteByte(1); });
+        Assert.That((TradeMessage.Read(r).Flag, r.Available), Is.EqualTo(((byte)1, 0)));
+        r = R(w => w.WriteByte(13));
+        Assert.That((TradeMessage.Read(r).Flag, r.Available), Is.EqualTo(((byte)0, 0)));
+    }
+
+    [Test]
     public void AnUnknownItemIdLeavesTheBodyUnread() {
         var keep = ItemReader.Known;
         try {
@@ -89,7 +97,7 @@ public class TradePacketTests {
             (1, w => { w.WriteByte(0); w.WriteUnicodeString("a"); w.WriteInt(1); w.WriteInt(1); }),
             (2, _ => { }), (4, w => w.WriteUnicodeString("a")), (5, w => w.WriteLong(1)), (6, w => w.WriteByte(1)),
             (8, w => { }), (9, w => { w.WriteByte(1); w.WriteInt(1); w.WriteLong(1); }), (10, w => { w.WriteByte(1); w.WriteLong(1); }),
-            (11, w => w.WriteByte(1)), (12, w => w.WriteByte(1)), (13, _ => { }), (14, _ => { }),
+            (11, w => w.WriteByte(1)), (12, w => w.WriteByte(1)), (13, w => w.WriteByte(1)), (14, _ => { }),
         };
         foreach (var (c, body) in codes) {
             Action<ByteWriter> write = c == 8 ? w => Item8(w, 20000001, true) : w => { w.WriteByte(c); body(w); };

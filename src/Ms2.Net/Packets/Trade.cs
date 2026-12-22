@@ -53,7 +53,9 @@ public sealed record TradeMessage(byte Code) {
         switch (c) {
             case 0: m = new(c) { Name = r.ReadUnicodeString(), Id = r.ReadLong() }; break;
             case 1: m = new(c) { Flag = r.ReadByte(), Name = r.ReadUnicodeString(), ItemId = r.ReadInt(), Level = (ushort)r.ReadInt() }; break;
-            case 2: case 13: case 14: m = new(c); break;
+            case 2: case 14: m = new(c); break;
+            // FUN_14185d720 (@0x14185d720) reads nothing after the code; the server sends the side that confirmed all the same.
+            case 13: m = new(c) { Flag = r.Available > 0 ? r.ReadByte() : (byte)0 }; break;
             case 4: m = new(c) { Name = r.ReadUnicodeString() }; break;
             case 5: m = new(c) { Id = r.ReadLong() }; break;
             case 6: m = new(c) { Flag = r.ReadByte() }; break;
