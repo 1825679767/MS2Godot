@@ -44,7 +44,7 @@ skip_reason() {
   case $1 in
     wm) if command -v xprop >/dev/null && ! xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
             echo "the display has no window manager, so it has no full screen"; fi; return;;
-    live-script) echo "live: its script stops and starts the servers between steps, so it does not run in the list"; return;;
+    live-script) echo "live: needs a server and its own script beside it (servers stopped between steps, or keys typed from outside), so it does not run in the list"; return;;
     live) if [ -z "${MS2_SCENES_SERVER:-}" ] || [ -z "${MS2_RETRY_ACCOUNT:-}" ]; then
             echo "live: needs a login server (MS2_SCENES_SERVER=ip:port, MS2_RETRY_ACCOUNT=user:password), none given"; fi; return;;
     display\>=*) local w=${1#display>=}; local mw=${w%x*} mh=${w#*x}

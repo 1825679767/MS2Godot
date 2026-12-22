@@ -1,7 +1,7 @@
 # Per-scene setup for run-all.sh. A scene not listed runs as it is: no arguments, no extra environment, any display.
 # Columns (tab separated): scene, needs, env, args, limit
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
-#          live-script (needs a server its own script stops and starts: always skipped here),
+#          live-script (needs a server and a script beside it that stops the server or types the keys: always skipped here),
 #          display>=WxH or display<WxH (the display's size; else skipped with the size),
 #          wm (a window manager on the display: X11 has no full screen without one; else skipped),
 #          headless (runs without the display: the check opens windows of sizes the display cannot hold)
@@ -40,6 +40,7 @@ login_retry	live		--options-file @OPTS@ --case password
 switch_character	live		--options-file @OPTS@
 login_saved_id	live		--options-file @OPTS@ --shot-dir @TMP@
 front_end	live-script		
+steam_osk	live-script
 shader_compile	-	SHADERCHECK_MODE=parse XDG_DATA_HOME=@TMP@/xdg	
 startup_display	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	--set f1920x1080 ;; --verify f1920x1080
 setup_nifxml	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	
