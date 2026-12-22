@@ -70,11 +70,24 @@ public sealed class QuestDialogController : UiController
         RefreshTab();
         if (focus != 0) ScrollToQuest(focus);
         if (Log != null) Log.Focus = 0;
-        Host.Invoke(Host.Entity, "initializeSetting", "epic", Etc.DisplayEpicQuest);
-        Host.Invoke(Host.Entity, "initializeSetting", "world", Etc.DisplayWorldQuestV2);
-        Host.Invoke(Host.Entity, "initializeSetting", "repeat", Etc.DisplayRepeatQuest);
+        InitializeSettings();
         base.OnLoadComplete();
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiquestdialog.cpp:345
+    }
+
+    void InitializeSettings()
+    {
+        var etc = Etc;
+        Host.Invoke(Host.Entity, "initializeSetting", "epic", etc.DisplayEpicQuest);
+        Host.Invoke(Host.Entity, "initializeSetting", "world", etc.DisplayWorldQuestV2);
+        Host.Invoke(Host.Entity, "initializeSetting", "repeat", etc.DisplayRepeatQuest);
+    }
+
+    /// <summary>The setting boxes take the imported options: the open log would send the old ones back on its next OK.</summary>
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        if (Host?.Entity != null && !IsClosed) InitializeSettings();
     }
 
     /// <summary>vfunc_28 (uiquestdialog.cpp:349): the movie's calls.</summary>

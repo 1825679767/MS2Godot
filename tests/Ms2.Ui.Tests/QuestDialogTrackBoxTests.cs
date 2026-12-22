@@ -150,6 +150,13 @@ public class QuestDialogTrackBoxTests
         h.Player.Call(Pane("ok"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.MouseEvent").Construct("click", false, false) });
         Assert.That((etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest), Is.EqualTo((false, true, false)));
         Assert.That(changed, Is.EqualTo(1));
+
+        // a settings import with the log open: the boxes show the imported options, and nothing is sent back
+        etc = new Ms2.Formats.Options.GameOption.Etc { DisplayRepeatQuest = false };
+        log.ReloadAfterImport();
+        Assert.That((Shown("epic"), Shown("world"), Shown("repeat")), Is.EqualTo((true, true, false)));
+        Assert.That(changed, Is.EqualTo(1));
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     [Test]

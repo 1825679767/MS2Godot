@@ -910,12 +910,19 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
     }
 
-    /// <summary>With <see cref="RememberState"/> the mode, zoom, size and filters read back go to the movie.</summary>
+    /// <summary>The character's options, for an import (<see cref="ReloadAfterImport"/>); null leaves the quest layers as they are.</summary>
+    public Func<Ms2.Formats.Options.GameOption.Etc> QuestDisplay;
+
+    /// <summary>With <see cref="RememberState"/> the mode, zoom, size and filters read back go to the movie; the imported quest
+    /// display settings go to the quest layers, and the npcs' quest states, which leave a type out that is off, are read again.</summary>
     public override void ReloadAfterImport()
     {
         LoadTransform();
         saveDirty = false;      // a zoom waiting to be saved is the replaced file's
         if (RememberState && uiInitialized && Host?.Entity != null) BuildUIData();
+        if (QuestDisplay == null) return;
+        questStamp++;
+        RefreshQuestIconChecks(QuestDisplay());
     }
 
     /// <summary>BuildUIData (uiminimapentity.cpp:3456): initData(obj).</summary>

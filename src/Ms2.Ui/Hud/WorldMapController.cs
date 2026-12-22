@@ -1889,6 +1889,13 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         OnDisplaySettingsChanged();
     }
 
+    /// <summary>An open map draws its quest icons by the imported display options.</summary>
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        DisplaySettingsChanged();
+    }
+
     /// <summary>OnDisplaySettingsChanged (:1648): the display options again, the icons rebuilt and the world again.</summary>
     void OnDisplaySettingsChanged()
     {
