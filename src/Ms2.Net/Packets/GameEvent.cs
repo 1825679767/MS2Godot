@@ -1170,9 +1170,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case "PremiumMarketSale":   // :1415: id, I, i32 n x I, I
             {
                 int id = r.ReadInt(), rate = r.ReadInt();
-                uint n = (uint)r.ReadInt();
-                var ids = new List<int>((int)Math.Min(n, 4096u));
-                for (uint i = 0; i < n; i++) ids.Add(r.ReadInt());
+                int n = r.ReadInt();                    // signed (:1420): a negative count is no ids
+                var ids = new List<int>(r.Room(n, 4));
+                for (int i = 0; i < n; i++) ids.Add(r.ReadInt());
                 saleEvents?.Add(new PremiumMarketSaleEvent(id, rate, ids, r.ReadInt()));
                 return true;
             }
@@ -1335,9 +1335,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case "ShutdownFunctionItem": case "ShutdownSkillItem":
             {
                 int id = r.ReadInt();
-                uint n = (uint)r.ReadInt();
-                var ids = new List<int>((int)Math.Min(n, 4096u));
-                for (uint i = 0; i < n; i++) ids.Add(r.ReadInt());
+                int n = r.ReadInt();                    // signed (:4389): a negative count is no ids
+                var ids = new List<int>(r.Room(n, 4));
+                for (int i = 0; i < n; i++) ids.Add(r.ReadInt());
                 shutdownItems?.Add(new ShutdownItemEvent(id, name == "ShutdownSkillItem", ids));
                 return true;
             }

@@ -301,6 +301,22 @@ public class GameEventPacketTests
         Assert.That(e.Ids, Is.EqualTo(new[] { 0, 10 }));
     }
 
+    /// <summary>The id counts of these events are signed in the client (gameevent.cpp:1420, :4389): a negative one is no ids, and
+    /// the fields and events after it are read.</summary>
+    [Test]
+    public void ANegativeIdCountIsNoIds()
+    {
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(3);
+            w.WriteUnicodeString("PremiumMarketSale"); w.WriteInt(21); w.WriteInt(1500); w.WriteInt(-1); w.WriteInt(100000);
+            w.WriteUnicodeString("ShutdownFunctionItem"); w.WriteInt(81); w.WriteInt(-5);
+            w.WriteUnicodeString("PremiumMarketSale"); w.WriteInt(22); w.WriteInt(1000); w.WriteInt(1); w.WriteInt(7); w.WriteInt(0);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.SaleEvents.Select(e => (e.Id, e.Rate, e.Currency, e.Ids.Count)), Is.EqualTo(new[] { (21, 1500, 100000, 0), (22, 1000, 0, 1) }));
+    }
+
     [Test]
     public void BeautyShopSaleEventsKeepTheirSaleIdRateAndFlag()
     {
