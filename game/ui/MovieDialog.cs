@@ -531,7 +531,8 @@ public partial class MovieDialog : Node2D
         float drawn = view.StageScale;
         Resize(window);
         Place(window);
-        bool changed = window != from || view.StageScale != drawn;     // SetViewport notifies a changed viewport or scale
+        // SetViewport notifies a changed viewport or scale; the widest shape setting changes the stage in the same window
+        bool changed = window != from || view.StageScale != drawn || before != (Player.StageW, Player.StageH);
         SetClientStage(window);
         if (changed) { resizePending = true; SetProcess(true); }
         return before;

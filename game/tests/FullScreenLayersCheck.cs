@@ -27,11 +27,12 @@ namespace Ms2Godot.Tests;
 /// <item>the HUD's own load with an interface size of 1.15: the cover is looked at in each frame until the field is in;</item>
 /// <item>login, character select (with the login notice over it) and character creation;</item>
 /// <item>the HUD with, in turn, the world map, the revive window, a cut scene (fade and black bars), a talk (its black bars),
-/// a cut scene movie, the fall fade, a message box with the advertising banner and the reconnect notice.</item>
+/// a cut scene movie, the fall fade, a message box with the advertising banner and the reconnect notice;</item>
+/// <item>the resize events: each movie of the HUD and of the root's layers hears one for one change.</item>
 /// </list>
 /// In each case every movie must have the stage and the draw scale of its window; every movie part and every picture that
 /// covers the window at 1280 x 720 and the default size must cover it (<see cref="FullScreenLayersDriver.FixedShapes"/> apart).
-/// <c>-- --only=&lt;part&gt;</c> runs one part (loading, load, login, select, create, hud) and
+/// <c>-- --only=&lt;part&gt;</c> runs one part (loading, load, login, select, create, events, hud) and
 /// <c>--list</c> prints every failing case. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class FullScreenLayersCheck : Node
@@ -133,7 +134,7 @@ public partial class FullScreenLayersDriver : Node
             await Frames(40);
             await Sweep("create, look");
         }
-        if (Wants("load") || Wants("hud")) await Hud();
+        if (Wants("load") || Wants("events") || Wants("hud")) await Hud();
     }
 
     // ---- the loading screen ------------------------------------------------------------------------------------------
@@ -218,6 +219,7 @@ public partial class FullScreenLayersDriver : Node
         if (covers == 0) Fail("the load showed no loading screen", "");
         await Frames(60);
         Movies("after the field's load", new(new(1280, 720), 1.15f, 100));
+        if (Wants("events")) await ResizeEvents(hud);
         if (!Wants("hud")) return;
 
         await Sweep("hud");
@@ -274,6 +276,49 @@ public partial class FullScreenLayersDriver : Node
         await Frames(10);
         await Sweep("cut scene movie");
         film.Stop();
+    }
+
+    /// <summary>Every movie of the HUD and of the root's layers hears one Event.RESIZE for one change of its stage, also when
+    /// the change leaves the window and the draw scale as they were (the HUD's widest shape), and none without a change.</summary>
+    async Task ResizeEvents(HudScene hud)
+    {
+        var movies = new List<MovieDialog>();
+        Call(hud, "CollectMovies", hud, movies);
+        HudScene.AddRootLayers(movies);
+        await Apply(new(new(3440, 1440), 1f, 100));
+        await Frames(5);
+        var heard = new int[movies.Count];
+        for (int i = 0; i < movies.Count; i++)
+        {
+            int at = i;
+            Func<object[], object> onResize = _ => { heard[at]++; return null; };
+            movies[i].Host.Invoke(movies[i].Player.Stage, "addEventListener", "resize", onResize, false, 0, false);
+        }
+        async Task Step(string what, Action change)
+        {
+            var stage = movies.Select(m => (m.Player.StageW, m.Player.StageH)).ToArray();
+            var scale = movies.Select(m => m.View.StageScale).ToArray();
+            Array.Clear(heard);
+            change();
+            await Frames(5);
+            int moved = 0;
+            for (int i = 0; i < movies.Count; i++)
+            {
+                if (movies[i].Released) continue;
+                bool changed = stage[i] != (movies[i].Player.StageW, movies[i].Player.StageH) || scale[i] != movies[i].View.StageScale;
+                if (changed) moved++;
+                checks++;
+                if (heard[i] != (changed ? 1 : 0)) Fail($"{what}: {movies[i].Host.Controller.Movie} heard the wrong number of resize events", $"{heard[i]}, its stage {(changed ? "changed" : "did not change")}");
+            }
+            GD.Print($"full screen layers: {what}: {moved} of {movies.Count} movies changed");
+            if (moved == 0) Fail($"{what}: no movie changed", "");
+        }
+        await Step("widest shape 16:9", () => UiScale.SetHudMaxAspect(16));
+        await Step("widest shape off", () => UiScale.SetHudMaxAspect(0));
+        await Step("interface size", () => UiScale.SetOptionScale(1.2f));
+        await Step("window", () => Root.Size = new(1920, 1080));
+        await Step("ten sizes in one frame", () => { for (int i = 1; i <= 10; i++) Root.Size = new(1920 - 40 * i, 1080 - 20 * i); });
+        await Apply(Base);
     }
 
     // ---- the sweep ---------------------------------------------------------------------------------------------------
