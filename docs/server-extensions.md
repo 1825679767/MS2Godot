@@ -153,8 +153,9 @@ UserSync and RideSync stay exactly as they are, so a client or a server without 
   standing idle, so the extra traffic is about 0.5 to 2 packets per second while jumping or swimming and 0 while walking or standing.
 - Server to client: extension command 4, `bool ride, i32 object id, the record`. The server passes the copy on in the order of the
   player's other movement packets, only to players of the same field whose connection agreed on bit 2, and not to its sender. A copy
-  with an old sync number, a record it would not pass on in UserSync, or one its movement check would refuse is dropped: the record
-  itself follows and decides. The copy changes nothing on the server: the player's position there comes from UserSync alone.
+  with an old sync number, a record it would not pass on in UserSync, one its movement check would refuse, or one over the player's
+  limit (20 a second, 10 at once) is dropped: the record itself follows and decides. The copy changes nothing on the server: the
+  player's position there comes from UserSync alone.
 - The receiving client plays the copy like any record. When the record itself comes it differs only in its time, so just the time is
   read; any other record is played as always. A copy the player's state did not take (it is in a hit) does not count as played.
 - Blending: on every server, with or without the bit, the client holds other players' records back by a small buffer that follows the

@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// simulated ordered connection (delay, jitter, a lost segment holds everything behind it) and a real
 /// <see cref="RemotePc"/> plays them. Per kind the error is taken at the delay that fits best (so the connection's own
 /// delay does not count as an error), with the fit's delay less the connection's: what the display adds.
-/// MS2_MOTION_ONLY=&lt;kind,kind&gt; and MS2_MOTION_NET=&lt;name,name&gt; pick a part.
+/// MS2_MOTION_ONLY=&lt;kind,kind&gt; and MS2_MOTION_NET=&lt;name,name&gt; pick a part;
+/// MS2_MOTION_SEED=&lt;n&gt; picks another draw of the jitter and the lost segments.
 /// </summary>
 public partial class RemoteMotionCheck : Node3D
 {
@@ -284,6 +285,12 @@ public partial class RemoteMotionCheck : Node3D
             c.pc.Input2 = t % 2 < 1.4 ? Dirs[(int)(t / 1.0) % 4] : Vector2.Zero;
             c.pc.JumpHeld = t % 3 < 1;
         }, null, c => c.pc.GlideFallback()),
+        new("glide-stand", Land, 6, (c, t) =>
+        {
+            c.pc.Input2 = Vector2.Zero;
+            c.pc.JumpHeld = t < 0.1;
+            if (t is > 0.3 and < 0.4 && !c.pc.IsGliding) c.pc.StartGlide(1, 1, c.glideRow);
+        }, null, c => c.pc.GlideFallback()),
         new("ride-walk", Land, 6, (c, t) => c.pc.Input2 = Dirs[(int)(t / 0.8) % 4], c => c.Ride(true), c => c.Ride(false)),
         new("ride-jump", Land, 6, (c, t) => { c.pc.Input2 = Dirs[(int)(t / 1.7) % 4]; c.pc.JumpHeld = c.Every(t, 1.0, 0.1); }, c => c.Ride(true), c => c.Ride(false)),
         new("death", Land, 3, (c, t) =>
@@ -361,7 +368,7 @@ public partial class RemoteMotionCheck : Node3D
     void Run(Net n, bool playout)
     {
         net = n;
-        rng = new Random(7);
+        rng = new Random(int.TryParse(System.Environment.GetEnvironmentVariable("MS2_MOTION_SEED"), out int seed) ? seed : 7);
         wire.Clear(); wireNext = 0; lastArrival = 0; lastSent = -1;
         own.Clear(); seen.Clear(); states.Clear(); got.Clear();
         now = lastArrival = Math.Ceiling(now) + 1;
