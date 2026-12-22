@@ -155,6 +155,17 @@ public sealed class CutSceneMovieController : UiController
         if (pending != null) { var p = pending; pending = null; Play(p); }
     }
 
+    /// <summary>
+    /// The window's or the interface's size changed: the client gives the player the stage's size when the device is restored
+    /// (vfunc_17 @0x14190fbe0, uicutscenemovie.cpp:351-357, ASVideoPlayer::SetSize). The movie's own setStageSize
+    /// is that call for its m_videoPlayer; it also places the subtitle for the new size, which the client leaves as the load placed it.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        base.Layout(stageW, stageH);
+        if (Host.Entity != null) Host.Invoke("setStageSize", (object)(int)stageW, (int)stageH);
+    }
+
     /// <summary>ShowSkipButton (@0x14190fcb0, :540-557): m_exit shown and played from "show", then setSkipKey with the skip key
     /// text and the skip label (the gamepad's action key name when the gamepad is on).</summary>
     void ShowSkipButton()
