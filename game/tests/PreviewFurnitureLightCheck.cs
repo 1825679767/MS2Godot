@@ -135,11 +135,12 @@ public partial class PreviewFurnitureLightCheck : Node3D
         if (cases.Count < 4) fails.Add($"{cases.Count} items found");
 
         var limit = global::Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(packs);
+        var cubeCamera = global::Ms2.Ui.Hud.ItemPreviewCamera.Cube(global::Ms2.Ui.GameTables.Shared(packs, "en"));
         ModelBuilder.WarmInstanceForms();   // as the field load does
         int cold = ModelBuilder.ColdInstanceForms;
         foreach (var c in cases)
         {
-            var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, Net.LiveSession.ItemDataOf(c.Item), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(Px, Px), cubes.PresetGuideModel);
+            var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, Net.LiveSession.ItemDataOf(c.Item), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(Px, Px), cubeCamera, cubes.PresetGuideModel);
             if (view == null) { fails.Add($"{c.Item}: no view"); continue; }
             AddChild(view);
             c.Shown = view.GetChildren().OfType<SubViewport>().First();

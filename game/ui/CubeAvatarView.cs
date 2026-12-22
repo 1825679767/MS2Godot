@@ -21,7 +21,6 @@ public sealed partial class CubeAvatarView : Node
     Camera3D camera;
     AvatarControl control;
     AvatarZoom zoom;
-    CubeAvatarFraming framing;
     Vector3 target;
     Vector3 dir;
 
@@ -37,13 +36,13 @@ public sealed partial class CubeAvatarView : Node
     /// cannot be resolved or built. CloneCube::vfunc_58 (@0x141084d80, clonecube.cpp:156-161) loads install.preset when the
     /// item has one (m_str88, the preset's field model) and install.asset only when it has none: a preset item's model comes
     /// from <paramref name="presetModel"/> (the field's preset model maker, <see cref="World.FieldCubes.PresetGuideModel"/>),
-    /// null without a field. <paramref name="camera"/>: a camera preset (the merat preview's m_camCube, ApplyCubeCamera
-    /// uiugcitemeditdialog.cpp:2280 with EquipPreview's cube branch): the target, the eye along its line and the zoom range are
-    /// the preset's; null (the item preview dialog) frames the model's bounds.</summary>
+    /// null without a field. <paramref name="camera"/>: the window's camera preset (ApplyCubeCamera
+    /// uiugcitemeditdialog.cpp:2280 with the item preview's cube branch, itempreview.cpp:422-428, or the merat preview's
+    /// m_camCube): the target, the eye along its line and the zoom range are the preset's, whatever the model's size.</summary>
     public static CubeAvatarView Create(PackSet packs, string nifXml, ItemData data, AvatarControl control, Vector2I size,
-        Func<int, Node3D> presetModel = null, Ms2.Ui.Shop.MeratPreviewCamera camera = null)
+        Ms2.Ui.Shop.MeratPreviewCamera camera, Func<int, Node3D> presetModel = null)
     {
-        if (packs == null || string.IsNullOrEmpty(nifXml) || data == null || control == null) return null;
+        if (packs == null || string.IsNullOrEmpty(nifXml) || data == null || control == null || camera is not { EyeDistance: > 0f }) return null;
         Node3D preset = null;
         string pack = null, entry = null;
         if (!string.IsNullOrEmpty(data.InstallPreset))
@@ -92,25 +91,13 @@ public sealed partial class CubeAvatarView : Node
             v.view.AddChild(v.turn);
             PortraitView.OwnLights(v.turn, PortraitView.ModelViewLightDir);
 
-            if (camera is { EyeDistance: > 0f })
-            {
-                // the client's (x, y, z) is Godot's (x, z, -y); the model sits at the origin, so the target is the Lookat alone
-                var (tx, ty, tz) = camera.Target;
-                var (ex, ey, ez) = camera.Eye;
-                v.target = new Vector3(tx, tz, -ty);
-                var offset = new Vector3(ex - tx, ez - tz, -(ey - ty));
-                v.dir = offset.Normalized();
-                v.zoom = new AvatarZoom(camera.EyeDistance, camera.Farthest, camera.Closest, camera.Speed, camera.Steps, camera.StepsDone);
-            }
-            else
-            {
-                // Frame the model's bounds neatly so small props and large multi-block furniture both fit the viewport.
-                var bounds = ComputeBounds(model);
-                v.target = bounds.Size.LengthSquared() > 1e-4f ? bounds.GetCenter() : new Vector3(0f, 75f, 0f);
-                v.framing = CubeAvatarFraming.ForRadius(bounds.Size.Length() * 0.5f);
-                v.dir = new Vector3(1f, 0.35f, 0.35f).Normalized();
-                v.zoom = v.framing.CreateZoom();
-            }
+            // the client's (x, y, z) is Godot's (x, z, -y); the model sits at the origin, so the target is the Lookat alone
+            var (tx, ty, tz) = camera.Target;
+            var (ex, ey, ez) = camera.Eye;
+            v.target = new Vector3(tx, tz, -ty);
+            var offset = new Vector3(ex - tx, ez - tz, -(ey - ty));
+            v.dir = offset.Normalized();
+            v.zoom = new AvatarZoom(camera.EyeDistance, camera.Farthest, camera.Closest, camera.Speed, camera.Steps, camera.StepsDone);
 
             float fov = 2f * MathF.Atan(0.5f * size.Y / Math.Max(size.X, size.Y));
             v.camera = new Camera3D
@@ -134,25 +121,6 @@ public sealed partial class CubeAvatarView : Node
             if (preset != null && IsInstanceValid(preset) && preset.GetParent() == null) preset.QueueFree();
             v.QueueFree();
             return null;
-        }
-    }
-
-    static Aabb ComputeBounds(Node3D root)
-    {
-        Aabb? acc = null;
-        Walk(root, Transform3D.Identity);
-        return acc ?? new Aabb(new Vector3(-75f, 0f, -75f), new Vector3(150f, 150f, 150f));
-
-        void Walk(Node n, Transform3D parentXf)
-        {
-            var cur = n is Node3D n3 ? parentXf * n3.Transform : parentXf;
-            if (n is MeshInstance3D mi && mi.Mesh != null)
-            {
-                var a = cur * mi.GetAabb();
-                acc = acc is { } b ? b.Merge(a) : a;
-            }
-            int count = n.GetChildCount();
-            for (int i = 0; i < count; i++) Walk(n.GetChild(i), cur);
         }
     }
 

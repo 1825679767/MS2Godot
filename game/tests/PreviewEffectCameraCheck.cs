@@ -119,6 +119,7 @@ public partial class PreviewEffectCameraCheck : Node3D
         for (int id = 50100000; id < 50500000; id++)
             if (LiveSession.ItemDataOf(id) is { InstallPreset: { Length: > 0 } preset } && flats.Get(preset) is { } flat && flat.Mixins.Contains("Actor")) items.Add(id);
         var limit = global::Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(packs);
+        var cubeCamera = global::Ms2.Ui.Hud.ItemPreviewCamera.Cube(global::Ms2.Ui.GameTables.Shared(packs, "en"));
 
         // (where the field's camera stands and looks, and the focus the far line is measured from; a view's model is at the origin)
         var places = new (string what, Vector3 at, Vector3 to)[]
@@ -135,7 +136,7 @@ public partial class PreviewEffectCameraCheck : Node3D
             var batch = new List<Shown>();
             foreach (int id in items.Skip(from).Take(Batch))
             {
-                var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, LiveSession.ItemDataOf(id), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(64, 64), cubes.PresetGuideModel);
+                var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, LiveSession.ItemDataOf(id), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(64, 64), cubeCamera, cubes.PresetGuideModel);
                 if (view == null) { none++; continue; }
                 string start = flats.Get(LiveSession.ItemDataOf(id).InstallPreset).Props.GetValueOrDefault("InitialSequence") ?? "";
                 starts[start] = starts.GetValueOrDefault(start) + 1;
@@ -186,7 +187,7 @@ public partial class PreviewEffectCameraCheck : Node3D
         {
             string tag = viewFirst ? "view first" : "field first";
             var actor = cubes.PresetGuideModel(fxItem);
-            var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, LiveSession.ItemDataOf(fxItem), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(300, 300), cubes.PresetGuideModel);
+            var view = Ui.CubeAvatarView.Create(packs, Settings.NifXml, LiveSession.ItemDataOf(fxItem), new global::Ms2.Ui.Hud.AvatarControl(limit, 0, 0, 0), new Vector2I(300, 300), cubeCamera, cubes.PresetGuideModel);
             // away from the origin, where only the field's camera looks
             actor.Position = new Vector3(0f, 0f, 30000f);
             if (viewFirst) { AddChild(view); AddChild(actor); } else { AddChild(actor); AddChild(view); }
