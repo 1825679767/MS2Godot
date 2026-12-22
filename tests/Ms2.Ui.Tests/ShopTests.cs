@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc shop (uishopdialog) run by its own ActionScript with UIShopDialog's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
-public class ShopTests
+public partial class ShopTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();

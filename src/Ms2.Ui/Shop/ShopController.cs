@@ -202,6 +202,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<int?> GuildMemberChampionshipScore = () => null;
     /// <summary>CGuildManager::GetNpcLevel(npcId) (uishopdialog.cpp:3685, guilddef_1.cpp:2097).</summary>
     public Func<int, int> GuildNpcLevel = _ => 0;
+    /// <summary>CGuildXmlData::GetNpc(kind, level) and its CStringTable(0x3f) name (uishopdialog.cpp:2940-2945); null without the row.</summary>
+    public Func<int, int, string> GuildNpcName = (_, _) => null;
     /// <summary>Fame alliance grade (alliance != 0) or general fame grade (alliance == 0: max over alliances 1..9, GetGeneralFameGrade @0x1409312b0, uishopdialog.cpp:3619-3622).</summary>
     public Func<int, int> FameGradeOf = _ => 0;
     /// <summary>PC::FUN_141658f10 (pc.cpp:1820): the local player's PC bang grade for FUN_140ebfe30 (uimeratmarketcommon.cpp:874).</summary>
@@ -1241,9 +1243,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// PopulateProduct (@0x141b00240): null without the item or its data, and (outside buy back, with "usable items only"
     /// ticked, unless paid in guild points) for an item the player cannot use or whose job is not recommended. Else the
     /// slot (FUN_1409c3860, 0x415), itemCount, remain, the grade-coloured label, level, the prices (and the discount),
-    /// soldOut, displayOrder, meratItem, premiumSlotBG, saleTag, bgFrame, the requirements the player does not meet, serialID,
-    /// itemID, productType, givePointText (SetProductPoints), showRecipe and showPreview. The guild / achievement / championship / fame checks are not ported
-    /// (their products show no requirement line).
+    /// soldOut, displayOrder, meratItem, premiumSlotBG, saleTag, bgFrame, the requirements the player does not meet
+    /// (<see cref="SetRequirements"/>), serialID, itemID, productType, givePointText (SetProductPoints), showRecipe and showPreview.
     /// </summary>
     AsObject PopulateProduct(Product p, NpcShopGivePoint ev)
     {
@@ -1284,6 +1285,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("premiumSlotBG", r.PremiumSlot));
         slot.Add(("saleTag", r.SaleTag));
         slot.Add(("bgFrame", BackgroundFrame(r.Label, ev)));
+        if (!SetRequirements(slot, p)) return null;
         slot.Add(("serialID", r.Serial));
         slot.Add(("itemID", (uint)item.ItemId));
         slot.Add(("productType", 0));                                                     // m_1c: 0 for CNpcShopProductCli
@@ -1291,6 +1293,29 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         return Host.Obj(slot.ToArray());
+    }
+
+    /// <summary>The requirement members of a product row (uishopdialog.cpp:2916-2955), each only when the player does not meet it:
+    /// guild trophies, trophy, guild championship, guild npc level, fame grade. False for a guild npc without its data: the
+    /// client then gives the product no row (:2942).</summary>
+    bool SetRequirements(List<(string, object)> slot, Product p)
+    {
+        var r = p.Record;
+        if (!CheckGuildTrophy(p, false) && r.GuildTrophy > 0) slot.Add(("requireGuildTrophy", Common(0x309, Number(r.GuildTrophy))));
+        if (!CheckAchieve(p, false)) slot.Add(("requireAchieve", TaggedAchieveTitle(r.Achieve, r.AchieveGrade, Common(0x308))));
+        if (!CheckChampionship(p, false)) slot.Add(("requireChampionShipInfo", Common(0x30a, r.ChampionshipRank, r.ChampionshipScore)));
+        if (!CheckGuildNpc(p, false) && r.GuildNpcLevel > 0)
+        {
+            if (GuildNpcName(r.GuildNpc, r.GuildNpcLevel) is not { } npc) return false;
+            slot.Add(("m_requireGuildNpc", Common("s_shop_require_guild_npc_level", npc, r.GuildNpcLevel)));
+        }
+        if (!CheckFameGrade(p, false))
+        {
+            string alliance = FameTable.AllianceName(r.Alliance);
+            slot.Add(("requireFameAlliance", alliance));
+            slot.Add(("requireFame", Common("s_shop_require_alliance", Common($"s_quest_alliance_{alliance}"), Common($"s_fame_grade_{r.FameGrade}"))));
+        }
+        return true;
     }
 
     /// <summary>CDBPremiumProduct::GetName (meratmarketbasketinfo.cpp:841): a limited product's own name, else the item's.</summary>

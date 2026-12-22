@@ -58,6 +58,8 @@ public partial class HudScene
             },
             SystemNotice = SystemNoticeText,
             IsPreviewHudOn = () => itemPreviewHudOn,
+            GuildNpcName = (kind, level) => WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage).Npcs.Get(kind, level) is { } npc
+                ? hudModel.Tables.StringTableText(0x3f, npc.StringKey) : null,
             PreviewItem = item => OpenItemPreview(item, 1),    // ItemPreviewMgr::OpenPreview(item, 1) (uishopdialog.cpp:2603)
             // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
             NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
@@ -197,9 +199,15 @@ public partial class HudScene
     void OpenShop()
     {
         if (GuideRefusesOpen("ShopDialog")) return;
-        if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         long Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var (info, products) = UiFixture.GearShop(Now());
+        ShowShop(info, products);
+    }
+
+    /// <summary>Opens a shop without a session: this header and these products.</summary>
+    void ShowShop(Ms2.Net.Packets.ShopInfo info, Ms2.Net.Packets.ShopProduct[] products)
+    {
+        if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         var c = CreateShopController(null);
         c.ReadShopInfo(info);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
