@@ -28,7 +28,7 @@ public static class UpdateCheck
     public const long CommitTimestampSlackSeconds = 60;
     /// <summary>The cap of one page of the feed (<see cref="ReleasesPerPage"/> releases with their notes).</summary>
     public const int MaxResponseBytes = 256 * 1024;
-    /// <summary>The releases asked for per request; a page with fewer is the feed's last.</summary>
+    /// <summary>The releases asked for per request (a page can hold fewer; the feed ends at an empty one).</summary>
     public const int ReleasesPerPage = 10;
     /// <summary>The most pages one check reads. The first page has a client release unless the engine and runtime releases
     /// after it fill the page, so a check is one request but for those.</summary>
@@ -79,8 +79,13 @@ public static class UpdateCheck
     /// Parses a GitHub releases API JSON array (or single release object) and selects the newest non-draft client
     /// release (ignoring <c>engine-*</c> and <c>satori-*</c> tags). Returns null on malformed JSON or no matching release.
     /// </summary>
-    public static UpdateNotice? ParseLatestClientRelease(string json, string repoSlug = null)
+    public static UpdateNotice? ParseLatestClientRelease(string json, string repoSlug = null) => ParsePage(json, repoSlug, out _);
+
+    /// <summary><see cref="ParseLatestClientRelease"/> of one page of the feed, with how many releases of any kind it lists
+    /// (0 for anything but a JSON array).</summary>
+    static UpdateNotice? ParsePage(string json, string repoSlug, out int releases)
     {
+        releases = 0;
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
@@ -91,6 +96,7 @@ public static class UpdateCheck
 
             if (root.ValueKind == JsonValueKind.Array)
             {
+                releases = root.GetArrayLength();
                 foreach (var el in root.EnumerateArray())
                     Consider(el, repoSlug, ref best, ref bestTime);
             }
@@ -104,17 +110,6 @@ public static class UpdateCheck
         {
             return null;
         }
-    }
-
-    /// <summary>How many releases of any kind a page of the feed lists (0 for anything but a JSON array).</summary>
-    static int CountReleases(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.GetArrayLength() : 0;
-        }
-        catch (JsonException) { return 0; }
     }
 
     static void Consider(JsonElement el, string repoSlug, ref UpdateNotice? best, ref DateTimeOffset bestTime)
@@ -339,8 +334,8 @@ public static class UpdateCheck
                 if (resp.Content.Headers.ContentLength is long cl && cl > MaxResponseBytes) return (null, false);
                 string body = await ReadBoundedStringAsync(resp.Content, MaxResponseBytes, ct).ConfigureAwait(false);
                 if (body == null) return (null, false);
-                if (ParseLatestClientRelease(body, repoSlug) is { } found) return (found, true);
-                if (CountReleases(body) < ReleasesPerPage) break;   // the feed's last page
+                if (ParsePage(body, repoSlug, out int releases) is { } found) return (found, true);
+                if (releases == 0) break;   // past the feed's last page
             }
             return (null, true);
         }

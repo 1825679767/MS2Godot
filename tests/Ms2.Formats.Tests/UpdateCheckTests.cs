@@ -188,6 +188,8 @@ public class UpdateCheckTests
         public readonly List<string> Asked = new();
         /// <summary>The status of a page (from 1); null is OK.</summary>
         public Func<int, HttpStatusCode?> StatusOf = _ => null;
+        /// <summary>Releases left out of their page, which is so many shorter.</summary>
+        public readonly HashSet<string> Withheld = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -196,8 +198,8 @@ public class UpdateCheckTests
             int per = query["per_page"], page = query.GetValueOrDefault("page", 1);
             if (StatusOf(page) is { } status) return Task.FromResult(new HttpResponseMessage(status));
             var newest = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
-            var items = Tags.Select((tag, i) => $"{{\"tag_name\":\"{tag}\",\"draft\":false,\"published_at\":\"{newest.AddHours(-i):yyyy-MM-ddTHH:mm:ssZ}\","
-                + $"\"html_url\":\"https://github.com/org/repo/releases/tag/{tag}\"}}").Skip((page - 1) * per).Take(per);
+            var items = Tags.Select((tag, i) => (tag, json: $"{{\"tag_name\":\"{tag}\",\"draft\":false,\"published_at\":\"{newest.AddHours(-i):yyyy-MM-ddTHH:mm:ssZ}\","
+                + $"\"html_url\":\"https://github.com/org/repo/releases/tag/{tag}\"}}")).Skip((page - 1) * per).Take(per).Where(r => !Withheld.Contains(r.tag)).Select(r => r.json);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("[" + string.Join(",", items) + "]", Encoding.UTF8, "application/json"),
@@ -223,15 +225,29 @@ public class UpdateCheckTests
     }
 
     [Test]
+    public async Task AShortPageDoesNotEndTheSearch()
+    {
+        var feed = new PagedFeed();
+        for (int i = 0; i < UpdateCheck.ReleasesPerPage; i++) feed.Tags.Add($"engine-{i}");
+        feed.Tags.Add("client-abcdef123");
+        feed.Withheld.Add("engine-3");
+        using var client = new HttpClient(feed);
+        var (latest, ok) = await UpdateCheck.FetchAsync(UpdateCheck.ReleasesApiUrl("org/repo"), client, "org/repo");
+        Assert.That(latest?.Tag, Is.EqualTo("client-abcdef123"));
+        Assert.That(ok, Is.True);
+        Assert.That(feed.Asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public async Task FeedWithoutClientReleasesEndsTheCheck()
     {
         var feed = new PagedFeed();
         using var client = new HttpClient(feed);
         string url = UpdateCheck.ReleasesApiUrl("org/repo");
-        // the last page is a short or an empty one
+        // the feed ends at its first empty page
         for (int i = 0; i < 12; i++) feed.Tags.Add($"engine-{i}");
         Assert.That(await UpdateCheck.FetchAsync(url, client, "org/repo"), Is.EqualTo(((UpdateNotice?)null, true)));
-        Assert.That(feed.Asked, Has.Count.EqualTo(2));
+        Assert.That(feed.Asked, Has.Count.EqualTo(3));
         // a feed that goes on: a bounded number of requests
         for (int i = 0; i < 500; i++) feed.Tags.Add($"satori-{i}");
         feed.Asked.Clear();
