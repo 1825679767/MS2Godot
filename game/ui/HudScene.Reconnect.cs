@@ -58,6 +58,11 @@ public partial class HudScene
             };
             reconnectNotify = new MovieDialog(assets, reconnectNotifySide, NewModel(), ScreenMode.PixelSize(GetWindow()));
             reconnectNotifyLayer.AddChild(reconnectNotify);
+            if (reconnectNotify.View is { } v)
+            {
+                v.LiveWhileHeld = static () => true;   // Cancel answers while everything under it waits for the connection
+                v.AllowInPhotoMode = true;
+            }
         }
         else
         {

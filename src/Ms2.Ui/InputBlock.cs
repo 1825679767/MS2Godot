@@ -22,12 +22,22 @@ public static class InputBlock
     /// <summary>The typing game holds the keyboard (SetModifier2, UITypingGameDialog::SetKeyModifier @0x140ee5fc0); the game sets it.</summary>
     public static bool TypingGame;
 
+    /// <summary>The game connection is lost and being taken up again with a resume token (<c>TcpTransport.Resuming</c>); the
+    /// game sets it. It is read from the transport, so it ends with the resume, the give-up or the session. Not the client's: a
+    /// request made meanwhile has no connection to go to and is dropped, so no key or click may start one. False on a server
+    /// without the session resume extension.</summary>
+    public static Func<bool> ConnectionHeld = () => false;
+
+    /// <summary>No key or click reaches the field and its windows: a field move's loading screen is up
+    /// (<see cref="FieldMoveCover.Up"/>) or the connection is being taken up again (<see cref="ConnectionHeld"/>).</summary>
+    public static bool SceneHeld => FieldMoveCover.Up || ConnectionHeld();
+
     /// <summary>FUN_14116d7a0(0xf): the loading screen is up, a text field has the focus, instrument keyboard play is active, or the typing game is on.</summary>
-    public static bool Active => FieldMoveCover.Up || TextFieldFocused() || InstrumentEnsemble() || TypingGame;
+    public static bool Active => SceneHeld || TextFieldFocused() || InstrumentEnsemble() || TypingGame;
 
     /// <summary>FUN_14116d7a0(0xb) (CameraMgr::FUN_140aea7f0, camera.cpp:1912; inputkeyhandler.cpp:130): loading screen (1),
     /// text field focus (2), or typing game (8); omits instrument ensemble (4).</summary>
-    public static bool ToolCameraBlocked => FieldMoveCover.Up || TextFieldFocused() || TypingGame;
+    public static bool ToolCameraBlocked => SceneHeld || TextFieldFocused() || TypingGame;
 
     /// <summary>The own pc's PCBase m_unk_158 (AddStateFlags), 0 without a pc; the game sets it.</summary>
     public static Func<uint> OwnStateFlags = () => 0;
@@ -114,14 +124,14 @@ public static class InputBlock
     /// field, but ours keeps a focus per movie, so the chat's focus is not cleared by a click on the quick slots. The click
     /// move's direction (Unk_PCMove::FUN_141683900, :428-430, through the same gate) asks it for the same reason.
     /// </summary>
-    public static bool ClickedKeyBlocked => OwnDead() || FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame
+    public static bool ClickedKeyBlocked => OwnDead() || SceneHeld || PhotoModeActive || InstrumentEnsemble() || TypingGame
         || !OwnCanAct || OwnStunned() || OwnCubeMode1() || !OwnCameraAllowsMove();
 
     /// <summary>The click move's gate (Unk_PCMove::FUN_141683900, unit_141682f80.cpp:428-430): the own pc's
     /// (<see cref="ClickedKeyBlocked"/>), or while it rides the mount's Unk_PCMove's, whose owner is the ridee: its own stun
     /// (<see cref="RideeStunned"/>) instead of the rider's, and no cube mode 1 term (:513, only for the local pc).</summary>
     public static bool ClickedMoveBlocked => !OwnRiding() ? ClickedKeyBlocked
-        : OwnDead() || FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame || !OwnCanAct || RideeStunned()
+        : OwnDead() || SceneHeld || PhotoModeActive || InstrumentEnsemble() || TypingGame || !OwnCanAct || RideeStunned()
           || !OwnCameraAllowsMove();
 
     /// <summary>
@@ -154,7 +164,7 @@ public static class InputBlock
     /// group also holds the move channel (state flag 0x20), the flag term.
     /// </summary>
     public static bool InteractKeyRuns(int subScene, bool dead, uint ownStateFlags) =>
-        !PhotoModeActive && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
+        !PhotoModeActive && !ConnectionHeld() && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
 
     /// <summary>
     /// CKeyTable::FUN_141431fc0 (@0x141431fc0, keytable.cpp:2620): m_nMode is not 0 (the attack channel of s_keyInput holds it at

@@ -440,6 +440,11 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>s_143af3ba8 (uimessagebox.cpp:62): opening / closing a "gameexit" box ref-counts UIBannerAdvertisingDialog (0x4eca).</summary>
     public const string GameExitTag = "gameexit";
+
+    /// <summary>The shown box takes no answer while the connection is being taken up again (<see cref="InputBlock.ConnectionHeld"/>):
+    /// its request would be dropped, so it waits for the resume. The window's close box still answers.</summary>
+    public bool HeldByConnection =>
+        data != null && !string.Equals(data.Extra, GameExitTag, StringComparison.Ordinal) && InputBlock.ConnectionHeld();
     /// <summary>s_143af3c20 / s_143af3c80 / s_143af3cf0 (uimessagebox.cpp:908, 963, 1033): plain tags.</summary>
     public const string ForceLoginTag = "forcelogin", UnlockCashTag = "unlockcash", StudyBindPetTag = "studyBindPet";
     /// <summary>s_143af3d98 / s_143af3da0 (uimessagebox.cpp:1165, 1177): two-token "dont ask" checkbox tags.</summary>

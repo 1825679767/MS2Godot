@@ -2017,6 +2017,7 @@ public partial class LiveSession : Node
     {
         if (!Enabled || Instance != null) return;
         parent.AddChild(Instance = new LiveSession { Name = "LiveSession", ProcessMode = ProcessModeEnum.Always });
+        Ms2.Ui.InputBlock.ConnectionHeld = static () => Instance?.game is { Resuming: true };
         WorldIdleTimer.Current = Instance.IdleTimer;   // WorldService::GetInstance() for the callers outside the session
         Field.Built += Instance.OnFieldBuilt;
         ProfileImageService.Attach(Instance);

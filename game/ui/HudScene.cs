@@ -3389,9 +3389,9 @@ public partial class HudScene : Node, IUiStageHost
             return;
         }
 #endif
-        // under a field move's loading screen no hotkey opens a dialog (Ms2.Ui.FieldMoveCover); the message box's keys are
+        // under a field move's loading screen (Ms2.Ui.FieldMoveCover) or without a connection no hotkey opens a dialog; the message box's keys are
         // its own layer's (MessageBoxLayer), which saw them first
-        if (Ms2.Ui.FieldMoveCover.Up)
+        if (Ms2.Ui.InputBlock.SceneHeld)
         {
             if (e is InputEventKey) vp.SetInputAsHandled();
             return;
