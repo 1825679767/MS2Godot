@@ -181,11 +181,12 @@ public sealed partial class NativePictures
         return t;
     }
 
-    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to)
+    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
+        Vector2? fit = null)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
+            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
@@ -250,6 +251,21 @@ public sealed partial class NativePictures
             if (stretched.Count >= MaxStretched) stretched.Clear();
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
             p = stretched[key] = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
+        }
+        if (!p.Ready && !preparing) p.TakeTextures(Page);
+        if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
+        return p;
+    }
+
+    /// <summary>One child of the symbol's frame alone, made as large as <paramref name="size"/> through its own grid, from the
+    /// picture's corner: what a window does that sets the child's width and height. The last sizes stay made.</summary>
+    public NativePicture Fitted(string symbol, string child, int frame, Vector2 size)
+    {
+        var key = (symbol, child + "@" + frame, size.X, size.Y);
+        if (!stretched.TryGetValue(key, out var p))
+        {
+            if (stretched.Count >= MaxStretched) stretched.Clear();
+            p = stretched[key] = Flatten(symbol, frame, Transform2D.Identity, 0, (n, _) => n == child, null, int.MinValue, int.MaxValue, size);
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
         if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
@@ -347,6 +363,8 @@ public sealed partial class NativePictures
         /// <summary>The depths <see cref="Keep"/> chooses from.</summary>
         public int From, UpTo;
         public int Frame;
+        /// <summary>The size the symbol's own children get instead of their placement; null leaves them where they are.</summary>
+        public Vector2? Fit;
 
         /// <summary>Deeper than any symbol of the game's movies nests; a loop in broken data ends here.</summary>
         const int MaxDepth = 24;
@@ -402,6 +420,11 @@ public sealed partial class NativePictures
                 }
                 var cs = childScope.Symbol(id);
                 if (cs == null) continue;
+                if (depth == 0 && Fit is { } fit && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
+                {
+                    var k = fit / natural.Size;
+                    m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
+                }
                 var at = xf * m;
                 if (c.Clip >= 0)
                 {
