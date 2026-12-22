@@ -1008,6 +1008,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (shop == null || !Model.HasLocalPlayer) return;
         if (sortKind == 0 && PlayerTalking != null && !PlayerTalking()) { CloseShop(); return; }
+        Native?.Tick();
         if (resetPending && !CheckReset()) return;
         // the dirty refreshes after the reset check; its early returns (no server time, reset type 99) skip them (:767-777)
         if (saleDirty) { RefreshPremium(); saleDirty = false; }
@@ -1153,7 +1154,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (Native != null)
         {
-            Native.SetCategories(list.ConvertAll(r => new ShopCategoryRow(Model.Tables.CategoryName(r.Tab.NameId), r.Depth, r.Tab.AlwaysOpen)));
+            Native.SetCategories(list.ConvertAll(r => new ShopCategoryRow(Model.Tables.CategoryName(r.Tab.NameId), r.Depth, r.Tab.Priority)));
             return;
         }
         var rows = new List<object>();

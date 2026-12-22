@@ -9,8 +9,9 @@ public enum ShopForm { Plain, Wander, Star, Pssb, Gacha }
 /// (string table keys).</summary>
 public sealed record ShopTabButton(int Group, string Label, string Tooltip);
 
-/// <summary>One line of the category column: its name, its level under the first column and whether it stays open.</summary>
-public sealed record ShopCategoryRow(string Name, int Depth, bool AlwaysOpen);
+/// <summary>One line of the category column: its name, its level under the first column, and its place among the lines beside it
+/// (the lower number stands higher).</summary>
+public sealed record ShopCategoryRow(string Name, int Depth, int Priority);
 
 /// <summary>One product of the list: its kind (0 product, 1 star item, 2 new item), its serial and item id, and the members the
 /// slot and the cell show (<see cref="Items.ItemSlot"/>'s, then the shop's own).</summary>
@@ -66,10 +67,13 @@ public interface IShopWindow
     void SetTimer(uint left, uint interval);
     /// <summary>The restock time is over: the bar stands at its end until the next <see cref="SetTimer"/>.</summary>
     void EndTimer();
+    /// <summary>Called each frame while the shop is open: moves the restock gauge on.</summary>
+    void Tick();
 
     /// <summary>The "new" mark of a tab.</summary>
     void SetNew(int group, bool on);
-    /// <summary>The category column; the window selects its first line and reports it as a click on it does.</summary>
+    /// <summary>The category column; the window selects the line it shows first and reports it as a click on it does, by its
+    /// place in <paramref name="rows"/> (-1 without a line).</summary>
     void SetCategories(IReadOnlyList<ShopCategoryRow> rows);
     void SetProducts(IReadOnlyList<ShopRow> rows, bool shuffled);
     void AddProduct(ShopRow row);
@@ -84,7 +88,7 @@ public interface IShopWindow
     /// <summary>The coins of a capsule shop: html with the coin's picture, or the plain count beside the window's own.</summary>
     void SetCoins(string text);
     /// <summary>Whether this data set's window draws the coin itself, so its count is plain.</summary>
-    bool OwnCoinIcon { get; }
+    bool OwnCoinIcon { get; set; }
     /// <summary>The player's figure and its pose buttons.</summary>
     void ShowAvatar(bool on);
     void SetPoses(bool shown);
