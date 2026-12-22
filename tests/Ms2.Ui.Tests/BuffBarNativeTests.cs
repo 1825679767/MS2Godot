@@ -61,30 +61,42 @@ public partial class BuffBarGuardTests
             return null;
         }
 
-        public void Same(string when)
+        /// <param name="appear">How far the movie's icon may be on in its appearing: its clip plays by itself until an update finds
+        /// it on another frame than the one it wants.</param>
+        /// <param name="shown">Only the shown icons, by their place: a switch of the sides makes the icons again in the list's order,
+        /// which nobody sees (no two of them overlap), and starts the 100 ms steps of the time left anew.</param>
+        public void Same(string when, int appear = 0, bool shown = false)
         {
-            Same(when + ", buffs", Movie.Buffs, Strip.Buffs);
-            Same(when + ", debuffs", Movie.Debuffs, Strip.Debuffs);
+            Same(when + ", buffs", Movie.Buffs, Strip.Buffs, appear, shown);
+            Same(when + ", debuffs", Movie.Debuffs, Strip.Debuffs, appear, shown);
             Assert.That(Native.Buffs.Children, Is.Empty, "the movie makes no icon of its own beside the strip");
             Assert.That(Native.Debuffs.Children, Is.Empty);
         }
 
-        void Same(string when, AsContainer movie, BuffIconRow row)
+        void Same(string when, AsContainer movie, BuffIconRow row, int appear, bool shown)
         {
+            var clips = movie.Children.ToList();
             var icons = Enumerable.Range(0, row.Count).Select(i => row[i]).Where(i => i != null).OrderBy(i => i.Order).ToList();
             Assert.That(icons, Has.Count.EqualTo(movie.Children.Count), when);
             Assert.That((row.X, row.Y), Is.EqualTo(((int)movie.x, (int)movie.y)), when);
+            if (shown)
+            {
+                icons = icons.Where(i => i.Visible).OrderBy(i => i.Y).ThenBy(i => i.X).ToList();
+                clips = clips.Where(c => c.visible).OrderBy(c => c.y).ThenBy(c => c.x).ToList();
+                Assert.That(icons, Has.Count.EqualTo(clips.Count), when + ", shown");
+            }
             for (int i = 0; i < icons.Count; i++)
             {
-                var (m, n) = (movie.Children[i], icons[i]);
+                var (m, n) = (clips[i], icons[i]);
                 string at = $"{when}, icon {i}";
                 Assert.That(n.Visible, Is.EqualTo(m.visible), at + " visible");
                 Assert.That(n.Alpha, Is.EqualTo(m.alpha).Within(0.01), at + " alpha");
-                Assert.That(n.Frame, Is.EqualTo((int)Movie.Frame(m)), at + " frame");
-                Assert.That(n.Text, Is.EqualTo(Movie.Text(m, "m_textField")), at + " time left");
+                Assert.That(n.Frame, Is.EqualTo((int)Movie.Frame(m)).Within(n.Frame < BuffIcon.RingFirst ? appear : 0), at + " frame");
+                if (!shown) Assert.That(n.Text, Is.EqualTo(Movie.Text(m, "m_textField")), at + " time left");
                 Assert.That(n.Count, Is.EqualTo(Movie.Text(m, "m_textCountField")), at + " count");
                 Assert.That(n.Border.ToString().ToLowerInvariant(), Is.EqualTo(Rt.ToString(Movie.H.Get(Movie.H.Get(m, "m_buffBorder"), "currentLabel"))), at + " border");
-                Assert.That(Bitmap(m)?.bitmapData?.Source, Does.EndWith(n.Picture.Split('/', '\\')[^1]).IgnoreCase, at + " picture");
+                if (n.Picture == null) Assert.That((n.Visible, Bitmap(m)?.bitmapData), Is.EqualTo((false, (AsBitmapData)null)), at + " no picture yet");
+                else Assert.That(Bitmap(m)?.bitmapData?.Source, Does.EndWith(n.Picture.Split('/', '\\')[^1]).IgnoreCase, at + " picture");
                 if (m.visible) Assert.That((n.X, n.Y), Is.EqualTo(((int)m.x, (int)m.y)), at + " place");
             }
         }

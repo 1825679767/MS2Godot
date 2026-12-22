@@ -60,7 +60,8 @@ public sealed class BuffIcon
         if (nx == x && ny == y) return;
         x = nx;
         y = ny;
-        row.Placed(this);
+        if (visible) row.Placed(this);
+        else row.Mark(this, BuffIconMark.Place);
     }
 
     public bool Visible
@@ -72,7 +73,7 @@ public sealed class BuffIcon
     public double Alpha
     {
         get => alpha;
-        set { if (alpha != value) { alpha = value; row.Mark(Slot, BuffIconMark.Place); } }
+        set { if (alpha != value) { alpha = value; row.Mark(this, BuffIconMark.Place); } }
     }
 
     /// <summary>The frame of the icon's timeline, from 1: below <see cref="RingFirst"/> it appears, from there the used time grows.</summary>
@@ -87,7 +88,7 @@ public sealed class BuffIcon
             if (value < RingFirst || frame < RingFirst) mark |= BuffIconMark.Appear;
             if (value >= RingFirst || frame >= RingFirst) mark |= BuffIconMark.Ring;
             frame = value;
-            row.Mark(Slot, mark);
+            row.Mark(this, mark);
         }
     }
 
@@ -97,25 +98,25 @@ public sealed class BuffIcon
     public BuffBorder Border
     {
         get => border;
-        set { if (border != value) { border = value; row.Mark(Slot, BuffIconMark.Ring); } }
+        set { if (border != value) { border = value; row.Mark(this, BuffIconMark.Ring); } }
     }
 
     public string Picture
     {
         get => picture;
-        set { if (picture != value) { picture = value; row.Mark(Slot, BuffIconMark.Picture); } }
+        set { if (picture != value) { picture = value; row.Mark(this, BuffIconMark.Picture); } }
     }
 
     public string Text
     {
         get => text;
-        set { if (text != value) { text = value; row.Mark(Slot, BuffIconMark.Texts); } }
+        set { if (text != value) { text = value; row.Mark(this, BuffIconMark.Texts); } }
     }
 
     public string Count
     {
         get => count;
-        set { if (count != value) { count = value; row.Mark(Slot, BuffIconMark.Texts); } }
+        set { if (count != value) { count = value; row.Mark(this, BuffIconMark.Texts); } }
     }
 
     public void Remove() => row.Remove(this);
@@ -157,7 +158,7 @@ public sealed class BuffIconRow
         if (order == int.MaxValue) order = 0;
         var icon = new BuffIcon(this, slot, ++order, tooltip);
         slots[slot] = icon;
-        Mark(slot, BuffIconMark.All);
+        marks[slot] = BuffIconMark.All;
         strip.Place();
         return icon;
     }
@@ -166,20 +167,21 @@ public sealed class BuffIconRow
     {
         if (slots[icon.Slot] != icon) return;
         slots[icon.Slot] = null;
-        Mark(icon.Slot, BuffIconMark.All);
+        marks[icon.Slot] = BuffIconMark.All;
         strip.Gone(icon);
     }
 
     internal void Placed(BuffIcon icon)
     {
-        Mark(icon.Slot, BuffIconMark.Place);
+        marks[icon.Slot] |= BuffIconMark.Place;
         strip.Place();
     }
 
-    internal void Mark(int slot, BuffIconMark mark)
+    /// <summary>A hidden icon (one past the rows' end, one filtered out) runs on: its marks wait until it shows.</summary>
+    internal void Mark(BuffIcon icon, BuffIconMark mark)
     {
-        marks[slot] |= mark;
-        strip.MarkIcons();
+        marks[icon.Slot] |= mark;
+        if (icon.Visible) strip.MarkIcons();
     }
 
     internal void MarkAll()
@@ -188,11 +190,12 @@ public sealed class BuffIconRow
         for (int i = 0; i < marks.Count; i++) marks[i] = BuffIconMark.All;
     }
 
-    /// <summary>The marks of a slot; they are off after it.</summary>
+    /// <summary>The marks of a slot; they are off after it. A hidden icon gives its place alone and keeps the rest.</summary>
     public BuffIconMark Take(int slot)
     {
         var m = marks[slot];
-        marks[slot] = BuffIconMark.None;
+        if (slots[slot] is { Visible: false }) m &= BuffIconMark.Place;
+        marks[slot] &= ~m;
         return m;
     }
 
