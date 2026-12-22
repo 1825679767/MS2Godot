@@ -80,18 +80,36 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     static readonly Transform2D TabPlace = Scaled(CharacterWindow.TabWidth / 72, 1);
 
     /// <summary>Everything the window can show, prepared before it is first opened.</summary>
+    /// <summary>The buttons drawn at another size than their symbol's, for <see cref="Ask"/>. Those as wide as their text are made
+    /// at the first open.</summary>
+    static readonly (CharacterSpot Button, double Width, double Height)[] Sized =
+    {
+        (CharacterSpot.WebGuide, 52, 29), (CharacterSpot.Screenshot, 200, 29), (CharacterSpot.Picture, 104, 29), (CharacterSpot.Motto, 104, 29), (CharacterSpot.Reset, 140, 31),
+    };
+    /// <summary>The window's own labels and marks drawn one by one, where they stand in it.</summary>
+    static readonly string[] OwnParts = { "textField", "m_name", "m_trophyIcon", "m_trophyPoint", "m_job", "m_level", "m_adventureLevelIcon", "m_adventureLevel" };
     public static void Ask(NativePictures p)
     {
         BackOf(p, false); BackOf(p, true); FrontOf(p); LineOf(p); Hints(p);
         AskTitleLight(p);
         for (var b = CharacterSpot.Close; b <= CharacterSpot.Reset; b++)
             if (b != CharacterSpot.Wedding) Rests(p, FaceOf(b).Symbol);
+        foreach (var (b, w, h) in Sized)
+        {
+            var place = Scaled(w / FaceOf(b).Width, h / FaceOf(b).Height);
+            Rests(p, FaceOf(b).Symbol, f => p.Get(FaceOf(b).Symbol, f, place));
+        }
         Rests(p, Insignia, f => InsigniaFace(p, f, Transform2D.Identity));
         Rests(p, Tab, f => { TabFace(p, f, TabPlace); TabFace(p, f, Transform2D.Identity); });
-        Rests(p, Title, f => { TitleFace(p, f, Transform2D.Identity); TitleArrow(p, f); });
+        Rests(p, Title, f => { p.Get(Title, f); TitleFace(p, f, Transform2D.Identity); TitleArrow(p, f); });
         foreach (string s in new[] { Plus, Config, BarThumb, Row, Up, Down, Thumb }) Rests(p, s);
-        foreach (string s in new[] { Score, Point, Left, Stat, List, Bar, GuildLabel, HomeLabel }) p.Get(s);
+        foreach (string s in new[] { Score, Point, Left, Stat, List, Bar, Title, Insignia, FaceOf(CharacterSpot.Detail).Symbol, NoInsignia }) p.Get(s);
+        foreach (string s in new[] { GuildLabel, HomeLabel }) { p.Get(s, p.FrameOf(s, "default")); p.Get(s, p.FrameOf(s, "disabled")); }
+        foreach (int f in p.Timeline(Jobs).Labels.Values) p.Get(Jobs, f);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);
+        foreach (string s in OwnParts) Only(p, Dialog, s);
+        foreach (string s in MyInfoController.SlotKinds) p.Get(Ground + s);
+        p.Get(Ground + "empty"); p.Get(Ground + "lock");
         p.Get(Clock, 1);
         p.Get(StatBox, 9);
     }

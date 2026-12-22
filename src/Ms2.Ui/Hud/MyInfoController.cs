@@ -1175,6 +1175,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>The gem bag slot index of a gem type; -1 for none.</summary>
     public static int GemSlotIndex(int gemType) => Array.IndexOf(GemTypes, gemType);
 
+    /// <summary>What the empty slots of all bags show, for a window that prepares its pictures.</summary>
+    public static IEnumerable<string> SlotKinds => SkinSlots.Concat(GearSlots).Distinct().Select(ItemModelTable.SlotName).Concat(GemTypes.Select(GemTypeName));
+
     static int[] SlotsOf(int kind) => kind == 1 || kind == 2 ? SkinSlots : GearSlots;
 
     /// <summary>EquipSlotBag::vfunc_15 (equipslot.cpp:478): StringFormat("{0}.{1}", bag, the equip slot); GemSlotBag "%s.%d" of
