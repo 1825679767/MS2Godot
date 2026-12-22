@@ -80,6 +80,9 @@ public interface IExperimentalStore
     /// <summary>What Reset restores for boolean <paramref name="key"/>: the row's default, unless the host's depends on
     /// what is loaded (show button labels follows the data set).</summary>
     bool DefaultOf(string key) => ExperimentalOptionPage.DefaultOf(key);
+    /// <summary>What Reset restores for the integer or named choice <paramref name="key"/> when this device starts with another
+    /// value than the row's default (<see cref="PhonePreset"/>), as the settings file's text; else null.</summary>
+    string DeviceDefault(string key) => null;
     /// <summary>Whether the page has a row for <paramref name="key"/> at all (a choice that needs something the player adds,
     /// such as the denoiser plugin, has none without it). Asked once, as the tab is first laid out.</summary>
     bool Shown(string key) => true;
@@ -705,6 +708,9 @@ public sealed class OwnOptionSlice
         Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
 
+    int DefaultOf(ExperimentalOptionPage.IntOption o) =>
+        int.TryParse(store.DeviceDefault(o.Key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : o.Default;
+
     /// <summary>Resets every shown unlocked row on this tab back to its default (without writing to the store until Save).</summary>
     public void ResetToDefaults()
     {
@@ -714,15 +720,15 @@ public sealed class OwnOptionSlice
         for (int i = 0; i < sliders.Length; i++)
             if (sliderShown[i] && sliderLocks[i] == null) sliderValues[i] = sliders[i].Default;
         for (int i = 0; i < ints.Length; i++)
-            if (intShown[i] && intLocks[i] == null) intValues[i] = ints[i].Default;
+            if (intShown[i] && intLocks[i] == null) intValues[i] = DefaultOf(ints[i]);
         for (int i = 0; i < choices.Length; i++)
         {
             if (!choiceShown[i] || choiceLocks[i] != null) continue;
             var c = choices[i];
             if (c.IsDynamicString)
             {
-                choiceStringValues[i] = c.DefaultStringValue;
-                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], c.DefaultStringValue);
+                choiceStringValues[i] = store.DeviceDefault(c.Key) ?? c.DefaultStringValue;
+                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], choiceStringValues[i]);
             }
             else choiceValues[i] = c.DefaultValue;
         }
@@ -753,7 +759,7 @@ public sealed class OwnOptionSlice
         {
             if (ints[i].Control != control && ints[i].CustomControl != control) continue;
             if (!intShown[i] || intLocks[i] != null) return false;
-            intValues[i] = ints[i].Default;
+            intValues[i] = DefaultOf(ints[i]);
             return true;
         }
         for (int i = 0; i < choices.Length; i++)
@@ -763,8 +769,8 @@ public sealed class OwnOptionSlice
             var c = choices[i];
             if (c.IsDynamicString)
             {
-                choiceStringValues[i] = c.DefaultStringValue;
-                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], c.DefaultStringValue);
+                choiceStringValues[i] = store.DeviceDefault(c.Key) ?? c.DefaultStringValue;
+                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], choiceStringValues[i]);
             }
             else choiceValues[i] = c.DefaultValue;
             return true;
