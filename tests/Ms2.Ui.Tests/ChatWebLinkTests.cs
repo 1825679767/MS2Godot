@@ -449,7 +449,10 @@ public class ChatWebLinkMovieTests
         c.Browser.Process();
         for (int i = 0; i < 3; i++) h.Player.Tick();
         var field = FindText(h.Player.Root, Typed);
-        var box = field.getCharBoundaries(field.Text.IndexOf(Typed, StringComparison.Ordinal) + 10);
+        int at = field.Text.IndexOf(Typed, StringComparison.Ordinal) + 10;
+        var format = (AsTextFormat)field.getTextFormat(at, at + 1);
+        Assert.That(Rt.ToString(format.url), Does.StartWith("event:" + ChatWebLinks.Prefix), "the click lands on the link");
+        var box = field.getCharBoundaries(at);
         var (gx, gy) = field.LocalToGlobal(box.x + box.width / 2, box.y + box.height / 2);
         h.Player.MouseMove(gx, gy);
         h.Player.MouseButton(true, Player.RightButton);
