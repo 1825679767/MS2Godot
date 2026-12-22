@@ -20,7 +20,7 @@ public enum SkillDirty { None = 0, Tabs = 1, Body = 2, Points = 4, Buttons = 8, 
 /// authored size), which part is under the mouse, and what a press, a drag or a right click does. The content comes from
 /// <see cref="SkillBookTreeController"/>; nothing here knows a rule of the skill tree.
 /// </summary>
-public sealed class SkillWindow : ISkillWindow, INativeWindow
+public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 {
     public const double Width = 940, Height = 932;
     public const double BarWidth = 860, BarHeight = 56;
@@ -28,6 +28,8 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
     public const double TabX = 13, TabY = 60, TabStep = 171, TabWidth = 170, TabHeight = 32, AddWidth = 72;
     public const double RankX = 50, RankWidth = 68, RankHeight = 100, LapenshardY = 390;
     public const double PointX = 19, PointY = 886, PointWidth = 274, PointHeight = 39;
+    /// <summary>What a skill's and the points' tooltip stand beside: the movie's parts with all that is in them.</summary>
+    public const double SkillTipWidth = 199.9, SkillTipHeight = 208.7, PointTipHeight = 49;
     public const double TreeX = 290, TreeY = 119, ColumnStep = 180, RowStep = 128;
     public const double IconX = 7, IconY = 13, IconSize = 60, SlotWidth = 74, SlotHeight = 84;
     public const double PrevX = -17, NextX = 60, StepY = 76, StepWidth = 32, StepHeight = 37;
@@ -44,14 +46,12 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
     ulong dirtySkills;
     double mouseX, mouseY, pressX, pressY;
     bool barTaken;
-    long clickTime;
-    int clickTab = -1;
     uint pressedSkill, hoverSkill;
 
     // ---- what the canvas and the host give
 
     /// <summary>Something has to be drawn again (told once until it is taken).</summary>
-    public Action Changed;
+    public Action Changed { get; set; }
     public Func<UiHost, Ms2.Avm2.AsObject> Opening;
     /// <summary>A callback of the window, by the name the movie calls it with.</summary>
     public Action<string, object[]> Report;
@@ -62,8 +62,6 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
     public Action WindowDrag, WindowDrop, CloseAsked;
     /// <summary>The look of a book slot.</summary>
     public Func<int, SkillSlotLook> LookAt;
-    /// <summary>Milliseconds for the double click.</summary>
-    public Func<long> Clock = () => Environment.TickCount64;
 
     // ---- what is shown
 
@@ -87,7 +85,8 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
     public SkillWindowHit Hover { get; private set; }
     public SkillWindowHit Pressed { get; private set; }
 
-    public (double Width, double Height) CentredSize => (Width, Height);
+    // the movie's window with its emblem and shadow, which stand out past the panel
+    public (double Width, double Height) CentredSize => (972, 951);
 
     public Ms2.Avm2.AsObject Open(UiHost host) => Opening(host);
 
@@ -159,7 +158,6 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
         tabs.AddRange(list);
         if (selected >= 0) SelectedTab = selected;
         SelectedTab = Math.Clamp(SelectedTab, 0, Math.Max(0, tabs.Count - 1));
-        clickTab = -1;
         if (Pressed.Part is SkillPart.Tab or SkillPart.AddTab) SetPressed(default);
         Mark(SkillDirty.Tabs);
         Rehover();
@@ -282,7 +280,7 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
         if (In(x, y, 400, ButtonY, 106, ButtonHeight)) return new(SkillPart.Reset);
         if (In(x, y, 294, ButtonY, 106, ButtonHeight)) return new(SkillPart.Distribute);
         if (In(x, y, 825, ButtonY, 125, ButtonHeight) && x < Width) return new(SkillPart.UseTab);
-        if (In(x, y, PointX, PointY, PointWidth, PointHeight)) return new(SkillPart.Point);
+        if (In(x, y, PointX, PointY, PointWidth, PointTipHeight)) return new(SkillPart.Point);
         if (In(x, y, 0, 0, BarWidth, BarHeight)) return new(SkillPart.DragBar);
         return In(x, y, 0, 0, Width, Height) ? new(SkillPart.Panel) : default;
     }
@@ -365,7 +363,7 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
         WindowDrop?.Invoke();
     }
 
-    public void PressedOutside() { DropBar(); SetPressed(default); clickTab = -1; }
+    public void PressedOutside() { DropBar(); SetPressed(default); }
 
     public void MouseUp(double x, double y, bool shift = false)
     {
@@ -391,19 +389,12 @@ public sealed class SkillWindow : ISkillWindow, INativeWindow
         }
     }
 
-    public const int DoubleClickTime = 500;
-
     void ClickTab(int i)
     {
-        long now = Clock();
-        bool twice = clickTab == i && now - clickTime < DoubleClickTime;
-        (clickTab, clickTime) = (twice ? -1 : i, now);
-        string id = ((ulong)tabs[i].Id).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (twice) { Send("onRenameTab", id, tabs[i].Name); return; }
         if (i == SelectedTab) return;
         SelectedTab = i;
         Mark(SkillDirty.Tabs);
-        Send("onChangeTab", id);
+        Send("onChangeTab", ((ulong)tabs[i].Id).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     uint rightSkill;

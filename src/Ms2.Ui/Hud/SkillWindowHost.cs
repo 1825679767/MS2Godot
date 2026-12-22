@@ -49,12 +49,12 @@ public sealed class SkillWindowHost : NativeWindowHost
         var s = to.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next ? Window.Skills[to.Index] : default;
         if (!NextTooltip(from == to, s.Id)) return;
         if (to.Part == SkillPart.Point)
-            Tooltip(Host.ToAs(controller.PointTooltip()), SkillWindow.PointX, SkillWindow.PointY, SkillWindow.PointWidth, SkillWindow.PointHeight);
+            Tooltip(Host.ToAs(controller.PointTooltip()), SkillWindow.PointX, SkillWindow.PointY, SkillWindow.PointWidth, SkillWindow.PointTipHeight);
         if (s.Id == 0) return;
         string data = to.Part == SkillPart.Skill ? "getTooltipFromSkillID" : to.Part == SkillPart.Prev ? "getTooltipFromPrevLevel" : "getTooltipFromNextLevel";
         if (controller.GetUserData(data, new object[] { s.Id }) is not { } tip) return;
         var (x, y) = SkillWindow.SkillPlace(s);
-        if (to.Part == SkillPart.Skill) Tooltip(Host.ToAs(tip), x + SkillWindow.IconX, y + SkillWindow.IconY, SkillWindow.IconSize, SkillWindow.IconSize);
+        if (to.Part == SkillPart.Skill) Tooltip(Host.ToAs(tip), x, y, SkillWindow.SkillTipWidth, SkillWindow.SkillTipHeight);
         else Tooltip(Host.ToAs(tip), x + (to.Part == SkillPart.Prev ? SkillWindow.PrevX : SkillWindow.NextX), y + SkillWindow.StepY, SkillWindow.StepWidth, SkillWindow.StepHeight);
     }
 }

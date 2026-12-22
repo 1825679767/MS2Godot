@@ -137,6 +137,32 @@ public partial class SkillBookTreeTests
         Assert.That(w.Skills.Any(k => w.Mark(k.Id) != null), Is.False);
     }
 
+    /// <summary>Beside what the tooltips stand: measured on the movie's window, whose skill is wider than its icon with the glow
+    /// in it, and whose points field reaches below its picture.</summary>
+    [Test, GameData]
+    public void TheTooltipsStandWhereTheMovieAsksForThem()
+    {
+        var (n, _, h, _, _) = LoadNativeBook(20);
+        var ext = n.Player.External;
+        object last = null;
+        n.Player.External = (id, args) => { if (id == "Tooltip" && args[0] is "createTooltip") last = args[3]; return ext(id, args); };
+        (double, double, double, double) Beside(double lx, double ly)
+        {
+            last = null;
+            MoveOn(n, lx, ly);
+            Assert.That(last, Is.Not.Null);
+            var (x, y) = n.Entity.LocalToGlobal(0, 0);
+            double Of(string side) => Rt.ToNumber(h.Get(last, side));
+            return (Math.Round(Of("x") - x, 3), Math.Round(Of("y") - y, 3), Of("width"), Of("height"));
+        }
+        var (sx, sy) = SkillWindow.SkillPlace(n.Window.Skills[n.Window.IndexOf(First)]);
+        var (hx, hy) = On(n, First);
+        Assert.That(Beside(hx, hy), Is.EqualTo((sx, sy, 199.9, 208.7)));
+        (hx, hy) = On(n, First, SkillPart.Next);
+        Assert.That(Beside(hx, hy), Is.EqualTo((sx + 60, sy + 76, 32.0, 37.0)));
+        Assert.That(Beside(120, 905), Is.EqualTo((19.0, 886.0, 274.0, 49.0)));
+    }
+
     [Test, GameData]
     public void ANativeSkillIsDraggedAndRightClickedOntoTheQuickSlots()
     {
@@ -263,22 +289,24 @@ public class SkillWindowTests
     }
 
     [Test]
-    public void TabsAreChosenRenamedAndAdded()
+    public void ThePointsAnswerOverTheirWholeBox()
+    {
+        var (w, _) = Window();
+        Assert.That(w.HitTest(120, SkillWindow.PointY + SkillWindow.PointHeight + 5).Part, Is.EqualTo(SkillPart.Point), "the box of the movie reaches below its picture");
+        Assert.That(w.HitTest(120, SkillWindow.PointY + SkillWindow.PointTipHeight + 1).Part, Is.Not.EqualTo(SkillPart.Point));
+    }
+
+    [Test]
+    public void TabsAreChosenAndAdded()
     {
         var (w, sent) = Window();
-        long now = 0;
-        w.Clock = () => now;
         double y = SkillWindow.TabY + 10;
         void Click(double x) { w.MouseDown(x, y); w.MouseUp(x, y); }
         double second = SkillWindow.TabX + SkillWindow.TabStep + 20;
         Click(second);
         Assert.That((w.SelectedTab, sent[^1]), Is.EqualTo((1, "onChangeTab(7)")));
-        now += 100;
         Click(second);
-        Assert.That(sent[^1], Is.EqualTo("onRenameTab(7,Build 2)"));
-        now += 5000;
-        Click(second);
-        Assert.That(sent, Has.Count.EqualTo(2), "the shown tab again");
+        Assert.That(sent, Has.Count.EqualTo(1), "the shown tab again: the movie sends nothing for a second click");
         Click(w.AddTabX + 5);
         Assert.That(sent[^1], Is.EqualTo("onAddTab()"));
         w.SetTabs(new[] { (5L, "a"), (7L, "b"), (9L, "c") }, -1);
