@@ -66,6 +66,8 @@ public sealed class BagWindowHost : NativeWindowHost
         Listen(f, "focusOut", _ => Window.SearchFocusChanged(false));
     }
 
+    protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == BagPart.DragBar;
+
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: BagPart.Slot } h ? InventoryController.SlotName(h.Index) : null;
 
