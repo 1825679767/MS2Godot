@@ -59,6 +59,10 @@ public partial class Gms2ParityCheck : Node3D
     {
         var sb = new StringBuilder();
         Collect(layer.Movie, sb);
+        if (layer.Items != null)        // the item tooltips drawn without the movie
+            foreach (var t in layer.Items.Tips.Shown)
+                foreach (var piece in t.Layout.Pieces)
+                    if (!string.IsNullOrEmpty(piece.Text)) sb.AppendLine(piece.Text);
         return sb.ToString();
 
         static void Collect(Node n, StringBuilder into)
