@@ -46,7 +46,7 @@ public class BagWindowTests
             return (parts, slots);
         }
 
-        public (double X, double Y) Mid(int shown) { var (x, y) = BagWindow.SlotPlace(shown); return (x + 30, y + 30); }
+        public (double X, double Y) Mid(int shown) { var (x, y) = W.SlotPlace(shown); return (x + 30, y + 30); }
         public void Click(double x, double y, bool shift = false) { W.MouseDown(x, y); W.MouseUp(x, y, shift); }
         public void ClickSlot(int shown, bool shift = false) { var (x, y) = Mid(shown); Click(x, y, shift); }
         public string[] Take() { var s = Sent.ToArray(); Sent.Clear(); return s; }
@@ -278,6 +278,66 @@ public class BagWindowTests
         b.I.SetCandidates(new[] { "x" });
         b.W.SearchFocusChanged(false);
         Assert.That(b.W.Candidates, Is.Empty, "the focus goes: the list closes");
+    }
+
+    [Test]
+    public void TheCandidateListsThumbKeepsItsSize([Values(6, 7, 300)] int names)
+    {
+        var b = new Bag();
+        b.W.SearchFocusChanged(true);
+        b.I.SetCandidates(Enumerable.Range(0, names).Select(i => "name" + i).ToArray());
+        Assert.That((b.W.CandidateThumbHeight, b.W.CandidateThumbY), Is.EqualTo((40.0, BagWindow.ArrowHeight)));
+        b.W.Wheel(200, 110, -names);
+        Assert.That(b.W.CandidateThumbY + b.W.CandidateThumbHeight, Is.EqualTo(b.W.CandidateDownY), "the last name: it stands on the lower arrow");
+        b.I.SetCandidates(new[] { "x" });
+        Assert.That(b.W.CandidateThumbHeight, Is.Zero);
+    }
+
+    static BagSlotLook LookOf(params (string, object)[] members)
+    {
+        var look = new BagSlotLook();
+        look.Read(members.ToList());
+        return look;
+    }
+
+    [Test]
+    public void APetsFramesLeaveItsIconLessRoom()
+    {
+        (double, double) Icon(params (string, object)[] more) => LookOf(more.Prepend(("iconPath", "a.png")).ToArray()) is var l ? (l.IconAt, l.IconSize) : default;
+        Assert.Multiple(() =>
+        {
+            Assert.That(Icon(), Is.EqualTo((0.0, 60.0)));
+            Assert.That(Icon(("itemPet", true)), Is.EqualTo((0.0, 60.0)), "the paw alone takes no room");
+            Assert.That(Icon(("itemPetRank", 3)), Is.EqualTo((2.0, 56.0)));
+            Assert.That(Icon(("itemPetSkin", true)), Is.EqualTo((11.0, 38.0)));
+        });
+        var again = LookOf(("iconPath", "a.png"), ("itemPetRank", 3));
+        again.Read(new() { ("iconPath", "b.png") });
+        Assert.That((again.IconAt, again.IconSize), Is.EqualTo((0.0, 60.0)), "the slot's next item");
+    }
+
+    [Test]
+    public void OnlyThePetSkinFrameWaitsForTheIcon()
+    {
+        var look = LookOf(("iconPath", "a.png"), ("itemPetSkin", true), ("itemPetRank", 2), ("itemEquip", true), ("itemLock", true), ("itemCount", "7"), ("itemPet", true));
+        Assert.That(look.Over.Where(l => l.NeedsIcon).Select(l => l.Symbol), Is.EqualTo(new[] { "export_slot_pet_skin_frame" }));
+    }
+
+    [Test]
+    public void TheSlotsAreHitWhereTheLayoutPutsThem()
+    {
+        var b = new Bag();
+        b.W.PlaceSlots(162, 101);
+        Assert.That(b.W.SlotPlace(7), Is.EqualTo((162.0 + 63, 101.0 + 63)));
+        Assert.That(b.W.HitTest(161.5, 110).Part, Is.EqualTo(BagPart.Body));
+        Assert.That(b.W.HitTest(162 + 59.5, 101 + 59.5), Is.EqualTo(new BagHit(BagPart.Slot, 0)));
+        Assert.That(b.W.HitTest(162 + 63 * 5 + 59.5, 101 + 63 * 7 + 59.5), Is.EqualTo(new BagHit(BagPart.Slot, 47)));
+
+        b.W.PlaceSlots(162, 101, 1);
+        Assert.That(b.W.SlotPlace(0), Is.EqualTo((162.0, 102.0)), "every row shows");
+        Assert.That(b.W.HitTest(170, 101.5).Part, Is.EqualTo(BagPart.Body));
+        b.I.SetSlots(60);
+        Assert.That(b.W.SlotPlace(0), Is.EqualTo((162.0, 101.0)), "it scrolls");
     }
 
     [Test]

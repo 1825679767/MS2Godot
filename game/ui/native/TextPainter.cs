@@ -1,0 +1,179 @@
+using System.Text.Json.Nodes;
+using Godot;
+using Ms2.Ui;
+
+namespace Ms2Godot.Ui.Native;
+
+/// <summary>A movie text field's format, read once from its definition and filters.</summary>
+public sealed class PaintStyle
+{
+    public readonly string FontClass;
+    public readonly float Size;
+    public readonly Color Color;
+    public readonly HorizontalAlignment Align;
+    /// <summary>The drop shadow or glow the field shows: its colour, blur, strength and offset in field units.</summary>
+    public readonly bool Shadow;
+    public readonly Color ShadowColor;
+    public readonly float Blur, Strength;
+    public readonly Vector2 ShadowOffset;
+
+    public PaintStyle(JsonNode def, JsonNode filters)
+    {
+        FontClass = (string)def?["fontClass"];
+        Size = UiBuilder.F(def?["size"], 12);
+        Color = UiBuilder.ParseColor((string)def?["color"], Colors.White);
+        Align = (string)def?["align"] switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left };
+        JsonNode shadow = null;      // the filter TextNode.ApplyFilters picks
+        foreach (var f in filters as JsonArray ?? new JsonArray())
+        {
+            if ((string)f["type"] is not ("glow" or "dropShadow")) continue;
+            if (shadow == null || UiBuilder.ParseColor((string)shadow["color"], Colors.Transparent).A == 0 || UiBuilder.F(shadow["distance"], 0) == 0) shadow = f;
+        }
+        if (shadow == null) return;
+        Shadow = true;
+        ShadowColor = UiBuilder.ParseColor((string)shadow["color"], Colors.Black);
+        Blur = UiBuilder.F(shadow["blurX"], 0);
+        Strength = UiBuilder.F(shadow["strength"], 1);
+        float angle = UiBuilder.F(shadow["angle"], 0);
+        ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
+    }
+
+    PaintStyle(PaintStyle from, Color color, float size)
+    {
+        (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
+            (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
+        Color = color;
+    }
+
+    public PaintStyle With(Color color) => new(this, color, Size);
+    public PaintStyle Sized(float size) => new(this, Color, size);
+}
+
+/// <summary>
+/// Draws the plain one-line texts of a window into canvas items, without a node per text. The sizes, the raster ramp, the
+/// baseline and the shadow are the ones <see cref="TextNode"/> gives the same field, so the two look alike.
+/// </summary>
+public sealed class TextPainter
+{
+    /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
+    const float Gutter = 2;
+    /// <summary>Shaped lines kept: a bag's texts, counts and cooldown seconds fit several times over.</summary>
+    const int MaxRuns = 512;
+
+    readonly record struct RunKey(string Text, string FontClass, int Ramp);
+
+    sealed class Run
+    {
+        public ShapedGlyphs.Glyph[] Glyphs;
+        public float Width, Baseline;     // the baseline under the top of the engine's line
+        public bool Shadowed;     // its shadow glyphs were put in the font atlas together
+    }
+
+    readonly UiAssets assets;
+    readonly Dictionary<RunKey, Run> runs = new();
+
+    public TextPainter(UiAssets assets) { this.assets = assets; }
+
+    /// <summary>Screen pixels per window unit. A change of it asks for every text again.</summary>
+    public float Scale { get; private set; } = 1;
+
+    public bool SetScale(float scale)
+    {
+        if (scale <= 0 || scale == Scale) return false;
+        Scale = scale;
+        return true;
+    }
+
+    /// <summary>Forgets the shaped lines (another font was chosen).</summary>
+    public void Clear() => runs.Clear();
+
+    Run Shape(string text, string fontClass, int ramp, Font font)
+    {
+        var key = new RunKey(text, fontClass, ramp);
+        if (runs.TryGetValue(key, out var run)) return run;
+        if (runs.Count >= MaxRuns) runs.Clear();
+        run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
+        using (var line = new TextLine())
+        {
+            line.AddString(text, font, ramp);
+            run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
+        }
+        foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
+        return runs[key] = run;
+    }
+
+    /// <summary>
+    /// Draws <paramref name="text"/> into the field box <paramref name="field"/> (the canvas item's units), placed with
+    /// <paramref name="scale"/>. A placement that is not square stretches the box, not the glyphs, as the client's text
+    /// does. <paramref name="start"/> is the box's corner in the field's own units. <paramref name="pages"/> takes the shadow pages used, which must live as long as the drawing.
+    /// </summary>
+    public void Draw(Rid ci, PaintStyle style, string text, Rect2 field, Vector2 start, Vector2 scale, Color color, List<Texture2D> pages)
+    {
+        if (string.IsNullOrEmpty(text) || scale.X <= 0 || scale.Y <= 0) return;
+        float screen = style.Size * scale.Y * Scale;
+        int ramp = (int)TextNode.CachedSize(screen, false);
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        if (font == null) return;
+        var run = Shape(text, style.FontClass, ramp, font);
+        float k = style.Size * scale.Y / ramp;        // window units per raster pixel
+        // the engine puts a label on whole units of its parent, so the movie's text stands off its exact place by that rounding;
+        // a centred text has the whole field, the others start inside its gutter
+        float gutter = style.Align == HorizontalAlignment.Center ? 0 : Gutter;
+        float inner = field.Size.X - 2 * gutter * scale.X, x = field.Position.X + (MathF.Floor(start.X + gutter + 0.5f) - start.X) * scale.X;
+        // whole raster pixels, as the label the movie's field draws with places its line
+        int slack = (int)(inner / k - run.Width);
+        if (style.Align == HorizontalAlignment.Center) x += Math.Max(0, slack / 2) * k;   // a text wider than its field starts at its left edge
+        else if (style.Align == HorizontalAlignment.Right) x += slack * k;
+        float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - run.Baseline * k / scale.Y;
+        float y = field.Position.Y + (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + run.Baseline * k;
+        var ts = TextServerManager.GetPrimaryInterface();
+        RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(k, 0), new Vector2(0, k), new Vector2(x, y)));
+        if (style.Shadow && style.ShadowColor.A > 0)
+        {
+            var offset = style.ShadowOffset * (ramp / style.Size);
+            if (style.Blur > 0) Soft(ci, run, style, ramp, screen, offset, scale.Y, pages);
+            else Face(ts, ci, run, ramp, offset, style.ShadowColor);
+        }
+        Face(ts, ci, run, ramp, Vector2.Zero, color);
+        RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
+    }
+
+    /// <summary>The width a text takes in a field placed with <paramref name="scaleY"/>, in the canvas item's units.</summary>
+    public float Width(PaintStyle style, string text, float scaleY = 1)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        int ramp = (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        return font == null ? 0 : Shape(text, style.FontClass, ramp, font).Width * style.Size * scaleY / ramp;
+    }
+
+    static void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
+    {
+        float pen = 0;
+        foreach (ref readonly var g in run.Glyphs.AsSpan())
+            for (int r = 0; r < g.Repeat; r++, pen += g.Advance)
+                if (g.Index != 0) ts.FontDrawGlyph(g.FontRid, ci, ramp, new Vector2(pen, 0) + g.Offset + offset, g.Index, color);
+    }
+
+    void Soft(Rid ci, Run run, PaintStyle style, int ramp, float screen, Vector2 offset, float scaleY, List<Texture2D> pages)
+    {
+        int shadowRamp = (int)TextNode.ShadowRampSize(screen);
+        float blur = TextRescale.ShadowBlurKey(style.Blur * scaleY * Scale, shadowRamp, screen), k = (float)ramp / shadowRamp;
+        if (!run.Shadowed)
+        {
+            foreach (ref readonly var g in run.Glyphs.AsSpan())
+                if (g.Index != 0) GlyphShadow.Prepare(g.FontRid, shadowRamp, g.Index, blur, style.Strength);
+            run.Shadowed = true;
+        }
+        float pen = 0;
+        foreach (ref readonly var g in run.Glyphs.AsSpan())
+            for (int r = 0; r < g.Repeat; r++, pen += g.Advance)
+                if (g.Index != 0)
+                    GlyphShadow.DrawOn(ci, g.FontRid, shadowRamp, g.Index, blur, style.Strength,
+                        new Vector2(pen + g.Offset.X, MathF.Floor(g.Offset.Y)) + offset, k, style.ShadowColor, pages);
+    }
+
+    /// <summary>Ends a batch of <see cref="Draw"/> calls: the font
+    /// atlas images read for new shadow glyphs are given back.</summary>
+    public static void End() => GlyphShadow.EndDraw();
+}

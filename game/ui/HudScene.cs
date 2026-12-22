@@ -6635,6 +6635,8 @@ public partial class HudScene : Node, IUiStageHost
         return itemUseInventory;
     }
 
+    Native.NativeWindowArt bagArt;      // the native bag's pictures and glyphs, made at its first open and kept for the next ones
+
     void OpenInventory()
     {
         if (GuideRefusesOpen("InventoryDialog")) return;
@@ -6644,7 +6646,10 @@ public partial class HudScene : Node, IUiStageHost
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
+        var native = Settings.BagUiMode == Ms2.Ui.BagUiMode.Native ? new Ms2.Ui.Hud.BagWindowHost(c) : null;
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
+        if (native != null) m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt ??= new Native.NativeWindowArt(assets, "uiinventorydialog"), m.View.ResolveImage));
         c.Unloaded += () =>
         {
             m.Host.Unload();

@@ -109,7 +109,8 @@ public sealed class BagWindowHost
         format.font = "$Font_SD_Neo_1"; format.size = 15; format.color = TextColor; format.align = "left";
         f.defaultTextFormat = format;
         e.addChild(f);
-        f.x = BagWindow.SearchX + BagWindow.SearchTextX; f.y = BagWindow.SearchY + BagWindow.SearchTextY;
+        const double Margin = 2;   // of a text field around its text
+        f.x = BagWindow.SearchX + BagWindow.SearchTextX - Margin; f.y = BagWindow.SearchY + BagWindow.SearchTextY - Margin;
         f.width = BagWindow.SearchWidth - 2 * BagWindow.SearchTextX; f.height = BagWindow.SearchHeight - BagWindow.SearchTextY;
         Listen(f, "change", _ => { Window.SearchChanged(f.text); controller.OnSearchTextChanged(); });
         Listen(f, "focusIn", _ => Window.SearchFocusChanged(true));
@@ -238,7 +239,7 @@ public sealed class BagWindowHost
         if (to.Part == BagPart.Slot)
         {
             if (Window.LookOf(to.Index) is not { Empty: false } || controller.GetSlotTooltip(InventoryController.SlotName(to.Index)) is not { } tip) return;
-            var (x, y) = BagWindow.SlotPlace(to.Index - Window.FirstRow * BagWindow.Columns);
+            var (x, y) = Window.SlotPlace(to.Index - Window.FirstRow * BagWindow.Columns);
             Tooltip(host.ToAs(tip), x, y, BagWindow.SlotSize, BagWindow.SlotSize);
         }
         else if (Window.TextTooltip(to) is var (text, x, y, width, height, align))

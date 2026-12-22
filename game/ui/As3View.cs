@@ -1000,6 +1000,7 @@ public partial class As3View : Node2D
     void SyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
+        if (NativeContent != null && SyncNative(e)) return;
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
@@ -1163,7 +1164,7 @@ public partial class As3View : Node2D
     public Func<string, Texture2D> ImageLookup;
 
     /// <summary>An image url as the movies build it (game: "img://icon:" + path, or a plain path) → a Resource/Image texture.</summary>
-    Texture2D ResolveImage(string url)
+    internal Texture2D ResolveImage(string url)
     {
         if (string.IsNullOrEmpty(url)) return null;
         if (ImageLookup?.Invoke(url) is { } supplied) return supplied;

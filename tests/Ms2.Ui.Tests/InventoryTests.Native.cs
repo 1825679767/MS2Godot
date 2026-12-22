@@ -37,7 +37,7 @@ public partial class InventoryTests
 
     static (double X, double Y) SlotOnStage(BagWindowHost n, int shown)
     {
-        var (x, y) = BagWindow.SlotPlace(shown);
+        var (x, y) = n.Window.SlotPlace(shown);
         return n.Entity.LocalToGlobal(x + 30, y + 30);
     }
 
@@ -92,7 +92,7 @@ public partial class InventoryTests
             // the GMS2 movie makes its slots inside m_itemBag, one pixel to the right of the first
             if (h.Child("m_item1") == null) { Assert.That(Place("m_itemBag"), Is.EqualTo((BagWindow.SlotX + 1.0, BagWindow.SlotY + 1.0))); return; }
             Assert.That(Place("m_item1"), Is.EqualTo((BagWindow.SlotX, BagWindow.SlotY)));
-            Assert.That(Place("m_item48"), Is.EqualTo(BagWindow.SlotPlace(47)));
+            Assert.That(Place("m_item48"), Is.EqualTo((BagWindow.SlotX + 5 * BagWindow.SlotStep, BagWindow.SlotY + 7 * BagWindow.SlotStep)));
         });
     }
 

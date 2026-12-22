@@ -1,7 +1,8 @@
 namespace Ms2.Ui.Hud;
 
-/// <summary>One picture of a bag slot: a symbol of the shared library at a place in the slot, with its own text when it has one.</summary>
-public readonly record struct BagSlotLayer(string Symbol, double X, double Y, double ScaleX = 1, string Text = null, double TextX = 0, double TextScale = 1);
+/// <summary>One picture of a bag slot: a symbol of the shared library at a place in the slot, with its own text when it has one.
+/// <see cref="NeedsIcon"/>: it shows only once the item's icon is there.</summary>
+public readonly record struct BagSlotLayer(string Symbol, double X, double Y, double ScaleX = 1, string Text = null, double TextX = 0, double TextScale = 1, bool NeedsIcon = false);
 
 /// <summary>
 /// What a bag slot shows for the members <see cref="Items.ItemSlot.Build(List{ValueTuple{string, object}}, Data.Item, bool, int, UiModel, Items.ItemSlot.Sources)"/>
@@ -11,6 +12,8 @@ public sealed class BagSlotLook
 {
     public readonly List<BagSlotLayer> Under = new(4), Over = new(8);
     public string Icon;
+    /// <summary>The icon's left and top, and its size: a pet's rank frame and its skin frame leave it less room.</summary>
+    public double IconAt, IconSize = 60;
     public bool Empty = true, NoDrag;
     /// <summary>The colour of the glow around the icon (0xRRGGBB), null = none.</summary>
     public uint? Glow;
@@ -21,7 +24,7 @@ public sealed class BagSlotLook
     public void Clear()
     {
         Under.Clear(); Over.Clear();
-        Icon = null; Glow = null; Empty = true; NoDrag = false; Remain = Total = 0;
+        Icon = null; IconAt = 0; IconSize = 60; Glow = null; Empty = true; NoDrag = false; Remain = Total = 0;
     }
 
     static readonly string[] Grades = { null, null, "export_slot_rank_02", "export_slot_rank_03", "export_slot_rank_04", "export_slot_rank_05", "export_slot_rank_06" };
@@ -73,6 +76,8 @@ public sealed class BagSlotLook
         Icon = Find(members, "iconPath", out var icon) ? icon as string : null;
         Glow = !On(members, "dropShadowDisable") && Find(members, "itemColor", out var colour) && colour is not (null or string) ? Convert.ToUInt32(colour) & 0xffffff : null;
         NoDrag = On(members, "disableDrag");
+        if (On(members, "itemPetSkin")) (IconAt, IconSize) = (11, 38);
+        else if (pet > 0) (IconAt, IconSize) = (2, 56);
 
         switch (Int(members, "ugctag"))
         {
@@ -88,7 +93,7 @@ public sealed class BagSlotLook
         AddLast(members, Covers);
         if (On(members, "updateIconSearchOn")) Over.Add(new("export_slot_search_on", 0, 0));
         if (pet > 0 && pet < PetGrades.Length) Over.Add(new(PetGrades[pet], 0, 0));
-        if (On(members, "itemPetSkin")) Over.Add(new("export_slot_pet_skin_frame", 0, 0));
+        if (On(members, "itemPetSkin")) Over.Add(new("export_slot_pet_skin_frame", 0, 0, NeedsIcon: true));
         AddLast(members, Signs);
 
         if (Find(members, "remainTime", out var remain) && Find(members, "totalTime", out var total))

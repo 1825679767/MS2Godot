@@ -1002,7 +1002,7 @@ public partial class TextNode : Node2D
     public float RasterScale = 1;
 
     /// <summary>Distance from a Godot label's top to its first baseline, for text in the font's primary face.</summary>
-    static float GodotBaseline(Font font, int fontSize)
+    internal static float GodotBaseline(Font font, int fontSize)
     {
         var rids = font.GetRids();
         using var ridsOwner = (Godot.Collections.Array)rids;

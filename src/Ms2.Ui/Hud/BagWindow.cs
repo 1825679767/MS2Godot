@@ -131,7 +131,7 @@ public sealed class BagWindow : IBagWindow
     /// <summary>The top of the list's lower arrow, from the list's top (one row: right under the upper arrow).</summary>
     public double CandidateDownY => Math.Max(ArrowHeight, CandidateRows * CandidateHeight - ArrowHeight);
     /// <summary>The list's thumb: its height (0 when every name shows) and its top from the list's top.</summary>
-    public double CandidateThumbHeight => LastCandidate == 0 ? 0 : Math.Min(40, (CandidateDownY - ArrowHeight) * ShownCandidates / candidates.Length);
+    public double CandidateThumbHeight => LastCandidate == 0 ? 0 : 40;
     public double CandidateThumbY => LastCandidate == 0 ? ArrowHeight : ArrowHeight + Math.Round((CandidateDownY - ArrowHeight - CandidateThumbHeight) * FirstCandidate / LastCandidate);
     public int SlotCount { get; private set; }
     public int FirstRow { get; private set; }
@@ -194,7 +194,13 @@ public sealed class BagWindow : IBagWindow
     public int SlotAt(int shown) { int i = FirstRow * Columns + shown; return i < SlotCount ? i : -1; }
     int ShownOf(int slot) { int i = slot - FirstRow * Columns; return i is >= 0 and < ShownSlots && slot < SlotCount ? i : -1; }
     /// <summary>The place in the window of a shown slot.</summary>
-    public static (double X, double Y) SlotPlace(int shown) => (SlotX + shown % Columns * SlotStep, SlotY + shown / Columns * SlotStep);
+    public (double X, double Y) SlotPlace(int shown) => (SlotLeft + shown % Columns * SlotStep, SlotTop + shown / Columns * SlotStep);
+    /// <summary>The first slot's place. The client's data sets differ by a pixel here, so the drawing sets it from the layout it draws.</summary>
+    public double SlotLeft { get; private set; } = SlotX;
+    public double SlotTop => LastRow > 0 ? slotTop : slotTop + stillDown;
+    double slotTop = SlotY, stillDown;
+    /// <param name="stillDown">How much lower the slots stand while every row shows.</param>
+    public void PlaceSlots(double left, double top, double stillDown = 0) => (SlotLeft, slotTop, this.stillDown) = (left, top, stillDown);
 
     /// <summary>Reads a shown slot from the bag again and gives what it shows (the canvas calls it for the slots it draws).</summary>
     public BagSlotLook ReadSlot(int shown)
@@ -326,7 +332,7 @@ public sealed class BagWindow : IBagWindow
     // ---- what the controller sets
 
     // the movie's window with its emblem, which stands out above the panel
-    (double Width, double Height) IBagWindow.CentredSize => (582.05, 845.2);
+    (double Width, double Height) IBagWindow.CentredSize => (582.05, 845.1);
     void IBagWindow.SetCanDrag(bool on) => CanDrag = on;
 
     void IBagWindow.SetTabs(IReadOnlyList<BagTab> list)
@@ -471,10 +477,10 @@ public sealed class BagWindow : IBagWindow
             if (y >= ScrollY + ScrollHeight - ArrowHeight) return new(BagPart.ScrollDown);
             return LastRow > 0 && y >= ThumbY && y < ThumbY + ThumbHeight ? new(BagPart.Thumb) : new(BagPart.Track);
         }
-        if (In(x, y, SlotX, SlotY, Columns * SlotStep, ShownRows * SlotStep))
+        if (In(x, y, SlotLeft, SlotTop, Columns * SlotStep, ShownRows * SlotStep))
         {
-            int column = (int)((x - SlotX) / SlotStep), row = (int)((y - SlotY) / SlotStep);
-            if (x - SlotX - column * SlotStep < SlotSize && y - SlotY - row * SlotStep < SlotSize && SlotAt(row * Columns + column) is >= 0 and var slot)
+            int column = (int)((x - SlotLeft) / SlotStep), row = (int)((y - SlotTop) / SlotStep);
+            if (x - SlotLeft - column * SlotStep < SlotSize && y - SlotTop - row * SlotStep < SlotSize && SlotAt(row * Columns + column) is >= 0 and var slot)
                 return new(BagPart.Slot, slot);
             return new(BagPart.Body);
         }
