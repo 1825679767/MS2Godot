@@ -14,7 +14,6 @@ public sealed class NativeSweep
     {
         public Vector2[] Mask;
         public NativePicture Picture;
-        public bool Add;
         public (Transform2D Xf, Color Mul)[] Frames;
     }
 
@@ -66,7 +65,11 @@ public sealed partial class NativePictures
     public NativeSweep Sweep(string symbol)
     {
         if (!sweeps.TryGetValue(symbol, out var s)) sweeps[symbol] = s = ReadSweep(symbol);
-        if (!preparing) foreach (var p in s.Parts) if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
+        if (!preparing) foreach (var p in s.Parts)
+        {
+            if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
+            if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
+        }
         return s;
     }
 
@@ -81,6 +84,7 @@ public sealed partial class NativePictures
         {
             if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
             if (c.Id < 0 || mask == null || c.Depth > until) { Fail(symbol + ": no mask"); continue; }
+            if (!c.Add) { Fail(symbol + ": a picture that is not added"); continue; }      // the layer is drawn additive
             var picture = new NativePicture();
             new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
             if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
@@ -97,7 +101,7 @@ public sealed partial class NativePictures
                 }
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = mask, Picture = picture, Add = c.Add, Frames = frames });
+            s.Parts.Add(new NativeSweep.Part { Mask = mask, Picture = picture, Frames = frames });
         }
         return s;
     }

@@ -30,7 +30,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         public double GlowTime = -1;  // how long it has played, -1 once it is over
         public ItemTip Tip;
         public ItemTooltipLayout Layout;
-        public bool Shines, Late;
+        public bool Shines;
+        public string Late;     // the path of a player's picture still on its way
         public int Close = -1, Order = -1;
         public double X = double.NaN, Y = double.NaN;
         public bool Glows => GlowAt != null && GlowTime >= 0;
@@ -83,6 +84,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         textPercent = Settings.TextSize;
         fontRevision = Settings.UiFontRevision;
         text.Follow(this);
+        told = false;
+        foreach (var d in free) d.Shine.Clear();        // it is drawn once, from the pictures of before
     }
 
     public ItemTooltips Tips => tips;
@@ -171,7 +174,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (tip.HasClose && d.Close != tip.Close) DrawClose(d);
             if (d.Order != order) RenderingServer.CanvasItemSetDrawIndex(d.Root, d.Order = order);
             order++;
-            late |= d.Late || d.Glows;
+            late |= d.Late != null || d.Glows;
         }
         SetProcess(late);
         if (pics.Broken is { } what && !told)
@@ -214,7 +217,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         d.CloseButton.Clear();
         d.Glow.Clear();
         d.GlowAt = null;
-        d.Late = false;
+        d.Late = null;
     }
 
     void Fill(Drawn d)
@@ -258,7 +261,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         bool late = false, glows = false;
         foreach (var d in drawn)
         {
-            late |= d.Late;
+            late |= d.Late != null;
             if (!d.Glows) continue;
             d.GlowTime += delta;
             DrawGlow(d);
@@ -271,8 +274,10 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         }
         if ((untilPoll -= delta) > 0) return;
         untilPoll = DownloadPoll;
-        foreach (var d in drawn) if (d.Late) d.Layout = null;
-        Reconcile();
+        bool came = false;
+        foreach (var d in drawn)
+            if (d.Late != null && view.ResolveImage(d.Late) != null) { d.Layout = null; came = true; }
+        if (came) Reconcile();
     }
 
     // ---- the pieces ----
@@ -303,7 +308,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                     RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, (float)p.W, (float)p.H), tex.GetRid());
                     l.Pages.Add(tex);
                 }
-                else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late = true;
+                else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late ??= p.Text;
                 break;
             case TipKind.Gauge: DrawGauge(d, p, at); break;
             case TipKind.Band:

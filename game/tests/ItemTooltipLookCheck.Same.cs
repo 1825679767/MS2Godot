@@ -4,6 +4,8 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
+using System.Reflection;
 
 namespace Ms2Godot.Tests;
 
@@ -198,6 +200,15 @@ public partial class ItemTooltipLookCheck
         Take(still);
         Expect(layer.Items.Tips.Shown.Count == 0, "the tooltip stays after its owner took it away");
 
+        // a player's picture that is still on its way: looked for again, but the tooltip is drawn anew only when it came
+        int waiting = Put(new Dictionary<string, object>(gear.Data) { ["iconPath"] = "custom/none.png" }, 5, (300, 200, 40, 40));
+        await Frames(2);
+        fills = layer.Items.Fills;
+        Expect(layer.Items.IsProcessing(), "a tooltip that waits for a player's picture does not look for it again");
+        await Frames(90);
+        Expect(layer.Items.Fills == fills, $"a tooltip that waits for a player's picture was drawn {layer.Items.Fills - fills} times in 90 frames");
+        Take(waiting);
+
         // a pinned one: its button, and the option
         int pin = Put(gear.Data, 5, (300, 200, 40, 40), true);
         await Frames(2);
@@ -222,8 +233,60 @@ public partial class ItemTooltipLookCheck
             Expect(Lies(pin) == null, "the pinned tooltip's button did not close it");
         }
         else Expect(false, "a pinned tooltip has no button");
+        await DamagedPack(gear.Data);
         Settings.OriginalInventory = original;
         GD.Print($"item tooltip same: {(wrong.Count == 0 ? "ok" : wrong.Count + " failed")}");
         GetTree().Quit(wrong.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>UI packs that lack a part of our tooltip (a player's own or damaged ones): the original tooltip shows, never an
+    /// empty one or one without that part.</summary>
+    async Task DamagedPack(IDictionary<string, object> data)
+    {
+        const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+        FieldInfo Of(object o, string name) => o.GetType().GetField(name, Private) ?? throw new MissingFieldException(name);
+        var assets = (UiAssets)Of(tips, "layerAssets").GetValue(tips);
+        void Forget(Task<NativeWindowArt> art)
+        {
+            Of(tips, "itemArt").SetValue(tips, null);
+            Of(tips, "itemArtBroken").SetValue(tips, false);
+            Of(tips, "itemArtStarted").SetValue(tips, art);
+        }
+        Task<NativeWindowArt> Art(Action<NativePictures> more, string movie = "CommonTooltip") => NativeWindowArt.Start(assets, movie, p => { ItemTooltipCanvas.Ask(p); more(p); });
+        async Task Opens(string what)
+        {
+            int id = Put(data, 5, (300, 200, 40, 40));
+            await Frames(3);
+            Expect(tips.Items.Tips.Shown.Count == 0 && Lies(id) is { H: > 40 }, what + ": the original tooltip does not show");
+            Take(id);
+            await Frames(1);
+        }
+        Forget(Art(p => p.Get("no_such_symbol")));
+        await Opens("a symbol is missing");
+        Forget(Art(_ => { }, "no_such_movie"));
+        await Opens("the layout is missing");
+        Forget(Art(p =>
+        {
+            var quads = p.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
+            quads[0] = quads[0] with { File = "no_such_atlas.dds" };
+        }));
+        await Opens("an atlas is missing");
+        // one that is there and cannot be read shows only when it is drawn: in a still part, and in the moving shine
+        foreach (bool shine in new[] { false, true })
+        {
+            var art = Art(_ => { });
+            var pics = (await art).Pictures;
+            var quads = shine
+                ? ((Dictionary<string, NativeSweep>)Of(pics, "sweeps").GetValue(pics))!.Values.First().Parts[0].Picture.Quads
+                : pics.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
+            for (int i = 0; i < quads.Count; i++) quads[i] = quads[i] with { File = "no_such_atlas.dds" };
+            Forget(art);
+            await Opens(shine ? "the shine's atlas cannot be read" : "an atlas cannot be read");
+        }
+        Forget(null);
+        int whole = Put(data, 5, (300, 200, 40, 40));
+        await Frames(2);
+        Expect(tips.Items.Tips.Find(whole) != null, "with whole packs again the original tooltip stays");
+        Take(whole);
     }
 }
