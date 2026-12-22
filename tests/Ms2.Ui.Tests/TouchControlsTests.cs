@@ -478,6 +478,26 @@ public class TouchControlsTests
     }
 
     [Test]
+    public void AHeldSkillKeepsItsAimWhenAnotherSlotIsUsed()
+    {
+        reader.Uses[1] = TouchUse.Held;
+        var (x, y) = At(TouchButton.Slot2);
+        reader.Down(1, x, y, 0);
+        Frames(TouchReader.HoldMs);
+        reader.Move(1, x - Mm(9), y, 200);
+        Assert.That((reader.AimSlot, reader.AimX), Is.EqualTo((1, -1f)));
+        var (x2, y2) = At(TouchButton.Slot5);
+        reader.Down(2, x2, y2, 210);
+        reader.Move(2, x2, y2 - Mm(9), 220);
+        Frames(210 + TouchReader.FlickMs);
+        Assert.That(reader.AimSlot, Is.EqualTo(4));
+        reader.Up(2, x2, y2 - Mm(9), 500);
+        Assert.That((reader.AimSlot, reader.AimButton, reader.AimX), Is.EqualTo((1, TouchButton.Slot2, -1f)), "the finger still down aims again");
+        reader.Up(1, x - Mm(9), y, 600);
+        Assert.That(reader.AimSlot, Is.EqualTo(-1));
+    }
+
+    [Test]
     public void ShortTapsOnTheFieldAreClicks()
     {
         reader.Down(1, 1300, 300, 0);

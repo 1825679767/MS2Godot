@@ -313,11 +313,15 @@ public sealed class TouchReader
         Version++;
     }
 
-    void EndAim(in Finger f)
+    /// <summary>The finger's aim ends; another slot's finger still down shows its own again.</summary>
+    void EndAim(ref Finger f)
     {
-        if (AimButton != f.Button) return;
+        if (AimSlot != f.Slot || AimButton != f.Button) return;
+        f.Phase = Phase.Wait;       // no longer one that aims
         (AimSlot, AimButton, AimX, AimY, CanCancel, OnCancel) = (-1, TouchButton.None, 0f, 0f, false, false);
         Version++;
+        for (int i = 0; i < MaxFingers; i++)
+            if (fingers[i].Role == Role.Slot && fingers[i].Phase is Phase.Hold or Phase.Aim) { SetAim(fingers[i]); return; }
     }
 
     void LiftSlot(ref Finger f, double now)
@@ -339,13 +343,14 @@ public sealed class TouchReader
                 if (use != TouchUse.Empty) Used();
                 break;
             case Phase.Aim:
+                SetAim(f);      // another slot's finger may have moved last
                 if (use == TouchUse.Empty || OnCancel) break;
                 // a slot without a direction is used only by a finger back on its button
                 if (use == TouchUse.Press && !Layout.Over(f.Button, f.X, f.Y, 1.3f)) break;
                 Use(f.Button, f.Slot, AimX, AimY);
                 break;
         }
-        EndAim(f);
+        EndAim(ref f);
     }
 
     void Use(TouchButton b, int slot, float x, float y)
@@ -463,7 +468,7 @@ public sealed class TouchReader
             case Role.Button: if (!ActsOnLift(f.Button)) Send(TouchAct.ButtonUp, f.Button); break;
             case Role.Slot:
                 if (f.KeyDown) Send(TouchAct.SlotUp, f.Button, f.Slot);
-                EndAim(f);
+                EndAim(ref f);
                 break;
         }
         bool look = f.Role == Role.Look;
