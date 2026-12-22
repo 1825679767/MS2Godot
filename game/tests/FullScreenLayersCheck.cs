@@ -27,7 +27,7 @@ namespace Ms2Godot.Tests;
 /// <item>the HUD's own load with an interface size of 1.15: the cover is looked at in each frame until the field is in;</item>
 /// <item>login, character select (with the login notice over it) and character creation;</item>
 /// <item>the HUD with, in turn, the world map, the revive window, a cut scene (fade and black bars), a talk (its black bars),
-/// a cut scene movie, the fall fade, a message box and the reconnect notice.</item>
+/// a cut scene movie, the fall fade, a message box with the advertising banner and the reconnect notice.</item>
 /// </list>
 /// In each case every movie must have the stage and the draw scale of its window; every movie part and every picture that
 /// covers the window at 1280 x 720 and the default size must cover it (<see cref="FullScreenLayersDriver.FixedShapes"/> apart).
@@ -258,8 +258,12 @@ public partial class FullScreenLayersDriver : Node
         if (fall == null) Fail("no fall fade layer", "");
         MessageBoxQueue.ShowWithCallback("message", 1, (_, _) => true);
         Call(hud, "ShowReconnectNotify", 1, 3);
+        var boxes = All<MessageBoxLayer>(Root).First();
+        boxes.OpenBannerAdvertising();                      // the banner under the exit box, over the HUD
         await Frames(20);
+        if (!Dialogs().Any(m => m.Host.Controller is BannerAdvertisingDialogController)) Fail("no advertising banner", "");
         await Sweep("message box and reconnect");
+        boxes.ReleaseBannerAdvertising();
         Call(hud, "HideReconnectNotify");
 
         MovieLayerHost.Layers.EnterCutScene();

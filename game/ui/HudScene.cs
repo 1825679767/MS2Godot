@@ -695,11 +695,12 @@ public partial class HudScene : Node, IUiStageHost
 
     readonly List<MovieDialog> resizing = new();
 
-    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, tooltip and cursor movies,
+    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, banner, tooltip and cursor movies,
     /// <see cref="MovieDialog.SceneResizes"/>) are restored with the HUD's own.</summary>
     public static void AddRootLayers(List<MovieDialog> into)
     {
         AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, MessageBoxLayer.BannerMovie);
         AddRootLayer(into, TooltipLayer.LayerMovie);
         AddRootLayer(into, MouseCursorLayer.LayerMovie);
     }
