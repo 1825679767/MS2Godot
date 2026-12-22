@@ -105,13 +105,13 @@ public sealed class MentoringDialogController : UiController
         if (role == 3)
         {
             string name = Book.NameB();
-            Notice(name.Length == 0 ? Str("s_mentoring_error_mentee_none_candidate") : Fmt("s_mentoring_error_mentee_none_mentee", name));
+            Notice(name.Length == 0 ? Str("s_mentoring_error_mentee_none_candidate") : Fmt("s_mentoring_error_mentee_none_mentee", Model.ShownName(name)));
             return false;
         }
         if (role == 6)
         {
             string name = Book.NameA();
-            Notice(name.Length == 0 ? Str("s_mentoring_error_mentor_none_candidate") : Fmt("s_mentoring_error_mentor_none_mentor", name));
+            Notice(name.Length == 0 ? Str("s_mentoring_error_mentor_none_candidate") : Fmt("s_mentoring_error_mentor_none_mentor", Model.ShownName(name)));
             return false;
         }
         uint level = (uint)Model.Player.Level;
@@ -215,6 +215,8 @@ public sealed class MentoringDialogController : UiController
         if (Page == MentorPage) RefreshMentees();
         else if (Page == MenteePage) RefreshMenteePageClip();
     }
+
+    public override void OnStreamerModeChanged() => RefreshPage();
 
     /// <summary>
     /// vfunc_28 (@0x140e5e520), after UIDialog's: onAddPage opens the named page (m_page, vfunc_1), onRemovePage closes it (vfunc_2,
@@ -477,7 +479,7 @@ public sealed class MentoringDialogController : UiController
         if (Host.Child(clipName, pageClip) is not { } clip) return;
         object data = null;
         if (e != null)
-            data = Host.Obj(("iconPath", ProfilePath(e.C, e.Guild ?? "")), ("isOnline", e.Online), ("name", e.Name ?? ""),
+            data = Host.Obj(("iconPath", ProfilePath(e.C, e.Guild ?? "")), ("isOnline", e.Online), ("name", ShownName(e.Name, false)),
                 ("extra", Fmt("s_mentoring_user_info", e.Level, Model.Tables.JobNameOrEmpty(e.Y))), ("charName", e.Name ?? ""),
                 ("charSN", Dec(e.C)));
         Host.Invoke(clip, "setData", data);
@@ -499,7 +501,7 @@ public sealed class MentoringDialogController : UiController
         }
         if (name.Equals("onPartyRequest", StringComparison.OrdinalIgnoreCase))
         {
-            if (args is { Length: > 0 }) PartyInvite(Rt.ToString(args[0]));
+            if (args is { Length: > 0 }) PartyInvite(RealName(Rt.ToString(args[0])));
             return false;
         }
         if (name.Equals("OnPopupMenu", StringComparison.OrdinalIgnoreCase))
@@ -507,7 +509,7 @@ public sealed class MentoringDialogController : UiController
             if (args is { Length: > 3 })
             {
                 float x = (float)Rt.ToNumber(args[0]), y = (float)Rt.ToNumber(args[1]);
-                string who = Rt.ToString(args[2]);
+                string who = RealName(Rt.ToString(args[2]));
                 long serial = (long)Ms2.Formats.World.ReservedWords.ParseUInt64(Rt.ToString(args[3]));      // FUN_140718350
                 PopupMenu(x, y, who, serial);
             }
@@ -529,7 +531,7 @@ public sealed class MentoringDialogController : UiController
         if (Model == null || !Model.HasLocalPlayer) return;
         var begin = MsTime.LocalTm(Event?.BeginTime ?? 0);
         var end = MsTime.LocalTm(Event?.EndTime ?? 0);
-        string player = Model.Player.Name ?? "";
+        string player = Model.ShownName(Model.Player.Name);
         string msg = Fmt(mentor ? "s_mentoring_mentor_register_warn" : "s_mentoring_mentee_register_warn",
             begin.Year, begin.Month, begin.Day, end.Year, end.Month, end.Day, player);
         msg = Model.Tables.ReservedWords?.ReplaceValueWords(msg, player) ?? msg;

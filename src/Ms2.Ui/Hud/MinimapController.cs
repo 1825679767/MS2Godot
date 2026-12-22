@@ -481,18 +481,29 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     void BuildChannelList()
     {
+        var rows = ChannelRows(out int selected);
+        Host.Invoke("buildChannelList", rows, selected, ChannelPrefix, Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, IsStreamerMode));
+    }
+
+    /// <summary>The channel word drawn before the channel ("s_word_ch"); empty in streamer mode, whose label carries its own.</summary>
+    string ChannelPrefix => IsStreamerMode ? "" : Model.Tables.Common("s_word_ch") ?? "";
+
+    /// <summary>The channel rows of the first build (BuildUIData) and of every refresh (BuildChannelList, uiserverlistdialog.cpp):
+    /// StringFormat("{0} {1}", GetStringCommon(0x579), id); the number is hidden in streamer mode, the row's id is not drawn.</summary>
+    List<object> ChannelRows(out int selected)
+    {
         var f = Model.Field;
         bool sm = IsStreamerMode;
-        string chPrefix = Model.Tables.Common("s_word_ch") ?? "";
+        string word = Model.Tables.Common("s_word_ch") ?? "";
         var rows = new List<object>();
-        int selected = 0;
+        selected = 0;
         foreach (var id in f.Channels)
         {
-            string label = Ms2.Formats.Options.StreamerMode.ChannelLabel($"{chPrefix} {id}", sm);   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
+            string label = Ms2.Formats.Options.StreamerMode.ChannelLabel($"{word} {id}", sm);
             if (id == f.Channel) selected = rows.Count;
             rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
         }
-        Host.Invoke("buildChannelList", rows, selected, sm ? "" : chPrefix, Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, sm));
+        return rows;
     }
 
     public override void OnStreamerModeChanged()
@@ -723,7 +734,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (pings.TryGetValue(uid, out var p)) { UpdatePing(uid, color, p, pos); return; }
         if (Host?.Entity == null) return;
         p = new Ping();
-        p.UserFunction = a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), p.Text));
+        p.UserFunction = a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), ShownName(p.Text, uid == CharacterId)));
         var clip = Create("ping", "red_flag", "player", "", true, true, false, pos, true, 10, p.UserFunction);
         if (clip == null) return;
         Host.Invoke("onTabKeyDown");
@@ -904,16 +915,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         bool force = ForceMinimize;
         var f = Model.Field;
-        string chPrefix = Model.Tables.Common("s_word_ch") ?? "";
-        var channels = new List<object>();
-        int selected = 0;
-        foreach (var id in f.Channels)
-        {
-            // BuildChannelList (uiserverlistdialog.cpp): "{0} {1}" of the channel word and the id
-            string label = $"{chPrefix} {id}";   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
-            if (id == f.Channel) selected = channels.Count;
-            channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = ChannelLoadLabel.Decorate(label, ChannelLoad(id)) });
-        }
+        var channels = ChannelRows(out int selected);
         int initW = RememberState ? SavedWidth : 0;
         int initH = RememberState ? SavedHeight : 0;
         float initScale = RememberState ? SavedScale : 1.0f;
@@ -933,7 +935,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
                 ("showentity", ShowEntities()),
                 ("channel", channels),
                 ("selectedchannel", selected),
-                ("channelprefix", chPrefix),
+                ("channelprefix", ChannelPrefix),
                 ("channelgroup", ""),
                 ("mapAlphaPrefix", Model.Tables.Common("s_word_minimap_alpha") ?? ""),
                 ("bgAlphaPrefix", Model.Tables.Common("s_word_mapbg_alpha") ?? "")));
@@ -1104,7 +1106,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             return Model.Tables.Common(m.IsBestTaxi ? "s_word_besttaxistation" : "s_word_taxistation") ?? "";
         if (m.TooltipFunc != null) return m.TooltipFunc() ?? "";
         if (m == home)      // type 4: FormatStringId(0x70f, GetHomeAddress())
-            return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", HomeAddress() ?? "");
+            return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", ShownAddress(HomeAddress()));
         if (!string.IsNullOrEmpty(m.TooltipText))
             return m.TooltipText;
         if (m.HasPortal)

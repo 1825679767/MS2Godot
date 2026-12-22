@@ -68,7 +68,7 @@ public sealed partial class MinimapController
 
     /// <summary>UIMinimapEntity::GetFriendHomeTooltip (@0x141a32ba0, :641-646): s_worldmap_tooltip_friendhome over the address.</summary>
     public string FriendHomeTooltip(BuddyInfo buddy) =>
-        buddy == null ? "" : ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_friendhome") ?? "", BuddyHomeAddress(buddy) ?? "");
+        buddy == null ? "" : ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_friendhome") ?? "", ShownAddress(BuddyHomeAddress(buddy)));
 
     /// <summary>
     /// UIMinimapEntityProxyPortal::BuildHousingText (@0x141a33850, :801-847): the own home's address when this is its map, then
@@ -79,7 +79,7 @@ public sealed partial class MinimapController
     {
         string label = "";
         if (OwnHomeMapId() is int own && own == field)
-            label = ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", HomeAddress() ?? "");
+            label = ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", ShownAddress(HomeAddress()));
         string friends = "";
         if (homes.TryGetValue(field, out var list) && list != null && Buddies != null)
         {

@@ -422,7 +422,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     public override void OnStreamerModeChanged()
     {
-        if (!IsClosed && Host?.Entity != null) Profile();
+        if (IsClosed || Host?.Entity == null) return;
+        Profile();
+        if (info != null) ShowMemo(shownMotto);
     }
 
     /// <summary>vfunc_105 (@0x141334390): m_adventureLevel's text, it and its icon hidden for 0.</summary>
@@ -501,7 +503,19 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     void Memo()
     {
         if (info == null) return;
-        Host.Invoke(Host.Entity, "setTodayMemo", PlayerText.Escape(info.Motto), info.IsLocal);
+        ShowMemo(info.Motto);
+    }
+
+    string shownMotto = "";      // the motto last given to the movie (OnMyInfo's is newer than the record's)
+    bool hiddenMotto;            // the motto box opened empty because streamer mode hides the motto
+
+    /// <summary>setTodayMemo(motto, local). Streamer mode shows the button's own text for no motto: the movie keeps its old
+    /// text for an empty one.</summary>
+    void ShowMemo(string motto)
+    {
+        shownMotto = motto ?? "";
+        string text = IsStreamerMode && shownMotto.Length > 0 ? "$s_myinfo_empty_todaymemo" : PlayerText.Escape(shownMotto);
+        Host.Invoke(Host.Entity, "setTodayMemo", text, info.IsLocal);
     }
 
     string ProfilePath() => info == null || ProfileImagePath == null ? "" : ProfileImagePath(info) ?? "";
@@ -1359,13 +1373,18 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// tagged <see cref="TodayMemoTag"/> with this as its listener, SetInput(0, the own motto, 0x14, 0, 0), queued
     /// (FUN_140d73c60).
     /// </summary>
+    /// <remarks>In streamer mode the box opens empty, and an empty answer keeps the motto.</remarks>
     public void ChangeTodayMemo()
     {
         if (Model == null || !Model.HasLocalPlayer) return;
         var box = MessageBoxQueue.Create(5, MessageBoxData.Common(0x301), this, TodayMemoTag);
-        box.SetInput(0, OwnMotto?.Invoke() ?? info?.Motto ?? "", TodayMemoMaxLength, 0, 0);
+        string motto = StoredMotto();
+        hiddenMotto = IsStreamerMode && motto.Length > 0;
+        box.SetInput(0, hiddenMotto ? "" : motto, TodayMemoMaxLength, 0, 0);
         ShowBox(box);
     }
+
+    string StoredMotto() => OwnMotto?.Invoke() ?? info?.Motto ?? "";
 
     /// <summary>
     /// UIPCInfoDialog::OnMessage (@0x14132e4d0, uipcinfodialog.cpp:628): a box's answer closes the box (FUN_14151f200); a yes
@@ -1378,7 +1397,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (button != 0) return true;
         var parts = (tag ?? "").Split(',');
         if (parts.Length != 2 || parts[0] != TodayMemoTag) return true;
-        string memo = parts[1];
+        string memo = parts[1].Length == 0 && hiddenMotto ? StoredMotto() : parts[1];
         if (CheckMotto?.Invoke(memo) is { } refused)
         {
             ShowBox(MessageBoxQueue.Create(0, refused, this, ""));
@@ -1394,7 +1413,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public void TodayMemoChanged(string memo)
     {
         if (info == null || Host?.Entity == null) return;
-        Host.Invoke(Host.Entity, "setTodayMemo", PlayerText.Escape(memo ?? ""), info.IsLocal);
+        ShowMemo(memo);
     }
 
     // ---- vfunc_28: the movie's calls -------------------------------------------------------------------------------

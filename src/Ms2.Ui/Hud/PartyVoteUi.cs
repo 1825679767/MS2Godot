@@ -18,6 +18,8 @@ public sealed class PartyVoteUi
     public long SelfCharacterId;
     /// <summary>The party window while loaded (FindDialog(0x4e45)); null closed.</summary>
     public Func<PartyController> Dialog = () => null;
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_1412751b0(text, kind): a chat line.</summary>
     public Action<string, int> ChatLine = (_, _) => { };
     /// <summary>ShowSystemNotice(text, 1, 1).</summary>
@@ -41,7 +43,7 @@ public sealed class PartyVoteUi
         if (vote.Kind == PartyVote.KickUser)
         {
             // PartyVoteKickUserCli::vfunc_2: s_party_vote_kick_user_notify of the vote owner's name (FindMember; "" if gone).
-            string owner = book.Find(vote.Owner)?.User.Name ?? "";
+            string owner = ShownName(book.Find(vote.Owner)?.User.Name ?? "");
             ChatLine(ClientFormat.Format(Key("s_party_vote_kick_user_notify"), owner), 2);
             if (dialog != null) { dialog.RefreshVote(); dialog.ArrangeBottomButton(); }
         }

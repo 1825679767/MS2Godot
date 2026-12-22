@@ -47,9 +47,9 @@ public static class FrontEndBoxes
     /// name), a lower one s_char_ask_delete (the name); then box 0xe tagged "deletePC" with a name input and the checkbox. The
     /// dialog answers it (<see cref="CharacterListController.OnMessageBox"/>).
     /// </summary>
-    public static MessageBoxData DeleteConfirm(CharacterEntry pc, int divisionLevel, uint waitSeconds, IMessageBoxListener listener)
+    public static MessageBoxData DeleteConfirm(CharacterEntry pc, int divisionLevel, uint waitSeconds, CharacterListController listener)
     {
-        string name = pc.User.Name ?? "";
+        string name = listener.ShownCharacterName(pc.User.Name);
         string msg = pc.User.Level >= divisionLevel
             ? Format(5, divisionLevel, Duration(waitSeconds, false), name)
             : Format(4, name);
