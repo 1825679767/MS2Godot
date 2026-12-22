@@ -29,6 +29,38 @@ public partial class ItemTooltipLookCheck
         return nextId;
     }
 
+    /// <summary>Where a pinned tooltip lies after a drag of its middle by 60, 40 with the left button.</summary>
+    async Task<(double X, double Y, double W, double H)?> Dragged(int id)
+    {
+        if (Lies(id) is not { } b) return null;
+        // the click point in the window's pixels
+        var stage = tips.Items.GetGlobalTransformWithCanvas();
+        Vector2 from = stage * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+        for (int i = 0; i <= 6; i++)
+        {
+            var at = from + new Vector2(10 * i, 40f / 6 * i);
+            Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at, Relative = new Vector2(10, 40f / 6), ButtonMask = i > 0 ? MouseButtonMask.Left : 0 });
+            if (i == 0) Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = true });
+            await Frames(2);
+        }
+        var to = from + new Vector2(60, 40);
+        Input.ParseInputEvent(new InputEventMouseButton { Position = to, GlobalPosition = to, ButtonIndex = MouseButton.Left, Pressed = false });
+        await Frames(2);
+        return Lies(id);
+    }
+
+    /// <summary>The pixels that differ clearly.</summary>
+    static int Apart(Image a, Image b)
+    {
+        if (a.GetSize() != b.GetSize()) return int.MaxValue / 8;
+        a.Convert(Image.Format.Rgb8); b.Convert(Image.Format.Rgb8);
+        byte[] p = a.GetData(), q = b.GetData();
+        int apart = 0;
+        for (int i = 0; i + 2 < p.Length; i += 3)
+            if (Math.Abs(p[i] - q[i]) > 16 || Math.Abs(p[i + 1] - q[i + 1]) > 16 || Math.Abs(p[i + 2] - q[i + 2]) > 16) apart++;
+        return apart;
+    }
+
     static void Take(int id) => UiHost.Tooltips.Call("destroyTooltip", new object[] { id });
 
     /// <summary>Where a shown tooltip lies and its size, whoever draws it.</summary>
@@ -126,6 +158,36 @@ public partial class ItemTooltipLookCheck
                 await Frames(2);
             }
 
+        // more screen pixels per unit while one is open, as a larger window gives: the texts are drawn again with finer glyphs, as the movie's
+        var root = GetViewport();
+        float before = root.OversamplingOverride;
+        async Task<Image> Look(bool movie, float finer)
+        {
+            root.OversamplingOverride = before;
+            Settings.OriginalInventory = movie;
+            int id = Put(gear.Data, 5, (300, 200, 40, 40));
+            await Frames(6);
+            root.OversamplingOverride = finer;
+            await Frames(6);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var seen = root.GetTexture().GetImage();
+            Take(id);
+            await Frames(2);
+            return seen;
+        }
+        using (var coarse = await Look(false, before))
+        using (var fine = await Look(false, 2))
+        using (var theirs = await Look(true, 2))
+        {
+            int changed = Apart(coarse, fine), left = Apart(fine, theirs);
+            Expect(changed > 200, $"finer glyphs changed only {changed} pixels of an open tooltip");
+            Expect(left * 4 < changed, $"with finer glyphs {left} pixels differ from the movie's, {changed} from the coarse ones");
+            GD.Print($"item tooltip same: finer glyphs change {changed} pixels, {left} differ from the movie's");
+        }
+        root.OversamplingOverride = before;
+        Settings.OriginalInventory = false;
+        await Frames(2);
+
         // still: nothing is laid out, filled or run
         int still = Put(gear.Data, 5, (300, 200, 40, 40));
         await Frames(4);
@@ -142,10 +204,13 @@ public partial class ItemTooltipLookCheck
         Settings.OriginalInventory = true; TooltipLayer.OriginalWindowsChanged();
         await Frames(2);
         Expect(layer.Items.Tips.Shown.Count == 0 && Lies(pin) != null, "a pinned tooltip did not go to the movie with the option");
+        var classicMoved = await Dragged(pin);
         Take(pin);
         Settings.OriginalInventory = false; TooltipLayer.OriginalWindowsChanged();
         pin = Put(gear.Data, 5, (300, 200, 40, 40), true);
         await Frames(2);
+        var moved = await Dragged(pin);
+        Expect(Near(classicMoved, moved, 1), $"a drag on a pinned tooltip leaves it at {Text(moved)}, the movie's at {Text(classicMoved)}");
         if (layer.CloseButtonPoint() is { } at)
         {
             foreach (bool down in new[] { true, false })

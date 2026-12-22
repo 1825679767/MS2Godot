@@ -78,7 +78,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         box = im => TextNode.BoxOf(assets, home, movie, im);
         textPercent = Settings.TextSize;
         fontRevision = Settings.UiFontRevision;
-        text.SetScale(ScreenScale());
+        text.Follow(this);
     }
 
     public ItemTooltips Tips => tips;
@@ -108,16 +108,12 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         if (what == NotificationTransformChanged)
         {
             if (text == null) return;
-            if (text.SetScale(ScreenScale())) Again();
+            if (text.Follow(this)) Again();
             else Relay();
         }
+        // the engine draws every item again when the screen pixels per unit change without the canvas moving
+        else if (what == NotificationDraw) { if (text != null && text.Follow(this)) Again(); }
         else if (what == NotificationPredelete) FreeAll();
-    }
-
-    float ScreenScale()
-    {
-        float s = IsInsideTree() ? GetGlobalTransformWithCanvas().X.Length() : 1;
-        return s > 0 ? s : 1;
     }
 
     /// <summary>The stage was resized: the tooltips on the screen are placed again.</summary>

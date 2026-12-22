@@ -25,11 +25,23 @@ public sealed class RichText
     {
         public Glyph[] Glyphs;
         public float Width, Baseline;      // the baseline under the first line's top
+        public float Drop;                 // how much lower a field that draws its lines itself puts the baseline
         public float Shown;                // the width a centred or right-aligned line is placed by: no spaces at its end
     }
 
     internal Line[] Lines;
     internal bool Shadowed;
+    internal bool Formatted, Sized, Uneven;   // runs of their own look; of their own size or images; lines a part of a raster pixel apart
+
+    /// <summary>
+    /// Whether the movie's field draws this text's glyphs itself (LineFace) and leaves none to its label: runs of their own
+    /// look, lines a part of a pixel apart, or several lines placed to the twip. Its baseline is then not on a whole pixel.
+    /// </summary>
+    internal bool ByLine(bool hardShadow, bool leftAligned)
+    {
+        bool uneven = Uneven && Lines.Length > 1;
+        return uneven || Formatted && (!hardShadow || Sized) || !leftAligned && Lines.Length > 1 && !hardShadow;
+    }
 
     public int Count => Lines.Length;
     /// <summary>What a text field reports for the text: its widest line, and its lines without the gutters.</summary>
@@ -99,6 +111,25 @@ public sealed partial class TextPainter
         int pixels = room >= 0 ? (int)(room / k) : 0;
         var lines = new List<RichText.Line>();
         var glyphs = new List<RichText.Glyph>();
+        float fontHeight = font.GetHeight(ramp), engineBaseline = TextNode.GodotBaseline(font, ramp);
+        bool sized = false, formatted = false;
+        for (int i = 0; i < text.Length && i < formats.Length; i++)
+        {
+            ref readonly var f = ref formats[i];
+            sized |= f.Image != null || SizeAt(i) != style.Size;
+            formatted |= f.Image != null || f.Size != null || f.Color != null || f.Bold || f.Italic || f.Underline;
+        }
+        // how far under the engine's first baseline the line's own is: the room the font's height leaves over the glyphs is
+        // halved exactly, the engine halves it to a whole pixel (TextNode.Layout). Every run counts at the field's size.
+        float Drop(Rid line, int from, int to)
+        {
+            TextLine plain = null;
+            if (sized) (plain = new TextLine()).AddString(text.Substring(from, Math.Max(0, to - from)), font, ramp);
+            var rid = plain?.GetRid() ?? line;
+            float asc = (float)ts.ShapedTextGetAscent(rid), desc = (float)ts.ShapedTextGetDescent(rid);
+            plain?.Dispose();
+            return (asc + Math.Max(0, fontHeight - asc - desc) / 2 - engineBaseline) * k;
+        }
         float fieldAscent = ascRatio * style.Size, top = 0, bottom = 0, widest = 0, firstHeight = 0;
         for (int start = 0; start <= text.Length;)
         {
@@ -180,8 +211,9 @@ public sealed partial class TextPainter
                             });
                     if (text[at] != ' ') shown = pen;
                 }
+                float drop = Drop(line, from, to);
                 ts.FreeRid(line);
-                lines.Add(new RichText.Line { Glyphs = glyphs.ToArray(), Width = pen, Shown = shown, Baseline = top + asc / 20 - fieldAscent });
+                lines.Add(new RichText.Line { Glyphs = glyphs.ToArray(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent });
                 widest = Math.Max(widest, pen);
                 bottom = top + height / 20;
                 if (firstHeight == 0) firstHeight = height / 20;
@@ -190,7 +222,13 @@ public sealed partial class TextPainter
             ts.FreeRid(rid);
             start = end + 1;
         }
-        return new RichText { Lines = lines.ToArray(), Width = widest, Height = bottom, LineHeight = firstHeight };
+        float fieldAdvance = Whole(Whole(style.Size * ratios.Height * 20) + Whole((style.Leading ?? style.Size * ratios.Leading) * 20)) / 20;
+        float spacing = LabelLines.Spacing(fieldAdvance, k, fontHeight);
+        return new RichText
+        {
+            Lines = lines.ToArray(), Width = widest, Height = bottom, LineHeight = firstHeight,
+            Formatted = formatted, Sized = sized, Uneven = spacing != MathF.Truncate(spacing),
+        };
     }
 
     /// <summary>Draws a block into its field. <paramref name="start"/> is the field's corner in its own units, <paramref name="align"/>
@@ -209,9 +247,10 @@ public sealed partial class TextPainter
         var room = new Vector2(Gutter, Gutter);
         var label = new Vector2(MathF.Floor(start.X + Gutter + 0.5f) - start.X,
             MathF.Floor(start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - engine + 0.5f) - start.Y);
-        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, pages);
         var to = align ?? style.Align;
         bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
+        bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left);
+        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, pages);
         float inner = (field.Size.X - 2 * Gutter) / shrink;
         var ts = TextServerManager.GetPrimaryInterface();
         if (shadow)
@@ -226,7 +265,7 @@ public sealed partial class TextPainter
     }
 
     /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>
-    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, List<Texture2D> Pages);
+    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
     /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
@@ -241,7 +280,7 @@ public sealed partial class TextPainter
     void Pass(TextServer ts, in Placed to, RichText block, in RichText.Line line, PaintStyle style, float x, Color color, bool shadow)
     {
         var ci = to.Item;
-        float set = 0, y = to.Baseline + line.Baseline;                      // set: the scale the item's transform holds now
+        float set = 0, y = to.Baseline + line.Baseline + (to.ByLine ? line.Drop : 0);                      // set: the scale the item's transform holds now
         var corner = to.At;
         void Units(float units) => RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(units, 0), new Vector2(0, units), corner));
         foreach (ref readonly var g in line.Glyphs.AsSpan())
@@ -266,9 +305,9 @@ public sealed partial class TextPainter
             if (g.Index == 0) continue;
             if (set != g.K) Units((set = g.K) * to.Shrink);
             var at = new Vector2(x + g.X + g.OffsetX, y + g.OffsetY) / g.K;
-            if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink); continue; }
+            if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
             var offset = style.ShadowOffset / g.K;
-            if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink); continue; }
+            if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink, Oversampling); continue; }
             float screen = g.Size * Scale;
             int shadowRamp = (int)TextNode.ShadowRampSize(screen);
             float blur = TextRescale.ShadowBlurKey(style.Blur * Scale, shadowRamp, screen);

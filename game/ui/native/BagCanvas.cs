@@ -106,7 +106,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         SetNotifyTransform(true);
         expandPlays = win.ExpandPlays;
         textPercent = Settings.TextSize;
-        text.SetScale(ScreenScale());
+        text.Follow(this);
         win.MarkAll();
         Flush();
         filled = true;
@@ -125,7 +125,8 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     public override void _Notification(int what)
     {
-        if (what == NotificationTransformChanged) { if (filled && text.SetScale(ScreenScale())) win.MarkAll(); }
+        // drawn again by the engine: also when the screen pixels per unit change without the canvas moving
+        if (what == NotificationTransformChanged || what == NotificationDraw) { if (filled && text.Follow(this)) win.MarkAll(); }
         else if (what == NotificationVisibilityChanged) { if (filled && IsVisibleInTree()) Wake(); }
         else if (what == NotificationPredelete) Free_();
     }
@@ -149,14 +150,8 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if (!filled) return;
         textPercent = Settings.TextSize;
         grown.Clear();
-        text.SetScale(ScreenScale());
+        text.Follow(this);
         win.MarkAll();
-    }
-
-    float ScreenScale()
-    {
-        float s = GetGlobalTransformWithCanvas().X.Length();
-        return s > 0 ? s : 1;
     }
 
     public override void _Process(double delta)
