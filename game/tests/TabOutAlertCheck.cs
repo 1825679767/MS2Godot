@@ -13,7 +13,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// On-display check for tab-out alerts (res://tests/tabout_alert_check.tscn):
-/// 1. Opens the Experimental options page, scrolls to the Tab-out alerts section and captures a screenshot.
+/// 1. Opens the options' Notifications page, looks for the two tab-out alert options and captures a screenshot.
 /// 2. Simulates unfocused (via MS2_ALERT_SIM_UNFOCUSED=1 and MS2_ALERT_LOG) and triggers all 6 events
 ///    (whisper, party invite, trade request, ready check, guild invite, own death) through the UI prompt
 ///    paths, verifying focused suppresses alerts, unfocused flashes only by default, and desktop opt-in logs
@@ -75,25 +75,16 @@ public partial class TabOutAlertDriver : Node
         await Frames(20);
 
         var h = options.Host.Movie.Host;
-        h.Set(h.Get(h.Entity, "m_category"), "selectedIndex", 4);   // Game -> Community
+        var dialog = options.Dialog;
+        var page = dialog.PageOf(OwnOptionTab.Notifications);
+        int tab = page == null ? 0 : dialog.MovieIndexOf(page);
+        if (tab <= 0) { Done("the dialog has no Notifications page"); return; }
+        h.Set(h.Get(h.Entity, "m_category"), "selectedIndex", tab - 1);   // Game is the first list: its entries are the tabs from 1
         h.Invoke(h.Entity, "onCategory", (object)null);
         await Frames(20);
-
-        // Scroll down so the Tab-out alerts section is in view
-        var commTab = h.Invoke(h.Entity, "getTabComponent", 5);
-        if (!Ms2.Avm2.Rt.IsNullish(commTab))
-        {
-            var sb = h.Get(h.Entity, "m_scrollBar");
-            if (!Ms2.Avm2.Rt.IsNullish(sb))
-            {
-                bool sbEnabled = Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"));
-                h.Set(sb, "position", 48.0);
-                await Frames(5);
-                double tabY = Ms2.Avm2.Rt.ToNumber(h.Get(commTab, "y"));
-                GD.Print($"tabout-alert-check: scrollbar enabled={sbEnabled} tabY={tabY}");
-                if (!sbEnabled || tabY >= 0) Fail($"scrollbar did not scroll (enabled={sbEnabled}, tabY={tabY})");
-            }
-        }
+        if (!ReferenceEquals(dialog.GetPageByIndex(dialog.Tab), page)) Fail($"Game's entry {tab - 1} opened tab {dialog.Tab}, not Notifications ({tab})");
+        foreach (var name in new[] { "m_alertFlash", "m_alertDesktop" })
+            if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", name, -1))) Fail($"Notifications: {name} missing");
         await Frames(15);
         Shot("a_options_tabout.png");
         options.Close();

@@ -26,7 +26,7 @@ namespace Ms2Godot.Tests;
 /// stands in for the server's choice; so are its first stage as the collected node (state 0) and its last as the full one.
 /// The node stands a few metres from the field's SpawnPointPC (the server's spot is not in the data either). A sun and an
 /// ambient light are added here, since the check builds the field without the field scene's lights.
-/// Quits with 0 when it holds, else 1.
+/// Quits with 0 when it holds or the data has no such row (it says so), else 1.
 /// </summary>
 public partial class GatheringAddShotCheck : Node
 {
@@ -43,6 +43,7 @@ public partial class GatheringAddShotCheck : Node
     Camera3D cam;
     Vector3 at;
     int frame, stage;
+    bool skipped;
 
     public override void _Ready()
     {
@@ -80,7 +81,14 @@ public partial class GatheringAddShotCheck : Node
         GD.Print($"gathering add shot: {xblock}, {map.Entities.Count} entities, {live.All.Count} interact objects, {named} of row {PaddyRow}");
         if (named != 0) fails.Add($"the field names {named} objects of row {PaddyRow}: the add is not the only source");
         var row = table.Rows.FirstOrDefault(r => r.Id == PaddyRow);
-        if (row == null || row.Type != InteractObjectMessage.KindGathering) { fails.Add($"row {PaddyRow} is no gathering row in this data"); return; }
+        if (row == null)
+        {
+            // only the newer GMS2 data has the rice paddy rows; the other sets have nothing to add here
+            GD.Print($"gathering add shot: SKIPPED, this data has no interact row {PaddyRow}");
+            skipped = true;
+            return;
+        }
+        if (row.Type != InteractObjectMessage.KindGathering) { fails.Add($"row {PaddyRow} is no gathering row in this data"); return; }
         var (icon, type) = MinimapIcons.InteractRowOf(packs, PaddyRow);
         GD.Print($"gathering add shot: row {PaddyRow} recipe {row.GatheringRecipeId} reset {row.ResetTimeMs} ms, minimap icon '{icon}' type {type}");
         if (type != InteractObjectMessage.KindGathering || string.IsNullOrEmpty(icon)) fails.Add($"minimap: icon '{icon}' type {type}");
@@ -131,7 +139,7 @@ public partial class GatheringAddShotCheck : Node
 
     public override void _Process(double delta)
     {
-        if (live == null || fails.Count > 0) { Done(); return; }
+        if (live == null || skipped || fails.Count > 0) { Done(); return; }
         if (++frame % 10 != 0) return;
         try { Step(); }
         catch (Exception e) { fails.Add(e.ToString()); Done(); }
@@ -183,7 +191,7 @@ public partial class GatheringAddShotCheck : Node
 
     void Done()
     {
-        GD.Print($"gathering add shot: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
+        GD.Print($"gathering add shot: {(fails.Count == 0 ? skipped ? "nothing to check" : "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
         SetProcess(false);
     }

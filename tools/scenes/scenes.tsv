@@ -1,13 +1,17 @@
 # Per-scene setup for run-all.sh. A scene not listed runs as it is: no arguments, no extra environment, any display.
-# Columns (tab separated): scene, needs, env, args, limit
+# Columns (tab separated): scene, needs, env, args, limit, engine
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
-#          live-script (needs a server its own script stops and starts: always skipped here),
-#          display>=WxH or display<WxH (the display's size; else skipped with the size)
+#          live-script (needs a server and a script beside it that stops the server or types the keys: always skipped here),
+#          display>=WxH or display<WxH (the display's size; else skipped with the size),
+#          wm (a window manager on the display: X11 has no full screen without one; else skipped),
+#          headless (runs without the display: the check opens windows of sizes the display cannot hold)
 #   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
 #          "Failed loading resource" line in its log
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
 #          never write the shared user file); ;; separates runs of one scene in order that share @OPTS@ and @TMP@
 #   limit: seconds the scene may run when it needs more than the default (SCENES_TIMEOUT); never less than the default
+#   engine: the engine's own arguments, before the scene (e.g. --fixed-fps 60: each frame is a 60th of a second to the game,
+#          whatever time it took, so a check that waits by frames need not wait for a screen)
 as3view_sync	-	MS2_PERF_SYNCCHECK=1	
 color_map	-	MS2_PERF_SYNCCHECK=1	
 gc_recorder_finalize	-	MS2_GCLOG=@TMP@/gc.tsv	
@@ -29,6 +33,7 @@ key_preset_move	-		--options-file @OPTS@
 rt_ao	-		--field 02000001_tw_tria --no-npcs --dir @TMP@ --label off --ao off --still ;; --field 02000001_tw_tria --no-npcs --dir @TMP@ --label on --ao on --still --ref @TMP@/off.png --dark 568,152,32,32 --open 496,616,32,32 ;; --field 02000001_tw_tria --dir @TMP@ --label npcs --ao on --still --min-capsules 2
 quality_shot	-	MS2_SCREEN_AA=smaa MS2_ANISOTROPIC=16	--options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --want-ssaa smaa --want-af 16 --timed 30 --steps base:;off:aa=off,af=4	900
 screen_mode	-		--options-file @OPTS@
+native_res_ui	wm		
 window_row	display<2560x1440		--options-file @OPTS@
 hud_resize	display>=1920x1080		
 # delete_character: no --steps, so the run is the login and the list (each step names one of the account's characters)
@@ -37,6 +42,7 @@ login_retry	live		--options-file @OPTS@ --case password
 switch_character	live		--options-file @OPTS@
 login_saved_id	live		--options-file @OPTS@ --shot-dir @TMP@
 front_end	live-script		
+steam_osk	live-script
 shader_compile	-	SHADERCHECK_MODE=parse XDG_DATA_HOME=@TMP@/xdg	
 startup_display	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	--set f1920x1080 ;; --verify f1920x1080
 setup_nifxml	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	
@@ -61,3 +67,20 @@ cube_dup	-		--dir @TMP@ --frames 40
 language_pick	-	NO_LOAD_ERRORS=1	--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg
 language_tables	-	NO_LOAD_ERRORS=1	--options-file @OPTS@
 window_compare	-		--rounds 1 --heavy 1	
+cut_scene_movie_subtitle	-		--movie=common/KiliansTruth.usm ;; --movie=common/Customize_Intro.usm --captions
+display_keep	-		--options-file @OPTS@
+no_sequence_motion	-		--options-file @OPTS@
+pad_radial	-		--options-file @OPTS@
+pad_rebind_hold	-		--options-file @OPTS@
+shadow_option	-		--options-file @OPTS@
+wheel_key	-		--options-file @OPTS@
+tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
+update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
+full_screen_layers	headless
+interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
+screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
+tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
+move_camera_relative	-		--field 2000393 --no-npcs
+actor_pick	-			1800
+avatar_instrument	-			1800
+dialog_close_all	headless			1500	--fixed-fps 60

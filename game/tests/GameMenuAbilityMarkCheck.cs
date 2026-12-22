@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Godot;
 using Ms2.Avm2;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -17,7 +19,7 @@ namespace Ms2Godot.Tests;
 /// the game menu waits (GameSceneHudOpen) while CharacterAbility() runs at once; the menu then opens at the MyPC. The menu
 /// must still read the HUD's ability table, ability data and quest state, so with the open quest
 /// (CharacterAbilityOpenQuestID) rewarded, points left and an unlearned ability at the level, its first RefreshMenu raises
-/// the entry's up mark. Quits with 0 on PASS, 1 on FAIL.
+/// the entry's up mark (skipped, with a line that says so, on data whose menu has no such entry). Quits with 0 on PASS, 1 on FAIL.
 /// </summary>
 public partial class GameMenuAbilityMarkCheck : Node
 {
@@ -104,6 +106,16 @@ public partial class GameMenuAbilityMarkDriver : Node
         return null;
     }
 
+    /// <summary>Whether the data's table/gamemenu.xml names the CharacterAbility entry with its feature on: read here from
+    /// the raw table, so an entry the menu's own reader dropped still fails.</summary>
+    static bool MenuHasAbility()
+    {
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        var xml = GameStrings.Parse(packs.Read("Xml", "table/gamemenu.xml"));
+        return xml.Descendants().Any(e => (string)e.Attribute("id") == "CharacterAbility"
+            && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")));
+    }
+
     public override void _Process(double delta)
     {
         if (Time.GetTicksMsec() - startMs > 240_000) { fails.Add($"timed out at stage {stage}"); Finish(); return; }
@@ -136,7 +148,8 @@ public partial class GameMenuAbilityMarkDriver : Node
                     int quest = (int)Field<UiModel>("hudModel").Tables.CharacterAbilityOpenQuestID;
                     Check(c.IsQuestRewarded(quest), $"the game menu sees the open quest {quest} rewarded");
                     var up = AbilityUp(c);
-                    if (up == null) fails.Add("the menu does not list characterability (feature off in this data?)");
+                    if (up == null && !MenuHasAbility()) GD.Print("game menu ability mark: SKIPPED the up mark, this data's game menu has no characterability entry");
+                    else if (up == null) fails.Add("the menu does not list the characterability entry of its table");
                     else Check(up == true, "the first RefreshMenu raises the characterability up mark (points left, unlearned ability)");
                     Finish();
                     return;

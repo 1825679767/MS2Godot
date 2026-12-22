@@ -18,6 +18,7 @@ public partial class BlobShadowWritesCheck : Node3D
     BlobShadow shadow, bodyShadow;
     int frame;
     long startWrites;
+    ulong liftedAt;
     readonly List<string> fails = new();
 
     public override void _Ready()
@@ -41,9 +42,11 @@ public partial class BlobShadowWritesCheck : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (shadow == null) return;
-        frame++;
+        // the shadow casts once a drawn frame, and a slow frame runs several physics steps: after the lift wait for drawn ones
+        if (frame < 63 || Engine.GetProcessFrames() >= liftedAt + 3) frame++;
+        else return;
         if (frame <= 60) owner.Position += new Vector3(5, 0, 0);   // past MovedSq: a cast every frame
-        else if (frame == 61) owner.Position = new Vector3(owner.Position.X, 200, 0);
+        else if (frame == 61) { owner.Position = new Vector3(owner.Position.X, 200, 0); liftedAt = Engine.GetProcessFrames(); }
         else if (frame == 64)
         {
             long walked = BlobShadow.StrengthWrites - startWrites;

@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.Options;
 using Ms2Godot.Flow;
 using Ms2Godot.Ui;
 using Ms2Godot.Ui.Contracts;
@@ -10,7 +11,8 @@ namespace Ms2Godot.Tests;
 /// flow's login scene and then character select each take OnGameOption (FUN_1418fc760, uichatballoon.cpp:462-476:
 /// OpenDialog(0x4ef3)); on character select it comes from the list movie's own option button handler (LobbyDialog.onClickOption).
 /// Each time the options movie must load in simple mode (FUN_141943480, uigameoptiondialog.cpp:346-371: the graphics tab, only
-/// the pages of type 6, 7 and 0xe enabled) and Escape must close it. On character select the shadow setting is changed in the
+/// the client's pages of type 6, 7 and 0xe enabled; of our own pages those with a button of their own or in the Graphics and
+/// Sound lists) and Escape must close it. On character select the shadow setting is changed in the
 /// movie and saved; the option file must hold it, and after Start the field must be built with it (FieldShadows reads the
 /// stored option at the field load). The shadow level is set to 0 in the file first and put back at the end.
 /// --feo-shots DIR saves a picture before and after each open. Quits with 0 when all of that holds, else 1.
@@ -55,8 +57,9 @@ public partial class FrontEndOptionsDriver : Node
         Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = false });
     }
 
-    /// <summary>The dialog of <paramref name="options"/> is loaded, simple, on the graphics tab, with only pages of type 6, 7
-    /// and 0xe enabled.</summary>
+    /// <summary>The dialog of <paramref name="options"/> is loaded, simple, on the graphics tab (the client's page number, our
+    /// entries in the lists before it not counted), with only the client's pages of type 6, 7 and 0xe enabled and our own
+    /// pages outside the Game and Controls lists, whose buttons are off.</summary>
     async System.Threading.Tasks.Task<bool> CheckOpen(string where, System.Func<FrontEndOptions> options)
     {
         if (!await Until(() => options() is { IsOpen: true, Movie: not null } o && o.Host.Movie?.Host?.Entity != null, 600))
@@ -67,12 +70,15 @@ public partial class FrontEndOptionsDriver : Node
         await Frames(30);
         var d = options().Dialog;
         if (!d.Simple) Fail($"{where}: the dialog is not simple (scene id {options().Host.SceneId:x})");
-        if (d.Tab != 6) Fail($"{where}: the dialog opened tab {d.Tab}, not the graphics tab 6");
+        if (d.ClientTab != 6) Fail($"{where}: the dialog opened page {d.ClientTab} (tab {d.Tab}), not the graphics page 6");
+        int ownOn = 0;
         foreach (var p in d.Pages)
         {
-            bool want = p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            bool want = p is IOwnOptionTab own ? own.ParentGroup is not (0 or 3) : p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            if (p is IOwnOptionTab && p.Enabled) ownOn++;
             if (p.Enabled != want) Fail($"{where}: page {p.Id} (type {p.Type}) enabled={p.Enabled}");
         }
+        if (ownOn == 0) Fail($"{where}: none of our own pages is enabled");
         return true;
     }
 

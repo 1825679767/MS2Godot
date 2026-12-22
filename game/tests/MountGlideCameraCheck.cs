@@ -29,7 +29,7 @@ public partial class MountGlideCameraCheck : Node
     Vector3 lastFeet;
     Vector3 offRel, onRel, glideOff, glideOn;   // the camera from the feet: mounted off/on, gliding off/on
     Vector3 endOn;                              // the camera from the feet after a ride, swap or glide end with the option on
-    float offYaw, offAngle, firstShare = -1;
+    float offYaw, offAngle, firstShare = -1, lastDelta;
     Player player;
     Field field;
 
@@ -73,6 +73,8 @@ public partial class MountGlideCameraCheck : Node
         if (player == null || cam == null) { if (++frames > LoadFrames) GetTree().Quit(2); return; }
         var rel = cam.GlobalPosition - player.GlobalPosition;
         t += (float)delta;
+        float before = lastDelta;
+        lastDelta = (float)delta;
         switch (stage)
         {
             case 0:   // landed and still
@@ -102,7 +104,11 @@ public partial class MountGlideCameraCheck : Node
                 {
                     float aim = Ground(offRel) * AimScale();
                     firstShare = (Ground(rel) - Ground(offRel)) / (aim - Ground(offRel));
-                    Check(firstShare > 0f && firstShare < 0.5f, $"the first framed frame goes {firstShare:P1} of the way (eased)");
+                    // the approach's own share for a frame this long (this one's or the last one's, whichever the camera took),
+                    // so a slow PC's long frame may go far and a snap still fails
+                    float longest = MathF.Max((float)delta, before), most = 1f - MathF.Exp(-longest / Ms2.Ui.MountGlideFraming.Tau);
+                    Check(firstShare > 0f && firstShare < most + 0.02f,
+                          $"the first framed frame goes {firstShare:P1} of the way (eased, at most {most:P1} in {longest * 1000f:F0} ms)");
                 }
                 if (t < Settle) return;
                 onRel = rel;

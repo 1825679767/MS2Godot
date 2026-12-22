@@ -40,11 +40,15 @@ namespace Ms2Godot.Tests;
 /// MS2_DIALOG_CLOSE_SIZE (WxH, default 1280x720) runs it at another window size; MS2_DIALOG_BOUNDS_OUT appends one row per
 /// window and HUD movie (shown bounds in window pixels, the window, the edges it crosses); MS2_DIALOG_SHOT_DIR saves the screen
 /// once per window when the run has a display.
+/// Its waits count frames, so the list runs it with --fixed-fps 60 and no display (scenes.tsv): every frame is a 60th of a
+/// second to the game and none waits for a screen (38 minutes a data set on a 60 Hz display). The movies' getTimer follows
+/// those frames too (<see cref="Ms2.Avm2.Flash.Player.TestClock"/>), or a close tween would need more frames the faster they go.
 /// </summary>
 public partial class DialogCloseAllCheck : Node
 {
     public override void _Ready()
     {
+        Ms2.Avm2.Flash.Player.TestClock = p => () => p.RT.TimerMs;
         // a headless window is 64x64; MS2_DIALOG_CLOSE_SIZE (WxH) runs the sweep at another window size
         var size = new Vector2I(1280, 720);
         if (System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_SIZE") is { } wh && wh.Split('x') is [var sw, var sh]
@@ -237,6 +241,16 @@ public partial class DialogCloseAllDriver : Node
         var host = md.Host;
         host.Invoke(button, "dispatchEvent", host.RT.Construct(host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
         host.Invoke(button, "dispatchEvent", host.RT.Construct(host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+    }
+
+    /// <summary>The native bag has no movie button: its X is pressed with the mouse, in the window's own pixels.</summary>
+    void ClickNativeX(BagWindow bag)
+    {
+        xName = "the native bag's X";
+        const double X = BagWindow.CloseX + BagWindow.CloseWidth / 2.0, Y = BagWindow.CloseY + BagWindow.CloseHeight / 2.0;
+        bag.MouseMove(X, Y);
+        bag.MouseDown(X, Y);
+        bag.MouseUp(X, Y, shift: false);
     }
 
     void BuildList()
@@ -444,6 +458,7 @@ public partial class DialogCloseAllDriver : Node
         switch (how)
         {
             case Close.X:
+                if (c is InventoryController { Native: BagWindow bag }) { ClickNativeX(bag); return true; }
                 var x = FindX(m);
                 if (x == null && OnCloseX.TryGetValue(c.GetType().Name, out var cite))
                 {
@@ -514,7 +529,7 @@ public partial class DialogCloseAllDriver : Node
 
     public override void _Process(double delta)
     {
-        if (Time.GetTicksMsec() - startMs > 2_400_000) { Finish($"timed out at {(ci < cases.Count ? CaseName : "the end")} stage {stage}"); return; }
+        if (Time.GetTicksMsec() - startMs > 1_400_000) { Finish($"timed out at {(ci < cases.Count ? CaseName : "the end")} stage {stage}"); return; }
         switch (stage)
         {
             case 0:

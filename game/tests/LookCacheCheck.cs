@@ -52,6 +52,8 @@ public partial class LookCacheCheck : Node
 
         var meshesA = Meshes(a.visual); var meshesB = Meshes(b.visual);
         if (meshesA.Count == 0 || !meshesA.SetEquals(meshesB)) fails.Add($"second build did not reuse the meshes ({meshesA.Intersect(meshesB).Count()} of {meshesA.Count})");
+        if (HairMeshes(a.visual).Count == 0) fails.Add("no hair morph part in the look: the hair copy rule was not checked");
+        if (HairMeshes(a.visual).Overlaps(HairMeshes(b.visual))) fails.Add("two wearers draw one hair morph copy: one's hair length would change the other's");
         if (a.anim.GetAnimation("idle") != b.anim.GetAnimation("idle")) fails.Add("second build did not reuse the idle animation");
 
         Flow.Session.Chosen = male;
@@ -70,13 +72,27 @@ public partial class LookCacheCheck : Node
         foreach (var v in new[] { fresh.visual, a.visual, b.visual, m.visual, c.visual }) v.Free();
     }
 
-    static HashSet<Mesh> Meshes(Node n)
+    /// <summary>The meshes under <paramref name="n"/> that every wearer shares: all but the worn hair's.</summary>
+    static HashSet<Mesh> Meshes(Node n) => Meshes(n, false);
+
+    /// <summary>The worn hair's morphed meshes. Each wearer has copies of its own (the client weights the morph on the
+    /// model by the item's part scales, CNifModel::vfunc_10, nifmodel.cpp:195-207), so a second build makes new ones.</summary>
+    static HashSet<Mesh> HairMeshes(Node n) => Meshes(n, true);
+
+    static HashSet<Mesh> Meshes(Node n, bool hair)
     {
         var s = new HashSet<Mesh>();
-        void Walk(Node x) { if (x is MeshInstance3D mi && mi.Mesh != null) s.Add(mi.Mesh); foreach (var ch in x.GetChildren()) Walk(ch); }
+        void Walk(Node x)
+        {
+            if (x is MeshInstance3D mi && mi.Mesh != null && HairMorphPart.IsMatch(mi.Name) == hair) s.Add(mi.Mesh);
+            foreach (var ch in x.GetChildren()) Walk(ch);
+        }
         Walk(n);
         return s;
     }
+
+    /// <summary>The nodes of the hair meshes "HR:0", "HR0:0" and "HR1:1".</summary>
+    static readonly System.Text.RegularExpressions.Regex HairMorphPart = new(@"^eq\d+_HR(_0|0_0|1_1)$");
 
     static string Describe(Node root)
     {

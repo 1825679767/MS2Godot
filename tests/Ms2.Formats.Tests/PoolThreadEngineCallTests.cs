@@ -310,6 +310,9 @@ public class PoolThreadEngineCallTests
         new("tests/ShopBannersAndDesignerCheck.cs", "Task.Run(Accept)", null,
             "the shop banner check's own loopback proxy: accepts connections and answers with picture bytes made on the main thread " +
             "before it starts (System.Net.Sockets, counters by Interlocked, no engine); it ends when the check stops its listener"),
+        new("tests/UpdateCheckScene.cs", "Task.Run(Serve)", null,
+            "the update check scene's own loopback release feed: answers each request with bytes made before it starts " +
+            "(System.Net.Sockets, a volatile counter, no engine); it ends when the check stops its listener"),
         new("tests/PlayerFilesCheck.cs", "using var client = listener.AcceptTcpClient()", null,
             "the web answer check's own loopback server: it accepts one connection and writes the answer (System.Net.Sockets, no " +
             "engine), and the check waits for it before it goes on"),

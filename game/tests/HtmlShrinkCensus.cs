@@ -110,6 +110,12 @@ public partial class HtmlShrinkCensus : Node
             if (args[i] == "--only") only = new HashSet<string>(args[i + 1].Split(','));
             if (args[i] == "--scale") scales = new[] { float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture) };
         }
+        if (sites == null || outFile == null)
+        {
+            GD.Print("html shrink census: SKIPPED, a census by hand: it needs --sites FILE and --out FILE");
+            GetTree().Quit(0);
+            return;
+        }
         bool plain = args.Contains("--plain");
         var byMovie = new Dictionary<string, Dictionary<string, (string Valign, bool HtmlSet, double Width)>>();
         foreach (var line in File.ReadLines(sites))

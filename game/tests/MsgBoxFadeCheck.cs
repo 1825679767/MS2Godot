@@ -17,8 +17,9 @@ namespace Ms2Godot.Tests;
 /// (MS2_MSGBOX_CLOSE_FADE, default on) the layer stays drawn while the box's 100 ms close tween runs, takes no mouse, and hides
 /// once the movie's OnEndClose comes; with it off the layer hides at once. It counts the box's distinct (alpha, y) states during
 /// the open and the close tweens (the movie runs at 30 fps; the layer steps the tweens at 60). Args after --: --size WxH,
-/// --shots DIR (a shot of the open box, one 50 ms into the close and one at 200 ms), --min-open N and --min-close N (the state counts asked for; 0 skips), --no-grace (the grace off: the
-/// check then fails, as the Enter in the grace answers the box). With the key hints on (MS2_MSGBOX_KEY_HINTS=1) the open box's
+/// --shots DIR (a shot of the open box, one 50 ms into the close and one at 200 ms), --min-open N and --min-close N (the state counts asked for; 0 skips; a display
+/// that drew fewer frames than that in the tween is asked for four states in five frames, never under three, so a tween that
+/// snaps still fails), --no-grace (the grace off: the check then fails, as the Enter in the grace answers the box). With the key hints on (MS2_MSGBOX_KEY_HINTS=1) the open box's
 /// buttons must end in the hints of the keys that answer them; --type N sets the first box's type. Quits with 0
 /// when all of that holds, else 1.
 /// </summary>
@@ -68,6 +69,7 @@ public partial class MsgBoxFadeDriver : Node
     readonly HashSet<(double, double)> states = new();
     MessageBoxData first, second;
     int openStates, reopenStates, closeStates;
+    int openFrames, closeFrames;     // the frames drawn while the tween runs: the open's 160 + 80 ms, the close's 100 ms
     bool lateShot;
     string labels = "";
     bool shot;
@@ -152,6 +154,7 @@ public partial class MsgBoxFadeDriver : Node
                 return;
             case 5:     // the first box's open tween again, warm (the first open also builds the movie's box)
                 Sample(layer);
+                if (Now - at <= 240) openFrames++;
                 if (Now - at < 400) return;
                 reopenStates = states.Count;
                 closing = layer.Controller.MovieBox() as AsDisplayObject;
@@ -179,6 +182,7 @@ public partial class MsgBoxFadeDriver : Node
                 if (ctl.Fading)
                 {
                     Sample(layer);
+                    if (Now - at <= 100) closeFrames++;
                     if (Now - at > MessageBoxController.CloseFadeLimitMs + 100) { Finish(false, "the fade outlived its limit"); return; }
                     return;
                 }
@@ -188,11 +192,15 @@ public partial class MsgBoxFadeDriver : Node
                 closeStates = states.Count;
                 if (LayerVisible(layer)) { Finish(false, "the layer is still drawn after the fade"); return; }
                 if (closing?.OnStage == true) { Finish(false, "the closed box is still on the stage after the fade"); return; }
-                bool ok = (MinOpen == 0 || reopenStates >= MinOpen) && (!Settings.MsgBoxCloseFade || MinClose == 0 || closeStates >= MinClose);
-                Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {MinOpen}), close tween states {closeStates} (asked {MinClose}), labels {labels}, fps {Engine.GetFramesPerSecond()}");
+                int askOpen = Asked(MinOpen, openFrames), askClose = Asked(MinClose, closeFrames);
+                bool ok = reopenStates >= askOpen && (!Settings.MsgBoxCloseFade || closeStates >= askClose);
+                Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {askOpen}, {openFrames} frames), close tween states {closeStates} (asked {askClose}, {closeFrames} frames), labels {labels}, fps {Engine.GetFramesPerSecond()}");
                 return;
         }
     }
+
+    /// <summary>The states to ask for: <paramref name="min"/>, or fewer when the display drew too few frames to show that many.</summary>
+    static int Asked(int min, int frames) => min == 0 ? 0 : System.Math.Min(min, System.Math.Max(3, (frames * 4 + 4) / 5));
 
     /// <summary>Each button ends with the hints of the keys that answer it (MessageBoxData.EnterButton, EscapeButton).</summary>
     static bool HintsOn(string[] labels, MessageBoxData box)

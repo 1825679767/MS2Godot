@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 /// plate's ring alone, a show draws it again.
 /// 52000050 (Ms2TriggerActor): its two actors carry two attached effects each, placed at the entity's transform composed
 /// with each entry; a type 3 Actor event (TriggerObjectActor::vfunc_2, triggeractioncli.cpp:716-726) hides or shows that
-/// actor's effects alone.
+/// actor's effects alone. Data without that field (the older global data) skips this part.
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class TriggerAttachedCheck : Node
@@ -64,6 +64,11 @@ public partial class TriggerAttachedCheck : Node
                 plates[id] = e;
         if (plates.Count != 8) fails.Add($"{plates.Count} of 8 plates on {fd.XBlock}");
 
+        if (FieldData.FindById(packs, ActorField) == null)
+        {
+            GD.Print($"trigger attached check: {ActorField}: SKIPPED, this data has no such field");
+            return;
+        }
         (actorFb, var actorMap) = Load(packs, builder, ActorField);
         actorTriggers = new FieldTriggers(actorMap.Entities, actorFb.TriggerMeshDraws, actorFb.TriggerColliders, actorFb.TriggerFadeDraws);
         AddChild(actorTriggers.Fader);
@@ -107,7 +112,7 @@ public partial class TriggerAttachedCheck : Node
         if (triggers == null || fails.Count > 0) { Done(); return; }
         try { Check(); }
         catch (Exception e) { fails.Add(e.ToString()); }
-        try { CheckActors(); }
+        try { if (actorFb != null) CheckActors(); }
         catch (Exception e) { fails.Add(e.ToString()); }
         Done();
     }
