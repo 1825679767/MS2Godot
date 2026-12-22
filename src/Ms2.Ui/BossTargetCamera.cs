@@ -201,7 +201,7 @@ public sealed class BossTargetCamera
     /// lerpDelayDistanceMin, lerpSpeedMin from lerpDelayDistanceMax, a linear mix between; the per-frame share at the
     /// client's 60 fps, t60 = d * speed / 60 + blend, lands when over 1 and is taken as the same share per second at any
     /// frame rate (1 - (1 - t60)^(dt * 60), matching Field.EaseCamera and <see cref="LocalTargetCamera"/>), moving position
-    /// and rotation (FUN_140afdec0, <see cref="CameraMath.RotationLerp"/>).
+    /// and rotation (FUN_140afdec0, <see cref="CameraMath.RotationEase"/>).
     /// </summary>
     void Ease(float dt)
     {
@@ -245,7 +245,7 @@ public sealed class BossTargetCamera
                     var rot = shown.Rotation;
                     if (rot != placed.Rotation)
                     {
-                        var (x, y, z) = CameraMath.RotationLerp(t, (rot.X, rot.Y, rot.Z), (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
+                        var (x, y, z) = CameraMath.RotationEase(t, (rot.X, rot.Y, rot.Z), (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
                         rot = new Vector3(x, y, z);
                     }
                     shown = new CameraPose(pos, rot);

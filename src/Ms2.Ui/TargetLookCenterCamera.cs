@@ -232,7 +232,7 @@ public sealed class TargetLookCenterCamera
                     var r = shown.Rotation;
                     if (shown.Rotation != placed.Rotation)
                     {
-                        var (rx, ry, rz) = CameraMath.RotationLerp(t,
+                        var (rx, ry, rz) = CameraMath.RotationEase(t,
                             (shown.Rotation.X, shown.Rotation.Y, shown.Rotation.Z),
                             (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
                         r = new Vector3(rx, ry, rz);

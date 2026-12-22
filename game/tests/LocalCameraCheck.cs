@@ -130,6 +130,7 @@ public partial class LocalCameraCheck : Node
         Boss();
         PhotoStudioFreeCamera();
         FollowEntry();
+        AutoAfterCutScene();
         MovieVideoBus();
         LookCenterFieldMode();
     }
@@ -533,6 +534,54 @@ public partial class LocalCameraCheck : Node
             if (zoom.Distance != Follow.ZoomedIn || zoom.HeightDistance != null) fails.Add($"field hand-over: distance {zoom.Distance}, height distance {zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, none)");
         }
         finally { session.Free(); field.Free(); }
+    }
+
+    /// <summary>Field 52100012's ending: its trigger camera 8007 (it looks along -y), given back at once (a reset with no
+    /// duration), then the auto local camera 8100 (it looks along +y). The local mode starts from the follow mode's own last
+    /// setting (CTargetCameraMode::vfunc_6, targetcameramode.cpp:136-171), not from the trigger camera still on screen.</summary>
+    void AutoAfterCutScene()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var at = new System.Numerics.Vector3(164.5f, -173.6f, 1550);
+        var fd = FieldData.FindById(packs, 52100012) ?? throw new InvalidOperationException("no field 52100012");
+        var map = FieldMap.Load(packs, new FlatLibrary(packs), fd.XBlock);
+        var field = new Ms2Godot.Field();
+        var screen = new Camera3D();
+        AddChild(screen);
+        try
+        {
+            typeof(Ms2Godot.Field).GetField("camera", Any).SetValue(field, screen);
+            var zoom = (TargetCameraZoom)typeof(Ms2Godot.Field).GetField("zoom", Any).GetValue(field);
+            zoom.Reset();
+            // the follow camera's last frame before the cut scene, in Godot axes, and its euler
+            var eye = at + new System.Numerics.Vector3(-560, -560, 790);
+            var (ex, ey, ez) = Ms2.Net.CameraMath.Euler(eye.X, eye.Y, eye.Z, at.X, at.Y, at.Z);
+            zoom.PlacedEye = new System.Numerics.Vector3(eye.X, eye.Z, -eye.Y);
+            typeof(Ms2Godot.Field).GetField("followCameraEuler", Any).SetValue(field, new Vector3(ex, ey, ez));
+
+            var t = new FieldTriggers(map.Entities, new Dictionary<FieldEntity, List<(MultiMesh, int)>>());
+            var c = new TriggerCamera(field);
+            t.Bind(c);
+            c.Setups.AddRange(Ms2.Ui.LocalCameraSetup.All(map.Entities));
+            c.Bind(field, new Player { Position = at, Camera = c, Triggers = t });
+            c.SetSetting(new CameraSetting { Fov = 60, DofNear = 250, DofFar = 18000, Position = new Vector3(975, -300, 1650), Rotation = new Vector3(135.000183f, 270, 0) });
+            c.SetMode(TriggerCamera.Lock, false);
+            screen.GlobalTransform = c.Current.Transform();
+            c.SetMode(TriggerCamera.Target, false);
+            var from = ((ILocalCameraFollow)field).LocalPrev.Shown;
+            if ((from.Position - eye).Length() > 1f || (from.Rotation - new System.Numerics.Vector3(ex, ey, ez)).Length() > 0.1f)
+                fails.Add($"cut scene end: the next local camera starts from {from.Position} {from.Rotation} (want the follow camera's {eye} {ex}, {ey}, {ez})");
+            int under = 0;
+            for (int i = 0; i < 600; i++)
+            {
+                c.Update(1 / 60f);
+                if (c.Current.Transform().Basis.Y.Y < 0) under++;
+            }
+            Mode("cut scene end", c, TriggerCamera.LocalTarget);
+            if (under != 0) fails.Add($"cut scene end: the local camera was upside down for {under} of 600 frames");
+            notes.Add($"cut scene end: starts from {from.Rotation}, {under} frames upside down");
+        }
+        finally { field.Free(); screen.QueueFree(); }
     }
 
     void MovieVideoBus()
