@@ -1096,6 +1096,11 @@ public sealed class ModelBuilder
         return new Aabb(c - new Vector3(e, e, e), new Vector3(2 * e, 2 * e, 2 * e));
     }
 
+    /// <summary>The glow material of each worn item mesh (<see cref="AddGlowTwin"/>, a child twin), one for every wearer and
+    /// put-on: read only, a writer puts its own copy on the twin (Net.ChaosLayers, NodeFade). It goes with the mesh, as
+    /// <see cref="casterMaterials"/>.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, ShaderMaterial> wornGlowMaterials = new();
+
     /// <summary>
     /// A mesh with a glow map also joins the glow pass: a twin on the glow layer sharing its mesh, parent and skin; null when
     /// the glow pass leaves the mesh out. With <paramref name="child"/> the twin is a child of the mesh at identity, so it moves,
@@ -1106,21 +1111,20 @@ public sealed class ModelBuilder
     {
         if (!GlowPass.Wanted) return null;
         Material gm;
-        if (buildGlowMats != null && frozenAt < 0f)
-        {
-            if (!buildGlowMats.TryGetValue(m, out gm))
-            {
-                bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
-                bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-                buildGlowMats[m] = gm = GlowMaterial(m, uv2, frozenAt, field);
-            }
-        }
-        else
+        Material Made()
         {
             bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
             bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-            gm = GlowMaterial(m, uv2, frozenAt, field);
+            return GlowMaterial(m, uv2, frozenAt, field);
         }
+        if (frozenAt >= 0f) gm = Made();
+        else if (child && mi.Mesh is { } drawn && HasGlowTwin(m))
+        {
+            if (!wornGlowMaterials.TryGetValue(drawn, out var worn) && Made() is ShaderMaterial made) wornGlowMaterials.Add(drawn, worn = made);
+            gm = worn;
+        }
+        else if (buildGlowMats == null) gm = Made();
+        else if (!buildGlowMats.TryGetValue(m, out gm)) buildGlowMats[m] = gm = Made();
         if (gm == null) return null;
         var g = new MeshInstance3D { Name = mi.Name + GlowSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm,
             Transform = child ? Transform3D.Identity : mi.Transform, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
