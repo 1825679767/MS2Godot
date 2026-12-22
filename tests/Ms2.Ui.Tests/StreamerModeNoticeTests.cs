@@ -134,4 +134,76 @@ public class StreamerModeNoticeTests
             if (on) Assert.That(Texts(h.Entity).Where(Real), Is.Empty);
         }
     }
+
+    const long Now = 1_780_000_000;
+
+    static WeddingProxyState Couple(byte state) => new(100, state, 0, Now, new WeddingPartner(10, 100, Own, true), new WeddingPartner(20, 200, First, true),
+        0, "", "", "", "", Array.Empty<WeddingLogEntry>());
+
+    [Test, GameData]
+    public void TheHallRequestsNameTheCoupleWithLabels() => OffAndOn("wedding hall requests", on =>
+    {
+        var model = Model(on);
+        var state = new WeddingManagerState();
+        state.OnPacket(new WeddingPacket(0) { Proxy = Couple(1) });
+        var q = new WeddingReservationRequests
+        {
+            Manager = state, CharacterId = () => 100, Str = k => k + " {0} {1}", StrById = _ => "{price}", HallName = id => "map" + id, ShownName = model.ShownName,
+            Halls = WeddingHallTable.Of((1, 1, new WeddingHallTable.Hall(2000001, 2000002, 100)), (1, 2, new WeddingHallTable.Hall(2000011, 2000012, 300))),
+        };
+        var t = new WeddingHallTicket(0, 1, 2, Now + 86400, true, 4, 200, Own, First, default, 0);
+        var drawn = new List<string>();
+        var answers = new List<string>();
+        foreach (var m in new[]
+                 {
+                     new WeddingPacket(0xD) { Ticket = t }, new WeddingPacket(0x10) { Ticket = t }, new WeddingPacket(0x11) { Reason = 10 },
+                     new WeddingPacket(0x11) { Reason = 0x22 }, new WeddingPacket(0x14) { Ticket = t, Cost = 1234 },
+                 })
+        {
+            var r = q.Request(m);
+            drawn.Add(r?.Text ?? "");
+            answers.Add($"{r?.AnswerMode:x}");
+        }
+        return (drawn, answers);
+    }, First);
+
+    /// <summary>The boxes and notices of a proposal, a wedding and a divorce name the partner with the label; the packets keep the character ids,
+    /// and the vow takes the partner's name typed out or the label read from the screen.</summary>
+    [Test, GameData]
+    public void TheProposalBoxesNameThePartnerWithALabel() => OffAndOn("wedding flow", on =>
+    {
+        var model = Model(on);
+        var drawn = new List<string>();
+        var sent = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        var state = new WeddingManagerState();
+        string typed = "";
+        var flow = new WeddingFlowController
+        {
+            Manager = state, CharacterId = () => 10L, HasLocalPlayer = () => true, FindFieldUserByName = n => n == First ? (20L, (byte)1) : null, CurrentStateId = () => 1,
+            ShowBox = b => { boxes.Add(b); drawn.Add(b.Msg); }, NextBox = () => { }, Send = p => sent.Add(Hex(p)), SystemNotice = drawn.Add, ChatNotice = (t, _) => drawn.Add(t),
+            FacePartner = _ => { }, EnterEmotionState = _ => { }, ExitEmotionState = () => { }, Str = k => k + " {0} {1}", StrById = id => "c" + id.ToString("x") + " {0} {1}",
+            ReadBoxInput = _ => typed, ShownName = model.ShownName,
+        };
+        state.Applied += m => flow.HandlePacket(m);
+        state.OnPacket(new WeddingPacket(0x03) { Id = 20L, Name = First });
+        boxes[^1].Callback(0, boxes[^1]);
+        foreach (int result in new[] { 3, 2, 5 })
+        {
+            state.OnPacket(new WeddingPacket(0) { Proxy = Couple(0) });
+            flow.SendPropose(First);
+            state.OnPacket(new WeddingPacket(0x02) { Result = (byte)result });
+        }
+        state.OnPacket(new WeddingPacket(0x06) { Proxy = Couple(1) });
+        state.OnPacket(new WeddingPacket(0x08));
+        foreach (string answer in new[] { First, model.ShownName(First) })
+        {
+            state.OnPacket(new WeddingPacket(0x1E) { Result = 3, Name = First });
+            typed = answer;
+            int before = sent.Count;
+            boxes[^1].Callback(0, boxes[^1]);
+            Assert.That(sent, Has.Count.EqualTo(before + 1), $"the vow with '{answer}'");
+        }
+        return (drawn, sent);
+    }, First);
 }

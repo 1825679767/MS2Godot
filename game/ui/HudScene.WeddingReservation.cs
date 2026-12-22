@@ -76,6 +76,7 @@ public partial class HudScene
             Manager = live.Wedding,
             Halls = hudModel.Tables.WeddingHalls,
             CharacterId = () => live.CharacterId,
+            ShownName = hudModel.ShownName,
             Str = key => hudModel.Tables.Common(key) ?? "",
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
