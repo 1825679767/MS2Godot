@@ -283,7 +283,7 @@ public class ChatWebLinkMovieTests
             p.StageW = 1280; p.StageH = 720;
             Host = new UiHost(p, Box, m);
             Assert.That(Host.Load(), Is.True, string.Join("; ", rt.Errors));
-            MessageBoxQueue.Layer = Box;
+            MessageBoxQueue.Layer = Box; // parallel-ok: only the NonParallelizable fixture around it makes one
             MessageBoxQueue.Clear(0);
         }
 
@@ -292,7 +292,7 @@ public class ChatWebLinkMovieTests
         public void Dispose()
         {
             MessageBoxQueue.Clear(0);
-            MessageBoxQueue.Layer = before;
+            MessageBoxQueue.Layer = before; // parallel-ok: only the NonParallelizable fixture around it makes one
         }
     }
 
