@@ -375,6 +375,19 @@ public partial class MouseMove : Node
         return false;
     }
 
+    /// <summary>Whether a click at this point picks something (<see cref="TryPicks"/>), with nothing kept.</summary>
+    public bool PicksAt(Vector2 at)
+    {
+        if (!interact || !player.CanAct) return false;
+        var from = camera.ProjectRayOrigin(at);
+        var normal = camera.ProjectRayNormal(at);
+        var o = World.FieldPortals.ToMs2(from);
+        var d = World.FieldPortals.ToMs2(normal);
+        var ls = Net.LiveSession.Instance;
+        foreach (var p in Ms2.Ui.MouseInteract.Order) if (Hit(p, from, normal, o, d, ls, out _, out _)) return true;
+        return false;
+    }
+
     /// <summary>
     /// One pick's hit (its vfunc_2, which vfunc_1 calls before it makes the hint): <paramref name="point"/> is the pick point
     /// (Godot space) and <paramref name="target"/> the portal, interact object or npc hit (null for the others).

@@ -1455,6 +1455,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// has a move (m_vMove is not zero).</summary>
     public bool MouseMoving => MouseMode && mouseMove.Moving;
 
+    /// <summary>Whether a click there picks an npc, a portal or an object; false with the keyboard control.</summary>
+    public bool MousePicksAt(Vector2 at) => MouseMode && mouseMove.PicksAt(at);
+
     /// <summary>A finger's drag on the free field, in pixels (the touch controls, not in the client). In the free camera and the
     /// photo mode it is the mouse's move. In the follow camera it turns the view round the player and, when the drag is mostly
     /// up or down, tilts it; the original follow camera has a fixed yaw, so the option for it can be off. The cameras a field,

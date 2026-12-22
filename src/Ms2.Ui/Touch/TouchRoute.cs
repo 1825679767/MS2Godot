@@ -35,4 +35,8 @@ public static class TouchRoute
         if (topLayer < 0 || button) return TouchOwner.Controls;
         return stick ? TouchOwner.Either : TouchOwner.Ui;
     }
+
+    /// <summary>The monster a tap on the field marks, 0 for none (the mark goes and the tap is a click): the one whose body is under
+    /// the finger, else what a click there picks (an npc, a portal, an object), else the nearest one beside the finger.</summary>
+    public static int Marked(int under, int beside, bool clickPicks) => under != 0 ? under : clickPicks ? 0 : beside;
 }

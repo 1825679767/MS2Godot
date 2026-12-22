@@ -18,6 +18,8 @@ namespace Ms2Godot.Net;
 ///              runs or charges while held. Logs casts sent, casts a minute, refusals and kills, and the uses by slot; film saves a
 ///              picture every 6 frames for the first 10 s. Checks: every mode casts and kills; touch: the controls are up and no
 ///              key is left down at the end.
+/// touchtap:&lt;npc id&gt;  one such monster: a tap on its middle and one near the edge of its body mark it, a tap on the free field
+///              takes the mark away.
 /// </summary>
 public partial class LiveSession
 {
@@ -41,6 +43,57 @@ public partial class LiveSession
             await frames(30);
         }
         check($"{step}: it is worn", Worn());
+        return true;
+    }
+
+    async Task<bool> TouchTapStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,
+        Action<string> shot, Action<string, bool> check)
+    {
+        if (!int.TryParse(step["touchtap:".Length..], out int mob)) { check($"{step}: the step is touchtap:<npc id>", false); return true; }
+        await until(() => player != null && GodotObject.IsInstanceValid(player), 60 * 20);
+        var was = Settings.TouchMode;
+        Settings.TouchMode = TouchOptions.Mode.On;
+        ulong held = 0;
+        async Task Tap(Vector2 at)
+        {
+            ulong from = Time.GetTicksMsec();
+            FightFinger(0, at, true);
+            await frames(1);
+            FightFinger(0, at, false);
+            await frames(1);
+            held = Time.GetTicksMsec() - from;
+            await frames(4);
+        }
+        var size = GetViewport().GetVisibleRect().Size;
+        await Tap(size * new Vector2(0.45f, 0.2f));
+        await frames(30);
+        FieldNpcs.Placed one = null;
+        void Mine(FieldNpcs.Placed n) => one ??= n;
+        NpcAdded += Mine;
+        hud.SubmitChatLine("/npc " + mob);
+        await until(() => one != null, 60 * 10);
+        NpcAdded -= Mine;
+        await frames(60);
+        check($"{step}: the monster came", one != null);
+        if (one != null)
+        {
+            async Task Mark(string what, float side)
+            {
+                bool seen = hud.TouchBodyScripted(one.ObjectId, out var at, out float half);
+                at.X += side * half;
+                await Tap(at);
+                GD.Print($"live: {step}: {what}: tap at {at}, half width {half / hud.TouchMmScripted:0.0} mm, held {held} ms, marked {hud.TouchTargetScripted}, monster {one.ObjectId}, controls up {hud.TouchUpScripted}");
+                check($"{step}: {what} marks it", seen && hud.TouchTargetScripted == one.ObjectId);
+            }
+            await Mark("a tap on its middle", 0f);
+            shot("touchtap_marked.png");
+            hud.TouchBodyScripted(one.ObjectId, out var body, out _);
+            await Tap(new Vector2(body.X < size.X * 0.5f ? size.X * 0.68f : size.X * 0.3f, size.Y * 0.2f));
+            check($"{step}: a tap on the free field takes the mark away", hud.TouchTargetScripted == 0);
+            await Mark("a tap near its edge", 0.85f);
+        }
+        Settings.TouchMode = was;
+        await frames(5);
         return true;
     }
 

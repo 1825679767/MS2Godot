@@ -753,12 +753,13 @@ public partial class HudScene
 
     // ---- the marked monster ----
 
-    /// <summary>A tap on the field: the monster under the finger is marked; anything else is the mouse's click there.</summary>
+    /// <summary>A tap on the field: the monster there is marked; a tap on anything else takes the mark away and is the mouse's
+    /// click there.</summary>
     void TouchFieldTap(Viewport vp, Vector2 at)
     {
-        int id = TouchEnemyAt(at);
-        if (id == 0) { TouchClick(vp, at); return; }
-        touchTarget = id;
+        int beside = TouchEnemyAt(at, out bool under);
+        touchTarget = TouchRoute.Marked(under ? beside : 0, beside, beside != 0 && !under && Field.Active?.MousePicksAt(at) == true);
+        if (touchTarget == 0) TouchClick(vp, at);
     }
 
     ReadOnlySpan<HitCandidate> TouchEnemies()
@@ -771,20 +772,26 @@ public partial class HudScene
 
     static Vector3 TouchWorld(System.Numerics.Vector3 p) => new(p.X, p.Z, -p.Y);
 
-    int TouchEnemyAt(Vector2 at)
+    /// <summary>The monster nearest to the finger, no more than <see cref="TouchPickMm"/> beside its body, else 0;
+    /// <paramref name="under"/>: the finger is on the body.</summary>
+    int TouchEnemyAt(Vector2 at, out bool under)
     {
+        under = false;
         if (FrameCamera() is not { } cam) return 0;
         float best = TouchPickMm * touchLayout.PxPerMm;
         int id = 0;
+        var side = cam.GlobalBasis.X;
         foreach (ref readonly var c in TouchEnemies())
         {
             if (c.Hidden || c.Dead) continue;
             Vector3 foot = TouchWorld(c.Position), head = foot + new Vector3(0f, Mathf.Max(50f, c.Body.MaxZ - c.Body.MinZ), 0f);
             if (cam.IsPositionBehind(foot) || cam.IsPositionBehind(head)) continue;
             Vector2 a = cam.UnprojectPosition(foot), b = cam.UnprojectPosition(head);
-            float d = at.DistanceTo(Geometry2D.GetClosestPointToSegment(at, a, b));
+            float wide = a.DistanceTo(cam.UnprojectPosition(foot + side * Mathf.Max(c.Body.Extents.X, c.Body.Extents.Y)));
+            float d = at.DistanceTo(Geometry2D.GetClosestPointToSegment(at, a, b)) - wide;      // below 0 on the body
             if (d < best) (best, id) = (d, c.Id);
         }
+        under = id != 0 && best <= 0f;
         return id;
     }
 

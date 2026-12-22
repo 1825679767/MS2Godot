@@ -40,6 +40,24 @@ public partial class HudScene
         return (at, b == TouchButton.Slot1 ? new Vector2(touchLayout.Mirrored ? 1f : -1f, -1f).Normalized() : away.Normalized());
     }
 
+    internal int TouchTargetScripted => touchTarget;
+
+    /// <summary>A monster on the screen: the middle of its body and half its width, in viewport pixels; false when it is not listed.</summary>
+    internal bool TouchBodyScripted(int id, out Vector2 at, out float half)
+    {
+        (at, half) = (default, 0f);
+        if (FrameCamera() is not { } cam) return false;
+        foreach (ref readonly var c in TouchEnemies())
+        {
+            if (c.Id != id) continue;
+            var middle = TouchWorld(c.Position) + new Vector3(0f, (c.Body.MaxZ - c.Body.MinZ) / 2f, 0f);
+            at = cam.UnprojectPosition(middle);
+            half = at.DistanceTo(cam.UnprojectPosition(middle + cam.GlobalBasis.X * Mathf.Max(c.Body.Extents.X, c.Body.Extents.Y)));
+            return true;
+        }
+        return false;
+    }
+
     internal float TouchMmScripted => touchLayout.PxPerMm;
 }
 #endif

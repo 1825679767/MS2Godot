@@ -67,6 +67,16 @@ public class TouchKeysTests
     }
 
     [Test]
+    public void ATapMarksWhatIsUnderTheFinger()
+    {
+        Assert.That(TouchRoute.Marked(7, 7, false), Is.EqualTo(7));
+        Assert.That(TouchRoute.Marked(7, 7, true), Is.EqualTo(7), "a monster before the npc behind it");
+        Assert.That(TouchRoute.Marked(0, 7, false), Is.EqualTo(7), "a near miss");
+        Assert.That(TouchRoute.Marked(0, 7, true), Is.Zero, "an npc under the finger before a monster beside it");
+        Assert.That(TouchRoute.Marked(0, 0, false), Is.Zero, "the free ground takes the mark away");
+    }
+
+    [Test]
     public void WindowsGetAFingerBeforeTheControls()
     {
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, true, true), Is.EqualTo(TouchOwner.Ui));

@@ -37,8 +37,9 @@ the first page's skill.
 Ground skills in this game land at a fixed distance in front of the character, so the circle turns with the direction
 but cannot be moved nearer or further.
 
-A tap on a monster marks it with a ring, and the next-target button goes to the next one near you. A tap on an NPC or
-another player does what a mouse click does.
+A tap on a monster marks it with a ring, and the next-target button goes to the next one near you. A tap anywhere else
+takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
+there; with keyboard control use the interact button.
 
 ## Options (Controls > Touch)
 
