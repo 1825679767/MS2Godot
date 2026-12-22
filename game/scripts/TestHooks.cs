@@ -178,6 +178,7 @@ public static class Hook
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
     public const string PERF_GATE_REMOTE_JOBS = "MS2_PERF_GATE_REMOTE_JOBS";
     public const string PERF_GATE_REMOTE_WEAPON = "MS2_PERF_GATE_REMOTE_WEAPON";
+    public const string PERF_GATE_TOUCH = "MS2_PERF_GATE_TOUCH";
     public const string PERF_INTERP = "MS2_PERF_INTERP";
     public const string PERF_MAXFPS = "MS2_PERF_MAXFPS";
     public const string PERF_MEM = "MS2_PERF_MEM";
@@ -193,6 +194,8 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string TOUCH_DPI = "MS2_TOUCH_DPI";
+    public const string TOUCH_SAFE = "MS2_TOUCH_SAFE";
     public const string TTS_LOG = "MS2_TTS_LOG";
     public const string UI_RS = "MS2_UI_RS";
     public const string UPDATE_FEED_URL = "MS2_UPDATE_FEED_URL";
@@ -336,6 +339,7 @@ public static class Hook
     public const string PERF_GATE_REMOTES = null;
     public const string PERF_GATE_REMOTE_JOBS = null;
     public const string PERF_GATE_REMOTE_WEAPON = null;
+    public const string PERF_GATE_TOUCH = null;
     public const string PERF_INTERP = null;
     public const string PERF_MAXFPS = null;
     public const string PERF_MEM = null;
@@ -351,6 +355,8 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string TOUCH_DPI = null;
+    public const string TOUCH_SAFE = null;
     public const string TTS_LOG = null;
     public const string UI_RS = null;
     public const string UPDATE_FEED_URL = null;

@@ -79,8 +79,10 @@ public partial class MouseMove : Node
     public override void _Input(InputEvent e)
     {
         NoteMotion(e);
+        if (TouchInput.Active && TouchInput.OwnsMouse?.Invoke(e) == true) return;   // the test mouse as a finger on the touch controls, not a click
         if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
+        if (mb.Canceled && !mb.Pressed) { gate.Reset(); return; }       // a lost finger is no click
         var vp = GetViewport();
         var (over, control) = TakesMouse(vp, mb.Position);
         if (mb.Pressed) { gate.Press(over); return; }
@@ -370,6 +372,19 @@ public partial class MouseMove : Node
             }
             return true;
         }
+        return false;
+    }
+
+    /// <summary>Whether a click at this point picks something (<see cref="TryPicks"/>), with nothing kept.</summary>
+    public bool PicksAt(Vector2 at)
+    {
+        if (!interact || !player.CanAct) return false;
+        var from = camera.ProjectRayOrigin(at);
+        var normal = camera.ProjectRayNormal(at);
+        var o = World.FieldPortals.ToMs2(from);
+        var d = World.FieldPortals.ToMs2(normal);
+        var ls = Net.LiveSession.Instance;
+        foreach (var p in Ms2.Ui.MouseInteract.Order) if (Hit(p, from, normal, o, d, ls, out _, out _)) return true;
         return false;
     }
 
