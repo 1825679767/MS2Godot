@@ -86,8 +86,8 @@ public class ServerExtensionTests {
         var w = new ByteWriter();
         answer.Write(w, ProtocolProfile.Kms2525);
         var bytes = w.ToArray();
-        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad and WebLogin, two bit bytes");
-        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x01, 0x01)));
+        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad, WebLogin and DesignLabScript, two bit bytes");
+        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x01, 0x05)));
         Assert.That(ResponseVersion.Read(new ByteReader(bytes), ProtocolProfile.Kms2525), Is.EqualTo(answer));
         var garbage = bytes.Concat(new byte[] { 0 }).ToArray();
         Assert.Throws<InvalidDataException>(() => ResponseVersion.Read(new ByteReader(garbage), ProtocolProfile.Kms2525));
@@ -119,6 +119,39 @@ public class ServerExtensionTests {
             Is.EqualTo(new Dictionary<int, int> { [1] = 90 }));
         Assert.That(ChannelLoadAnswer.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), new RawPacket(0x7E00, new byte[] { 0xEE, 0, 0 })), Is.Null, "another command");
         Assert.Catch(() => ChannelLoadAnswer.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), new RawPacket(0x7E00, new byte[] { 1, 0, 0, 9 })), "bytes past the answer");
+    }
+
+    [Test] public void TheDesignLabScriptCommandReadsAndWrites() {
+        var bytes = new byte[] { 3, 7, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 4, 0, (byte) 'a', (byte) '\n', 0xC3, 0xA9 };
+        var m = DesignLabScriptMessage.Read(new ByteReader(bytes));
+        Assert.That(m, Is.EqualTo(new DesignLabScriptMessage(7, 2, "a\n\u00e9")));
+        var w = new ByteWriter();
+        m.Write(w);
+        Assert.That(w.ToArray(), Is.EqualTo(bytes));
+        var full = new DesignLabScriptMessage(long.MaxValue, 1, new string('x', ushort.MaxValue));
+        var big = new ByteWriter();
+        full.Write(big);
+        Assert.That(DesignLabScriptMessage.Read(new ByteReader(big.ToArray())), Is.EqualTo(full), "the longest script a project holds");
+        Assert.Throws<InvalidOperationException>(() => new DesignLabScriptMessage(7, 1, new string('x', ushort.MaxValue + 1)).Write(new ByteWriter()));
+        Assert.That(DesignLabScriptMessage.Read(new ByteReader(new byte[] { 3, 7, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 })).Script, Is.Empty);
+    }
+
+    // A project's script is taken only on a connection that agreed on the bit; a broken one throws (the session logs and drops it).
+    [Test] public void AStrayOrBrokenDesignLabScriptIsNotTaken() {
+        Assert.That((int) ServerExtension.DesignLabScript, Is.EqualTo(10), "bit 9 is the balance tables'");
+        var w = new ByteWriter();
+        new DesignLabScriptMessage(7, 2, "a()").Write(w);
+        var body = w.ToArray();
+        var agreed = ExtensionSet.Of(ServerExtension.DesignLabScript);
+        Assert.That(DesignLabScriptMessage.Accept(ExtensionSet.Empty, new RawPacket(0x7E00, body)), Is.Null, "not agreed");
+        Assert.That(DesignLabScriptMessage.Accept(ExtensionSet.Of(ServerExtension.ChannelLoad), new RawPacket(0x7E00, body)), Is.Null, "another bit only");
+        Assert.That(DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, body))?.Script, Is.EqualTo("a()"));
+        Assert.That(DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, new byte[] { 1, 0, 0 })), Is.Null, "another command");
+        Assert.That(DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, System.Array.Empty<byte>())), Is.Null, "no command");
+        Assert.Catch(() => DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, body.Append((byte) 0).ToArray())), "bytes past the script");
+        Assert.Catch(() => DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, body[..^1])), "a script cut short");
+        body[1] = 0;
+        Assert.Catch(() => DesignLabScriptMessage.Accept(agreed, new RawPacket(0x7E00, body)), "no project");
     }
 
     // The login flow to the server list on loopback: hello, ResponseVersion, RequestLogin, ResponseLogin, LoginResult, ServerList.

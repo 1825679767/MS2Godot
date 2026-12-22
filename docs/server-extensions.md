@@ -59,6 +59,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
+| 10 | Design Lab scripts: the server sends the owner a project's stored script | Fork sends it; client shows it in the script editor | The editor says it does not show the stored script and asks before a save replaces it |
 
 Notes for the later items:
 
@@ -112,6 +113,25 @@ one-use ticket, and only the ticket goes into the login packet.
     when the account needs a code.
   - **TLS on the game connection.** An `ok` answer can add `"game": {"tls": true, "fingerprints": [...]}`: the game servers
     use TLS and these are their certificate fingerprints. A client that does not read it ignores the field and stays plain.
+
+## Design Lab scripts (bit 10)
+
+The Ugd answers carry only a project's script size. Without this message the client knows a stored script only when it saved it
+itself, so after a restart the script editor could not show it.
+
+- Server to client only: extension command 3, `i64 project id, i32 project version, u16 byte count, UTF-8 bytes` (65535 bytes at
+  most, the size limit of a saved script). No client packet: the request is the Ugd Load, Save or List that exists already.
+- It goes **before** the Ugd answer it belongs to, so the client has the script when the answer names the project: before the Ok
+  answer of a Load; before the Ok answer of a Save that carried no script (the server stored the script its room holds); and
+  before a List answer while the room holds a project whose version this connection was not sent yet (the player came into a lab
+  that has a project loaded).
+- Only to the owner in their own Design Lab room, and only an own project of the account. A played published entry never sends
+  its script, also not the player's own.
+- An empty script in a Save: on a connection with bit 10 it is a wanted erase (the client asked the player). On one without it
+  the server keeps the stored script, saves the cubes, answers Ok and says so in a chat line: clients before this bit sent an
+  empty box over a script they never showed. To clear a script there, save one that holds only a comment.
+- Client on a server without bit 10: the editor's text is kept for each project id; for a stored script it has not seen the box
+  says so with its size, a save of typed text over it asks first, and an unchanged box sends nothing.
 
 ## Logout (bit 1, reserved)
 

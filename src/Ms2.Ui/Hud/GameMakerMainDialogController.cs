@@ -33,6 +33,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     string path = "";   // m_strPath
     string fileName = "";   // the picked file's name, shown in the title
+    bool attach;   // the picked file goes with the next Save (once: a save without a script keeps the stored one)
 
     /// <summary>CFileDialog::DoModal for <see cref="Filter"/>: answers (path, file name) through the callback, or null when the user
     /// cancels (the client's dialog is modal; a host that cannot block answers later).</summary>
@@ -83,24 +84,43 @@ public sealed class GameMakerMainDialogController : UiController
             if (f is not { } v || IsClosed) return;
             path = v.Path;
             fileName = v.FileName;
+            attach = true;
             UpdateTitle();
         });
     }
 
+    /// <summary>The picked file belongs to the project it was picked for: another project in the room, or the same one loaded again, forgets it.</summary>
+    void ForgetFile()
+    {
+        path = ""; fileName = "";
+        attach = false;
+    }
+
+    /// <summary>OnPlay reads the kept path each time, as the client does. The server's room then holds the script, so the next Save
+    /// needs no file; a file of one line runs as a console command there, which the room does not keep.</summary>
     void Play()
     {
         if (path.Length == 0) return;
         if (ReadFile(path) is not { } bytes) { SystemMessage(UnreadableText); return; }
-        int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;   // our own step: a UTF-8 BOM is no script text
-        int end = Array.IndexOf(bytes, (byte)0, skip);          // WriteString of the read buffer: up to the first NUL (uigamemakermaindialog.cpp:84-87)
-        SendScript(bytes.AsSpan(skip, (end >= 0 ? end : bytes.Length) - skip).ToArray());
+        SendScript(ScriptOf(bytes));
+    }
+
+    /// <summary>The script in a file's bytes: a UTF-8 BOM dropped (our own step: it is no script text), then up to the first NUL
+    /// (WriteString of the read buffer, uigamemakermaindialog.cpp:84-87).</summary>
+    public static byte[] ScriptOf(byte[] file)
+    {
+        int skip = file.Length >= 3 && file[0] == 0xEF && file[1] == 0xBB && file[2] == 0xBF ? 3 : 0;
+        int end = Array.IndexOf(file, (byte)0, skip);
+        return file.AsSpan(skip, (end >= 0 ? end : file.Length) - skip).ToArray();
     }
 
     /// <summary>The Ugd packet of a script: over <see cref="MaxScriptBytes"/> bytes it is not sent and a system line says so.</summary>
-    void SendScript(byte[] script)
+    bool SendScript(byte[] script)
     {
-        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
-        Send(new UgdScriptRequest(script));
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
+        if (!Send(new UgdScriptRequest(script))) return false;
+        if (Scripts.RunSent(script)) attach = false;   // the room holds a script now: that is the one a Save keeps
+        return true;
     }
 
     void Execute(string command)
@@ -157,8 +177,11 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>Whether the owner placed or removed hand cubes since the last save or load (the host sets it): Start and Load then ask first.</summary>
     public bool CubesUnsaved;
 
+    /// <summary>The script texts and the held project, shared with the script editor (the host's, one for the session).</summary>
+    public LabScripts Scripts = new();
+
     /// <summary>The project the room holds (0: none), whether its script runs, and the last list the server sent.</summary>
-    public long HeldId { get; private set; }
+    public long HeldId => Scripts.HeldId;
     /// <summary>Whether the room holds a project Start can run: an own project, or a played published entry (whose copy has no id).</summary>
     public bool HoldsProject => HeldId != 0 || playing;
     public bool Running { get; private set; }
@@ -167,7 +190,7 @@ public sealed class GameMakerMainDialogController : UiController
     public bool ListOpen { get; private set; }
 
     readonly List<UgdProjectInfo> projects = new();
-    string heldName = "", defaultTitle = "";
+    string defaultTitle = "";
     bool playing;   // the room holds a played published entry: the server's list gives its copy no id (0), so HeldId stays 0
     int quietLists;   // list requests of ours whose answer shows no refusal notice
     (double W, double H) stage;
@@ -177,7 +200,7 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>The title text: the held project's name (running or not), else the picked file, else the movie's own "No Project".</summary>
     string TitleText()
     {
-        string t = HoldsProject && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
+        string t = HeldName.Length > 0 ? HeldName : fileName.Length > 0 ? fileName : defaultTitle;
         return HoldsProject && Running ? $"{t} (running)" : t;
     }
 
@@ -367,6 +390,15 @@ public sealed class GameMakerMainDialogController : UiController
         if (quiet) quietLists++;
     }
 
+    /// <summary>A chat line of the player's went out. The server's own /designlab command loads, saves and deletes projects too and sends
+    /// no project answer, so the console asks which project the room holds now: with the old id its next save would put the new
+    /// project's cubes and script into the project before it.</summary>
+    public void ChatSent(string line)
+    {
+        const string command = "/designlab ";
+        if (line != null && line.TrimStart().StartsWith(command, StringComparison.OrdinalIgnoreCase)) RequestList(quiet: true);
+    }
+
     void ToggleList()
     {
         if (ListOpen) { ListOpen = false; publishing = null; Rebuild(); return; }
@@ -376,46 +408,47 @@ public sealed class GameMakerMainDialogController : UiController
         Rebuild();
     }
 
-    /// <summary>Save: the held project, unless the box holds another name (then a new project of that name). A first save needs a name.</summary>
+    /// <summary>Save: the held project, unless the box holds another name (then a new project of that name). A first save needs a name.
+    /// A picked file's script goes with it once; without one the server keeps the script its room holds.</summary>
     void Save()
     {
+        if (Scripts.Loading) { SystemMessage(GameMakerText.StillLoading); return; }
         string name = NameText();
         long id = HeldId;
-        if (id != 0 && name.Length > 0 && name != heldName) id = 0;
+        if (id != 0 && name.Length > 0 && name != HeldName) id = 0;
         if (id == 0 && name.Length == 0) { SystemMessage(GameMakerText.NameNeeded); return; }
-        byte[] script = null;
-        if (path.Length > 0)
-        {
-            if (ReadFile(path) is not { } bytes) { SystemMessage(UnreadableText); return; }
-            int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-            int end = Array.IndexOf(bytes, (byte)0, skip);
-            script = bytes.AsSpan(skip, (end >= 0 ? end : bytes.Length) - skip).ToArray();
-            if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
-        }
-        pendingName = name;
-        Send(new UgdSaveRequest(id, name, script));
+        if (!attach) { SendSave(id, name, null); return; }
+        if (ReadFile(path) is not { } bytes) { SystemMessage(UnreadableText); return; }
+        var script = ScriptOf(bytes);
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
+        if (script.Length > 0 || id == 0 || Scripts.EraseQuestion("") is not { } ask) { SendSave(id, name, script, file: path); return; }
+        string asked = path;
+        Confirm(ask, yes => { if (yes && !IsClosed && !Scripts.Loading && HeldId == id && path == asked) SendSave(id, name, script, file: asked); });
     }
-    string pendingName = "";
 
-    /// <summary>The held project's name (empty when none).</summary>
-    public string HeldName => HoldsProject ? heldName : "";
+    bool SendSave(long id, string name, byte[] script, bool fromEditor = false, string file = "")
+    {
+        if (!Send(new UgdSaveRequest(id, name, script))) return false;
+        Scripts.SaveSent(id, name, script, fromEditor, file);
+        if (script != null) attach = false;   // the file is sent, or the editor's script is newer than it
+        return true;
+    }
+
+    /// <summary>The held project's name, or the played published entry's (empty when none).</summary>
+    public string HeldName => HeldId != 0 ? Scripts.HeldName : playing ? playedName : "";
 
     /// <summary>The script editor's Save: the typed script into the held project, under its name (the console's save path, so the
     /// answer names it as a Save from here would). False, with a system line, when no project is held or the script is too long.</summary>
     public bool SaveScript(byte[] script)
     {
-        if (HeldId == 0 || heldName.Length == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return false; }
+        if (Scripts.Loading) { SystemMessage(GameMakerText.StillLoading); return false; }
+        if (HeldId == 0 || HeldName.Length == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return false; }
         if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
-        pendingName = heldName;
-        return Send(new UgdSaveRequest(HeldId, heldName, script));
+        return SendSave(HeldId, HeldName, script, fromEditor: true);
     }
 
     /// <summary>The script editor's Run: the typed script through the console's script path (Ugd 0x1e, as Play sends a file).</summary>
-    public bool RunScript(byte[] script)
-    {
-        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
-        return Send(new UgdScriptRequest(script));
-    }
+    public bool RunScript(byte[] script) => SendScript(script);
 
     string playedName = "";
 
@@ -424,10 +457,10 @@ public sealed class GameMakerMainDialogController : UiController
     public void OnPlayed(string name)
     {
         // the room now holds the entry's copy: the old project id goes at once, not when the list answers
-        HeldId = 0;
+        Scripts.HoldNone();
+        ForgetFile();
         playing = true;
         playedName = name ?? "";
-        heldName = playedName;
         Running = false;
         CubesUnsaved = false;
         RequestList(quiet: true);
@@ -444,8 +477,12 @@ public sealed class GameMakerMainDialogController : UiController
 
     void LoadProject(UgdProjectInfo p)
     {
-        if (!CubesUnsaved) { Send(new UgdLoadRequest(p.Id)); return; }
-        Confirm(GameMakerText.LoadDropsCubes, yes => { if (yes) Send(new UgdLoadRequest(p.Id)); });
+        // the held project again: its saved script comes back over the unsaved text (another project's text stays with that project)
+        bool text = p.Id == HeldId && Scripts.Unsaved;
+        void Load() { if (Send(new UgdLoadRequest(p.Id))) Scripts.LoadSent(revert: text); }
+        if (!CubesUnsaved && !text) { Load(); return; }
+        Confirm(!text ? GameMakerText.LoadDropsCubes : CubesUnsaved ? GameMakerText.LoadDropsBoth : GameMakerText.LoadDropsText,
+            yes => { if (yes) Load(); });
     }
 
     void RenameProject(UgdProjectInfo p)
@@ -466,30 +503,34 @@ public sealed class GameMakerMainDialogController : UiController
     {
         // a broken answer says so and changes nothing (the packet keeps only its sub and code then)
         if (r.Malformed) { SystemMessage(GameMakerText.Unreadable); return; }
+        long before = HeldId;
+        var save = Scripts.OnReply(r);
         if (r.Sub == UgdSub.List)
         {
             bool quiet = quietLists > 0;
             if (quiet) quietLists--;
             if (!r.Ok) { if (!quiet) SystemMessage(GameMakerText.For(r)); return; }
             projects.Clear(); projects.AddRange(r.Projects);
-            HeldId = r.HeldId;
-            if (HeldId != 0) playing = false;
+            if (before != 0 && HeldId != before) ForgetFile();
+            if (HeldId != 0) playing = false;   // a played published entry's copy is held as id 0 (not in our list)
             Running = r.Running && HoldsProject;
-            // a played published entry's copy is held as id 0 (not in our list): it keeps the entry's name
-            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? (HoldsProject ? playedName : "");
             RefreshState();
             Rebuild();
             return;
         }
         if (GameMakerText.For(r) is { } text) SystemMessage(text);
-        if (!r.Ok) return;
+        if (!r.Ok)
+        {
+            // a refused save kept nothing: the file it carried goes with the next one, unless another took its place
+            if (save is { FilePath.Length: > 0 } && save.FilePath == path && save.Held == HeldId) attach = true;
+            return;
+        }
         switch (r.Sub)
         {
             case UgdSub.Save:
             case UgdSub.Load:
-                HeldId = r.Id; CubesUnsaved = false; playing = false;
-                if (r.Sub == UgdSub.Save && pendingName.Length > 0) heldName = pendingName;
-                else heldName = projects.FirstOrDefault(p => p.Id == r.Id)?.Name ?? heldName;
+                CubesUnsaved = false; playing = false;
+                if (r.Sub == UgdSub.Load || (HeldId != before && !attach)) ForgetFile();   // attach: picked since the save
                 if (r.Sub == UgdSub.Load) Running = false;   // only a load stops the script; a save leaves it running
                 ClearName();
                 RequestList(quiet: true);
@@ -506,7 +547,7 @@ public sealed class GameMakerMainDialogController : UiController
                 RequestList(quiet: true);
                 break;
             case UgdSub.Delete:
-                if (r.Id == HeldId) { HeldId = 0; heldName = ""; Running = false; }
+                if (r.Id == before) { Running = false; ForgetFile(); }
                 if (publishing?.Id == r.Id) publishing = null;
                 RequestList(quiet: true);
                 break;

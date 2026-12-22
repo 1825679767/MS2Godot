@@ -24,7 +24,7 @@ public partial class HudScene
     GameMakerMainDialogController gameMaker;     MovieDialog gameMakerMovie;
     DesignLabBrowseController labBrowse;         MovieDialog labBrowseMovie;
     DesignLabEditorController labEditor;         MovieDialog labEditorMovie;
-    string labScript = "";                       // the editor's text of this session (the server sends no saved script back)
+    readonly LabScripts labScripts = new();      // the scripts of the player's projects and the held one (the console's and the editor's)
     UgcPvpControlDialogController ugcPvp;        MovieDialog ugcPvpMovie;
     CardReverseGameDialogController cardReverse; MovieDialog cardReverseMovie;
     BlueMarbleGameDialogController blueMarble;   MovieDialog blueMarbleMovie;
@@ -79,17 +79,21 @@ public partial class HudScene
         live.OwnPcCreated += ownPc;
         Action<UgdReply> ugd = m =>
         {
-            if (!GameMakerEntry.IsBrowseAnswer(m.Sub)) { if (GameMakerOpen) gameMaker.OnReply(m); }
+            if (!GameMakerEntry.IsBrowseAnswer(m.Sub)) { if (GameMakerOpen) gameMaker.OnReply(m); else labScripts.OnReply(m); }
             else if (LabBrowseOpen) labBrowse.OnReply(m);
         };
         Action<NoticeMessage> labNotice = n => { if (LabEditorOpen && !n.Text.Formatted) labEditor.OnNotice(n.Text.Text); };
         live.Notice += labNotice;
         Action handCubes = () => { if (GameMakerOpen) gameMaker.CubesUnsaved = true; };
         live.UgdReceived += ugd;
+        Action<DesignLabScriptMessage> labStored = m => labScripts.OnStored(m.ProjectId, m.Version, m.Script);
+        live.LabScriptReceived += labStored;
         live.OwnCubesEdited += handCubes;
         live.GameLinkLost += RestorePlayArcadeHud;
+        live.GameLinkLost += labScripts.LeaveRoom;
         unwatchMinigames = () =>
         {
+            live.LabScriptReceived -= labStored;
             live.PlayArcadeReceived -= arcade;
             live.MapleopolyReceived -= marble;
             live.CardReverseReceived -= cards;
@@ -99,6 +103,8 @@ public partial class HudScene
             live.Notice -= labNotice;
             live.OwnCubesEdited -= handCubes;
             live.GameLinkLost -= RestorePlayArcadeHud;
+            live.GameLinkLost -= labScripts.LeaveRoom;
+            labScripts.Reset();
             arcadeMain?.RunUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
@@ -266,6 +272,7 @@ public partial class HudScene
             SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
             ReadFile = ReadLuaFile,
             Confirm = AskGameMakerBox,
+            Scripts = labScripts,
             OpenBrowse = () => OpenLabBrowse(),
             OpenEditor = () => OpenLabEditor(),
         };
@@ -294,25 +301,31 @@ public partial class HudScene
     }
 
     /// <summary>The console's Script: the held project's script editor (our own dialog on the mail writing movie); an open one
-    /// stays. It opens with the text typed or opened in it this session.</summary>
+    /// stays. It shows the held project's script of <see cref="labScripts"/>.</summary>
     bool OpenLabEditor()
     {
         if (LabEditorOpen) return true;
         if (!LabDialogAllowed()) return false;
         var c = new DesignLabEditorController
         {
-            Project = () => GameMakerOpen ? gameMaker.HeldName : "",
-            SaveScript = b => GameMakerOpen && gameMaker.SaveScript(b),
-            RunScript = b => GameMakerOpen && gameMaker.RunScript(b),
+            Scripts = labScripts,
+            Confirm = AskGameMakerBox,
+            SaveScript = b => LabConsoleOpen() && gameMaker.SaveScript(b),
+            RunScript = b => LabConsoleOpen() && gameMaker.RunScript(b),
             ChooseFile = ChooseLuaFile,
             ReadFile = ReadLuaFile,
             SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
-            Initial = labScript,
-            Keep = t => labScript = t,
         };
         labEditor = c;
         MountMini(c, () => labEditorMovie, m => labEditorMovie = m);
         return LabEditorOpen;
+    }
+
+    /// <summary>The editor saves and runs through the console: with that closed a system line says so.</summary>
+    bool LabConsoleOpen()
+    {
+        if (!GameMakerOpen) ChatLog.AddSystemLine(GameMakerText.EditorNeedsConsole, TalkKind.SystemNotice);
+        return GameMakerOpen;
     }
 
     /// <summary>The console's yes/no question in the client's own confirm box (type 1, OK and Cancel); the answer is true for OK.</summary>
@@ -329,6 +342,7 @@ public partial class HudScene
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.CurrentEntry is not { } entry) return;
         if (!GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen, live.GameProfile.IsGms2)) return;
+        labScripts.LeaveRoom();   // a new room: the list answer below tells what it holds
         OpenMinigameDialog("GameMakerMainDialog");
         if (GameMakerOpen) gameMaker.RequestList(quiet: true);   // the title shows the project the room holds
     }
@@ -566,7 +580,7 @@ public partial class HudScene
             sb.Append("] ");
         }
         else sb.Append("browse=closed ");
-        if (LabEditorOpen) sb.Append($"editor bytes={labEditor.Bytes} errors=[{string.Join(" | ", labEditor.Errors)}]");
+        if (LabEditorOpen) sb.Append($"editor bytes={labEditor.Bytes} errors=[{string.Join(" | ", labEditor.Errors)}] unsaved={labScripts.Unsaved} status='{labScripts.Status}'");
         else sb.Append("editor=closed");
         return sb.ToString();
     }
