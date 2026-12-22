@@ -346,7 +346,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (info == null) { ClearProfile(); return; }
         JobText(info.SubJob);
         if (Child("m_level") is { } level) Host.Set(level, "text", info.Level.ToString(CultureInfo.InvariantCulture));
-        Host.Invoke(Host.Entity, "setName", Ms2.Formats.Options.StreamerMode.PlayerName(info.Name, info.IsLocal, IsStreamerMode));
+        Host.Invoke(Host.Entity, "setName", ShownName(info.Name, info.IsLocal));
         Trophy();
         Address(info.HomeAddress);
         if (Child("m_interior_point") is { } interior)            // vfunc_102(m_3d8, m_3dc): FormatStringId(0x25, nRank, nPoint)
@@ -1743,7 +1743,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (LocalPlayerDead()) { ShowCommonBox(DeadKey); return false; }
         if (!skipBinding && InventoryController.NeedsBindConfirm(item))
         {
-            string text = Ms2.Quest.ClientFormat.Format(Model.Tables.Common(InventoryController.BindOnEquipKey) ?? "", Pc.Name);
+            string text = Ms2.Quest.ClientFormat.Format(Model.Tables.Common(InventoryController.BindOnEquipKey) ?? "", ShownName(Pc.Name, true));
             var box = MessageBoxQueue.Create(17, text, null, BindOnGemEquipBox);
             box.Append(slot);
             box.ItemUid = item.Uid;

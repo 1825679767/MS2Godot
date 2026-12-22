@@ -92,6 +92,9 @@ public sealed class MailInfo {
     public readonly List<MailBenefit> Benefits = new();
     public long ReadTime, ExpireTime, SentTime; // m_n100, m_n108, m_n118
     public int State;                           // m_nState: SetState(1) on any change
+    /// <summary>Sender, Title and Content as the server sent them, once the texts above are resolved (null before that): the
+    /// resolved ones hold the player's own name, which another streamer mode shows otherwise.</summary>
+    public (string Sender, string Title, string Content)? AsSent;
 
     public static MailInfo Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 

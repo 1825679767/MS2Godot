@@ -70,18 +70,18 @@ public sealed class BagWindow : IBagWindow
 
     public readonly BagButton[] Buttons =
     {
-        new("m_itemEnchant", "onClickItemEnchant", "s_inventory_item_enchant", 0, 0) { Tooltip = "$s_inventory_item_enchant_tooltip" },
-        new("m_itemRemakeOption", "onClickItemRemakeOption", "s_inventory_item_remakeoption", 0, 1) { Tooltip = "$s_inventory_item_remakeoption_tooltip" },
-        new("m_itemSocketAndGem", "onClickItemSocketAndGem", "s_inventory_item_socket_and_gemstone", 0, 2) { Tooltip = "$s_inventory_item_socket_tooltip" },
-        new("m_itemMerge", "onClickItemMerge", "s_inventory_item_merge", 0, 3) { Tooltip = "$s_inventory_item_merge_tooltip" },
-        new("m_itemBreak", "onClickItemBreak", "s_inventory_item_break", 1, 0),
-        new("m_itemLock", "onClickItemLock", "s_inventory_item_lock", 1, 1) { Tooltip = "$s_inventory_item_lock_tooltip" },
-        new("m_openBank", "onClickOpenBank", "s_inventory_open_bank", 1, 2),
-        new("m_itemEnchantTransform", "onClickItemEnchantTransform", "s_inventory_item_enchant_transform", 1, 3) { Tooltip = "$s_inventory_item_enchant_transform_tooltip" },
-        new("m_slotExpand", "onClickSlotExpand", "s_inventory_slot_expand", 2, 0),
-        new("m_range", "onClickSort", "s_inventory_range", 2, 1) { Tooltip = "$s_inventory_range_tooltip" },
-        new("m_itemOption", "onClickItemOption", "s_inventory_item_option", 2, 2) { Tooltip = "$s_inventory_get_option_tooltip" },
-        new("m_unlimitedEnchant", "onClickUnlimitedEnchant", "s_inventory_unlimited_enchant", 2, 3) { Tooltip = "$s_inventory_unlimited_enchant_tooltip" },
+        new("m_itemEnchant", "onClickItemEnchant", "$s_inventory_item_enchant", 0, 0) { Tooltip = "$s_inventory_item_enchant_tooltip" },
+        new("m_itemRemakeOption", "onClickItemRemakeOption", "$s_inventory_item_remakeoption", 0, 1) { Tooltip = "$s_inventory_item_remakeoption_tooltip" },
+        new("m_itemSocketAndGem", "onClickItemSocketAndGem", "$s_inventory_item_socket_and_gemstone", 0, 2) { Tooltip = "$s_inventory_item_socket_tooltip" },
+        new("m_itemMerge", "onClickItemMerge", "$s_inventory_item_merge", 0, 3) { Tooltip = "$s_inventory_item_merge_tooltip" },
+        new("m_itemBreak", "onClickItemBreak", "$s_inventory_item_break", 1, 0),
+        new("m_itemLock", "onClickItemLock", "$s_inventory_item_lock", 1, 1) { Tooltip = "$s_inventory_item_lock_tooltip" },
+        new("m_openBank", "onClickOpenBank", "$s_inventory_open_bank", 1, 2),
+        new("m_itemEnchantTransform", "onClickItemEnchantTransform", "$s_inventory_item_enchant_transform", 1, 3) { Tooltip = "$s_inventory_item_enchant_transform_tooltip" },
+        new("m_slotExpand", "onClickSlotExpand", "$s_inventory_slot_expand", 2, 0),
+        new("m_range", "onClickSort", "$s_inventory_range", 2, 1) { Tooltip = "$s_inventory_range_tooltip" },
+        new("m_itemOption", "onClickItemOption", "$s_inventory_item_option", 2, 2) { Tooltip = "$s_inventory_get_option_tooltip" },
+        new("m_unlimitedEnchant", "onClickUnlimitedEnchant", "$s_inventory_unlimited_enchant", 2, 3) { Tooltip = "$s_inventory_unlimited_enchant_tooltip" },
     };
 
     // what the window asks of its host
@@ -651,7 +651,7 @@ public sealed class BagWindow : IBagWindow
     /// <summary>What a button says: the slot expansion's text has the open tab's name in it.</summary>
     public string ButtonText(BagButton b)
     {
-        string s = Translate("$" + b.Label) ?? "";
+        string s = Translate(b.Label) ?? "";
         return b.Name == "m_slotExpand" ? s.Replace("{0}", TabText) : s;
     }
 

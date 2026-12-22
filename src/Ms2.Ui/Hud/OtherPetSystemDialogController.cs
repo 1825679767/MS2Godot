@@ -41,6 +41,12 @@ public sealed class OtherPetSystemDialogController : PetSystemDialogController
         shown = null;
     }
 
+    /// <summary>Streamer mode switched: the owner in the title again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) SetTitle();
+    }
+
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
@@ -49,6 +55,6 @@ public sealed class OtherPetSystemDialogController : PetSystemDialogController
 
     void SetTitle()
     {
-        if (Owner != null && Host.Child("m_title") is { } title) Host.Set(title, "text", ClientFormat.Format(T("s_pet_owner"), Owner));
+        if (Owner != null && Host.Child("m_title") is { } title) Host.Set(title, "text", ClientFormat.Format(T("s_pet_owner"), Model.ShownName(Owner)));
     }
 }

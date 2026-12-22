@@ -319,9 +319,20 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         else if (SaleState() is { } s) SetWaitingDate(s.Time);
     }
 
+    /// <summary>Streamer mode switched: the home's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (homeName != null) SetHomeName(homeName);
+    }
+
+    /// <summary>The name <see cref="SetHomeName"/> was given last.</summary>
+    string homeName;
+
     void SetHomeName(string name)
     {
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "setHomeName", name ?? "");
+        homeName = name;
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "setHomeName", ShownName(name));
     }
 
     void SetWaitingDate(long time)

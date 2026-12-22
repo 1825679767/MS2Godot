@@ -121,6 +121,12 @@ public sealed class WeddingBillboardDialogController : UiController
         ShowPage();
     }
 
+    /// <summary>Streamer mode switched: the page's couples again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowPage();
+    }
+
     /// <summary>
     /// FUN_140fc3680 (@0x140fc3680): m_nextPage is enabled when the page reaches the last ticket and m_prevPage on the first page (the exe's
     /// SetEnabled arguments as they are), m_page shows the page number; with a local player m_list is refilled with the page's
@@ -150,7 +156,7 @@ public sealed class WeddingBillboardDialogController : UiController
                 string date = ClientFormat.Format(Model.Tables.Common("s_common_year_month_day_hour") ?? "", time.Year, time.Month, time.Day, time.Hour);
                 string hall = HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)));
                 var row = Host.Obj(("weddingSN", ((ulong)sn).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("date", date),
-                    ("groomName", t.Groom), ("brideName", t.Bride), ("weddingHall", hall));
+                    ("groomName", ShownName(t.Groom)), ("brideName", ShownName(t.Bride)), ("weddingHall", hall));
                 if (!Rt.IsNullish(dp)) Host.Invoke(dp, "push", row);
                 shown.Add(sn);
                 empty = false;

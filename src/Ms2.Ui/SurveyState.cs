@@ -31,6 +31,8 @@ public sealed class SurveyState
     public Func<int, string> Common = _ => "";
     /// <summary>FUN_1412751b0(text, kind): a chat line.</summary>
     public Action<string, int> Chat = (_, _) => { };
+    /// <summary>The name of a player as the screen shows it (streamer mode puts a label in its place).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>The own character id (DAT_143ab2828).</summary>
     public Func<long> OwnCharacterId = () => 0;
     /// <summary>FUN_141924630: the window is open.</summary>
@@ -77,7 +79,7 @@ public sealed class SurveyState
                 if (Owner == OwnCharacterId()) Say(Line(0xc97, Kind(Named), Text));
                 break;
             case SurveyAnswered a:                                 // FUN_140edacb0
-                Say(Line(0xc98, a.Name));
+                Say(Line(0xc98, ShownName(a.Name)));
                 break;
             case SurveyResult r:                                   // FUN_140edad50
                 Say(Line(0xc99, Kind(r.Named), r.Name));
@@ -86,7 +88,7 @@ public sealed class SurveyState
                     bool noAnswer = row.Answer == null;
                     if (noAnswer && row.Votes == 0) continue;
                     string line = Line(0xc9a, noAnswer ? Common(0xc8f) ?? "" : row.Answer, row.Votes);
-                    if (r.Named) foreach (var voter in row.Voters) line += " " + voter;
+                    if (r.Named) foreach (var voter in row.Voters) line += " " + ShownName(voter);
                     Say(line);
                 }
                 if (IsOpen() && Id == r.Id) Close();

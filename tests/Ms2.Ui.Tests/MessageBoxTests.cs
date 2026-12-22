@@ -1197,22 +1197,24 @@ public class MessageBoxTests
 
     [Test]
     [GameData]
-    public void InStreamerModeTheRecallAndCoupleEmotionBoxesDrawNoNameAndSendIt()
+    public void InStreamerModeTheRecallAndCoupleEmotionBoxesDrawThePlayersLabelAndSendTheName()
     {
+        var names = new StreamerNames();
+        string caller = names.Label("Caller", false, true), asker = names.Label("Asker", false, true);
         var sent = new List<Ms2.Net.Wire.IOutPacket>();
         var notices = new List<string>();
-        var recall = new RecallUserBox { Send = sent.Add, Notice = notices.Add, StreamerMode = () => true };
+        var recall = new RecallUserBox { Send = sent.Add, Notice = notices.Add, ShownName = n => names.Label(n, false, true) };
         Load();
         var box = recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Caller", 77));
-        Assert.That(box.Msg, Does.Not.Contain("Caller").And.Contain("Player"));
+        Assert.That(box.Msg, Does.Not.Contain("Caller").And.Contain(caller));
         recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Other", 78));
         Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new Ms2.Net.Packets.RecallUserText("Other", 4) }), "the refusal goes to the name");
         recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Recalled("Caller"));
         Assert.That(notices, Has.Count.EqualTo(1));
-        Assert.That(notices[0], Does.Not.Contain("Caller").And.Contain("Player"));
+        Assert.That(notices[0], Does.Not.Contain("Caller").And.Contain(caller));
 
-        var couple = CoupleEmotionInviteBox.Show(90220001, 4002, "Asker", "Hug", 20, streamerMode: true);
-        Assert.That(couple.Msg, Does.Not.Contain("Asker").And.Contain("Player"));
+        var couple = CoupleEmotionInviteBox.Show(90220001, 4002, "Asker", "Hug", 20, n => names.Label(n, false, true));
+        Assert.That(couple.Msg, Does.Not.Contain("Asker").And.Contain(asker));
         Assert.That(couple.Args, Does.Contain("Asker"), "the answer's argument stays the name");
     }
 

@@ -130,6 +130,12 @@ public partial class LiveSession
         r.Register(nameof(AutoEquip), () => AutoEquip.ResetAutoEquip());
         r.Register(nameof(Quests), () => Quests.Clear());
         r.Register(nameof(questUserFind), () => ClearQuestUserFind(clearSession: true));
+        r.Register(nameof(questExpiryState), () =>   // also after "report off": the next session asks again
+        {
+            questExpiryWait = 0;
+            questExpiryState = null;
+            questExpiryKey = default;
+        });
         r.Register(nameof(BattleRecords), () => BattleRecords.ClearAll());
         r.Register(nameof(OwnSkillSets), () => OwnSkillSets.Drop(null, KeyTable));
         r.Register(nameof(KeyTable), () => KeyTable.Reset());

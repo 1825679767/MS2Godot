@@ -64,7 +64,7 @@ public partial class SystemCursor : SubViewport
     public override void _Ready()
     {
         copy = new MouseCursorController { Scale = cursorScale };   // drawn at the shown clip's size, hotspot included
-        movie = new MovieDialog(assets, copy, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), window) { OwnMovie = true };
+        movie = new MovieDialog(assets, copy, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), window) { OwnMovie = true };
         AddChild(movie);
         // stepped here only (Begin): no frames, clicks or mouse samples of its own (set after the view's _Ready)
         if (movie.View is { } v) { v.AutoPlay = false; v.SetProcessUnhandledInput(false); v.SetProcess(false); }

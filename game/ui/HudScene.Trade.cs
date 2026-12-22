@@ -32,7 +32,7 @@ public partial class HudScene
         tradesWatched = true;
         var book = live.Trades;
         book.ItemData = hudModel.Tables.Items;
-        book.ShownName = hudModel.ShownName;
+        book.ShownName = name => hudModel.ShownName(name);
         book.Common = id => hudModel.Tables.Common(id) ?? "";
         book.CommonKey = key => hudModel.Tables.Common(key) ?? "";
         book.ItemName = id => hudModel.Tables.ItemName(id) ?? "";

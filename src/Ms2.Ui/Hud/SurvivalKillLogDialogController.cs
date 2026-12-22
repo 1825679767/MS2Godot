@@ -119,13 +119,13 @@ public sealed class SurvivalKillLogDialogController : UiController
         }
         if (me == null) return;
         bool ownKill = killer.Length != 0 && killer == me, ownDeath = victim.Length != 0 && victim == me;
-        Host.Invoke(Host.Entity, "addKill", Host.Obj(("attackerName", killer), ("targetName", victim), ("myName", me), ("isMyLog", (object)(ownKill || ownDeath))));
+        Host.Invoke(Host.Entity, "addKill", Host.Obj(("attackerName", Model.ShownName(killer)), ("targetName", Model.ShownName(victim)), ("myName", Model.ShownName(me)), ("isMyLog", (object)(ownKill || ownDeath))));
         if (ownKill)
         {
             Sound(KillSound);
-            if (victim.Length != 0) ChatLine(ClientFormat.Format(Common(KillText), victim), ChatKind);
+            if (victim.Length != 0) ChatLine(ClientFormat.Format(Common(KillText), Model.ShownName(victim)), ChatKind);
         }
-        if (ownDeath && killer.Length != 0) ChatLine(ClientFormat.Format(Common(DieText), killer), ChatKind);
+        if (ownDeath && killer.Length != 0) ChatLine(ClientFormat.Format(Common(DieText), Model.ShownName(killer)), ChatKind);
         if (ownKill || ownDeath) Sound(KillPlayerSound);
     }
 

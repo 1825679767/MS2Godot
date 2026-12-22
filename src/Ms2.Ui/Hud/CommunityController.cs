@@ -580,7 +580,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         return new()
         {
             ["isPlayerInfo"] = true,
-            ["charname"] = ShownName(p.Name, false),
+            ["charname"] = ShownName(p.Name),        // the own character is in this list too
             ["buddysn"] = MailTexts.IdText(p.CharacterId),
             ["isBuddy"] = Book.FindByAccount(p.CharacterId) is { IsFriend: true } ? 1 : 0,
             ["isParty"] = IsPartyMember(p.CharacterId) ? 1 : 0,

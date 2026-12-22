@@ -466,7 +466,7 @@ public sealed class DungeonRoomInfoPanel
     // ---- enter buttons ----
 
     /// <summary>RefreshEnterButtons (@0x1412b3120): the party or the solo status.</summary>
-    void RefreshEnterButtons()
+    internal void RefreshEnterButtons()
     {
         if (Room == null) return;
         if (InParty) RefreshPartyStatus(); else RefreshSoloStatus();
@@ -500,7 +500,7 @@ public sealed class DungeonRoomInfoPanel
         if (state is not { } s) { Show(m, false); return; }
         Show(m, true);
         Frame(m, CountColor(s));
-        strBanner += PartyStatusTooltip(s, name);
+        strBanner += PartyStatusTooltip(s, Model.ShownName(name));
     }
 
     /// <summary>RefreshSoloStatus (@0x1412b3180): status text 0x9af, the first member icon with the player's state, the rest hidden.</summary>

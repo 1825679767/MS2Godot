@@ -988,11 +988,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (QuestLinks(item).Count != 0)
             error = Ms2.Quest.ClientFormat.Format(t.Common("s_item_err_questitem_destroy") ?? "", QuestNames(item));
         else if (item.Record?.Transfer is { HasBinding: true } tr)
-            error = Ms2.Quest.ClientFormat.Format(t.Common(0xd9), BindingOwnerName(tr));
+            error = Ms2.Quest.ClientFormat.Format(t.Common(0xd9), Model.ShownName(BindingOwnerName(tr)));
         else if (item.Record?.Socket?.Gems.FirstOrDefault(g => g != null && ItemTradeRules.GemBound(g)) is { } gem)
         {
             if (!string.IsNullOrEmpty(gem.BindName))
-                error = Ms2.Quest.ClientFormat.Format(t.Common("s_item_err_cannot_drop_if_binding_in_socket") ?? "", gem.BindName);
+                error = Ms2.Quest.ClientFormat.Format(t.Common("s_item_err_cannot_drop_if_binding_in_socket") ?? "", Model.ShownName(gem.BindName));
         }
         else if (ItemUseError(item) == 7)
         {

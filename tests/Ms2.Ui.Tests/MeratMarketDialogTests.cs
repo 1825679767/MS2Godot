@@ -615,6 +615,29 @@ public partial class MeratMarketDialogTests
         Assert.That(h.BookMarkCount, Is.EqualTo(16));
     }
 
+    /// <summary>BuildSellerRow (@0x1412ef960): each saved seller has a row of its own with its id, the caption with its name and its picture;
+    /// a click asks for that seller's products, and a picture that arrives later goes to its row.</summary>
+    [Test, GameData]
+    public void EverySavedSellerHasARowWithItsId()
+    {
+        var (tables, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { OpenTab = 5, Send = sent.Add, ProfileImagePath = (id, key) => $"{key}/{id}.png" };
+        var (host, errs, _) = Load(c, model);
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x16, BookMarks = new() { new MeratBookMark(0, 5, "first", "a"), new MeratBookMark(0, 6, "second", "b") } });
+        c.UpdateSellerList();
+        object list = host.Get(c.Page(5), "m_sellerList"), rows = host.Get(list, "dataProvider");
+        Assert.That(StreamerRig.Fields(host, rows, "charSN", "name", "imgpath"), Is.EqualTo(new[] { "5", "first", "a/5.png", "6", "second", "b/6.png" }));
+        Assert.That(StreamerRig.Fields(host, rows, "tooltip"), Is.EqualTo(new[] { "first", "second" }.Select(n => Ms2.Quest.ClientFormat.Format(tables.Common(0x9de), n))));
+        sent.Clear();
+        host.Set(list, "selectedIndex", 1);
+        StreamerRig.Tick(host);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new MeretMarketIdRequest(0x19, 6) }));
+        c.OnProfileImage(6, "later.png");
+        Assert.That(new[] { 0, 1 }.Select(i => Rt.ToString(host.Get(host.Invoke(list, "getRendererAt", i), "profile"))), Is.EqualTo(new[] { "a/5.png", "later.png" }));
+        Assert.That(errs, Is.Empty);
+    }
+
     /// <summary>GetRegisteredDesignCount, FUN_1406a50b0 (meratmarketbasketinfo.cpp:2355): only the designs on sale (state 2)
     /// count toward the register fee; a pending, expired or sold design and a music score do not.</summary>
     [Test]

@@ -52,7 +52,7 @@ public partial class HudScene
             mailTexts = Ms2.Ui.MailTexts.Load(assets.Packs, langs, data.Locale, ObjectWords);
             string lang = (assets.Language ?? "").ToUpperInvariant();
             int region = lang switch { "KR" => 0, "JP" => 1, "CN" => 3, _ => 2 };   // as NewNotices: assumed from the language
-            string Player() => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
+            string Player() => hudModel.ShownSelfName;
             mailTexts.CommonByKey = hudModel.Tables.Common;
             mailTexts.TableString = hudModel.Tables.StringTableText;
             mailTexts.LocalizedText = t => ServerStringGroup.LocalizedText(t, lang, region);

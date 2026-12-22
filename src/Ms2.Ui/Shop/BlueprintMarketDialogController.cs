@@ -541,11 +541,14 @@ public sealed class BlueprintMarketDialogController : UiController
                 {
                     string local = PlayerName();
                     if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
-                    string seller = Rt.ToString(args[3]) ?? "";
+                    var key = MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? "");
+                    MeratProduct held = null;
+                    foreach (var p in Products) if (p != null && p.Key.Equals(key)) { held = p; break; }
+                    string seller = MeratMarketRows.ReportedSeller(RealName(Rt.ToString(args[3])), held);
                     if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
                         Notice(Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice) ?? "");
                     else
-                        Report?.Invoke(MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? ""), NumberText.ParseInt64W(Rt.ToString(args[1])),
+                        Report?.Invoke(key, NumberText.ParseInt64W(Rt.ToString(args[1])),
                             Rt.ToString(args[2]) ?? "", seller);
                 }
                 return true;

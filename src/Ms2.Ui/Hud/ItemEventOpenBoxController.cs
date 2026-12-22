@@ -163,7 +163,7 @@ public sealed class ItemEventOpenBoxController : UiController
     public static string EventText(UiModel model, string text)
     {
         var words = model.Tables.ReservedWords;
-        return words.ReplaceValueWords(words.ReplaceObjectWords(text ?? ""), model.HasLocalPlayer ? model.Player.Name : null);
+        return words.ReplaceValueWords(words.ReplaceObjectWords(text ?? ""), model.ShownSelfName);
     }
 
     /// <summary>The day's check of FUN_140e48050: the last opened day (YYYYMMDD) against today's.</summary>

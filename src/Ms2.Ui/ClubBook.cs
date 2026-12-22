@@ -32,6 +32,11 @@ public sealed class ClubBook
 
     /// <summary>GetStringCommon: the common string of an id.</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
+    /// <summary>The text to draw for a club's name (<see cref="UiModel.ShownGroup"/>).</summary>
+    public Func<string, string> ShownGroup = name => name;
     /// <summary>FUN_140710590: the send (SendOp::Club 0x95).</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>GetLocalPlayerName (@0x140b18ef0): "" when there is no local player.</summary>
@@ -148,7 +153,7 @@ public sealed class ClubBook
                 AddClub(m.Club);
                 var c = m.Club;
                 if (c.LeaderName == LocalName()) SendStagedAnswer(c.Id, 0);
-                else Box?.Invoke(F(0x345, c.LeaderName, c.Name), result => SendStagedAnswer(c.Id, result != 0 ? DeclineCode : 0));
+                else Box?.Invoke(F(0x345, ShownName(c.LeaderName), ShownGroup(c.Name)), result => SendStagedAnswer(c.Id, result != 0 ? DeclineCode : 0));
                 break;
             }
             case 4:     // FUN_140b16a70: a non-zero result is an error, zero drops the staged club
@@ -161,14 +166,14 @@ public sealed class ClubBook
                 Dirty();
                 break;
             case 6:     // FUN_140b16bc0
-                if (GetClub(m.ClubId) is { } asked) Chat(F(0x347, m.Name, asked.Name), AskChannel);
+                if (GetClub(m.ClubId) is { } asked) Chat(F(0x347, ShownName(m.Name), ShownGroup(asked.Name)), AskChannel);
                 break;
             case 7:     // FUN_140b16d20: nothing at the limit or for an invite already held
             {
                 if (IsLimitReached || FindInvite(m.Invite.InviteId) != null) return true;
                 var inv = m.Invite;
                 AddInvite(inv);
-                Box?.Invoke(F(0x348, inv.LeaderName, inv.ClubName), result => SendInviteAnswer(inv.InviteId, result == 0));
+                Box?.Invoke(F(0x348, ShownName(inv.LeaderName), ShownGroup(inv.ClubName)), result => SendInviteAnswer(inv.InviteId, result == 0));
                 break;
             }
             case 8:     // FUN_140b17150: 0x46 is the quiet refusal
@@ -180,7 +185,7 @@ public sealed class ClubBook
                 var c = GetClub(m.ClubId);
                 if (c == null) break;
                 if (m.Type == 1) Dirty();
-                else Chat(F(m.Code switch { 2 => 0x34f, 3 => 0x34e, _ => 0x34d }, m.Name, c.Name));
+                else Chat(F(m.Code switch { 2 => 0x34f, 3 => 0x34e, _ => 0x34d }, ShownName(m.Name), ShownGroup(c.Name)));
                 break;
             }
             case 10:    // FUN_140b173f0
@@ -188,22 +193,22 @@ public sealed class ClubBook
                 {
                     RemoveClub(m.ClubId);
                     Dirty();
-                    Chat(F(0x350, gone.Name));
+                    Chat(F(0x350, ShownGroup(gone.Name)));
                 }
                 break;
             case 1: case 12: case 13: case 30:
                 break;  // read and dropped: modes 1, 12 and 13 reach no further than the club lookup, mode 30 a world lookup by name
             case 15:    // CClubCli::FUN_140b12ad0: the staged club is established
                 if (GetClub(m.ClubId) is not { } staged) break;
-                if (m.Result != 0) { Chat(m.Result == DeclineCode ? F(0x36a, m.Name, staged.Name) : F(0x369, staged.Name)); break; }
+                if (m.Result != 0) { Chat(m.Result == DeclineCode ? F(0x36a, ShownName(m.Name), ShownGroup(staged.Name)) : F(0x369, ShownGroup(staged.Name))); break; }
                 staged.State = 2;
                 foreach (var member in staged.Members) member.StagedMark = 0;
                 Dirty();
-                Chat(F(0x344, staged.Name));
+                Chat(F(0x344, ShownGroup(staged.Name)));
                 break;
             case 16:    // FUN_140b17780: the club is dropped; code 0xcf (207) is a disband and says so
                 if (GetClub(m.ClubId) is not { } ended) break;
-                if (m.Result == 0xcf) Chat(F(0x346, ended.Name));
+                if (m.Result == 0xcf) Chat(F(0x346, ShownGroup(ended.Name)));
                 RemoveClub(m.ClubId);
                 Dirty();
                 break;
@@ -217,7 +222,7 @@ public sealed class ClubBook
                 if (known.Type == 2)
                 {
                     Dirty();
-                    Chat(F(0x352, m.Name, read.Info.Name, club.Name));
+                    Chat(F(0x352, ShownName(m.Name), ShownName(read.Info.Name), ShownGroup(club.Name)));
                 }
                 break;
             }
@@ -225,26 +230,26 @@ public sealed class ClubBook
                 if (club?.FindMember(m.Name) == null) break;
                 club.RemoveMember(m.Name);
                 Dirty();
-                Chat(F(0x351, m.Name, club.Name));
+                Chat(F(0x351, ShownName(m.Name), ShownGroup(club.Name)));
                 break;
             case 25:    // CClubCli::FUN_140b13dc0: the same without the club name
                 if (club?.FindMember(m.Name) == null) break;
                 club.RemoveMember(m.Name);
                 Dirty();
-                Chat(F(0x351, m.Name));
+                Chat(F(0x351, ShownName(m.Name)));
                 break;
             case 19:    // CClubCli::OnMemberLogin
                 if (club?.FindMember(m.Name) is not { } on) break;
                 on.Offline = 0;
                 Dirty();
-                Chat(F(0x353, club.Name, m.Name));
+                Chat(F(0x353, ShownGroup(club.Name), ShownName(m.Name)));
                 break;
             case 20:    // CClubCli::OnMemberLogout
                 if (club?.FindMember(m.Name) is not { } off) break;
                 off.Offline = 1;
                 off.LastOnlineTime = m.Time;
                 Dirty();
-                Chat(F(0x354, club.Name, m.Name));
+                Chat(F(0x354, ShownGroup(club.Name), ShownName(m.Name)));
                 break;
             case 21:    // CClubCli::FUN_140b135d0: the second member becomes the leader
             {
@@ -254,9 +259,9 @@ public sealed class ClubBook
                 if (string.Equals(m.Name, LocalName(), StringComparison.OrdinalIgnoreCase))
                 {
                     Dirty();
-                    if (m.Flag == 0) Chat(F(0x356, club.Name));
+                    if (m.Flag == 0) Chat(F(0x356, ShownGroup(club.Name)));
                 }
-                else Chat(F(0x355, club.Name, m.OtherName));
+                else Chat(F(0x355, ShownGroup(club.Name), ShownName(m.OtherName)));
                 break;
             }
             case 22:    // CClubCli::OnPacketClubBuff
@@ -264,7 +269,7 @@ public sealed class ClubBook
                 club.BuffId = m.BuffId;
                 club.BuffLevel = m.BuffLevel;
                 Dirty();
-                Chat(F(0x357, club.Name));
+                Chat(F(0x357, ShownGroup(club.Name)));
                 break;
             case 23:    // CClubCli::FUN_140b13b50
                 if (club?.FindMember(m.Name) is not { } moved) break;
@@ -283,7 +288,7 @@ public sealed class ClubBook
                 club.Name = m.Name;
                 club.NameChangeAvailableTime = m.Time;
                 Dirty();
-                Chat(F(0x358, old, m.Name));
+                Chat(F(0x358, ShownGroup(old), ShownGroup(m.Name)));
                 break;
             }
             case 27:    // CClubCli::OnPacketMemberRename

@@ -190,11 +190,11 @@ public sealed class GameRankingDialogController : UiController
                 if (args is not { Length: >= 3 }) return true;
                 // FUN_140718350: the decimal strings as u64
                 long account = ParseId(args[0]), character = ParseId(args[1]);
-                HomeVisitRequested?.Invoke(account, character, Rt.ToString(args[2]));
+                HomeVisitRequested?.Invoke(account, character, RealName(Rt.ToString(args[2])));
                 return true;
             case "onrankingmemberpopupmenu":
                 if (args is not { Length: >= 5 }) return true;
-                MemberPopup((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), ParseId(args[2]), ParseId(args[3]), Rt.ToString(args[4]));
+                MemberPopup((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), ParseId(args[2]), ParseId(args[3]), RealName(Rt.ToString(args[4])));
                 return true;
         }
         return true;
@@ -304,7 +304,7 @@ public sealed class GameRankingDialogController : UiController
         string text = Key(type == 0xc ? "s_gameranking_characterinfo" : "s_gameranking_party_member");
         foreach (var m in rows[row].Members)
             if (m != null && !string.IsNullOrEmpty(m.Name))
-                text += KeyF("s_gameranking_party_member_job", m.Job, m.Name, m.Level);
+                text += KeyF("s_gameranking_party_member_job", m.Job, ShownName(m.Name), m.Level);
         tip["text"] = text;
         return tip;
     }
@@ -613,7 +613,7 @@ public sealed class GameRankingDialogController : UiController
         if (keyCategory == 6 && UgcRecommender() is { } r)
         {
             info["recommender"] = true;
-            info["recommenderName"] = r.Name ?? "";
+            info["recommenderName"] = ShownName(r.Name);
             info["recommenderAccountSN"] = MailTexts.IdText(r.Account);
         }
         else info["recommender"] = false;
@@ -625,7 +625,7 @@ public sealed class GameRankingDialogController : UiController
             case 1 or 5:
                 if (rank != 0)
                 {
-                    string guild = GuildName() ?? "";
+                    string guild = ShownGuild(GuildName()) ?? "";
                     info["rankText"] = guild.Length == 0
                         ? Key("s_gameranking_tab_no_rank")
                         : KeyF("s_gameranking_tab_guild_rank", guild, rank);
@@ -729,10 +729,10 @@ public sealed class GameRankingDialogController : UiController
             if (r.Rank != 0) obj["rank"] = r.Rank;
             if (r.Point != 0) obj["point"] = AchieveTexts.Group(r.Point);
             if (r.PvpGrade != 0) obj["pvpGrade"] = r.PvpGrade;
-            if (!string.IsNullOrEmpty(r.Name)) obj["cname"] = r.Name;
-            if (!string.IsNullOrEmpty(r.PartyLeaderName)) obj["pbname"] = r.PartyLeaderName;
-            if (!string.IsNullOrEmpty(r.GuildName)) obj["gname"] = r.GuildName;
-            if (!string.IsNullOrEmpty(r.GuildLeaderName)) obj["gbname"] = r.GuildLeaderName;
+            if (!string.IsNullOrEmpty(r.Name)) obj["cname"] = ShownName(r.Name);
+            if (!string.IsNullOrEmpty(r.PartyLeaderName)) obj["pbname"] = ShownName(r.PartyLeaderName);
+            if (!string.IsNullOrEmpty(r.GuildName)) obj["gname"] = ShownGuild(r.GuildName);
+            if (!string.IsNullOrEmpty(r.GuildLeaderName)) obj["gbname"] = ShownName(r.GuildLeaderName);
             if (!string.IsNullOrEmpty(r.Date)) obj["registerationDate"] = r.Date;
             if (!string.IsNullOrEmpty(r.AttackTime)) obj["attackTime"] = r.AttackTime;
             if (!string.IsNullOrEmpty(r.PvpGradeName)) obj["pvpGradeName"] = r.PvpGradeName;
@@ -751,7 +751,7 @@ public sealed class GameRankingDialogController : UiController
                 }
                 obj["markURL"] = url;
             }
-            if (!string.IsNullOrEmpty(r.HomeName)) obj["homename"] = r.HomeName;
+            if (!string.IsNullOrEmpty(r.HomeName)) obj["homename"] = ShownName(r.HomeName);
             if (r.AccountId != 0) obj["accountSN"] = MailTexts.IdText(r.AccountId);
             if (r.CharacterId != 0) obj["charSN"] = MailTexts.IdText(r.CharacterId);
             if (r.RankPoint != 0) obj["rankPoint"] = MailTexts.IdText(r.RankPoint);
@@ -762,12 +762,27 @@ public sealed class GameRankingDialogController : UiController
         Host.Invoke(items, "validateNow");
     }
 
+    /// <summary>Streamer mode switched: the rows (none asked for again) and the own rank's recommender.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        EmptyList();
+        UpdateRankRows();
+        SetRankInfo(0);
+    }
+
     /// <summary>ClearRankRows: no rows, m_items cleaned up with no selection.</summary>
     void ClearRankRows()
     {
         rows.Clear();
-        if (Host?.Child("m_items") is not { } items) return;
+        if (EmptyList() is { } items) Host.Set(items, "selectedIndex", -1);
+    }
+
+    /// <summary>m_items without its rows; null without the list.</summary>
+    object EmptyList()
+    {
+        if (Host?.Child("m_items") is not { } items) return null;
         if (Host.Get(items, "dataProvider") is { } dp && !Rt.IsNullish(dp)) Host.Invoke(dp, "cleanUp");
-        Host.Set(items, "selectedIndex", -1);
+        return items;
     }
 }

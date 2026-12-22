@@ -59,16 +59,29 @@ public sealed class WeddingInvitationDialogController : UiController
     /// <summary>The data setData got (groom, bride, hall, date), for the tests.</summary>
     public (string Groom, string Bride, string Hall, string Date) Shown { get; private set; }
 
+    /// <summary>Streamer mode switched: the couple and the receivers again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        ShowCard();
+        if (guests.Count != 0) ShowReceivers();
+    }
+
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        ShowCard();
+    }
+
+    void ShowCard()
+    {
         var t = Manager.GetTicket(Now());
         string hall = HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)));
         string date = YearMonthDayHour(t.Time);
-        Shown = (t.Groom, t.Bride, hall, date);
+        Shown = (ShownName(t.Groom), ShownName(t.Bride), hall, date);
         Host.Invoke("setData", Host.Obj(
             ("invitation", Str("s_wedding_invitation_message")),
-            ("groom", t.Groom), ("bride", t.Bride), ("hall", hall), ("date", date)));
+            ("groom", Shown.Groom), ("bride", Shown.Bride), ("hall", hall), ("date", date)));
     }
 
     public override bool OnCallback(string name, object[] args)
@@ -89,7 +102,12 @@ public sealed class WeddingInvitationDialogController : UiController
         if (Host?.Entity == null) return;
         guests.Clear();
         guests.AddRange(picked);
-        Receiver = string.Join("; ", picked.Select(g => g.Name));
+        ShowReceivers();
+    }
+
+    void ShowReceivers()
+    {
+        Receiver = string.Join("; ", guests.Select(g => ShownName(g.Name)));
         Host.Invoke("setReceiver", new object[] { Receiver });
     }
 

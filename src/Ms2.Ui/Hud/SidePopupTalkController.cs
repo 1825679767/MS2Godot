@@ -295,7 +295,7 @@ public sealed class SidePopupTalkController : UiController
             ["expire"] = p.Expire,
             ["userValue"] = p.UserValue,
         };
-        foreach (var (k, v) in p.Extra) members[k] = v;        // m_extra, after the fixed members
+        foreach (var (k, v) in p.Extra) members[k] = k is "groom" or "bride" ? ShownName(v) : v;        // m_extra, after the fixed members
         if (SoundState?.Invoke() is { } s) members["volume"] = (double)(s.Mute ? 0f : s.MovieVolume);
         LastPopup = members;
         var obj = Host.Obj(members.Select(kv => (kv.Key, kv.Value)).ToArray());

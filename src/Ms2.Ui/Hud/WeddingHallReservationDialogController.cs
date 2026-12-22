@@ -548,6 +548,13 @@ public sealed class WeddingHallReservationDialogController : UiController
 
     // ---- PageConfirm / PageChange / PageCancel
 
+    /// <summary>Streamer mode switched: the couple on the summary pages again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (CurrentPage is PageConfirm or PageChange or PageCancel) SetupSummary();
+    }
+
     /// <summary>The confirm, change and cancel pages' vfunc_1: setData of the couple, the hall, the date, the public flag and the price.</summary>
     void SetupSummary()
     {
@@ -559,7 +566,7 @@ public sealed class WeddingHallReservationDialogController : UiController
         long time = fromTicket ? t.Time : Time;
         bool night = fromTicket ? t.Public : Night;
         var proxy = Manager.Proxy;
-        string groom = proxy?.Groom.Name ?? "", bride = proxy?.Bride.Name ?? "";
+        string groom = ShownName(proxy?.Groom.Name), bride = ShownName(proxy?.Bride.Name);
         long price = Halls.Merat(pkg, hall);
         if (CurrentPage == PageConfirm && Mode == ModeChange) price -= Halls.Merat(t.PackageId, t.HallId);
         Host.Invoke(clip, "setData", Host.Obj(

@@ -142,7 +142,7 @@ public sealed class WhisperNotifyController : UiController
             icon = t.Instruments?.FindCategory(category)?.Icon ?? "";
         }
         name = $"<FONT color='#{t.Items.TextColor(rarity).ToString("x", CultureInfo.InvariantCulture)}'>{name}</FONT>";
-        AddGiftItem(item, ClientFormat.Format(t.Common("s_mail_get_gift_item") ?? "", name, sender ?? ""), icon);
+        AddGiftItem(item, ClientFormat.Format(t.Common("s_mail_get_gift_item") ?? "", name, Model.ShownName(sender)), icon);
     }
 
     /// <summary>

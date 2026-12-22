@@ -82,7 +82,7 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
         try
         {
             var tables = GameTables.Shared(packs, GameOptions.StringLanguage);
-            movie = new MovieDialog(FieldContents.Ui(packs), c, new UiModel(tables), new Vector2(1280, 720));
+            movie = new MovieDialog(FieldContents.Ui(packs), c, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720));
             AddChild(movie);
             controller = c;
         }

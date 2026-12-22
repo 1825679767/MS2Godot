@@ -47,6 +47,9 @@ public sealed class BuddyBook
 
     /// <summary>GetStringCommon: the common string of an id.</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_140710590: the send (SendOp::Buddy 0x30).</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>CGameOption's buddy auto reject (+0x144). STILL-OPEN: the game option is not ported, so false.</summary>
@@ -130,7 +133,7 @@ public sealed class BuddyBook
     /// <summary>SendBuddyMode20 (@0x140ae55a0).</summary>
     public void SendAutoReject() => Send(new BuddyAutoRejectRequest(AutoReject()));
 
-    string F(int id, string name) => ClientFormat.Format(Common(id), name);
+    string F(int id, string name) => ClientFormat.Format(Common(id), ShownName(name));
     void Chat(string text) => ChatLine?.Invoke(text, 12);
     void Ev(BuddyEventKind k, long id, int arg = 0) => BuddyEvent?.Invoke(k, id, arg);
 

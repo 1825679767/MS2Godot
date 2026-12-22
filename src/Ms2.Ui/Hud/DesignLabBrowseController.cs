@@ -167,6 +167,14 @@ public sealed class DesignLabBrowseController : UiController
 
     void Request(UgdBrowseSort s, int p) => Send(new UgdBrowseRequest(s, p, search));
 
+    /// <summary>Streamer mode switched: the page's rows and the selected entry again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        Fill();
+        ShowSelected();
+    }
+
     /// <summary>The rows of the page in the mail list's rows: author, project (hidden marked, and greyed), rating.</summary>
     void Fill()
     {
@@ -181,7 +189,7 @@ public sealed class DesignLabBrowseController : UiController
                 string rating = GameMakerText.Rating(e.RatingCount, e.Average100);
                 Host.Invoke(dp, "push", Host.Obj(
                     ("mailSN", e.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    ("sender", MessengerController.Escape(e.Author)),
+                    ("sender", MessengerController.Escape(ShownName(e.Author))),
                     ("content", MessengerController.Escape(GameMakerText.EntryName(e))),
                     ("date", rating),
                     ("dateTooltip", rating),
@@ -241,7 +249,7 @@ public sealed class DesignLabBrowseController : UiController
         }
         Host.Invoke("setMailInfo", Host.Obj(
             ("state", "normal"),
-            ("sender", MessengerController.Escape(e.Author)),
+            ("sender", MessengerController.Escape(ShownName(e.Author))),
             ("title", MessengerController.Escape(GameMakerText.EntryName(e))),
             ("date", GameMakerText.Date(e.Published)),
             ("content", string.Join("<br>", GameMakerText.EntryLines(e).Select(MessengerController.Escape))),

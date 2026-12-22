@@ -359,6 +359,23 @@ public class CommunityTests
             Assert.That(Named(root, n).Where(o => o.EffectivelyVisible), Is.Empty, n);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void TheOwnRowHasTheOwnNamesLabelAndTheOthersHaveTheirs(bool mode)
+    {
+        var rows = new[] { new NearbyPlayer(7, "Me", "", 21, 100, "", "", (0, 0, 0)), new NearbyPlayer(205, "Eve", "", 21, 100, "", "", (0, 0, 0)) };
+        var (h, c) = Load(new CommunityController(Book()) { Common = Text, ShowBox = _ => { }, SelfCharacterId = () => 7, NearbyPlayers = () => rows });
+        var m = h.Model;
+        m.HasLocalPlayer = true;
+        m.Player.Name = "Me";
+        m.StreamerMode = () => mode;
+        var shown = rows.Select(r => c.NearbyRow(r, false)["charname"]).ToArray();
+        Assert.That(shown, Is.EqualTo(new[] { m.ShownSelfName, m.ShownName("Eve") }));
+        if (mode) Assert.That(shown, Is.EqualTo(new[] { m.StreamerNames.Label("Me", true, true), m.StreamerNames.Label("Eve", false, true) }).And.No.Member("Me").And.No.Member("Eve"));
+        else Assert.That(shown, Is.EqualTo(new[] { "Me", "Eve" }));
+    }
+
     [Test]
     [GameData]
     public void TheQueryMovieLoadsAndTakesItsKeys()
