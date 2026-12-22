@@ -447,6 +447,8 @@ public sealed class BuffEffectManager
 
     /// <summary>The keys of the effects held (m_b8), in no order.</summary>
     public IEnumerable<int> Keys => effects.Keys;
+    /// <summary>The buffs of the effects held, in no order.</summary>
+    public IEnumerable<Skills.AdditionalBuff> Held { get { foreach (var e in effects.Values) if (e.Buff != null) yield return e.Buff; } }
     /// <summary>Whether an effect of additional effect <paramref name="id"/> is held and attached (drawn in a container).</summary>
     public bool ShowsId(uint id)
     {
