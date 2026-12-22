@@ -7900,6 +7900,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)

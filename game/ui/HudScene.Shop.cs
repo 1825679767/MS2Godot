@@ -162,7 +162,7 @@ public partial class HudScene
         if (GuideRefusesOpen("ShopDialog") || liveShop == null) return;
         if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         BindBoxAnswers();
-        var m = new MovieDialog(assets, liveShop, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewShopView(liveShop, OpenLiveShop);
         // CItemBreakManager::ForwardPacketToDialog (itembreakmanager.cpp:360): a dismantle result refreshes the open shop's coin count
         var unfollow = Ms2Godot.Net.LiveSession.Instance is { } session ? liveShop.FollowItemBreak(session.BreakManager) : null;
         liveShop.Unloaded += OnLiveShopUnloaded;
@@ -210,7 +210,7 @@ public partial class HudScene
         if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         var c = CreateShopController(null);
         c.ReadShopInfo(info);
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewShopView(c, () => ShowShop(info, products));
         c.ReadProducts(products);
         // the movie goes when the close tween ends (OnEndClose -> Unload), as the other dialogs' movies do
         c.Unloaded += () =>
@@ -311,12 +311,18 @@ public partial class HudScene
     {
         if (shopMovie == null || shop?.ShopView == null) return;
         var h = shopMovie.Host;
-        if (view == "buyback") { h.Set(h.Get(shop.ShopView, "m_tab"), "selectedIndex", 1); return; }
+        var native = NativeShop;
+        if (view == "buyback")
+        {
+            if (native != null) native.PickTab(1); else h.Set(h.Get(shop.ShopView, "m_tab"), "selectedIndex", 1);
+            return;
+        }
         // shopcategory.xml category 5: the Weapons and Armor tabs' name ids
         int nameId = view switch { "weapons" => 2017, "armor" => 2018, _ => 0 };
         if (nameId == 0) return;
         int row = shop.Tabs(0).ToList().FindIndex(r => r.Tab.NameId == nameId);
-        if (row >= 0) h.Set(h.Get(shop.ShopView, "m_categoryList"), "selectedIndex", row);
+        if (row < 0) return;
+        if (native != null) native.PickCategory(row); else h.Set(h.Get(shop.ShopView, "m_categoryList"), "selectedIndex", row);
     }
 
     /// <summary>Scripted runs: a window point on the first shown star item row (productType 1, the rows whose getTooltip is
@@ -324,6 +330,7 @@ public partial class HudScene
     public Vector2? ShopStarRowPointScripted()
     {
         if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return null;
+        if (NativeShop is { } native) return NativeShopPoint(native, 1);
         return StarRow(root) is { } row ? WindowPoint(shopMovie, row) : null;
     }
 
@@ -341,6 +348,7 @@ public partial class HudScene
     public string ShopRowKindsScripted()
     {
         if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return "";
+        if (NativeShop is { } native) return NativeShopKinds(native);
         var kinds = new List<string>();
         void Walk(Ms2.Avm2.Flash.AsDisplayObject o, string at)
         {
