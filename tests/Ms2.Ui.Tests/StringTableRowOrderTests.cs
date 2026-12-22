@@ -122,7 +122,7 @@ public class StringTableRowOrderTests
             var words = strings.LoadsAttribute(name, attr) ? new ReservedWords(strings, null) : null;
             // the English plural tables mark a plural ":s" (or hold Hangul): the load builds the plural from the singular name instead
             // (the exact words are PluralNameTests'), so such a row only has to read as no marker
-            bool pluralFixed = name is "itemnameplural" or "npcnameplural" && attr == "name" && first is not ("kr" or "jp" or "cn");
+            bool pluralFixed = name is "itemnameplural" or "npcnameplural" or "stringmasteryreceipenameplural" && attr == "name" && first is not ("kr" or "jp" or "cn");
             var allIds = perLanguage.SelectMany(l => l.Select(r => r.Id)).Distinct().ToList();
             if (allIds.Count == 0) continue;
             foreach (var id in allIds)

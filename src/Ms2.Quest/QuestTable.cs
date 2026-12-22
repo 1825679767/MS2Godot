@@ -292,6 +292,7 @@ public sealed partial class QuestTable
             }
 
         t.Words.AddGameStringTables(packs, languages);
+        t.Words.BuildPlurals(languages);
         t.Words.ResolveTables();
         t.Words.LoadBold(packs, t.Available, FieldMeta.EntryOf(packs) != null ? QuestMapGraph.SharedMeta(packs).ParentFields : null);   // the shared table, not a second read
 

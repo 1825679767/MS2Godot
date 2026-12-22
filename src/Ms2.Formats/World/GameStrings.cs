@@ -125,19 +125,34 @@ public sealed class GameStrings
     /// </summary>
     void FixPlurals(string name, string valueAttr, Dictionary<string, string> d)
     {
-        string singular = name.ToLowerInvariant() switch { "itemnameplural" => "itemname", "npcnameplural" => "npcname", _ => null };
-        if (singular == null || valueAttr != "name" || d.Count == 0) return;
-        if ((Languages.FirstOrDefault() ?? "").ToLowerInvariant() is "kr" or "jp" or "cn") return;
+        string singular = name.ToLowerInvariant() switch
+        {
+            "itemnameplural" => "itemname", "npcnameplural" => "npcname", "stringmasteryreceipenameplural" => "stringmasteryreceipename", _ => null,
+        };
+        if (singular == null || valueAttr != "name" || d.Count == 0 || !ReadsPlurals(Languages.FirstOrDefault())) return;
         IReadOnlyDictionary<string, string> names = null;
         foreach (var (id, value) in d.ToList())
         {
-            bool marked = value.EndsWith(":s", StringComparison.Ordinal);
-            if (!marked && !HasHangul(value)) continue;
-            string own = marked ? value[..^2].TrimEnd() : "";
-            string basis = own.Length != 0 && !HasHangul(own) ? own : (names ??= Shared(singular)).GetValueOrDefault(id, "");
-            if (basis.Length == 0) basis = own;
-            d[id] = HasHangul(basis) ? basis : EnglishPlural(basis);
+            if (IsPluralName(value)) continue;
+            d[id] = PluralName(value, (names ??= Shared(singular)).GetValueOrDefault(id, ""));
         }
+    }
+
+    /// <summary>Whether a client of this language reads the plural tables: the kr, jp and cn clients read the singular ones.</summary>
+    public static bool ReadsPlurals(string language) => (language ?? "").ToLowerInvariant() is not ("kr" or "jp" or "cn");
+
+    /// <summary>Whether a plural table's row is a plural name as it stands: without the marker ":s" and without Hangul.</summary>
+    public static bool IsPluralName(string value) => !value.EndsWith(":s", StringComparison.Ordinal) && !HasHangul(value);
+
+    /// <summary>The plural name of a plural table's row (<see cref="FixPlurals"/>): the row as it stands, or built from the English
+    /// text before its marker, else from the <paramref name="singular"/> name; a name with no English text stays without the marker.</summary>
+    public static string PluralName(string value, string singular)
+    {
+        if (IsPluralName(value)) return value;
+        string own = value.EndsWith(":s", StringComparison.Ordinal) ? value[..^2].TrimEnd() : "";
+        string basis = own.Length != 0 && !HasHangul(own) ? own : singular ?? "";
+        if (basis.Length == 0) basis = own;
+        return HasHangul(basis) ? basis : EnglishPlural(basis);
     }
 
     /// <summary>Simple English plural of a name: consonant + y gives ies; ss, us, is, x, z, ch and sh give es; else s. A name already
