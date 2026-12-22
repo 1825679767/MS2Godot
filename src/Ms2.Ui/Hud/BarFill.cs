@@ -17,7 +17,7 @@ public sealed class BarFill
     /// <summary>The bar's width when full, and the width an empty bar still has.</summary>
     public readonly double Full, Least;
 
-    double frontFrom, trailFrom, to, at;
+    double frontFrom, trailFrom, to, at, asked;
     bool gain, jumped;
 
     public BarFill(double full, double least = 1)
@@ -33,12 +33,15 @@ public sealed class BarFill
     /// <summary>How bright the two edge lights are, 0 when the fill rests.</summary>
     public double Light { get; private set; }
     public bool Moving { get; private set; }
+    /// <summary>It stands at nothing.</summary>
+    public bool Empty => !Moving && Front <= Least;
 
     double WidthOf(double share) => Math.Max(Least, Full * (double.IsNaN(share) ? 0 : Math.Clamp(share, 0, 1)));
 
     /// <summary>Shows <paramref name="share"/> (0 to 1) at once; the next <see cref="Step"/> asks for the picture.</summary>
     public void Set(double share)
     {
+        asked = share;
         At(WidthOf(share));
     }
 
@@ -54,7 +57,8 @@ public sealed class BarFill
     public void Go(double share)
     {
         double w = WidthOf(share);
-        if (w == to) return;
+        if (share == asked) return;
+        asked = share;
         if (Math.Abs(w - Front) < Jump) { At(w); return; }
         gain = w > Front;
         (frontFrom, trailFrom, to, at) = (Front, Trail, w, 0);
