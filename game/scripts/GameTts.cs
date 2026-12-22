@@ -110,9 +110,23 @@ public static class GameTts
 
     sealed class GodotTtsBackend : ITtsBackend
     {
-        IReadOnlyList<TtsVoice> cached;
+        const ulong RetryMs = 5000;   // a speech service that has not started yet lists no voice: asked again, but not at every line
 
-        public IReadOnlyList<TtsVoice> Voices => cached ??= ReadVoices();
+        IReadOnlyList<TtsVoice> cached;
+        ulong askAgainAt;
+
+        public IReadOnlyList<TtsVoice> Voices
+        {
+            get
+            {
+                if (cached is { Count: > 0 }) return cached;
+                ulong now = Time.GetTicksMsec();
+                if (cached != null && now < askAgainAt) return cached;
+                cached = ReadVoices();
+                askAgainAt = now + RetryMs;
+                return cached;
+            }
+        }
         public bool Available => Voices.Count > 0;
 
         static IReadOnlyList<TtsVoice> ReadVoices()
@@ -120,7 +134,7 @@ public static class GameTts
             if (DisplayServer.GetName() == "headless") return Array.Empty<TtsVoice>();
             try
             {
-                using var raw = (Godot.Collections.Array)DisplayServer.TtsGetVoices();   // perf-ok: queried once at first TTS use
+                using var raw = (Godot.Collections.Array)DisplayServer.TtsGetVoices();   // perf-ok: queried at first TTS use, and every 5 s at most while there is no voice
                 if (raw == null || raw.Count == 0) return Array.Empty<TtsVoice>();
                 var list = new List<TtsVoice>(raw.Count);
                 for (int i = 0; i < raw.Count; i++)
