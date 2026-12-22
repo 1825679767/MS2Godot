@@ -152,16 +152,17 @@ public sealed class GameOption
             CameraFovStepMouseMode = Math.Clamp(CameraFovStepMouseMode, 70, 130);
         }
 
-        /// <summary>The mouse-mode fov step is read back from the document, not written (gameoptionstruct.cpp:1161).</summary>
         public Camera Clone() => (Camera)MemberwiseClone();
 
+        /// <summary>The client reads the mouse-mode fov step back from the document here instead of writing it
+        /// (gameoptionstruct.cpp:1161), so the step set for click-to-move is lost at the next start. Written here.</summary>
         public void Save(XDocument d)
         {
             Xml.WriteBool(d, "camera", "bgTransparency", BgTransparency);
             Xml.WriteBool(d, "camera", "vibrateEffect", VibrateEffect);
             Xml.WriteInt(d, "camera", "cameraLooseStep", CameraLooseStep);
             Xml.WriteInt(d, "camera", "cameraFovStep", CameraFovStep);
-            Xml.ReadInt(d, "camera", "cameraFovStepMouseMode", ref CameraFovStepMouseMode);
+            Xml.WriteInt(d, "camera", "cameraFovStepMouseMode", CameraFovStepMouseMode);
         }
     }
 
