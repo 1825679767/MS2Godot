@@ -12,7 +12,7 @@ public enum ServerExtension {
     /// <summary>Other players' movement records at the time they are made (extension command RemoteMotion).</summary>
     RemoteMotion = 2,
     /// <summary>Session resume: the server keeps a character whose connection broke in the field for a while and takes the player back
-    /// for a one-use token (extension command SessionResume), through the original client's own reconnect packets.</summary>
+    /// for a proof made from exchanged keys (extension command SessionResume), through the original client's own reconnect packets.</summary>
     SessionResume = 5,
     /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
     /// there, never into a game packet (Ms2.Net.WebLogin).</summary>

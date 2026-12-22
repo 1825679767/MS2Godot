@@ -13,7 +13,7 @@ public enum ExtensionCommand : byte {
     DesignLabScript = 3,
     /// <summary>Extension bit RemoteMotion: the early copy of a movement record, from its player and on to the others.</summary>
     RemoteMotion = 4,
-    /// <summary>Extension bit SessionResume: the server's token for the next resume, and the client's word that it leaves (no body).</summary>
+    /// <summary>Extension bit SessionResume: each side's public key for a later resume, and the client's word that it leaves (no body).</summary>
     SessionResume = 5,
 }
 
