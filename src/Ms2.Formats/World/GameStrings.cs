@@ -527,6 +527,7 @@ public sealed class GameStrings
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
+        ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
     };
 
     /// <summary>
