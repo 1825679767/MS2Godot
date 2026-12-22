@@ -63,8 +63,8 @@ public static class SettingsBackupHost
     /// <summary>
     /// Backs up the current settings set first, imports from <paramref name="sourcePath"/> (zip or folder),
     /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, puts the window, graphics
-    /// and sound options in force, and notifies any open HUD. An open options dialog closes first: its pages and layout are
-    /// those of the replaced files, and would be saved over the imported ones.
+    /// and sound options in force, and notifies any open HUD. An open options dialog closes once the files are there: its pages
+    /// are those of the replaced files. An import that fails throws and leaves the dialog and its unsaved changes as they are.
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
@@ -79,7 +79,6 @@ public static class SettingsBackupHost
             currentKeybinds);
 
         var optionHost = CurrentOptionHost();
-        optionHost?.Dialog?.CloseForReload();
         var optionsBefore = GameOptions.Current;
         bool mouseControlBefore = GameOptions.MouseControl.Value;
         int languageBefore = GameOptions.Language, voiceBefore = GameOptions.Voice;
@@ -88,6 +87,10 @@ public static class SettingsBackupHost
         var laterBefore = SettingsWaits.Snapshot(key => key == "path_tracing" ? Settings.PathTracing : own.Get(key));
 
         var result = SettingsArchive.Import(sourcePath, options);
+
+        // the dialog saves its place as it closes: the imported one
+        optionHost?.Movie?.ReloadAfterImport();
+        optionHost?.Dialog?.CloseForReload();
 
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
         if (result.RestoredGameOptionXml) GameOptions.PickImportedLanguage();

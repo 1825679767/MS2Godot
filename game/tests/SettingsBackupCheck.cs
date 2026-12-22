@@ -252,6 +252,29 @@ public partial class SettingsBackupDriver : Node
         inv.SaveTransform();
         await Frames(15);
 
+        // The options dialog's place is in the archive too.
+        GameOptionController OpenOptions()
+        {
+            typeof(HudScene).GetMethod("OpenGameOption", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hud, new object[] { 0 });
+            return MovieDialog.Live.OfType<GameOptionController>().FirstOrDefault(c => !c.IsClosed);
+        }
+        string optionsFile = Path.Combine(SettingsBackupHost.ConfigRootPath, AcctA.ToString(), CharA.ToString(), "GameOptionDialog.xml");
+        if (OpenOptions() is { } placed)
+        {
+            await Frames(30);
+            MoveTo(placed, 150f, 40f);
+            placed.CloseAtOnce();
+            await Frames(10);
+        }
+        // the rates place the dialog on every window size; x and y are only this size's
+        static string PlaceIn(string file)
+        {
+            var t = File.Exists(file) ? System.Xml.Linq.XDocument.Load(file).Descendants("transform").FirstOrDefault() : null;
+            return t == null ? null : $"{t.Attribute("rateX")?.Value} {t.Attribute("rateY")?.Value}";
+        }
+        string optionsPlace = PlaceIn(optionsFile);
+        if (optionsPlace == null) Fail("the options dialog's place was not saved");
+
         var (beforeX, beforeY) = PosOf(inv);
         GD.Print($"settings-backup-check: before export inv=({beforeX:F1},{beforeY:F1}) tab='{chatWin.Tabs[0].Name}' desktop={Settings.AlertDesktop} mainSound={GameOptions.Current.SoundOption.MainSoundStep}");
         Shot("d_before_export.png");
@@ -297,10 +320,22 @@ public partial class SettingsBackupDriver : Node
         await Frames(10);
         string appliedOther = Applied();
         if (appliedOther == appliedBefore) Fail("the other options did not change what is applied: " + appliedOther);
-        typeof(HudScene).GetMethod("OpenGameOption", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hud, new object[] { 0 });
-        var options = MovieDialog.Live.OfType<GameOptionController>().FirstOrDefault();
+        var options = OpenOptions();
         if (options == null) Fail("the options dialog did not open");
+        await Frames(30);
+        if (options != null) MoveTo(options, 60f, 90f);
+
+        // An archive that cannot be imported changes nothing: the options dialog stays, with what the player picked in it.
+        string brokenZip = exportZip + ".broken.zip";
+        File.WriteAllText(brokenZip, "not an archive");
+        bool refused = false;
+        try { SettingsBackupHost.ImportNow(brokenZip, AcctA, CharA); }
+        catch (InvalidDataException) { refused = true; }
+        File.Delete(brokenZip);
         await Frames(10);
+        if (!refused) Fail("the broken archive was not refused");
+        if (options is not { IsClosed: false }) Fail("the refused import closed the options dialog");
+        if (Applied() != appliedOther) Fail("the refused import changed what is applied");
 
         // 5) Import back onto character 1001/2002 (verifies backup created first + full restoration).
         var imported = SettingsBackupHost.ImportNow(exportZip, AcctA, CharA);
@@ -314,6 +349,8 @@ public partial class SettingsBackupDriver : Node
         GD.Print($"settings-backup-check: applied before export [{appliedBefore}], before import [{appliedOther}], after import [{appliedAfter}]");
         if (appliedAfter != appliedBefore) Fail("the imported window, antialiasing and sound options are not in force");
         if (options is { IsClosed: false }) Fail("the options dialog stayed open over the import");
+        string optionsAfter = PlaceIn(optionsFile);
+        if (optionsAfter != optionsPlace) Fail($"the options dialog saved its old place over the imported one: {optionsAfter} instead of {optionsPlace}");
         if (string.IsNullOrEmpty(imported.BackupPath) || !File.Exists(imported.BackupPath))
             Fail("pre-import backup zip was not created");
         if (!Settings.AlertDesktop || !Settings.DayNight)
