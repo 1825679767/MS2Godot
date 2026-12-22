@@ -121,6 +121,19 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>An open window takes the place, alpha, minimized state and member list of the file read back. Its name and scroll
+    /// position are those of the chat it shows and stay.</summary>
+    public override void ReloadAfterImport()
+    {
+        var (name, scroll) = (Name, scrollPosition);
+        LoadTransform();
+        (Name, scrollPosition) = (name, scroll);
+        if (Host?.Entity == null) return;
+        var (sw, sh) = StageSize();
+        Layout(sw, sh);
+        RefreshWindow();
+    }
+
     /// <summary>vfunc_5 / vfunc_54 (@0x141948520, @0x141948980, uigroupmessenger.cpp:396-466): reads GroupMessenger&lt;index&gt;.xml.</summary>
     public override void LoadTransform()
     {
