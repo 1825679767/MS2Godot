@@ -121,7 +121,7 @@ public class WeddingBillboardDialogTests
         Assert.That(r.Field(0, "brideName"), Is.EqualTo("Di"));
         Assert.That(r.Field(0, "weddingHall"), Is.EqualTo("map2000001"));
         Assert.That(r.Field(1, "brideName"), Is.EqualTo("Me"));
-        Assert.That(r.Text("m_page"), Is.EqualTo("0"));
+        Assert.That(r.Text("m_page"), Is.EqualTo("1"), "the pages count from 1");
         Assert.That(r.Visible("m_notice"), Is.False, "rows shown: no notice");
     }
 
@@ -172,14 +172,48 @@ public class WeddingBillboardDialogTests
         Assert.That(r.C.Page, Is.EqualTo(1));
         Assert.That(r.Length, Is.EqualTo(12));
         Assert.That(r.C.Shown[0], Is.EqualTo(13));
-        Assert.That(r.Text("m_page"), Is.EqualTo("1"));
+        Assert.That(r.Text("m_page"), Is.EqualTo("2"));
         r.Callback("onNext");
         Assert.That(r.C.Page, Is.EqualTo(2));
         Assert.That(r.Length, Is.EqualTo(6), "the last page");
         r.Callback("onNext");
-        Assert.That(r.C.Page, Is.EqualTo(2), "not past count / 12");
+        Assert.That(r.C.Page, Is.EqualTo(2), "not past the last page");
         r.Callback("onPrev");
         Assert.That(r.C.Page, Is.EqualTo(1));
+    }
+
+    /// <summary>The movie's page buttons take a click only while enabled: each is enabled while there is a page to go to.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ThePageButtonsAreEnabledWhileThereIsAPageToGoTo(string set)
+    {
+        var r = Open(set);
+        (bool Prev, bool Next) Buttons() => (Rt.ToBoolean(r.Get(r.Child("m_prevPage"), "enabled")), Rt.ToBoolean(r.Get(r.Child("m_nextPage"), "enabled")));
+        WeddingBillboardEntry[] Many(int n) => Enumerable.Range(1, n).Select(i => Ticket(i, Noon + i, "G" + i, "B" + i)).ToArray();
+        r.Tickets();
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "no ticket");
+        r.Tickets(Many(12));
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "one full page");
+        r.Tickets(Many(30));
+        Assert.That(Buttons(), Is.EqualTo((false, true)), "the first of three");
+        r.Callback("onNext");
+        Assert.That(Buttons(), Is.EqualTo((true, true)), "the second");
+        r.Callback("onNext");
+        Assert.That(Buttons(), Is.EqualTo((true, false)), "the last");
+    }
+
+    /// <summary>24 tickets are two pages, and a shorter list than the one before shows its own last page.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void NoPageAfterTheLastTicketIsShown(string set)
+    {
+        var r = Open(set);
+        WeddingBillboardEntry[] Many(int n) => Enumerable.Range(1, n).Select(i => Ticket(i, Noon + i, "G" + i, "B" + i)).ToArray();
+        r.Tickets(Many(24));
+        for (int i = 0; i < 3; i++) r.Callback("onNext");
+        Assert.That((r.C.Page, r.C.Shown.Count), Is.EqualTo((1, 12)));
+        r.Tickets(Many(3));
+        Assert.That((r.C.Page, r.C.Shown.Count, r.Visible("m_notice")), Is.EqualTo((0, 3, false)));
     }
 
     [TestCaseSource(nameof(Sets))]
