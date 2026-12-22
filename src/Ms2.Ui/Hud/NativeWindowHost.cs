@@ -219,7 +219,14 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         Stage = stage;
         stage.SetNativeSlots(Player, SlotBindingAt);
+        if (TakesDrops) stage.SetNativeDrops(Player, Dropped);
     }
+
+    /// <summary>Whether the window takes what another window drops anywhere on it (<see cref="Dropped"/>).</summary>
+    protected virtual bool TakesDrops => false;
+
+    /// <summary>A slot of another window, by its binding, was dropped on this one.</summary>
+    protected virtual void Dropped(string binding) { }
 
     /// <summary>The binding of the slot at a point of the player's stage, null where there is none.</summary>
     public string SlotBindingAt(double x, double y)

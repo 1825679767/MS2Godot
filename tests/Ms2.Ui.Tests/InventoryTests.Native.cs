@@ -193,4 +193,38 @@ public partial class InventoryTests
         Assert.That(sent, Is.EqualTo(new[] { (1L, (short)9) }));
         Assert.That(n.Player.RT.Errors, Is.Empty);
     }
+
+    [Test, GameData]
+    public void AWindowThatTakesDropsHearsWhichSlotWasDroppedOnIt()
+    {
+        Packs();
+        var (n, h, _) = LoadNative();
+        var (other, otherHost, _) = LoadNative();
+        bool otherInFront = true;
+        var stage = new UiStage();
+        stage.Add(h, () => (n.Player.MouseX, n.Player.MouseY), () => 0);
+        stage.Add(otherHost, () => (n.Player.MouseX, n.Player.MouseY), () => otherInFront ? 1 : -1);
+        n.Join(stage);
+        var heard = new List<string>();
+        stage.SetNativeDrops(n.Player, b => heard.Add("own " + b));
+        stage.SetNativeDrops(other.Player, heard.Add);
+        var (x, y) = SlotOnStage(n, 0);
+        void DragBy(double dx, double dy)
+        {
+            n.Player.MouseMove(x, y);
+            n.Player.MouseButton(true);
+            n.Player.MouseMove(x + 6, y);
+            n.Player.MouseMove(x + dx, y + dy);
+            n.Player.MouseButton(false);
+        }
+        DragBy(-30, -60);
+        Assert.That(heard, Is.EqualTo(new[] { "InventoryDialog.0" }), "a place that is no slot counts as well");
+        heard.Clear();
+        otherInFront = false;
+        DragBy(-30, -60);
+        Assert.That(heard, Is.Empty, "a window behind the frontmost one hears nothing, nor does the window the drag came from");
+        otherInFront = true;
+        DragBy(-2000, 0);
+        Assert.That(heard, Is.Empty, "let go beside every window");
+    }
 }
