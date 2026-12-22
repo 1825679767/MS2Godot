@@ -81,6 +81,28 @@ public class GuildHouseUpgradeDialogTests
         Assert.That(Rt.ToBoolean(c.Host.Get(c.Host.Child("m_upgradeButton"), "visible")), Is.False, "the guild's own house: no button");
     }
 
+    /// <summary>The guild's house changes while the dialog is open (CGuildManager::FUN_1413c39e0, guildmanager.cpp:2565 ->
+    /// FUN_140e39da0): the picked house is shown again, so its button goes when the guild now has it and comes when it has another. A
+    /// closed dialog does not follow.</summary>
+    [Test, GameData]
+    public void AnUpgradeWhileOpenShowsThePickedHouseAgain()
+    {
+        var b = Book(new List<IOutPacket>());
+        var (c, rt, _) = Open(b);
+        var button = c.Host.Child("m_upgradeButton");
+        bool Button() { c.Host.Player.Tick(); return Rt.ToBoolean(c.Host.Get(button, "visible")); }
+        var next = b.Houses.Keys().First(k => k.Level == 2);
+        c.Pick(next.Level, next.Theme);
+        Assert.That(Button(), Is.True, "a higher level can be bought");
+        b.Apply(new GuildMessage((byte)0x39) { Name = "Ma", HouseLevel = next.Level, HouseTheme = next.Theme });
+        Assert.That(Button(), Is.False, "the guild has it now");
+        b.Apply(new GuildMessage((byte)0x39) { Name = "Ma", HouseLevel = 1, HouseTheme = 1 });
+        Assert.That(Button(), Is.True);
+        Assert.That(rt.Errors, Is.Empty);
+        c.Close();
+        Assert.DoesNotThrow(() => b.Apply(new GuildMessage((byte)0x39) { Name = "Ma", HouseLevel = 1, HouseTheme = 1 }), "closed");
+    }
+
     /// <summary>Every guild house of the table (each level and theme) picked: its theme rows (FUN_140e3a910), its title from string
     /// table 0x36 and its facility names from 0x37 are there, the button shows for a higher level or another theme of the current
     /// level with the matching cost text, and nothing raises a runtime error.</summary>

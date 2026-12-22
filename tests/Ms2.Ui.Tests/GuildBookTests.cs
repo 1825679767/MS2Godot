@@ -762,9 +762,12 @@ public class GuildBookTests {
         var lines = new List<(string, int)>(); int house = 0, npc = 0;
         b.ChatLine += (t, ty) => lines.Add((t, ty));
         b.HouseRefresh += () => house++; b.NpcRefresh += () => npc++;
+        var upgrade = new List<(int, int, int)>();
+        b.HouseUpgradeRefresh += () => upgrade.Add((b.HouseLevel, b.HouseTheme, lines.Count));
         Assert.That((b.HouseLevel, b.HouseTheme), Is.EqualTo((1, 1)));
         b.Apply(new GuildMessage((byte)0x39) { Name = "bo", HouseLevel = 2, HouseTheme = 3 });
         Assert.That((b.HouseLevel, b.HouseTheme, house, npc), Is.EqualTo((2, 3, 1, 1)));
+        Assert.That(upgrade, Is.EqualTo(new[] { (2, 3, 0) }), "the upgrade dialog refreshes with the new house, before the line");
         Assert.That(lines.Count, Is.EqualTo(1));
         Assert.That(lines[0].Item2, Is.EqualTo(0xd));
         Assert.That(lines[0].Item1, Does.Contain("bo").And.Contain("54:9").And.Contain("2"));

@@ -117,6 +117,8 @@ public sealed class GuildBook
     public event Action HouseRefresh;
     /// <summary>The open guild dialog's FUN_141971ac0 (the npc part of the House page) after a guild npc was upgraded (modes 0x39, 0x3b).</summary>
     public event Action NpcRefresh;
+    /// <summary>The open house upgrade dialog's FUN_140e39da0 (0x4f2e) after the house was upgraded (mode 0x39, guildmanager.cpp:2566).</summary>
+    public event Action HouseUpgradeRefresh;
 
     /// <summary>The open guild dialog's UpdateStoragePage (uiguilddialog.cpp:2640) after a storage entry changed (mode 0x6e).</summary>
     public event Action StorageRefresh;
@@ -1125,12 +1127,13 @@ public sealed class GuildBook
             }
             case 0x39:
                 // FUN_1413c39e0 (@0x1413c39e0, guildmanager.cpp:2554): the house level and theme are set, the dialog's House page
-                // rebuilds its house part and its npc part, then (the house of that level and theme found) the line
-                // s_guild_notify_house_upgrade of the user, the level and the theme's name (string table 0x36), type 0xd.
-                // STILL-OPEN: UIGuildHouseUpgradeDialog (0x4f2e)'s FUN_140e39da0 refresh is not ported.
+                // rebuilds its house part and its npc part, the upgrade dialog shows its picked house again, then (the house of that
+                // level and theme found) the line s_guild_notify_house_upgrade of the user, the level and the theme's name (string
+                // table 0x36), type 0xd.
                 if (Info != null) { Info.HouseLevel = m.HouseLevel; Info.HouseTheme = m.HouseTheme; }
                 HouseRefresh?.Invoke();
                 NpcRefresh?.Invoke();
+                HouseUpgradeRefresh?.Invoke();
                 if (Houses?.Get(m.HouseLevel, m.HouseTheme) is { } house)
                     ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_house_upgrade"), m.Name, m.HouseLevel, StringTableText(0x36, house.StringKey)), 0xd);
                 break;
