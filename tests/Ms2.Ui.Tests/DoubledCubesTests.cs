@@ -258,7 +258,7 @@ public class DoubledCubesTests
         {
             if (!x.StartsWith("xblock/", StringComparison.OrdinalIgnoreCase) || !x.EndsWith(".xblock", StringComparison.OrdinalIgnoreCase)) continue;
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, Path.GetFileNameWithoutExtension(x)); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, Path.GetFileNameWithoutExtension(x), out map)) { continue; }
             var d = new DoubledCubes();
             int c0 = covered, k0 = kept, s0 = keptShape, b0 = keptBlend;
             var drawn = new Dictionary<Vec3, List<(FieldEntity E, Vec3 Min, Vec3 Max, bool Blend, CubeShape Shape)>>();

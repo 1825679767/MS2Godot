@@ -98,7 +98,7 @@ public class InteractObjectsDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { failed++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { failed++; continue; }
             maps++;
             var live = new LiveInteractObjects(new LiveInteractObjectsTests.Host(), table);
             live.Attach(map.Entities);
