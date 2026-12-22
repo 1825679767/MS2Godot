@@ -287,6 +287,20 @@ public class CharacterWindowTests
         Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointStop(2)" }), "the window closes while it is held");
     }
 
+    /// <summary>The game stood still for two seconds with the plus button down: no points were asked for in that time.</summary>
+    [Test]
+    public void AHeldPlusButtonAddsNoPointsForAStandstill()
+    {
+        var c = new Win();
+        c.W.MouseDown(PlusX, PlusY(0));
+        c.W.Advance(2.0);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointRepeat(1)" }));
+        c.W.Advance(0.04);
+        Assert.That(c.Take(), Is.Empty, "the next one is a whole interval away");
+        c.W.Advance(0.02);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointRepeat(1)" }));
+    }
+
     [TestCase(9, 25, 19, 200.0, 692.0)]
     [TestCase(8, 24, 18, 180.0, 672.0)]
     public void TheStatPageShowsTheLinesTheMovieHas(int first, int attack, int defense, double second, double third)

@@ -603,6 +603,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         bool plus = pressed.Part == CharacterSpot.StatPlus;
         while (repeatIn <= 0)
         {
+            if (plus) repeatIn = 0;     // one point a frame at most: a standstill of the game adds none
             if (hover == pressed)
             {
                 if (!plus) StepStats();
