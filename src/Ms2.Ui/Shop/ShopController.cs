@@ -347,6 +347,23 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     string search = "";     // m_strSearch
     object shop;            // m_spShop
     internal object Dialog => shop;
+
+    /// <summary>The window shown instead of the movie; set before the dialog loads.</summary>
+    public IShopWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host, Form) : base.FindEntity();
+
+    ShopForm Form => info.ShopType is >= 1 and <= 4 ? (ShopForm)info.ShopType : ShopForm.Plain;
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     PendingSelection selection = new() { Index = -1, Secondary = -1 };
     bool shopEnabled = true;
 
@@ -482,8 +499,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// <summary>RepurchaseAdded (@0x141afb320, uishopdialog.cpp:2004): appends a newly sold item to the buyback view.</summary>
     void RepurchaseAdded(Product p)
     {
-        if (group == 1 && shop != null && PopulateProduct(p, null) is { } row)
-            Host.Invoke(shop, "addItem", row);
+        if (group != 1 || shop == null || PopulateProduct(p, null) is not { } row) return;
+        if (Native != null) Native.AddProduct(Row(row));
+        else Host.Invoke(shop, "addItem", Host.Obj(row.ToArray()));
     }
 
     /// <summary>ReadRepurchaseRemoval (@0x141afa130, uishopdialog.cpp:1819): re-enables shop, removes product from group 1,
@@ -495,7 +513,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (group == 1 && shop != null)
         {
             int idx = selection.Secondary == 8 ? selection.Index : -1;
-            Host.Invoke(shop, "removeItem", serial, idx);
+            if (Native != null) Native.RemoveProduct(serial);
+            else Host.Invoke(shop, "removeItem", serial, idx);
         }
     }
 
@@ -552,8 +571,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     void UpdateProduct(Product p)
     {
         if (shop == null || p == null || group != 0) return;
-        if (PopulateProduct(p, ShopEvents.GivePoint(info.ShopId)) is { } row)
-            Host.Invoke(shop, "updateItem", selection.Index, row);
+        if (PopulateProduct(p, ShopEvents.GivePoint(info.ShopId)) is not { } row) return;
+        if (Native != null) Native.UpdateProduct(selection.Index, Row(row));
+        else Host.Invoke(shop, "updateItem", selection.Index, Host.Obj(row.ToArray()));
     }
 
     /// <summary>ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1834): re-enables shop; posts guild-storage notice when
@@ -585,7 +605,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         Sound?.Invoke("shop_reset");
         ResetProducts(0);
-        if (shop != null) Host.Invoke(shop, "requestItemList");
+        if (shop != null && Native == null) Host.Invoke(shop, "requestItemList");
     }
 
     /// <summary>ReadShopError (@0x141afa640, uishopdialog.cpp:1858): re-enables shop and shows the client's error notice or
@@ -703,7 +723,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// (ShopDialogProxy.alignment centres by the shop's panel size, 1 by 1 with no shop).</summary>
     public override void OnLoadCompleteBeforeBase()
     {
-        if (Host.Entity != null) shop = Host.Invoke(Host.Entity, "initShop", ShopMovieName(info.ShopType));
+        if (Host.Entity == null) return;
+        shop = Native != null ? Host.Entity : Host.Invoke(Host.Entity, "initShop", ShopMovieName(info.ShopType));
     }
 
     /// <summary>
@@ -724,6 +745,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     bool ShopBottomPastStage(double stageH)
     {
         if (shop == null || Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject entity) return false;
+        if (Native != null) return entity.y + Native.Bottom > stageH;
         if (Host.Get(shop, "m_panel") is not Ms2.Avm2.Flash.AsDisplayObject panel) return false;
         var r = panel.GetBounds(entity);
         if (r.IsEmpty) return false;
@@ -755,13 +777,18 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (icon.Length == 0) { icon = npc.ShopIcon ?? ""; if (icon.Length == 0) icon = npc.Icon ?? ""; }
             gender = npc.Gender == 1 ? "girl" : "boy";           // NpcDataCli::IsFemale (npcdatacli.cpp:231)
         }
+        if (Native != null)
+        {
+            StartNative(icon, gender);
+            return;
+        }
         var data = new List<(string, object)> { ("iconName", icon) };
         if (gender.Length > 0) data.Add(("strGender", gender));
         data.Add(("checkEnableItems", checkEnableItems));
         string title = ShopTitleText();
         data.Add(("title", title));
         data.Add(("dpTab", DataProvider(FillTabs())));
-        data.Add(("notice", info.ShopType == 3 ? Common("s_shop_text_notice_pssb") : ""));
+        data.Add(("notice", ShopNotice()));
         if (info.ShopType == 4)
         {
             // gachaUIType and the coin count with its payment icon tag (uishopdialog.cpp:865-869)
@@ -774,8 +801,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         OpenAvatar();
         if (info.ShopType == 3) Host.Invoke(shop, "alignTopButtons");   // bAlignTop, uishopdialog.cpp:908-910
         UpdateMoney();
-        var reset = new List<(string, object)> { ("resetEnable", info.ResetEnable && info.ResetType != 99) };
-        reset.Add(("resetNotice", info.ResetByAccount ? Common("s_shop_notice_reset_by_account") : ""));
+        var reset = new List<(string, object)> { ("resetEnable", ResetShown) };
+        reset.Add(("resetNotice", ResetNotice()));
         bool visible = !info.HideReset;
         reset.Add(("resetButtonVisible", visible));
         if (visible)
@@ -784,6 +811,42 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (resetPrice != info.ResetPrice) reset.Add(("resetPriceOrgText", Number(info.ResetPrice)));
         }
         Host.Invoke(shop, "setResetItemData", Host.Obj(reset.ToArray()));
+        ShowFirstList();
+    }
+
+    /// <summary><see cref="OnLoadComplete"/>'s steps on a window that is not the movie.</summary>
+    void StartNative(string icon, string gender)
+    {
+        bool gacha = info.ShopType == 4;
+        Native.Start(new ShopStart(Form, ShopTitleText(), icon, gender, checkEnableItems, TabButtons(), ShopNotice(),
+            gacha ? (int)Model.Tables.GachaBoxes.UiByShopId(info.ShopId) : 0));
+        if (gacha) UpdateGachaCoin();
+        if (info.ShopType == 1 && gender.Length > 0)
+        {
+            talk = Native;
+            SetTalk(GetTalk(info.ShopId, true));
+        }
+        Native.SetWebGuide(info.ShopType == 3 && HasWebGuide());
+        OpenAvatar();
+        UpdateMoney();
+        // without a restock there is nothing to press (the movie leaves the button standing over a shop without the bar)
+        bool button = !info.HideReset && ResetShown;
+        Native.SetReset(new ShopResetLine(ResetShown, ResetNotice(), button,
+            button ? PriceText(info.ResetCurrency, info.ResetCurrencyItem, resetPrice, "") : "",
+            button && resetPrice != info.ResetPrice ? Number(info.ResetPrice) : ""));
+        ShowFirstList();
+    }
+
+    bool ResetShown => info.ResetEnable && info.ResetType != 99;
+    string ShopNotice() => info.ShopType == 3 ? Common("s_shop_text_notice_pssb") : "";
+    string ResetNotice() => info.ResetByAccount ? Common("s_shop_notice_reset_by_account") : "";
+
+    /// <summary>The web guide button of a window that is not the movie.</summary>
+    public void OpenGuide() => OpenWebGuide();
+
+    /// <summary>The end of <see cref="OnLoadComplete"/>: the countdown, the group's list, the ready flag and the guide's trigger.</summary>
+    void ShowFirstList()
+    {
         UpdateSerial(info.ResetTime);
         SetTab(group, true);
         ready = true;
@@ -797,7 +860,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     public override void Close()
     {
-        if (shop != null && Preview != null) Host.Invoke(shop, "unloadRenderTarget");
+        if (shop != null && Preview != null) { if (Native != null) Native.ShowAvatar(false); else Host.Invoke(shop, "unloadRenderTarget"); }
         CloseAvatar();
         base.Close();
         Purchases.ShopClosed();                                                          // OnDialogClosed(0x4e3b): a shop run ends
@@ -850,6 +913,12 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public bool OnEnterKey()
     {
         if (IsClosed || shop == null) return false;
+        if (Native != null)
+        {
+            if (!Native.SearchFocused) return false;
+            Search(Native.SearchText);
+            return true;
+        }
         var input = Host.Child("m_inputSearch", shop);
         if (input == null) return false;
         if (!Rt.ToBoolean(Host.Get(input, "focused"))) return false;
@@ -952,7 +1021,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (now == 0 || info.ResetType == 99) return false;
         if (info.ResetTime < now)
         {
-            Host.Invoke(shop, "endTime");
+            if (Native != null) Native.EndTimer(); else Host.Invoke(shop, "endTime");
             ResetProducts(0);
             Send?.Invoke(new ShopRequestListRequest());
             Request?.Invoke("list", Array.Empty<object>());
@@ -984,6 +1053,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         shopEnabled = on;
         if (shop == null) return;
+        if (Native != null) { Native.SetEnabled(on); return; }
         Host.Set(shop, "mouseChildren", on);
         Host.Set(shop, "mouseEnabled", on);
     }
@@ -999,11 +1069,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     // ---- tabs and categories ---------------------------------------------------------------------------------------
 
     /// <summary>FillTabs (@0x141afbe30): purchase; buy back unless the shop only sells; new items with the new tab.</summary>
-    List<object> FillTabs()
+    List<object> FillTabs() => TabButtons().ConvertAll(t => (object)FillTab(t.Group, t.Label, t.Tooltip));
+
+    List<ShopTabButton> TabButtons()
     {
-        var list = new List<object> { FillTab(0, "$s_shop_purchase", "$s_tooltip_shop_tab_purchase") };
-        if (!info.SellOnly) list.Add(FillTab(1, "$s_shop_repurchase", "$s_tooltip_shop_tab_repurchase"));
-        if (info.HasNewTab) list.Add(FillTab(2, "$s_shop_new_items", "$s_tooltip_shop_tab_new_items"));
+        var list = new List<ShopTabButton> { new(0, "$s_shop_purchase", "$s_tooltip_shop_tab_purchase") };
+        if (!info.SellOnly) list.Add(new(1, "$s_shop_repurchase", "$s_tooltip_shop_tab_repurchase"));
+        if (info.HasNewTab) list.Add(new(2, "$s_shop_new_items", "$s_tooltip_shop_tab_new_items"));
         return list;
     }
 
@@ -1079,6 +1151,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     void BuildCategoryList(List<TabRow> list)
     {
+        if (Native != null)
+        {
+            Native.SetCategories(list.ConvertAll(r => new ShopCategoryRow(Model.Tables.CategoryName(r.Tab.NameId), r.Depth, r.Tab.AlwaysOpen)));
+            return;
+        }
         var rows = new List<object>();
         int maxDepth = 0;
         for (int i = 0; i < list.Count; i++)
@@ -1122,7 +1199,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     public void RefreshItems(string text)
     {
-        var rows = new List<object>();
+        var rows = new List<List<(string, object)>>();
         var ev = ShopEvents.GivePoint(info.ShopId);
         var list = tabs[group];
         if (group == 0 && category >= 0)
@@ -1154,13 +1231,21 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             FillNewProducts(rows, text, ev);
         }
-        if (shop != null) Host.Invoke(shop, "buildShopList", DataProvider(rows), info.Shuffle);
+        if (Native != null && shop != null) Native.SetProducts(rows.ConvertAll(Row), info.Shuffle);
+        else if (shop != null) Host.Invoke(shop, "buildShopList", DataProvider(rows.ConvertAll(r => (object)Host.Obj(r.ToArray()))), info.Shuffle);
         search = text;
+    }
+
+    static ShopRow Row(List<(string, object)> members)
+    {
+        var row = new ShopRow(0, 0, 0, members);
+        return row with { Kind = Whole("productType"), Serial = Whole("serialID"), ItemId = (uint)Whole("itemID") };
+        int Whole(string name) => row[name] is { } v ? ToInt(v) : 0;
     }
 
     /// <summary>FillNewProducts (@0x141afc9d0, uishopdialog.cpp:2264): requests group 2 via Outbound 0x28 mode 13 until
     /// complete, then populates new-tab rows (PopulateNewProduct :3039).</summary>
-    void FillNewProducts(List<object> rows, string text, NpcShopGivePoint ev)
+    void FillNewProducts(List<List<(string, object)>> rows, string text, NpcShopGivePoint ev)
     {
         if (!info.HasNewTab) return;
         if (!newComplete)
@@ -1182,14 +1267,14 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>PopulateNewProduct (@0x141b01e90, uishopdialog.cpp:3039): row for CNpcShopProductNewCli (productType 2).</summary>
-    AsObject PopulateNewProduct(Product p, NpcShopGivePoint ev)
+    List<(string, object)> PopulateNewProduct(Product p, NpcShopGivePoint ev)
     {
         if (p?.Item?.Data == null) return null;
         var item = p.Item;
         var data = item.Data;
         var r = p.Record;
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return Host.Obj(slot.ToArray());
+        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return slot;
         slot.Add(("serialID", r.Serial));
         int at = slot.FindIndex(m => m.Item1 == "itemCount");
         if (at >= 0) slot[at] = ("itemCount", ""); else slot.Add(("itemCount", ""));
@@ -1200,7 +1285,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         slot.Add(("bgFrame", BackgroundFrame(r.Label, ev)));
-        return Host.Obj(slot.ToArray());
+        return slot;
     }
 
     /// <summary>RefreshCategories (@0x141aff1c0, uishopdialog.cpp:2700): for gacha shops, collects MainItem entries in the
@@ -1218,7 +1303,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         PreviewMainItemsNow(main);
         PreviewMainItems?.Invoke(main);
-        if (shop != null) Host.Invoke(shop, "visibleMainItem", main.Count > 0);
+        if (Native != null) Native.SetMainItemsButton(main.Count > 0);
+        else if (shop != null) Host.Invoke(shop, "visibleMainItem", main.Count > 0);
     }
 
     static readonly Random shuffleRandom = new();
@@ -1246,7 +1332,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// soldOut, displayOrder, meratItem, premiumSlotBG, saleTag, bgFrame, the requirements the player does not meet
     /// (<see cref="SetRequirements"/>), serialID, itemID, productType, givePointText (SetProductPoints), showRecipe and showPreview.
     /// </summary>
-    AsObject PopulateProduct(Product p, NpcShopGivePoint ev)
+    List<(string, object)> PopulateProduct(Product p, NpcShopGivePoint ev)
     {
         if (p?.Item?.Data == null) return null;
         var item = p.Item;
@@ -1259,7 +1345,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (Model.HasLocalPlayer && !data.IsJobRecommended(Pc.JobGroup)) return null;
         }
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return Host.Obj(slot.ToArray());
+        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return slot;
         // the slot's itemCount set again (SetMember on an existing member keeps its place): GetStackCount as text (FUN_140719630)
         var count = ("itemCount", (object)StackCount(p).ToString(CultureInfo.InvariantCulture));
         int at = slot.FindIndex(m => m.Item1 == "itemCount");
@@ -1292,7 +1378,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (ev != null) SetProductPoints(slot, ev, r);
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
-        return Host.Obj(slot.ToArray());
+        return slot;
     }
 
     /// <summary>The requirement members of a product row (uishopdialog.cpp:2916-2955), each only when the player does not meet it:
@@ -1540,7 +1626,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// the price (and discount) when they differ, saleTag, soldOut, displayOrder, meratItem, serialID, itemID, productType,
     /// showRecipe, showPreview, level, the star point text and the requirement of an achievement not yet reached.
     /// </summary>
-    AsObject PopulateMerat(MeratItem m)
+    List<(string, object)> PopulateMerat(MeratItem m)
     {
         var prem = m?.Product;
         if (prem == null) return null;
@@ -1554,7 +1640,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (Model.HasLocalPlayer && !data.IsJobRecommended(Pc.JobGroup)) return null;
         }
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return Host.Obj(slot.ToArray());
+        if (!ItemSlot.Build(slot, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return slot;
         int count = data.IsStackable ? prem.ItemCount : 0;                                  // GetB0(0)
         int at = slot.FindIndex(x => x.Item1 == "itemCount");
         if (at >= 0) slot[at] = ("itemCount", count); else slot.Add(("itemCount", count));
@@ -1583,7 +1669,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (star.Length > 0) slot.Add(("starPoint", star));
         if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
             slot.Add(("requireAchieve", TaggedAchieveTitle(prem.AchieveId, prem.AchieveGrade, Common(0x308))));
-        return Host.Obj(slot.ToArray());
+        return slot;
     }
 
     /// <summary>GetStackCount (@0x141b04700): a stackable item's count (the bundle), else 0.</summary>
@@ -1673,7 +1759,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         ulong left = 0;
         if (now > 0 && resetTime > now) left = (ulong)(resetTime - now);
         if ((long)left > interval) left = interval;
-        Host.Invoke(shop, "updateTimer", Host.ToAs((uint)left), Host.ToAs(interval));
+        if (Native != null) Native.SetTimer((uint)left, interval);
+        else Host.Invoke(shop, "updateTimer", Host.ToAs((uint)left), Host.ToAs(interval));
     }
 
     /// <summary>RefreshResetPrice (@0x141afd5d0): updateResetData(shown, price, original price when discounted).</summary>
@@ -1688,7 +1775,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (resetPrice != info.ResetPrice) original = Number(info.ResetPrice);
             price = PriceText(info.ResetCurrency, info.ResetCurrencyItem, resetPrice, "");
         }
-        Host.Invoke(shop, "updateResetData", show, price, original);
+        if (Native != null) Native.SetResetPrice(show, price, original);
+        else Host.Invoke(shop, "updateResetData", show, price, original);
     }
 
     /// <summary>The dialog's title (uishopdialog.cpp:836-850): the shop's title row, else by type the star shop's, the gacha shop's
@@ -1724,6 +1812,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     internal object GachaCoinValue()
     {
+        if (Native != null) return Native.OwnCoinIcon ? ((uint)ItemCountOfCoin()).ToString(CultureInfo.InvariantCulture) : GachaCoinAmount();
         switch (shop == null ? null : Host.ParamType(shop, "gachaCoinAmount", 0))
         {
             case "int": return ItemCountOfCoin();
@@ -1740,7 +1829,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public void UpdateGachaCoin()
     {
         if (shop == null || info.ShopType != 4) return;
-        Host.Invoke(shop, "gachaCoinAmount", GachaCoinValue());
+        if (Native != null) Native.SetCoins((string)GachaCoinValue());
+        else Host.Invoke(shop, "gachaCoinAmount", GachaCoinValue());
     }
 
     /// <summary>
@@ -1800,6 +1890,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     void SetTalk(string text)
     {
         if (talk == null) return;
+        if (Native != null) { Native.SetTalk(text); return; }
         Host.Set(talk, "htmlText", text);
     }
 
@@ -1920,7 +2011,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                         float x = 0f, y = 0f;
                         if (shop != null)
                         {
-                            x = (float)Rt.ToNumber(Host.Get(shop, "x")) + (float)Math.Ceiling(Rt.ToNumber(Host.Get(shop, "width")));
+                            x = (float)Rt.ToNumber(Host.Get(shop, "x")) + (float)Math.Ceiling(Native?.Right ?? Rt.ToNumber(Host.Get(shop, "width")));
                             y = (float)Rt.ToNumber(Host.Get(shop, "y"));
                         }
                         // GetInteriorPreviewDialog(0x4ee3)->FUN_140f4ce70: the dialog opens itself (InteriorPreviewDialogController.PreviewAt)
@@ -2604,6 +2695,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (text.Length > 0 && BanText?.Invoke(text) != null)
         {
             ShowSimpleBox(Common(0x8b7));
+            if (Native != null) { Native.ClearSearch(); return; }
             if (shop != null && Host?.Child("m_inputSearch", shop) is { } input)
                 Host.Set(input, "text", "");
             return;
@@ -2614,7 +2706,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// <summary>SelectTab (@0x141afef80): setNew(group, new).</summary>
     void SetNew(int g, bool on)
     {
-        if (shop != null) Host.Invoke(shop, "setNew", g, on);
+        if (Native != null) Native.SetNew(g, on);
+        else if (shop != null) Host.Invoke(shop, "setNew", g, on);
     }
 
     // ---- tooltips --------------------------------------------------------------------------------------------------
