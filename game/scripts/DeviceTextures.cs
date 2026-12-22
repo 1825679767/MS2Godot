@@ -113,7 +113,7 @@ public static class DeviceTextures
         Task.Run(() =>
         {
             try { store.Value.Write(key, t); }
-            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { EngineCalls.WarnOnce("texture store", "texture store: " + e.Message); }
+            catch (Exception e) { EngineCalls.WarnOnce("texture store", "texture store: a texture is not kept, " + e.Message); }   // nobody waits for this task: any error ends here
             finally { Interlocked.Add(ref pending, -t.Bytes.Length); }
         });
     }
