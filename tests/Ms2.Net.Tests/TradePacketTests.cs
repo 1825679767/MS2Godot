@@ -89,7 +89,7 @@ public class TradePacketTests {
             (1, w => { w.WriteByte(0); w.WriteUnicodeString("a"); w.WriteInt(1); w.WriteInt(1); }),
             (2, _ => { }), (4, w => w.WriteUnicodeString("a")), (5, w => w.WriteLong(1)), (6, w => w.WriteByte(1)),
             (8, w => { }), (9, w => { w.WriteByte(1); w.WriteInt(1); w.WriteLong(1); }), (10, w => { w.WriteByte(1); w.WriteLong(1); }),
-            (11, w => w.WriteByte(1)), (12, w => w.WriteByte(1)), (13, _ => { }), (14, _ => { }),
+            (11, w => w.WriteByte(1)), (12, w => w.WriteByte(1)), (14, _ => { }),
         };
         foreach (var (c, body) in codes) {
             Action<ByteWriter> write = c == 8 ? w => Item8(w, 20000001, true) : w => { w.WriteByte(c); body(w); };
@@ -104,6 +104,12 @@ public class TradePacketTests {
         } finally { ItemReader.Known = keep; }
         Assert.That(TradeMessage.Read(R(w => { w.WriteByte(0x30); w.WriteByte(0); })).Code, Is.EqualTo((byte)0x30), "another code is not read on");
     }
+
+    /// <summary>The server sends code 13 with the side as one more byte; the client's handler reads nothing (trademanagerex_1.cpp:654).</summary>
+    [TestCase((byte)0)]
+    [TestCase((byte)1)]
+    public void TheCompletedCodeLeavesTheSideByteUnread(byte side) =>
+        Assert.That(TradeMessage.Read(R(w => { w.WriteByte(13); w.WriteByte(side); })), Is.EqualTo(new TradeMessage(13)));
 
     [Test]
     public void MesoChecksItsEnd() {
