@@ -596,19 +596,21 @@ public partial class WorldMapTests
     /// scales) at the smallest, a middle and the open scale: after every frame, before the controller's per-frame pass,
     /// the layers share this scale's offset inside its bounds, every mask covers the view rectangle, and the fortress's
     /// point is where tracingSkyFortress puts it at scale 1 (clamped at the bounds) from the first timer tick on.
+    /// The fortress draws its place and heading while it is made (SkyFortress.create), so the seed is there from the load on;
+    /// seed 3 flies straight down, its x never changes.
     /// </summary>
-    [TestCase(0)]
-    [TestCase(WorldMapZoom.Steps / 2)]
-    [TestCase(WorldMapZoom.Steps)]
+    [TestCase(0, 12345u)]
+    [TestCase(WorldMapZoom.Steps / 2, 12345u)]
+    [TestCase(WorldMapZoom.Steps, 12345u)]
+    [TestCase(WorldMapZoom.Steps, 3u)]
     [GameData]
-    public void SkyFortressTracingStaysOnItsPointAndMask(int step)
+    public void SkyFortressTracingStaysOnItsPointAndMask(int step, uint seed)
     {
         Packs();
         var sky = table.Worlds.SelectMany(w => w.Value).FirstOrDefault(t => t.TileType == 1);
         Assert.That(sky, Is.Not.Null, "a sky fortress tile");
         var home = table.WorldTiles(sky.World).First(t => t.TileType == 0 && t.FieldId != 0);
-        var (h, c, rt) = Load(fieldId: home.FieldId, setup: k => k.QuestRewarded = _ => true);
-        rt.Random = new AsRandom(12345);      // the fortress draws its route: some routes hardly move in 40 frames
+        var (h, c, rt) = Load(fieldId: home.FieldId, setup: k => k.QuestRewarded = _ => true, random: new AsRandom(seed));
         var p = h.Player;
         var z = c.Zoom;
         var e = (AsDisplayObject)h.Entity;
@@ -626,13 +628,13 @@ public partial class WorldMapTests
         double w = Rt.ToNumber(h.Get(e, "m_mapWidth")), ht = Rt.ToNumber(h.Get(e, "m_mapHeight"));
         var layers = ZoomLayers.Select(n => Layer(h, n)).ToArray();
         int frames = 0, badMask = 0, badPoint = 0, centred = 0, moves = 0;
-        double worstMask = 0, worstPoint = 0, lastX = fortress.x;
+        double worstMask = 0, worstPoint = 0, lastX = fortress.x, lastY = fortress.y;
         string firstBad = null;
         for (int i = 0; i < 40; i++)
         {
             p.Tick();       // the timer fires inside; the controller's per-frame pass has not run yet
             frames++;
-            if (fortress.x != lastX) { moves++; lastX = fortress.x; }
+            if (fortress.x != lastX || fortress.y != lastY) { moves++; lastX = fortress.x; lastY = fortress.y; }
             double x = layers[0].x, y = layers[0].y;
             bool maskOk = true;
             foreach (var l in layers)
