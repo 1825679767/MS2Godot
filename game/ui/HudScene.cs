@@ -6232,7 +6232,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inventory.Tabs.Count; i++)
             if (view.Used(inventory.Tabs[i].Tab) > 0)
             {
-                inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", i);
+                inventory.ShowTab(inventory.Tabs[i].Tab);
                 return true;
             }
         return false;

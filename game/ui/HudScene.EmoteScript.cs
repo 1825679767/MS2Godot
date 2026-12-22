@@ -99,7 +99,7 @@ public partial class HudScene
             for (int i = 0; i < cells.Count; i++)
             {
                 if (cells[i].Empty || cells[i].ItemId != itemId) continue;
-                inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", t);
+                inventory.ShowTab(inventory.Tabs[t].Tab);
                 if (view.Tab != inventory.Tabs[t].Tab || !inventory.IsDragSlot(Ms2.Ui.Hud.InventoryController.SlotName(i)))
                 {
                     UseItemWhy = $"tab {inventory.Tabs[t].Tab} (index {t}) cell {i}: shown tab {view.Tab}, drag slot {inventory.IsDragSlot(Ms2.Ui.Hud.InventoryController.SlotName(i))}";
