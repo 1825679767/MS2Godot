@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/skill_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --job SUBJOB, --level N,
-/// --shot-dir DIR, --layout, --strings, --more, --options): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
+/// --shot-dir DIR, --layout, --strings, --more, --options, --pad): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
 /// open to learn, refused by the level, full, changed by the server, passive), three tabs and both trees, driven with real mouse
 /// events. The same steps run in either window, each leaving a shot, so two runs give the pictures to compare. --layout prints
 /// where the original window's display list has its parts, --strings only the window's texts in the string table. Every call the
@@ -279,6 +279,7 @@ public partial class SkillWindowDriver : Node
         await Click(At(100, 310)); await Seconds(1.2); Move(new Vector2(3, 3)); await Seconds(0.6); await Shot("rank-2");
         if (layout) PrintLayout((AsDisplayObject)Dialog.Host.Entity, "", 2);
         if (args.Contains("--more")) await More(up, shown.FirstOrDefault(s => s.Learned && !s.Changed && model.Tables.Skills.GetSkillData(s.Id) is { IsPassive: false } && s.Id != up?.Id));
+        if (args.Contains("--pad")) await Pad(up);
         GD.Print("skill window: movie errors: " + string.Join("; ", Dialog.Host.Player.RT.Errors.Take(5)));
     }
 
@@ -304,5 +305,56 @@ public partial class SkillWindowDriver : Node
         Move(At(98, 76)); await Frames(2);
         for (int i = 0; i < 2; i++) { Button(MouseButton.Left, true); await Frames(1); Button(MouseButton.Left, false); await Frames(1); }
         await Seconds(0.5); await Shot("tab-twice");
+    }
+
+    /// <summary>--pad: the select button turns the pad's cursor mode on, the left stick moves the cursor onto a plus button and A
+    /// presses it. The pad is a connect signal and its events, no device.</summary>
+    async Task Pad(JobSkill up)
+    {
+        if (up == null) { Check(false, "no skill to raise with the pad"); return; }
+        await Click(At(98, 76)); await Seconds(0.6);
+        await Click(At(100, 180)); await Seconds(1.2);
+        bool use = GameOptions.GamePad.Use;
+        GameOptions.GamePad.Use = true;
+        Input.Singleton.EmitSignal(Input.SignalName.JoyConnectionChanged, 0, true);
+        await Frames(4);
+        try
+        {
+            await PadPress(JoyButton.Back);
+            Check(PadInput.Shared.CursorMode, "the select button turns the cursor mode on");
+            var plus = SkillAt(up, 76, 94);
+            Move(plus - new Vector2(90, 0)); await Frames(4);
+            for (int i = 0; i < 400 && plus.X - GetViewport().GetMousePosition().X > 3; i++)
+            {
+                PadStick(plus.X - GetViewport().GetMousePosition().X > 40 ? 0.8f : 0.45f);
+                await Frames(1);
+            }
+            PadStick(0); await Seconds(0.4); await Shot("pad-over");
+            float off = GetViewport().GetMousePosition().X - plus.X;
+            Check(Math.Abs(off) < 10, $"the stick moves the cursor onto the plus button ({off:0.#} px off)");
+            int before = LevelOf(up.Id);
+            await PadPress(JoyButton.A);
+            await Shot("pad-raised");
+            Check(LevelOf(up.Id) == before + 1, $"the pad's A raises the skill by one ({before} -> {LevelOf(up.Id)})");
+            await PadPress(JoyButton.Back);
+            Check(!PadInput.Shared.CursorMode, "the select button turns the cursor mode off");
+        }
+        finally
+        {
+            PadStick(0);
+            GameOptions.GamePad.Use = use;
+            Input.Singleton.EmitSignal(Input.SignalName.JoyConnectionChanged, 0, false);
+        }
+    }
+
+    static void PadStick(float x) => Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftX, AxisValue = x });
+
+    async Task PadPress(JoyButton b)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = b, Pressed = down, Pressure = down ? 1f : 0f });
+            await Frames(5);
+        }
     }
 }
