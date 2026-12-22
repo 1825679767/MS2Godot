@@ -271,6 +271,29 @@ public partial class BagWindowDriver : Node
         Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
     }
 
+    /// <summary>A name longer than its row is cut at the row's text field, as the movie's field cuts it.</summary>
+    async Task CheckLongName()
+    {
+        typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+        Move(new Vector2(5, 5));
+        await Seconds(1);
+        var canvas = typeof(As3View).GetField("NativeContent", Private)!.GetValue(Field<MovieDialog>("inventoryMovie").View);
+        IBagWindow win = (BagWindow)canvas!.GetType().GetField("win", Private)!.GetValue(canvas)!;
+        async Task<(byte[] Name, byte[] Past)> With(string name)
+        {
+            win.SetCandidates(new[] { name });
+            await Seconds(0.2);
+            return (await Pixels(BagWindow.CandidateX + 5, BagWindow.CandidateY, 300, BagWindow.CandidateHeight),
+                await Pixels(BagWindow.CandidateX + BagWindow.CandidateWidth + 2, BagWindow.CandidateY, 60, BagWindow.CandidateHeight));
+        }
+        var brief = await With("mmm");
+        var full = await With(new string('m', 90));
+        await Shot("long-name");
+        Check(!brief.Name.SequenceEqual(full.Name), "the long name shows in its row");
+        Check(brief.Past.SequenceEqual(full.Past), "a long name ends at its row's field");
+        Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
+    }
+
     async Task Run()
     {
         await Frames(3);
@@ -387,7 +410,7 @@ public partial class BagWindowDriver : Node
         Check(Field<MovieDialog>("inventoryMovie") == null, "the close button closes the window");
         GD.Print("bag window: asked " + string.Join(", ", asked));
 
-        if (!Settings.OriginalInventory) await CheckFontChange();
+        if (!Settings.OriginalInventory) { await CheckLongName(); await CheckFontChange(); }
 
         // the option row "Original inventory window" counts from the next open, either way round
         bool original = Settings.OriginalInventory;

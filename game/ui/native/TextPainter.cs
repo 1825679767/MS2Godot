@@ -16,6 +16,9 @@ public sealed class PaintStyle
     public readonly Color ShadowColor;
     public readonly float Blur, Strength;
     public readonly Vector2 ShadowOffset;
+    /// <summary>How much larger than the movie's the text size option made it. A larger text that is wider than its field is
+    /// drawn smaller again, at the least at the movie's size.</summary>
+    public readonly float Grown = 1;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
@@ -38,15 +41,18 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float size)
+    PaintStyle(PaintStyle from, Color color, float grown)
     {
+        float size = from.Size / from.Grown * grown;
+        Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
         Color = color;
     }
 
-    public PaintStyle With(Color color) => new(this, color, Size);
-    public PaintStyle Sized(float size) => new(this, Color, size);
+    public PaintStyle With(Color color) => new(this, color, Grown);
+    /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
+    public PaintStyle Sized(float grown) => new(this, Color, grown);
 }
 
 /// <summary>
@@ -96,14 +102,14 @@ public sealed class TextPainter
     {
         Run run;
         Lines lines = null;
+        // another font may have been chosen since, also while no window was open
+        if (fontRevision != Settings.UiFontRevision) { fontRevision = Settings.UiFontRevision; Clear(); }
         foreach (var l in fonts) if (l.Ramp == ramp && l.FontClass == fontClass) lines = l;
         if (lines != null && lines.Runs.TryGetValue(text, out run)) return run;
         if (kept >= MaxRuns) { Clear(); lines = null; }
         if (lines == null) fonts.Add(lines = new Lines { FontClass = fontClass, Ramp = ramp });
         run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
         using (var line = new TextLine())
-        // another font may have been chosen since, also while no window was open
-        if (fontRevision != Settings.UiFontRevision) { fontRevision = Settings.UiFontRevision; Clear(); }
         {
             line.AddString(text, font, ramp);
             run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
@@ -116,7 +122,9 @@ public sealed class TextPainter
     /// <summary>
     /// Draws <paramref name="text"/> into the field box <paramref name="field"/> (the canvas item's units), placed with
     /// <paramref name="scale"/>. A placement that is not square stretches the box, not the glyphs, as the client's text
-    /// does. <paramref name="start"/> is the box's corner in the field's own units. <paramref name="pages"/> takes the shadow pages used, which must live as long as the drawing.
+    /// does. <paramref name="start"/> is the box's corner in the field's own units. <paramref name="pages"/> takes the shadow
+    /// pages used, which must live as long as the drawing. A text that does not fit (<see cref="Fits"/>) runs out of its box:
+    /// the caller gives it a canvas item that cuts it at <see cref="TextRect"/>.
     /// </summary>
     public void Draw(Rid ci, PaintStyle style, string text, Rect2 field, Vector2 start, Vector2 scale, Color color, List<Texture2D> pages)
     {
@@ -130,13 +138,18 @@ public sealed class TextPainter
         // the engine puts a label on whole units of its parent, so the movie's text stands off its exact place by that rounding;
         // a centred text has the whole field, the others start inside its gutter
         float gutter = style.Align == HorizontalAlignment.Center ? 0 : Gutter;
+        float shrink = Shrink(style, run.Width * k, field, scale);
+        k *= shrink;
         float inner = field.Size.X - 2 * gutter * scale.X, x = field.Position.X + (MathF.Floor(start.X + gutter + 0.5f) - start.X) * scale.X;
         // whole raster pixels, as the label the movie's field draws with places its line
         int slack = (int)(inner / k - run.Width);
         if (style.Align == HorizontalAlignment.Center) x += Math.Max(0, slack / 2) * k;   // a text wider than its field starts at its left edge
         else if (style.Align == HorizontalAlignment.Right) x += slack * k;
-        float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - run.Baseline * k / scale.Y;
-        float y = field.Position.Y + (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + run.Baseline * k;
+        float baseline = run.Baseline * k / shrink;
+        float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - baseline / scale.Y;
+        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline;
+        // a text made smaller again shrinks towards the corner its field's text starts at
+        y = field.Position.Y + Gutter * scale.Y + (y - Gutter * scale.Y) * shrink;
         var ts = TextServerManager.GetPrimaryInterface();
         RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(k, 0), new Vector2(0, k), new Vector2(x, y)));
         if (style.Shadow && style.ShadowColor.A > 0)
@@ -147,6 +160,25 @@ public sealed class TextPainter
         }
         Face(ts, ci, run, ramp, Vector2.Zero, color);
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
+    }
+
+    /// <summary>The factor a text of <paramref name="width"/> is drawn smaller by, see <see cref="PaintStyle.Grown"/>.</summary>
+    static float Shrink(PaintStyle style, float width, Rect2 field, Vector2 scale)
+    {
+        float inner = field.Size.X - 2 * Gutter * scale.X;
+        return style.Grown <= 1 || width <= inner ? 1 : Math.Max(inner / width, 1 / style.Grown);
+    }
+
+    /// <summary>The part of a field's box its text shows in: the box less its gutters.</summary>
+    public static Rect2 TextRect(Rect2 field, Vector2 scale) => new(field.Position + Gutter * scale, field.Size - 2 * Gutter * scale);
+
+    /// <summary>True when the text, at the size it is drawn, is not wider or higher than its field, so that it need not be cut
+    /// (<see cref="TextClip.Fits"/>).</summary>
+    public bool Fits(PaintStyle style, string text, Rect2 field, Vector2 scale)
+    {
+        float width = Width(style, text, scale.Y), shrink = Shrink(style, width, field, scale);
+        var room = TextRect(field, scale).Size;
+        return width * shrink <= room.X + 0.01f && assets.LineRatios(style.FontClass).Height * style.Size * scale.Y * shrink <= room.Y + 0.01f;
     }
 
     /// <summary>The width a text takes in a field placed with <paramref name="scaleY"/>, in the canvas item's units.</summary>

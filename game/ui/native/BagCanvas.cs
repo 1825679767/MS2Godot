@@ -33,7 +33,36 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     {
         public Rid Id;
         public readonly List<Texture2D> Pages = new();
-        public void Clear() { RenderingServer.CanvasItemClear(Id); Pages.Clear(); }
+        readonly List<Rid> cuts = new();
+        int cutsUsed;
+
+        public void Clear()
+        {
+            RenderingServer.CanvasItemClear(Id);
+            for (int i = 0; i < cutsUsed; i++) RenderingServer.CanvasItemClear(cuts[i]);
+            cutsUsed = 0;
+            Pages.Clear();
+        }
+
+        /// <summary>A canvas item over this layer that shows only what lies in <paramref name="rect"/>, until the next Clear.</summary>
+        public Rid Cut(Rect2 rect)
+        {
+            if (cutsUsed == cuts.Count)
+            {
+                var id = RenderingServer.CanvasItemCreate();
+                RenderingServer.CanvasItemSetParent(id, Id);
+                cuts.Add(id);
+            }
+            RenderingServer.CanvasItemSetCustomRect(cuts[cutsUsed], true, rect);
+            RenderingServer.CanvasItemSetClip(cuts[cutsUsed], true);      // clearing an item takes its clip away
+            return cuts[cutsUsed++];
+        }
+
+        public void Free()
+        {
+            foreach (var id in cuts) RenderingServer.FreeRid(id);
+            RenderingServer.FreeRid(Id);
+        }
     }
 
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
@@ -127,7 +156,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     {
         if (win != null && win.Changed == Wake) win.Changed = null;
         art?.EndReads();
-        foreach (var l in layers) RenderingServer.FreeRid(l.Id);
+        foreach (var l in layers) l.Free();
         layers.Clear();
         running.Clear();
         add?.Dispose();
@@ -135,6 +164,16 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     }
 
     void Wake() => SetProcess(true);
+
+    /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
+    public void TextChanged()
+    {
+        if (!filled) return;
+        textPercent = Settings.TextSize;
+        grown.Clear();
+        text.SetScale(ScreenScale());
+        win.MarkAll();
+    }
 
     float ScreenScale()
     {
@@ -158,16 +197,6 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     const int TabLayers = 20;
     int tabLayerAt;
-
-    /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
-    public void TextChanged()
-    {
-        if (!filled) return;
-        textPercent = Settings.TextSize;
-        grown.Clear();
-        text.SetScale(ScreenScale());
-        win.MarkAll();
-    }
 
     Layer NewLayer(bool additive = false)
     {
@@ -243,6 +272,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         var d = win.TakeDirty();
         ulong changed = win.TakeSlots();
         if (!filled) DrawBack();
+        if ((d & BagDirty.Title) != 0) DrawTitle();
         if ((d & BagDirty.Buttons) != 0) for (int i = 0; i < buttons.Length; i++)
         {
             var b = win.Buttons[i];
@@ -266,13 +296,15 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     void DrawPicture(Layer l, NativePicture p, Vector2 at) => p.Draw(l.Id, at, Colors.White);
 
-    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies.</summary>
-    void DrawText(Layer l, PictureText t, string s, Vector2 at, Color? color = null)
+    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
+    /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
+    void DrawText(Layer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t);
-        text.Draw(l.Id, style, s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
-        if ((d & BagDirty.Title) != 0) DrawTitle();
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
+        text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
 
     PaintStyle StyleOf(PictureText t)
@@ -283,7 +315,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         var size = t.Rect.Size / t.Scale;
         float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, false, false, false, false,
             t.Name, "uiinventorydialog", 1);
-        return grown[t.Style] = k > 1.001f ? s.Sized(s.Size * k) : s;
+        return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
     }
 
     static readonly HashSet<string> Moving = new()
@@ -351,6 +383,11 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         // the light is a turned strip under a mask, which only the canvas item itself can cut
         RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
         RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
+    }
+
+    void DrawTitle()
+    {
+        front.Clear();
         DrawPicture(front, Only(pics, Dialog, "m_emblem"), Vector2.Zero);
         var title = Only(pics, Dialog, "m_title");
         DrawPicture(front, title, Vector2.Zero);
@@ -383,11 +420,6 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     void DrawTab(Part p)
     {
-    }
-
-    void DrawTitle()
-    {
-        front.Clear();
         var at = new Vector2((float)BagWindow.TabX, (float)(BagWindow.TabY + p.Index * BagWindow.TabStep));
         var pic = TabFace(pics, p.Frame, TabPlace);
         DrawPicture(p.Layer, pic, at);
@@ -462,7 +494,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if (layer.Text == null) return;
         // the number keeps its own size and place while its plate is stretched
         var own = pics.Get(layer.Symbol, 0);
-        if (own.Texts.Count > 0) DrawText(l, own.Texts[0], layer.Text, at + new Vector2((float)layer.TextX - (layer.TextX == 0 ? 0 : 2), 0));
+        if (own.Texts.Count > 0) DrawText(l, own.Texts[0], layer.Text, at + new Vector2((float)layer.TextX - (layer.TextX == 0 ? 0 : 2), 0), whole: true);
     }
 
     void DrawClocks()
@@ -479,7 +511,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
             var (x, y) = win.SlotPlace(i);
             var at = new Vector2((float)x, (float)y);
             if (disc.Quads.Count > 0) DrawWipe(disc.Quads[0], at, BagWindow.CooldownStep(remain, total));
-            if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], win.Look(i).CooldownText(remain), at);
+            if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], win.Look(i).CooldownText(remain), at, whole: true);
         }
     }
 
