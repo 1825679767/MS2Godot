@@ -32,7 +32,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public float Extra;                           // a pc's m_f170 (the emotion states' offsetNameTag)
         public NpcRow Row; public bool Dead;          // npcs
         public long MaidUid; public bool TitleDirty;  // npcs with a maid: CNpc m_nE48 and the entity's dirty flag (m_48) until its next drawn frame
-        public int PetId, PetOwner;                   // pets: the pet id (CPet::SetPetId) and the owner's object id
+        public bool Pet; public int PetId, PetOwner;  // pets: a CPet, the pet id (CPet::SetPetId) and the owner's object id
         public Node3D Model; public string Dummy;     // npcs: the model the tag hangs from and its dummy (UINameTag::Entity m_28)
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
@@ -190,7 +190,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         {
             Root = root, Node = node, Offset = npcOffset, Row = row, Color = color, Model = model, Dummy = UiDummy,
             MaidUid = maidUid, TitleDirty = maidUid > 0,
-            PetId = pet?.NpcId ?? 0, PetOwner = pet?.OwnerId ?? 0,
+            Pet = pet != null, PetId = pet?.NpcId ?? 0, PetOwner = pet?.OwnerId ?? 0,
             Anchor = () => DummyAnchor.Point(row.EffectDummies, UiDummy, model, "Scene Root") ?? root.GlobalPosition,
         });
     }
@@ -564,7 +564,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// or DisplayPlayerSymbol is on (<see cref="Ms2.Ui.Hud.PcNameTagRules.TagShown"/>).</summary>
     static bool Shown(Tag t)
     {
-        if (t.Row != null) return NpcPresence.NameShown(t.Row);
+        if (t.Row != null) return NpcPresence.NameShown(t.Row, t.Pet);
         var status = GameOptions.Current?.StatusOption;
         if (status == null) { ApplyName(t, true); return true; }
         ApplyName(t, Ms2.Ui.Hud.PcNameTagRules.NameShown(t.Self, t.Foe, status));

@@ -10,14 +10,16 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/wild_pet_tag.tscn) of the name tag of a wild pet (FieldAddPet without an owner and without a name),
 /// built by the live tag layer from the game data's own rows:
 /// - the hungry slime (61000002) has a tag with its pet table name behind the taming prefix, another prefix at the maximum point;
-/// - a plain npc without a name has none.
+/// - a plain npc without a name has none;
+/// - the pet's tag is drawn with the monster and npc name options off, a monster's and an npc's are not.
+/// Run it with --options-file: it sets the name options of the options in use (they are not saved).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class WildPetTagCheck : Node3D
 {
     const int Slime = 61000002, Owner = 9;
 
-    public override void _Ready()
+    public override async void _Ready()
     {
         var packs = PackSet.Shared(Settings.DataDir);
         var tags = new LiveNameTags(packs);
@@ -48,6 +50,26 @@ public partial class WildPetTagCheck : Node3D
         Check(tags.ShownName(owned) == petName, $"an owned one shows '{tags.ShownName(owned)}', want '{petName}'");
         var nameless = AddNpc(new NpcRow { Id = 1, Nametag = true });
         Check(tags.TagNode(nameless) == null, "a plain npc without a name has a tag");
+
+        // the name options off: CPet is tested before CNpc's friendly value picks one of them
+        AddChild(new Camera3D { Position = new Vector3(0, 1, 5), Current = true });
+        var mob = AddNpc(new NpcRow { Id = 2, Nametag = true, Name = "Mob", Friendly = 0, Class = 1 });
+        var npc = AddNpc(new NpcRow { Id = 3, Nametag = true, Name = "Npc", Friendly = 2 });
+        Check(row.Friendly == 0, $"the slime's row is no monster row: friendly {row.Friendly}");
+        var status = GameOptions.Current?.StatusOption;
+        Check(status != null, "no option store");
+        async System.Threading.Tasks.Task Frames() { for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        bool Drawn(Node3D root) => tags.TagNode(root)?.Visible == true;
+        if (status != null)
+        {
+            foreach (bool on in new[] { true, false })
+            {
+                status.DisplayMonsterName = status.DisplayNpcName = on;
+                await Frames();
+                Check(Drawn(wild) && Drawn(tamed) && Drawn(owned), $"name options {on}: wild {Drawn(wild)}, tamed {Drawn(tamed)}, owned {Drawn(owned)} drawn, want all");
+                Check(Drawn(mob) == on && Drawn(npc) == on, $"name options {on}: monster {Drawn(mob)}, npc {Drawn(npc)} drawn");
+            }
+        }
 
         GD.Print($"wild pet tag: '{shown}'");
         GD.Print($"wild pet tag: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");

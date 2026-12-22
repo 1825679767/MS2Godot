@@ -106,9 +106,11 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     /// <summary>
     /// UINameTag::Entity::FUN_141a60920 for an npc: CNpc::vfunc_116 (the row's friendly value) 0 shows the tag by the
     /// DisplayMonsterName option (off by default, FUN_14125bdd0 gameoptionstruct.cpp:1347), any other by DisplayNpcName.
+    /// A pet (<paramref name="pet"/>) is tested first and always shows its tag, whatever the options.
     /// </summary>
-    internal static bool NameShown(NpcRow row)
+    internal static bool NameShown(NpcRow row, bool pet = false)
     {
+        if (pet) return true;
         var status = GameOptions.Current?.StatusOption;
         if (status == null) return true;
         return row.Friendly == 0 ? status.DisplayMonsterName : status.DisplayNpcName;
