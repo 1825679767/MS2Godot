@@ -1140,12 +1140,13 @@ public sealed class ModelBuilder
     internal const string ShadowSuffix = "_shadow";
 
     /// <summary>The glow pass twin <see cref="AddGlowTwin"/> made for <paramref name="mi"/>, its sibling or its child; null
-    /// when it has none. Its name and path wrappers are disposed here (a caller may run per layer change).</summary>
+    /// when it has none. Only a node of the glow layer is one: a file may name a colour mesh as the twin. Its name and path wrappers are disposed here (a caller may run per layer change).</summary>
     public static MeshInstance3D GlowTwinOf(MeshInstance3D mi)
     {
         using var name = mi.Name;
         using var path = new NodePath(name + GlowSuffix);
-        return mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(path) ?? mi.GetNodeOrNull<MeshInstance3D>(path);
+        return Twin(mi.GetParent()) ?? Twin(mi);
+        MeshInstance3D Twin(Node at) => at?.GetNodeOrNull<MeshInstance3D>(path) is { } t && t.Layers == GlowPass.Bit ? t : null;
     }
 
     /// <summary>Draws <paramref name="mi"/> with <paramref name="mesh"/> (a morph's drawn copy), and its twins with it: the glow

@@ -15,6 +15,7 @@ namespace Ms2Godot.Tests;
 /// - two wearers of one item, and a second put-on, draw their child twins (EquipApplier.Attach) with one glow material per mesh;
 /// - a chaos light layer on one wearer turns the chaos glow on for that wearer's twin alone, also when the layer goes on or
 ///   off under a fade, and the shared material is back once the layer and the fade are gone;
+/// - ModelBuilder.GlowTwinOf finds the glow layer's twin of a mesh, not a colour mesh that is named as one;
 /// - after the put-off no twin is left.
 /// Prints the put-on's median ms and bytes of the set with the glow pass and without it, taken in turns in the same run.
 /// Quits with 0 when all hold, else 1.
@@ -132,6 +133,21 @@ public partial class WornGlowShareCheck : Node3D
             Check(!Chaos(mine) && !Chaos(other), $"the layer off under a fade: chaos glow {Chaos(mine)}, the other wearer's {Chaos(other)}");
             NodeFade.Set(fade, 1f);
             Restored("the layer, then the fade off");
+        }
+
+        // a colour mesh named as a twin is none
+        {
+            var root = new Node3D();
+            AddChild(root);
+            var mesh = new MeshInstance3D { Name = "Part" };
+            var named = new MeshInstance3D { Name = "Part_glow" };
+            root.AddChild(mesh);
+            root.AddChild(named);
+            Check(ModelBuilder.GlowTwinOf(mesh) == null, "a colour mesh named as the twin is taken for it");
+            var twin = new MeshInstance3D { Name = "Part_glow", Layers = GlowPass.Bit };
+            mesh.AddChild(twin);
+            Check(ModelBuilder.GlowTwinOf(mesh) == twin, "the child twin beside a colour mesh of its name is not found");
+            root.QueueFree();
         }
 
         // the put-on with and without the glow pass, in turns
