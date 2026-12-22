@@ -3551,6 +3551,8 @@ public partial class HudScene : Node, IUiStageHost
         var guideGoto = QuestGoto(() => log.State);
         questGuideSide.Goto += (name, id) => guideGoto.Handle(name, id);
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
+        questGuideSide.OpenQuest += LinkOpenQuestLog;
+        questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
         var model = NewModel();
         questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(questGuide);
@@ -4035,7 +4037,7 @@ public partial class HudScene : Node, IUiStageHost
     /// files, fielddata, the map names). Offline there is no server: the icon request is answered with no icons and every
     /// field but this one shows sealed (the visited fields are the server's).
     /// </summary>
-    void OpenWorldMap(string openValue = null)
+    void OpenWorldMap(string openValue = null, bool fieldMission = false)
     {
         if (GuideRefusesOpen("WorldMapDialog")) return;
         if (worldMap != null) { worldMap.Host.Unload(); worldMap.QueueFree(); worldMap = null; }
@@ -4115,6 +4117,7 @@ public partial class HudScene : Node, IUiStageHost
         worldMapSide.SelfCharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0;
         worldMapSide.CurrentChannel = () => Ms2Godot.Net.LiveSession.Instance?.CurrentChannel ?? 0;
         worldMapSide.OpenValue = openValue;
+        if (fieldMission) worldMapSide.SetFieldMissionMode();   // read at the load below
         // RequestWorldmap and its answer (live); offline the icon request is answered at once with no icons. FUN_1414738f0:
         // the channel class table's count for groups 0-7, 0 for any other
         worldMapSide.BossTooltipCount = hudModel.Tables.WorldmapBossTooltipCount;

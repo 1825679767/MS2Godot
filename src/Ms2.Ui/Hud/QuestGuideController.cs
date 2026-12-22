@@ -793,6 +793,10 @@ public sealed class QuestGuideController : UiController
     public event Action<string, int> Goto;
     /// <summary>onClose / onEntityOverflow: CQuest::RequestTrackingState(0) of the quest (the tracking packet).</summary>
     public event Action<int> StopTracking;
+    /// <summary>onLinkQuestDialog: UIQuestDialog::FocusQuest of the clicked quest (the open log goes to it, a shut one opens on it).</summary>
+    public event Action<int> OpenQuest;
+    /// <summary>onLinkFieldMission: UIWorldMapDialog::SetFieldMissionMode (the world map in its field mission mode).</summary>
+    public event Action OpenFieldMission;
 
     /// <summary>vfunc_28 (uiquesteventlistener.cpp:456): the movie's calls.</summary>
     public override bool OnCallback(string name, object[] args)
@@ -841,8 +845,20 @@ public sealed class QuestGuideController : UiController
                     Notice?.Invoke(0x5f1);
                 }
                 return false;
-            case "onLinkQuestDialog": case "onLinkFieldMission":
-                return false;       // the dialogs they open are not here
+            case "onLinkQuestDialog":
+                // :493-508: a click on the entity's name: a quest the manager holds (vfunc_o10_3) has to be tracked
+                // (GetTrackingState), one it does not hold (the recommended quest) has to be startable now (vfunc_1(id, 0));
+                // then UIQuestDialog::FocusQuest (@0x141a9bff0)
+                if (args.Length > 0 && State != null)
+                {
+                    int id = (int)Rt.ToUint32(args[0]);
+                    if (State.Get(id) is { } held ? TrackingState(held) != 0 : State.CanStart(id)) OpenQuest?.Invoke(id);
+                }
+                return false;
+            case "onLinkFieldMission":
+                // :525-529: a click on the field mission panel, outside a dungeon stage: UIWorldMapDialog::SetFieldMissionMode
+                if (Stage() == null) OpenFieldMission?.Invoke();
+                return false;
         }
         return false;
     }

@@ -152,6 +152,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public int Mode => mode;
     public uint SelectedField => selected;
     public int QueuedTiles => queue.Count;
+    public bool FieldMissionMode => missionMode;
 
     // ---- strings ----
     string Common(string key) => Model.Tables.Common(key) ?? "";
@@ -253,6 +254,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (o == null) return;
         if (Host.Child("m_fieldMission") is { } panel) Host.Invoke(panel, "setData", o);
         if (missionMode) Host.Invoke("setFieldMissionMode", 1);
+    }
+
+    /// <summary>SetFieldMissionMode (@0x141b5c230, :1696): the field mission mode is on; an open map switches to it now. A shut
+    /// one has to be opened by the caller (FUN_141924680): its load reads the flag (<see cref="OnLoadComplete"/>).</summary>
+    public void SetFieldMissionMode()
+    {
+        missionMode = true;
+        if (Host?.Entity != null && !IsClosed) Host.Invoke("setFieldMissionMode", 1);
     }
 
     /// <summary>
