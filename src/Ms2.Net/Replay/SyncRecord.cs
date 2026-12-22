@@ -69,6 +69,17 @@ public sealed class SyncRecord
     /// playout clock. Not a client field.</summary>
     public double Stamp = double.NaN;
 
+    /// <summary>The PC's state took no record when this one's turn came (<see cref="RemotePcStates.TakesRecords"/>). Not a client field.</summary>
+    public bool Refused;
+
+    /// <summary>Whether two records are one record read twice, at two ages: every wire field is equal but <see cref="Time"/>
+    /// (<see cref="RemotePcStates.ReceiveEarly"/>).</summary>
+    public bool SameButTime(SyncRecord o) => State == o.State && Sub == o.Sub && Position == o.Position && RotationZ == o.RotationZ
+        && Move == o.Move && CameraEuler == o.CameraEuler && CameraMode == o.CameraMode && TargetYaw == o.TargetYaw
+        && SkillId == o.SkillId && GlideId == o.GlideId && Level == o.Level && GrabNode == o.GrabNode && MarkerName == o.MarkerName
+        && MarkerOffset == o.MarkerOffset && HoldTargetId == o.HoldTargetId && HoldNode == o.HoldNode && CubeCell == o.CubeCell
+        && SpecialTail.AsSpan().SequenceEqual(o.SpecialTail);
+
     /// <summary>StatePlayInstrument's state id.</summary>
     const byte StatePlayInstrument = 0x2f;
 

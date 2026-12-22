@@ -1161,6 +1161,36 @@ public sealed class RemotePcStates
     /// </summary>
     public void Receive(SyncRecord r)
     {
+        if (early != null)
+        {
+            var copy = early;
+            early = null;
+            if (!copy.Refused && copy.SameButTime(r))
+            {
+                // played already: only the time it lasted on the sender's side is new
+                lastRecordTime = Math.Max(0f, r.Time);
+                lastTiles = Tiles(r);
+                return;
+            }
+        }
+        Take(r);
+    }
+
+    /// <summary>
+    /// The early copy of a record (not in the original; docs/server-extensions.md, RemoteMotion): the record as the sender
+    /// made it, before the up to 100 ms it is kept. It plays like any record; the record itself comes after it on the same
+    /// connection and is then only read for its time (<see cref="Receive"/>), unless the PC's state refused the copy.
+    /// </summary>
+    public void ReceiveEarly(SyncRecord r)
+    {
+        early = r;
+        Take(r);
+    }
+
+    SyncRecord early;                             // the last early copy whose record has not come yet
+
+    void Take(SyncRecord r)
+    {
         if (Playout == null) { Push(r); return; }
         double now = bodyTime;
         // how long the sender kept the record before it went out: known for the states that send on a change (Sparse)
@@ -1686,7 +1716,7 @@ public sealed class RemotePcStates
             smooth.Clear();                          // put on the marker, not drawn there
         }
         if (r.CubeCell != 0x7fffffff) StandCell = r.CubeCell;   // FUN_141678300(m_nA0) (statemanager.cpp:622-623)
-        if (!TakesRecords) return;
+        if (!TakesRecords) { r.Refused = true; return; }
         if (r.State == StateHit || r.State == StateStun) return;
         bool force = Cur == r.State && StateForces(r);
         // FUN_1417dc9a0 (vfunc_27) then StateData::vfunc_2: StateHoldData::vfunc_2 (@0x1417cbaf0) reads m_n90 / m_str98

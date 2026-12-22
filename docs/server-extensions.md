@@ -51,7 +51,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 |---|---|---|---|
 | 0 | Channel load: busy / normal / quiet in the channel lists | Fork counts the characters per channel; client draws | Channel rows read as today |
 | 1 | Logout rules (reserved, see below) | Fork | Logout as today |
-| 2 | Smoother other players: more position updates, client blending | Fork sends the extra updates; client blends | Retail update rate and movement |
+| 2 | Smoother other players: a movement record goes out when it is made, not up to 100 ms later (see below) | Client sends the early copy and plays it; fork passes it on to capable clients | Retail sends and movement |
 | 3 | Own movement prediction with server correction | Client predicts; fork sends corrections only to capable clients | Retail movement sends, no corrections |
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field) | Fork holds the session; client rejoins with a resume token | Retail reconnect path |
@@ -140,6 +140,28 @@ There is no logout countdown today on any side: the original client's character 
 once. So instant logout in safe zones is already how every map works, and this step adds no code. The fork does not add a wait in
 combat areas either: that would change gameplay from the original. Bit 1 stays reserved for logout rules; nothing sends or reads it
 yet. Should a server ever enforce a wait, it delays its own answer for every client, and the client never skips it.
+
+## Smoother other players (bit 2, RemoteMotion)
+
+The original client makes a movement record when something changes (a jump, a turn in the air, a swim stroke, a dash, a ladder) and
+sends it when the next one replaces it or after 100 ms, so the others see each of these at least 100 ms late. Walking makes a record
+every frame, and those already go out a frame later. With bit 2 the record's early copy goes out on the frame after it was made.
+UserSync and RideSync stay exactly as they are, so a client or a server without the bit loses nothing.
+
+- Client to server: extension command 4, `bool ride, u8 sync number, the StateSync record in the connection's layout, i32 server
+  tick`. One copy per record at most, none for a record that already went out (walking, gliding, pushing) and none for a player
+  standing idle, so the extra traffic is about 0.5 to 2 packets per second while jumping or swimming and 0 while walking or standing.
+- Server to client: extension command 4, `bool ride, i32 object id, the record`. The server passes the copy on in the order of the
+  player's other movement packets, only to players of the same field whose connection agreed on bit 2, and not to its sender. A copy
+  with an old sync number, a record it would not pass on in UserSync, or one its movement check would refuse is dropped: the record
+  itself follows and decides. The copy changes nothing on the server: the player's position there comes from UserSync alone.
+- The receiving client plays the copy like any record. When the record itself comes it differs only in its time, so just the time is
+  read; any other record is played as always. A copy the player's state did not take (it is in a hit) does not count as played.
+- Blending: on every server, with or without the bit, the client holds other players' records back by a small buffer that follows the
+  measured jitter (0 ms on an even connection, 20 to 250 ms on an uneven one, never more than 250 ms), and a correction up to 150
+  units is eased out over about a tenth of a second. A larger one, a warp, a portal, a seat or a new field is shown at once, never as a move.
+- A stall longer than 250 ms (a lost packet on a far connection: the game's connection is TCP, so everything behind it waits too)
+  still shows as a pause and a catch-up.
 
 ## Channel load (bit 0)
 

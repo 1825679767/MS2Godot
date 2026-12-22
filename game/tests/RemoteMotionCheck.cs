@@ -51,8 +51,10 @@ public partial class RemoteMotionCheck : Node3D
     readonly Climbables noClimbs = new();
 
     double now;                                  // the simulated clock
-    readonly List<(double At, bool Ride, List<StateSync> Records)> wire = new();
+    readonly List<(double At, bool Ride, bool Early, List<StateSync> Records)> wire = new();
     int wireNext;
+    int copies;                                    // early copies sent
+    bool early;                                    // the connection takes early copies (extension RemoteMotion)
     double lastSent = -1, lastArrival, records;
     Random rng;
     Net net;
@@ -93,6 +95,8 @@ public partial class RemoteMotionCheck : Node3D
         pc.ServerTick = () => (int)Math.Round(now * 1000);
         pc.StateSyncOut += list => Send(list.ConvertAll(r => r.Record), false);
         pc.RideSyncOut += list => Send(list.ConvertAll(r => r.Record), true);
+        pc.EarlySync = () => early;
+        pc.EarlySyncOut += (r, _, ride) => Send(new List<StateSync> { r }, ride, true);
         pc.CameraYaw = 0;                              // camera forward godot -z: right is +x, and the record's field for it
         var (ex, ey, ez) = Ms2.Net.CameraMath.Euler(0, -600, 400, 0, 0, 0);
         pc.CameraEuler = new Vector3(ex, ey, ez);
@@ -195,9 +199,10 @@ public partial class RemoteMotionCheck : Node3D
     // One packet over the two hops (sender to server, server to receiver): half the round trip each with its own jitter; a
     // lost segment comes again after a fast retransmit when others follow it closely, else after the retransmit timer; the
     // stream is ordered, so everything behind it waits.
-    void Send(List<StateSync> list, bool ride)
+    void Send(List<StateSync> list, bool ride, bool copy = false)
     {
         records += list.Count;
+        if (copy) copies++;
         if (!deliver) return;
         double at = now;
         for (int hop = 0; hop < 2; hop++)
@@ -207,7 +212,7 @@ public partial class RemoteMotionCheck : Node3D
         }
         lastSent = now;
         lastArrival = Math.Max(lastArrival, at);
-        wire.Add((lastArrival, ride, list));
+        wire.Add((lastArrival, ride, copy, list));
     }
 
     void Frame(Action<double> input, double t)
@@ -223,7 +228,10 @@ public partial class RemoteMotionCheck : Node3D
         {
             var to = wire[wireNext].Ride ? ridee : remote;
             foreach (var r in wire[wireNext].Records) arrived += $" {r.State:x}:{r.Unknown3}@{r.Position.X},{r.Position.Y},{r.Position.Z}";
-            foreach (var r in wire[wireNext++].Records) to.States.Receive(SyncRecord.From(r));
+            bool copy = wire[wireNext].Early;
+            foreach (var r in wire[wireNext++].Records)
+                if (copy) to.States.ReceiveEarly(SyncRecord.From(r));
+                else to.States.Receive(SyncRecord.From(r));
         }
         remote.Tick(Dt);
         remote.Anim?.Advance(Dt);
@@ -347,7 +355,7 @@ public partial class RemoteMotionCheck : Node3D
         if (System.Environment.GetEnvironmentVariable("MS2_MOTION_TRACE") == k.Name)
             for (int i = 1; i < count; i++)
                 GD.Print($"trace\t{i}\t{own[from + i].X:0.0}\t{own[from + i].Y:0.0}\t{own[from + i].Z:0.0}\t{seen[from + i].X:0.0}\t{seen[from + i].Y:0.0}\t{seen[from + i].Z:0.0}\t{(own[from + i] - own[from + i - 1]).Length() / Dt:0}\t{states[from + i].Own:x}/{states[from + i].Seen:x}\t{states[from + i].Buffer * 1000:0}\t{got[from + i]}");
-        GD.Print($"motion\t{n.Name}\t{k.Name}\tlag {best * Dt * 1000:0} ms (net {n.Rtt * 1000 + n.Jitter * 1000:0}, buffer {(remote.States.Playout?.Delay ?? 0) * 1000:0})\tmean {errs.Average():0.0}\tp95 {errs[(int)(count * 0.95)]:0.0}\tmax {errs[^1]:0.0}\theight {high:0.0}\tsnaps {snaps} worst {worstStep:0}\trec/s {records / k.Seconds:0.0}\tstate {pc.ClientStateId:x}/{remote.States.Cur:x}");
+        GD.Print($"motion\t{n.Name}\t{k.Name}\tlag {best * Dt * 1000:0} ms (net {n.Rtt * 1000 + n.Jitter * 1000:0}, buffer {(remote.States.Playout?.Delay ?? 0) * 1000:0})\tmean {errs.Average():0.0}\tp95 {errs[(int)(count * 0.95)]:0.0}\tmax {errs[^1]:0.0}\theight {high:0.0}\tsnaps {snaps} worst {worstStep:0}\trec/s {records / k.Seconds:0.0} (early {copies / k.Seconds:0.0})\tstate {pc.ClientStateId:x}/{remote.States.Cur:x}");
     }
 
     void Run(Net n, bool playout)
@@ -374,7 +382,7 @@ public partial class RemoteMotionCheck : Node3D
                 Frame(null, 0);
             }
             int from = own.Count;
-            records = 0;
+            records = copies = 0;
             for (int i = 0; i < k.Seconds * 60; i++) { remote.States.Playout?.Tick(Dt); Frame(t => k.Input(this, t), i * (double)Dt); }
             Line(n, k, from);
             pc.Input2 = Vector2.Zero;
@@ -391,10 +399,13 @@ public partial class RemoteMotionCheck : Node3D
         try
         {
             var nets = System.Environment.GetEnvironmentVariable("MS2_MOTION_NET")?.Split(',');
-            foreach (bool playout in new[] { false, true })
+            var modes = System.Environment.GetEnvironmentVariable("MS2_MOTION_MODE")?.Split(',');
+            foreach (var (mode, title) in new[] { ("queue", "the original client's queue alone"), ("playout", "with the playout"), ("early", "with the playout and early copies") })
             {
-                GD.Print($"motion: {(playout ? "with the playout (today)" : "the original client's queue alone")}");
-                foreach (var n in Nets) if (nets == null || nets.Contains(n.Name)) Run(n, playout);
+                if (modes != null && !modes.Contains(mode)) continue;
+                GD.Print($"motion: {title}");
+                early = mode == "early";
+                foreach (var n in Nets) if (nets == null || nets.Contains(n.Name)) Run(n, mode != "queue");
             }
         }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
