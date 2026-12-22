@@ -79,6 +79,7 @@ public sealed class ItemTooltips
     internal bool Remove(ItemTip tip)
     {
         if (!shown.Remove(tip)) return false;
+        if (pressed == tip) pressed = null;
         if (tip.Visible) Changed?.Invoke();
         return true;
     }
@@ -87,6 +88,7 @@ public sealed class ItemTooltips
     {
         if (shown.Count == 0) return;
         shown.Clear();
+        pressed = null;
         Changed?.Invoke();
     }
 
