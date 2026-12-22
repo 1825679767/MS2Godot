@@ -1,0 +1,476 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 05:49:36 -0600
+Subject: [PATCH] RenderingDevice: draw to the screen with the size of the swap
+ chain
+
+The main thread changes the size of a window's surface at any time. With a
+separate render thread it can do so after the swap chain was resized, or after
+its image for the frame was acquired. Two places then used the surface's new size
+for images of the old one: draw_list_begin_for_screen() for the draw area, the
+viewport and the scissor, and the Vulkan driver for the framebuffers. When the
+window grew, the GPU drew past the end of the image: "Vulkan device was lost" on
+NVIDIA (Xid 13, WIDTH CT Violation), a crash in Mesa's software Vulkan.
+
+The drivers now keep the size a swap chain was made with, read the surface's size
+once per resize and no longer write to it. The draw area and
+screen_get_width/height come from the swap chain. Same for D3D12 and Metal.
+
+The drivers also cleared the surface's needs_resize flag at the end of a resize,
+which lost a size change that arrived during it: the window then kept a swap chain
+of the wrong size until the next change. screen_prepare_for_drawing() clears it
+before the resize instead.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../d3d12/rendering_device_driver_d3d12.cpp   | 26 +++++++----
+ drivers/d3d12/rendering_device_driver_d3d12.h |  2 +
+ .../metal/rendering_context_driver_metal.cpp  | 25 +++++++----
+ .../metal/rendering_context_driver_metal.h    |  2 +
+ .../metal/rendering_device_driver_metal.cpp   | 10 +++--
+ drivers/metal/rendering_device_driver_metal.h |  1 +
+ .../vulkan/rendering_device_driver_vulkan.cpp | 29 +++++++-----
+ .../vulkan/rendering_device_driver_vulkan.h   |  2 +
+ servers/rendering/rendering_device.cpp        | 44 ++++++++++++++++---
+ servers/rendering/rendering_device.h          |  1 +
+ servers/rendering/rendering_device_driver.h   |  4 ++
+ 11 files changed, 108 insertions(+), 38 deletions(-)
+
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+index 92a5f5c..1648c26 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
++++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+@@ -2857,6 +2857,7 @@ void RenderingDeviceDriverD3D12::_swap_chain_release_buffers(SwapChain *p_swap_c
+ 	}
+ 
+ 	p_swap_chain->framebuffers.clear();
++	p_swap_chain->size = Size2i();
+ }
+ 
+ RDD::RenderPassID RenderingDeviceDriverD3D12::_swap_chain_create_render_pass(RDD::DataFormat p_format) {
+@@ -2907,7 +2908,11 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	CommandQueueInfo *command_queue = (CommandQueueInfo *)(p_cmd_queue.id);
+ 	SwapChain *swap_chain = (SwapChain *)(p_swap_chain.id);
+ 	RenderingContextDriverD3D12::Surface *surface = (RenderingContextDriverD3D12::Surface *)(swap_chain->surface);
+-	if (surface->width == 0 || surface->height == 0) {
++
++	// The main thread can change the size of the surface during this function, so read it once.
++	const UINT width = surface->width;
++	const UINT height = surface->height;
++	if (width == 0 || height == 0) {
+ 		// Very likely the window is minimized, don't create a swap chain.
+ 		return ERR_SKIP;
+ 	}
+@@ -2961,7 +2966,7 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	DXGI_SWAP_CHAIN_DESC1 swap_chain_desc = {};
+ 	if (swap_chain->d3d_swap_chain != nullptr) {
+ 		_swap_chain_release_buffers(swap_chain);
+-		res = swap_chain->d3d_swap_chain->ResizeBuffers(p_desired_framebuffer_count, surface->width, surface->height, DXGI_FORMAT_UNKNOWN, creation_flags);
++		res = swap_chain->d3d_swap_chain->ResizeBuffers(p_desired_framebuffer_count, width, height, DXGI_FORMAT_UNKNOWN, creation_flags);
+ 		ERR_FAIL_COND_V(!SUCCEEDED(res), ERR_UNAVAILABLE);
+ 	} else {
+ 		DEV_ASSERT(swap_chain->render_pass.id == 0);
+@@ -2982,8 +2987,8 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 			swap_chain_desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+ 			has_comp_alpha[(uint64_t)p_cmd_queue.id] = false;
+ 		}
+-		swap_chain_desc.Width = surface->width;
+-		swap_chain_desc.Height = surface->height;
++		swap_chain_desc.Width = width;
++		swap_chain_desc.Height = height;
+ 
+ 		ComPtr<IDXGISwapChain1> swap_chain_1;
+ 		if (create_for_composition) {
+@@ -3054,9 +3059,6 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	ERR_FAIL_COND_V(!SUCCEEDED(res), ERR_CANT_CREATE);
+ 	ERR_FAIL_COND_V(swap_chain_desc.BufferCount == 0, ERR_CANT_CREATE);
+ 
+-	surface->width = swap_chain_desc.Width;
+-	surface->height = swap_chain_desc.Height;
+-
+ 	swap_chain->creation_flags = creation_flags;
+ 	swap_chain->sync_interval = sync_interval;
+ 	swap_chain->present_flags = present_flags;
+@@ -3099,8 +3101,7 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 		swap_chain->framebuffers.push_back(framebuffer);
+ 	}
+ 
+-	// Once everything's been created correctly, indicate the surface no longer needs to be resized.
+-	context_driver->surface_set_needs_resize(swap_chain->surface, false);
++	swap_chain->size = Size2i(swap_chain_desc.Width, swap_chain_desc.Height);
+ 
+ 	return OK;
+ }
+@@ -3124,6 +3125,13 @@ RDD::RenderPassID RenderingDeviceDriverD3D12::swap_chain_get_render_pass(SwapCha
+ 	return swap_chain->render_pass;
+ }
+ 
++Size2i RenderingDeviceDriverD3D12::swap_chain_get_size(SwapChainID p_swap_chain) {
++	DEV_ASSERT(p_swap_chain.id != 0);
++
++	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
++	return swap_chain->size;
++}
++
+ RDD::DataFormat RenderingDeviceDriverD3D12::swap_chain_get_format(SwapChainID p_swap_chain) {
+ 	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
+ 	return swap_chain->data_format;
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.h b/drivers/d3d12/rendering_device_driver_d3d12.h
+index 92f0e41..49e8f55 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.h
++++ b/drivers/d3d12/rendering_device_driver_d3d12.h
+@@ -558,6 +558,7 @@ private:
+ 		TightLocalVector<ID3D12Resource *> render_targets;
+ 		TightLocalVector<TextureInfo> render_targets_info;
+ 		TightLocalVector<FramebufferID> framebuffers;
++		Size2i size;
+ 		RDD::DataFormat data_format = DATA_FORMAT_MAX;
+ 		RDD::ColorSpace color_space = COLOR_SPACE_MAX;
+ 	};
+@@ -572,6 +573,7 @@ public:
+ 	virtual Error swap_chain_resize(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, uint32_t p_desired_framebuffer_count) override;
+ 	virtual FramebufferID swap_chain_acquire_framebuffer(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, bool &r_resize_required) override;
+ 	virtual RenderPassID swap_chain_get_render_pass(SwapChainID p_swap_chain) override;
++	virtual Size2i swap_chain_get_size(SwapChainID p_swap_chain) override;
+ 	virtual DataFormat swap_chain_get_format(SwapChainID p_swap_chain) override;
+ 	virtual ColorSpace swap_chain_get_color_space(SwapChainID p_swap_chain) override;
+ 	virtual bool swap_chain_get_hdr_output_supported(SwapChainID p_swap_chain) override;
+diff --git a/drivers/metal/rendering_context_driver_metal.cpp b/drivers/metal/rendering_context_driver_metal.cpp
+index f7b687e..86f13e6 100644
+--- a/drivers/metal/rendering_context_driver_metal.cpp
++++ b/drivers/metal/rendering_context_driver_metal.cpp
+@@ -169,12 +169,15 @@ public:
+ 	}
+ 
+ 	Error resize(uint32_t p_desired_framebuffer_count, RDD::DataFormat &r_format, RDD::ColorSpace &r_color_space) override final {
+-		if (width == 0 || height == 0) {
++		// The main thread can change the size of the surface during this function, so read it once.
++		const Size2i new_size(width, height);
++		if (new_size.width == 0 || new_size.height == 0) {
+ 			// Very likely the window is minimized, don't create a swap chain.
+ 			return ERR_SKIP;
+ 		}
+ 
+-		CGSize drawableSize = CGSizeMake(width, height);
++		drawable_size = new_size;
++		CGSize drawableSize = CGSizeMake(new_size.width, new_size.height);
+ 		CGSize current = layer->drawableSize();
+ 		if (!CGSizeEqualToSize(current, drawableSize)) {
+ 			layer->setDrawableSize(drawableSize);
+@@ -236,7 +239,7 @@ public:
+ 		count++;
+ 
+ 		MDFrameBufferLayer &frame_buffer = frame_buffers[rear];
+-		frame_buffer.size = Size2i(width, height);
++		frame_buffer.size = drawable_size;
+ 		frame_buffer.reset();
+ 
+ 		return RDD::FramebufferID(&frame_buffer);
+@@ -325,12 +328,15 @@ public:
+ 	}
+ 
+ 	Error resize(uint32_t p_desired_framebuffer_count, RDD::DataFormat &r_format, RDD::ColorSpace &r_color_space) override {
+-		if (width == 0 || height == 0) {
++		// The main thread can change the size of the surface during this function, so read it once.
++		const Size2i new_size(width, height);
++		if (new_size.width == 0 || new_size.height == 0) {
+ 			// Very likely the window is minimized, don't create a swap chain.
+ 			return ERR_SKIP;
+ 		}
+ 
+-		CGSize drawableSize = CGSizeMake(width, height);
++		drawable_size = new_size;
++		CGSize drawableSize = CGSizeMake(new_size.width, new_size.height);
+ 		CGSize current = layer->drawableSize();
+ 		if (!CGSizeEqualToSize(current, drawableSize)) {
+ 			layer->setDrawableSize(drawableSize);
+@@ -373,8 +379,8 @@ public:
+ 		MDFrameBufferTexture &frame_buffer = frame_buffers[rear];
+ 
+ 		MTL::Texture *texture = textures[rear];
+-		if (texture == nullptr || texture->width() != width || texture->height() != height || texture->pixelFormat() != pixel_format) {
+-			MTL::TextureDescriptor *texture_descriptor = MTL::TextureDescriptor::texture2DDescriptor(get_pixel_format(), width, height, false);
++		if (texture == nullptr || Size2i(texture->width(), texture->height()) != drawable_size || texture->pixelFormat() != pixel_format) {
++			MTL::TextureDescriptor *texture_descriptor = MTL::TextureDescriptor::texture2DDescriptor(get_pixel_format(), drawable_size.width, drawable_size.height, false);
+ 			texture_descriptor->setUsage(MTL::TextureUsageRenderTarget);
+ 			texture_descriptor->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
+ 			texture_descriptor->setStorageMode(MTL::StorageModePrivate);
+@@ -385,7 +391,7 @@ public:
+ 			textures[rear] = texture;
+ 		}
+ 
+-		frame_buffer.size = Size2i(width, height);
++		frame_buffer.size = drawable_size;
+ 		uint64_t now = OS::get_singleton()->get_ticks_usec();
+ 		if (now >= target_time) {
+ 			target_time = now + 1'000'000; // 1 second into the future.
+@@ -458,7 +464,8 @@ public:
+ 	}
+ 
+ 	Error resize(uint32_t p_desired_framebuffer_count, RDD::DataFormat &r_format, RDD::ColorSpace &r_color_space) override final {
+-		// Compositor Services owns the swap chain; just report the format so the engine can initialize.
++		// Compositor Services owns the swap chain; just report the size and the format so the engine can initialize.
++		drawable_size = Size2i(width, height);
+ 		r_format = RDD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+ 		r_color_space = RDD::COLOR_SPACE_REC709_LINEAR;
+ 		return OK;
+diff --git a/drivers/metal/rendering_context_driver_metal.h b/drivers/metal/rendering_context_driver_metal.h
+index 672f9c0..cfe1279 100644
+--- a/drivers/metal/rendering_context_driver_metal.h
++++ b/drivers/metal/rendering_context_driver_metal.h
+@@ -90,6 +90,8 @@ public:
+ 	public:
+ 		uint32_t width = 0;
+ 		uint32_t height = 0;
++		// Size of the drawables: the width and height above at the last resize().
++		Size2i drawable_size;
+ 		DisplayServerEnums::VSyncMode vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
+ 		double present_minimum_duration = 0.0;
+ 		MTL::PixelFormat pixel_format = MTL::PixelFormatBGRA8Unorm;
+diff --git a/drivers/metal/rendering_device_driver_metal.cpp b/drivers/metal/rendering_device_driver_metal.cpp
+index 6bee7ba..2cf000f 100644
+--- a/drivers/metal/rendering_device_driver_metal.cpp
++++ b/drivers/metal/rendering_device_driver_metal.cpp
+@@ -1014,9 +1014,6 @@ Error RenderingDeviceDriverMetal::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	swap_chain->data_format = new_data_format;
+ 	swap_chain->color_space = new_color_space;
+ 
+-	// Once everything's been created correctly, indicate the surface no longer needs to be resized.
+-	context_driver->surface_set_needs_resize(swap_chain->surface, false);
+-
+ 	return OK;
+ }
+ 
+@@ -1039,6 +1036,13 @@ RDD::RenderPassID RenderingDeviceDriverMetal::swap_chain_get_render_pass(SwapCha
+ 	return swap_chain->render_pass;
+ }
+ 
++Size2i RenderingDeviceDriverMetal::swap_chain_get_size(SwapChainID p_swap_chain) {
++	DEV_ASSERT(p_swap_chain.id != 0);
++
++	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
++	return ((const RenderingContextDriverMetal::Surface *)(swap_chain->surface))->drawable_size;
++}
++
+ RDD::DataFormat RenderingDeviceDriverMetal::swap_chain_get_format(SwapChainID p_swap_chain) {
+ 	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
+ 	return swap_chain->data_format;
+diff --git a/drivers/metal/rendering_device_driver_metal.h b/drivers/metal/rendering_device_driver_metal.h
+index a22045e..41bfb5b 100644
+--- a/drivers/metal/rendering_device_driver_metal.h
++++ b/drivers/metal/rendering_device_driver_metal.h
+@@ -345,6 +345,7 @@ public:
+ 	virtual Error swap_chain_resize(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, uint32_t p_desired_framebuffer_count) override final;
+ 	virtual FramebufferID swap_chain_acquire_framebuffer(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, bool &r_resize_required) override final;
+ 	virtual RenderPassID swap_chain_get_render_pass(SwapChainID p_swap_chain) override final;
++	virtual Size2i swap_chain_get_size(SwapChainID p_swap_chain) override final;
+ 	virtual DataFormat swap_chain_get_format(SwapChainID p_swap_chain) override final;
+ 	virtual ColorSpace swap_chain_get_color_space(SwapChainID p_swap_chain) override final;
+ 	virtual bool swap_chain_get_hdr_output_supported(SwapChainID p_swap_chain) override final;
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index e680e92..a7e83de 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -3812,6 +3812,7 @@ void RenderingDeviceDriverVulkan::_swap_chain_release(SwapChain *swap_chain) {
+ 		vkDestroyImageView(vk_device, view, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE_VIEW));
+ 	}
+ 
++	swap_chain->size = Size2i();
+ 	swap_chain->image_index = UINT_MAX;
+ 	swap_chain->images.clear();
+ 	swap_chain->image_views.clear();
+@@ -3904,17 +3905,19 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	VkExtent2D extent;
+ 	if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {
+ 		// The current extent is currently undefined, so the current surface width and height will be clamped to the surface's capabilities.
+-		// We can only be here on the second call to swap_chain_resize(), by which time surface->width & surface->height should already be swapped if needed.
+-		extent.width = CLAMP(surface->width, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+-		extent.height = CLAMP(surface->height, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
++		extent.width = surface->width;
++		extent.height = surface->height;
++		if (extent.width != 0 && extent.height != 0) {
++			extent.width = CLAMP(extent.width, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
++			extent.height = CLAMP(extent.height, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
++		}
+ 	} else {
+ 		// Grab the dimensions from the current extent.
+ 		extent = surface_capabilities.currentExtent;
+-		surface->width = extent.width;
+-		surface->height = extent.height;
+ 	}
+ 
+-	if (surface->width == 0 || surface->height == 0) {
++	// The surface's own width and height belong to the main thread, which can change them during this function: only use the extent from here on.
++	if (extent.width == 0 || extent.height == 0) {
+ 		// The surface doesn't have valid dimensions, so we can't create a swap chain.
+ 		return ERR_SKIP;
+ 	}
+@@ -4141,8 +4144,8 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 	fb_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+ 	fb_create_info.renderPass = vk_render_pass;
+ 	fb_create_info.attachmentCount = 1;
+-	fb_create_info.width = surface->width;
+-	fb_create_info.height = surface->height;
++	fb_create_info.width = extent.width;
++	fb_create_info.height = extent.height;
+ 	fb_create_info.layers = 1;
+ 
+ 	VkFramebuffer vk_framebuffer;
+@@ -4169,8 +4172,7 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 		swap_chain->present_semaphores.push_back(vk_semaphore);
+ 	}
+ 
+-	// Once everything's been created correctly, indicate the surface no longer needs to be resized.
+-	context_driver->surface_set_needs_resize(swap_chain->surface, false);
++	swap_chain->size = Size2i(extent.width, extent.height);
+ 
+ 	return OK;
+ }
+@@ -4247,6 +4249,13 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::swap_chain_get_render_pass(SwapCh
+ 	return swap_chain->render_pass;
+ }
+ 
++Size2i RenderingDeviceDriverVulkan::swap_chain_get_size(SwapChainID p_swap_chain) {
++	DEV_ASSERT(p_swap_chain.id != 0);
++
++	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
++	return swap_chain->size;
++}
++
+ int RenderingDeviceDriverVulkan::swap_chain_get_pre_rotation_degrees(SwapChainID p_swap_chain) {
+ 	DEV_ASSERT(p_swap_chain.id != 0);
+ 
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
+index 61d1f7d..b3acc1b 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.h
++++ b/drivers/vulkan/rendering_device_driver_vulkan.h
+@@ -448,6 +448,7 @@ private:
+ 		TightLocalVector<VkImageView> image_views;
+ 		TightLocalVector<VkSemaphore> present_semaphores;
+ 		TightLocalVector<FramebufferID> framebuffers;
++		Size2i size;
+ 		LocalVector<CommandQueue *> command_queues_acquired;
+ 		LocalVector<uint32_t> command_queues_acquired_semaphores;
+ 		RenderPassID render_pass;
+@@ -466,6 +467,7 @@ public:
+ 	virtual Error swap_chain_resize(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, uint32_t p_desired_framebuffer_count) override final;
+ 	virtual FramebufferID swap_chain_acquire_framebuffer(CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, bool &r_resize_required) override final;
+ 	virtual RenderPassID swap_chain_get_render_pass(SwapChainID p_swap_chain) override final;
++	virtual Size2i swap_chain_get_size(SwapChainID p_swap_chain) override final;
+ 	virtual int swap_chain_get_pre_rotation_degrees(SwapChainID p_swap_chain) override final;
+ 	virtual DataFormat swap_chain_get_format(SwapChainID p_swap_chain) override final;
+ 	virtual ColorSpace swap_chain_get_color_space(SwapChainID p_swap_chain) override final;
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index efdbdb2..8320f55 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -5938,13 +5938,29 @@ Error RenderingDevice::screen_prepare_for_drawing(DisplayServerEnums::WindowID p
+ 		// Flush everything so nothing can be using the swap chain before resizing it.
+ 		_flush_and_stall_for_all_frames();
+ 
++		// The main thread can change the size of the surface at any time. Clear the flag before the driver reads the size,
++		// so a change that arrives during the resize is still flagged after it instead of being lost.
++		RenderingContextDriver::SurfaceID surface = context->surface_get_from_window(p_screen);
++		context->surface_set_needs_resize(surface, false);
++
+ 		Error err = driver->swap_chain_resize(main_queue, it->value, _get_swap_chain_desired_count());
+ 		if (err != OK) {
+ 			// Resize is allowed to fail silently because the window can be minimized.
++			context->surface_set_needs_resize(surface, true);
+ 			return err;
+ 		}
+ 
++		// If the size changed again in the meantime, draw this frame with the new swap chain and resize it on the next one.
++		const bool resized_again = context->surface_get_needs_resize(surface);
++		if (resized_again) {
++			context->surface_set_needs_resize(surface, false);
++		}
++
+ 		framebuffer = driver->swap_chain_acquire_framebuffer(main_queue, it->value, resize_required);
++
++		if (resized_again) {
++			context->surface_set_needs_resize(surface, true);
++		}
+ 	}
+ 
+ 	if (framebuffer.id == 0) {
+@@ -5961,20 +5977,32 @@ Error RenderingDevice::screen_prepare_for_drawing(DisplayServerEnums::WindowID p
+ 	return OK;
+ }
+ 
++Size2i RenderingDevice::_screen_get_size(DisplayServerEnums::WindowID p_screen) const {
++	// What is drawn on the screen goes to the swap chain's framebuffers, so their size is the one that counts.
++	HashMap<DisplayServerEnums::WindowID, RDD::SwapChainID>::ConstIterator it = screen_swap_chains.find(p_screen);
++	if (it != screen_swap_chains.end()) {
++		const Size2i size = driver->swap_chain_get_size(it->value);
++		if (size.width > 0 && size.height > 0) {
++			return size;
++		}
++	}
++
++	// No framebuffers yet (or the window is minimized).
++	RenderingContextDriver::SurfaceID surface = context->surface_get_from_window(p_screen);
++	ERR_FAIL_COND_V_MSG(surface == 0, Size2i(), "A surface was not created for the screen.");
++	return Size2i(context->surface_get_width(surface), context->surface_get_height(surface));
++}
++
+ int RenderingDevice::screen_get_width(DisplayServerEnums::WindowID p_screen) const {
+ 	_THREAD_SAFE_METHOD_
+ 
+-	RenderingContextDriver::SurfaceID surface = context->surface_get_from_window(p_screen);
+-	ERR_FAIL_COND_V_MSG(surface == 0, 0, "A surface was not created for the screen.");
+-	return context->surface_get_width(surface);
++	return _screen_get_size(p_screen).width;
+ }
+ 
+ int RenderingDevice::screen_get_height(DisplayServerEnums::WindowID p_screen) const {
+ 	_THREAD_SAFE_METHOD_
+ 
+-	RenderingContextDriver::SurfaceID surface = context->surface_get_from_window(p_screen);
+-	ERR_FAIL_COND_V_MSG(surface == 0, 0, "A surface was not created for the screen.");
+-	return context->surface_get_height(surface);
++	return _screen_get_size(p_screen).height;
+ }
+ 
+ int RenderingDevice::screen_get_pre_rotation_degrees(DisplayServerEnums::WindowID p_screen) const {
+@@ -6060,7 +6088,9 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
+ 	ERR_FAIL_COND_V_MSG(sc_it == screen_swap_chains.end(), INVALID_ID, "Screen was never prepared.");
+ 	ERR_FAIL_COND_V_MSG(fb_it == screen_framebuffers.end(), INVALID_ID, "Framebuffer was never prepared.");
+ 
+-	Rect2i viewport = Rect2i(0, 0, context->surface_get_width(surface), context->surface_get_height(surface));
++	// The size of the acquired framebuffer, not the surface's: the main thread can have changed that one since the swap chain was
++	// resized, and drawing to an area larger than the framebuffer is a GPU fault (device lost).
++	Rect2i viewport = Rect2i(Point2i(), driver->swap_chain_get_size(sc_it->value));
+ 
+ 	_draw_list_start(viewport);
+ #ifdef DEBUG_ENABLED
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index 42e118f..d3f1a92 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -1332,6 +1332,7 @@ private:
+ 	HashMap<DisplayServerEnums::WindowID, RDD::FramebufferID> screen_framebuffers;
+ 
+ 	uint32_t _get_swap_chain_desired_count() const;
++	Size2i _screen_get_size(DisplayServerEnums::WindowID p_screen) const;
+ 
+ public:
+ 	Error screen_create(DisplayServerEnums::WindowID p_screen = DisplayServerEnums::MAIN_WINDOW_ID);
+diff --git a/servers/rendering/rendering_device_driver.h b/servers/rendering/rendering_device_driver.h
+index 2126a59..497544b 100644
+--- a/servers/rendering/rendering_device_driver.h
++++ b/servers/rendering/rendering_device_driver.h
+@@ -477,6 +477,10 @@ public:
+ 	// Retrieve the render pass that can be used to draw on the swap chain's framebuffers.
+ 	virtual RenderPassID swap_chain_get_render_pass(SwapChainID p_swap_chain) = 0;
+ 
++	// Retrieve the size in pixels of the swap chain's framebuffers: the size it was last resized to. The surface's own size can already be
++	// another one, as the display server changes it from the main thread. Zero if the swap chain has no framebuffers.
++	virtual Size2i swap_chain_get_size(SwapChainID p_swap_chain) = 0;
++
+ 	// Retrieve the rotation in degrees to apply as a pre-transform. Usually 0 on PC. May be 0, 90, 180 & 270 on Android.
+ 	virtual int swap_chain_get_pre_rotation_degrees(SwapChainID p_swap_chain) { return 0; }
+ 
+-- 
+2.56.1
+
