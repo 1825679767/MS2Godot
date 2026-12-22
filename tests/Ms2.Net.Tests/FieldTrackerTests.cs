@@ -18,7 +18,7 @@ public class FieldTrackerTests {
 
     /// <summary>A FieldAddUser in the client's layout (the reader of Field.cs decodes to its last byte), a member of the
     /// field with no equips, no buffs and no pet, so the tracker's actor table has the id the stat packets name.</summary>
-    static void AddUser(FieldTracker t, int objectId, long characterId, byte[] held = null, byte[] stats = null) {
+    static void AddUser(FieldTracker t, int objectId, long characterId, byte[] held = null, byte[] stats = null, byte[] ride = null) {
         var w = new ByteWriter();
         w.WriteInt(objectId);
         // UserBlock (locale KR)
@@ -52,7 +52,8 @@ public class FieldTrackerTests {
         w.WriteInt(0); w.WriteLong(0); w.WriteLong(0); w.WriteBool(false);   // held cube
         w.WriteInt(0);
         w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);   // skin colors
-        w.WriteUnicodeString(""); w.WriteBool(false);
+        w.WriteUnicodeString(""); w.WriteBool(ride != null);
+        if (ride != null) w.WriteBytes(ride);
         w.WriteInt(0); w.WriteLong(0); w.WriteInt(0); w.WriteInt(0);
         void Block(params byte[] body) { w.WriteBool(false); w.WriteInt(body.Length); w.WriteBytes(body); }
         Block(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); // equips: none, no skin tabs
@@ -78,6 +79,16 @@ public class FieldTrackerTests {
         var user = t.Events.OfType<UserAddedEvent>().Single().User;
         Assert.That(user.Stats, Is.EqualTo(new[] { (500L, 0, 130, 0, 0), (400L, 0, 100, 0, 0), (300L, 0, 120, 0, 0) }));
         Assert.That(user.HeldItems, Is.Not.Null, "the records after the block are read");
+    }
+
+    [Test]
+    public void AUserOnAnUnknownKindOfMountIsAddedWithoutIt() {
+        // ReadRideOnAction (rideonaction.cpp:46) gives null for a type above 3; OnAddUser (scenestategame.cpp:11203-11213) reads on
+        var t = new FieldTracker();
+        AddUser(t, 77, 2, ride: new byte[] { 9, 0 });
+        var user = t.Events.OfType<UserAddedEvent>().Single().User;
+        Assert.That(user.Ride, Is.Null);
+        Assert.That(user.HeldItems, Is.Not.Null, "the records after the ride are read");
     }
 
     [Test]

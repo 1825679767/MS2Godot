@@ -296,16 +296,6 @@ public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag
     /// type 1 (RideOnActionUseItem) with nonzero item id and look uid (CUgcItemLook m_n18).</summary>
     public bool HasUploadedLook => Type == 1 && ItemId != 0 && Look != null && Look.Uid != 0;
 
-    public static RideOnAction Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
-
-    /// <summary>The ride action for a profile. GMS2 (upstream RideOnAction.WriteTo): type, ride id, object id, then the subclass fields, without
-    /// the flag byte the KMS2 client reads after the object id.</summary>
-    public static RideOnAction Read(ByteReader r, ProtocolProfile profile) {
-        byte type = r.ReadByte();
-        if (type > 3) throw new PacketLayoutException($"ride action type {type}");
-        return ReadBody(r, type, profile);
-    }
-
     static RideOnAction ReadBody(ByteReader r, byte type, ProtocolProfile profile) {
         int rideId = r.ReadInt(), obj = r.ReadInt(); bool flag = !profile.IsGms2 && r.ReadBool();
         int itemId = 0; long uid = 0; int extra = 0; short es = 0; UgcLook look = null;
@@ -314,8 +304,9 @@ public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag
         return new RideOnAction(type, rideId, obj, flag, itemId, uid, extra, es, look);
     }
 
-    /// <summary>ReadRideOnAction (@0x14077deb0, rideonaction.cpp:46) as OnResponseRide uses it: a type above 3 has no case,
-    /// reads as null and nothing after the type byte is read. GMS2 has no m_b28 byte, as in <see cref="Read"/>.</summary>
+    /// <summary>ReadRideOnAction (@0x14077deb0, rideonaction.cpp:46) as OnResponseRide and OnAddUser use it: a type above 3 has no
+    /// case, reads as null and nothing after the type byte is read. GMS2 (upstream RideOnAction.WriteTo) has no flag byte after the
+    /// object id.</summary>
     public static RideOnAction TryRead(ByteReader r, ProtocolProfile profile) {
         byte type = r.ReadByte();
         return type > 3 ? null : ReadBody(r, type, profile);
@@ -405,7 +396,7 @@ public sealed class FieldAddUser {
         f.Skin = new SkinColor(r.ReadRgba(), r.ReadRgba());
         f.Picture = r.ReadUnicodeString();
         if (r.ReadBool()) {
-            f.Ride = RideOnAction.Read(r, profile);
+            f.Ride = RideOnAction.TryRead(r, profile);   // an unknown type is no ride; the passengers follow either way (scenestategame.cpp:11203-11213)
             f.Passengers = new (int, byte)[r.ReadByte()];
             for (int i = 0; i < f.Passengers.Length; i++) f.Passengers[i] = (r.ReadInt(), r.ReadByte());
         }
