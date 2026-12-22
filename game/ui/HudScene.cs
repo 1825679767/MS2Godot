@@ -6118,15 +6118,8 @@ public partial class HudScene : Node, IUiStageHost
         return n;
     }
 
-    /// <summary>The bag tab's name for the full-bag box 0xa01: common string "s_inventory_tab_" + the tab's name, "" when none.</summary>
-    string InventoryTabName(int tab)
-    {
-        if (inventory == null) return "";
-        var tabs = inventory.Tabs;
-        for (int i = 0; i < tabs.Count; i++)
-            if (tabs[i].Tab == tab) return tabs[i].Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "";
-        return "";
-    }
+    /// <summary>The bag tab's name for the full-bag box 0xa01 (CStringTable::GetInventoryTabName): no open bag window is needed.</summary>
+    string InventoryTabName(int tab) => InventoryController.InventoryTabName(hudModel.Tables, tab);
 
     /// <summary>
     /// CUIService::ToggleDialog(0x4e69) after CUgcManager::OpenEquipUpload: the item design dialog's movie over the HUD, for the bag item of
