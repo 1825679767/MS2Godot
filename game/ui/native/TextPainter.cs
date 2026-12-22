@@ -119,7 +119,7 @@ public sealed partial class TextPainter
         return s > 0 ? s : 1;
     }
 
-    void Clear() { fonts.Clear(); kept = 0; blocks.Clear(); }
+    void Clear() { fonts.Clear(); kept = 0; blocks.Clear(); blockCount = 0; }
 
     Run Shape(string text, string fontClass, int ramp, Font font)
     {

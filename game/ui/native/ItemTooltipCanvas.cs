@@ -45,7 +45,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     TextPainter text;
     readonly Action<string> broken;
     readonly List<Drawn> drawn = new(), free = new();
-    readonly Dictionary<(string Symbol, string Child, int Frame), PictureText> fields = new();
+    readonly Dictionary<string, Field> fields = new();              // by symbol, one behind the other
+
+    /// <summary>A text field of a symbol. Found by its symbol's name: a key of several values would make the release build compile the
+    /// dictionary of such keys at the first tooltip, it only holds the ones of classes and plain types.</summary>
+    sealed record Field(string Child, int Frame, PictureText Text, Field Next);
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
     readonly Dictionary<PaintStyle, PaintStyle> wrapped = new();    // the styles of fields whose long lines break here
     readonly Dictionary<string, Func<string, string, bool>> keeps = new();
@@ -427,10 +431,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     PictureText FieldOf(string symbol, string child, int frame)
     {
-        if (fields.TryGetValue((symbol, child, frame), out var t)) return t;
+        fields.TryGetValue(symbol, out var first);
+        for (var f = first; f != null; f = f.Next) if (f.Frame == frame && f.Child == child) return f.Text;
         var pic = child == null ? pics.Get(symbol, frame) : pics.Part(symbol, PartKey(child), Keep(child), frame, Transform2D.Identity);
         if (pic.Texts.Count == 0) pics.Fail($"no text {symbol}/{child}");
-        return fields[(symbol, child, frame)] = pic.Texts.Count > 0 ? pic.Texts[0] : null;
+        return (fields[symbol] = new Field(child, frame, pic.Texts.Count > 0 ? pic.Texts[0] : null, first)).Text;
     }
 
     PaintStyle StyleOf(PictureText t, bool wrap = false)
