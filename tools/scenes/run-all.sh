@@ -115,7 +115,9 @@ for s in "${scenes[@]}"; do
   fi
   if [ $rc = 0 ]; then st=PASS; elif [ $rc = 124 ]; then st=TIMEOUT; fails=$((fails + 1)); else st=FAIL; fails=$((fails + 1)); fi
   note=
-  [ $rc = 0 ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
+  # the scene's own FAIL line; without one the first line that names an error (the trace of a warning can match that too)
+  [ $rc = 0 ] || note=$(grep -a -m1 -E '(^|: )FAIL' "$tmp/run-$run.out" | cut -c1-200)
+  [ $rc = 0 ] || [ -n "$note" ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
   [ $rc != 3 ] || note=$(tail -1 "$tmp/run-$run.out")
   printf '%s\t%s\trc=%s\t%s s\t%s\n' "$st" "$s" "$rc" "$secs" "$note" | tee -a "$out/results.tsv"
 done
