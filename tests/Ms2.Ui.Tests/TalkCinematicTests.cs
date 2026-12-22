@@ -717,6 +717,32 @@ public partial class TalkCinematicTests
         }
     }
 
+    /// <summary>The box stays open when the talk ends behind it: its answer then accepts nothing and ends nothing.</summary>
+    [Test]
+    [GameData]
+    public void AnAnswerAfterTheTalkEndedAcceptsNothing()
+    {
+        foreach (bool byServer in new[] { true, false })
+            foreach (int answer in new[] { 0, 1 })
+            {
+                MessageBoxData box = null;
+                var (h, c, p, rt) = Load(new() { Script = "Will you help me?", QuestId = Quest }, 6, x =>
+                {
+                    x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+                    x.HasUnrequireGroup = q => q == Quest;
+                    x.ShowBox = d => box = d;
+                });
+                c.Key(TalkCinematicController.TalkKey.Next);
+                if (byServer) c.OnServerEnd(); else c.EndTalk();
+                var sent = new List<string>();
+                c.SendQuestAccept += (q, n) => sent.Add("accept");
+                c.SendEnd += () => sent.Add("end");
+                c.SendNext += i => sent.Add("next");
+                box.InvokeCallback(answer, null);
+                Assert.That(sent, Is.Empty, $"by the server {byServer}, answer {answer}");
+            }
+    }
+
     [Test]
     [GameData]
     public void AnActiveQuestIsNotAcceptedAgain()
