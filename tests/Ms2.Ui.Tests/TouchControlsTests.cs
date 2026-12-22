@@ -124,6 +124,19 @@ public class TouchControlsTests
     }
 
     [Test]
+    public void APhoneTurnedRoundKeepsEveryButtonInItsPlace()
+    {
+        foreach (bool mirrored in new[] { false, true })
+        {
+            layout.Resolve(3120, 1440, 512, 100, mirrored, 145, 0, 0, 0);
+            var was = new (float X, float Y)[(int)TouchButton.Cancel + 1];
+            for (var b = TouchButton.Slot1; b <= TouchButton.Cancel; b++) was[(int)b] = (layout.X(b), layout.Y(b));
+            layout.Resolve(3120, 1440, 512, 100, mirrored, 0, 0, 145, 0);
+            for (var b = TouchButton.Slot1; b <= TouchButton.Cancel; b++) Assert.That((layout.X(b), layout.Y(b)), Is.EqualTo(was[(int)b]), $"{b}");
+        }
+    }
+
+    [Test]
     public void HiddenButtonsTakeNoFinger()
     {
         var (x, y) = At(TouchButton.Interact);

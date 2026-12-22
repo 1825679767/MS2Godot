@@ -83,7 +83,8 @@ public sealed class TouchLayout
     }
 
     /// <summary>Places every button for a window of <paramref name="width"/> x <paramref name="height"/> pixels with the safe area's
-    /// insets. A size that does not fit the window's height is lowered, never below the smallest sizes.</summary>
+    /// insets. A size that does not fit the window's height is lowered, never below the smallest sizes. The wider side inset
+    /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.</summary>
     public void Resolve(float width, float height, float dpi, int sizePercent, bool mirrored,
         float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchPlace[] places = null)
     {
@@ -96,15 +97,16 @@ public sealed class TouchLayout
             top = MathF.Max(top, PivotY + p.Y + p.Size * 0.5f);
             side = MathF.Max(side, PivotX + p.X + p.Size * 0.5f);
         }
+        float insetSide = MathF.Max(insetLeft, insetRight);
         float want = Math.Clamp(sizePercent, SizeMin, SizeMax) / 100f;
-        float fit = MathF.Min((height - insetTop - insetBottom) / (top * PxPerMm), (width - insetLeft - insetRight) * 0.5f / (side * PxPerMm));
+        float fit = MathF.Min((height - insetTop - insetBottom) / (top * PxPerMm), (width - 2f * insetSide) * 0.5f / (side * PxPerMm));
         Scale = MathF.Max(SizeMin / 100f, MathF.Min(want, fit));
         float mm = PxPerMm * Scale;
         Width = width;
         Height = height;
         Mirrored = mirrored;
         StickRadius = StickMm * mm;
-        PivotPxX = mirrored ? insetLeft + PivotX * mm : width - insetRight - PivotX * mm;
+        PivotPxX = mirrored ? insetSide + PivotX * mm : width - insetSide - PivotX * mm;
         PivotPxY = height - insetBottom - PivotY * mm;
         ArcReach = 0f;
         foreach (var p in places)
