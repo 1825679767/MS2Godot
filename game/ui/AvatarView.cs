@@ -399,7 +399,7 @@ public sealed partial class AvatarView : Node
         if (copy == null) return;
         // the held item: the item with a preset, else the row's equipItemId (data whose items name no preset, Net.HeldTool)
         var (heldId, heldSlot) = Net.HeldTool.Instrument(Net.HeldTool.Tables(packs), itemId, equipItemId);
-        if (heldId != 0 && dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+        if (heldId != 0 && dressedItems != null && HoldOn(
                 new Ms2.Net.Packets.EquipItem { Id = heldId, Slot = heldSlot, Amount = 1, Variant = 5 }))
             heldInstrument = heldId;
         if (!string.IsNullOrEmpty(asset) && !asset.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase))
@@ -407,6 +407,15 @@ public sealed partial class AvatarView : Node
             try { instrumentModel = EffectLayer().HangModel(asset.Replace('\\', '/').ToLowerInvariant(), copy); }
             catch (Exception ex) { GD.PushWarning($"avatar view: instrument model {asset}: {ex.Message}"); }
         }
+    }
+
+    /// <summary>The avatar dressed with <paramref name="held"/> in its hand, or without it for null: the slot's model is built
+    /// anew, so it takes the view's lights as the first build did.</summary>
+    bool HoldOn(Ms2.Net.Packets.EquipItem held)
+    {
+        if (!Look.PlayerLook.HoldOn(copy, dressedItems, held)) return false;
+        PortraitView.OwnLights(copy, PortraitView.ModelViewLightDir);
+        return true;
     }
 
     /// <summary>The instrument state left for another state (vfunc_5): its held item, row model and kept effects go.</summary>
@@ -422,7 +431,7 @@ public sealed partial class AvatarView : Node
     void DropInstrumentModels(bool redress)
     {
         if (instrumentModel != 0) { effects?.FadeOut(instrumentModel, 0); instrumentModel = 0; }
-        if (heldInstrument != 0 && redress && copy != null && dressedItems != null) Look.PlayerLook.HoldOn(copy, dressedItems, null);
+        if (heldInstrument != 0 && redress && copy != null && dressedItems != null) HoldOn(null);
         heldInstrument = 0;
     }
 
