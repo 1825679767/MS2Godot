@@ -41,6 +41,7 @@ public partial class HudScene
 
     int touchRevision = -1;                 // of Settings.TouchRevision
     bool touchOn, touchUp, touchHidden;     // the option wants them; they are up; a key or the pad hid them
+    bool touchTurns;                        // a finger may turn the camera
     bool touchMouseMode;                    // the option is "on": the mouse is a finger too
     bool touchMouseOff;                     // the engine's own mouse from touch is off while they are up
     bool touchSynth, touchMouseSeen;
@@ -295,6 +296,9 @@ public partial class HudScene
         bool was = touchOn;
         touchOn = TouchOptions.Wanted(Settings.TouchMode, OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
         touchMouseMode = Settings.TouchMode == TouchOptions.Mode.On;
+        bool turned = touchTurns;
+        touchTurns = touchOn && Settings.TouchCameraDrag;
+        if (turned && !touchTurns) Field.Active?.TouchLookBack();
         if (!touchOn) return;
         if (!was) touchHidden = !touchMouseMode && Input.GetConnectedJoypads().Count > 0;
         touchReader ??= new TouchReader(touchLayout);

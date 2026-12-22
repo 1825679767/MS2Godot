@@ -370,6 +370,11 @@ public partial class TouchControlsDriver : Node
         yield return 2;
         Call("ToggleInventory");
         yield return 20;
+        Settings.TouchCameraDrag = false;
+        yield return 3;
+        Check((float)typeof(Field).GetField("camYaw", Private)!.GetValue(Field.Active)! == 0f, "the camera stays turned with its option off");
+        Settings.TouchCameraDrag = true;
+        yield return 3;
 
         // a lost connection lets go of everything and leaves the finger to the notice's Cancel; connected again, all is back
         Finger(0, stick, true);

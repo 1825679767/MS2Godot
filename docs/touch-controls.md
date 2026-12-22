@@ -54,7 +54,8 @@ there; with keyboard control use the interact button.
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
 | Chain button | `touch_chain_place` (0 off, 1 to 8), `touch_chain1` to `touch_chain4` | off |
 
-The original keeps one camera direction per map. With "Drag turns the camera" off, that is what you get.
+The original keeps one camera direction per map. With "Drag turns the camera" off, that is what you get; switching it off
+turns the camera back.
 
 The chain button holds up to four quick slots. Each press uses the first one that is ready: one press, one use.
 

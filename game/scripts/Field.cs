@@ -1479,6 +1479,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         zoom.Pitch = Mathf.Clamp(pitch + Ms2.Formats.Options.CameraSensitivity.MouseDelta(dy, pct, Settings.CameraMouseInvertY) * k, 0.15f, 1.57f);
     }
 
+    /// <summary>Back to the field's own camera direction and tilt: the option that lets a finger turn it went off.</summary>
+    public void TouchLookBack()
+    {
+        camYaw = 0f;
+        zoom.Pitch = null;
+    }
+
     /// <summary>The follow camera is on, so a finger may turn it.</summary>
     public bool TouchLookFree => CameraModeType == World.TriggerCamera.Target && !homeCameraOn && homeCameraPending == null;
 
