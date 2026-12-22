@@ -2249,6 +2249,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
             LocalPlayer = LocalMinimapPlayer,
@@ -2432,6 +2433,11 @@ public partial class HudScene : Node, IUiStageHost
         // the field meta table the quest table already read (QuestTable.Load), not a second parse of fieldmetadata.xml
         // (none without the table: no portal npcs and no taxi, the other marks still placed)
         var meta = FieldMeta.EntryOf(assets.Packs) != null ? QuestMapGraph.SharedMeta(assets.Packs) : null;
+        if (meta != null)
+        {
+            c.NpcFieldOpen = NpcFieldOpen;
+            c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+        }
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
@@ -3583,6 +3589,7 @@ public partial class HudScene : Node, IUiStageHost
             CharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0,
             SavedPages = questGuidePages,
             GotoButtons = (d, q) => QuestCommon.Buttons(d, q, QuestInputs(), meta, log.State, hudModel.Tables.DungeonRooms),
+            LocalTm = Ms2.Net.MsTime.LocalTm,
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
             MaxCount = constants.Int("QuestGuideMaxCount", 40),
@@ -3607,6 +3614,8 @@ public partial class HudScene : Node, IUiStageHost
         var guideGoto = QuestGoto(() => log.State);
         questGuideSide.Goto += (name, id) => guideGoto.Handle(name, id);
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
+        questGuideSide.OpenQuest += LinkOpenQuestLog;
+        questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
         var model = NewModel();
         questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(questGuide);
@@ -3723,8 +3732,16 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Guide = () => questGuideSide;
             questLogSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
             questLogSide.SendGiveUp += id => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.QuestAbandonRequest(id));
-            // onOkSetting: an open world map takes the new display options (OnDisplaySettingsChanged)
-            questLogSide.SettingsChanged += () => { if (WorldMapOpen) worldMapSide.DisplaySettingsChanged(); };
+            // onOkSetting (uiquestdialog.cpp:437-461): the flags go to the character's options, an open world map
+            // (OnDisplaySettingsChanged) and the minimap (RefreshQuestIconChecks) take them, and the character file is written.
+            // The portals' quest masks the client runs too (WorldService FUN_141bd3880) do not read the flags.
+            questLogSide.Options = static () => GameOptions.Etc;
+            questLogSide.SettingsChanged += () =>
+            {
+                if (WorldMapOpen) worldMapSide.DisplaySettingsChanged();
+                minimapSide?.RefreshQuestIconChecks(GameOptions.Etc);
+                GameOptions.SaveCharacterSettings();
+            };
             var logGoto = QuestGoto(() => log.State);
             questLogSide.Goto += (name, id) => logGoto.Handle(name, id);
         }
@@ -4068,6 +4085,13 @@ public partial class HudScene : Node, IUiStageHost
         Ms2.Ui.WorldMap.VisitedFieldList.Fold(d.VisitedFields, d.LoadedFields, ParentFieldOf, TileLoaded);
     }
 
+    /// <summary>GetServerTime for the npcs' time windows; the machine's clock offline.</summary>
+    static long NpcWindowTime => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>FUN_1406fbb50 (<see cref="FieldMeta.NpcFieldOpen"/>) for the minimap, the world map, the dictionary and the level-up guide.</summary>
+    bool NpcFieldOpen(int npc, int field) =>
+        (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).NpcFieldOpen(npc, field, NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+
     int? ParentFieldOf(int id) => (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).ParentFields.TryGetValue(id, out int p) ? p : null;
 
     /// <summary>FUN_141bd7c60's check: the field's world map tile is loaded (m_21, "public").</summary>
@@ -4091,7 +4115,7 @@ public partial class HudScene : Node, IUiStageHost
     /// files, fielddata, the map names). Offline there is no server: the icon request is answered with no icons and every
     /// field but this one shows sealed (the visited fields are the server's).
     /// </summary>
-    void OpenWorldMap(string openValue = null)
+    void OpenWorldMap(string openValue = null, bool fieldMission = false)
     {
         if (GuideRefusesOpen("WorldMapDialog")) return;
         if (worldMap != null) { worldMap.Host.Unload(); worldMap.QueueFree(); worldMap = null; }
@@ -4110,6 +4134,7 @@ public partial class HudScene : Node, IUiStageHost
             {
                 Table = worldMapTable,
                 Meta = meta,
+                NpcFieldOpen = NpcFieldOpen,
                 FieldId = fieldId,
                 PlayerName = Ms2Godot.Net.LiveSession.Active ? hudModel.Player.Name : data.Player.Name,
                 PlayerLevel = PlayerLevel,
@@ -4133,7 +4158,7 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
-            worldMapSide.QuestDisplayOptions = () => questLogSide is { } q ? (q.DisplayEpic, q.DisplayWorld, q.DisplayRepeat) : (true, true, true);
+            worldMapSide.QuestDisplayOptions = () => (GameOptions.Etc.DisplayEpicQuest, GameOptions.Etc.DisplayWorldQuestV2, GameOptions.Etc.DisplayRepeatQuest);
             // the tiles the open queued, read on a worker while the movie takes five a frame; the ones no frame took go at the close
             worldMapSide.TilesQueued = images =>
             {
@@ -4171,6 +4196,7 @@ public partial class HudScene : Node, IUiStageHost
         worldMapSide.SelfCharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0;
         worldMapSide.CurrentChannel = () => Ms2Godot.Net.LiveSession.Instance?.CurrentChannel ?? 0;
         worldMapSide.OpenValue = openValue;
+        if (fieldMission) worldMapSide.SetFieldMissionMode();   // read at the load below
         // RequestWorldmap and its answer (live); offline the icon request is answered at once with no icons. FUN_1414738f0:
         // the channel class table's count for groups 0-7, 0 for any other
         worldMapSide.BossTooltipCount = hudModel.Tables.WorldmapBossTooltipCount;
@@ -4288,6 +4314,7 @@ public partial class HudScene : Node, IUiStageHost
                 Rows = recommendContents,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
             };
             levelUpGuide.SendGuideReward += SendGuideReward;
             levelUpGuide.OpenWorldMap += (field, search) =>
@@ -4353,6 +4380,7 @@ public partial class HudScene : Node, IUiStageHost
                 Words = questTable.Words,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
                 SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc),   // LegionBattle's rows
             };
             gameDictionary.Owner = () =>
@@ -4389,7 +4417,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The dialog object, made at field entry (the client builds it with the UI and keeps it): the seen files read, and for
     /// the first field of a character the game start's new marks (NotifyGameStart) and OnChangeServer's
-    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A quest record change (vfunc_o178_2) and a level change
+    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A completed quest (vfunc_o178_2) and a level change
     /// (vfunc_oa0_9) mark it again; <see cref="_Process"/> runs its vfunc_72, which opens it on a new learning quest.
     /// </summary>
     void LearningQuest()
@@ -4445,16 +4473,15 @@ public partial class HudScene : Node, IUiStageHost
         c.LoadSeen();
         if (gameStart) { c.OnGameStart(); c.MarkDirty(); }
         gameMenu?.UpdateNotifyCount(0x4f18);   // if GameMenu opened synchronously before LearningQuest(), refresh 0x4f18 now
-        Action<int> onQuest = _ => c.MarkDirty();
         Action<Ms2.Ui.StatusEvent> onStatus = e => { if (e == Ms2.Ui.StatusEvent.Level) c.MarkDirty(); };
         hudModel.Changed += onStatus;
-        if (live != null) live.Quests.Changed += onQuest;
+        var unlistenQuests = live == null ? null : c.ListenToQuests(live.Quests, id => questTable?.Quest(id)?.Type ?? -1);
         Action onChangeMyPc = c.OnChangeMyPc;   // NotifyChangeMyPC (FUN_140ea1d70): the seen marks dropped
         Ms2.Ui.NotifyChangeMyPc.Posted += onChangeMyPc;
         unwatchLearningQuest = () =>
         {
             hudModel.Changed -= onStatus;
-            if (live != null) live.Quests.Changed -= onQuest;
+            unlistenQuests?.Invoke();
             Ms2.Ui.NotifyChangeMyPc.Posted -= onChangeMyPc;
         };
     }

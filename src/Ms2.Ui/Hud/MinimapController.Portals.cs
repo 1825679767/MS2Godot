@@ -48,33 +48,37 @@ public sealed partial class MinimapController
         };
     }
 
-    readonly Dictionary<int, (int Stamp, MinimapIcons.PortalQuest Quest)> portalQuests = new();
+    readonly Dictionary<int, (int Stamp, int Windows, MinimapIcons.PortalQuest Quest)> portalQuests = new();
 
     /// <summary>CQuestMaskTable::CheckNpc(group, npc) for a portal's destination: false hides the npc from
     /// GetBestNpcQuestState. Every quest event bumps the quest stamp, which drops the cached answers.</summary>
     public Func<int, int, bool> PortalNpcMaskPass = (_, _) => true;
 
-    /// <summary>The quest state's NpcFieldOpen (FUN_1406fbb50's server-time check) for a timed (npc, field) pair; shut until the
-    /// session carries the term windows, as in the quest log and the world map. Once a window can open by time, the
-    /// portalQuests cache (dropped only by the quest stamp) must also drop when a window opens or closes.</summary>
+    /// <summary>The quest state's NpcFieldOpen (FUN_1406fbb50's server-time check) for a timed (npc, field) pair.</summary>
     public Func<int, int, bool> NpcFieldOpen = (_, _) => false;
+
+    /// <summary>FieldMeta.NpcWindowStamp at the server's time: another number once a window opened or closed, which drops the kept
+    /// portal quests.</summary>
+    public Func<int> NpcWindowStamp = () => 0;
 
     /// <summary>
     /// FindPortalNpc's quest half (uiminimapentity.cpp:399-415, CQuestManager::GetBestNpcQuestState @0x1416d1800): the best
     /// quest state (the highest score, the first npc on a tie) among the npcs of the portal's destination field, as the
-    /// quest icon the portal is then drawn with; null when none has a quest. Read again after each quest event.
+    /// quest icon the portal is then drawn with; null when none has a quest. The kept answer drops at each quest event and when an
+    /// npc's time window opens or closes; the portal itself is redrawn at the next InvalidateEntities, as in the client.
     /// The candidates are GetGroupNpcs(the current field, the destination) minus the npcs the quest masks hide
     /// (CQuestMaskTable::CheckNpc(group, npc), <see cref="PortalNpcMaskPass"/>) and the npcs outside their active time window
     /// (<see cref="MinimapIcons.GroupNpcs"/>).
     /// </summary>
     MinimapIcons.PortalQuest BestPortalQuest(MinimapIcons icons, int field)
     {
-        if (portalQuests.TryGetValue(field, out var cached) && cached.Stamp == questStamp) return cached.Quest;
+        int windows = NpcWindowStamp();
+        if (portalQuests.TryGetValue(field, out var cached) && cached.Stamp == questStamp && cached.Windows == windows) return cached.Quest;
         NpcQuestMarks.Minimap best = NpcQuestMarks.Minimap.None;
         foreach (int id in icons.GroupNpcs(FieldId, field))
             if (PortalNpcMaskPass(field, id) && NpcQuest(id) is { HasQuest: true } q && q.Score > best.Score) best = q;
         var found = best.HasQuest ? new MinimapIcons.PortalQuest(best.Frame ?? "", best.Layer ?? "", best.Guide ?? "") : null;
-        portalQuests[field] = (questStamp, found);
+        portalQuests[field] = (questStamp, windows, found);
         return found;
     }
 }

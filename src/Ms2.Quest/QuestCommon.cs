@@ -119,6 +119,9 @@ public static class QuestCommon
     public static long? EndTime(QuestData d, QuestRecord r, IQuestContext ctx) =>
         new QuestRules(null, ctx).EndTime(d, r?.StartTime ?? 0);
 
+    /// <summary>The same on a character's quest state: null too for a state that holds no server time and term tags (<see cref="IQuestContext"/>).</summary>
+    public static long? EndTimeOn(QuestData d, QuestRecord r, IQuestState state) => state is IQuestContext ctx ? EndTime(d, r, ctx) : null;
+
     /// <summary>CQuestCommon::IsExpired (questdata.cpp:@0x1407447c0 -> QuestRules.IsExpired); null when the end time is not known.</summary>
     public static bool? IsExpired(QuestData d, QuestRecord r, IQuestContext ctx) =>
         new QuestRules(null, ctx).IsExpired(d, r?.StartTime ?? 0);

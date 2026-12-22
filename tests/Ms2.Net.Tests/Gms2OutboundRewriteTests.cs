@@ -140,6 +140,7 @@ public class Gms2OutboundRewriteTests {
     [Test] public void QuestPacketsKeepTheirKmsBytes() {
         byte[] Bytes(IOutPacket p) { var w = new ByteWriter(); p.Write(w); return w.ToArray(); }
         Assert.That(Bytes(new QuestAbandonRequest(7)), Is.EqualTo(new byte[] { 6, 7, 0, 0, 0 }));
+        Assert.That(Bytes(new QuestExpiredRequest(new[] { 1, 2 })), Is.EqualTo(new byte[] { 7, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 }));
         Assert.That(Bytes(new QuestAutoStartRequest(new[] { 1, 2 })), Is.EqualTo(new byte[] { 8, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 }));
         Assert.That(Bytes(new QuestSkyFortressRequest()), Is.EqualTo(new byte[] { 0xE }));
         Assert.That(Bytes(new QuestDispatchYesRequest(5, 3)), Is.EqualTo(new byte[] { 0x14, 5, 0, 0, 0, 3, 0 }));
