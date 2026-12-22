@@ -26,6 +26,11 @@ public static class MeratMarketRows
         return default;
     }
 
+    /// <summary>The seller a report names: the name the movie's row handed back. A row built in streamer mode keeps its label after the mode is
+    /// off (the movie's updateData passes over the seller), and the user's own label names nobody then: the held product tells.</summary>
+    internal static string ReportedSeller(string seller, MeratProduct held) =>
+        seller == Ms2.Formats.Options.StreamerMode.NeutralSelfLabel && held?.Ugc?.SellerName is { Length: > 0 } name ? name : seller;
+
     /// <summary>FUN_140222b90 (@0x140222b90): the packet's gender as the movie's (3 to 2, 1 to 0, 2 to 1, else 3).</summary>
     public static int Gender(int g) => g switch { 3 => 2, 1 => 0, 2 => 1, _ => 3 };
 

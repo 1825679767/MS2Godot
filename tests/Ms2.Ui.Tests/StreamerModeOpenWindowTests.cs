@@ -352,6 +352,44 @@ public class StreamerModeOpenWindowTests
 
     // ---- markets ----
 
+    /// <summary>The row of an own product keeps its label once the mode is off, for the movie does not take a new seller: a report of it is
+    /// still the own product's, and one of another player's names the player.</summary>
+    [Test, GameData]
+    public void AMarketReportAfterTheModeIsOff([Values] bool blueprints)
+    {
+        var m = Switched(out var mode);
+        mode(true);
+        var reports = new List<string>();
+        UiController c;
+        if (blueprints)
+        {
+            var b = new BlueprintMarketDialogController { Send = _ => { }, PlayerName = () => Own, Report = (key, _, _, seller) => reports.Add(key.UgcId + " " + seller) };
+            Load(b, m);
+            var page = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 1, Count = 2, PerPage = 8 };
+            page.Products.Add(StreamerModeAnswerTests.Plan(7, First));
+            page.Products.Add(StreamerModeAnswerTests.Plan(8, Own));
+            b.Held.Apply(page);
+            b.OnBrowse(page);
+            c = b;
+        }
+        else
+        {
+            var market = new MeratMarketDialogController { OpenTab = 4, Send = _ => { }, CloseRegisterDialog = () => { }, PlayerName = () => Own, Report = (key, _, _, seller) => reports.Add(key.UgcId + " " + seller) };
+            Load(market, m, ticks: 20);
+            var page = new MeretMarketBrowse { Mode = 0x0b };
+            page.Products.Add(StreamerModeAnswerTests.Plan(7, First));
+            page.Products.Add(StreamerModeAnswerTests.Plan(8, Own));
+            market.Held.Apply(page);
+            c = market;
+        }
+        string first = m.ShownName(First), own = m.ShownName(Own);
+        mode(false);
+        c.OnStreamerModeChanged();
+        c.OnCallback("onClickReport", new object[] { "U_7", "7", "plan7", first });
+        c.OnCallback("onClickReport", new object[] { "U_8", "8", "plan8", own });
+        Assert.That(reports, Is.EqualTo(new[] { "7 " + First }), "the own product is not reported");
+    }
+
     [Test, GameData]
     public void TheSavedSellersOfTheMarket()
     {
