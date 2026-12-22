@@ -288,7 +288,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.OriginalRewardToasts = on;
                 OriginalRewardToastsChanged?.Invoke(on);
                 break;
-            case "original_inventory": Settings.OriginalInventory = on; break;   // the next open of the bag reads it
+            case "original_inventory": Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); break;   // the next open of the bag and the next tooltip read it
             case "world_map_zoom_glide":
                 Settings.WorldMapZoomGlide = on;
                 WorldMapZoomGlideChanged?.Invoke(on);
@@ -484,7 +484,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             return Settings.SourceOfOriginalInventory() switch
             {
-                Settings.Source.Environment => "Set by the launch option (--bag-ui).",
+                Settings.Source.Environment => "Set by the launch option (--window-ui).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };

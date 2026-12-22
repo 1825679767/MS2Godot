@@ -1,30 +1,44 @@
 namespace Ms2.Ui;
 
-/// <summary>Which inventory window the next open of the bag builds (ours; the original client has the one window).</summary>
+/// <summary>Who draws the windows this client has a drawing of its own for, the bag and the item tooltips (ours; the original client
+/// has the movies only). One choice for all of them; the names are from when the bag was the only one.</summary>
 public enum BagUiMode
 {
-    /// <summary>The bag as an own window without the movie: the default.</summary>
+    /// <summary>Drawn without their movies: the default.</summary>
     Native,
-    /// <summary>The original bag movie, run as every other window (the option "Original inventory window").</summary>
+    /// <summary>The original movies, run as every other window (the option "Original windows").</summary>
     Classic,
 }
 
 /// <summary>
-/// Reads <see cref="BagUiMode"/>: the launch argument <c>--bag-ui=native|classic</c>, else the settings key
-/// <c>[ui] bag_mode</c>, else native. The game asks at each open of the bag, so a change counts from the next open.
+/// Reads <see cref="BagUiMode"/>: the launch argument <c>--window-ui=native|classic</c> (or <c>--bag-ui=</c>, its first name), else the
+/// settings key <c>[ui] bag_mode</c>, else native. The game asks at each open, so a change counts from the next one.
 /// </summary>
 public static class BagUi
 {
-    public const string Section = "ui", Key = "bag_mode", Argument = "--bag-ui=";
+    public const string Section = "ui", Key = "bag_mode", Argument = "--window-ui=", BagArgument = "--bag-ui=";
+
+    /// <summary>The text after the argument's = when <paramref name="arg"/> is one of the two, else null.</summary>
+    public static string Value(string arg)
+    {
+        foreach (var name in new[] { Argument, BagArgument })
+            if (arg != null && arg.StartsWith(name, System.StringComparison.OrdinalIgnoreCase)) return arg[name.Length..];
+        return null;
+    }
 
     /// <summary>The mode for these launch arguments and this settings text. The last argument that names a mode wins over the
     /// setting; a value that names none is passed over, whichever of the two it stands in.</summary>
     public static BagUiMode Mode(System.Collections.Generic.IEnumerable<string> args, string setting)
     {
+        return Asked(args) ?? Parse(setting) ?? BagUiMode.Native;
+    }
+
+    /// <summary>The mode the launch arguments name (the last that names one), null when none does.</summary>
+    public static BagUiMode? Asked(System.Collections.Generic.IEnumerable<string> args)
+    {
         BagUiMode? asked = null;
-        foreach (var a in args)
-            if (a != null && a.StartsWith(Argument, System.StringComparison.OrdinalIgnoreCase)) asked = Parse(a[Argument.Length..]) ?? asked;
-        return asked ?? Parse(setting) ?? BagUiMode.Native;
+        foreach (var a in args) asked = Parse(Value(a)) ?? asked;
+        return asked;
     }
 
     /// <summary>The setting's text for a mode (what <see cref="Parse"/> reads).</summary>

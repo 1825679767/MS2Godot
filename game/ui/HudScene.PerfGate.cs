@@ -297,7 +297,9 @@ public partial class HudScene
         else if (gateSpawnDone && gateRemoteStartAt == null && t >= GateRemotesAt + GateRemoteSettle - GateQuiet && GateRemotesSettled(t)) { GateCollect(); gateRemoteStartAt = t + GateQuiet; }
         else if (t == gateRemoteStartAt) GateRemotesStart();
         else if (t == gateRemoteStartAt + GateIdle) GateRemotesEnd();
-        else if (t == gateRemoteStartAt + GateIdle + 30)
+        else if (t == gateRemoteStartAt + GateIdle + 30 - GateQuiet) gateHoverAt = t + GateQuiet;
+        // the item tooltips (HudScene.PerfGateHover.cs), the last window
+        if (gateHoverAt is { } hoverAt && t >= hoverAt - GateQuiet && GateHoverStep(t - hoverAt))
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;

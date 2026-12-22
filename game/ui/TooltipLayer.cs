@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
 
@@ -22,6 +23,10 @@ public partial class TooltipLayer : CanvasLayer
     UiModel layerModel;   // the movie's model, whose tables follow our language switch
     As3View view;
     Viewport sizeSource;
+    ItemTooltipCanvas items;      // the item tooltips drawn without the movie
+    NativeWindowArt itemArt;
+    Task<NativeWindowArt> itemArtStarted;
+    bool itemArtBroken;           // the player's UI packs lack a part of them
 
     public static TooltipLayer Instance => instance;
     public TooltipController Controller => controller;
@@ -53,6 +58,61 @@ public partial class TooltipLayer : CanvasLayer
         view?.SetProcessUnhandledInput(false);      // no keys; the mouse comes through _Input
         AddChild(movie);
         UiHost.Tooltips = controller;
+        if (view == null) return;
+        items = new ItemTooltipCanvas(view, assets, ItemMovie, what => { RefuseItemArt(what); controller.NativeToMovie(); });
+        items.Tips.On = ItemsReady;
+        view.AddChild(items, false, InternalMode.Back);      // over everything the movie shows; the view numbers its own children
+        view.FontChanged += items.TextChanged;
+        controller.Native = items.Tips;
+    }
+
+    const string ItemMovie = "CommonTooltip";
+
+    /// <summary>The item tooltips the client draws, for the checks.</summary>
+    public ItemTooltipCanvas Items => items;
+
+    /// <summary>The pictures of the item tooltips are laid out on a worker once a field is up, not at the first hover.</summary>
+    public void PrepareItems()
+    {
+        if (items != null && !Settings.OriginalInventory && !itemArtBroken && itemArt == null)
+            itemArtStarted ??= NativeWindowArt.Start(layerAssets, ItemMovie, ItemTooltipCanvas.Ask);
+    }
+
+    /// <summary>The pictures are there or a worker is on them, for the checks.</summary>
+    public bool ItemsPrepared => itemArt != null || itemArtStarted != null;
+
+    /// <summary>Asked for each new item tooltip: false when the movie is to draw it, because the player chose the original
+    /// windows or because their UI packs lack something of the native ones.</summary>
+    bool ItemsReady()
+    {
+        if (Settings.OriginalInventory || itemArtBroken) return false;
+        if (itemArt != null) return true;
+        try
+        {
+            itemArt = NativeWindowArt.Finish(itemArtStarted, layerAssets, ItemMovie, ItemTooltipCanvas.Ask);
+            if (itemArt.Pictures.Broken is { } what) RefuseItemArt(what);
+            else items.Use(itemArt);
+        }
+        catch (Exception e) { RefuseItemArt(e.Message); }
+        itemArtStarted = null;
+        return !itemArtBroken;
+    }
+
+    void RefuseItemArt(string what)
+    {
+        GD.PushWarning($"item tooltip: the original one is shown, the UI packs lack a part of the new one ({what})");
+        itemArt?.EndReads();
+        itemArt = null;
+        itemArtBroken = true;
+    }
+
+    /// <summary>The player switched between the original windows and ours: a pinned tooltip on the screen follows, and ours get
+    /// their pictures from the worker as after a start with them.</summary>
+    public static void OriginalWindowsChanged()
+    {
+        if (instance == null || !IsInstanceValid(instance)) return;
+        if (Settings.OriginalInventory) instance.controller.NativeToMovie();
+        else instance.PrepareItems();
     }
 
     // Godot re-enables _UnhandledInput on C# nodes when they finish _Ready; disable it here after view is ready.
@@ -110,8 +170,10 @@ public partial class TooltipLayer : CanvasLayer
     /// </summary>
     void Relayout()
     {
-        if (movie == null || MovieDialog.SceneResizes) return;
-        MovieDialog.Restore(new[] { movie }, GetViewport().GetVisibleRect().Size);
+        if (movie == null) return;
+        if (!MovieDialog.SceneResizes) MovieDialog.Restore(new[] { movie }, GetViewport().GetVisibleRect().Size);
+        // the stage may grow without the view moving: the item tooltips are placed again once the HUD's resize has run too
+        if (items?.Tips.Shown.Count > 0) Callable.From(items.Relay).CallDeferred();
     }
 
     /// <summary>The viewport point at the middle of a shown tooltip's enabled close button (the one setTooltipClose enables
@@ -119,6 +181,13 @@ public partial class TooltipLayer : CanvasLayer
     public Vector2? CloseButtonPoint()
     {
         if (view == null || !view.IsInsideTree()) return null;
+        if (items != null)
+            foreach (var t in items.Tips.Shown)
+                if (t.Visible && t.HasClose)
+                {
+                    var b = items.Tips.CloseBox.At(t.X, t.Y);
+                    return view.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+                }
         var p = movie.Player;
         Vector2? found = null;
         // the movie's own names may sit in a namespace other than public: found by their local name. An item tooltip's
@@ -158,6 +227,7 @@ public partial class TooltipLayer : CanvasLayer
         if (view == null || !IsInstanceValid(view) || !view.IsVisibleInTree() || e is not InputEventMouse me) return;
         if (me is InputEventMouseButton mb && mb.ButtonIndex != MouseButton.Left) return;
         var p = view.GetGlobalTransformWithCanvas().AffineInverse() * me.Position;
+        if (items?.Tips.Shown.Count > 0) controller.NativeMouse(p.X, p.Y, me is InputEventMouseButton { Pressed: true }, me is InputEventMouseButton { Pressed: false });
         movie.Player.MouseMove(p.X, p.Y);
         if (me is InputEventMouseButton b) movie.Player.MouseButton(b.Pressed);
     }

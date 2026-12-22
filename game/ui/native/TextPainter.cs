@@ -19,9 +19,15 @@ public sealed class PaintStyle
     /// <summary>How much larger than the movie's the text size option made it. A larger text that is wider than its field is
     /// drawn smaller again, at the least at the movie's size.</summary>
     public readonly float Grown = 1;
+    /// <summary>The extra space between lines the field's format sets, null for the font's own; and whether long lines break.</summary>
+    public readonly float? Leading;
+    public readonly bool Multiline, Wrap;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
+        Leading = def?["leading"] is { } lead ? UiBuilder.F(lead, 0) : null;
+        Multiline = (bool)(def?["multiline"] ?? true);
+        Wrap = (bool)(def?["wordWrap"] ?? false);
         FontClass = (string)def?["fontClass"];
         Size = UiBuilder.F(def?["size"], 12);
         Color = UiBuilder.ParseColor((string)def?["color"], Colors.White);
@@ -41,25 +47,28 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float grown)
+    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false)
     {
         float size = from.Size / from.Grown * grown;
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
+        (Leading, Multiline, Wrap) = (from.Leading, from.Multiline, wrap || from.Wrap);
         Color = color;
     }
 
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
-    public PaintStyle Sized(float grown) => new(this, Color, grown);
+    public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style with long lines broken at the field's width.</summary>
+    public PaintStyle Wrapped() => new(this, Color, Grown, true);
 }
 
 /// <summary>
-/// Draws the plain one-line texts of a window into canvas items, without a node per text. The sizes, the raster ramp, the
+/// Draws the texts of a window into canvas items, without a node per text: plain lines here, html blocks in RichText.cs. The sizes, the raster ramp, the
 /// baseline and the shadow are the ones <see cref="TextNode"/> gives the same field, so the two look alike.
 /// </summary>
-public sealed class TextPainter
+public sealed partial class TextPainter
 {
     /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
     const float Gutter = 2;
@@ -89,14 +98,28 @@ public sealed class TextPainter
     /// <summary>Screen pixels per window unit. A change of it asks for every text again.</summary>
     public float Scale { get; private set; } = 1;
 
-    public bool SetScale(float scale)
+    /// <summary>Glyph raster pixels per screen unit: a label gets it from the engine while it is drawn, a canvas filled outside
+    /// of that gives it with every glyph.</summary>
+    public float Oversampling { get; private set; } = 1;
+
+    /// <summary>Takes the scale and the viewport's font oversampling <paramref name="on"/> is drawn with. True when one of them
+    /// changed: the texts drawn so far are to be drawn again.</summary>
+    public bool Follow(CanvasItem on)
     {
-        if (scale <= 0 || scale == Scale) return false;
-        Scale = scale;
+        float scale = ScaleOf(on), over = on.IsInsideTree() ? on.GetViewport().GetOversampling() : 1;
+        if (over <= 0) over = 1;
+        if (scale == Scale && over == Oversampling) return false;
+        (Scale, Oversampling) = (scale, over);
         return true;
     }
 
-    void Clear() { fonts.Clear(); kept = 0; }
+    static float ScaleOf(CanvasItem on)
+    {
+        float s = on.IsInsideTree() ? on.GetGlobalTransformWithCanvas().X.Length() : 1;
+        return s > 0 ? s : 1;
+    }
+
+    void Clear() { fonts.Clear(); kept = 0; blocks.Clear(); blockCount = 0; }
 
     Run Shape(string text, string fontClass, int ramp, Font font)
     {
@@ -190,12 +213,12 @@ public sealed class TextPainter
         return font == null ? 0 : Shape(text, style.FontClass, ramp, font).Width * style.Size * scaleY / ramp;
     }
 
-    static void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
+    void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
     {
         float pen = 0;
         foreach (ref readonly var g in run.Glyphs.AsSpan())
             for (int r = 0; r < g.Repeat; r++, pen += g.Advance)
-                if (g.Index != 0) ts.FontDrawGlyph(g.FontRid, ci, ramp, new Vector2(pen, 0) + g.Offset + offset, g.Index, color);
+                if (g.Index != 0) ts.FontDrawGlyph(g.FontRid, ci, ramp, new Vector2(pen, 0) + g.Offset + offset, g.Index, color, Oversampling);
     }
 
     void Soft(Rid ci, Run run, PaintStyle style, int ramp, float screen, Vector2 offset, float scaleY, List<Texture2D> pages)

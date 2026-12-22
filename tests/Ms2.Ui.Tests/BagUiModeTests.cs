@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
-/// <summary>The bag window switch: argument over setting over the native window.</summary>
+/// <summary>The switch of the windows drawn without their movies: argument over setting over native.</summary>
 public class BagUiModeTests
 {
     [TestCase(null, BagUiMode.Native)]
@@ -24,10 +24,29 @@ public class BagUiModeTests
     }
 
     [Test]
+    public void TheSwitchHasOneArgumentForAllWindowsAndKeepsTheBagsOwn()
+    {
+        Assert.That(BagUi.Mode(["--window-ui=classic"], "native"), Is.EqualTo(BagUiMode.Classic));
+        Assert.That(BagUi.Mode(["--window-ui=classic", "--bag-ui=native"], null), Is.EqualTo(BagUiMode.Native), "the last one");
+        Assert.That(BagUi.Value("--window-ui=x"), Is.EqualTo("x"));
+        Assert.That(BagUi.Value("--bag-ui=x"), Is.EqualTo("x"));
+        Assert.That(BagUi.Value("--windowed"), Is.Null);
+    }
+
+    [Test]
     public void AnArgumentThatNamesNoModeLeavesTheSetting()
     {
         Assert.That(BagUi.Mode(["--bag-ui=", "--bag-ui=fast", "--bag-ui"], "classic"), Is.EqualTo(BagUiMode.Classic));
         Assert.That(BagUi.Mode(["--bag-ui=fast"], null), Is.EqualTo(BagUiMode.Native));
+    }
+
+    /// <summary>The options row is locked by an argument that names a mode, not by one the choice passes over.</summary>
+    [Test]
+    public void OnlyAnArgumentThatNamesAModeAsksForOne()
+    {
+        Assert.That(BagUi.Asked(["--window-ui=fast", "--bag-ui=", "--windowed"]), Is.Null);
+        Assert.That(BagUi.Asked(["--window-ui=Classic", "--bag-ui=fast"]), Is.EqualTo(BagUiMode.Classic));
+        Assert.That(BagUi.Asked([]), Is.Null);
     }
 
     [Test]

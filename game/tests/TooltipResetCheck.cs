@@ -60,7 +60,11 @@ public partial class TooltipResetCheck : Node
         return id;
     }
 
-    bool Visible(int id) => tips.TooltipById(id) is { visible: true };
+    bool Visible(int id) => Shows(id)();
+
+    /// <summary>Whether that tooltip is seen, now or later (it is asked of the tooltip itself, also after it closed).</summary>
+    Func<bool> Shows(object id) => tips.Native?.Find(id) is { } own ? () => own.Visible
+        : tips.TooltipById(id) is { } tip ? () => tip.visible : () => false;
 
     /// <summary>Each section starts from no tooltip, no timer and no Smooth grace (an Esc), so one section's failure does
     /// not carry into the next.</summary>
@@ -141,13 +145,13 @@ public partial class TooltipResetCheck : Node
             await Clean();
             Option("smooth");
             int waiting = Create();
-            var held = tips.TooltipById(waiting);
-            Is(held is { visible: false } && tips.Held == 1, $"{name}: a tooltip waits (held {tips.Held})");
+            var held = Shows(waiting);
+            Is(tips.Open.Contains(waiting) && !held() && tips.Held == 1, $"{name}: a tooltip waits (held {tips.Held})");
             layer._Notification(what);
             Is(tips.Held == 0, $"{name}: the timer stopped (held {tips.Held})");
             Is(!tips.Open.Contains(waiting), $"{name}: the waiting tooltip closed");
             await Ms(250);
-            Is(held is { visible: false }, $"{name}: the waiting tooltip never shows");
+            Is(!held(), $"{name}: the waiting tooltip never shows");
             layer._Notification((int)NotificationApplicationFocusIn);
             int shown = Create();
             await Ms(250);
@@ -177,12 +181,12 @@ public partial class TooltipResetCheck : Node
             await Frames(2);   // a movie with no UI entity: its ExternalInterface calls still reach its host
             owner.Host.Player.External("Tooltip", new object[] { "createTooltip", 1, item, Rect });
             Is(tips.Held == 1 && tips.Open.Count == 1, $"{how}: the owner's tooltip waits (held {tips.Held}, open {tips.Open.Count})");
-            var tip = tips.Open.Count > 0 ? tips.TooltipById(tips.Open[0]) : null;
+            var tip = tips.Open.Count > 0 ? Shows(tips.Open[0]) : () => true;
             if (dialogHidden) owner.Visible = false; else owner.View.Visible = false;
             Is(tips.Held == 0, $"{how}: the timer stopped (held {tips.Held})");
             Is(tips.Open.Count == 0, $"{how}: the owner's tooltip closed (open {tips.Open.Count})");
             await Ms(250);
-            Is(tip is { visible: false }, $"{how}: never shown");
+            Is(!tip(), $"{how}: never shown");
             canvas.QueueFree();
             await Frames(2);
         }

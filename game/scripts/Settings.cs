@@ -188,14 +188,14 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original inventory window": the next open of the bag runs the original's movie instead of the window
-    /// drawn without one (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --bag-ui=classic|native, else
-    /// [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
+    /// The options row "Original windows": the next open of the bag and the next item tooltip run the original's movie instead of
+    /// the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
     {
         get => originalInventory ??= Ms2.Ui.BagUi.Mode(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()),
-            CfgText(Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key)) == Ms2.Ui.BagUiMode.Classic;
+            LocalWindowUi() ?? CfgFileText(UserConfig, Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key)) == Ms2.Ui.BagUiMode.Classic;
         set => originalInventory = value;
     }
     static bool? originalInventory;
@@ -203,9 +203,13 @@ public static class Settings
     /// <summary>Where <see cref="OriginalInventory"/> comes from: the launch argument (Environment), res://local.cfg [ui], or the player.</summary>
     public static Source SourceOfOriginalInventory()
     {
-        if (OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).Any(a => a.StartsWith(Ms2.Ui.BagUi.Argument, StringComparison.OrdinalIgnoreCase))) return Source.Environment;
-        return CfgFileText("res://local.cfg", Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key) != null ? Source.LocalCfg : Source.Player;
+        if (Ms2.Ui.BagUi.Asked(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) != null) return Source.Environment;
+        return LocalWindowUi() != null ? Source.LocalCfg : Source.Player;
     }
+
+    /// <summary>The [ui] bag_mode of res://local.cfg when it names a mode; any other text there leaves the player's choice.</summary>
+    static string LocalWindowUi() =>
+        CfgFileText("res://local.cfg", Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key) is { } s && Ms2.Ui.BagUi.Parse(s) != null ? s : null;
 
     /// <summary>The first [section] key value in res://local.cfg, then user://settings.cfg (converted via ToString so
     /// bare numbers and empty strings in local.cfg still stop fallback to user://settings.cfg); else null.</summary>

@@ -452,7 +452,7 @@ public partial class BagWindowDriver : Node
 
         if (!Settings.OriginalInventory) { await CheckLongName(); await CheckFontChange(); await CheckDamagedPack(); }
 
-        // the option row "Original inventory window" counts from the next open, either way round
+        // the option row "Original windows" counts from the next open, either way round
         bool original = Settings.OriginalInventory;
         foreach (bool on in new[] { !original, original })
         {

@@ -14,7 +14,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/tooltip_rehover.tscn, needs the game data): item tooltips in the tooltip layer's movie
-/// (CommonTooltip), made and destroyed the way a hover over a bag cell does. A second hover over the same item parses
+/// (CommonTooltip, the "Original windows" option), made and destroyed the way a hover over a bag cell does. A second hover over the same item parses
 /// no html without images again (an IMG's box is the field's own), makes no text definition again and builds no text node
 /// again (the fields take the nodes the last tooltip's fields let go, FieldText.Pool). Each hover still builds a new tooltip,
 /// as the client's createTooltip does; only its fields' text and text nodes are taken from the earlier build.
@@ -69,6 +69,7 @@ public partial class TooltipRehoverCheck : Node
     {
         var fails = new List<string>();
         void Is(bool ok, string what) { if (!ok) fails.Add(what); }
+        Settings.OriginalInventory = true;      // the movie's tooltip is what this looks at
         var layer = TooltipLayer.Ensure(this);
         if (layer == null) { GD.PrintErr("tooltip rehover: no data"); GetTree().Quit(1); return; }
         var assets = new UiAssets(PackSet.Shared(Settings.DataDir));
