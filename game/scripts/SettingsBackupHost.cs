@@ -49,6 +49,9 @@ public static class SettingsBackupHost
     /// <summary>The options host of the scene that is up (the field's HUD, login, character select); null when none is.</summary>
     public static Func<GameOptionHost> OptionHost;
 
+    /// <summary>An import puts the options in force: the hud's <see cref="LayoutImported"/> part shows the damage meters itself.</summary>
+    public static bool Applying { get; private set; }
+
     /// <summary>The scene's options host, else one of its own (its applies need no scene); null without game data.</summary>
     static GameOptionHost CurrentOptionHost()
     {
@@ -94,7 +97,12 @@ public static class SettingsBackupHost
             | SwitchLanguage(optionHost, languageBefore, voiceBefore);
         result = result with { Waits = waits };
         Net.CameraShakes.SyncOption();
-        if (optionHost != null) ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore);
+        if (optionHost != null)
+        {
+            Applying = true;
+            try { ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore); }
+            finally { Applying = false; }
+        }
 
         // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
         if (result.ImportedKeybinds.Count > 0)

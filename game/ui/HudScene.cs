@@ -733,15 +733,17 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (!IsInsideTree() || assets == null || hudModel == null) return;
         if (rewardNotify != null) rewardNotify.OriginalToasts = Settings.OriginalRewardToasts;     // the imported option
+        SetRememberUtilityPanels(Settings.RememberUtilityPanels);       // before the files are read; nothing is saved over them
         resizing.Clear();
         CollectMovies(this, resizing);
         for (int i = 0; i < resizing.Count; i++)
         {
             var c = resizing[i].Host?.Controller;
             if (c != null && c is not Ms2.Ui.Hud.MessengerController)
-                c.LoadTransform();
+                c.ReloadAfterImport();
         }
         resizing.Clear();
+        MetersAfterImport();
 
         if (messengers.Count > 0)
         {
@@ -1262,11 +1264,37 @@ public partial class HudScene : Node, IUiStageHost
 
     void ApplyRememberUtilityPanels(bool on)
     {
-        if (minimapSide != null) { minimapSide.RememberState = on; if (on) minimapSide.SaveTransform(); }
-        if (questGuideSide != null) { questGuideSide.RememberState = on; if (on) questGuideSide.SaveTransform(); }
-        if (individualDps != null) { individualDps.RememberState = on; if (on) individualDps.SaveTransform(); }
-        if (partyDps != null) { partyDps.RememberState = on; if (on) partyDps.SaveTransform(); }
-        if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
+        SetRememberUtilityPanels(on);
+        if (!on) return;
+        minimapSide?.SaveTransform();
+        questGuideSide?.SaveTransform();
+        individualDps?.SaveTransform();
+        partyDps?.SaveTransform();
+        chaosDps?.SaveTransform();
+    }
+
+    void SetRememberUtilityPanels(bool on)
+    {
+        if (minimapSide != null) minimapSide.RememberState = on;
+        if (questGuideSide != null) questGuideSide.RememberState = on;
+        if (individualDps != null) individualDps.RememberState = on;
+        if (partyDps != null) partyDps.RememberState = on;
+        if (chaosDps != null) chaosDps.RememberState = on;
+    }
+
+    /// <summary>The meters after a settings import, open or closed as at a field entry with the imported files. They skip the
+    /// options' apply of the import (<see cref="SettingsBackupHost.Applying"/>), which would write its own state into the files
+    /// first.</summary>
+    void MetersAfterImport()
+    {
+        static bool Open(string type, bool option) =>
+            (Settings.RememberUtilityPanels ? Ms2.Ui.Hud.UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), type) : null) ?? option;
+        if (IndividualDpsOpen && !Open("IndividualDPSDialog", IndividualMeterOn())) individualDps.CloseFromOptions();
+        else if (!IndividualDpsOpen) IndividualDpsOnEntry();
+        if (ChaosDpsOpen && !Open("ChaosDPSDialog", ChaosMeterOn())) chaosDps.CloseKeepingTheGroup();
+        else if (!ChaosDpsOpen) ChaosDpsOnEntry();
+        if (PartyDpsOpen && !Open("PartyDPSDialog", true)) partyDps.CloseKeepingTheGroup();     // no option of its own
+        else if (!PartyDpsOpen) { partyDpsRestored = false; PartyDpsOnEntry(); }
     }
 
     void ApplyMinimapOptions()

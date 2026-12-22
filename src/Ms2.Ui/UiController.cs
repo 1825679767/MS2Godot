@@ -708,6 +708,10 @@ public abstract class UiController
         placedFromFile = true;
     }
 
+    /// <summary>Ours: the dialog's file was replaced while it is up (a settings import). It is read again, and what the movie got
+    /// from it at the load is given to the movie again.</summary>
+    public virtual void ReloadAfterImport() => LoadTransform();
+
     /// <summary>
     /// FUN_1422dc450 (uiswfentity.cpp:347): an entity an align widget holds asks for the widgets' layout (done on the next
     /// update, <see cref="AlignWidgetManager.ProcessPendingLayout"/>), any other is laid out now; then m_60 cleared.

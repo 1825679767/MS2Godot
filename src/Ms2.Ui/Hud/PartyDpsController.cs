@@ -114,6 +114,15 @@ public class PartyDpsController : UiController
         UtilityPanelState.WritePanel(s, savedOpen, Mode);
     }
 
+    /// <summary>The mode read back shows at once.</summary>
+    public override void ReloadAfterImport()
+    {
+        LoadTransform();
+        if (Host?.Entity == null) return;
+        OnTextToggle();
+        RebuildRanking();
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x141a7bc10): UIDialog's, the 100 ms timer armed, the party group started unless it runs, then the
     /// title (<see cref="OnTextToggle"/>) and the ranking.

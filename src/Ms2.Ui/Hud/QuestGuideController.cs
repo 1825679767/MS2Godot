@@ -135,6 +135,17 @@ public sealed class QuestGuideController : UiController
         s.Set(UtilityPanelState.PanelElement, "page", page);
     }
 
+    /// <summary>With <see cref="RememberState"/> the page and the collapsed parts read back show at once.</summary>
+    public override void ReloadAfterImport()
+    {
+        if (RememberState && Host?.Folder?.Read(TypeName + ".xml") != null) Pages.Remove(ResolveCharacterId());     // the file's page, not this run's
+        LoadTransform();
+        if (!RememberState || !Loaded) return;
+        Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex);
+        ApplyCollapsedVisibility();
+        BuildAll();
+    }
+
     /// <summary>Collapses or expands the quest list container and persists the choice when <see cref="RememberState"/> is on.</summary>
     public void SetCollapsed(bool collapsed)
     {
