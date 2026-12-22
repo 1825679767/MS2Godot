@@ -321,6 +321,21 @@ public class StreamerModeAnswerTests
         Assert.That(Texts(h.Entity), Has.Some.Contains("Stone Guard"));
     }
 
+    /// <summary>A player on a mount that shows its own name has the mount's name on the bar: no player's label, also after a switch.</summary>
+    [Test, GameData]
+    public void AMountsNameStaysOnTheHpBar()
+    {
+        var c = new UpperHpBarController { LocalTargetId = 1 };
+        var h = Load(c, Model(true));
+        var a = c.Track(50);
+        a.IsPc = true; a.NameOfMount = true; a.Name = "Stone Horse"; a.Level = 42; a.SubJob = 10; a.Hp = 700; a.MaxHp = 1000; a.PrevHp = 1000;
+        c.Damaged(50, 1, 1);
+        Tick(h);
+        Assert.That(Texts(h.Entity), Has.Some.Contains("Stone Horse"));
+        c.OnStreamerModeChanged();
+        Assert.That(Texts(h.Entity), Has.Some.Contains("Stone Horse"));
+    }
+
     [Test, GameData]
     public void AHousesOwnerIsALabel() => OffAndOn("house mark", on =>
     {
@@ -372,10 +387,10 @@ public class StreamerModeAnswerTests
         var drawn = new List<string>();
         foreach (string name in props.Keys)
         {
+            c.OnCallback("OnEndHide", Args());
             c.ShowTooltip(name);
             Tick(h, 1);
             drawn.Add(Rt.ToString(c.LastShow.Args[0]));
-            c.OnCallback("OnEndHide", Args());
         }
         return (drawn, new List<string>());
     }, First, Second);
