@@ -213,10 +213,11 @@ public sealed class ItemCatalog
         return a.Id.CompareTo(b.Id);
     }
 
-    static readonly PackCache<ItemCatalog> shared = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameTables, ItemCatalog> shared = new();
 
-    /// <summary>The catalog of a pack set, built on the first call and kept for the run (main thread).</summary>
-    public static ItemCatalog Shared(PackSet packs, GameTables tables) => shared.GetValue(packs, _ => Build(packs, tables));
+    /// <summary>The catalog of a table set (its names are in the tables' language), built on the first call and kept as long as the
+    /// tables (main thread).</summary>
+    public static ItemCatalog Shared(PackSet packs, GameTables tables) => shared.GetValue(tables, t => Build(packs, t));
 
     /// <summary>How many items of <paramref name="kind"/> the build left out.</summary>
     public int RemovedCount(BeautyKind kind)
