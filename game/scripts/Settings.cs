@@ -445,7 +445,17 @@ public static class Settings
     static string Text(string env, string section, string key)
     {
         var v = System.Environment.GetEnvironmentVariable(env);
-        return !string.IsNullOrEmpty(v) ? v.Trim() : CfgText(section, key)?.Trim();
+        if (!string.IsNullOrEmpty(v)) return v.Trim();
+        return CfgText(section, key)?.Trim() ?? (Phone && section == "render" ? PhoneText(key) : null);
+    }
+
+    /// <summary>A phone: a setting nobody stored starts with <see cref="Ms2.Formats.Options.PhonePreset"/>'s value.</summary>
+    public static readonly bool Phone = OperatingSystem.IsAndroid() || TestHooks.Env(Hook.PHONE) == "1";
+
+    static string PhoneText(string key)
+    {
+        var screen = DisplayServer.ScreenGetSize();
+        return Ms2.Formats.Options.PhonePreset.TextOf(key, System.Math.Min(screen.X, screen.Y));
     }
 
     /// <summary>

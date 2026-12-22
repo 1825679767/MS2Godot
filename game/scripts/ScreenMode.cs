@@ -181,6 +181,7 @@ public static class ScreenMode
             benchXml,
             benchOptXml,
             deviceKind: MapAdapterKind(RenderingServer.GetVideoAdapterType()));
+        if (Settings.Phone) level = PhonePreset.Quality(level);
         cachedBenchmarkLevel = level;
         return level;
     }

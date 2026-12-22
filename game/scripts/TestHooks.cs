@@ -173,6 +173,8 @@ public static class Hook
     public const string PERF_GATE_DUMP = "MS2_PERF_GATE_DUMP";
     public const string PERF_GATE_GPU = "MS2_PERF_GATE_GPU";
     public const string PERF_GATE_INPUTS = "MS2_PERF_GATE_INPUTS";
+    /// <summary>1 = start with a phone's settings (<see cref="Ms2.Formats.Options.PhonePreset"/>) on a desktop.</summary>
+    public const string PHONE = "MS2_PHONE";
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
     public const string PERF_GATE_REMOTE_JOBS = "MS2_PERF_GATE_REMOTE_JOBS";
     public const string PERF_GATE_REMOTE_WEAPON = "MS2_PERF_GATE_REMOTE_WEAPON";
@@ -330,6 +332,7 @@ public static class Hook
     public const string PERF_GATE_DUMP = null;
     public const string PERF_GATE_GPU = null;
     public const string PERF_GATE_INPUTS = null;
+    public const string PHONE = null;
     public const string PERF_GATE_REMOTES = null;
     public const string PERF_GATE_REMOTE_JOBS = null;
     public const string PERF_GATE_REMOTE_WEAPON = null;

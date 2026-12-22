@@ -106,6 +106,10 @@ public partial class Ms2Bloom : CompositorEffect
     /// the predelete notification does not reach the C# side of a compositor effect that the GC frees.</summary>
     public void Release() => RenderingServer.CallOnRenderThread(Callable.From(FreeRids));
 
+    /// <summary>The Mobile renderer runs: its colour buffer is no storage image, so no compute pass can write the picture and
+    /// none is made. <see cref="GammaGuard"/> then converts through the camera's environment.</summary>
+    public static readonly bool NoPasses = RenderingServer.GetCurrentRenderingMethod() == "mobile";
+
     /// <summary>Set on the render thread: 0 until the passes are set up, 1 when they are, -1 when they could not be (GammaGuard then falls back).</summary>
     volatile int setup;
     public bool Ready => setup != 0;
@@ -433,6 +437,11 @@ void main() {
 
     void Init()
     {
+        if (NoPasses)
+        {
+            setup = -1;
+            return;
+        }
         rd = RenderingServer.GetRenderingDevice();
         if (rd == null)
         {
