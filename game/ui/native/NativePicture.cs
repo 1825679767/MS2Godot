@@ -415,6 +415,8 @@ public sealed partial class NativePictures
                     continue;
                 }
                 if (!visible || col.Mul.A <= 0) continue;
+                // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
+                if ((add || c.Add) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
                 if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add("colour offset");
                 var cut = clip;
                 if (masks != null)
