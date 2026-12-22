@@ -7,7 +7,7 @@ public enum TouchButton : sbyte
 {
     None = -1,
     Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8,
-    Jump, Interact, Dash, Item1, Item2, NextTarget, Page, Cancel,
+    Attack, Jump, Interact, Dash, Item1, Item2, NextTarget, Page, Cancel,
 }
 
 /// <summary>One button of the layout, as data: its centre in millimetres from the arc's pivot (x to the screen's middle, y up)
@@ -40,8 +40,9 @@ public sealed class TouchLayout
         At(TouchButton.Slot2, 176f, 14.6f, 10f), At(TouchButton.Slot3, 131f, 14.6f, 10f), At(TouchButton.Slot4, 86f, 14.6f, 10f),
         At(TouchButton.Slot5, 177f, 25.8f, 10f), At(TouchButton.Slot6, 150f, 25.8f, 10f), At(TouchButton.Slot7, 123f, 25.8f, 10f),
         At(TouchButton.Slot8, 96f, 25.8f, 10f),
-        At(TouchButton.Jump, 177.5f, 36.5f, 9f), At(TouchButton.Dash, 162f, 36f, 8f), At(TouchButton.Interact, 147f, 36f, 8f),
-        At(TouchButton.NextTarget, 131f, 36f, 8f), At(TouchButton.Item2, 110f, 35.8f, 8f), At(TouchButton.Item1, 95f, 35.8f, 8f),
+        At(TouchButton.Attack, 177.5f, 36.8f, 9f), At(TouchButton.Jump, 162.8f, 36.8f, 9f), At(TouchButton.Dash, 149f, 36.2f, 8f),
+        At(TouchButton.Interact, 135.5f, 36f, 8f), At(TouchButton.NextTarget, 122.3f, 36f, 8f), At(TouchButton.Item2, 109f, 36f, 8f),
+        At(TouchButton.Item1, 95.7f, 36f, 8f),
         At(TouchButton.Page, 73f, 25.4f, 8f), At(TouchButton.Cancel, 120f, 47f, 10f),
     };
 
