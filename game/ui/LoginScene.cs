@@ -64,7 +64,7 @@ public partial class LoginScene : Control
         Controller.SaveIdChanged += saved => GameOptions.Current.ConnectOption.SaveUserName = saved;   // CGameOption's flag byte (+0x30 of the connect block)
         // SendLoginRequest stores the locale name box into the options first (SetLoginByLocaleName, uilogindialog.cpp:208-216), while the dialog is up
         Controller.Connect += () => GameOptions.RememberLoginByLocaleName(Controller.LocaleName);
-        model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
+        model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         AddScene();
         FrontEndPadWatch.Attach(this);
         StreamerModeBadge.Ensure(this);

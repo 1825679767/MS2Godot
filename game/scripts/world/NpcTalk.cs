@@ -790,7 +790,7 @@ public sealed partial class NpcTalk : Node
         if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
         // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
         PadShotKeys();
-        var model = TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup);
+        var model = StreamerView.Model(TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup));
         window = new MovieDialog(ui, side, model, size);
         layer.AddChild(window);
         Talks++;

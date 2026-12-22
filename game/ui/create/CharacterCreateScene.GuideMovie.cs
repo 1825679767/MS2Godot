@@ -46,7 +46,7 @@ public partial class CharacterCreateScene
         if (GuideMovieOpen) return;
         if (guideMovieDialog != null) { guideMovieDialog.Host.Unload(); guideMovieDialog.QueueFree(); guideMovieDialog = null; }
         var c = guideMovie = new GuideMovieDialogController { MoviePath = GuideMoviePath };
-        var m = guideMovieDialog = new MovieDialog(assets, c, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), Screen().Window);
+        var m = guideMovieDialog = new MovieDialog(assets, c, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), Screen().Window);
         c.Unloaded += () =>
         {
             m.Host.Unload();

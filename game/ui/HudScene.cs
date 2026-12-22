@@ -1410,7 +1410,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void UpperHud(Control ui)
     {
-        var model = upperHudModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
+        var model = upperHudModel = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         if (GatePath != null) model.ServerTime = () => GateClock;   // the perf gate: no minute change mid-run
         else model.ServerTime = UiModel.ServerClock(() => Ms2Godot.Net.LiveSession.Instance?.ServerTime);
         model.Features.Clear();
@@ -4891,7 +4891,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     UiModel NewModel(UiModel localPlayerOf = null)
     {
-        var model = new UiModel(GameTables.Shared(assets.Packs, assets.Language), localPlayerOf)
+        var model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language), localPlayerOf)
         {
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),
             MenuButtonLabels = MenuButtonLabelsOption,   // our "Show button labels" (null: feature 0xc4 decides)
@@ -4906,15 +4906,10 @@ public partial class HudScene : Node, IUiStageHost
             OpenDungeonRoom = LinkOpenDungeonRoom,       // UIObject::vfunc_45 "dungeon" -> OpenRoom
             OpenPetCollectGroup = id => { if (PetSystemOpen) petSystem.OpenCollectTab(id); else OpenPetSystem(id); },   // "petCollectGroup" (uipetsystemdialog.cpp:226-240)
             BottomHudMargin = BottomHudSnapMargin,
-            StreamerMode = static () => Settings.StreamerMode,   // the party windows' models have no parent to take it from
-            StreamerNames = streamerNames,
-        };
+        });
         model.ShowCommonNotice = key => SystemNoticeText(model.Tables.Common(key));
         return model;
     }
-
-    /// <summary>The player labels of streamer mode for every window of the scene.</summary>
-    readonly Ms2.Ui.StreamerNames streamerNames = new();
 
     float BottomHudSnapMargin() =>
         MovieDialog.IsViewShown(playerInfoMovie) || MovieDialog.IsViewShown(expBarMovie) ? 78f : 0f;

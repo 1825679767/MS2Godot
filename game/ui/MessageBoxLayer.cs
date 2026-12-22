@@ -107,10 +107,10 @@ public partial class MessageBoxLayer : CanvasLayer
             GameTables.Shared(assets.Packs, assets.Language).IndividualArenas, id => MessageBoxQueue.ShowCommon(id, 0, null, ""));
         controller.AnswerCoupleEmotion = (b, e, id) => CoupleEmotionAnswer?.Invoke(b, e, id);
         controller.UnportedTag += (b, t) => GD.Print($"message box: button {b} of tag {t}: its handler is not ported");
-        layerModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language))
+        layerModel = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))
         {
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),   // CFeatureManager for FillObj's per-type members
-        };
+        });
         controller.PadKind = () => GameOptionHost.DetectPadKind(layerModel.IsFeatureEnabled(Feature.GamePad));   // FillInputSelectList
         movie = new MovieDialog(assets, controller, layerModel, ScreenMode.PixelSize(root));
         AddChild(movie);

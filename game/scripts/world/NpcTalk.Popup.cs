@@ -77,7 +77,7 @@ public sealed partial class NpcTalk
     {
         if (popupModel != null) return popupModel;
         tables ??= GameTables.Shared(packs, GameOptions.StringLanguage);
-        popupModel = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
+        popupModel = StreamerView.Model(new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) });
         popupModel.Keys = TextTables.PopupKeys.Get(packs, GameOptions.StringLanguage);
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         popupModel.ServerKeys = live?.KeyTable is { Loaded: true } k ? k : UiFixture.NewCharacterKeyTable();

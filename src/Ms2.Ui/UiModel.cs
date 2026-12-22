@@ -225,6 +225,12 @@ public sealed class UiModel
     public StreamerNames StreamerNames { get => localPlayerOf?.StreamerNames ?? streamerNames; set => streamerNames = value ?? new(); }
     /// <summary>The text to draw for a player's name in a line, notice or box: the name, or with streamer mode on their label.</summary>
     public string ShownName(string name) => StreamerNames.Label(name, HasLocalPlayer && name == Player.Name, IsStreamerMode);
+    /// <summary>The own character's name to draw ($MyPCName and the other own-name words): null without a character.</summary>
+    public string ShownSelfName => HasLocalPlayer && Player.Name is { } own ? ShownName(own) : null;
+    /// <summary>The text to draw for a club's or group chat's name in a line, notice or box: the name, or with streamer mode on its label.</summary>
+    public string ShownGroup(string name) => StreamerNames.GroupLabel(name, IsStreamerMode);
+    /// <summary>The text to draw for a guild's name in a line, notice or box: the name, or with streamer mode on the neutral word.</summary>
+    public string ShownGuild(string name) => Ms2.Formats.Options.StreamerMode.GuildName(name, IsStreamerMode);
 
     /// <summary>Opt-in magnetic edge snapping for dragged dialogs (default off, bypassed while holding Alt).</summary>
     public Func<bool> WindowEdgeSnap;

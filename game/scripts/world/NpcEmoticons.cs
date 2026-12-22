@@ -245,7 +245,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         if (HudScene.GateTickMs != null) controller.TickMs = HudScene.GateTickMs;
         try
         {
-            movie = new MovieDialog(assets, controller, new UiModel(tables), new Vector2(1280, 720));
+            movie = new MovieDialog(assets, controller, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720));
             AddChild(movie);
         }
         catch (Exception e) { GD.PushWarning("emoticon movie: " + e.Message); controller = null; movie = null; }
@@ -263,7 +263,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         };
         try
         {
-            balloonMovie = new MovieDialog(assets, balloons, new UiModel(tables), new Vector2(1280, 720));
+            balloonMovie = new MovieDialog(assets, balloons, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720));
             AddChild(balloonMovie);
         }
         catch (Exception e) { GD.PushWarning("chat balloon movie: " + e.Message); balloons = null; balloonMovie = null; }
@@ -716,7 +716,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         if (HudScene.GateTickMs != null) profiles.TickMs = HudScene.GateTickMs;
         try
         {
-            profileMovie = new MovieDialog(assets, profiles, new UiModel(tables), new Vector2(1280, 720));
+            profileMovie = new MovieDialog(assets, profiles, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720));
             AddChild(profileMovie);
         }
         catch (Exception e) { GD.PushWarning("profile image movie: " + e.Message); profiles = null; profileMovie = null; }

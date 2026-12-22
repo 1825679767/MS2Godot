@@ -47,7 +47,7 @@ public partial class TooltipLayer : CanvasLayer
         controller = new TooltipController();
         TooltipDelay.Mode = Settings.TooltipDelay;
         layerAssets = assets;
-        layerModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
+        layerModel = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         movie = new MovieDialog(assets, controller, layerModel, root.Size) { OwnMovie = true };
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys; the mouse comes through _Input
