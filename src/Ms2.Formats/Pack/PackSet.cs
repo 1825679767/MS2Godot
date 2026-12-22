@@ -227,11 +227,25 @@ public sealed class PackSet : IDisposable
 
     public bool Exists(string archive, string entry) => Get(archive).ByName.ContainsKey(entry.Replace('\\', '/'));
 
-    public byte[] Read(string archive, string entry)
+    /// <summary>The entry, its sizes checked against the archive file. They come from the archive's header file, and in a
+    /// damaged or cut-off install can say anything up to 4 GB: no buffer is sized by them before this.</summary>
+    PackIndex.Head Find(string archive, string entry, out Archive a)
     {
-        var a = Get(archive);
+        a = Get(archive);
         if (!a.ByName.TryGetValue(entry.Replace('\\', '/'), out var e))
             throw new FileNotFoundException($"{entry} not in {archive}");
+        ulong length = (ulong)RandomAccess.GetLength(HandleOf(a));
+        if (e.Offset > length || e.EncodedFileSize > length - e.Offset || e.FileSize > (ulong)e.EncodedFileSize * MaxInflate)
+            throw new InvalidDataException($"{entry}: its header does not fit {archive} (a damaged or incomplete game data file)");
+        return e;
+    }
+
+    /// <summary>More than a deflated byte can inflate to (a match of 258 bytes takes two bits or more: under 1032).</summary>
+    const ulong MaxInflate = 1032;
+
+    public byte[] Read(string archive, string entry)
+    {
+        var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) == XorFlag) return ReadXor(a, e);
         return ReadPlain(a, e);
     }
@@ -242,9 +256,7 @@ public sealed class PackSet : IDisposable
     /// caller may change the bytes. Without it the array is the caller's, as from <see cref="Read"/>.</summary>
     public byte[] ReadRented(string archive, string entry, out int length, out bool rented)
     {
-        var a = Get(archive);
-        if (!a.ByName.TryGetValue(entry.Replace('\\', '/'), out var e))
-            throw new FileNotFoundException($"{entry} not in {archive}");
+        var e = Find(archive, entry, out var a);
         rented = false;
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && e.FileSize > 0 && e.FileSize <= MaxRented && RentPlain(a, e) is { } got)
         {
@@ -302,9 +314,7 @@ public sealed class PackSet : IDisposable
     /// at its end, where <see cref="Read"/> would fall back to the package's reader.</summary>
     public Stream OpenRead(string archive, string entry)
     {
-        var a = Get(archive);
-        if (!a.ByName.TryGetValue(entry.Replace('\\', '/'), out var e))
-            throw new FileNotFoundException($"{entry} not in {archive}");
+        var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && ((uint)e.BufferFlag & ZlibFlag) == ZlibFlag && Decrypted(a, e, out int length, out bool pooled) is { } plain)
             return new InflateStream(plain, length, (long)e.FileSize, pooled);
         return new MemoryStream(Read(archive, entry), false);
@@ -499,11 +509,14 @@ public sealed class PackSet : IDisposable
     bool ReadEncoded(Archive a, in PackIndex.Head h, Span<byte> buf)
     {
         Interlocked.Increment(ref EncodedReads);
-        // only the handle's first open takes the set's lock: a positioned read needs none, and a worker's read of a big
-        // entry (tens of milliseconds on a busy disk) would otherwise hold up every lookup and read the main thread makes
-        SafeFileHandle handle;
-        lock (gate) handle = a.Handle ??= File.OpenHandle(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        return RandomAccess.Read(handle, buf, (long)h.Offset) == buf.Length;
+        return RandomAccess.Read(HandleOf(a), buf, (long)h.Offset) == buf.Length;
+    }
+
+    // only the handle's first open takes the set's lock: a positioned read needs none, and a worker's read of a big
+    // entry (tens of milliseconds on a busy disk) would otherwise hold up every lookup and read the main thread makes
+    SafeFileHandle HandleOf(Archive a)
+    {
+        lock (gate) return a.Handle ??= File.OpenHandle(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
     }
 
     byte[] Fallback(Archive a, PackIndex.Head e)

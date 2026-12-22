@@ -109,8 +109,14 @@ public sealed partial class BannerImageService : Node
         if (!FileAccess.FileExists(Dir + name)) return null;
         string g = UnderUgc(Dir + name);
         if (g == null) return null;
-        using var img = Decode(ReadCapped(g));
-        if (img == null) { DirAccess.RemoveAbsolute(Dir + name); return null; }
+        var bytes = ProfileImages.ReadPicture(g, out bool refused, BannerImages.MaxDownloadSize);
+        using var img = bytes == null ? null : Decode(bytes);
+        if (img == null)
+        {
+            // a file that cannot be read now stays; one that is not a banner is asked for again
+            if (refused || bytes != null) DirAccess.RemoveAbsolute(Dir + name);
+            return null;
+        }
         var tex = ImageTexture.CreateFromImage(img);
         textures.Set(name, tex);
         return tex;
@@ -119,21 +125,9 @@ public sealed partial class BannerImageService : Node
     static string UnderUgc(string userPath) =>
         UgcPaths.ResolveUnder(ProjectSettings.GlobalizePath(UgcPaths.Root), ProjectSettings.GlobalizePath(userPath));
 
-    static byte[] ReadCapped(string path)
-    {
-        try
-        {
-            var f = new System.IO.FileInfo(path);
-            return f.Exists && f.Length > 0 && f.Length <= BannerImages.MaxDownloadSize
-                ? System.IO.File.ReadAllBytes(path)
-                : null;
-        }
-        catch (Exception) { return null; }
-    }
-
     void DecodeOffThread(string path, int gen, Decoded into)
     {
-        var bytes = ReadCapped(path);
+        var bytes = ProfileImages.ReadPicture(path, out _, BannerImages.MaxDownloadSize);
         if (bytes == null) return;
         var kind = PictureKind(bytes);
         if (kind == UgcImageInfo.Kind.None) return;

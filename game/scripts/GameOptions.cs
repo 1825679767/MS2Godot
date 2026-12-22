@@ -378,20 +378,24 @@ public static class GameOptions
 
     static Dictionary<string, int> ReadPicks()
     {
-        try { return System.IO.File.Exists(PickFile) ? LanguageChoice.Parse(System.IO.File.ReadAllText(PickFile)) : new(); }
+        try { return ReadPickFile(); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { return new(); }
     }
 
+    static Dictionary<string, int> ReadPickFile() =>
+        System.IO.File.Exists(PickFile) ? LanguageChoice.Parse(System.IO.File.ReadAllText(PickFile)) : new();
+
+    /// <summary>Adds a pick to the file. A file that is there but cannot be read is left alone: written over, it would keep
+    /// this pick only.</summary>
     static void RecordPick(int regionIndex, int lang)
     {
         try
         {
-            var picks = ReadPicks();
+            var picks = ReadPickFile();
             string code = GameOptionLocale.RegionCode(regionIndex);
             if (picks.TryGetValue(code, out int current) && current == lang) return;
             picks[code] = lang;
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PickFile) ?? ".");
-            System.IO.File.WriteAllText(PickFile, LanguageChoice.Format(picks));
+            Ms2.Formats.Options.AtomicFile.Write(PickFile, LanguageChoice.Format(picks));
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }

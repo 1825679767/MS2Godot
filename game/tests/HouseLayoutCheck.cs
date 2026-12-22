@@ -126,7 +126,13 @@ public partial class HouseLayoutCheck : Node3D
         }));
         steps.Add(("export", () => { }, () =>
         {
-            Expect(HouseLayoutFiles.ExportTo(file, cells, "Check <house>"), "export writes the file");
+            string old = new('x', 200_000);
+            File.WriteAllText(file, old);
+            using (var reader = new FileStream(file, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                Expect(HouseLayoutFiles.ExportTo(file, cells, "Check <house>"), "export writes the file");
+                Expect(new StreamReader(reader).ReadToEnd() == old, "export replaces a file whole, not in place");
+            }
             var read = HouseBlueprint.Read(File.ReadAllBytes(file), id => HouseBlueprint.IsHousingItem(Net.LiveSession.ItemDataOf(id)));
             Expect(read.Blueprint is { } b && b.Cubes.Count == layout.Count && read.Rejected.Count == 0,
                 $"the file reads back {read.Blueprint?.Cubes.Count} cubes ({read.Error}), rejected {read.Rejected.Count}");

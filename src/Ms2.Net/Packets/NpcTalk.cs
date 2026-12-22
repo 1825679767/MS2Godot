@@ -134,7 +134,7 @@ public abstract record NpcTalkMessage {
                     case 3: return new MovePlayer(r.ReadInt());
                     case 4: return new OpenDialog(r.ReadUnicodeString(), r.ReadUnicodeString());
                     case 5: {
-                        int n = r.ReadInt(); var items = new List<(int, int, int)>(n);
+                        int n = r.ReadInt(); var items = new List<(int, int, int)>(Math.Clamp(n, 0, r.Available / 9));   // an entry is 9 bytes or more
                         for (int i = 0; i < n; i++) {
                             int id = r.ReadInt(), rarity = r.ReadByte(), amount = r.ReadInt();
                             if (ItemReader.Known != null && !ItemReader.Known(id)) continue;

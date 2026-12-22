@@ -407,4 +407,28 @@ public sealed class SettingsArchiveTests
         Assert.That(File.ReadAllText(cfgPath), Is.EqualTo(oldCfg), "settings.cfg rolled back on mid-import failure");
         Assert.That(File.ReadAllText(gameOptPath), Is.EqualTo(oldGameOpt), "GameOption.xml rolled back on mid-import failure");
     }
+
+    /// <summary>A settings.cfg that does not parse whole was left out of the backup and then written over with the imported
+    /// one, its [paths] with it.</summary>
+    [Test]
+    public void ImportOverADamagedSettingsFileKeepsItAndItsPaths()
+    {
+        string userRoot = Path.Combine(workDir, "user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1, 2);
+        string archive = Path.Combine(workDir, "a.zip");
+        SettingsArchive.Export(archive, new SettingsExportOptions(cfgPath, gameOpt, configRoot, 1, 2, SampleKeybinds()));
+
+        const string damaged = "[privacy]\nstreamer_mode=false\ngarbage\n[paths]\ndata=\"/games/data\"\nnifxml=\"/games/ni";
+        File.WriteAllText(cfgPath, damaged);
+        var result = SettingsArchive.Import(archive, new SettingsImportOptions(
+            cfgPath, gameOpt, configRoot, Path.Combine(userRoot, "backups"), 1, 2, SampleKeybinds()));
+
+        string now = File.ReadAllText(cfgPath);
+        Assert.That(now, Does.Contain("[paths]\ndata=\"/games/data\"\n").And.Contain("streamer_mode=true").And.Not.Contain("/games/ni"));
+        Assert.That(File.ReadAllText(cfgPath + AtomicFile.DamagedMark), Is.EqualTo(damaged), "the damaged file is kept");
+        Assert.That(SettingsArchive.Inspect(result.BackupPath).HasSettingsCfg, Is.True, "the backup has what could be read");
+    }
 }

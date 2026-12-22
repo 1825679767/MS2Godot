@@ -18,8 +18,7 @@ public sealed record FieldBannerPacket(byte Mode, IReadOnlyList<(uint BannerId, 
             case 0:
             {
                 int count = r.ReadInt();
-                if (count < 0) count = 0;
-                var list = new List<(uint, bool)>(count);
+                var list = new List<(uint, bool)>(Math.Clamp(count, 0, r.Available / 5));
                 for (int i = 0; i < count; i++)
                     list.Add(((uint)r.ReadInt(), r.ReadBool()));
                 r.ExpectEnd("FieldBanner mode 0");

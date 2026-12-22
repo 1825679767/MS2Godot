@@ -277,8 +277,6 @@ public static class UpdateCheck
         try
         {
             if (string.IsNullOrEmpty(path)) return;
-            string dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(new
             {
                 checked_unix = cache.CheckedUnix,
@@ -286,9 +284,7 @@ public static class UpdateCheck
                 url = cache.LatestUrl ?? "",
                 published_at = cache.LatestPublishedAt ?? "",
             });
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, path, overwrite: true);
+            AtomicFile.Write(path, json, flush: false);
         }
         catch { }
     }

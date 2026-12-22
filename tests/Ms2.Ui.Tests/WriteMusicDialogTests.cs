@@ -378,6 +378,34 @@ public class WriteMusicDialogTests
         Assert.That(r.C.Playing, Is.False);
     }
 
+    /// <summary>A save that cannot be written tells the player and throws nothing; one over a file replaces it whole.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void A_failed_score_save_says_so_and_a_save_replaces_the_file_whole(string set)
+    {
+        var r = Open(set);
+        var dir = Path.Combine(TestContext.CurrentContext.WorkDirectory, "gd-save-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            r.C.LoadText("L4 CDEF:L4 GAB");
+            var path = Path.Combine(dir, "score.ms2mml");
+            File.WriteAllText(path, new string('x', 5000));
+            int boxes = r.Boxes.Count;
+            Assert.That(r.C.SaveMmlFile(Path.Combine(path, "under-a-file.ms2mml")), Is.False);
+            Assert.That(r.Boxes.Count, Is.EqualTo(boxes + 1));
+            Assert.That(r.Boxes.Last().Msg, Is.EqualTo(Tx("s_writemusic_error_savefile")));
+            using (var old = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                Assert.That(r.C.SaveMmlFile(path), Is.True);
+                Assert.That(new StreamReader(old).ReadToEnd(), Is.EqualTo(new string('x', 5000)), "the old file is not written in place");
+            }
+            Assert.That(Directory.GetFiles(dir), Is.EqualTo(new[] { path }));
+            Assert.That(Open(set).C.LoadMmlFile(path), Is.True);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void Save_and_load_round_trip_a_score_file(string set)

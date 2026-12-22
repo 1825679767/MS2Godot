@@ -116,10 +116,9 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             new XAttribute("minimize", minimized ? "1" : "0"));
         try
         {
-            Directory.CreateDirectory(dir);
-            new XDocument(root).Save(Path.Combine(dir, SettingsFile));
+            Ms2.Formats.Options.AtomicFile.Write(Path.Combine(dir, SettingsFile), new XDocument(root).Save, flush: false);
         }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>vfunc_5 / vfunc_54 (@0x141948520, @0x141948980, uigroupmessenger.cpp:396-466): reads GroupMessenger&lt;index&gt;.xml.</summary>

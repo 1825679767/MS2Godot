@@ -187,6 +187,21 @@ public class VideoTests
         Assert.That(UsmVideo.Open(MakeUsm(new byte[64], VideoHeader(16, 16, 60, 1, 0, 8))), Is.Null, "no MPEG sequence header");
     }
 
+    /// <summary>Whatever the decode throws on a damaged movie ends the movie: out of the decode thread it would end the program.</summary>
+    [Test]
+    public void AnyFailureOfTheDecodeEndsTheMovie()
+    {
+        var video = UsmVideo.Open(MakeUsm(MakeMpeg1(8, 8, new Picture(100, 90, 200)), VideoHeader(16, 16, 10, 1, 1, 8)));
+        var decoder = typeof(UsmVideo).GetProperty(nameof(UsmVideo.Decoder))!.GetValue(video)!;
+        decoder.GetType().GetField("buffer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(decoder, null);
+        Assert.Throws<NullReferenceException>(() => video.Next(), "neither of the two kinds a corrupt stream gives");
+        using var playback = new VideoPlayback(video, loop: false);
+        Assert.That(playback.WaitFirstFrame(5000), Is.False);
+        var deadline = Environment.TickCount64 + 5000;
+        while (!playback.Finished && Environment.TickCount64 < deadline) { playback.Update(1); Thread.Sleep(1); }
+        Assert.That(playback.Finished, Is.True);
+    }
+
     [Test]
     public void PlaybackFollowsTheClockAndLoops()
     {

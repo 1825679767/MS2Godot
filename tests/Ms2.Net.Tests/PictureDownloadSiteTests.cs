@@ -38,11 +38,11 @@ public class PictureDownloadSiteTests
         Assert.That(gated, Does.Contain("if (dropped || EngineCalls.Closed) return;"),
             "the worker builds the image only under the engine gate, before the quit closes it or the service leaves");
         Assert.That(gated, Does.Contain("into.Image = Decode(bytes, kind);"), "the image is handed over under the gate");
-        Assert.That(gated, Does.Not.Contain("ReadCapped").And.Not.Contain("PictureKind"),
+        Assert.That(gated, Does.Not.Contain("ReadPicture").And.Not.Contain("PictureKind"),
             "the file read and the header check stay outside the gate");
         Assert.That(svc, Does.Not.Contain("ContinueWith"), "the main thread takes the image in _Process, no deferred call from a worker");
         Assert.That(svc, Does.Contain("UgcImageInfo.Decodable(bytes, ProfileImages.MaxPictureSide)"));
-        Assert.That(svc, Does.Contain("f.Length <= ProfileImages.MaxDownloadSize"));
+        Assert.That(svc, Does.Contain("ProfileImages.ReadPicture(path, out into.Refused)"), "the capped read (its cap: PictureLimitsTests)");
     }
 
     /// <summary>A cube look (downloaded, or already in the folder) is decoded on one worker entry: the read and the look's DDS
@@ -60,7 +60,7 @@ public class PictureDownloadSiteTests
         Assert.That(gated, Does.Contain("if (dropped || EngineCalls.Closed) return;"));
         Assert.That(gated, Does.Contain("LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(dds))"));
         Assert.That(gated, Does.Contain("into.Image = img;"), "the image is handed over under the gate");
-        Assert.That(gated, Does.Not.Contain("ReadCapped").And.Not.Contain("LookDds"), "the file read and the look's cut stay outside the gate");
+        Assert.That(gated, Does.Not.Contain("ReadPicture").And.Not.Contain("LookDds"), "the file read and the look's cut stay outside the gate");
     }
 
     [Test]

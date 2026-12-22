@@ -89,7 +89,8 @@ public static class SettingsBackupHost
     }
 
     /// <summary>
-    /// Applies and deletes any pending keybinds imported while outside a field (login / character select).
+    /// Applies, then deletes, any pending keybinds imported while outside a field (login / character select). The file goes
+    /// last: when they cannot be applied it stays for the next entry.
     /// Returns the number of applied bindings, or 0 if none were pending.
     /// </summary>
     public static int ConsumePendingKeybinds(KeyTable keys)
@@ -100,9 +101,13 @@ public static class SettingsBackupHost
         try
         {
             var entries = SettingsArchive.ParseKeybindsXml(System.IO.File.ReadAllText(path));
-            System.IO.File.Delete(path);
-            if (entries.Count == 0) return 0;
-            return keys.ApplyImportedBindings(entries, sendToServer: true);
+            int applied = entries.Count == 0 ? 0 : keys.ApplyImportedBindings(entries, sendToServer: true);
+            try { System.IO.File.Delete(path); }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                GD.PushWarning("settings-backup: the applied keybinds file cannot be deleted: " + ex.Message);
+            }
+            return applied;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -121,8 +126,7 @@ public static class SettingsBackupHost
                     acct.Value.ToString(CultureInfo.InvariantCulture),
                     chr.Value.ToString(CultureInfo.InvariantCulture))
                 : ConfigRootPath;
-            System.IO.Directory.CreateDirectory(dir);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, fileName), xml);
+            AtomicFile.Write(System.IO.Path.Combine(dir, fileName), xml);
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {

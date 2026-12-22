@@ -89,6 +89,40 @@ public class Gms2LoginLayoutTests {
         } finally { try { Directory.Delete(Path.GetDirectoryName(path), true); } catch { } }
     }
 
+    /// <summary>An id file another program holds is not replaced: this run gets an id of its own, the next one the kept id.</summary>
+    [Test]
+    public void AMachineIdFileThatCannotBeReadIsKept() {
+        var dir = Path.Combine(Path.GetTempPath(), "ms2-mid-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(dir, "machine-id");
+        try {
+            var a = MachineIdFile.LoadOrCreate(path, new byte[16]).ToArray();
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.That(MachineIdFile.LoadOrCreate(path, new byte[16]).Any(x => x != 0));
+            Assert.That(MachineIdFile.LoadOrCreate(path, new byte[16]), Is.EqualTo(a));
+            Assert.That(Directory.GetFiles(dir), Is.EqualTo(new[] { path }));
+        } finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    /// <summary>A damaged id file is replaced whole: a reader of the old one still reads all of it.</summary>
+    [Test]
+    public void AMachineIdFileIsReplacedWhole() {
+        var dir = Path.Combine(Path.GetTempPath(), "ms2-mid-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(dir, "machine-id");
+        try {
+            Directory.CreateDirectory(dir);
+            var old = Enumerable.Repeat((byte)7, 40).ToArray();
+            File.WriteAllBytes(path, old);
+            byte[] a, still = new byte[40];
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                a = MachineIdFile.LoadOrCreate(path, new byte[16]).ToArray();
+                Assert.That(reader.ReadAtLeast(still, 40, false), Is.EqualTo(40));
+            }
+            Assert.That(still, Is.EqualTo(old));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(a));
+            Assert.That(Directory.GetFiles(dir), Is.EqualTo(new[] { path }));
+        } finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
     [Test]
     public void ResponseLoginTicketFormMatchesRecordedLogins() {
         string dir = Environment.GetEnvironmentVariable("MS2_SNIFFS");

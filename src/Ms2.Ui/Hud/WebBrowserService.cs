@@ -33,6 +33,7 @@ public sealed class WebBrowserService
     public Func<int> Region = () => 0;
 
     readonly List<Regex> allowed = new();
+    readonly HashSet<string> allowedPatterns = new();
     /// <summary>How many patterns the allow list holds (m_aAllowedURLs.GetCount()).</summary>
     public int AllowedCount => allowed.Count;
 
@@ -52,7 +53,8 @@ public sealed class WebBrowserService
     public void SetWebApiUrl(string url) { if (!string.IsNullOrEmpty(url)) WebApiUrl = url; }
 
     /// <summary>AddAllowedUrls (@0x141b77ed0): each space-separated token is one pattern (CStringT::Tokenize skips runs of
-    /// spaces). The list only grows: every server entry adds its patterns again, as in the client.</summary>
+    /// spaces). The client adds the patterns again at every server entry; one match is enough (IsAllowedURL), so a pattern already
+    /// held is not added a second time here.</summary>
     public void AddAllowedUrls(string urls)
     {
         if (string.IsNullOrEmpty(urls)) return;
@@ -60,12 +62,14 @@ public sealed class WebBrowserService
     }
 
     /// <summary>AddAllowedURL (@0x141b77fa0): CAtlRegExp::Parse(pattern, FALSE), case-insensitive. A pattern that does not
-    /// parse is not added (the client asserts, line 146, and goes on).</summary>
+    /// parse is not added (the client asserts, line 146, and goes on). True when the list holds the pattern.</summary>
     public bool AddAllowedUrl(string pattern)
     {
+        if (allowedPatterns.Contains(pattern)) return true;
         var re = AtlRegExp.Parse(pattern);
         if (re == null) return false;
         allowed.Add(re);
+        allowedPatterns.Add(pattern);
         return true;
     }
 

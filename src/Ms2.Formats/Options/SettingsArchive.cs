@@ -306,30 +306,16 @@ public static class SettingsArchive
         bool isZip = destinationPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
         if (isZip)
         {
-            string full = Path.GetFullPath(destinationPath);
-            string dir = Path.GetDirectoryName(full);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string tmp = full + ".tmp";
-            if (File.Exists(tmp)) File.Delete(tmp);
-            try
+            AtomicFile.Write(destinationPath, fs =>
             {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: false))
+                using var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true);
+                foreach (var (entryPath, bytes) in entries)
                 {
-                    foreach (var (entryPath, bytes) in entries)
-                    {
-                        var entry = zip.CreateEntry(entryPath, CompressionLevel.Optimal);
-                        using var es = entry.Open();
-                        es.Write(bytes, 0, bytes.Length);
-                    }
+                    var entry = zip.CreateEntry(entryPath, CompressionLevel.Optimal);
+                    using var es = entry.Open();
+                    es.Write(bytes, 0, bytes.Length);
                 }
-                File.Move(tmp, full, overwrite: true);
-            }
-            catch
-            {
-                if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
-                throw;
-            }
+            });
         }
         else
         {
@@ -338,9 +324,7 @@ public static class SettingsArchive
             foreach (var (entryPath, bytes) in entries)
             {
                 string outPath = Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
-                string outDir = Path.GetDirectoryName(outPath);
-                if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
-                WriteAtomic(outPath, bytes);
+                AtomicFile.Write(outPath, bytes);
             }
         }
 
@@ -465,6 +449,13 @@ public static class SettingsArchive
             targetChar,
             options.CurrentKeybinds));
 
+        // A settings.cfg that does not parse whole is in the backup only as far as it could be read: keep the file itself too.
+        if (restoredCfg && File.Exists(options.SettingsCfgPath))
+        {
+            ReadableSections(File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8), out bool damaged);
+            if (damaged) AtomicFile.KeepDamaged(options.SettingsCfgPath);
+        }
+
         // Phase 4: Snapshot exact pre-import bytes of every touched path for atomic rollback on failure.
         var rollback = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var path in plannedDeletes)
@@ -478,7 +469,7 @@ public static class SettingsArchive
                 if (File.Exists(delPath)) File.Delete(delPath);
 
             foreach (var (writePath, bytes) in plannedWrites)
-                WriteAtomic(writePath, bytes);
+                AtomicFile.Write(writePath, bytes);
         }
         catch
         {
@@ -486,7 +477,7 @@ public static class SettingsArchive
             {
                 try
                 {
-                    if (oldBytes != null) WriteAtomic(path, oldBytes);
+                    if (oldBytes != null) AtomicFile.Write(path, oldBytes);
                     else if (File.Exists(path)) File.Delete(path);
                 }
                 catch { }
@@ -583,19 +574,35 @@ public static class SettingsArchive
 
     static string StripPathsSection(string rawCfg)
     {
-        if (!TryParseIniSections(rawCfg, out var sections, out _)) return "";
-        return FormatIniSections(sections, includePaths: false);
+        return FormatIniSections(ReadableSections(rawCfg, out _), includePaths: false);
+    }
+
+    /// <summary>The sections of the install's own settings.cfg: all of them, or (<paramref name="damaged"/>) the entries that
+    /// can still be read when the file does not parse whole.</summary>
+    static List<(string Section, List<string> Lines)> ReadableSections(string rawCfg, out bool damaged)
+    {
+        damaged = rawCfg.IndexOf('\0') >= 0 || !TryParseIniSections(rawCfg, out _, out _);
+        if (!damaged)
+        {
+            TryParseIniSections(rawCfg, out var whole, out _);
+            return whole;
+        }
+        var kept = new List<(string Section, List<string> Lines)>();
+        ConfigSalvage.Read(rawCfg, (section, entry) =>
+        {
+            if (section.Length == 0 || section.AsSpan().IndexOfAny('[', ']') >= 0 || !ConfigSalvage.IsWholeLine(entry)) return false;
+            FindOrCreateSection(kept, section).Add(entry);
+            return true;
+        });
+        return kept;
     }
 
     static string MergeSettingsCfgPreservingPaths(string existingTargetCfg, string importedCfg)
     {
         var merged = new List<(string Section, List<string> Lines)>();
-        if (TryParseIniSections(existingTargetCfg, out var existingSections, out _))
-        {
-            foreach (var (sec, lines) in existingSections)
-                if (string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
-                    merged.Add((sec, new List<string>(lines)));
-        }
+        foreach (var (sec, lines) in ReadableSections(existingTargetCfg, out _))
+            if (string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
+                merged.Add((sec, new List<string>(lines)));
         if (TryParseIniSections(importedCfg, out var importedSections, out _))
         {
             foreach (var (sec, lines) in importedSections)
@@ -737,24 +744,6 @@ public static class SettingsArchive
         while (File.Exists(candidate))
             candidate = Path.Combine(backupDir, $"settings-backup-{stamp}-{n++}.zip");
         return candidate;
-    }
-
-    static void WriteAtomic(string destinationPath, byte[] bytes)
-    {
-        string full = Path.GetFullPath(destinationPath);
-        string dir = Path.GetDirectoryName(full);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        string tmp = full + ".tmp";
-        try
-        {
-            File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, full, overwrite: true);
-        }
-        catch
-        {
-            if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
-            throw;
-        }
     }
 
     static Dictionary<string, byte[]> ReadSource(string sourcePath, out string error)

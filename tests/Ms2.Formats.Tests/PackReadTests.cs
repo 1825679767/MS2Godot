@@ -69,6 +69,47 @@ public class PackReadTests
         Assert.That(System.Text.Encoding.ASCII.GetString(usm, 0, 4), Is.EqualTo("CRID"), entry);
     }
 
+    /// <summary>Entry sizes a damaged or cut-off install can claim: every way to read the entry refuses it before it makes a
+    /// buffer of that size, and the entry reads again with its own sizes.</summary>
+    [Test]
+    [GameData]
+    public void AnEntryWhoseSizesDoNotFitItsArchiveIsRefused()
+    {
+        const string Name = "Xml";
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        using var packs = new PackSet(DataSets.Dir());
+        string entry = packs.List(Name).First(n => n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+        var whole = packs.Read(Name, entry);
+        var open = (System.Collections.IDictionary)typeof(PackSet).GetField("open", Fields)!.GetValue(packs)!;
+        var archive = open[Name]!;
+        var heads = (Dictionary<string, PackIndex.Head>)archive.GetType().GetField("ByName", Fields)!.GetValue(archive)!;
+        var own = heads[entry];
+        // The length of the opened file: a data folder can hold links, and a link has a length of its own.
+        long length;
+        using (var file = File.OpenHandle(PackSet.ResolveFile(DataSets.Dir(), Name + ".m2d"))) length = RandomAccess.GetLength(file);
+        var bad = new (string What, PackIndex.Head Head)[]
+        {
+            ("a stored size past 2 GB", own with { EncodedFileSize = 0x90000000 }),
+            ("a stored size past the archive's end", own with { EncodedFileSize = 0x7fff0000 }),
+            ("an offset past the archive's end", own with { Offset = (ulong)length + 1 }),
+            ("an offset that wraps", own with { Offset = ulong.MaxValue - 4 }),
+            ("an entry cut off by the archive's end", own with { Offset = (ulong)length - own.EncodedFileSize + 1 }),
+            ("a size no inflate of its bytes gives", own with { FileSize = (ulong)own.EncodedFileSize * 1032 + 1 }),
+            ("a size past 2 GB", own with { FileSize = 0x90000000 }),
+        };
+        foreach (var (what, head) in bad)
+        {
+            heads[entry] = head;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<InvalidDataException>(() => packs.Read(Name, entry), "Read: " + what);
+            Assert.Throws<InvalidDataException>(() => packs.ReadRented(Name, entry, out _, out _), "ReadRented: " + what);
+            Assert.Throws<InvalidDataException>(() => packs.OpenRead(Name, entry).Dispose(), "OpenRead: " + what);
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1 << 20), what);
+        }
+        heads[entry] = own;
+        Assert.That(packs.Read(Name, entry), Is.EqualTo(whole));
+    }
+
     /// <summary>OpenRead's inflate is held to the entry's size, as Read's exact-size buffer and its one-byte overrun read are.</summary>
     [Test]
     public void TheStreamedInflateChecksTheEntrySize()
