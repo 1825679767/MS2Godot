@@ -503,6 +503,31 @@ public sealed class AdPushDialogTests
         Assert.That((windows.Count, unloads), Is.EqualTo((0, 0)));
     }
 
+    /// <summary>UIAdPushDialog::vfunc_65 (@0x140e3f340, unit_140e3efd0_uiadpushdialog.cpp:236) asks at each field entry with a
+    /// local player: one request per entry, waiting while the own player is not in yet, none without an entry.</summary>
+    [Test]
+    public void EachFieldEntryAsksOnceWhenTheOwnPlayerIsIn()
+    {
+        bool player = false;
+        int asked = 0;
+        var flow = new AdPushCoordinator { Buyer = new MeratBuyer { HasPlayer = () => player }, RequestAds = () => asked++ };
+        player = true;
+        flow.Tick();
+        Assert.That(asked, Is.Zero, "no entry, no request");
+        flow.OnFieldEntry();
+        Assert.That(asked, Is.EqualTo(1));
+        flow.Tick();
+        Assert.That(asked, Is.EqualTo(1), "once per entry");
+        player = false;
+        flow.OnFieldEntry();
+        flow.Tick();
+        Assert.That(asked, Is.EqualTo(1), "the field is loaded before the own player is in");
+        player = true;
+        flow.Tick();
+        flow.Tick();
+        Assert.That(asked, Is.EqualTo(2));
+    }
+
     static MeratProduct MakeLimitedBundle(int id, long salePrice = 500, byte currency = 1, bool flag108 = false,
         int jobFlags = 0xfff, short minLevel = 1, short maxLevel = 99, byte pcCafe = 0,
         int achieveId = 0, int achieveRank = 0, int limitCount = 10, int soldCount = 0,

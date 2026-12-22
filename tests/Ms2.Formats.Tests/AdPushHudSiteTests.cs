@@ -20,6 +20,20 @@ public class AdPushHudSiteTests
         Assert.That(Body(text, "void CleanupAdPush()"), Does.Contain("adPushOffers?.CloseAll()"));
     }
 
+    /// <summary>CUIService::FUN_141ad9e50 (@0x141ad9e50, uiservice.cpp:714-776) opens UIAdPushDialog at every field entry, and
+    /// each open asks for the offers (unit_140e3efd0_uiadpushdialog.cpp:236); the field unload closed the earlier dialog, so a
+    /// closed one is not handed out for the new offers.</summary>
+    [Test]
+    public void EveryFieldEntryAsksForTheOffersAndAClosedStackIsMadeAgain()
+    {
+        Assert.That(Body(Text("ui/HudScene.cs"), "void WorldLoadComplete()"), Does.Contain("AdPushOnFieldEntry();"));
+        var text = Text("ui/HudScene.AdPush.cs");
+        Assert.That(text, Does.Contain("void AdPushOnFieldEntry() => adPushFlow?.OnFieldEntry();"));
+        Assert.That(Body(text, "void TickAdPush()"), Does.Contain("adPushFlow?.Tick();"));
+        Assert.That(Regex.IsMatch(Body(text, "AdPushDialogController EnsureAdPush()"), @"if \(adPush != null\) return adPush;"), Is.False, "a closed one");
+        Assert.That(Body(text, "AdPushDialogController EnsureAdPush()"), Does.Contain("!adPush.IsClosed"));
+    }
+
     static string Text(string rel) => File.ReadAllText(Path.Combine(GameDir(), rel)).Replace("\r\n", "\n");
 
     static string Body(string text, string signature)
