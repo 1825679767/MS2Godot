@@ -264,7 +264,9 @@ public sealed class ItemTooltipLayout
             bool single = th < 2 * parts.Measure(K, "m_notExchange", "0", f.W).H;
             if (sell.Length == 0 && !single) at++;
             double fh = single && sell.Length == 0 ? Math.Max(20, th + Gutter) : th + 5;
-            Text(K, "m_notExchange", no, f.X, at, f.W, fh);
+            // a price without a coin is a lower line: the text over it stands that much lower, the panel stays as it is
+            double under = sell.Length == 0 ? 0 : Math.Max(0, CoinLine - parts.Measure(K, "m_sell", sell, parts.Field(K, "m_sell").W).H);
+            Text(K, "m_notExchange", no, f.X, at + under, f.W, fh);
             bottom = at + fh;
             if (sell.Length == 0) bottom += 16.9;
         }
@@ -439,6 +441,9 @@ public sealed class ItemTooltipLayout
     }
 
     // ---- the boxes under it ----
+
+    /// <summary>The height of a price's line with a coin in it.</summary>
+    const double CoinLine = 21;
 
     /// <summary>The height of a box around a text: 13 above and 14 below its lines, 42 at least.</summary>
     static double BoxOf(double textHeight) => Math.Max(42, textHeight + 27);

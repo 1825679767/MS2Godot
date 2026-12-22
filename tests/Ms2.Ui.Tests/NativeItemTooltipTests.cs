@@ -144,6 +144,15 @@ public class NativeItemTooltipTests
         Assert.That(Gauge("one\ntwo\n" + name + "gauge:").Y - Gauge(name + "gauge:").Y, Is.EqualTo(80), "two rows lower, each of them broken once");
     }
 
+    [TestCase(21, 8.1)]
+    [TestCase(14, 15.1)]
+    public void WhatCannotBeDoneStandsLowerOverAPriceWithoutACoin(double priceLine, double want)
+    {
+        var made = ItemTooltipLayout.Make(Item(("notExchange", "no"), ("itemSellPrice", "120")), new Parts { Line = priceLine }, StageH);
+        double line = made.Pieces.Single(p => p.Child == "m_splitLine2").Y;
+        Assert.That(made.Pieces.Single(p => p.Text == "no").Y - line, Is.EqualTo(want).Within(1e-9));
+    }
+
     // ---- the columns ----
 
     static ItemTooltipLayout Rows(int boxes, double stageH = StageH) => ItemTooltipLayout.Make(
