@@ -78,6 +78,9 @@ public partial class HudScene
         else GD.Print($"party: offline, not sent: {packet}");
     }
 
+    /// <summary>PlaySystemSound of the party sends (partymanager.cpp:770, :787).</summary>
+    static void PartySound(string key) => FieldAudio.Instance?.PlayUi(key);
+
     /// <summary>Takes the session's party (or the fixture) and follows its window calls; opens the window for a party already
     /// formed, as OnPartyInfo did before this scene was built.</summary>
     bool clubsWatched;
@@ -127,6 +130,7 @@ public partial class HudScene
         Action<PartyMember, int> updated = (m, f) => { if (PartyWindowOpen) party.UpdateMember(m, f); };
         Action refreshed = () => { if (PartyWindowOpen) party.RefreshAllMembers(); UpdateDiscordPresence(); };
         Action<PartyMember, PartyMember> chief = (o, n) => { if (PartyWindowOpen) party.ChangeChief(o, n); };
+        Action ownLead = () => instrumentManager?.CheckPlayState();    // OnPartyLeaderChange (partymanager.cpp:1092); no manager yet = nothing was played
         // CPartyManager's chat lines, notices, boxes and sounds (partymanager.cpp): the handlers' lines after the book's state
         var tables = (menuModel ??= NewModel()).Tables;
         if (live != null) live.DungeonRecords.Rooms = tables.DungeonRooms;     // DungeonRoomTable::GetInstance, which the record manager resolves its rooms from
@@ -181,6 +185,7 @@ public partial class HudScene
             Common = id => tables.Common(id) ?? "",
             Notice = SystemNoticeText,                           // ShowSystemNotice(text, 1, 1)
             Send = PartySend,
+            PlaySound = PartySound,
             OpenRoom = OpenDungeonRoomOf,                        // UIDungeonRoomDialog::OpenRoom (FUN_141a16c50)
         };
         Action<PartyMessage> applied = msg =>
@@ -207,7 +212,7 @@ public partial class HudScene
         Action<PartyVote> voteStarted = v => votes.OnStarted(book, v);
         Action<PartyVote> voteEnded = v => votes.OnEnded(book, v);
         book.Opened += opened; book.Closed += closed; book.MemberAdded += added; book.MemberRemoved += removed;
-        book.MemberUpdated += updated; book.MembersRefreshed += refreshed; book.ChiefChanged += chief; book.Applied += applied;
+        book.MemberUpdated += updated; book.MembersRefreshed += refreshed; book.ChiefChanged += chief; book.OwnLeadChanged += ownLead; book.Applied += applied;
         book.VoteStarted += voteStarted; book.VoteEnded += voteEnded; book.Noted += noted; book.ChaosMeterAsked += ChaosDpsOnPartyOpen;
         unwatchParty = () =>
         {
@@ -216,7 +221,7 @@ public partial class HudScene
             Ms2.Ui.Hud.SceneChange.SceneLeft -= OnSceneLeft;
             Ms2.Ui.Hud.SceneChange.SceneLeft -= CloseHomeMenuOnLeave;
             book.Opened -= opened; book.Closed -= closed; book.MemberAdded -= added; book.MemberRemoved -= removed;
-            book.MemberUpdated -= updated; book.MembersRefreshed -= refreshed; book.ChiefChanged -= chief; book.Applied -= applied;
+            book.MemberUpdated -= updated; book.MembersRefreshed -= refreshed; book.ChiefChanged -= chief; book.OwnLeadChanged -= ownLead; book.Applied -= applied;
             book.VoteStarted -= voteStarted; book.VoteEnded -= voteEnded; book.Noted -= noted; book.ChaosMeterAsked -= ChaosDpsOnPartyOpen;
             if (live != null) { live.PartyWindowOpen = () => false; live.DungeonMatchErrorReceived -= matchError; live.RoomDungeonErrorReceived -= notices.OnRoomDungeonError; live.DungeonWaitingReceived -= OnDungeonWaiting; live.ShadowExpeditionReceived -= OnShadowExpedition; live.DarkStreamReceived -= OnDarkStream; UnhookFishing(live); live.DungeonRewardReceived -= OnDungeonReward; live.DungeonRewardOpenRequested -= OnDungeonRewardOpenRequested; live.DungeonClosingPhotoReceived -= OnDungeonClosingPhoto; }
             ChatLog.PartyLinks = null;

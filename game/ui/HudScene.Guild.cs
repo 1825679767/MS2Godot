@@ -57,6 +57,7 @@ public partial class HudScene
         // CGameEventValueGuildSkillSale / GuildPersonalSkillSale GetRate (gameevent.cpp:3205-3262): the game events' rates
         book.GuildSkillSaleRate = () => guildEvents?.SkillSaleRate ?? 0;
         book.GuildPersonalSkillSaleRate = () => guildEvents?.PersonalSkillSaleRate ?? 0;
+        book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;
@@ -122,7 +123,7 @@ public partial class HudScene
             GuildInviteBox.Show(invite, Settings.StreamerMode);
             TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
         }
-        void ChampionConfirm() => guild?.ShowChampionGuildConfirm();
+        void ChampionConfirm() => EnsureGuildDialog().ShowChampionGuildConfirm();   // FindGuildDialog (usercommandcli.cpp:2229) finds the dialog open or not
         void ArenaJoinBox(MessageBoxData box) => MessageBoxQueue.Show(box);
         book.DialogClose += CloseDialog;
         book.InviteBox += InviteBox;

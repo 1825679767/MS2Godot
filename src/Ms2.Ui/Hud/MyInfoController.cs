@@ -271,6 +271,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         tab = 0;
         dirty = false; bagDirty = false; statsDueMs = -1;
         avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
+        pendingPoints = 0; heldPointsSent = false;   // m_250, m_254 (uimyinfodialog.cpp:266-267)
         base.Close();
     }
 

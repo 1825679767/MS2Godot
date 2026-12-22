@@ -29,9 +29,6 @@ public partial class HudScene
 
     FameBook FameBookNow => Ms2Godot.Net.LiveSession.Instance?.Fame ?? (offlineFame ??= new FameBook());
 
-    /// <summary>CQuestManager::vfunc_o10_13 (questmanager_2.cpp:501), a quest require's fame grade: the grade of the alliance's points.</summary>
-    int? FameGradeNow(int alliance) => hudModel.Tables.Fame.GetGradeByPoint(alliance, FameBookNow.GetFamePoints(alliance));
-
     /// <summary>The fame texts over the HUD model's tables and the current book.</summary>
     FameTexts FameTextsNow() => new()
     {

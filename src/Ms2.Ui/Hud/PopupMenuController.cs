@@ -256,8 +256,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public Action<IOutPacket> Send = _ => { };
     /// <summary>The trade manager (CTradeManagerEx) the Trade item (500) asks through.</summary>
     public TradeBook TradeBook;
-    /// <summary>PlaySystemSound by its table/systemsound.xml key. STILL-OPEN: PC_InviteSuccess is byGender/byJob (a voice);
-    /// the host's table resolves a key to its first soundID, not the own gender's and job's.</summary>
+    /// <summary>PlaySystemSound by its table/systemsound.xml key (PC_InviteSuccess is a voice of the own gender and job, which the
+    /// host's sound table picks).</summary>
     public Action<string> PlaySound = _ => { };
     /// <summary>The message box queue's show (FUN_14151f150).</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
@@ -1073,11 +1073,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 Send(new PartyLeaveRequest());
                 break;
             case InviteToParty:                                         // InviteToParty (:3166) -> SendPartyMode1 (partymanager.cpp:761)
-                if (name.Length != 0)
-                {
-                    Send(new PartyInviteRequest(name));
-                    PlaySound("PC_InviteSuccess");                     // PlaySystemSound(DAT_143ae2ca8) after the send
-                }
+                PartyBook.SendInvite(name, Send, PlaySound);
                 break;
             case KickFromParty:                                         // ConfirmExpelPartyMember (:3173)
                 if (name.Length != 0) Confirm("s_party_check_expel_member", "expelMember", name);

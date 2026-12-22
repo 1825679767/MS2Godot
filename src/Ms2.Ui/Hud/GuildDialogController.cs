@@ -131,6 +131,22 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_140d73c60: show a message box.</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
 
+    /// <summary>The guild each of the dialog's tagged questions was asked in, by tag.</summary>
+    readonly Dictionary<string, long> askedInGuild = new();
+
+    /// <summary>Shows a question about the character's guild. A yes counts for that guild only: the client keeps no guild with its box,
+    /// so a box left open while the character leaves and joins another guild would break up, leave or change the new one.</summary>
+    void AskInGuild(MessageBoxData box)
+    {
+        long guild = Book.GuildId;
+        if (box.Callback is { } answer) box.Callback = (n, b) => InOtherGuild(guild) || answer(n, b);
+        else askedInGuild[box.Extra] = guild;
+        ShowBox(box);
+    }
+
+    /// <summary>The character is in a guild now, and not in the one given.</summary>
+    bool InOtherGuild(long guild) => Book.InGuild && Book.GuildId != guild;
+
     /// <summary>The group type the guild's dungeon button sets (SetGroupType(6), uiguilddialog.cpp:1234-1241).</summary>
     public const int DungeonRoomGroupType = 6;
 
@@ -2014,7 +2030,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);
                 return true;
             case "onbreakguild":
-                ShowBox(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
+                AskInGuild(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
                 return true;
             case "onleaveguild":
                 ConfirmLeave();
@@ -2069,7 +2085,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             case "onsend":
                 // :753: FUN_141974ed0 (:3022, the movie with a title and a body in m_guildMail) asks sendMail with the box of
                 // BlockFormat(0x238), else the notice of common 0x244
-                if (MailText() is { Title.Length: > 0, Body.Length: > 0 }) ShowBox(MessageBoxQueue.Create(1, Common(0x238), this, "sendMail"));
+                if (MailText() is { Title.Length: > 0, Body.Length: > 0 }) AskInGuild(MessageBoxQueue.Create(1, Common(0x238), this, "sendMail"));
                 else Book.NoticeId(0x244);
                 return true;
             case "onregistpvp":
@@ -2078,7 +2094,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             case "onunregistpvp":
                 // :1054: without the championship right (0x100) the box of common 0x3f2, else unregistPvP with the box of BlockFormat(0x3f1)
                 if (!Book.HasMemberPermission(Book.PlayerName() ?? "", 0x100)) ShowBox(MessageBoxQueue.Create(0, Common(0x3f2), null, ""));
-                else ShowBox(MessageBoxQueue.Create(1, Common(0x3f1), this, "unregistPvP"));
+                else AskInGuild(MessageBoxQueue.Create(1, Common(0x3f1), this, "unregistPvP"));
                 return true;
             case "onjoinpvp":
                 // :1065: no target guild asks to take the championship (ShowChampionGuildConfirm), else SendPVPMode3
@@ -2093,7 +2109,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // :666: CreateMessageBox(5, BlockFormat(0x3da), "addMember"), SetInput(2, "", 0, 0, 0)
                 var box = MessageBoxQueue.Create(5, Common(0x3da), this, "addMember");
                 box.SetInput(2, "", 0, 0, 0);
-                ShowBox(box);
+                AskInGuild(box);
                 return true;
             }
             case "ongiftguilditem":
@@ -2115,7 +2131,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // :766: CreateMessageBox(0xb, BlockFormat(0x3dc), "changeNotify"), SetInput(0, GetNotice(), 300, 1, 0x14)
                 var box = MessageBoxQueue.Create(0xb, Common(0x3dc), this, "changeNotify");
                 box.SetInput(0, Book.GuildNotice, 300, 1, 0x14);
-                ShowBox(box);
+                AskInGuild(box);
                 return true;
             }
             case "onchangepropensity":
@@ -2133,7 +2149,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (PlayerName() is not { } me || me != Str(0)) return true;
                 var box = MessageBoxQueue.Create(5, CommonByKey("s_guild_ui_memo"), this, "changeMemo");
                 box.SetInput(0, "", 0x14, 0, 0);
-                ShowBox(box);
+                AskInGuild(box);
                 return false;
             }
             case "onchangemaster":
@@ -2145,7 +2161,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 masterTarget = target;
                 var masterBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster");
                 SetCharacterCard(masterBox, Book.FindMemberByName(target));       // :858
-                ShowBox(masterBox);
+                AskInGuild(masterBox);
                 return true;
             }
             case "onchangemembergrade":
@@ -2161,7 +2177,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 expelTarget = target;
                 var expelBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember");
                 SetCharacterCard(expelBox, Book.FindMemberByName(target));        // :910
-                ShowBox(expelBox);
+                AskInGuild(expelBox);
                 return true;
             }
             case "onclickopenmayview": return OpenRanks(1, RankUrl);
@@ -2223,7 +2239,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         box.SetAgreement(false);
         box.Callback = (n, b) => { if (n == 0) Book.UseSkill(b.ArgInt(0, 0)); return true; };
         NextBox();
-        ShowBox(box);
+        AskInGuild(box);
     }
 
     /// <summary>OnGuildMemberSkillUse (:1115): a yes / no box (type 1) of s_guild_ui_skill_use_personal_skill with the discounted
@@ -2237,7 +2253,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         var box = MessageBoxQueue.Create(1, ReplaceValueWords(msg), null, "");
         box.Append(id);
         box.Callback = (n, b) => { if (n == 0) Book.UsePersonalSkill(b.ArgInt(0, 0)); return true; };
-        ShowBox(box);
+        AskInGuild(box);
     }
 
     /// <summary>OnGuildSkillUpgrade / OnGuildMemberSkillUpgrade (:1141): a yes / no box (type 1) of
@@ -2252,7 +2268,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(id);
         box.Callback = (n, b) => { if (n == 0) Book.UpgradeSkill(b.ArgInt(0, 0)); return true; };
-        ShowBox(box);
+        AskInGuild(box);
     }
 
     /// <summary>OnUpgradeNpc (uiguilddialog.cpp:1187-1206): the next level's npc row must exist; a yes / no box (FUN_140d73f20(text, 1))
@@ -2270,7 +2286,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(kind);
         box.Callback = (n, b) => { if (n == 0) Book.UpgradeNpc(b.ArgInt(0, 0)); return true; };
-        ShowBox(box);
+        AskInGuild(box);
     }
 
     /// <summary>FUN_141974ed0 (@0x141974ed0, :3022) and OnSendMail's read: m_guildMail's m_title and m_content texts; null without
@@ -2323,26 +2339,27 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         box.SetButtonPreset(2);
         box.SetCheckbox0(Common(0x9d0), true);
         box.SetAgreement(false);
-        ShowBox(box);
+        AskInGuild(box);
     }
 
     /// <summary>The leave-guild question, ShowMessageBox(BlockFormat(0x3e0), 1, this dialog, "leaveGuild"): the dialog's own
     /// onLeaveGuild and the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992, @0x14136c880) both ask it, so the answer is
     /// this dialog's (<see cref="OnMessageBox"/>, SendGuildMode7) whether its movie is open or not.</summary>
-    public void ConfirmLeave() => ShowBox(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
+    public void ConfirmLeave() => AskInGuild(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
 
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes
-    /// through MessageBoxQueue.Next and the listener says it used the answer.</summary>
+    /// through MessageBoxQueue.Next and the listener says it used the answer. No closed check, as in the client: the dialog lives with
+    /// the HUD (RegisterDialog, uiservice.cpp:2474; CloseDialog keeps it registered), so a box is answered with the window closed;
+    /// only the guild mail needs the movie, whose title and body it reads. A yes to a question asked in another guild
+    /// (<see cref="AskInGuild"/>) only closes the box.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
-        // the client's OnMessage has no closed check (the dialog lives with the HUD); ours keeps one for the answers whose handlers
-        // read the pages, but the leave question is also asked by the chat command while the dialog is closed
-        if (IsClosed && tag != "leaveGuild") return false;
         bool close = true;
-        if (button == 0)
+        var parts = (tag ?? "").Split(',', 2);   // FUN_14028cd00(tag, parts, L",", 2)
+        bool otherGuild = askedInGuild.TryGetValue(parts[0], out long guild) && InOtherGuild(guild);
+        if (button == 0 && !otherGuild)
         {
-            var parts = (tag ?? "").Split(',', 2);   // FUN_14028cd00(tag, parts, L",", 2)
             if (parts.Length == 1)
             {
                 MessageBoxQueue.Next();

@@ -272,6 +272,24 @@ public class DungeonRecordBookTests
         Assert.That(b.HelperRewardFlag(uint.MaxValue - 5), Is.EqualTo(0), "no room row");
     }
 
+    /// <summary>The quest rules' unrequireDungeon and dungeonBeginner pass on a 0, so a 0 is only given once the record list came.</summary>
+    [Test]
+    [GameData]
+    public void TheQuestAnswersAreNotKnownBeforeTheRecordListArrives()
+    {
+        var room = Tables().DungeonRooms.GetRoomsForLevel(120, 100000).FirstOrDefault(r => r.DungeonHelperRequireClearCount > 0);
+        if (room == null) Assert.Ignore("the room table has no helper reward room");
+        var b = Book(x => x.Rooms = Tables().DungeonRooms);
+        Assert.That((b.QuestClearCount(room.Id), b.HelperRewardFlag(room.Id)), Is.EqualTo(((int?) null, (int?) null)), "nothing arrived");
+        b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: 3)); }));
+        Assert.That(b.QuestClearCount(room.Id), Is.EqualTo(3), "its own record came alone");
+        Assert.That(b.QuestClearCount(room.Id + 1), Is.Null);
+        b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 5); w.Write(0); }));
+        Assert.That((b.QuestClearCount(room.Id), b.HelperRewardFlag(room.Id)), Is.EqualTo(((int?) 0, (int?) 0)), "an empty list: not cleared");
+        b.Clear();
+        Assert.That(b.QuestClearCount(room.Id), Is.Null, "a new session");
+    }
+
     [Test]
     [GameData]
     public void ARecordWithoutARoomRowHasNoMaximum()

@@ -3724,23 +3724,9 @@ public partial class HudScene : Node, IUiStageHost
             perf?.Done();
             fieldCodes ??= QuestTable.FieldCodes(assets.Packs, FieldData.Document(assets.Packs));   // the session's parsed table
             var live = Ms2Godot.Net.LiveSession.Instance;
-            var meta = fieldMeta;
             IQuestState state = questFixture ? new QuestShotState(questTable, data.Player.Level)
                 : live?.GameSession != null
-                    ? new Ms2Godot.Net.LiveQuestState(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel,
-                                                      live.FieldId, f => meta.ParentFields.TryGetValue(f, out int p) ? p : null)
-                    {
-                        // kept by the quest tracker across level-ups and job changes: asked again at each use
-                        LevelSource = () => PlayerLevel,
-                        HelperRewardSource = live.DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = live.QuestDungeonEnterState,
-                        JobSource = () => live.Me.User?.JobCode,
-                        SubJobSource = () => live.Me.User?.Job,
-                        FameGradeSource = a => FameGradeNow(a),
-                        MasteryGradeSource = t => live.MasteryGradeOf(t),
-                        AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
-                        AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-                        StampSource = live.HasStamp, EquipmentSource = live.WearsAny,
-                    }
+                    ? live.QuestStartState(assets.Packs, questTable)   // kept by the quest tracker across level-ups and job changes: asked again at each use
                     : new NoQuestState(data.Player.Level);
             return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes };
         }
@@ -3748,19 +3734,7 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     Ms2Godot.Net.LiveQuestState MakeItemQuestState(Ms2Godot.Net.LiveSession live) =>
-        new(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        {
-            JobGroup = live.Me.User?.JobCode,
-            SubJobSource = () => live.Me.User?.Job,
-            FameGradeSource = a => FameGradeNow(a),
-            MasteryGradeSource = t => live.MasteryGradeOf(t),
-            HelperRewardSource = live.DungeonRecords.HelperRewardFlag,
-            DungeonEnterStateSource = live.QuestDungeonEnterState,
-            AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
-            AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-            StampSource = live.HasStamp,
-            EquipmentSource = live.WearsAny,
-        };
+        live.QuestStartState(assets.Packs, questTable);
 
     /// <summary>
     /// CQuestManager::GetQuestItemLinks (questmanager_2.cpp:1304) for an item tooltip: the quests of the item in the quest

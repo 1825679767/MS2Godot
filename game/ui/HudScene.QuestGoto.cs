@@ -209,9 +209,7 @@ public partial class HudScene
                 try { return World.NpcTalk.ClientQuests(assets.Packs).Quest(id); }
                 catch (Exception) { return null; }
             },
-            State = () => state ??= new Ms2Godot.Net.LiveQuestState(live.Quests, World.NpcTalk.ClientQuests(assets.Packs), live.GameSession, live.CharacterId,
-                                                                    PlayerLevel, live.FieldId, null)
-            { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job, StampSource = live.HasStamp },
+            State = () => state ??= live.QuestStartState(assets.Packs, World.NpcTalk.ClientQuests(assets.Packs)),
             Inputs = StoryPollInputs,
             HasTalk = (quest, step) => World.NpcTalk.HasQuestTalk(assets.Packs, quest, step),
             // the talk window is NpcTalk's; a refusal (a talk is open, no window) still spends m_78, as FUN_140d73970 does
@@ -227,8 +225,8 @@ public partial class HudScene
         Data = id => RemoteAcceptTable()?.Quest(id),
         Inputs = StoryPollInputs,
         // vfunc_1(id, 0): asked only for a quest of this field (or any field), at a fade-in, a level change or a completion
-        CanStart = id => live.CanAskQuestStart && live.FieldId is int field && RemoteAcceptTable() is { } table
-                         && live.QuestStartState(assets.Packs, table, field).CanStart(id),
+        CanStart = id => live.CanAskQuestStart && RemoteAcceptTable() is { } table
+                         && live.QuestStartState(assets.Packs, table).CanStart(id),
         HasTalk = (quest, step) => World.NpcTalk.HasQuestTalk(assets.Packs, quest, step),
         BeginTalk = (quest, npc, step) =>
         {

@@ -2549,6 +2549,12 @@ public partial class LiveSession
                 if (focusDown > 0) Shot($"talk{id}_picked.png");     // the picked choice's answer (a talk ui opened by it) before the talk ends
                 GD.Print($"live: combat {step}: after the pages: talk open {tfc.Talk.Open}, shop window {hud.ShopWindowOpen}");
                 if (hud.ShopWindowOpen) Shot($"talk{id}_{Math.Abs(step.GetHashCode()) % 1000}_shop.png");
+                if (hud.AllianceQuestIsOpen)    // an officer: the listed quests and the window
+                {
+                    GD.Print($"live: combat {step}: alliance quest {hud.AllianceQuestState}");
+                    await frames(60);
+                    Shot($"talk{id}_alliance.png");
+                }
                 if (armedHover != null && !Gone() && tfc.Talk.Open && await HoverSlot(armedHover)) armedHover = null;
                 if (armedHover != null) { Check($"slothover:{armedHover[1]}: a slot bound so on a talk page", false); armedHover = null; }
                 if (tfc.Talk.Open) { GD.Print($"live: combat {step}: still open after {pages} pages, ended"); tfc.Talk.End(); }

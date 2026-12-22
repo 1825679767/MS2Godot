@@ -15,10 +15,8 @@ public readonly record struct GuildProperty(long FundMax, int DonationMax);
 /// (m_joinRequestsForChar), the search results and the search propensity (m_468). The in-guild side: the guild info, the
 /// join requests sent to the guild (m_joinRequestsForGuild), the members and the propensity (type 0x44); the member
 /// sends (invite, expel, grade, master, notice, memo, propensity); the invite received (m_invite) and its answer; attend
-/// and donate. STILL-OPEN: SendPacketThrottled's delay on the attend and donate sends (its body is not in the source, so
-/// they go out at once); the other sends (the grade edit, the PvP, the house); the guild name tag (s2c 0x4d / 0x4e,
-/// FUN_1413c7700 guildmanager.cpp:3108: the name shown over a player) is read and raised as <see cref="HeadGuildName"/>, but
-/// the name tags take the guild line only from FieldAddUser, so a tag keeps its guild name until the player is added again.
+/// and donate; the grade edit, the PvP and the house sends. The guild name over a player (s2c 0x4d / 0x4e, FUN_1413c7700
+/// guildmanager.cpp:3108) is raised as <see cref="HeadGuildName"/>.
 /// </summary>
 public sealed class GuildBook
 {
@@ -77,8 +75,8 @@ public sealed class GuildBook
     public int DonateMeso = 10000;
     /// <summary>DAT_143ab2898: the local player's meso.</summary>
     public Func<long> Mesos = () => 0;
-    /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). STILL-OPEN: the game
-    /// events are read but not kept, so 0.</summary>
+    /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). The host reads
+    /// <see cref="GuildGameEvents.FundRate"/>.</summary>
     public Func<int> FundEventRate = () => 0;
     /// <summary>Client::Constants GuildNameLengthMin and GuildCreateMinLevel.</summary>
     public int NameLengthMin = 2, CreateMinLevel;
@@ -119,6 +117,8 @@ public sealed class GuildBook
     public event Action HouseRefresh;
     /// <summary>The open guild dialog's FUN_141971ac0 (the npc part of the House page) after a guild npc was upgraded (modes 0x39, 0x3b).</summary>
     public event Action NpcRefresh;
+    /// <summary>The open house upgrade dialog's FUN_140e39da0 (0x4f2e) after the house was upgraded (mode 0x39, guildmanager.cpp:2566).</summary>
+    public event Action HouseUpgradeRefresh;
 
     /// <summary>The open guild dialog's UpdateStoragePage (uiguilddialog.cpp:2640) after a storage entry changed (mode 0x6e).</summary>
     public event Action StorageRefresh;
@@ -201,7 +201,7 @@ public sealed class GuildBook
     /// nothing; not the master common 0x416; no receiver s_guild_err_empty_member; unknown member common 0x40d; count 0
     /// s_guild_err_empty_count; no item data nothing; over the slot max s_guild_err_storage_over_slot_max_count; more than stored
     /// s_guild_err_storage_not_enough_count; an item with the string tag 0xd7 only to oneself s_guild_err_storage_send_only_to_me.
-    /// STILL-OPEN: SendPacketThrottled(0x6d, 1000)'s throttle is not ported (sent at once); the item data and tag hooks must be set.</summary>
+    /// The send is throttled (key 0x6d, 1000 ms); the item data and tag hooks must be set.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
         if (!InGuild) return false;
@@ -215,7 +215,7 @@ public sealed class GuildBook
         if ((uint) stored < (uint) item.Count) return NoticeKey("s_guild_err_storage_not_enough_count");
         if (ItemHasStringTag0xd7 == null) return false;
         if (ItemHasStringTag0xd7(item.ItemId) && receiver != me) return NoticeKey("s_guild_err_storage_send_only_to_me");
-        Send(new GuildStorageGiftRequest(item, receiver));
+        SendThrottled(new GuildStorageGiftRequest(item, receiver), 0x6d, 1000);   // :1089
         return true;
     }
 
@@ -400,7 +400,7 @@ public sealed class GuildBook
         if (!InGuild || Me is not { } m) return false;
         if (IsNotRecentDayChange(m.Fc8) == 0) { Notice?.Invoke(CommonByKey("s_guild_err_can_next_day"), 1, true); return false; }
         if (!CanAttend) { Notice?.Invoke(CommonByKey("s_guild_err_attend_already"), 1, true); return false; }
-        Send(new GuildAttendRequest());
+        SendThrottled(new GuildAttendRequest(), 0xf, 1000);         // :633; true whether or not the throttle let it out
         return true;
     }
 
@@ -420,7 +420,7 @@ public sealed class GuildBook
         long guildFund = Info?.Fund ?? 0, guildFundMax = MaxFund;
         if (guildFund + fund > guildFundMax) { Notice?.Invoke(CommonByKey("s_guild_err_donate_guildFundMax"), 1, true); return false; }
         if (Mesos() < cost) { Notice?.Invoke(CommonByKey("s_guild_err_no_money"), 1, true); return false; }
-        Send(new GuildDonateRequest(amount));
+        SendThrottled(new GuildDonateRequest(amount), 0x71, 200);   // :683
         return true;
     }
 
@@ -800,7 +800,7 @@ public sealed class GuildBook
 
     /// <summary>FUN_1413b9ac0 (@0x1413b9ac0, :820): upgrade a skill to the next level: both rows, the master, the guild level
     /// (s_guild_err_need_guild_level with it), the fund (the event fund for an event skill) against the next row's upgrade cost.
-    /// STILL-OPEN: SendPacketThrottled's 1000 ms delay (key 0x5c).</summary>
+    /// The send is throttled (key 0x5c, 1000 ms).</summary>
     public bool UpgradeSkill(int id)
     {
         if (!InGuild) return false;
@@ -816,7 +816,7 @@ public sealed class GuildBook
         int fund = cur.IsEvent ? Info.EventFund : Info.Fund;
         if (next.UpgradeCost > fund)
             return NoticeKey(cur.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
-        Send(new GuildSkillUpgradeRequest(id));
+        SendThrottled(new GuildSkillUpgradeRequest(id), 0x5c, 1000);   // :852
         return true;
     }
 
@@ -1127,12 +1127,13 @@ public sealed class GuildBook
             }
             case 0x39:
                 // FUN_1413c39e0 (@0x1413c39e0, guildmanager.cpp:2554): the house level and theme are set, the dialog's House page
-                // rebuilds its house part and its npc part, then (the house of that level and theme found) the line
-                // s_guild_notify_house_upgrade of the user, the level and the theme's name (string table 0x36), type 0xd.
-                // STILL-OPEN: UIGuildHouseUpgradeDialog (0x4f2e)'s FUN_140e39da0 refresh is not ported.
+                // rebuilds its house part and its npc part, the upgrade dialog shows its picked house again, then (the house of that
+                // level and theme found) the line s_guild_notify_house_upgrade of the user, the level and the theme's name (string
+                // table 0x36), type 0xd.
                 if (Info != null) { Info.HouseLevel = m.HouseLevel; Info.HouseTheme = m.HouseTheme; }
                 HouseRefresh?.Invoke();
                 NpcRefresh?.Invoke();
+                HouseUpgradeRefresh?.Invoke();
                 if (Houses?.Get(m.HouseLevel, m.HouseTheme) is { } house)
                     ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_house_upgrade"), m.Name, m.HouseLevel, StringTableText(0x36, house.StringKey)), 0xd);
                 break;

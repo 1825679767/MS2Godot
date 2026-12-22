@@ -453,6 +453,9 @@ public sealed partial class PartyBook {
     public event Action MembersRefreshed;
     /// <summary>UIPartyDialog::ChangeChief(old, new); either may be null.</summary>
     public event Action<PartyMember, PartyMember> ChiefChanged;
+    /// <summary>InstrumentManager::CheckPlayState as OnPartyLeaderChange (@0x14162d2b0, partymanager.cpp:1092) calls it: the own character
+    /// was the leader or is the new one, so an ensemble it plays in stops. Raised after <see cref="ChiefChanged"/>, before the note.</summary>
+    public event Action OwnLeadChanged;
     /// <summary>OnPartyInvite's answer or box, after <see cref="PartyName"/> and <see cref="PartyKind"/> are kept.</summary>
     public event Action<PartyInvite> Invited;
     /// <summary>The chat lines the handlers write (FUN_1412751b0(text, 0xe), partymanager.cpp:1015, :1030, :1036, :1052, :1059, :1071, :1098,
@@ -648,8 +651,10 @@ public sealed partial class PartyBook {
                     if (old != null) old.Leader = false;
                     var now = Find(lc.CharacterId);
                     if (now != null) { now.Leader = true; name = now.User.Name; }
+                    long oldId = LeaderId;
                     LeaderId = lc.CharacterId;
                     ChiefChanged?.Invoke(old, now);
+                    if (self == oldId || self == lc.CharacterId) OwnLeadChanged?.Invoke();    // :1092
                 }
                 if (members.Count > 1) { if (self == LeaderId) Note(0x324); else Note(0x325, name); }    // :1096
                 break;

@@ -52,6 +52,9 @@ public sealed record GuildPersonalSkillSaleEvent(int Id, int Rate);
 /// <summary>One GameEventGuildExp (gameevent.cpp:3318): event id and the guild exp bonus rate (m_d0, 1/10000); OnStart and vfunc_6 (:3350-3362)
 /// then tell the guild dialog whether a rate above 0 runs (CGuildManager::SetGuildExpEvent).</summary>
 public sealed record GuildExpEvent(int Id, int Rate);
+/// <summary>One GameEventGuildFund (gameevent.cpp:3325-3372, vfunc_4 @0x1403c7850): event id and the fund bonus rate of a guild donation
+/// (m_d0, 1/10000) OnStart gives CGameEventValueGuildFund; its end (vfunc_6) sets 0.</summary>
+public sealed record GuildFundEvent(int Id, int Rate);
 /// <summary>One GameEventEnchantRate (commonfiles/gameevent.cpp:3021): event id, target enchant level (m_1c) and bonus rate percent (m_20, CGameRule::FUN_14047e370).</summary>
 public sealed record EnchantRateEvent(int Id, int Level, int Rate);
 
@@ -894,7 +897,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
 
             // id, I: LobbyMap (gameeventlobbymap.cpp:86), CharacterCountRestricted (:148), ItemBuff (gameevent.cpp:961),
             // UGCMapSaleCoupon (:1359), the types read as GameEventSale
-            // (:1952), GuildFund (:3364),
+            // (:1952),
             // GuildCoin (:3410), UGCMapContractSale (:3648), UGCMapExtensionSale (:3694),
             // PetBattleExp (:4103), PetComposeSale (:4149),
             // SalePetCrystal (:6621)
@@ -922,6 +925,12 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new GuildExpEvent(id, rate));
                 return true;
             }
+            case "GuildFund":   // :3367
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                contexts?.Add(new GuildFundEvent(id, rate));
+                return true;
+            }
             case "LobbyMap":   // GameEventLobbyMap::vfunc_4 (gameeventlobbymap.cpp:86): the id and the map OnStart puts in the game rule
             {
                 int id = r.ReadInt(), map = r.ReadInt();
@@ -929,7 +938,6 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
             case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
-            case "GuildFund":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":

@@ -8,8 +8,8 @@ public partial class HudScene
     /// records and the quest names. Without a field or the own user the accept test stays null and the item takes the plain notice.</summary>
     void WireQuestItems(InventoryController c, Ms2Godot.Net.LiveSession live)
     {
-        Ms2Godot.Net.LiveQuestState State() => live.CanAskQuestStart && live.FieldId is int field
-            ? live.QuestStartState(assets.Packs, SessionQuestTable(), field) : null;
+        Ms2Godot.Net.LiveQuestState State() => live.CanAskQuestStart
+            ? live.QuestStartState(assets.Packs, SessionQuestTable()) : null;
         c.QuestStateKnown = () => State() != null;
         c.CanAcceptQuest = id => State()?.CanAccept(id);
         c.HasQuestRecord = id => live.Quests.Get(id) != null;

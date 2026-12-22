@@ -245,6 +245,22 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void ClosingTheWindowDropsTheHeldPoints()
+    {
+        // the close zeroes m_250 and m_254 (uimyinfodialog.cpp:266-267): the points held under the plus button are not sent by a later release
+        Packs();
+        var probe = new StatPointProbe();
+        var (_, c, _, errors) = Load(probe.Hook);
+        Assert.That(errors, Is.Empty);
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        c.Close();
+        c.OnCallback("onAddStatPointStop", new object[] { 1 });
+        Assert.That(probe.Sent, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void PlusButtonOverTheStatsCapSendsNothing()
     {
         // CStatPointManager::RequestAdd (statpointmanager.cpp:128-131): past StatPointLimit[stat] the system notice

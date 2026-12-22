@@ -54,9 +54,12 @@ public sealed class DungeonRecordBook
     /// <summary>GetRecordCount (@0x140b20b70).</summary>
     public int RecordCount => records.Count;
     public int RankRewardCount => rewards.Count;
+    /// <summary>The record list (0x1A mode 5) has arrived since the last <see cref="Clear"/>. Before it a room without a record is not
+    /// known to be uncleared; the client answers 0 then too.</summary>
+    public bool RecordsKnown { get; private set; }
 
     /// <summary>Clear (@0x140b20ba0): the records, the rank rewards and the boost are dropped.</summary>
-    public void Clear() { records.Clear(); rewards.Clear(); BoostA = BoostB = 0; }
+    public void Clear() { records.Clear(); rewards.Clear(); BoostA = BoostB = 0; RecordsKnown = false; }
 
     /// <summary>OnPacket (@0x140b20be0) for the modes that touch the tables: OnRecords (@0x140b20d40, RemoveAll then the map),
     /// OnAddRecord (@0x140b20d90, the record's own room id), OnRewards, OnAddReward and OnBoostState. Returns whether a table changed.</summary>
@@ -67,6 +70,7 @@ public sealed class DungeonRecordBook
             case RoomDungeonKind.Records:
                 records.Clear();
                 foreach (var rec in m.Records) records[rec.Key] = rec;
+                RecordsKnown = true;
                 return true;
             case RoomDungeonKind.AddRecord:
                 records[m.Record.RoomId] = m.Record;
@@ -212,8 +216,18 @@ public sealed class DungeonRecordBook
 
     /// <summary>CQuestManager::vfunc_o10_17 (questmanager_2.cpp:532-535): <see cref="CanClaimHelperReward"/> as 1 or 0, which the quest
     /// rule's dungeonBeginner test reads (a dungeon at 0 lets the quest start, questdata.cpp:594-606). Null while the book has no room
-    /// table (no HUD gave it one): the answer is not known then, and the rule treats the dungeon as unknown.</summary>
-    public int? HelperRewardFlag(uint roomId) => Rooms == null ? null : CanClaimHelperReward(roomId) ? 1 : 0;
+    /// table (no HUD gave it one) or the room's record may still come (<see cref="RecordsKnown"/>): the answer is not known then, and the
+    /// rule treats the dungeon as unknown.</summary>
+    public int? HelperRewardFlag(uint roomId)
+    {
+        if (Rooms == null) return null;
+        if (!RecordsKnown && !records.ContainsKey(roomId) && RoomOf(roomId) is { DungeonHelperRequireClearCount: not 0 }) return null;
+        return CanClaimHelperReward(roomId) ? 1 : 0;
+    }
+
+    /// <summary>GetRoomValue5c (@0x140b22890), the total clears, as the quest rules' dungeon record input (vfunc_o10_15): 0 without a record,
+    /// null while the record may still come, so a quest for a character who has not cleared the room is not offered too early.</summary>
+    public int? QuestClearCount(uint roomId) => Peek(roomId)?.TotalClears ?? (RecordsKnown ? 0 : null);
 
     /// <summary>IsBoostActive (@0x140b22530): the boost's owner (m_98) is the entered character and the server time is before its end (m_90).</summary>
     public bool IsBoostActive() => CharacterId() == BoostB && ServerTime() < BoostA;

@@ -33,6 +33,7 @@ public class PartyLinksTests
         public readonly List<string> Notices = new();
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<IOutPacket> Sent = new();
+        public readonly List<string> Sounds = new();
         public bool InParty;
         public int State;
         /// <summary>The room's dungeonHelperRequireClearCount; the record below has just that many clears and flag bit 0.</summary>
@@ -60,6 +61,7 @@ public class PartyLinksTests
             Notice = rec.Notices.Add,
             ShowBox = rec.Boxes.Add,
             Send = rec.Sent.Add,
+            PlaySound = rec.Sounds.Add,
             OpenRoom = rec.Opened.Add,
         };
         return rec;
@@ -77,11 +79,13 @@ public class PartyLinksTests
         var rec = Make();
         rec.Links.Handle("inviteParty,Bob");
         Assert.That(rec.Sent, Is.EqualTo(new IOutPacket[] { new PartyInviteRequest("Bob") }));
+        Assert.That(rec.Sounds, Is.EqualTo(new[] { PartyBook.InviteSound }), "SendPartyMode1's sound (partymanager.cpp:770)");
+        rec.Links.Handle("inviteParty,");               // an empty name: SendPartyMode1 returns
         rec.Links.Handle("inviteParty");
         rec.Links.Handle("inviteParty,Bob,Extra");
         rec.Links.Handle("");
         rec.Links.Handle("somethingElse,Bob");
-        Assert.That(rec.Sent, Has.Count.EqualTo(1), "a wrong part count or an unknown link does nothing");
+        Assert.That((rec.Sent.Count, rec.Sounds.Count), Is.EqualTo((1, 1)), "a wrong part count or an unknown link does nothing");
     }
 
     [Test]
@@ -94,7 +98,7 @@ public class PartyLinksTests
         rec.Links.Handle("dungeonRoom,1,2");
         Assert.That(rec.Opened, Is.EqualTo(new[] { 20000001 }));
         rec.Links.OpenRoom = null;
-        Assert.DoesNotThrow(() => rec.Links.Handle("dungeonRoom,5"), "no room dialog yet: nothing happens");
+        Assert.DoesNotThrow(() => rec.Links.Handle("dungeonRoom,5"), "no room dialog: nothing happens");
     }
 
     [TestCase(true)]
