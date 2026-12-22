@@ -24,6 +24,28 @@ public class ItemPreviewCameraTests
         return ids.Distinct().Select(id => tables.Items.Get(id)).Where(d => d != null).ToList();
     }
 
+    // itempreview.cpp:422-428: the cube constants' preset with m_fMinDistance 300. The eye stands farther out than that, so it is
+    // the farthest the view zooms to, and a reset returns to it.
+    [Test, GameData]
+    public void TheFurnishingCameraIsTheCubeConstantsPreset()
+    {
+        var t = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var c = ItemPreviewCamera.Cube(t);
+        float eye = MathF.Sqrt(420f * 420f + 350f * 350f);
+        Assert.That(c.EyeDistance, Is.EqualTo(eye).Within(0.01f), "UgcshopCubeCameraPos (420, 0, 350)");
+        Assert.That((c.Target.Z, c.Closest, c.Farthest), Is.EqualTo((80f, 450f, 300f)));
+
+        var zoom = new AvatarZoom(c.EyeDistance, c.Farthest, c.Closest, c.Speed, c.Steps, c.StepsDone);
+        zoom.Start(false);
+        for (int i = 0; i < 600; i++) zoom.Update(1f / 60f);
+        Assert.That(zoom.Distance, Is.EqualTo(eye).Within(0.01f), "no farther out than the eye");
+        zoom.Start(true);
+        for (int i = 0; i < 600; i++) zoom.Update(1f / 60f);
+        Assert.That(zoom.Distance, Is.EqualTo(450f).Within(0.01f), "UgcshopCubeCameraMinDistance");
+        zoom.Reset();
+        Assert.That(zoom.Distance, Is.EqualTo(eye).Within(0.01f));
+    }
+
     // FUN_141b48480 / GetPreviewFrameWidth: every item of the data gets the angle its kind names, and none gets one it should not
     [Test, GameData]
     public void EveryItemKindTurnsTheAvatarByTheClientsTable()

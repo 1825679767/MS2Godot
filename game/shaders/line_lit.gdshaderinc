@@ -14,13 +14,14 @@ global uniform vec3 ms2_ambient;     // ambient light colour * dimmer (field_lit
 uniform vec3 mat_emissive = vec3(0.0);
 uniform vec3 mat_ambient = vec3(0.0);
 uniform float mat_alpha = 1.0;
+const uint WINDOW_LAYER = 4194304u;  // 1 << 22, AvatarView.WindowLayer: a window lights its model with its own ambient light
 
 void vertex() {
 	fog_share = ms2_fog_share(VIEW_MATRIX, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_VISIBLE_LAYERS);
 }
 
 void fragment() {
-	ALBEDO = clamp(mat_emissive + mat_ambient * ms2_ambient, 0.0, 1.0);
+	ALBEDO = clamp(mat_emissive + mat_ambient * ((CAMERA_VISIBLE_LAYERS & WINDOW_LAYER) != 0u ? vec3(0.9) : ms2_ambient), 0.0, 1.0);
 #ifdef BLEND
 	ALPHA = mat_alpha;
 #endif

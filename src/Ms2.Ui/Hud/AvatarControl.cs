@@ -394,22 +394,3 @@ public sealed class AvatarZoom
         state = 0;
     }
 }
-
-/// <summary>Bounding-sphere framing distances for a cube preview camera (<see cref="AvatarZoom"/>: MinDistance is the
-/// farthest zoom-out limit and MaxDistance is the closest zoom-in limit).</summary>
-public readonly record struct CubeAvatarFraming(float EyeDistance, float MinDistance, float MaxDistance)
-{
-    public const float DefaultEye = 320f, ClosestFloor = 140f, FarthestFloor = 900f, ZoomSpeed = 1200f;
-    public const int ZoomSteps = 5;
-
-    public static CubeAvatarFraming ForRadius(float radius)
-    {
-        float r = MathF.Max(60f, radius);
-        float eye = MathF.Max(DefaultEye, r * 2.6f);
-        float minDist = MathF.Max(FarthestFloor, eye * 2.5f);   // farthest zoom-out limit (m_fMinDistance)
-        float maxDist = MathF.Max(ClosestFloor, eye * 0.5f);    // closest zoom-in limit (m_fMaxDistance)
-        return new CubeAvatarFraming(eye, minDist, maxDist);
-    }
-
-    public AvatarZoom CreateZoom() => new(EyeDistance, MinDistance, MaxDistance, ZoomSpeed, ZoomSteps);
-}

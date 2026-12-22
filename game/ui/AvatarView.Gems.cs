@@ -121,7 +121,7 @@ public sealed partial class AvatarView
         if (rod == null) { IdleBody(); gemKind = 0; return; }   // EquipRod's vfunc_59(1)
         // the rod item, or the row's itemCode where the rod items name no preset (Net.HeldTool)
         var (rodItem, rodSlot) = Net.HeldTool.Rod(Net.HeldTool.Tables(packs), rod);
-        if (rodItem != 0 && dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+        if (rodItem != 0 && dressedItems != null && HoldOn(
                 new Ms2.Net.Packets.EquipItem { Id = rodItem, Slot = rodSlot, Amount = 1, Variant = 3 }))
             heldRod = rodItem;
         var fx = EffectLayer();
@@ -194,7 +194,7 @@ public sealed partial class AvatarView
         if (chairModel != 0) { effects?.FadeOut(chairModel, 0); chairModel = 0; }
         if (chairEffect != 0) { effects?.FadeOut(chairEffect, 0); chairEffect = 0; }
         if (swimEffect != 0) { effects?.FadeOut(swimEffect, 0); swimEffect = 0; }
-        if (heldRod != 0 && redress && copy != null && dressedItems != null) Look.PlayerLook.HoldOn(copy, dressedItems, null);
+        if (heldRod != 0 && redress && copy != null && dressedItems != null) HoldOn(null);
         heldRod = 0;
         bool wasState = gemKind is FishingRods.GemType or SwimGems.GemType;
         gemKind = 0; gemItem = 0; gemData = 0;

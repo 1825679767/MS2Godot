@@ -7,6 +7,7 @@ static class ShaderParam
 {
     public static readonly StringName
         OutlineWidth = "outline_width", OutlineColour = "outline_colour",
+        OwnSunDir = "own_sun_dir", OwnDimmer = "own_dimmer",
         ForceColor = "force_color",
         BakeTex = "bake_tex", BakeLo = "bake_lo", BakeSpan = "bake_span", BakeWidth = "bake_width", BakeBlockRows = "bake_block_rows",
         BakeA = "bake_a", BakeB = "bake_b", BakeT = "bake_t",
