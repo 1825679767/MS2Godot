@@ -502,6 +502,13 @@ public sealed class UgcManager
     /// <summary>The upload lock (LockForUpload / UnlockUpload).</summary>
     public bool Locked { get; private set; }
 
+    /// <summary>How long a locked upload whose window is closed waits for the server's next answer (Mode 2 or Mode 4).</summary>
+    public const long AnswerWaitMs = 10_000;
+    /// <summary>A running clock in ms (never set back).</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+    /// <summary><see cref="Clock"/> when the last request that the server answers went out (Mode 1, Mode 3).</summary>
+    long askedAt;
+
     /// <summary>A post is out (<see cref="Post"/> has not answered yet).</summary>
     bool posting;
     /// <summary>Incremented whenever an upload is unlocked, cancelled, or closed so stale async callbacks are dropped.</summary>
@@ -1228,7 +1235,7 @@ public sealed class UgcManager
             if (ServerFirst(ctrl.Kind) && ctrl.Viewer is GuildMarkUploadViewer or GuildPosterUploadViewer or UgcItemViewer or UgcBlueprintImageViewer or BannerUploadViewer)
             {
                 if (UploadBlocked()) r = 0x7a;
-                else { SendUpload?.Invoke(ctrl); return 0; }
+                else { askedAt = Clock(); SendUpload?.Invoke(ctrl); return 0; }
                 ShowUploadResult(r);
                 return r;
             }
@@ -1361,10 +1368,12 @@ public sealed class UgcManager
     /// <summary>
     /// CUgcManager::FUN_14188f450 (@0x14188f450, ugcmanager_4.cpp:3805-3870; OnUgc mode 0): shows the error box/notice,
     /// clears the item name on 0x7c, closes upload dialogs on 0x8b or default, and unlocks the upload (UnlockUpload,
-    /// :1236-1247: m_bLocked only), so the open dialog keeps its upload for a retry.
+    /// :1236-1247: m_bLocked only), so the open dialog keeps its upload for a retry. The unlock comes first here: a dialog
+    /// closed below then drops its upload as the client's does (<see cref="OnUploadResult"/> keeps a locked one).
     /// </summary>
     public void OnUploadError(byte kind, byte error)
     {
+        UnlockOnly();
         switch (error)
         {
             case 0x13: Box?.Invoke(0x34, null, ""); break;
@@ -1400,7 +1409,6 @@ public sealed class UgcManager
                 break;
         }
         BannerDialog()?.ReserveAnswered();
-        UnlockOnly();
     }
 
     /// <summary>
@@ -1458,7 +1466,7 @@ public sealed class UgcManager
         ctrl.Path = text;
         ShowUploadResult(n);
         if (n != 0) { SendUploadFailed?.Invoke(); return; }
-        if (ServerFirst(ctrl.Kind)) { SendConfirm?.Invoke(ctrl); return; }
+        if (ServerFirst(ctrl.Kind)) { askedAt = Clock(); SendConfirm?.Invoke(ctrl); return; }
         if (ctrl.Kind == WeddingProfileKind)
         {
             // FUN_141882d80 (ugcmanager_4.cpp:1421-1426): SendUGCMode12(strPath), UnlockUpload, ClearCurrentUpload
@@ -1502,13 +1510,25 @@ public sealed class UgcManager
     /// OnUploadResult(dialog) @0x141880ec0 (:960), as the upload dialog closes: FUN_1418a3af0 restores the viewer when the
     /// upload is of that dialog and not of type 3; with no prepared upload out (type 0) it unlocks and clears. A running
     /// post goes on without its dialog and sends its confirm (Mode 3): the server took the price at Mode 1.
+    /// Deviation: the client drops a type 0 upload also while it is locked, between Mode 1 and the server's Mode 2, and so
+    /// loses the item it just paid. Here a locked upload is kept for the answer; <see cref="ReleaseUnanswered"/> ends the wait.
     /// </summary>
     public void OnUploadResult(int dialog)
     {
         var ctrl = Current;
         if (ctrl == null) return;
         if (ctrl.Dialog == dialog && ctrl.Viewer != null && ctrl.UploadType != 3) ctrl.Viewer.Restore();
-        if (ctrl.UploadType == 0) Unlock();
+        if (ctrl.UploadType == 0 && !Locked) Unlock();
+    }
+
+    /// <summary>
+    /// Ends the wait of a locked upload with its dialog closed and no post running, <see cref="AnswerWaitMs"/> after the last
+    /// request. No client counterpart (its close drops the lock, see <see cref="OnUploadResult"/>): some servers refuse Mode 1
+    /// with a notice only, and the lock would then keep every upload window shut.
+    /// </summary>
+    void ReleaseUnanswered(UgcUploadCtrl ctrl)
+    {
+        if (Locked && !posting && ServerFirst(ctrl.Kind) && Clock() - askedAt >= AnswerWaitMs) Unlock();
     }
 
     /// <summary>GetUploadResultMessage (:594): "" for 0 and 0x7a, else BlockFormat(0x461, n).</summary>
@@ -1528,7 +1548,8 @@ public sealed class UgcManager
     {
         initialized = false;
         var ctrl = Current;
-        if (ctrl == null || !DialogOpen(ctrl.Dialog)) return;
+        if (ctrl == null) return;
+        if (!DialogOpen(ctrl.Dialog)) { ReleaseUnanswered(ctrl); return; }
         if (ctrl.Viewer != null)
         {
             ctrl.Viewer.MarkRefreshed();

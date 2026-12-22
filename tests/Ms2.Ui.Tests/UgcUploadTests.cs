@@ -675,6 +675,78 @@ public class UgcUploadTests
     }
 
     [Test]
+    public void ClosingTheDesignWindowBeforeTheServersAnswerKeepsThePaidUpload()
+    {
+        // a deviation: the client drops an upload of type 0 here, which loses the price Mode 1 took
+        var p = new PaidUploads();
+        p.Make();
+        p.CloseWindow();
+        Assert.That((p.M.Locked, p.M.Current != null), Is.EqualTo((true, true)));
+        p.Accept();
+        p.AnswerPosts();
+        Assert.That((p.Money, p.Cancelled), Is.EqualTo(((500, 1), 0)));
+    }
+
+    [Test]
+    public void ClosingTheDesignWindowBeforeMakeDropsTheUpload()
+    {
+        var p = new PaidUploads();
+        p.CloseWindow();
+        Assert.That((p.M.Locked, p.M.Current, p.Money), Is.EqualTo((false, (UgcUploadCtrl)null, (0, 0))));
+    }
+
+    [Test]
+    public void AFailedPostOfAnUploadClosedBeforeTheServersAnswerTellsTheServerOnce()
+    {
+        var p = new PaidUploads();
+        p.Make();
+        p.CloseWindow();
+        p.M.Post = (_, _) => false;
+        p.Accept();
+        Assert.That((p.Money, p.Refunds, p.M.Locked), Is.EqualTo(((0, 0), 1, false)));
+    }
+
+    [Test]
+    public void ARefusalThatClosesTheWindowDropsTheUpload()
+    {
+        // FUN_14188f450's 0x8b closes the design window; nothing was taken, so the upload goes as in the client
+        var p = new PaidUploads();
+        p.M.CloseDialog = id => { if (id == UgcManager.EquipDialogId && p.Open) p.CloseWindow(); };
+        p.M.SendUpload = _ => { };
+        p.Make();
+        p.M.OnUploadError(1, 0x8b);
+        Assert.That((p.M.Locked, p.M.Current, p.Money), Is.EqualTo((false, (UgcUploadCtrl)null, (0, 0))));
+    }
+
+    [TestCase(false), TestCase(true)]
+    public void AnUploadTheServerNeverAnswersIsReleasedOnceItsWindowIsClosed(bool confirmed)
+    {
+        // some servers refuse Mode 1 with a notice only; an open window keeps its upload, a running post is never dropped
+        var p = new PaidUploads();
+        long now = 5;
+        p.M.Clock = () => now;
+        p.Make();
+        if (confirmed)
+        {
+            p.Accept();
+            now += 60_000;      // a slow post
+            p.CloseWindow();
+            p.M.Update();
+            Assert.That(p.M.Locked, Is.True, "a post runs");
+            p.AnswerPosts();
+            Assert.That(p.Money, Is.EqualTo((500, 1)));
+        }
+        now += UgcManager.AnswerWaitMs - 1;
+        if (!confirmed) { p.M.Update(); p.CloseWindow(); }
+        p.M.Update();
+        Assert.That(p.M.Locked, Is.True, "still waiting");
+        now++;
+        p.M.Update();
+        Assert.That((p.M.Locked, p.M.Current), Is.EqualTo((false, (UgcUploadCtrl)null)));
+        Assert.That(p.M.OpenEquipUpload(), Is.True);
+    }
+
+    [Test]
     public void ALogoutDropsTheRunningUploadAndItsLateAnswer()
     {
         // the connection goes with the scene: no confirm could be sent
