@@ -70,6 +70,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var k when Settings.IsMovementOption(k) => "movement",
         "update_check" => "updates",
         "headphone_spatial_audio" => "sound",
+        var k when k.StartsWith("touch_", System.StringComparison.Ordinal) => "touch",
         "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" => "camera",
         "ground_snap" => "movement",
         "ceiling_bump" => "movement",
@@ -166,6 +167,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screenshot_map_name" => Settings.ScreenshotMapName,
         "screenshot_shift_no_ui" => Settings.ScreenshotShiftNoUi,
         "pad_radial" => Settings.PadRadial,
+        TouchOptions.LeftHandedKey => Settings.TouchLeftHanded,
+        TouchOptions.KeepPageKey => Settings.TouchKeepPage,
+        TouchOptions.CameraDragKey => Settings.TouchCameraDrag,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
         "meso_pickup_sum" => Settings.MesoPickupSum,
@@ -208,6 +212,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay,
+        TouchOptions.ModeKey => (int)Settings.TouchMode,
+        TouchOptions.SizeKey => Settings.TouchSize,
+        TouchOptions.OpacityKey => Settings.TouchOpacity,
+        TouchOptions.ChainPlaceKey => Settings.TouchChainPlace,
+        TouchOptions.Item1Key => Settings.TouchItem(0),
+        TouchOptions.Item2Key => Settings.TouchItem(1),
+        TouchOptions.Chain1Key => Settings.TouchChain(0),
+        TouchOptions.Chain2Key => Settings.TouchChain(1),
+        TouchOptions.Chain3Key => Settings.TouchChain(2),
+        TouchOptions.Chain4Key => Settings.TouchChain(3),
         _ => throw new ArgumentException("no experimental int option " + key),
     };
 
@@ -325,6 +339,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "screenshot_map_name": Settings.ScreenshotMapName = on; break;
             case "screenshot_shift_no_ui": Settings.ScreenshotShiftNoUi = on; break;
             case "pad_radial": Settings.PadRadial = on; break;
+            case TouchOptions.LeftHandedKey: Settings.TouchLeftHanded = on; break;
+            case TouchOptions.KeepPageKey: Settings.TouchKeepPage = on; break;
+            case TouchOptions.CameraDragKey: Settings.TouchCameraDrag = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
             case "meso_pickup_sum": Settings.MesoPickupSum = on; break;
@@ -397,6 +414,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_mouse_sensitivity": Settings.CameraMouseSensitivity = value; break;   // read each frame
             case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
+            case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
+            case TouchOptions.SizeKey: Settings.TouchSize = value; break;
+            case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;
+            case TouchOptions.ChainPlaceKey: Settings.TouchChainPlace = value; break;
+            case TouchOptions.Item1Key: Settings.SetTouchItem(0, value); break;
+            case TouchOptions.Item2Key: Settings.SetTouchItem(1, value); break;
+            case TouchOptions.Chain1Key: Settings.SetTouchChain(0, value); break;
+            case TouchOptions.Chain2Key: Settings.SetTouchChain(1, value); break;
+            case TouchOptions.Chain3Key: Settings.SetTouchChain(2, value); break;
+            case TouchOptions.Chain4Key: Settings.SetTouchChain(3, value); break;
             case "pad_dead_zone": Settings.PadDeadZone = value; break;            // PadPoll.Poll reads it each frame
             case "pad_rumble_strength": Settings.PadRumbleStrength = value; break; // and the rumble gates before each start/update
             case "fsr_sharpness":
@@ -971,6 +998,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
             else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
             else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
+            else if (key == TouchOptions.ModeKey) cfg.SetValue(section, key, TouchOptions.ModeValue((TouchOptions.Mode)value));
             else cfg.SetValue(section, key, value);
             SetInt(key, value);
             GD.Print($"options: experimental {key} {value}");

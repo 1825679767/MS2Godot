@@ -19,6 +19,39 @@ public static class TouchOptions
     /// <summary>A small button's slot: none, the next quick slot with an item, or a quick slot from 1.</summary>
     public const int ItemOff = -1, ItemAuto = 0;
 
+    /// <summary>The settings section, and the option keys in it.</summary>
+    public const string Section = "touch", ModeKey = "touch_mode", SizeKey = "touch_size", OpacityKey = "touch_opacity",
+        LeftHandedKey = "touch_left_handed", KeepPageKey = "touch_keep_page", CameraDragKey = "touch_camera_drag",
+        Item1Key = "touch_item1", Item2Key = "touch_item2", ChainPlaceKey = "touch_chain_place", Chain1Key = "touch_chain1",
+        Chain2Key = "touch_chain2", Chain3Key = "touch_chain3", Chain4Key = "touch_chain4";
+
+    public static bool IsKey(string key) => key != null && key.StartsWith("touch_", StringComparison.Ordinal);
+
+    public static readonly string[] ModeLabels = { "Auto", "On", "Off" };
+    public static readonly int[] ModeValues = { (int)Mode.Auto, (int)Mode.On, (int)Mode.Off };
+    public static readonly string[] ItemLabels = SlotLabels("Off", "Next item");
+    public static readonly int[] ItemValues = Numbers(ItemOff, Slots);
+    public static readonly string[] ChainLabels = SlotLabels("None");
+    public static readonly int[] ChainValues = Numbers(0, Slots);
+    public static readonly string[] ChainPlaceLabels =
+        { "Off", "Large button", "Button 2", "Button 3", "Button 4", "Button 5", "Button 6", "Button 7", "Button 8" };
+    public static readonly int[] ChainPlaceValues = Numbers(0, Places);
+
+    static string[] SlotLabels(params string[] first)
+    {
+        var all = new string[first.Length + Slots];
+        for (int i = 0; i < all.Length; i++)
+            all[i] = i < first.Length ? first[i] : "Slot " + (i - first.Length + 1).ToString(CultureInfo.InvariantCulture);
+        return all;
+    }
+
+    static int[] Numbers(int from, int to)
+    {
+        var all = new int[to - from + 1];
+        for (int i = 0; i < all.Length; i++) all[i] = from + i;
+        return all;
+    }
+
     public static Mode ParseMode(string v) => (v ?? "").Trim().ToLowerInvariant() switch
     {
         "on" => Mode.On,

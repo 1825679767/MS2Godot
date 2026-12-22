@@ -59,7 +59,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono", TouchOptions.LeftHandedKey, TouchOptions.KeepPageKey };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -73,6 +73,8 @@ public partial class ExperimentalOptionsDriver : Node
         ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
         ("camera_mouse_sensitivity", 150, CameraSensitivity.DefaultPercent),
         ("camera_pad_sensitivity", 50, CameraSensitivity.DefaultPercent),
+        (TouchOptions.SizeKey, 120, TouchOptions.SizeDefault),
+        (TouchOptions.OpacityKey, 60, TouchOptions.OpacityDefault),
         ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
         ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
         ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
@@ -150,6 +152,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
         "camera_mouse_invert_y" => Settings.CameraMouseInvertY,
         "camera_pad_invert_y" => Settings.CameraPadInvertY,
+        TouchOptions.LeftHandedKey => Settings.TouchLeftHanded,
+        TouchOptions.KeepPageKey => Settings.TouchKeepPage,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
@@ -178,6 +182,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_zoom_max" => Settings.CameraZoomMax,
         "camera_mouse_sensitivity" => Settings.CameraMouseSensitivity,
         "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
+        TouchOptions.SizeKey => Settings.TouchSize,
+        TouchOptions.OpacityKey => Settings.TouchOpacity,
         "pad_dead_zone" => Settings.PadDeadZone,
         "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
@@ -320,7 +326,7 @@ public partial class ExperimentalOptionsDriver : Node
         (OwnOptionTab.Privacy, "privacy"), (OwnOptionTab.Screenshots, "screenshots"), (OwnOptionTab.Housing, "housing"),
         (OwnOptionTab.Backup, "backup"), (OwnOptionTab.Graphics, "graphics"), (OwnOptionTab.Performance, "performance"),
         (OwnOptionTab.HdrMonitor, "hdr"), (OwnOptionTab.Lighting, "lighting"), (OwnOptionTab.Sound, "sound"),
-        (OwnOptionTab.SoundOutput, "sound_output"), (OwnOptionTab.GamePad, "gamepad"), (OwnOptionTab.Accessibility, "accessibility"),
+        (OwnOptionTab.SoundOutput, "sound_output"), (OwnOptionTab.GamePad, "gamepad"), (OwnOptionTab.Touch, "touch"), (OwnOptionTab.Accessibility, "accessibility"),
     };
 
     /// <summary>The page list button, its side-list entry and the movie index of the page that shows

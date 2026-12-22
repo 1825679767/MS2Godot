@@ -164,6 +164,9 @@ The game pad is off by default, as in the original client; turn it on on the gam
 radial menu and button prompts for several pad styles. Through Steam Input any controller Steam knows works:
 [Steam Input](https://github.com/riyukuro/MS2Godot/wiki/Steam-Input). See also [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
 
+On a touch device a stick and skill buttons show on the screen; they can be tried at a desktop too:
+[docs/touch-controls.md](docs/touch-controls.md).
+
 ## Tests
 
 ```
