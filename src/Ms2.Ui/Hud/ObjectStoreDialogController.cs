@@ -94,7 +94,7 @@ public sealed class ObjectStoreDialogController : StoreDialogController
         var t = Model.Tables;
         Host.Invoke("initData", new object[]
         {
-            BagId, Group(Book.Meso), t.ItemName(ItemType) ?? "", t.ItemDescription(ItemType, "functionDescription") ?? "", 1, SlotCount / 6,
+            BagId, MesoDigits, t.ItemName(ItemType) ?? "", t.ItemDescription(ItemType, "functionDescription") ?? "", 1, SlotCount / 6,
         });
     }
 

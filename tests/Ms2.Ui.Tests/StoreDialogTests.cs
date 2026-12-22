@@ -65,8 +65,6 @@ public class StoreDialogTests
         return id;
     }
 
-    static string Digits(string s) => new(s.Where(char.IsDigit).ToArray());
-
     [Test]
     [GameData]
     public void TheMovieIsFilledFromTheStore()
@@ -78,7 +76,7 @@ public class StoreDialogTests
         var c = new StoreDialogController { Book = book };
         var h = Load(c, NewModel());
         c.Process();
-        Assert.That(Digits(Rt.ToString(h.Get(h.Child("m_meso"), "text"))), Is.EqualTo("1234567"), "initData's meso");
+        Assert.That(Rt.ToString(h.Get(h.Child("m_meso"), "text")), Is.EqualTo("1,234,567"), "initData's meso");
         Assert.That(Rt.ToString(h.Get(h.Child("m_expand"), "text")), Is.EqualTo("2/36"), "count/capacity");
         Assert.That(c.Pending, Is.EqualTo(0));
     }
@@ -198,7 +196,7 @@ public class StoreDialogTests
         c.Process();
         Assert.That(Rt.ToString(h.Get(h.Child("m_expand"), "text")), Is.EqualTo("0/36"));
         book.Apply(new StorageMessage.Currency(77));
-        Assert.That(Digits(Rt.ToString(h.Get(h.Child("m_meso"), "text"))), Is.EqualTo("77"));
+        Assert.That(Rt.ToString(h.Get(h.Child("m_meso"), "text")), Is.EqualTo("77"));
     }
 
     [Test]

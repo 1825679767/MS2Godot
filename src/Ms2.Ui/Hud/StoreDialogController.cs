@@ -108,8 +108,11 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     // ---- load / events -----------------------------------------------------------------------------------------------
 
+    /// <summary>The meso as the client hands it to the movie: its digits (FUN_140719a00 "%I64d"); the movie groups them.</summary>
+    protected string MesoDigits => Book.Meso.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>The bank's initData(m_188, the bank's meso).</summary>
-    protected virtual void InitData() => Host.Invoke("initData", new object[] { Bag, Group(Book.Meso) });
+    protected virtual void InitData() => Host.Invoke("initData", new object[] { Bag, MesoDigits });
 
     /// <summary>vfunc_67 :541 before the window goes: SendNpcTalkMode0 while a talk is open, then the sort request.</summary>
     protected virtual void OnClosing()
@@ -188,10 +191,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>The list loaded / the store ready (vfunc_il13): m_198 = 6.</summary>
     void OnList() { pending = PendingText | PendingBag; SeedShown(); }
 
-    /// <summary>vfunc_oa0_13: Invoke("changeMoney", the grouped meso).</summary>
+    /// <summary>vfunc_oa0_13: Invoke("changeMoney", the meso's digits) (uistatuseventlistener.cpp:839).</summary>
     void OnMeso(long meso)
     {
-        if (Host?.Entity != null) Host.Invoke("changeMoney", new object[] { Group(meso) });
+        if (Host?.Entity != null) Host.Invoke("changeMoney", new object[] { MesoDigits });
     }
 
     /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays; the expand sound.</summary>
