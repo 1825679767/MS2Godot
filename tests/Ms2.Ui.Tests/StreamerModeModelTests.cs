@@ -62,4 +62,44 @@ public class StreamerModeModelTests
         Assert.That(new[] { shown, group, guild }, Is.All.SameAs(name));
         Assert.That(bytes, Is.Zero);
     }
+
+    const string Passing = "a message box, a notice or a chat line, gone or answered on its own", Hover = "a hover text or a menu, built each time it is shown", Words = "the user's own name in a client text, built when the text is shown";
+
+    /// <summary>The classes under src/Ms2.Ui that make a shown name and do not follow a switch while they are open, each with the reason.</summary>
+    static readonly Dictionary<string, string> NotFollowing = new[]
+    {
+        (Passing, "AchieveNotices BuddyBook CashShopDialogController ClubBook DungeonClosingPhotoWindow FittingDollDialogController"),
+        (Passing, "GroupChatBook GuildBook HomeBlockBook HomeNotices InventoryController InventoryEquip MailBook MentoringBook PartyLinks"),
+        (Passing, "PartyNotices PartyVoteUi PvPKillLogController PvpTeamDialogs RecallScrollNotifyController StoreDialogController"),
+        (Passing, "SurveyState SurvivalKillLogDialogController TradeBook WeddingFlowController WeddingReservationRequests"),
+        (Passing, "WhisperNotifyController"),
+        (Hover, "ItemTooltip PopupMenuController"),
+        (Words, "BingoEventDialogController ChapterBookController GuideEventController ItemEventOpenBoxController RewardNotifyController"),
+        (Words, "ShopController SystemTextController"),
+        ("the options cannot be opened in the character list", "CharacterListController"),
+        ("DungeonRoomDialogController draws its panel again", "DungeonRoomInfoPanel"),
+        ("the rows of the two markets, whose windows follow the switch where a seller is drawn", "MeratMarketRows"),
+        ("the lines are kept with the real names, and the chat window draws them again", "MessengerBrowser"),
+        ("the movie does not draw the writer; the hover text is built each time", "PlayInstrumentDialogController"),
+        ("a side popup, gone on its own", "SidePopupTalkController"),
+        ("the names themselves", "UiController"),
+        ("the names themselves", "UiModel"),
+    }.SelectMany(r => r.Item2.Split(' ').Select(c => (Class: c, Reason: r.Item1))).ToDictionary(r => r.Class, r => r.Reason);
+
+    /// <summary>A window that keeps a name on screen has to draw it again when the user switches the mode. The class is the file's name up to its
+    /// first dot, so the parts of a partial class count as one.</summary>
+    [Test]
+    public void EveryWindowThatShowsANameFollowsTheSwitch()
+    {
+        var classes = Sources(Tree(), "src/Ms2.Ui").GroupBy(s => Path.GetFileName(s.File).Split('.')[0]).ToDictionary(g => g.Key, g => string.Concat(g.Select(s => s.Text)));
+        var showing = classes.Where(c => Regex.IsMatch(c.Value, @"\bShown(Name|Guild|Address)\(|\bShownSelfName\b")).ToList();
+        var follow = showing.Where(c => Regex.IsMatch(c.Value, @"override\s+void\s+OnStreamerModeChanged\(")).Select(c => c.Key).ToHashSet();
+        Assert.That(follow, Has.Count.GreaterThan(45));
+        Assert.Multiple(() =>
+        {
+            Assert.That(showing.Select(c => c.Key).Where(c => !follow.Contains(c) && !NotFollowing.ContainsKey(c)), Is.Empty,
+                "shows a player's name: override OnStreamerModeChanged to draw it again when streamer mode is switched while the window is open, or, when no name stays on screen, name the class in NotFollowing with the reason");
+            Assert.That(NotFollowing.Keys.Where(c => follow.Contains(c) || showing.All(s => s.Key != c)), Is.Empty, "no longer needed in NotFollowing: remove the row");
+        });
+    }
 }

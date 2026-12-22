@@ -56,11 +56,19 @@ public class ObserveDialogController : UiController
     }
 
     public override string Movie => "uiobservedialog";
-    /// <summary>A method only ObserveDialog has.</summary>
+    /// <summary>The watched player's name as drawn.</summary>
     internal string Drawn(string name) => ShownName(name);
+    /// <summary>A method only ObserveDialog has.</summary>
     protected override string EntityMethod => "ChangePlayerName";
     public override string TypeName => "ObserveDialog";
     public override bool KeysWhileTextFocused => true;
+
+    /// <summary>Streamer mode switched: the watched player's name again (a centre camera names none).</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (!State.CenterCamera) Host.Invoke("ChangePlayerName", new object[] { ShownName(State.Name) });
+    }
 
     /// <summary>OnLoadComplete (@0x141a733e0, uiobservedialog.cpp:57-62): UIDialog's, the movie's initData(name, center), then
     /// vfunc_47(0) (UIObject's: the move and skill keys held, <see cref="KeyInput.MoveAndSkill"/>).</summary>

@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 public class StreamerModeOwnNameTests
 {
     [Test, GameData]
-    public void TheOwnNameWordOfAWarningIsTheLabel() => OffAndOn("system text", on =>
+    public void TheOwnNameWordOfAWarningIsTheLabel() => OffAndOnPassing("system text", on =>
     {
         var c = new SystemTextController();
         var h = Load(c, Model(on));

@@ -357,6 +357,12 @@ public sealed class HouseMarkController : UiController
     /// <summary>ClosePopup (@0x14198b320).</summary>
     public void ClosePopup(Mark m) => ShowPopup(m, false);
 
+    /// <summary>Streamer mode switched: the owners on the marks again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        foreach (var m in marks.Values) if (m.LastAddress != null) UpdateAddress(m);
+    }
+
     /// <summary>UpdateAddress (@0x14198b970): setAddress(state, map, "", owner, price, item, address); nothing without the
     /// local player or the group row.</summary>
     void UpdateAddress(Mark m)

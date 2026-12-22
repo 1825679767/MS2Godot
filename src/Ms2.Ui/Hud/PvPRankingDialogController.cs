@@ -68,6 +68,12 @@ public sealed class PvPRankingDialogController : UiController
     /// <summary>The movie's rank clips in m_context, rank 1 to 3.</summary>
     static readonly string[] RankClips = { "m_firstRank", "m_secondRank", "m_thirdRank" };
 
+    /// <summary>Streamer mode switched: the rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Refresh();
+    }
+
     /// <summary>
     /// FUN_1413432b0 (@0x1413432b0): needs the movie and a local PC. Ranks 1 to 3 that have a row go to updateMember; then the own
     /// rank (FUN_1413437e0, 0 when unranked) with its row goes to updateMe. Deviation: the client leaves a rank clip with no row (and

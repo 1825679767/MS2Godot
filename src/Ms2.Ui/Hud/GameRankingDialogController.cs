@@ -762,12 +762,27 @@ public sealed class GameRankingDialogController : UiController
         Host.Invoke(items, "validateNow");
     }
 
+    /// <summary>Streamer mode switched: the rows (none asked for again) and the own rank's recommender.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        EmptyList();
+        UpdateRankRows();
+        SetRankInfo(0);
+    }
+
     /// <summary>ClearRankRows: no rows, m_items cleaned up with no selection.</summary>
     void ClearRankRows()
     {
         rows.Clear();
-        if (Host?.Child("m_items") is not { } items) return;
+        if (EmptyList() is { } items) Host.Set(items, "selectedIndex", -1);
+    }
+
+    /// <summary>m_items without its rows; null without the list.</summary>
+    object EmptyList()
+    {
+        if (Host?.Child("m_items") is not { } items) return null;
         if (Host.Get(items, "dataProvider") is { } dp && !Rt.IsNullish(dp)) Host.Invoke(dp, "cleanUp");
-        Host.Set(items, "selectedIndex", -1);
+        return items;
     }
 }

@@ -436,6 +436,17 @@ public class HomeInfoDialogController : UiController
         return rows;
     }
 
+    /// <summary>Streamer mode switched: the helpers and the design's creator again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        UpdateHelpers();
+        SetItemInfo(shownItem.Name, shownItem.Creator);
+    }
+
+    /// <summary>What <see cref="SetItemInfo"/> was given last.</summary>
+    (string Name, string Creator) shownItem;
+
     /// <summary>SetItemInfo (@0x1412c6e70): with blueprints available and the plot in mode 2, m_itemName and m_creator, then the
     /// extension texts (FUN_1412c6b50: s_home_info_title_area / s_home_info_title_height with the area and height).</summary>
     public void SetItemInfo(string itemName, string creator)
@@ -443,6 +454,7 @@ public class HomeInfoDialogController : UiController
         if (ClosedNow) return;
         if (!host.BlueprintAvailable) return;
         if (host.CubeMap is not { PlotMode: 2 } m) return;
+        shownItem = (itemName, creator);
         if (PanelChild("m_itemName") is { } n) Host.Set(n, "text", itemName ?? "");
         if (PanelChild("m_creator") is { } c) Host.Set(c, "text", ShownName(creator));
         if (PanelChild("m_extensionArea") is { } a) Host.Set(a, "text", ClientFormat.Format(Str("s_home_info_title_area"), m.Area));

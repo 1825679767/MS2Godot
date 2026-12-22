@@ -210,7 +210,7 @@ public class StreamerModeAnswerTests
 
     // ---- merat market ----
 
-    static MeratProduct Plan(long uid, string seller) => new()
+    internal static MeratProduct Plan(long uid, string seller) => new()
     {
         Kind = 1, Key = new MeratKey(0, uid),
         Ugc = new MeratUgcProduct

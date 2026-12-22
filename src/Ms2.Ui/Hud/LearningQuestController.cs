@@ -279,6 +279,12 @@ public sealed class LearningQuestController : UiController
         return true;
     }
 
+    /// <summary>Streamer mode switched: the title's words name the player.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) SetTitle();
+    }
+
     /// <summary>
     /// SetQuestData (@0x140ea15d0): the selected quest's accept rewards (bound slots) and complete rewards, the tree when
     /// picking, the video when it changed, setData; then the title (s_learning_quest_name with the category's name) and
@@ -307,15 +313,19 @@ public sealed class LearningQuestController : UiController
             shownVideo = movie;
         }
         Host.Invoke("setData", Host.Obj(data.ToArray()));
-        string categoryName = Model.Tables.Common($"s_learning_quest_category_{category}") ?? "";
-        if (Host.Child("m_name") is { } nameField)
-        {
-            string text = ClientFormat.Format(Model.Tables.Common("s_learning_quest_name") ?? "", categoryName);
-            text = Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
-            Host.Set(nameField, "text", text);                         // SetTextW
-        }
+        SetTitle();
         if (Host.Child("m_ok") is { } ok)
             Host.Set(ok, "enabled", Rows.TryGetValue(learningId, out var lq) && CanTake(lq, false));
+    }
+
+    /// <summary>The title of <see cref="SetQuestData"/>: s_learning_quest_name with the category's name.</summary>
+    void SetTitle()
+    {
+        if (Host.Child("m_name") is not { } nameField) return;
+        string categoryName = Model.Tables.Common($"s_learning_quest_category_{category}") ?? "";
+        string text = ClientFormat.Format(Model.Tables.Common("s_learning_quest_name") ?? "", categoryName);
+        text = Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
+        Host.Set(nameField, "text", text);                             // SetTextW
     }
 
     /// <summary>

@@ -88,6 +88,12 @@ public sealed class DungeonClosingPhotoDialogController : UiController
         Window.StartCloseTimer(n);
     }
 
+    /// <summary>Streamer mode switched: the members' names again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) FillEntries();
+    }
+
     /// <summary>FUN_140e0f790 (@0x140e0f790): per member the name, the job movie's frame, the rank frame and the record text.</summary>
     void FillEntries()
     {

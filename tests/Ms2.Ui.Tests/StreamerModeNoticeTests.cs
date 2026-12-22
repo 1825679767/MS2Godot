@@ -16,7 +16,7 @@ namespace Ms2.Ui.Tests;
 public class StreamerModeNoticeTests
 {
     [Test, GameData]
-    public void TheKillLogAndItsChatLines() => OffAndOn("pvp kill log", on =>
+    public void TheKillLogAndItsChatLines() => OffAndOnPassing("pvp kill log", on =>
     {
         var lines = new List<string>();
         var c = new PvPKillLogController { MyName = () => Own, Sound = _ => { }, ChatLine = (t, _) => lines.Add(t), Common = id => $"<{id:x}:{{0}}>" };
@@ -30,7 +30,7 @@ public class StreamerModeNoticeTests
     }, Own, First, Second);
 
     [Test, GameData]
-    public void TheSurvivalKillLogKeepsTheRealKillerForTheObserver() => OffAndOn("survival kill log", on =>
+    public void TheSurvivalKillLogKeepsTheRealKillerForTheObserver() => OffAndOnPassing("survival kill log", on =>
     {
         var lines = new List<string>();
         var asked = new List<string>();

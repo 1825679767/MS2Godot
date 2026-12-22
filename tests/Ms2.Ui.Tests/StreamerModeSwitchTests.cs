@@ -18,16 +18,20 @@ public class StreamerModeSwitchTests
 {
     /// <summary>An open window drawn with the mode off, switched on, and switched off again. Off: it draws <paramref name="names"/>. On: none
     /// of them. Off again: the same texts as at first.</summary>
-    static void SwitchOpen(string what, UiController c, UiHost h, Action<bool> mode, Func<List<string>> drawn, params string[] names)
+    internal static void SwitchOpen(string what, UiController c, UiHost h, Action<bool> mode, Func<List<string>> drawn, params string[] names) =>
+        SwitchOpen(what, c, h, mode, drawn, 10, names);
+
+    /// <summary><inheritdoc cref="SwitchOpen(string, UiController, UiHost, Action{bool}, Func{List{string}}, string[])"/> <paramref name="ticks"/>: how long the movie turns to the new texts.</summary>
+    internal static void SwitchOpen(string what, UiController c, UiHost h, Action<bool> mode, Func<List<string>> drawn, int ticks, string[] names)
     {
         var off = drawn();
         mode(true);
         c.OnStreamerModeChanged();
-        Tick(h);
+        Tick(h, ticks);
         var on = drawn();
         mode(false);
         c.OnStreamerModeChanged();
-        Tick(h);
+        Tick(h, ticks);
         var again = drawn();
         Assert.Multiple(() =>
         {
@@ -38,7 +42,7 @@ public class StreamerModeSwitchTests
         });
     }
 
-    static UiModel Switched(out Action<bool> set)
+    internal static UiModel Switched(out Action<bool> set)
     {
         bool on = false;
         var m = Model(false);

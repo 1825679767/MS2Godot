@@ -33,7 +33,24 @@ static class StreamerRig
         var h = new UiHost(p, c, m) { ClientStageW = 1920, ClientStageH = 1080 };
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         Tick(h, ticks);
+        loaded = (c, h, m);
         return h;
+    }
+
+    /// <summary>The window <see cref="Load"/> opened last.</summary>
+    static (UiController Controller, UiHost Host, UiModel Model) loaded;
+
+    static List<string> RealTexts()
+    {
+        if (loaded.Host == null) return new();
+        Tick(loaded.Host);
+        return Texts(loaded.Host.Entity).Where(Real).OrderBy(t => t, StringComparer.Ordinal).ToList();
+    }
+
+    static void Switch(bool on)
+    {
+        loaded.Model.StreamerMode = () => on;
+        loaded.Controller.OnStreamerModeChanged();
     }
 
     public static void Tick(UiHost h, int n = 10) { for (int i = 0; i < n; i++) h.Player.Tick(); }
@@ -71,17 +88,35 @@ static class StreamerRig
     }
 
     /// <summary>One window run twice, with the mode off and on. <paramref name="run"/> gives what was drawn and what was answered. Off: the
-    /// real names are drawn (<paramref name="names"/> at least). On: none is, and every answer is the same as with the mode off.</summary>
-    public static void OffAndOn(string what, Func<bool, (List<string> Drawn, List<string> Answers)> run, params string[] names)
+    /// real names are drawn (<paramref name="names"/> at least). On: none is, and every answer is the same as with the mode off. The window left open is then switched off, which draws the names the mode off drew, and on again.</summary>
+    public static void OffAndOn(string what, Func<bool, (List<string> Drawn, List<string> Answers)> run, params string[] names) => Run(what, run, true, names);
+
+    /// <summary><see cref="OffAndOn"/> for lines that go away by themselves: a switch leaves the ones on screen as they are.</summary>
+    public static void OffAndOnPassing(string what, Func<bool, (List<string> Drawn, List<string> Answers)> run, params string[] names) => Run(what, run, false, names);
+
+    static void Run(string what, Func<bool, (List<string> Drawn, List<string> Answers)> run, bool redrawn, string[] names)
     {
+        loaded = default;
         var off = run(false);
+        var open = redrawn ? RealTexts() : new();
         var on = run(true);
+        on.Drawn = on.Drawn.ToList();   // a window that goes on writing into it
+        List<string> switchedOff = open, switchedOn = new();
+        if (open.Count != 0)
+        {
+            Switch(false);
+            switchedOff = RealTexts();
+            Switch(true);
+            switchedOn = RealTexts();
+        }
         Assert.Multiple(() =>
         {
             foreach (string n in names) Assert.That(off.Drawn, Has.Some.Contains(n), $"{what}: the mode off draws {n}");
             Assert.That(on.Drawn.Where(Real), Is.Empty, what + ": a real name drawn in streamer mode");
             Assert.That(on.Drawn, Has.Count.EqualTo(off.Drawn.Count), what + ": the same texts in both modes");
             Assert.That(on.Answers, Is.EqualTo(off.Answers), what + ": the answers");
+            Assert.That(switchedOff, Is.EqualTo(open), what + ": the open window with the mode switched off");
+            Assert.That(switchedOn, Is.Empty, what + ": a real name in the open window with the mode switched on");
         });
     }
 }

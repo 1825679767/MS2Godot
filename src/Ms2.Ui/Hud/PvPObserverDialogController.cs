@@ -149,6 +149,12 @@ public sealed class PvPObserverDialogController : UiController
         if (rating) s.Rating = p.Rating;
     }
 
+    /// <summary>Streamer mode switched: both fighters again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Refresh();
+    }
+
     /// <summary>
     /// FUN_141a91b40 (@0x141a91b40): with a local PC and the movie loaded, each side's PC found in the field gives its name, its
     /// status (a duel: s_rank_duel_ui_rating of the rating; else common 0x89a of the wins, or 0x89b with none), "_job" and its

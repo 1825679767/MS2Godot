@@ -140,6 +140,13 @@ public sealed class NpcDuelHpBarController : UiController, Skills.IDuelBuffPanel
     /// for this dialog (the UIDialog ctor's 0, which this ctor keeps).</summary>
     void Open() => OpenRequested?.Invoke();
 
+    /// <summary>Streamer mode switched: the own name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (objectId != 0 && LocalPlayer() is { } pc) Host.SetChildText("m_leftName", ShownName(pc.Name, true));
+    }
+
     /// <summary>
     /// FUN_140e6bc10 (@0x140e6bc10): with a duel npc set, the local player's name, job icon ("_" + sub job), profile and hp,
     /// then the npc's name line (s_npc_duelhpbar_dialog_right_name with the title name and the race, as html), level,

@@ -1302,6 +1302,9 @@ public sealed partial class MeratMarketDialogController
         return true;
     }
 
+    /// <summary>Streamer mode switched: the saved sellers' names again. A product's seller is not drawn; a report reads it from the held product.</summary>
+    public override void OnStreamerModeChanged() => UpdateSellerList();
+
     /// <summary>ShowProduct (@0x1412ebc40, uimeratmarketdialog.cpp:1060): refreshes a single product row on its page
     /// using ASMeratMarketLimitedProduct::vfunc_2 (@0x1409be1f0) for limited/home cards.</summary>
     public void ShowProduct(MeratProduct p)

@@ -126,6 +126,12 @@ public sealed class PvPTeamResultDialogController : UiController
         Host.Invoke(Host.Entity, "SetMyTeam", MyTeam);
     }
 
+    /// <summary>Streamer mode switched: the rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) UpdateTeamMembers();
+    }
+
     /// <summary>UpdateTeamMembers (Pvp 0x6d): needs the movie; each row of team 0xc9, then 0xca, to AddOrUpdateTeamMember(red, row)
     /// (FUN_141345c60: needs the local PC).</summary>
     public void UpdateTeamMembers()

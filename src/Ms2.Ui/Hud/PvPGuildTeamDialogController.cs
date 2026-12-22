@@ -169,14 +169,28 @@ public sealed class PvPGuildTeamDialogController : UiController
         ShowGuilds(g);
     }
 
+    /// <summary>Streamer mode switched: the two guilds and the round's fighters again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (Guilds is { } g) ShowGuildNames(g);
+        foreach (var (id, slot) in slots)
+            if (slot != null && FieldPc((long)id) is { } pc) ShowFighter(slot, pc);
+    }
+
     /// <summary>FUN_14133a4a0: the own guild (by guild A's id) on the left, the other on the right; then both marks.</summary>
     void ShowGuilds(PvpGuildTeams g)
+    {
+        ShowGuildNames(g);
+        SetGuildMark(g.A.GuildId, g.A.Mark);
+        SetGuildMark(g.B.GuildId, g.B.Mark);
+    }
+
+    void ShowGuildNames(PvpGuildTeams g)
     {
         bool ownA = IsOwnGuildId(g.A.GuildId);
         Host.SetChildText("m_leftGuildName", ShownGuild((ownA ? g.A : g.B).Name) ?? "");
         Host.SetChildText("m_rightGuildName", ShownGuild((ownA ? g.B : g.A).Name) ?? "");
-        SetGuildMark(g.A.GuildId, g.A.Mark);
-        SetGuildMark(g.B.GuildId, g.B.Mark);
     }
 
     bool IsOwnGuildId(long id) => id == OwnGuildId();
@@ -286,7 +300,7 @@ public sealed class PvPGuildTeamDialogController : UiController
     {
         slots[(ulong)pc.CharacterId] = slot;
         if (slot == null) return;
-        Host.Invoke(slot, "showCharInfo", ShownName(pc.Name), pc.SubJob.ToString(), (double)pc.Hp, (double)pc.MaxHp);
+        ShowFighter(slot, pc);
         bool observed = string.Equals(pc.Name ?? "", Observed, StringComparison.OrdinalIgnoreCase);
         if (FindChild("m_observeButton", slot) is not { } button) return;
         if (playing) Host.Set(button, "enabled", false);
@@ -296,6 +310,9 @@ public sealed class PvPGuildTeamDialogController : UiController
             Host.Set(button, "selected", observed);
         }
     }
+
+    void ShowFighter(object slot, GuildBattlePc pc) =>
+        Host.Invoke(slot, "showCharInfo", ShownName(pc.Name), pc.SubJob.ToString(), (double)pc.Hp, (double)pc.MaxHp);
 
     /// <summary>FUN_14133afb0 (PC::vfunc_74 of a PC with a PvP point): the slot of that character's setHpBar(hp, max).</summary>
     public void SetHp(long characterId, long hp, long maxHp)

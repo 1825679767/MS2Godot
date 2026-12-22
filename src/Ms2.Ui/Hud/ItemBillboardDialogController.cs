@@ -234,6 +234,13 @@ public sealed class ItemBillboardDialogController : UiController
         Host.Invoke(Host.Entity, "setProfile", ProfilePath(Info.FirstId, Info.FirstName));
     }
 
+    /// <summary>Streamer mode switched: the owner's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (!Installing && customer != null) SetText(customer, "m_name", ShownName(Info.SecondName));
+    }
+
     /// <summary>The home button's enabled state and the m_homeIcon's "enable" / "disable" frame.</summary>
     void SetHomeEnabled(bool on)
     {

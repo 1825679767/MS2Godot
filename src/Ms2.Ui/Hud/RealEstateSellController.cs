@@ -138,6 +138,12 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
         return true;
     }
 
+    /// <summary>Streamer mode switched: the house's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Fill();
+    }
+
     /// <summary>
     /// FUN_141ab6230 (@0x141ab6230, :175-240): needs a player with a home, its map info and the home's group
     /// (FUN_1408a0d30(map +0x20, group +0x24)). houseName is the character's name, address the map's text, expire 0x7ce with the

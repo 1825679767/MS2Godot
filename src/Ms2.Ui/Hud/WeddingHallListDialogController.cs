@@ -51,6 +51,12 @@ public sealed class WeddingHallListDialogController : UiController
         UpdateHallLists();
     }
 
+    /// <summary>Streamer mode switched: the couples again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) UpdateHallLists();
+    }
+
     /// <summary>FUN_140fd90f0 (@0x140fd90f0): the next frame refills the lists.</summary>
     public void MarkRefresh() => refresh = true;
 

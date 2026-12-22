@@ -82,6 +82,14 @@ public sealed class GuildFlagTooltipController : UiController
         PlaceEntity();
     }
 
+    /// <summary>Streamer mode switched: the shown tooltip's caption again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!showing) return;
+        showing = false;
+        ShowTooltip(objectName);
+    }
+
     /// <summary>ShowTooltip's checks without the movie: none shows yet and the object of the name is a display image with a
     /// caption. The host loads the movie only then.</summary>
     public bool WouldShow(string name) =>

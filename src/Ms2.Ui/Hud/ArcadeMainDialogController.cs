@@ -288,6 +288,12 @@ public sealed class ArcadeMainDialogController : UiController
         ShowBoard();
     }
 
+    /// <summary>Streamer mode switched: the shown game's rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowBoard();
+    }
+
     /// <summary>FUN_140ef7230 (@0x140ef7230): the rank view shown, the empty view hidden, the game's name and description (string
     /// tables 0x20 and 0x21), the ten rows (name, score, rank icon frame i+1), the own best score and the banner.</summary>
     void ShowBoard()

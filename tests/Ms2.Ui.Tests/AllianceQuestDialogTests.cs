@@ -76,6 +76,25 @@ public class AllianceQuestDialogTests
         return o;
     }
 
+    /// <summary>The dialog over an npc whose only page says <paramref name="text"/> with a voice, and the voices played from its first line on.</summary>
+    internal static void OpenSaying(string text, string player, Action<AllianceQuestDialogController, UiHost, UiModel, List<string>> then)
+    {
+        var r = Rig();
+        var def = r.Names.Fame.Defs.First();
+        PassSeason(r, def.Alliance);
+        var npc = new NpcScriptTable.Npc { Id = 99990001 };
+        npc.Scripts.Add(new NpcScriptTable.Script { Kind = "select", Id = 1, Contents = { new NpcScriptTable.Content { Text = text, VoiceId = "voice" } } });
+        var o = Open(r, def.Alliance);
+        var voices = new List<string>();
+        o.C.PlayVoice += voices.Add;
+        o.Model.Player.Name = player;
+        o.C.NpcScripts = npc;
+        o.C.ScriptText = s => s;
+        o.C.SetNpc();
+        try { then(o.C, o.H, o.Model, voices); }
+        finally { r.Reset(); }
+    }
+
     /// <summary>The season's require quest rewarded: the list shows the quests instead of the requirement row.</summary>
     static void PassSeason(WorldMapQuestRig r, int alliance)
     {

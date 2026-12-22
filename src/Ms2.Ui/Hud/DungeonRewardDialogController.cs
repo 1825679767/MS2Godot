@@ -389,6 +389,12 @@ public sealed class DungeonRewardDialogController : UiController
 
     void SetPos(object clip, int x, int y) { Host.Set(clip, "x", x); Host.Set(clip, "y", y); }
 
+    /// <summary>Streamer mode switched: the own name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) SetCharacterInfo();
+    }
+
     /// <summary>SetCharacterInfo (@0x140e25170, :687): m_characterInfo.m_charInfo's m_charName and the job movie's frame "_{sub job}".</summary>
     void SetCharacterInfo()
     {

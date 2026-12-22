@@ -41,6 +41,12 @@ public sealed class OtherPetSystemDialogController : PetSystemDialogController
         shown = null;
     }
 
+    /// <summary>Streamer mode switched: the owner in the title again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) SetTitle();
+    }
+
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();

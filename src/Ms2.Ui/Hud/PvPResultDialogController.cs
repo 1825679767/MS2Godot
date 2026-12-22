@@ -98,6 +98,12 @@ public sealed class PvPResultDialogController : UiController
         SetLastResult(rank);
     }
 
+    /// <summary>Streamer mode switched: the rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) UpdateRows(1, Ranking.Count);
+    }
+
     /// <summary>FUN_141343c10 (@0x141343c10): needs the movie. The ranks from the lower to the higher of the two that have a row
     /// go to AddOrUpdateMember.</summary>
     public void UpdateRows(int from, int to)

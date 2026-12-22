@@ -74,6 +74,14 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>WorldService::FindObjectById: the tracked actors unless a test hands its own.</summary>
     public Func<int, Actor> FindActor;
 
+    /// <summary>Streamer mode switched: the players on the bars again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            if (e.NameField != null && FindActor(e.Id) is { IsPc: true } a) Host.Set(e.NameField, "text", DrawnName(a));
+    }
+
     /// <summary>A player's name as streamer mode draws it; an npc's and a mount's stay.</summary>
     string DrawnName(Actor a) => a.IsPc && !a.NameOfMount ? ShownName(a.Name) : a.Name;
 

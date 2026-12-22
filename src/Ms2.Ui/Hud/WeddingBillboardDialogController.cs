@@ -121,6 +121,12 @@ public sealed class WeddingBillboardDialogController : UiController
         ShowPage();
     }
 
+    /// <summary>Streamer mode switched: the page's couples again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowPage();
+    }
+
     /// <summary>
     /// FUN_140fc3680 (@0x140fc3680): m_nextPage is enabled when the page reaches the last ticket and m_prevPage on the first page (the exe's
     /// SetEnabled arguments as they are), m_page shows the page number; with a local player m_list is refilled with the page's

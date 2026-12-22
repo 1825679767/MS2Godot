@@ -154,6 +154,16 @@ public sealed class WeddingGuestDialogController : UiController
 
     object PageList(object clip) => clip == null ? null : Host.Child("m_list", clip);
 
+    /// <summary>Streamer mode switched: the page's guests again, the same row selected.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        var list = PageList(PageClip());
+        var row = list == null ? null : Host.Get(list, "selectedIndex");
+        FillPage();
+        if (list != null) Host.Set(list, "selectedIndex", row);
+    }
+
     /// <summary>The pages' vfunc_1: the list of their guests, the first row selected.</summary>
     void FillPage()
     {

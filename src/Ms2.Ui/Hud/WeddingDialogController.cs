@@ -88,6 +88,12 @@ public sealed class WeddingDialogController : UiController
         base.Close();
     }
 
+    /// <summary>Streamer mode switched: the couple's names again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowCouple();
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x140fc7480): UIDialog's, the tabs (FUN_140fc8470), then with a local player setData: coupleName
     /// (s_wedding_dialog_couple_name of the own and the partner's name), anniversary (the marriage time N30), counter (the local
@@ -97,6 +103,11 @@ public sealed class WeddingDialogController : UiController
     {
         base.OnLoadComplete();
         RebuildTabs();
+        ShowCouple();
+    }
+
+    void ShowCouple()
+    {
         if (!Model.HasLocalPlayer) return;
         var p = ProxyOf();
         if (p == null) return;

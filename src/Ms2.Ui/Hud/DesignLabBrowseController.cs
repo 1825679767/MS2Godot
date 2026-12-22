@@ -167,6 +167,14 @@ public sealed class DesignLabBrowseController : UiController
 
     void Request(UgdBrowseSort s, int p) => Send(new UgdBrowseRequest(s, p, search));
 
+    /// <summary>Streamer mode switched: the page's rows and the selected entry again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        Fill();
+        ShowSelected();
+    }
+
     /// <summary>The rows of the page in the mail list's rows: author, project (hidden marked, and greyed), rating.</summary>
     void Fill()
     {

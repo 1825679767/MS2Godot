@@ -121,6 +121,12 @@ public sealed class SurvivalObserverDialogController : UiController
         if (FieldId() != fieldId || !Observing()) Close();
     }
 
+    /// <summary>Streamer mode switched: the watched player's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ChangePlayerName(name);
+    }
+
     /// <summary>ChangePlayerName (GMS 0x89cb90): kept, then "changePlayerName".</summary>
     public void ChangePlayerName(string watched)
     {
