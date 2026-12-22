@@ -205,6 +205,21 @@ public sealed partial class NativePictures
         return null;
     }
 
+    /// <summary>How a frame of the symbol (from 0) places a child, null when that frame has none of that name.</summary>
+    public Transform2D? TransformAt(string symbol, string child, int frame)
+    {
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
+        foreach (var k in Kids(sym))
+        {
+            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            var xf = k.Xf;
+            foreach (var mv in k.Moves ?? [])
+                if (mv.Frame <= frame && mv.Xf is { } to) xf = to;
+            return xf;
+        }
+        return null;
+    }
+
     /// <summary>The box a child of the symbol's first frame takes, null when it has none of that name.</summary>
     public Rect2? BoundsOf(string symbol, string child)
     {

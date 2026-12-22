@@ -164,6 +164,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return l;
     }
 
+    /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
+    protected DrawLayer NewLayer(DrawLayer under)
+    {
+        var l = new DrawLayer(under.Id, layers.Count);
+        layers.Add(l);
+        return l;
+    }
+
     protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
 
     // ---- states
@@ -331,15 +339,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], look.CooldownText(remain), at, whole: true);
     }
 
-    readonly Vector2[] wipe = new Vector2[6];
+    readonly Vector2[] wipe = new Vector2[6], wipeAt = new Vector2[6], wipeUv = new Vector2[6];
+    readonly Color[] wipeColor = new Color[1];
 
     /// <summary>The dark disc over a cooling slot, open clockwise from the top by the steps that passed. The movie turns two half
     /// discs behind masks; here each half is the part of its picture that is left.</summary>
-    void DrawWipe(DrawLayer clocks, in PictureQuad half, Vector2 at, int step)
+    void DrawWipe(DrawLayer clocks, in PictureQuad half, Vector2 at, int step) =>
+        DrawDisc(clocks, half, at, step * MathF.Tau / BagWindow.CooldownSteps, MathF.Tau);
+
+    /// <summary>The part of the dark disc between two angles, clockwise from the top; <paramref name="half"/> is its left half.</summary>
+    protected void DrawDisc(DrawLayer l, in PictureQuad half, Vector2 at, float from, float to)
     {
-        float from = step * MathF.Tau / BagWindow.CooldownSteps;
-        if (from < MathF.PI) Sector(clocks, half, at, from, MathF.PI, true);
-        Sector(clocks, half, at, MathF.Max(from, MathF.PI), MathF.Tau, false);
+        if (from < MathF.PI) Sector(l, half, at, from, MathF.Min(to, MathF.PI), true);
+        if (to > MathF.PI) Sector(l, half, at, MathF.Max(from, MathF.PI), to, false);
     }
 
     void Sector(DrawLayer clocks, in PictureQuad half, Vector2 at, float a, float b, bool right)
@@ -354,18 +366,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             if (corner > a + 0.001f && corner < b - 0.001f) wipe[n++] = Edge(corner);
         }
         wipe[n++] = Edge(b);
-        var points = new Vector2[n];
-        var uvs = new Vector2[n];
         var page = half.Tex.GetSize();
         for (int k = 0; k < n; k++)
         {
             var q = wipe[k] + new Vector2(30, 30);
-            points[k] = at + q;
+            wipeAt[k] = at + q;
             if (right) q = new Vector2(60, 60) - q;   // the right half is the left one turned over
-            uvs[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
+            wipeUv[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
         }
         clocks.Pages.Add(half.Tex);
-        RenderingServer.CanvasItemAddPolygon(clocks.Id, points, new[] { half.Mul }, uvs, half.Tex.GetRid());
+        wipeColor[0] = half.Mul;
+        RenderingServer.CanvasItemAddPolygon(clocks.Id, wipeAt.AsSpan(0, n), wipeColor, wipeUv.AsSpan(0, n), half.Tex.GetRid());
     }
 
     static Vector2 Edge(float angle)
