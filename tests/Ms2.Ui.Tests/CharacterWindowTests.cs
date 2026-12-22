@@ -126,6 +126,51 @@ public class CharacterWindowTests
     }
 
     [Test]
+    public void TheActionsReportAsTheClicksDoAndRefuseTheSame()
+    {
+        var c = new Win();
+        c.I.SetWedding(WeddingMark.Marriage);
+        for (var b = CharacterSpot.Close; b <= CharacterSpot.Reset; b++)
+        {
+            if (b == CharacterSpot.Detail) continue;
+            c.ClickOn(b); var clicked = c.Take();
+            c.W.Press(b);
+            Assert.That(c.Take(), Is.EqualTo(clicked), $"{b}");
+            Assert.That(clicked, Is.Not.Empty, $"{b}");
+        }
+        c.W.Press(CharacterSpot.Detail);
+        Assert.That((c.W.Wide, string.Join(" ", c.Take())), Is.EqualTo((true, "resized onDetailInfo()")));
+        c.W.Press(CharacterSpot.Detail);
+        Assert.That((c.W.Wide, string.Join(" ", c.Take())), Is.EqualTo((false, "resized")));
+        c.W.PickTab(2); c.W.PickTab(2); c.W.PickTab(3); c.W.PickTab(-1);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onChangeTab(2)" }));
+        c.W.TakeOff(1); c.W.TakeOff(-1); c.W.TakeOff(12);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "notifySlotUse(E.1,1)" }), "the right click");
+        c.W.AddPoint(3); c.W.AddPoint(-1); c.W.AddPoint(CharacterWindow.PointRows);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPoint(4)" }));
+        c.W.Press(CharacterSpot.Title);
+        Assert.That(c.W.TitlesOpen, Is.True);
+        c.W.PickTitle(2); c.W.PickTitle(2); c.W.PickTitle(-1); c.W.PickTitle(10);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onTitleChange(200)" }));
+        Assert.That(c.W.TitlesOpen, Is.False);
+        c.W.Configure(0); c.W.Configure(99); c.W.Press(CharacterSpot.Body); c.W.Press(CharacterSpot.None);
+        Assert.That(c.Take(), Is.Empty, "a slot without settings, and what is no button");
+    }
+
+    [Test]
+    public void AnActionThatMayNotBeDoesNothing()
+    {
+        var c = new Win(left: 0);
+        c.I.SetPicture("p.png", false, "portrait");
+        c.I.SetPart(CharacterPart.News, false);
+        c.I.SetTitles(new CharacterTitle[] { new(1, "a"), new(2, "b") }, 0, 2, false);
+        c.W.Press(CharacterSpot.Reset); c.W.Press(CharacterSpot.Picture); c.W.Press(CharacterSpot.News); c.W.Press(CharacterSpot.Wedding);
+        c.W.Press(CharacterSpot.Title); c.W.PickTitle(1); c.W.AddPoint(0);
+        Assert.That(c.Take(), Is.Empty);
+        Assert.That((c.W.TitlesOpen, c.W.SelectedTitle), Is.EqualTo((false, 0)));
+    }
+
+    [Test]
     public void ATabIsReportedOnceAndItsSlotsAreReadAgain()
     {
         var c = new Win();

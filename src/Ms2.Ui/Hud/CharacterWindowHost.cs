@@ -55,18 +55,29 @@ public sealed class CharacterWindowHost : NativeWindowHost
 
     protected override void Dragged(string binding) => Window.SetDragged(binding);
 
+    /// <summary>What a part explains itself with, shown or not: a slot's item tooltip as the controller fills it, another part's
+    /// text, null for nothing to say.</summary>
+    public object TooltipOf(CharacterHit hit)
+    {
+        if (hit.Part != CharacterSpot.Slot) return Window.TooltipText(hit) is { Length: > 0 } text ? text : null;
+        // an empty badge slot says what goes there; an empty equipment slot has nothing to say
+        return (uint)hit.Index < (uint)Window.SlotCount && Window.Binding(hit.Index) is { } slot && controller.GetSlotTooltip(slot) is { Count: > 0 } tip ? tip : null;
+    }
+
     void OnHover(CharacterHit from, CharacterHit to)
     {
         string slot = to.Part == CharacterSpot.Slot ? Window.Binding(to.Index) : null;
         if (!NextTooltip(from == to, slot != null ? ItemIn(slot) : 0)) return;
-        if (slot != null)
+        switch (TooltipOf(to))
         {
-            // an empty badge slot says what goes there; an empty equipment slot has nothing to say
-            if (controller.GetSlotTooltip(slot) is not { Count: > 0 } tip) return;
-            var (x, y) = Window.SlotPlace(to.Index);
-            Tooltip(Host.ToAs(tip), x, y, CharacterWindow.SlotSize, CharacterWindow.SlotSize);
+            case string text:
+                var at = Window.TooltipPlace(to);
+                TextTooltip(text, at.X, at.Y, at.Width, at.Height, at.Align, at.StayMs);
+                break;
+            case IDictionary<string, object> tip:
+                var (x, y) = Window.SlotPlace(to.Index);
+                Tooltip(Host.ToAs(tip), x, y, CharacterWindow.SlotSize, CharacterWindow.SlotSize);
+                break;
         }
-        else if (Window.TextTooltip(to) is var (text, x, y, width, height, align, stay))
-            TextTooltip(text, x, y, width, height, align, stay);
     }
 }

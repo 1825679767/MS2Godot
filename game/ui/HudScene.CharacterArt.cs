@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui;
@@ -37,19 +38,22 @@ public partial class HudScene
         characterArtBroken = true;
     }
 
+    /// <summary>The native character window: the one place that says which.</summary>
+    static INativeWindowHost NewCharacterWindow(MyInfoController c) => new CharacterWindowHost(c);
+
     /// <summary>The window over a character controller: the one the player chose, read at each open. <paramref name="picture"/> gives
     /// the figure's picture for its address, as the movie asks for it; <paramref name="again"/> opens the window anew when the
     /// native one turns out to lack a part.</summary>
     MovieDialog OpenCharacterMovie(MyInfoController c, Func<MovieDialog, string, Texture2D> picture, Action<MovieDialog> again)
     {
         var art = CharacterArt();
-        var native = art == null ? null : new CharacterWindowHost(c);
+        var native = art == null ? null : NewCharacterWindow(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (m.View == null) return m;
         m.View.ImageLookup = url => picture(m, url);
         if (native == null) return m;
         string figure = FormattableString.Invariant($"img://{m.Host.Id}:avatar/{CharacterWindow.AvatarWidth}/{CharacterWindow.AvatarHeight}");
-        m.View.ShowNative(new Native.CharacterCanvas(native, assets, art, m.View.ResolveImage, () => picture(m, figure), what =>
+        m.View.ShowNative(new Native.CharacterCanvas((CharacterWindowHost)native, assets, art, m.View.ResolveImage, () => picture(m, figure), what =>
         {
             RefuseCharacterArt(what);
             again(m);

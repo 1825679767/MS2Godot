@@ -297,9 +297,10 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         Rehover();
     }
 
-    void ICharacterWindow.SelectTab(int button) => Select(button);
+    void ICharacterWindow.SelectTab(int button) => PickTab(button);
 
-    void Select(int button)
+    /// <summary>Shows a tab; the one that is open is not reported again.</summary>
+    public void PickTab(int button)
     {
         if (button < 0 || button >= tabs.Length || button == SelectedTab) return;
         SelectedTab = button;
@@ -830,8 +831,27 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         DropBar();
         MouseMove(x, y);
         if (from.Part == CharacterSpot.None || hover != from) return;
-        if (from.Part <= CharacterSpot.Reset && !Enabled(from.Part)) return;
         switch (from.Part)
+        {
+            case <= CharacterSpot.Title: Press(from.Part); break;
+            case CharacterSpot.Tab: PickTab(from.Index); break;
+            case CharacterSpot.TitleRow: PickTitle(from.Index); break;
+            case CharacterSpot.StatPlus when !held: AddPoint(from.Index); break;
+            case CharacterSpot.Config when HoldsPressed(from.Index): Configure(from.Index); break;
+            case CharacterSpot.Slot when HoldsPressed(from.Index):
+                if (Second(ref lastClick, ref lastClickItem, ref clickAt, pressedSlot, pressedItem)) Use(pressedSlot, 0);
+                break;
+        }
+    }
+
+    // ---- what a click does, also without a mouse: each checks for itself whether it may
+
+    /// <summary>A press of one of the window's buttons, or of the title's, which opens and closes its list.</summary>
+    public void Press(CharacterSpot button)
+    {
+        if (button is < CharacterSpot.Close or > CharacterSpot.Title) return;
+        if (button != CharacterSpot.Title && !(Shown(button) && Enabled(button))) return;
+        switch (button)
         {
             case CharacterSpot.Close: CloseAsked?.Invoke(); break;
             case CharacterSpot.WebGuide: GuideAsked?.Invoke(); break;
@@ -844,23 +864,36 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
             case CharacterSpot.Wedding: Tell("onWedding"); break;
             case CharacterSpot.Reset: Tell("onResetStatPoint"); break;
             case CharacterSpot.Detail: ToggleWide(); break;
-            case CharacterSpot.Tab: Select(from.Index); break;
             case CharacterSpot.Title when titlesOn: if (TitlesOpen) CloseTitles(); else OpenTitles(); break;
-            case CharacterSpot.TitleRow when from.Index < titles.Length: PickTitle(from.Index); break;
-            case CharacterSpot.StatPlus when !held && points[from.Index].CanAdd: Report?.Invoke("onAddStatPoint", new object[] { from.Index + 1 }); break;
-            case CharacterSpot.Config when HoldsPressed(from.Index): Report?.Invoke("onConfig", new object[] { LookOf(from.Index).Gem }); break;
-            case CharacterSpot.Slot when HoldsPressed(from.Index):
-                if (Second(ref lastClick, ref lastClickItem, ref clickAt, pressedSlot, pressedItem)) Use(pressedSlot, 0);
-                break;
         }
+    }
+
+    /// <summary>Takes off what the slot holds (the movie's right click); the controller says what may come off.</summary>
+    public void TakeOff(int slot)
+    {
+        if ((uint)slot < (uint)slots.Length) Use(slots[slot].Binding, 1);
+    }
+
+    /// <summary>The settings of the badge in the slot, where it has some.</summary>
+    public void Configure(int slot)
+    {
+        if ((uint)slot < (uint)slots.Length && LookOf(slot) is { Config: true } look) Report?.Invoke("onConfig", new object[] { look.Gem });
+    }
+
+    /// <summary>Gives the stat of this row one point.</summary>
+    public void AddPoint(int row)
+    {
+        if ((uint)row < PointRows && points[row].CanAdd) Report?.Invoke("onAddStatPoint", new object[] { row + 1 });
     }
 
     static readonly object[] NoArguments = Array.Empty<object>();
     void Tell(string callback) => Report?.Invoke(callback, NoArguments);
     void Use(string slot, int button) => Report?.Invoke("notifySlotUse", new object[] { slot, button });
 
-    void PickTitle(int row)
+    /// <summary>Wears the title of this row of the list.</summary>
+    public void PickTitle(int row)
     {
+        if (!titlesOn || (uint)row >= (uint)titles.Length) return;
         CloseTitles();
         Rehover();
         if (row == SelectedTitle) return;
@@ -912,7 +945,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
             return;
         }
         if (slot == null || HitTest(x, y) is not { Part: CharacterSpot.Slot } h || slots[h.Index].Binding != slot || ItemAt(slot) != rightPressedItem) return;
-        if (!Second(ref lastRight, ref lastRightItem, ref rightAt, slot, rightPressedItem)) Use(slot, 1);
+        if (!Second(ref lastRight, ref lastRightItem, ref rightAt, slot, rightPressedItem)) TakeOff(h.Index);
     }
 
     /// <summary>The wheel moves the open title list or the stat list a row for each notch, times the scroll speed option, and zooms
@@ -930,27 +963,41 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     // ---- tooltips
 
-    /// <summary>The text a part explains itself with, where it stands, on which side the tooltip goes and how long it stays;
-    /// null for a part without one (a slot's comes from the controller).</summary>
-    public (string Text, double X, double Y, double Width, double Height, int Align, int StayMs)? TextTooltip(CharacterHit h)
+    /// <summary>The text a part explains itself with; null for a part without one (a slot's comes from the controller).</summary>
+    public string TooltipText(CharacterHit h) => h.Part switch
+    {
+        CharacterSpot.Tab => tabs[h.Index].Tooltip,
+        CharacterSpot.Picture => "$s_tooltip_myinfo_profile",
+        CharacterSpot.News => "$s_myinfo_my_news_tooltip",
+        CharacterSpot.Closet => "$s_tooltip_myinfo_closet",
+        CharacterSpot.Job => "$s_tooltip_myinfo_job",
+        CharacterSpot.Level => "$s_tooltip_myinfo_level",
+        CharacterSpot.Trophies => "$s_tooltip_myinfo_trophyPoint",
+        CharacterSpot.ItemLevel => itemLevel.Tooltip,
+        CharacterSpot.Attack => attack.Tooltip,
+        CharacterSpot.Defense => defense.Tooltip,
+        CharacterSpot.StatPoint or CharacterSpot.StatPlus => PointTooltip(h.Index),
+        CharacterSpot.PointsLeft => PointTooltip(-1),
+        _ => null,
+    };
+
+    /// <summary>The part a text tooltip stands at, on which side of it, and how long it stays.</summary>
+    public (double X, double Y, double Width, double Height, int Align, int StayMs) TooltipPlace(CharacterHit h)
     {
         switch (h.Part)
         {
-            case CharacterSpot.Tab: return Tip(tabs[h.Index].Tooltip, (TabX + h.Index * TabStep, TabY, TabWidth, TabHeight), TabTooltipAlign);
-            case CharacterSpot.Picture: return Tip("$s_tooltip_myinfo_profile", Box(h.Part), TabTooltipAlign);
-            case CharacterSpot.News: return Tip("$s_myinfo_my_news_tooltip", Box(h.Part), TabTooltipAlign);
-            case CharacterSpot.Closet: return Tip("$s_tooltip_myinfo_closet", Box(h.Part), TabTooltipAlign);
-            case CharacterSpot.Job: return Tip("$s_tooltip_myinfo_job", (JobX, JobY, JobWidth, LevelY - JobY), StatTooltipAlign);
-            case CharacterSpot.Level: return Tip("$s_tooltip_myinfo_level", (JobX, LevelY, JobWidth, 30), StatTooltipAlign);
-            case CharacterSpot.Trophies: return Tip("$s_tooltip_myinfo_trophyPoint", (TrophyX, TrophyY, TrophyRight - TrophyX, 26), TabTooltipAlign);
-            case CharacterSpot.ItemLevel: return Tip(itemLevel.Tooltip, (ScoreX, 270, ScoreWidth, 50), StatTooltipAlign, ScoreTooltipMs);
-            case CharacterSpot.Attack: return Tip(attack.Tooltip, (ScoreX, 329, ScoreWidth, 50), StatTooltipAlign, ScoreTooltipMs);
-            case CharacterSpot.Defense: return Tip(defense.Tooltip, (ScoreX, 386, ScoreWidth, 50), StatTooltipAlign, ScoreTooltipMs);
-            case CharacterSpot.StatPoint or CharacterSpot.StatPlus: return Tip(PointTooltip(h.Index), (PointX, PointY + h.Index * PointStep, ScoreWidth, PlusHeight), StatTooltipAlign);
-            case CharacterSpot.PointsLeft: return Tip(PointTooltip(-1), (LeftX, LeftY, LeftWidth, LeftHeight), StatTooltipAlign);
-            default: return null;
+            case CharacterSpot.Tab: return (TabX + h.Index * TabStep, TabY, TabWidth, TabHeight, TabTooltipAlign, TooltipMs);
+            case CharacterSpot.Job: return (JobX, JobY, JobWidth, LevelY - JobY, StatTooltipAlign, TooltipMs);
+            case CharacterSpot.Level: return (JobX, LevelY, JobWidth, 30, StatTooltipAlign, TooltipMs);
+            case CharacterSpot.Trophies: return (TrophyX, TrophyY, TrophyRight - TrophyX, 26, TabTooltipAlign, TooltipMs);
+            case CharacterSpot.ItemLevel: return (ScoreX, 270, ScoreWidth, 50, StatTooltipAlign, ScoreTooltipMs);
+            case CharacterSpot.Attack: return (ScoreX, 329, ScoreWidth, 50, StatTooltipAlign, ScoreTooltipMs);
+            case CharacterSpot.Defense: return (ScoreX, 386, ScoreWidth, 50, StatTooltipAlign, ScoreTooltipMs);
+            case CharacterSpot.StatPoint or CharacterSpot.StatPlus: return (PointX, PointY + h.Index * PointStep, ScoreWidth, PlusHeight, StatTooltipAlign, TooltipMs);
+            case CharacterSpot.PointsLeft: return (LeftX, LeftY, LeftWidth, LeftHeight, StatTooltipAlign, TooltipMs);
+            default:
+                var (x, y, width, height) = Box(h.Part);
+                return (x, y, width, height, TabTooltipAlign, TooltipMs);
         }
-        static (string, double, double, double, double, int, int)? Tip(string text, (double X, double Y, double Width, double Height) at, int align = 0, int stay = TooltipMs) =>
-            string.IsNullOrEmpty(text) ? null : (text, at.X, at.Y, at.Width, at.Height, align, stay);
     }
 }

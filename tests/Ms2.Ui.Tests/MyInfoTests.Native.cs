@@ -35,6 +35,24 @@ public partial class MyInfoTests
     }
 
     [Test, GameData]
+    public void ATooltipIsThereWithoutTheMouse()
+    {
+        Packs();
+        var (n, _, c, _) = LoadNative();
+        var w = n.Window;
+        int worn = Enumerable.Range(0, w.SlotCount).First(i => c.ItemIn(w.Binding(i)) != 0), empty = Enumerable.Range(0, w.SlotCount).First(i => c.ItemIn(w.Binding(i)) == 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(n.TooltipOf(new(CharacterSpot.Slot, worn)), Is.InstanceOf<IDictionary<string, object>>().And.Count.GreaterThan(0), "a worn item");
+            Assert.That(n.TooltipOf(new(CharacterSpot.Slot, empty)), Is.Null, "an empty slot");
+            Assert.That(n.TooltipOf(new(CharacterSpot.Slot, 99)), Is.Null, "no slot");
+            Assert.That(n.TooltipOf(new(CharacterSpot.Tab, 0)), Is.EqualTo(w.Tabs[0].Tooltip));
+            Assert.That(n.TooltipOf(new(CharacterSpot.StatPoint, 0)), Is.EqualTo(c.StatPointTooltipText(0)));
+            Assert.That(n.TooltipOf(new(CharacterSpot.Body)), Is.Null);
+        });
+    }
+
+    [Test, GameData]
     public void TheNativeWindowShowsWhatTheMovieShows()
     {
         Packs();
