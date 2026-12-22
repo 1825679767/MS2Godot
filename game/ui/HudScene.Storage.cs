@@ -110,28 +110,34 @@ public partial class HudScene
         ShowStoreWindow(c, live);
     }
 
-    /// <summary>The bank or object store window: its hooks and its movie, placed beside the inventory.</summary>
+    /// <summary>The bank or object store window of a session.</summary>
     void ShowStoreWindow(StoreDialogController c, Ms2Godot.Net.LiveSession live)
     {
-        if (storeMovie != null) { storeMovie.Host.Unload(); storeMovie.QueueFree(); storeMovie = null; }
         c.Sender = storageSender;
         c.Now = () => live.GameSession?.ServerTime ?? 0;
-        c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
-        c.ActionKeyDown = ActionKeyDown;
-        c.IsPreviewHudOn = () => itemPreviewHudOn;
-        c.PreviewItem = item => OpenItemPreview(item, 0);
-        c.ExpandPrice = () => hudModel.Tables.StoreExpandPrice1Row;
-        c.OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null;
         c.IsTalking = () => live.IsTalking();
         c.EndTalk = live.EndTalk;
         c.SelfId = () => live.CharacterId;
         c.AccountHasCharacter = live.AccountHasCharacter;
         c.SkinShareAllowed = () => live.TransferItemBound.Bound;   // FUN_140a6a0d0 (storeslot.cpp:441)
         c.LocalPlayerDead = () => live.Me is { Dead: true };
+        c.InventoryBag = () => live.Inventory;
+        ShowStoreWindow(c);
+    }
+
+    /// <summary>The window itself, with the hooks that need no session: its movie, placed beside the inventory.</summary>
+    void ShowStoreWindow(StoreDialogController c)
+    {
+        if (storeMovie != null) { storeMovie.Host.Unload(); storeMovie.QueueFree(); storeMovie = null; }
+        c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
+        c.ActionKeyDown = ActionKeyDown;
+        c.IsPreviewHudOn = () => itemPreviewHudOn;
+        c.PreviewItem = item => OpenItemPreview(item, 0);
+        c.ExpandPrice = () => hudModel.Tables.StoreExpandPrice1Row;
+        c.OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null;
         c.LinkItem = ChatLog.LinkItem;
         c.DestroySound = PlayDestroySound;
         c.WarningSound = key => FieldAudio.Instance?.PlayUi(key);
-        c.InventoryBag = () => live.Inventory;
         c.TabName = tab => inventory?.Tabs.FirstOrDefault(t => t.Tab == tab).Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "";
         c.InventoryWindowPos += _ =>
         {
