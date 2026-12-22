@@ -5812,13 +5812,15 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// UIUGCEventDispatcher::OnProfileImage(character id, key) to the HUD's listeners: the minimap (changePlayer with
-    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)) and the two character windows (the key).
+    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the saved sellers of the Meret Market and the
+    /// two character windows (the key).
     /// </summary>
     void ProfileImageReady(long characterId, string key)
     {
         var images = Ms2Godot.Net.ProfileImageService.Images;
         minimapSide?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         popupMenu?.OnProfileImage(characterId, images.ProfileImagePath(key, false));
+        meratMarket?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         myInfo?.OnProfileImage(characterId, key);
         pcInfo?.OnProfileImage(characterId, key);
     }

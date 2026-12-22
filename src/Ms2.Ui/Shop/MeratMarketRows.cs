@@ -159,16 +159,18 @@ public static class MeratMarketRows
         return row;
     }
 
-    /// <summary>BuildSellerRow (@0x1412ef5b0, uimeratmarketdialog.cpp:1648): one row of the bookmarked sellers list.</summary>
-    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption, UiModel model)
+    /// <summary>BuildSellerRow (@0x1412ef960, uimeratmarketdialog.cpp:1647): one row of the bookmarked sellers list. The movie knows a row by its
+    /// charSN: rows without one count as the same seller.</summary>
+    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption, UiModel model, Func<long, string, string> profileImagePath = null)
     {
         if (bm == null) return null;
+        string shown = model.ShownName(bm.Name);
         return new Dictionary<string, object>
         {
-            ["id"] = bm.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["name"] = model.ShownName(bm.Name),
-            ["url"] = bm.Url ?? "",
-            ["tooltip"] = tooltipCaption ?? "",
+            ["name"] = shown,
+            ["charSN"] = bm.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["tooltip"] = Ms2.Quest.ClientFormat.Format(tooltipCaption ?? "", shown),
+            ["imgpath"] = profileImagePath?.Invoke(bm.Id, bm.Url) ?? "",
         };
     }
 
