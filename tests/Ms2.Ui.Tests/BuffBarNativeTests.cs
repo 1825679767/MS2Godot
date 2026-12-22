@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
@@ -288,5 +289,74 @@ public partial class BuffBarGuardTests
         Take();
         Assert.That(marked, Is.Zero);
         Assert.That(strip.Dirty, Is.False);
+    }
+
+    static void Collect()
+    {
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+    }
+
+    // two buffs run, and the mouse has opened the tooltip of one; the objects stay in this frame
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static Bar Hovered(bool native)
+    {
+        var b = new Bar();
+        b.C.NativeBuffs = native;
+        b.Add(1, Ring(), 1000, 100000);
+        b.Add(2, Ring(debuff: true), 1000, 100000);
+        b.Run(30);
+        var (x, y) = ((AsDisplayObject)b.H.Child("m_effectManager")).LocalToGlobal(-375, 8);
+        b.P.MouseMove(x, y);
+        b.Run(1);
+        return b;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (WeakReference Strip, WeakReference Root) Replaced(Bar b)
+    {
+        var strip = b.C.BuffStrip;
+        var gone = (new WeakReference(strip), new WeakReference(strip.Root));
+        b.C.NativeBuffs = false;
+        b.P.MouseMove(3, 3);
+        b.Run(2);
+        return gone;
+    }
+
+    [Test]
+    [GameData]
+    public void AReplacedStripIsCollectedWhileTheBarRuns()
+    {
+        var b = Hovered(native: true);
+        var (strip, root) = Replaced(b);
+        Collect();
+        Assert.That((strip.IsAlive, root.IsAlive), Is.EqualTo((false, false)), "the strip, its object on the stage");
+        b.Run(1);
+        Assert.That(b.Buffs.Children, Has.Count.EqualTo(1), "the movie's icons are there");
+        GC.KeepAlive(b);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (MainPlayerInfoController C, AdditionalBuffList List, WeakReference Player, WeakReference Runtime, WeakReference Strip) Closed(bool native)
+    {
+        var b = Hovered(native);
+        var kept = (b.C, b.List, new WeakReference(b.P), new WeakReference(b.Rt0), new WeakReference(b.C.BuffStrip));
+        b.H.Unload();
+        b.H.Release();
+        // the test's own clocks hold the bar
+        b.C.TickMs = static () => 0;
+        b.List.ServerTick = static () => 0;
+        return kept;
+    }
+
+    [Test]
+    [GameData]
+    public void AClosedBarLetsGoOfItsPlayerWhileItsControllerIsKept([Values] bool native)
+    {
+        var (c, list, player, runtime, strip) = Closed(native);
+        Collect();
+        Assert.That((player.IsAlive, runtime.IsAlive, strip.IsAlive), Is.EqualTo((false, false, false)), "player, runtime, strip");
+        Assert.That(() => { list.ClearAll(); c.NativeBuffs = !native; c.UpdateEffects(); }, Throws.Nothing, "what still comes for the closed bar");
+        GC.KeepAlive(c);
+        GC.KeepAlive(list);
     }
 }

@@ -233,6 +233,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         pendingBuffs.Clear();
     }
 
+    /// <summary>vfunc_26 @0x1419ef330 (uimainplayerinfo.cpp:527-532): the effect manager goes with the movie, whose clips it holds
+    /// (the strip of the native icons too); so do the slots' objects.</summary>
+    protected internal override void OnUnload()
+    {
+        effects = null;
+        Array.Clear(slotObjects);
+    }
+
     bool nativeBuffs;
     /// <summary>Whether the engine draws the buff icons (ours) and not the movie. It may change while buffs run.</summary>
     public bool NativeBuffs
