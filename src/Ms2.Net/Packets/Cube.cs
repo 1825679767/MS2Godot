@@ -259,6 +259,7 @@ public sealed record ResponseCubeHousingGrade(bool Mine, long DayChangeTime, ush
         ushort grade = (ushort)r.ReadLong();
         long exp = r.ReadLong();
         int n = r.ReadInt();
+        if (n > r.Available / 4) throw new PacketLayoutException($"ResponseCube 0x27 count {n}");
         var grades = new int[Math.Max(n, 0)];
         for (int i = 0; i < n; i++) grades[i] = r.ReadInt();
         r.ExpectEnd("ResponseCube 0x27");

@@ -44,7 +44,7 @@ public sealed record ChannelLoadAnswer(IReadOnlyDictionary<int, int> Percent) {
     public static ChannelLoadAnswer Read(ByteReader r) {
         if (r.ReadByte() != (byte) ExtensionCommand.ChannelLoad) throw new InvalidDataException("not an extension ChannelLoad");
         int n = r.ReadUShort();
-        var percent = new Dictionary<int, int>(n);
+        var percent = new Dictionary<int, int>(r.Room(n, 3));
         for (int i = 0; i < n; i++) {
             int channel = r.ReadShort();
             percent[channel] = Math.Min((int) r.ReadByte(), 100);

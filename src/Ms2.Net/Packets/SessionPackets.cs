@@ -51,7 +51,7 @@ public abstract record RelocateWorldMessage(byte Mode)
             case 0:
             {
                 int count = r.ReadInt();
-                var list = new List<RelocateWorldEntry>(Math.Max(0, count));
+                var list = new List<RelocateWorldEntry>(r.Room(count, 6));
                 for (int i = 0; i < count; i++)
                     list.Add(new RelocateWorldEntry(r.ReadInt(), r.ReadUnicodeString()));
                 r.ExpectEnd("RelocateWorld 0");

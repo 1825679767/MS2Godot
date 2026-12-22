@@ -276,10 +276,10 @@ public sealed record ServerList(string EnvName, List<ServerListChannelEntry> Ser
         if (command == 0) { r.ExpectEnd("ServerList"); return new ServerList("", new List<ServerListChannelEntry>()); }
         if (command != 1) throw new InvalidDataException($"ServerList command {command}");
         int id = r.ReadInt(); string name = r.ReadUnicodeString(); r.ReadByte();
-        var addr = new (string, ushort)[r.ReadUShort()];
+        var addr = new (string, ushort)[r.CheckCount(r.ReadUShort(), 4, "ServerList address")];
         for (int j = 0; j < addr.Length; j++) addr[j] = (r.ReadUnicodeString(), r.ReadUShort());
         int traffic = r.ReadInt();
-        var ch = new ushort[r.ReadUShort()];
+        var ch = new ushort[r.CheckCount(r.ReadUShort(), 2, "ServerList channel")];
         for (int j = 0; j < ch.Length; j++) ch[j] = r.ReadUShort();
         r.ExpectEnd("ServerList");
         return new ServerList("", new List<ServerListChannelEntry> { new(id, name, 0, addr, traffic, ch) });
@@ -290,10 +290,10 @@ public sealed record ServerList(string EnvName, List<ServerListChannelEntry> Ser
         var list = new List<ServerListChannelEntry>();
         for (int i = 0; i < n; i++) {
             int id = r.ReadInt(); string name = r.ReadUnicodeString(); byte chars = r.ReadByte();
-            var addr = new (string, ushort)[r.ReadUShort()];
+            var addr = new (string, ushort)[r.CheckCount(r.ReadUShort(), 4, "ServerList address")];
             for (int j = 0; j < addr.Length; j++) addr[j] = (r.ReadUnicodeString(), r.ReadUShort());
             int traffic = r.ReadInt();
-            var ch = new ushort[r.ReadUShort()];
+            var ch = new ushort[r.CheckCount(r.ReadUShort(), 2, "ServerList channel")];
             for (int j = 0; j < ch.Length; j++) ch[j] = r.ReadUShort();
             list.Add(new ServerListChannelEntry(id, name, chars, addr, traffic, ch));
         }
