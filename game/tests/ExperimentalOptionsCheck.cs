@@ -615,6 +615,9 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control("camera_pad_sensitivity"), 50f);
         c.SetValue(Control("pad_dead_zone"), 30f);
         c.SetValue(Control("pad_rumble_strength"), 40f);
+        await To(o, TouchOptions.SizeKey);   // Controls / Touch
+        c.SetValue(Control(TouchOptions.SizeKey), 120f);
+        c.SetValue(Control(TouchOptions.OpacityKey), 60f);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
@@ -647,6 +650,9 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("camera_pad_sensitivity", (int?)System.MathF.Round(c.GetValue(Control("camera_pad_sensitivity")) ?? -1f), changed ? 50 : CameraSensitivity.DefaultPercent);
         Eq("pad_dead_zone", (int?)System.MathF.Round(c.GetValue(Control("pad_dead_zone")) ?? -1f), changed ? 30 : PadOptions.DeadZoneDefaultPercent);
         Eq("pad_rumble_strength", (int?)System.MathF.Round(c.GetValue(Control("pad_rumble_strength")) ?? -1f), changed ? 40 : PadOptions.RumbleDefaultPercent);
+        await To(o, TouchOptions.SizeKey);   // Controls / Touch
+        Eq(TouchOptions.SizeKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.SizeKey)) ?? -1f), changed ? 120 : TouchOptions.SizeDefault);
+        Eq(TouchOptions.OpacityKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.OpacityKey)) ?? -1f), changed ? 60 : TouchOptions.OpacityDefault);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
