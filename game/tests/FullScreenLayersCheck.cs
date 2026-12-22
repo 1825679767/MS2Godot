@@ -108,20 +108,31 @@ public partial class FullScreenLayersDriver : Node
         if (Wants("loading")) await LoadingScreen();
         if (Wants("login") || Wants("select"))
         {
+            UiScale.SetOptionScale(PlayedAt);      // as the game scene leaves it at a logout
             GameFlow.Start(GetTree());
             if (!await Until(() => GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 300)) { Fail("no login scene", ""); return; }
             await Frames(40);
+            EnteredAt("login", 1f);
             if (Wants("login")) await Sweep("login");
             if (Wants("select"))
             {
+                UiScale.SetOptionScale(PlayedAt);
                 UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
                 if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 300)) { Fail("no character select", ""); return; }
                 await Frames(40);
+                EnteredAt("select", 1f);
                 await Sweep("select");
                 Call(GetTree().CurrentScene, "OpenLoginNotice");
                 await Frames(40);
                 if (!Dialogs().Any(m => m.Host.Controller is LoginNoticeController)) Fail("no login notice", "");
                 await Sweep("login notice");
+                // another map loads the field again, the lobby stays entered: the size set in it stays
+                UiScale.SetOptionScale(PlayedAt);
+                var before = GetTree().CurrentScene;
+                Call(before, "CrossfadeReload");
+                if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true } s && s != before, 300)) { Fail("no character select after a map change", ""); return; }
+                await Frames(40);
+                EnteredAt("select, another map", PlayedAt);
             }
         }
         if (Wants("create"))
@@ -135,6 +146,17 @@ public partial class FullScreenLayersDriver : Node
             await Sweep("create, look");
         }
         if (Wants("load") || Wants("events") || Wants("hud")) await Hud();
+    }
+
+    /// <summary>The player's size in the game, still set when the login or the character select is entered.</summary>
+    const float PlayedAt = 1.2f;
+
+    /// <summary>The scene just entered runs at <paramref name="option"/> and its movies are laid out for it.</summary>
+    void EnteredAt(string scene, float option)
+    {
+        checks++;
+        if (UiScale.OptionScale != option) Fail($"{scene}: entered at another interface size", $"{UiScale.OptionScale:0.00}, should be {option:0.00}");
+        Movies(scene + ", entered", new(Root.Size, option, 100));
     }
 
     // ---- the loading screen ------------------------------------------------------------------------------------------
