@@ -176,7 +176,7 @@ public partial class HudScene
             // 0x15 OnProductSaleStateChanged -> OnProductStateChanged (meratmarketman.cpp:2379)
             stateChanged = p => { if (!c.IsClosed) c.OnProductStateChanged(p); };
             myShopLoaded = () => { if (!c.IsClosed) { c.RefreshMyShopPage(); c.InitMarketData(); } };
-            sellerHistory = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
+            sellerHistory = () => { if (!c.IsClosed) c.OnSellerHistory(); };
             sellerSettled = (id, res, amt) => { if (!c.IsClosed) c.OnSellerSettled(id, res, amt); };
             errorReceived = err => { if (!c.IsClosed) c.OnMarketError(err); };
             bmLoaded = () => { if (!c.IsClosed) c.UpdateSellerList(); };

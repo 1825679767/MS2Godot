@@ -841,20 +841,31 @@ public sealed partial class MeratMarketDialogController
         ShowData(box);
     }
 
+    /// <summary>meratmarketman.cpp:129-130: the sound of the settled sum's box (SetSound) and the system sound played with it.</summary>
+    public const string CalculateSound = "Market_Caculate", EndSaleSound = "PC_ugc_endsale";
+
+    /// <summary>PlaySystemSound(name, "") (@0x141276180).</summary>
+    public Action<string> PlaySystemSound = UiSound.PlayName;
+
     void OnClickCalculateSales(object[] args)
     {
         if (BlockedAction(0x23)) return;
         bool start = args.Length > 0 && Rt.ToBoolean(args[0]);
         if (start)
         {
-            long now = Buyer.ServerTime();
-            // CMeratMarketMan::FUN_140d54ac0 (meratmarketman.cpp:538-552): guard against double-click via SetSellerState(1).
-            if (Held.NextSettleable(now) is { } next && Held.SetSellerState(1))
-            {
-                Held.ResetSettledTotal();
-                SetCollectState(1, Held.SettleableAmount(now));
-                Send(new MeretMarketIdRequest(0x14, next.Id));
-            }
+            // the run belongs to the manager and outlives this dialog, so its hooks are the session's, not the page's
+            var send = Send; var show = ShowData; var time = Buyer.ServerTime; var play = PlaySystemSound;
+            if (Held.StartSettlement(new MeratHeldProducts.Settlement(time,
+                    id => send(new MeretMarketIdRequest(0x14, id)),
+                    total =>
+                    {
+                        var box = MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, "");
+                        box.Sound = CalculateSound;
+                        show(box);
+                        play?.Invoke(EndSaleSound);
+                    },
+                    () => show(MessageBoxQueue.Create(0, Common(0xa04), null, "")))))
+                SetCollectState(1, Held.SettleableAmount(time()));
         }
         else if (Held.SetSellerState(0))
         {
@@ -864,46 +875,24 @@ public sealed partial class MeratMarketDialogController
         }
     }
 
-    /// <summary>CMeratMarketMan::OnSellerSettled (@0x140d5d500, meratmarketman.cpp:2334-2360) and ShowSettlementResult
-    /// (@0x140d56840, :984-998): chains the next settled seller (mode 0x14) while collecting, or finishes and shows 0xa36.</summary>
-    public void OnSellerSettled(long id, int result, long amount)
-    {
-        long now = Buyer.ServerTime();
-        if (result == 0x3fa && Held.SellerState != 0)
-        {
-            if (Held.NextSettleable(now) is { } next)
-            {
-                SetCollectState(1, Held.SettleableAmount(now));
-                Send(new MeretMarketIdRequest(0x14, next.Id));
-                RefreshSellerInfo();
-                return;
-            }
-            long total = Held.SettledTotal;
-            Held.SetSellerState(0);
-            Held.ResetSettledTotal();
-            SetCollectState(0, 0);
-            if (total > 0) ShowData(MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, ""));
-            RefreshSellerInfo();
-            return;
-        }
-        Held.SetSellerState(0);
-        Held.ResetSettledTotal();
-        SetCollectState(0, 0);
-        RefreshSellerInfo();
-    }
+    /// <summary>My shop after an answered 0x14 (CMeratMarketMan::OnSellerSettled @0x140d5d500, meratmarketman.cpp:2334-2360): the
+    /// button follows the run's state (SetSellerState :955 tells the open market). The next request and the box of the sum are
+    /// <see cref="MeratHeldProducts"/>'s: they come with the market closed too.</summary>
+    public void OnSellerSettled(long id, int result, long amount) => ShowSettlementState();
 
-    /// <summary>CMeratMarketMan::HandleErrorByRequestKind (@0x140d5fea0, meratmarketman.cpp:2749-2757) and
-    /// ShowSettlementResult (@0x140d56840, :984-998): on kind 0x14, finishes the collect run, shows 0xa36 when
-    /// earlier sales in the run settled, shows 0xa04 (settle failed), and resets MyShop collect state for retry.</summary>
+    /// <summary>My shop after a refused 0x14 (HandleErrorByRequestKind @0x140d5fea0, meratmarketman.cpp:2749-2757); the boxes are
+    /// <see cref="MeratHeldProducts"/>'s.</summary>
     public void OnMarketError(MeratMarketError err)
     {
-        if (err is not { Kind: 0x14 }) return;
-        long total = Held.SettledTotal;
-        Held.SetSellerState(0);
-        Held.ResetSettledTotal();
-        SetCollectState(0, 0);
-        if (total > 0) ShowData(MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, ""));
-        ShowData(MessageBoxQueue.Create(0, Common(0xa04), null, ""));
+        if (err is { Kind: 0x14 }) ShowSettlementState();
+    }
+
+    /// <summary>My shop after OnSellerList (@0x140d5cf10, meratmarketman.cpp:2250), whose RecalcSalesSums ends a run.</summary>
+    public void OnSellerHistory() => ShowSettlementState();
+
+    void ShowSettlementState()
+    {
+        SetCollectState(Held.SellerState, Held.SellerState != 0 ? Held.SettleableAmount(Buyer.ServerTime()) : 0);
         RefreshSellerInfo();
     }
 
