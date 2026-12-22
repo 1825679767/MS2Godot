@@ -452,6 +452,11 @@ public partial class ExperimentalOptionsDriver : Node
 
     async System.Threading.Tasks.Task Close(string where, FrontEndOptions o)
     {
+        if (MessageBoxLayer.Instance?.Shown == true)   // the notice OK raises for a row that waits for a restart or the next map
+        {
+            Key(Godot.Key.Escape);
+            if (!await Until(() => MessageBoxLayer.Instance?.Shown != true, 60)) Fail($"{where}: Escape did not close the notice");
+        }
         Key(Godot.Key.Escape);
         await Frames(10);
         if (o.IsOpen && MessageBoxLayer.Instance?.Shown == true) Key(Godot.Key.Escape);   // the modified box: cancel
