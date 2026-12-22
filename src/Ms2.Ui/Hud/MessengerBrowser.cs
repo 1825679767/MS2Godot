@@ -206,6 +206,20 @@ public sealed class MessengerBrowser
     public ChatTimestampMode TimestampMode { get; set; }
     /// <summary>When enabled, right-clicking a chat line or player name offers a Copy entry (off by default).</summary>
     public bool CopyEnabled { get; set; }
+    /// <summary>Web addresses in players' chat lines are links that ask before they open (<see cref="ChatWebLinks"/>); set
+    /// through <see cref="SetWebLinks"/> so the kept lines follow.</summary>
+    public bool WebLinks { get; private set; } = true;
+
+    /// <summary>Turns <see cref="WebLinks"/> on or off and draws the kept player lines again with or without the links.</summary>
+    public void SetWebLinks(bool on)
+    {
+        if (WebLinks == on) return;
+        WebLinks = on;
+        RefreshStreamerMode();
+    }
+    /// <summary>The confirm box of the last clicked web address, shown, queued or answered: all chat windows ask one at a
+    /// time (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    internal MessageBoxData WebLinkBox;
     /// <summary>Plain text of the chat line at the last right-click that opened <see cref="OpenUserMenu"/>.</summary>
     public string LastMenuLineText { get; set; }
     /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
@@ -324,7 +338,8 @@ public sealed class MessengerBrowser
         }
     }
 
-    /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> state and redraws open chat windows.</summary>
+    /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> and <see cref="WebLinks"/> state and
+    /// redraws open chat windows.</summary>
     public void RefreshStreamerMode()
     {
         bool sm = IsStreamerMode;
@@ -1171,6 +1186,7 @@ public sealed class MessengerBrowser
             var c = new ChatHtml.Context
             {
                 Tables = t, LocalName = localName, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText, StreamerMode = streamer,
+                WebLinks = WebLinks,
             };
             uint fontSize = (uint)GlobalScreen.FontSize;      // now: a line drawn again after SetFontSize keeps the new size
             if (type == 0x19) return wed != null ? ChatHtml.WeddingLine(c, m, wed, text, fontSize) : "";

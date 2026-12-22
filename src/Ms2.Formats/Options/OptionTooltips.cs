@@ -87,6 +87,7 @@ public static class OptionTooltips
         ["chat_timestamp_seconds"] = "Adds seconds to chat timestamps.\n\n<FONT color='#FFD200' >Default: Off. Needs Chat timestamps.</FONT>",
         ["chat_copy"] = "Right-click a chat line or a name to copy it.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["chat_log_file"] = "Writes your chat to a text file on disk.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
+        ["chat_web_links"] = "Web addresses in chat can be clicked. A box shows the address and asks before your browser opens.\n\n<FONT color='#FFD200' >Default: On.</FONT>",
         ["alert_flash"] = "Flashes the taskbar when something needs you while the game is in the background.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["alert_desktop"] = "Shows a desktop notification when something needs you while the game is in the background.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["alert_whisper"] = "Alerts on whispers.\n\n<FONT color='#FFD200' >Default: On. Needs a taskbar or desktop alert.</FONT>",

@@ -34,6 +34,9 @@ public static class ChatHtml
         public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
         /// <summary>Streamer mode: masks sender names and hides whisper / guild chat text.</summary>
         public bool StreamerMode;
+        /// <summary>Web addresses in a player's chat text become links that ask before they open (<see cref="ChatWebLinks"/>;
+        /// our own addition, on by default in the settings; off draws the line as the client does).</summary>
+        public bool WebLinks;
         /// <summary>Optional local-time prefix on formatted chat lines (off by default, matching texttohtml.cpp).</summary>
         public ChatTimestampMode TimestampMode;
         /// <summary>Local time used when <see cref="TimestampMode"/> is enabled (defaults to <see cref="DateTime.Now"/>).</summary>
@@ -60,6 +63,7 @@ public static class ChatHtml
         string linkName = PlayerText.Attribute(rawName);
         string name = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(rawName, me, c.StreamerMode));
         text = Ms2.Formats.Options.StreamerMode.ChatText(m.Type, text, c.StreamerMode);
+        if (c.WebLinks && !m.Common && PlayerText.IsPlayerChatType(m.Type)) text = ChatWebLinks.Linkify(text);
         string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string img = HasImage(t, m) ? ClientFormat.Format(t.Common("s_html_chat_img"), IconReturn) : "";

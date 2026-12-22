@@ -1257,6 +1257,8 @@ public static class ExperimentalOptionPage
                 "Right-click chat lines or names to copy. Applies at once."),
             B("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
+            B("chat_web_links", "m_chatWebLinks", "Clickable web links",
+                "Chat URLs ask before opening. Applies at once.", def: true),
         }),
         (OwnOptionTab.Notifications, "Notifications", new[]
         {
