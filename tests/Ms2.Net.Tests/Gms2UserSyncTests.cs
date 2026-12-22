@@ -41,6 +41,23 @@ public class Gms2UserSyncTests {
         Assert.That(RpsSyncTail.TryRead(new RpsSyncTail(1, -1, -1, "").ToBytes(), out var none) && none.Card == -1 && none.Action == "", Is.True);
     }
 
+    // StateSkillData::vfunc_1 (state.cpp:2058-2063): the skill id and level of a climb (29) and a swim dash (28). The KMS flags
+    // are bits 0 and 2, the GMS2 record's bit 0 covers both.
+    [TestCase((byte) 29, 20000011, (short) 1, false)]
+    [TestCase((byte) 28, 20000022, (short) 3, false)]
+    [TestCase((byte) 29, 20000011, (short) 1, true)]
+    [TestCase((byte) 28, 20000022, (short) 3, true)]
+    public void AClimbAndASwimDashRecordCarryTheirSkillAndLevel(byte state, int skill, short level, bool gms2) {
+        var profile = gms2 ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
+        var o = new UserSyncOut { SyncNumber = 1, ServerTick = 10, ClientTick = 10 };
+        o.Records.Add((new StateSync { State = state, SubState = 0x56, SyncNumber = 4, Flags = StateSync.Flag.Flag1 | StateSync.Flag.Flag3, Flag1Value = skill, Flag3Value = level }, 10));
+        var w = new ByteWriter(); o.Write(w, profile);
+        var bytes = w.ToArray();
+        if (gms2) Assert.That(bytes[10..19], Is.EqualTo(new[] { state, (byte) 0x56, (byte) 1 }.Concat(BitConverter.GetBytes(skill)).Concat(BitConverter.GetBytes(level))));
+        var back = UserSyncOut.Read(new ByteReader(bytes), profile).Records[0].Record;
+        Assert.That((back.State, (byte) back.Flags, back.Flag1Value, back.Flag3Value, back.SyncNumber), Is.EqualTo((state, (byte) (gms2 ? 1 : 5), skill, level, 4)));
+    }
+
     [Test] public void AnExplicitRecordServerTimeIsWrittenAsItIs() {
         var o = new UserSyncOut { SyncNumber = 3, ServerTick = 100, ClientTick = 200 };
         o.Records.Add((new StateSync { State = 1, Gms2ServerTick = 77 }, 150));

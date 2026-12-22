@@ -518,7 +518,7 @@ public partial class FieldContents : Node3D
         carried = default;
         if (Travel.Pending == null) return false;
         var root = any.GetTree().Root;
-        var overlay = new CanvasLayer { Layer = 100, Name = "Loading" };
+        var overlay = new CanvasLayer { Layer = UiCanvasOrder.LoadingCover, Name = "Loading" };
         // the root is busy while the scene that holds the field enters it: the layer goes in at the end of this frame's
         // process, before the frame is drawn (the field waits a frame for it)
         root.CallDeferred(Node.MethodName.AddChild, overlay);
@@ -610,7 +610,7 @@ public partial class FieldContents : Node3D
             return loading != null;
         }
         carried = default;
-        overlay = new CanvasLayer { Layer = 100, Name = "Loading" };
+        overlay = new CanvasLayer { Layer = UiCanvasOrder.LoadingCover, Name = "Loading" };
         AddChild(overlay);
         try
         {
@@ -973,10 +973,10 @@ public partial class FieldContents : Node3D
             return;
         }
         if (shotDir != null) { RunSteps((float)delta); return; }
-        if (Ms2.Ui.FieldMoveCover.Up)
+        if (Ms2.Ui.InputBlock.SceneHeld)
         {
             actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
-            return;     // no interaction under a move's loading screen
+            return;     // no interaction under a move's loading screen or without a connection
         }
         // the action key reads nothing while a text field has the focus: the key table runs no action key then
         // (CKeyTable::FUN_141431fc0) and the actions test the move gate themselves (Unk_PCMove::FUN_141683ef0 in
@@ -1111,7 +1111,7 @@ public partial class FieldContents : Node3D
     /// (Unk_ActionKeyManager::ActivateCurrentAction) as the key does.</summary>
     public void ActivateCurrentAction()
     {
-        if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive) return;
+        if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
         bool cubeMode = Ms2Godot.Net.LiveSession.Instance is { } cs && cs.CubeCraft.InCubeMode;
         RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode, fromKey: false, pressed: true);
     }

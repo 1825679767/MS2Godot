@@ -156,6 +156,8 @@ public sealed class TreeWateringState : ICastingEventListener
     public TreeWateringState(ITreeWateringHost host) { this.host = host; }
 
     public int Kind { get; private set; }
+    /// <summary>StateTreeWateringData's animation, which its vfunc_1 writes as the record's m_str70.</summary>
+    public string Animation { get; private set; } = "";
     /// <summary>m_n48: the bar finished.</summary>
     public bool CastDone { get; private set; }
     public bool Finished { get; private set; } = true;
@@ -179,6 +181,7 @@ public sealed class TreeWateringState : ICastingEventListener
     public void Begin(int kind, int durationMs, string animation)
     {
         Kind = kind;
+        Animation = animation ?? "";
         CastDone = false;
         Sent = false;
         Finished = false;

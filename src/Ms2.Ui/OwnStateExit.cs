@@ -319,9 +319,10 @@ public sealed class OwnStateExit
     /// own pc's chat balloon is active (PCBase+0xaa8, GetChatBalloonEntity, pc.cpp:1586-1590; UIHudEntity::Entity m_4c,
     /// FUN_140f48d40), else vfunc_123(0x2f) LISTEN_IDLE. Both without bForce, so a frame asking for the one playing keeps it.</summary>
     public const string TalkIdleAction = "TALK_IDLE", ListenIdleAction = "LISTEN_IDLE";
-    /// <summary>StateTalk's m_n10: 0x47 TALK_UP plays, 0x48 the talk or listen idle, 0x49 IDLE (no talk animation).</summary>
-    public const int TalkPhaseUp = 0x47, TalkPhaseIdle = 0x48, TalkPhaseNone = 0x49;
-    /// <summary>The action StateTalk's phase 0x48 plays: TALK_IDLE with the own chat balloon active, else LISTEN_IDLE.</summary>
+    /// <summary>StateTalk's m_n10: 0x47 TALK_UP plays, 0x48 the talk or listen idle, 0x49 IDLE (no talk animation), 0x4a and
+    /// 0x4b the talk or listen idle with the enchant result's effect (<see cref="SelectTalkBranch"/>).</summary>
+    public const int TalkPhaseUp = 0x47, TalkPhaseIdle = 0x48, TalkPhaseNone = 0x49, TalkPhaseSuccess = 0x4a, TalkPhaseFail = 0x4b;
+    /// <summary>The action StateTalk's phases 0x48, 0x4a and 0x4b play: TALK_IDLE with the own chat balloon active, else LISTEN_IDLE.</summary>
     public static string TalkIdleOf(bool ownBalloonActive) => ownBalloonActive ? TalkIdleAction : ListenIdleAction;
     /// <summary>
     /// StateTalk::vfunc_4 (statetalk.cpp:101-137): bTalk, UITalkManager::GetTalkNpc() (the npc of the open talk,
@@ -339,6 +340,14 @@ public sealed class OwnStateExit
     public Func<string, double?> ActionLength;
     /// <summary>StateTalk's phase (m_n10), 0 outside StateTalk.</summary>
     public int TalkPhase { get; private set; }
+    /// <summary>StateTalk::SelectDialogueBranch (@0x1417fca60, statetalk.cpp:233-247) with the enchant dialog's result: 1 the
+    /// success phase, 2 and 3 the failure phase, any other the idle, from every phase. Nothing outside StateTalk.</summary>
+    public void SelectTalkBranch(int result)
+    {
+        if (State != 0x16) return;
+        TalkPhase = result switch { 1 => TalkPhaseSuccess, 2 or 3 => TalkPhaseFail, _ => TalkPhaseIdle };
+        Left = -1;
+    }
     /// <summary>StateTalk was left or hit with the own pc (vfunc_5, vfunc_6, statetalk.cpp:142-150, 202-206): the caller sends
     /// NpcTalk 0 when a talk is open (UITalkManager::GetTalking, SendNpcTalkMode0), once.</summary>
     public bool TalkEnds { get; private set; }
@@ -659,9 +668,8 @@ public sealed class OwnStateExit
 
     /// <summary>
     /// StateTalk's frame: EndOfSequence (statetalk.cpp:215-222) moves 0x47 to 0x48 when TALK_UP's sequence ends; vfunc_9
-    /// (162-178) in 0x48 asks for TALK_IDLE or LISTEN_IDLE each frame, which starts only when it is not the one playing.
-    /// STILL-OPEN: the phases 0x4a and 0x4b of SelectDialogueBranch (only the enchant dialog's, uiitemenchantdialog.cpp:863)
-    /// and their CommonResource effects (vfunc_9, 179-197).
+    /// (162-178) in every phase but 0x47 and 0x49 (FUN_1417fca20) asks for TALK_IDLE or LISTEN_IDLE each frame, which starts
+    /// only when it is not the one playing. The effects of 0x4a and 0x4b (vfunc_9, 179-197) are the caller's.
     /// </summary>
     void AdvanceTalk(double dt)
     {
@@ -673,7 +681,7 @@ public sealed class OwnStateExit
             Left = -1;
             TalkPhase = TalkPhaseIdle;
         }
-        if (TalkPhase != TalkPhaseIdle) return;
+        if (TalkPhase is TalkPhaseUp or TalkPhaseNone) return;
         string a = TalkIdleOf(OwnBalloonActive());
         if (a != Played) Play(a, true, true);
     }

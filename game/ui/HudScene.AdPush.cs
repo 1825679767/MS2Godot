@@ -167,7 +167,7 @@ public partial class HudScene
             IsStarPointEventActive = () => hudModel.Player.StarPointEvent,
             EmptySlotCount = bag => live.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live.Inventory?.TabOfItem(id) ?? -1,
-            InventoryTabName = bag => inventory?.Tabs.FirstOrDefault(x => x.Tab == bag).Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "",
+            InventoryTabName = InventoryTabName,
             Notice = SystemNoticeText,
             ShowMessageBox = text => MessageBoxQueue.Show(MessageBoxQueue.Create(0, text, null, "")),
             ShowLackMerat = () => SmartPushNotices.ShowLackMeratAsk(),

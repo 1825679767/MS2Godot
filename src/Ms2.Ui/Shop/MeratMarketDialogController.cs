@@ -1151,7 +1151,7 @@ public sealed partial class MeratMarketDialogController : UiController
     void AddGenderJob(List<(string, object)> data, bool mine)
     {
         int gender = mine ? PlayerGender() : 2;
-        data.Add(("genderData", Host.Obj(("male", 0), ("female", 1), ("all", 2), ("selected", gender))));
+        data.Add(("genderData", Host.Obj(("male", 0), ("female", 1), ("all", 2), ("selectGender", gender))));
         int job = mine ? PlayerJob() : 200;
         var list = new List<object> { Host.Obj(("label", "$s_blackmarket_dropdown_joball"), ("jobCode", 200)) };
         int selected = 0;

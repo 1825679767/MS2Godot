@@ -25,7 +25,11 @@ public sealed record SettingsArchiveSummary(
     bool HasGameOptionXml,
     int KeybindCount,
     IReadOnlyList<string> AccountFiles,
-    IReadOnlyList<string> CharacterFiles);
+    IReadOnlyList<string> CharacterFiles)
+{
+    /// <summary>The string key of <see cref="Error"/> when the player's language has a text for it, else null.</summary>
+    public string ErrorKey { get; init; }
+}
 
 /// <summary>Inputs for exporting settings, keybinds, options and optional per-character layout files.</summary>
 public sealed record SettingsExportOptions(
@@ -419,6 +423,7 @@ public static class SettingsArchive
             return Invalid("No source path provided.");
         try
         {
+            if (IsForeign(sourcePath)) return Invalid(NotOursText) with { ErrorKey = NotOursKey };
             var payload = ReadSource(sourcePath, out string error);
             if (error != null) return Invalid(error);
             return ValidateAndSummarize(payload, out _);
@@ -444,6 +449,7 @@ public static class SettingsArchive
             throw new ArgumentException("Backup directory path is required.", nameof(options));
 
         // Phase 1: Read and strictly validate the entire archive BEFORE touching any file on disk.
+        if (IsForeign(sourcePath)) throw new InvalidDataException(NotOursText);
         var payload = ReadSource(sourcePath, out string error);
         if (error != null) throw new InvalidDataException(error);
         var summary = ValidateAndSummarize(payload, out var importedKeybinds);
@@ -873,6 +879,28 @@ public static class SettingsArchive
         return candidate;
     }
 
+    /// <summary>The text for a zip or folder that is not a settings archive of ours, like an original client's Config folder.</summary>
+    public const string NotOursKey = "$s_ms2godot_settings_not_ours";
+
+    static string NotOursText => Ms2.Formats.World.GameStrings.OwnFlashText[NotOursKey];
+
+    // A zip or folder without our manifest was not exported here: its files are not looked at one by one, so the player reads
+    // that and not the name of the first file we do not know. A zip whose entries leave the folder stays with ReadSource, which
+    // names the unsafe entry; one that is missing or does not open does too.
+    static bool IsForeign(string sourcePath)
+    {
+        if (Directory.Exists(sourcePath))
+            return !Directory.EnumerateFiles(sourcePath).Any(f => IsManifest(Path.GetFileName(f)));
+        if (!File.Exists(sourcePath)) return false;
+        using var zip = ZipFile.OpenRead(sourcePath);
+        return !zip.Entries.Any(e => IsManifest(e.FullName) || LeavesFolder(e.FullName.Replace('\\', '/')));
+    }
+
+    static bool IsManifest(string name) => string.Equals(name, ManifestFileName, StringComparison.OrdinalIgnoreCase);
+
+    static bool LeavesFolder(string p) =>
+        p.StartsWith('/') || p.Contains("..", StringComparison.Ordinal) || p.Contains(':', StringComparison.Ordinal);
+
     static Dictionary<string, byte[]> ReadSource(string sourcePath, out string error)
     {
         error = null;
@@ -1133,10 +1161,9 @@ public static class SettingsArchive
         normalized = null;
         if (string.IsNullOrWhiteSpace(rawPath)) return false;
         string p = rawPath.Replace('\\', '/');
-        if (p.StartsWith('/') || p.Contains("..", StringComparison.Ordinal) || p.Contains(':', StringComparison.Ordinal))
-            return false;
+        if (LeavesFolder(p)) return false;
 
-        if (string.Equals(p, ManifestFileName, StringComparison.OrdinalIgnoreCase)) { normalized = ManifestFileName; return true; }
+        if (IsManifest(p)) { normalized = ManifestFileName; return true; }
         if (string.Equals(p, SettingsCfgEntry, StringComparison.OrdinalIgnoreCase)) { normalized = SettingsCfgEntry; return true; }
         if (string.Equals(p, GameOptionXmlEntry, StringComparison.OrdinalIgnoreCase)) { normalized = GameOptionXmlEntry; return true; }
         if (string.Equals(p, KeybindsXmlEntry, StringComparison.OrdinalIgnoreCase)) { normalized = KeybindsXmlEntry; return true; }

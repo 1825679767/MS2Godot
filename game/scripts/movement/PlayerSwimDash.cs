@@ -17,6 +17,7 @@ namespace Ms2Godot;
 public partial class Player
 {
     int swimDashSkill;        // StateMoveSkill m_spData->m_nSkill
+    short swimDashLevel = 1;  // m_spData->m_nLevel, the cast's skill level
     long swimDashEp;          // m_spRec->m_nEp, the level's EP (FUN_1417df430)
     MoveSkillCheck moveCheck; // m_tick and FUN_1417df6a0
     static readonly Func<long> hudEp = () => Ui.StubHudData.Instance.EpCurrent;
@@ -44,10 +45,11 @@ public partial class Player
     /// the data, m_tick.Init), the dash effect (FUN_1417fbec0) and SendRequestCube (stateswimdash.cpp:92-99). The caller has
     /// passed MyPC::FUN_141527650's 0x1c gate (in StateSwim, mypc.cpp:1946-1948).
     /// </summary>
-    public void StartSwimDash(int skill, long ep)
+    public void StartSwimDash(int skill, long ep, short level = 1)
     {
         Enter(MoveState.SwimDash);
         swimDashSkill = skill;
+        swimDashLevel = level;
         swimDashEp = ep;
         moveCheck.Init();
         SwimDashEffectStart?.Invoke();

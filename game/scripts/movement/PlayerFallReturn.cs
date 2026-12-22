@@ -66,7 +66,7 @@ public partial class Player
         public int HoldId; public string HoldNode;   // StateHoldData::vfunc_1: m_n90 and m_str98
         public string MarkerName; public Vector3 MarkerOffset;   // m_str88 / m_pos78: the marker the feet stand by and the offset from it
         public int GrabId; public string GrabNode;   // StateDataGrabTarget::vfunc_1: m_n64 and m_str70; StateFishingData::vfunc_1: m_str70 = rod id
-        public int GlideSkill, GlideId; public short GlideLevel;   // StateGlideData::vfunc_1: m_n64, m_n68 and m_n6c
+        public int MoveSkill, GlideId; public short MoveSkillLevel;   // StateSkillData::vfunc_1: m_n64 and m_n6c; StateGlideData::vfunc_1 adds m_n68
         public int Emotion;                          // StateEmotionData / StateEmotionIdleData::vfunc_1: m_n64
         public byte[] CoupleTail; public int CoupleAni;   // StateSyncObjectCoupleEmotion / RpsSyncTail / StateSyncObjectWeddingEmotion tail
         public bool WeddingUseTable; public uint WeddingCode;   // StateWeddingEmotion::vfunc_22: m_bB8 and m_nC0
@@ -83,7 +83,7 @@ public partial class Player
     }
 
     /// <summary>A state the own move model keeps on the idle body while the session runs it: StateInteraction (0x19), StateCashCall
-    /// (0x2a) or StateHomeConvenient (0x36). <see cref="Id"/> is the record's state, <see cref="Sub"/> its m_n10, <see cref="Data"/> and
+    /// (0x2a), StateHomeConvenient (0x36), StateTaxiCall (0x25) or one of <see cref="Ms2.Ui.OwnIdleRecord"/>. <see cref="Id"/> is the record's state, <see cref="Sub"/> its m_n10, <see cref="Data"/> and
     /// <see cref="Text"/> the record's m_n64 and m_str70 as the state data's vfunc_1 writes them (StateInteractData @0x1417d0cb0: the
     /// row and the animation; StateCashCallData @0x141022aa0 / StateHomeConvenientData @0x140ddcf90: the kind as text). Id 0: none.</summary>
     public struct IdleStateRecord
@@ -91,6 +91,8 @@ public partial class Player
         public byte Id, Sub;
         public int Data;
         public string Text;
+
+        public static IdleStateRecord Of(in Ms2.Ui.OwnIdleRecord r) => new() { Id = r.Id, Sub = r.Sub, Data = r.Data, Text = r.Text };
     }
 
     /// <summary>The session's state on the idle body (<see cref="IdleStateRecord"/>), set every frame; read when a record is made,
@@ -342,9 +344,16 @@ public partial class Player
             // carries the record's m_nB0 / m_strB8 as m_n90 / m_str98, the hold's fields
             if (skillNow && rec.Sub == 0x3b) { rec.HoldId = skillAttachId; rec.HoldNode = skillAttachNode; }
             rec.GrabId = 0; rec.GrabNode = null;
-            // StateGlideData::vfunc_1 (state.cpp:2082-2086, after StateSkillData::vfunc_1 :2058-2063): the skill, glide id, level
-            rec.GlideSkill = 0; rec.GlideId = 0; rec.GlideLevel = 0;
-            if (!skillNow && State == MoveState.Glide) { rec.GlideSkill = GlideSkill; rec.GlideId = GlideRowId; rec.GlideLevel = GlideLevel; }
+            // StateMoveSkill::vfunc_27 (@0x1417beea0, state.cpp:1604-1608) has the state data write the record: StateSkillData::vfunc_1
+            // (@0x1417c1040, :2058-2063) the skill and its level for a climb and a swim dash, StateGlideData::vfunc_1 (:2082-2086)
+            // the glide id too
+            rec.MoveSkill = 0; rec.GlideId = 0; rec.MoveSkillLevel = 0;
+            if (!skillNow)
+            {
+                if (State == MoveState.Glide) { rec.MoveSkill = GlideSkill; rec.GlideId = GlideRowId; rec.MoveSkillLevel = GlideLevel; }
+                else if (State == MoveState.Climb) { rec.MoveSkill = climbSkill; rec.MoveSkillLevel = climbLevel; }
+                else if (State == MoveState.SwimDash) { rec.MoveSkill = swimDashSkill; rec.MoveSkillLevel = swimDashLevel; }
+            }
             // StateDataGrabTarget::vfunc_1 (statedatagrabtarget.cpp:54-59): m_n64 the grabber, m_str70 its node
             if (!skillNow && State == MoveState.Grab) { rec.GrabId = grabTargetId; rec.GrabNode = grabNode; }
             // StateFishingData::vfunc_1 (@0x140dda310, statefishingdata.cpp:167-171): m_str70 is the rod item id
@@ -571,12 +580,12 @@ public partial class Player
             rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation;
             rec.AnimationName = q.BannerAnim;
         }
-        if (!q.Skill && q.State == MoveState.Glide)
+        if (!q.Skill && q.State is MoveState.Glide or MoveState.Climb or MoveState.SwimDash)
         {
             // FUN_140836250: bit 0 for m_n64 (the skill), bit 1 for m_n68 (the glide id), bit 2 for m_n6c (the level), each non-zero
-            if (q.GlideSkill != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.GlideSkill; }
+            if (q.MoveSkill != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.MoveSkill; }
             if (q.GlideId != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag2; rec.Flag2Value = q.GlideId; }
-            if (q.GlideLevel != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag3; rec.Flag3Value = q.GlideLevel; }
+            if (q.MoveSkillLevel != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag3; rec.Flag3Value = q.MoveSkillLevel; }
         }
         if (!q.Skill && q.State == MoveState.Observer && q.ObserverTarget != 0)
         {

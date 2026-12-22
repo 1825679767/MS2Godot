@@ -647,6 +647,30 @@ public class ItemEnchantDialogTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>OnEnchant's UpdateTalkState (@0x1419c0440, uiitemenchantdialog.cpp:648-705): the talk state after the ophelia send
+    /// and behind the protector's and the payback's box; none in the peachy mode, without the item or with a refund to ask.</summary>
+    [GameData]
+    [Test]
+    public void AnAskedEnchantTellsTheTalkStateExceptInThePeachyMode()
+    {
+        List<int> Ask(byte mode, Action<Rig> setUp)
+        {
+            var r = new Rig(mode);
+            var told = new List<int>();
+            r.C.TalkBranch += told.Add;
+            setUp(r);
+            told.Clear();
+            Assert.That(r.C.OnCallback("onenchant", new object[0]), Is.True);
+            return told;
+        }
+        Assert.That(Ask(1, r => { r.Add(5); r.Select(5, r.Info(5)); }), Is.EqualTo(new[] { 0 }), "sent");
+        Assert.That(Ask(1, r => { r.Add(5); r.Select(5, r.Info(5, rates: new EnchantRates(40, 0, 25, 5, 2))); }), Is.EqualTo(new[] { 0 }), "the protector's box");
+        Assert.That(Ask(1, r => { r.Add(5, 1, 3); r.Select(5, r.Info(5)); }), Is.EqualTo(new[] { 0 }), "the payback's box");
+        Assert.That(Ask(1, _ => { }), Is.Empty, "no item");
+        Assert.That(Ask(1, r => { r.Add(5); r.Select(5, r.Info(5)); var e = r.Inv[5].Record.Enchant; e.Charge = 3; e.Version = 0; }), Is.Empty, "a refund to ask");
+        Assert.That(Ask(2, r => { r.Add(5); r.Select(5, r.Info(5)); }), Is.Empty, "the peachy mode");
+    }
+
     /// <summary>
     /// A failure with a reward (FUN_1419c90b0, uiitemenchantdialog.cpp:1943-1956): the item (count clamped) and the merat go to
     /// the talk dialog's reward page (ShowRewardPage, uitalkcinematic.cpp:365: "modifyReward" with title common 0x956, meso 0,

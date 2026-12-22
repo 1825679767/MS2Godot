@@ -60,7 +60,9 @@ public partial class MeratMarketDialogTests
         var music = Blueprint(9);
         music.Ugc.CategoryId = 401;
         music.Ugc.Music = new MeratMusicNote(5, 61000, 3, "writer", "title", "", 0, 0, 0, "");
-        foreach (var p in new[] { plain, music })
+        var design = Blueprint(10);            // a hat design: the block is on the wire, the item is no blueprint
+        design.Ugc.ItemId = 11300001;
+        foreach (var p in new[] { plain, music, design })
             Assert.That(r.C.ProductRow(p).Keys, Has.None.StartsWith("funcClick"), p.Ugc.Uid.ToString());
     }
 

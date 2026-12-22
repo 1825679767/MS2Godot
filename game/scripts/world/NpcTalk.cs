@@ -1427,7 +1427,7 @@ public sealed partial class NpcTalk : Node
     /// input).</summary>
     public bool ChoiceKey(InputEventKey k)
     {
-        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up || !KeysOpen(false)) return false;
+        if (window == null || side == null || Ms2.Ui.InputBlock.SceneHeld || !KeysOpen(false)) return false;
         int n = ChoiceNumberOf(k);
         return n != 0 && side.ChoiceKey(n);
     }
@@ -1436,7 +1436,7 @@ public sealed partial class NpcTalk : Node
     /// the choice focus (the key is taken, as vfunc_13's non-zero return).</summary>
     public bool PadKey(int id, Ms2.Ui.KeyTable keys)
     {
-        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up) return false;
+        if (window == null || side == null || Ms2.Ui.InputBlock.SceneHeld) return false;
         if (TalkCinematicController.PadKeyOf(id, keys) is not { } k) return false;
         side.Key(k);
         return true;
@@ -1453,7 +1453,7 @@ public sealed partial class NpcTalk : Node
 
     public override void _Input(InputEvent e)
     {
-        if (Ms2.Ui.FieldMoveCover.Up) return;       // the talk ended at the move; the next field's has not begun
+        if (Ms2.Ui.InputBlock.SceneHeld) return;       // the talk ended at the move, the next field's has not begun; or no connection to answer on
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) PopupKey(PopupNpcTalkController.PopupKey.Escape);
         if (window == null || side == null) return;
         if (e is not InputEventKey { Pressed: true } k) return;
@@ -1481,7 +1481,7 @@ public sealed partial class NpcTalk : Node
         if (!Settings.TalkFast) { window.FrameSpeed = 1; side.ReleaseHold(); return; }
         window.FrameSpeed = side.FrameSpeed;
         bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
-            Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.FieldMoveCover.Up,
+            Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.InputBlock.SceneHeld,
             MoveInput.ActionDown(Ms2.Ui.KeyTable.InteractAction) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(Ms2.Ui.KeyTable.InteractAction));
         side.Hold(down, Ms2Godot.GameClock.Real(delta));
     }
