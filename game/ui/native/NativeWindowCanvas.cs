@@ -68,6 +68,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>Draws one of the shown slots, and what it shows (<see cref="DrawSlotLook"/>).</summary>
     protected virtual void DrawSlot(int shown) { }
     protected virtual BagSlotLook ShownLook(int shown) => null;
+    /// <summary>The light over the slot under the mouse.</summary>
+    protected virtual string SlotLight => SlotOver;
     /// <summary>What an object of the host's display tree shows beside the window and the dragged item.</summary>
     protected virtual Node2D OwnContentOf(AsDisplayObject o) => null;
     /// <summary>The slot whose item is dragged, as it looks.</summary>
@@ -198,7 +200,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (glowFrame >= 0)
         {
             glowTime += delta;
-            int last = pics.Timeline(SlotOver).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
+            int last = pics.Timeline(SlotLight).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
             if (f != glowFrame) DrawGlow(f);
             if (f >= last) glowFrame = -1;   // it stays as it is
         }
@@ -220,6 +222,44 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
         text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
+
+    /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
+    /// <paramref name="middle"/>: halfway down its field.</summary>
+    protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    {
+        float width = TextWidth(t, s), size = width <= room ? 1 : room / width;
+        if (middle) t = Middle(t, size);
+        if (size == 1) { DrawText(l, t, s, at, color); return; }
+        var style = StyleOf(t);
+        text.Draw(l.Id, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>The field moved so that its one line, drawn <paramref name="size"/> times as large, stands halfway down it
+    /// (TextFieldEx.setVerticalAlign "center").</summary>
+    protected PictureText Middle(PictureText t, float size = 1)
+    {
+        var style = StyleOf(t);
+        float room = TextPainter.TextRect(t.Rect, t.Scale).Size.Y - assets.LineRatios(style.FontClass).Height * style.Size * size * t.Scale.Y;
+        return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
+    }
+
+    /// <summary>A text with markup in a picture's field.</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
+    {
+        if (string.IsNullOrEmpty(html)) return;
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
+    protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    static readonly Vector4 Grays = new(0.3086f, 0.6094f, 0.082f, 0);
+    static readonly ColorMap GrayMap = new(Grays, Grays, Grays, new Vector4(0, 0, 0, 1), Vector4.Zero);
+
+    /// <summary>Whether a layer shows its pictures without their colours.</summary>
+    protected static void SetGray(DrawLayer l, bool gray) =>
+        RenderingServer.CanvasItemSetMaterial(l.Id, gray && ColorMap.Shared(GrayMap, 0) is { } m ? m.GetRid() : default);
 
     PaintStyle StyleOf(PictureText t)
     {
@@ -389,7 +429,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         glowFrame = f;
         glow.Clear(); glowAdd.Clear();
-        var pic = pics.Get(SlotOver, f);
+        var pic = pics.Get(SlotLight, f);
         pic.Draw(glow.Id, glowAt, Colors.White);
         pic.Draw(glowAdd.Id, glowAt, Colors.White, true);
     }
