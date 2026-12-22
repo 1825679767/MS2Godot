@@ -2333,12 +2333,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes
-    /// through MessageBoxQueue.Next and the listener says it used the answer.</summary>
+    /// through MessageBoxQueue.Next and the listener says it used the answer. No closed check, as in the client: the dialog lives with
+    /// the HUD (RegisterDialog, uiservice.cpp:2474; CloseDialog keeps it registered), so a box is answered with the window closed;
+    /// only the guild mail needs the movie, whose title and body it reads.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
-        // the client's OnMessage has no closed check (the dialog lives with the HUD); ours keeps one for the answers whose handlers
-        // read the pages, but the leave question is also asked by the chat command while the dialog is closed
-        if (IsClosed && tag != "leaveGuild") return false;
         bool close = true;
         if (button == 0)
         {

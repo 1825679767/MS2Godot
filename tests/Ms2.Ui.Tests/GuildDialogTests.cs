@@ -1801,7 +1801,7 @@ public class GuildDialogTests
 
     /// <summary>ConfirmLeave, the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992): the box 0x3e0 with the guild dialog as its
     /// listener and the tag "leaveGuild", answered by the dialog (SendGuildMode7) with its movie never opened, as the dialog's own
-    /// onLeaveGuild box is when it is open; another tag still waits for an open dialog.</summary>
+    /// onLeaveGuild box is when it is open.</summary>
     [Test]
     [GameData]
     public void TheChatCommandsLeaveQuestionIsTheDialogsBoxAndLeavesWithTheDialogClosed()
@@ -1818,8 +1818,6 @@ public class GuildDialogTests
             Is.EqualTo((1, "c3e0", (IMessageBoxListener)closed, "leaveGuild")));
         closed.OnMessageBox(null, 1, "leaveGuild");
         Assert.That(sent, Is.Empty, "button 1 is no");
-        closed.OnMessageBox(null, 0, "unregistPvP");                   // SendPvp(2) sends whenever it runs
-        Assert.That(sent, Is.Empty, "a page answer waits for an open dialog");
         closed.OnMessageBox(null, 0, "leaveGuild");
         Assert.That(sent.Single(), Is.EqualTo(new GuildLeaveRequest()));
 
@@ -1829,6 +1827,33 @@ public class GuildDialogTests
         open.OnCallback("onLeaveGuild", System.Array.Empty<object>());
         Assert.That((openBoxes.Single().Type, openBoxes.Single().Msg, openBoxes.Single().Listener, openBoxes.Single().Extra),
             Is.EqualTo((1, tables.Common(0x3e0), (IMessageBoxListener)open, "leaveGuild")), "the dialog's own button asks the same box");
+    }
+
+    /// <summary>UIGuildDialog::OnMessage (uiguilddialog.cpp:560) has no closed check and the dialog stays registered when it closes
+    /// (uiservice.cpp:2474), so every guild box is answered with the window closed or never opened; the guild mail alone needs the movie
+    /// its text is read from.</summary>
+    [Test]
+    [GameData]
+    public void AGuildBoxIsAnsweredWithTheWindowClosedOrNeverOpened()
+    {
+        foreach (bool opened in new[] { false, true })
+        {
+            var b = InGuild();
+            b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
+            GuildDialogController c;
+            if (opened) { c = Load(b); c.Close(); c.DialogCallback("onEndClose"); }
+            else c = new GuildDialogController(b) { Common = id => $"c{id:x}", ShowBox = _ => { } };
+            var sent = new List<IOutPacket>();
+            b.Send = sent.Add;
+            Assert.That(c.IsClosed, Is.True);
+            c.OnMessageBox(null, 1, "checkChampionGuild,checkbox0:1");
+            c.OnMessageBox(null, 0, "sendMail");
+            Assert.That(sent, Is.Empty, $"opened {opened}: no, and the mail without its page");
+            c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1");
+            c.OnMessageBox(null, 0, "unregistPvP");
+            c.OnMessageBox(null, 0, "addMember,Zed");
+            Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(4), new PvpRequest(2), new GuildInviteRequest("Zed") }), $"opened {opened}");
+        }
     }
 
     /// <summary>onClickCreateGuild while action 7 is blocked (kind 3): FindBlockedAction(7) -> ShowBlockNotice with listener 0

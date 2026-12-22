@@ -122,7 +122,7 @@ public partial class HudScene
             GuildInviteBox.Show(invite, Settings.StreamerMode);
             TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
         }
-        void ChampionConfirm() => guild?.ShowChampionGuildConfirm();
+        void ChampionConfirm() => EnsureGuildDialog().ShowChampionGuildConfirm();   // FindGuildDialog (usercommandcli.cpp:2229) finds the dialog open or not
         void ArenaJoinBox(MessageBoxData box) => MessageBoxQueue.Show(box);
         book.DialogClose += CloseDialog;
         book.InviteBox += InviteBox;
