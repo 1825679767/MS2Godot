@@ -79,6 +79,7 @@ src/Ms2.Ui/HomemadeCubeState.cs	name	-	game data
 src/Ms2.Ui/Hud/AdPushLimitedDialogController.cs	Owner	-	game data
 src/Ms2.Ui/Hud/AdPushLimitedDialogController.cs	p?.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/AttendGiftDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BagWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/BingoEventDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	PageChild(page, name)	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	c.Name	-	game data
@@ -296,6 +297,7 @@ src/Ms2.Ui/Hud/SkillBookAutoDistributeController.cs	Common(Presets[Selected].Nam
 src/Ms2.Ui/Hud/SkillBookAutoDistributeController.cs	Common(Presets[i].Name)	-	game data
 src/Ms2.Ui/Hud/SkillBookTreeController.cs	Common("s_skillbook_tree_config_apply_tab", tab.Name)	-	game data
 src/Ms2.Ui/Hud/SkillBookTreeController.cs	name	-	game data
+src/Ms2.Ui/Hud/SkillBookTreeController.cs	p.Name	1	the name the user typed: the refused name of a skill tab
 src/Ms2.Ui/Hud/SkillBookTreeController.cs	tab.Name	-	game data
 src/Ms2.Ui/Hud/SkillBookTreeController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)name	-	game data
