@@ -229,6 +229,14 @@ public class UgcCubePaletteDialogTests
         var preview = h.Child("m_cubePreview");
         Assert.That(h.Get(h.Child("m_itemName", preview), "text"), Is.EqualTo(cubes[0].Name));
         Assert.That(h.Get(h.Child("m_cubeDestroy", preview), "visible"), Is.EqualTo(false), "a table cube has no look to destroy");
+
+        // a cube look's file came (CUgcDownloadCube::ProcessResult): the preview is shown again, nothing is asked for
+        int asked = r.Sent.Count;
+        r.C.OnCubeLookDownloaded();
+        Assert.That((r.C.FocusActive, r.C.TimerArmed, r.Sent.Count), Is.EqualTo((false, true, asked)));
+        r.Now += UgcCubePaletteDialogController.PreviewDelayMs;
+        r.C.Tick();
+        Assert.That(r.C.TimerArmed, Is.False);
     }
 
     [TestCaseSource(nameof(Sets))]

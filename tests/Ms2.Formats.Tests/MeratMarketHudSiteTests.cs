@@ -85,6 +85,16 @@ public class MeratMarketHudSiteTests
     public void TheMarketsAskForABlueprintsBillThroughTheSessionsBill(string creation) =>
         Assert.That(Body(Text("ui/HudScene.MeratMarkets.cs"), creation), Does.Contain("live.Bill.RequestBlueprintBill(uid)"));
 
+    /// <summary>CUgcDownloadCube::ProcessResult (@0x141870220) refreshes the open build palette; the hook goes with the palette.</summary>
+    [Test]
+    public void TheBuildPaletteHearsADownloadedCubeLookWhileItIsOpen()
+    {
+        string palette = Text("ui/HudScene.CubePalette.cs");
+        Assert.That(palette, Does.Contain("Looks.Ready += OnCubePaletteLookReady;"));
+        Assert.That(Body(palette, "void UnhookCubePalette()"), Does.Contain("Looks.Ready -= OnCubePaletteLookReady;"));
+        Assert.That(palette, Does.Contain("cubePalette?.OnCubeLookDownloaded()"));
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
