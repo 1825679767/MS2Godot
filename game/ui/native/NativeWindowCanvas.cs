@@ -37,6 +37,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
+    readonly Func<HtmlImage, TextNode.ImageBox> box;                // a picture inside a text with markup
     protected readonly UiAssets assets;
     protected readonly NativePictures pics;
     protected readonly Func<string, Texture2D> image;
@@ -53,6 +54,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
+        box = im => TextNode.BoxOf(assets, movie, movie, im);
         art.Script ??= GetScript().AsGodotObject();
     }
 
@@ -244,12 +246,22 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
-    /// <summary>A text with markup in a picture's field.</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
+    /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
+    /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
+    /// down the field.</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
-        text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var block = text.Rich(style, html, field.Size.X, box);
+        var room = field.Size - new Vector2(4, 4);
+        float shrink = 1, lower = 0;
+        if (TextSizePolicy.ShouldAutoShrink(style.Grown, style.Multiline, style.Wrap, false, false, block.Count))
+            shrink = Math.Clamp((float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight), 1 / style.Grown, 1);
+        if (middle) lower = Math.Max(0, (room.Y - block.Height * shrink) / 2);
+        bool over = block.Height * shrink > field.Size.Y - 3 || !style.Wrap && block.Width * shrink > field.Size.X - 3;
+        text.Draw(over ? l.Cut(TextPainter.TextRect(field, Vector2.One)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
