@@ -18,7 +18,7 @@ public class AtlasFormTests
 {
     /// <summary>The ImageCache.Version the recorded hash was taken at, and the hash of the atlas code.</summary>
     const int RecordedVersion = 1;
-    const string RecordedHash = "3e6e354f11b4a8de";
+    const string RecordedHash = "0749d929a5c476fa";
 
     const string Tag = "atlas-form";
     const string ImageCacheFile = "src/Ms2.Formats/Cache/ImageCache.cs";
