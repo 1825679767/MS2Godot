@@ -45,6 +45,7 @@ public partial class As3View
     sealed class NativePart
     {
         public Func<Node2D> Make;
+        public Action<string> Failed;
         public Node2D Node;
         public Action TextChanged;
     }
@@ -53,10 +54,11 @@ public partial class As3View
     Dictionary<AsDisplayObject, NativePart> nativeParts;
 
     /// <summary>The content of <paramref name="root"/> is the node <paramref name="make"/> gives, at the object's own place, depth,
-    /// alpha and visibility. It is freed with the object's node and made again when the object comes back.</summary>
-    public void AddNative<T>(AsDisplayObject root, Func<T> make) where T : Node2D, INativeContent
+    /// alpha and visibility. It is freed with the object's node and made again when the object comes back. When making it throws, the
+    /// rest of the movie is drawn on without it, and <paramref name="failed"/> hears of it once, after the frame.</summary>
+    public void AddNative<T>(AsDisplayObject root, Func<T> make, Action<string> failed = null) where T : Node2D, INativeContent
     {
-        var part = new NativePart();
+        var part = new NativePart { Failed = failed };
         part.Make = () => { var node = make(); part.TextChanged = node.TextChanged; return node; };
         (nativeParts ??= new())[root] = part;
     }
@@ -67,15 +69,29 @@ public partial class As3View
         if (nativeParts != null && nativeParts.Remove(root) && nativeParts.Count == 0) nativeParts = null;
     }
 
+    static Node2D MakeNative(NativePart part)
+    {
+        part.Node = null;
+        if (part.Make == null) return null;     // it threw before
+        try { return part.Node = part.Make(); }
+        catch (Exception x)
+        {
+            GD.PushError($"a natively drawn part of a movie is left out: {x}");
+            part.Make = null;
+            if (part.Failed is { } failed) Callable.From(() => failed(x.Message)).CallDeferred();
+            return null;
+        }
+    }
+
     bool SyncNativePart(Entry e)
     {
         if (!nativeParts.TryGetValue(e.Obj, out var part)) return false;
         if (e.ContentKey == (object)part) return true;
         if (e.Content != null) { e.Content.GetParent()?.RemoveChild(e.Content); e.Content.QueueFree(); }
         e.ContentKey = part;
-        e.Content = part.Node = part.Make();
+        e.Content = MakeNative(part);
         e.ContentMaterial = null;
-        e.Holder.AddChild(e.Content);
+        if (e.Content != null) e.Holder.AddChild(e.Content);
         return true;
     }
 
@@ -86,7 +102,7 @@ public partial class As3View
         if (e.ContentKey == (object)part) return true;
         RsDropContent(e);
         e.ContentKey = part;
-        RsPutContent(e, e.Obj, part.Node = part.Make());
+        if (MakeNative(part) is { } node) RsPutContent(e, e.Obj, node);
         e.ContentMaterial = null;
         return true;
     }

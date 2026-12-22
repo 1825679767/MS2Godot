@@ -388,6 +388,40 @@ public partial class BuffBarGuardTests
         Assert.That(part.Pressed, Has.Count.EqualTo(1), "taken off");
     }
 
+    sealed class ThrowingPart : NativeHudPart
+    {
+        public bool Hit, Tip;
+        public object On = new();
+        protected override int TooltipId => -98;
+        public ThrowingPart(UiHost host, object clip) : base(host, clip) { }
+        public void Moved() => HitsChanged();
+        protected override void AddHits(AsGraphics g) { if (Hit) throw new InvalidOperationException("hit area"); g.drawRect(100, -250, 20, 10); }
+        public override object At(double x, double y) => On;
+        public override AsTooltip TooltipOf(object hit) => Tip ? throw new InvalidOperationException("tooltip") : null;
+        public override RectD PlaceOf(object hit) => new(100, -250, 20, 10);
+        public override void MarkAll() => Mark();
+    }
+
+    // the display's own code moves a part: what the part throws is recorded and goes no further
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void APartThatThrowsLeavesTheDisplayRunning(bool hitArea)
+    {
+        var b = new Bar();
+        var part = new ThrowingPart(b.H, b.H.Child("m_effectManager"));
+        part.Moved();
+        var (gx, gy) = part.Root.LocalToGlobal(110, -245);
+        b.P.MouseMove(gx, gy);
+        long before = b.H.RT.ErrorCount;
+        (part.Hit, part.Tip) = (hitArea, !hitArea);
+        part.On = new object();     // another one under the still mouse
+        Assert.DoesNotThrow(part.Moved);
+        Assert.That(b.H.RT.ErrorCount, Is.EqualTo(before + 1));
+        part.Hit = part.Tip = false;
+        part.Remove();
+    }
+
     static void Collect()
     {
         for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }

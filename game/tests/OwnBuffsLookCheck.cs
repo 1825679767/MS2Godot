@@ -2,6 +2,7 @@ using System.Reflection;
 using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using Ms2Godot.Ui;
@@ -201,7 +202,7 @@ public partial class OwnBuffsLookDriver : Node
     /// <summary>The movie's icons beside ours at each time; with <paramref name="leave"/> those buffs end before the last one.</summary>
     async Task Case(string name, int[] leave, params uint[] times)
     {
-        if (!Asked(name)) return;
+        if (!Asked(name) && name != "beside") return;
         var seen = new List<Image>();
         foreach (bool classic in new[] { true, false })
         {
@@ -275,6 +276,53 @@ public partial class OwnBuffsLookDriver : Node
         }
     }
 
+    /// <summary>A part of the display that only throws when its node is made.</summary>
+    sealed class ThrowingPart : NativeHudPart
+    {
+        protected override int TooltipId => -98;
+        public ThrowingPart(UiHost host, object clip) : base(host, clip) { }
+        protected override void AddHits(Ms2.Avm2.Flash.AsGraphics g) { }
+        public override object At(double x, double y) => null;
+        public override AsTooltip TooltipOf(object hit) => null;
+        public override Ms2.Avm2.Flash.RectD PlaceOf(object hit) => default;
+        public override void MarkAll() => Mark();
+    }
+
+    /// <summary>A part that throws while it is made or drawn costs its own picture only: the buffs come from the movie then.</summary>
+    async Task Broken()
+    {
+        if (!Asked("broken")) return;
+        foreach (bool first in new[] { true, false })
+        {
+            string when = first ? "at the first drawing" : "while it runs";
+            await Fresh(first);
+            var lookup = movie.View.ImageLookup;
+            movie.View.ImageLookup = _ => throw new InvalidOperationException("a picture that throws");
+            if (first) Mode(false);
+            else
+            {
+                Remove(0);
+                await At(500);
+                Add();
+            }
+            await At(1000);
+            await Frames(6);
+            movie.View.ImageLookup = lookup;
+            await At(3000);
+            await Frames(4);
+            if (info.BuffStrip != null) Fail("the original icons are not back after a throw " + when);
+            if (movie.View.FindChild("BuffStripCanvas", true, false) != null) Fail("the canvas stays after a throw " + when);
+            hud.GetType().GetField("buffArtBroken", Private).SetValue(hud, false);
+        }
+        int told = 0;
+        var part = new ThrowingPart(info.Host, info.Host.Child("m_effectManager"));
+        movie.View.AddNative<Ms2Godot.Ui.Native.BuffStripCanvas>(part.Root, () => throw new InvalidOperationException("a part that throws"), _ => told++);
+        await Case("beside", null, 3000);
+        if (told != 1) Fail($"the owner of a part that throws heard of it {told} times");
+        movie.View.RemoveNative(part.Root);
+        part.Remove();
+    }
+
     static int Tooltips => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
 
     async Task Run()
@@ -305,6 +353,7 @@ public partial class OwnBuffsLookDriver : Node
         await Case("normal", null, 0, 100, 300, 480, 600, 3000, 7400, 40000);
         await Case("leave", [1, 4, 9], 2000, 3000);
         await Live();
+        await Broken();
         Settings.TextSize = 150;
         await Case("text150", null, 3000);
         Settings.TextSize = text;
@@ -314,6 +363,9 @@ public partial class OwnBuffsLookDriver : Node
         Scale(130);
         await Frames(10);
         await Case("scale130", null, 100, 3000);
+        Scale(150);
+        await Frames(10);
+        await Case("scale150", null, 100, 3000);
         Scale(scale);
         GetWindow().Size = new Vector2I(1920, 1080);
         await Frames(10);
@@ -323,6 +375,7 @@ public partial class OwnBuffsLookDriver : Node
         Clear();
         Choose(tables.Additional, 40, 20);
         await Case("many", null, 3000);
+        await Frames(4);
 
         var canvas = movie.View.FindChild("BuffStripCanvas", true, false);
         if (canvas == null) Fail("no canvas in the movie's view");
