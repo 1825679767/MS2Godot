@@ -260,25 +260,27 @@ public sealed class GameClient {
             while (true) {
                 RawPacket p;
                 try { p = await NextAsync(game, timeoutMs, ct); }
-                catch (TimeoutException) { throw new TimeoutException("game entry timed out (" + EndpointText(address, port) + (game.Channel?.Ready == true ? ")" : ", no hello)")); }
-                catch (IOException e) when (e is not MoveRefusedException) { throw new IOException("game connection closed (" + EndpointText(address, port) + ")", e.InnerException ?? e); }
+                catch (TimeoutException) { throw new TimeoutException("game entry timed out (" + EndpointText(address, port) + (game.Channel?.Ready == true ? ")" : ", no hello)") + Dropped()); }
+                catch (IOException e) when (e is not MoveRefusedException) { throw new IOException("game connection closed (" + EndpointText(address, port) + ")" + Dropped(), e.InnerException ?? e); }
                 if (game.OpOf(p) is Inbound gop) switch (gop) {
                     case Inbound.RequestKey:
                         await game.SendAsync(new ResponseKey(accountId, token, machineId), ct); break;
                     case Inbound.MoveResult: {
-                        var m = MoveResult.Read(p.Reader());
+                        if (Read(p, MoveResult.Read) is not { } m) break;
                         if (m.Error != 0) throw new MoveRefusedException(m.Error);
                         keyed = true;
                         break;
                     }
                     case Inbound.ServerEnter:
-                        enter = ServerEnter.Read(p.Reader(), game.Profile);
+                        if (Read(p, r => ServerEnter.Read(r, game.Profile)) is not { } se) break;
+                        enter = se;
                         if (beforeEnter < 0) beforeEnter = early.Count;
                         if (requestGlobalFactor) await game.SendAsync(new GlobalFactorRequest(), ct);   // OnServerEnter sends it before SendServerEnter
                         break;
-                    case Inbound.SyncNumber: sync = SyncNumber.Read(p.Reader()); early.Add(p); break;
+                    case Inbound.SyncNumber: sync = Read(p, SyncNumber.Read) ?? sync; early.Add(p); break;
                     case Inbound.RequestFieldEnter:
-                        return (new GameEntry(enter, sync, RequestFieldEnter.Read(p.Reader())) {
+                        if (Read(p, RequestFieldEnter.Read) is not { } field) break;
+                        return (new GameEntry(enter, sync, field) {
                             Early = early, EarlyBeforeEnter = beforeEnter < 0 ? early.Count : beforeEnter,
                         }, game);
                     default: if (keyed) early.Add(p); break;
@@ -286,6 +288,14 @@ public sealed class GameClient {
                 else if (keyed) early.Add(p);
             }
         } catch { game.Dispose(); throw; }
+
+        // One packet's read on its own, as in the session (ClientSession.PacketFault): a packet that does not read is dropped and the
+        // entry waits for the rest; what was dropped is named when the entry then fails.
+        T Read<T>(RawPacket p, Func<Maple2.PacketLib.Tools.ByteReader, T> read) where T : class {
+            try { return read(p.Reader()); }
+            catch (Exception e) { game.NoteFault(p, e); return null; }
+        }
+        string Dropped() => game.LastFault is { } fault ? ", a packet was dropped: " + fault : "";
     }
 }
 

@@ -62,4 +62,47 @@ public class ChannelSessionTests {
         using (game) Assert.That(e.Field.MapId, Is.EqualTo(2000001));
         listener.Stop();
     }
+
+    static void FieldEnter(ByteWriter w) {
+        w.WriteByte(0); w.WriteInt(2000001); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
+        for (int i = 0; i < 6; i++) w.WriteFloat(0);
+        w.WriteInt(0);
+    }
+
+    /// <summary>An entry against a server that sends these frames after the MoveResult.</summary>
+    static async Task<(GameEntry Entry, string LastFault)> Enter(int timeoutMs, Func<FakeServer, byte[][]> frames) {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try {
+            var srv = new FakeServer(5, 6);
+            var accept = listener.AcceptTcpClientAsync();
+            var enter = GameClient.EnterEndpointAsync("127.0.0.1", (ushort) ((IPEndPoint) listener.LocalEndpoint).Port, 7, 42, new byte[16], timeoutMs: timeoutMs);
+            using var client = await accept;
+            var s = client.GetStream();
+            await s.WriteAsync(srv.HelloFrame);
+            await ReadFrame(s, srv);   // ResponseVersion
+            await s.WriteAsync(srv.Frame(Inbound.RequestKey));
+            await ReadFrame(s, srv);   // ResponseKey
+            await s.WriteAsync(srv.Frame(Inbound.MoveResult, w => w.WriteByte(0)));
+            foreach (var f in frames(srv)) await s.WriteAsync(f);
+            var (e, game) = await enter.WaitAsync(TimeSpan.FromSeconds(10));
+            using (game) return (e, game.LastFault);
+        } finally { listener.Stop(); }
+    }
+
+    [Test] public async Task ABadPacketDuringTheEntryDoesNotEndIt() {
+        var (entry, fault) = await Enter(8000, srv => new[] {
+            srv.Frame(Inbound.SyncNumber, w => w.WriteByte(1)),
+            srv.Frame(Inbound.ServerEnter, w => w.WriteByte(1)),
+            srv.Frame(Inbound.RequestFieldEnter, w => w.WriteByte(0)),
+            srv.Frame(Inbound.RequestFieldEnter, FieldEnter),
+        });
+        Assert.That(entry.Field.MapId, Is.EqualTo(2000001));
+        Assert.That(fault, Does.Contain(nameof(Inbound.RequestFieldEnter)));
+    }
+
+    [Test] public void AnEntryThatFailsNamesThePacketItDropped() {
+        var e = Assert.ThrowsAsync<TimeoutException>(() => Enter(400, srv => new[] { srv.Frame(Inbound.RequestFieldEnter, w => w.WriteByte(0)) }));
+        Assert.That(e.Message, Does.Contain("a packet was dropped").And.Contain(nameof(Inbound.RequestFieldEnter)));
+    }
 }
