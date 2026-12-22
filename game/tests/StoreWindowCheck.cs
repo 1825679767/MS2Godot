@@ -126,8 +126,11 @@ public partial class StoreWindowDriver : Node
         StoreDialogController c;
         if (cube)
         {
-            int item = Enumerable.Range(50000000, 1000000).FirstOrDefault(id => tables.BankSlotCount(id) > 0);
-            Check(item != 0, "the data has no bank cube");
+            // the first cube with that many slots; without a number the first one of the data
+            var cubes = Enumerable.Range(50000000, 1000000).Where(id => tables.BankSlotCount(id) > 0).GroupBy(id => tables.BankSlotCount(id)).ToDictionary(g => g.Key, g => g.First());
+            Check(cubes.Count > 0, "the data has no bank cube");
+            GD.Print("   bank cubes by slots: " + string.Join(", ", cubes.OrderBy(c => c.Key).Select(c => $"{c.Key} ({c.Value})")));
+            int item = extended > 0 && cubes.TryGetValue(extended, out int sized) ? sized : cubes.Values.Min();
             book.ResetId(1, tables.BankSlotCount(item));
             var o = new ObjectStoreDialogController { Book = book, SendClose = _ => asked.Add("sent close") };
             o.SetStore("1_1", item);
@@ -255,6 +258,7 @@ public partial class StoreWindowDriver : Node
             {
                 case "open": await Open(a[1] == "cube", (int)Num(2), a.Length > 3 ? (int)Num(3) : 0); await Seconds(0.8); break;
                 case "add": book.Apply(new StorageMessage.Add(0, new EquipItem { Id = (int)Num(1), Uid = 9000 + (int)Num(2), InventorySlot = (short)Num(2), Amount = (int)Num(3), Rarity = 3 })); break;
+                case "clear": if (book.Slot((int)Num(1)) is { } there) book.Apply(new StorageMessage.Remove(0, there.Uid)); break;
                 case "remove": book.Apply(new StorageMessage.Remove(0, book.Slot((int)Num(1)).Uid)); break;
                 case "count": book.Apply(new StorageMessage.CountSet(0, book.Slot((int)Num(1)).Uid, (int)Num(2))); break;
                 case "meso": book.Apply(new StorageMessage.Currency((long)Num(1))); break;
@@ -276,6 +280,11 @@ public partial class StoreWindowDriver : Node
                     for (int i = 0; i < Math.Abs((int)Num(1)); i++) { var w = Num(1) > 0 ? MouseButton.WheelDown : MouseButton.WheelUp; Button(w, true); Button(w, false); await Frames(2); }
                     break;
                 case "type": foreach (char ch in line[5..]) await KeyPress((Key)char.ToUpperInvariant(ch), ch); break;
+                case "typename":
+                    string name = Field<Ms2.Ui.UiModel>("hudModel").Tables.ItemName(book.Slot((int)Num(1)).Id);
+                    GD.Print($"   the name in slot {a[1]}: {name}");
+                    foreach (char ch in name) await KeyPress((Key)char.ToUpperInvariant(ch), ch);
+                    break;
                 case "key": await KeyPress(Enum.Parse<Key>(a[1])); break;
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
