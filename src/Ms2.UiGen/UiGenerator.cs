@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Swf.Abc;
 
@@ -99,7 +100,8 @@ public static class UiGenerator
         HashSet<string> lost;
         using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs, inMemoryReferences: inMemoryReferences);
         if (lost == null) { File.Delete(tmp); return res; }
-        File.Move(tmp, dllPath, true);      // the finished file appears at once, so a stopped build leaves no half assembly
+        // the finished file appears at once, on the disk and with its sum, so a stopped build or a power cut leaves no half assembly
+        FileSum.Publish(tmp, dllPath);
         res.DllBytes = new FileInfo(dllPath).Length;
         res.MoviesAllCompiled = movieBlocks.Count(kv => kv.Value.Count > 0 && kv.Value.All(h => !lost.Contains(h)));
         res.FailedMovies = movieBlocks.Where(kv => kv.Value.Any(lost.Contains)).Select(kv => kv.Key).ToList();

@@ -10,7 +10,8 @@ namespace Ms2Godot;
 /// file is an assembly's image, and the compile of a per-install assembly. An image of a per-install assembly is named for
 /// the runtime it was compiled against and its assembly's module version id (Ms2.UiCode.r2r-8.0.11-0123456789ab.dll), so
 /// a new runtime or a new build of the assembly reads as no image, and a new image never replaces a file a running game
-/// has mapped: the old ones are removed by a later start (<see cref="Prune"/>). Nothing here names a library's type: the
+/// has mapped: the old ones are removed by a later start (<see cref="Prune"/>). Only a damaged image is replaced under its
+/// own name (<see cref="Compile"/>). Nothing here names a library's type: the
 /// module initializer runs it before the libraries' images are in.
 /// </summary>
 public static class PrecompiledImage
@@ -52,13 +53,16 @@ public static class PrecompiledImage
         if (Mvid(dll) is not { } il) return null;
         var image = NameOf(dll, il.id, runtime);
         if (Mvid(image) is { r2r: true } m && m.id == il.id) return image;
-        var others = Others(dll, image);
+        var others = Others(dll, image).FindAll(f => !f.EndsWith(SumSuffix, StringComparison.Ordinal));
         if (others.Count > 0)
             note = $"no image of {Path.GetFileName(dll)} for runtime {runtime} and build {il.id.ToString("N")[..12]}; there: {string.Join(", ", others.ConvertAll(Path.GetFileName))}";
         return null;
     }
 
-    /// <summary>The images of <paramref name="dll"/> but <paramref name="keep"/> (and the files of their unfinished writes).</summary>
+    /// <summary>What the file with an image's sum has after the image's name (a constant: the compiler copies it in, so no library is bound).</summary>
+    const string SumSuffix = Ms2.Formats.Cache.FileSum.Suffix;
+
+    /// <summary>The images of <paramref name="dll"/> but <paramref name="keep"/> and its sum (and the files of their unfinished writes).</summary>
     static List<string> Others(string dll, string keep)
     {
         var list = new List<string>();
@@ -67,7 +71,7 @@ public static class PrecompiledImage
         {
             if (Directory.Exists(dir))
                 foreach (var f in Directory.GetFiles(dir, Prefix(dll) + "*"))
-                    if (!string.Equals(f, keep, StringComparison.OrdinalIgnoreCase)) list.Add(f);
+                    if (!string.Equals(f, keep, StringComparison.OrdinalIgnoreCase) && !string.Equals(f, keep + SumSuffix, StringComparison.OrdinalIgnoreCase)) list.Add(f);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return list;
@@ -94,13 +98,16 @@ public static class PrecompiledImage
     /// renamed, so a stopped or failed compile leaves no image and no temporary file. A compile that runs past
     /// <paramref name="timeout"/> is stopped. Returns the seconds taken, -1 when the image was there, or null when it
     /// could not be made (<paramref name="warn"/> says why; the game then runs the assembly's IL); it never throws.
+    /// <paramref name="whole"/> tells a damaged image from a whole one (a damaged one is compiled again);
+    /// <paramref name="publish"/> puts the finished temporary file in place, with its sum (without it, a plain rename).
     /// </summary>
-    public static double? Compile(string compiler, string dll, string runtime, IEnumerable<string> references, TimeSpan timeout, Action<string> warn)
+    public static double? Compile(string compiler, string dll, string runtime, IEnumerable<string> references, TimeSpan timeout, Action<string> warn,
+                                  Func<string, bool> whole = null, Action<string, string> publish = null)
     {
         var name = Path.GetFileName(dll);
         if (Mvid(dll) is not { } il) { warn?.Invoke($"{name}: not an assembly"); return null; }
         var image = NameOf(dll, il.id, runtime);
-        if (ImageOf(dll, runtime, out _) != null) { Prune(dll, image); return -1; }
+        if (ImageOf(dll, runtime, out _) != null && whole?.Invoke(image) != false) { Prune(dll, image); return -1; }
         Prune(dll, image);
         if (compiler == null || !File.Exists(compiler)) { warn?.Invoke($"{name}: no compiler next to the assemblies"); return null; }
         // Godot's Linux export copies files from the publish folder without preserving the execute bit.
@@ -138,7 +145,8 @@ public static class PrecompiledImage
                 Delete(tmp);
                 return null;
             }
-            File.Move(tmp, image, true);
+            if (publish != null) publish(tmp, image);
+            else File.Move(tmp, image, true);
             return sw.Elapsed.TotalSeconds;
         }
         catch (Exception e)

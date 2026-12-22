@@ -186,7 +186,7 @@ public static class Precompiled
 
     /// <summary>
     /// The setup step (a worker thread): compiles <paramref name="dll"/> (the per-install UI code) into its image next to it,
-    /// when it has none (<see cref="PrecompiledImage.Compile"/>). Returns the seconds taken, -1 when the image was there, or
+    /// when it has none or a damaged one (<see cref="PrecompiledImage.Compile"/>). Returns the seconds taken, -1 when the image was there, or
     /// null when it could not be made (the game then runs the assembly's IL); it never throws.
     /// </summary>
     public static double? Compile(string dll)
@@ -201,7 +201,8 @@ public static class Precompiled
             ? new[] { Path.Combine(AssemblyDir, "*.dll") }
             : new[] { Path.Combine(rtDir, "*.dll"), Path.Combine(AssemblyDir, "*.dll") };
         return PrecompiledImage.Compile(Compiler(), dll, PrecompiledImage.Runtime, refs,
-            CompileTimeout, w => EngineCalls.Warn("precompiled code: " + w));
+            CompileTimeout, w => EngineCalls.Warn("precompiled code: " + w),
+            image => Ms2.Formats.Cache.FileSum.Check(image) == Ms2.Formats.Cache.FileSum.State.Whole, Ms2.Formats.Cache.FileSum.Publish);
     }
 }
 
