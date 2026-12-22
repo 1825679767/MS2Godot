@@ -259,7 +259,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         picture.Clear();
         pictureLate = false;
         if (string.IsNullOrEmpty(win.PicturePath)) return;
-        if (image(win.PicturePath) is not { } tex) { pictureLate = win.PicturePath.Contains("custom/", StringComparison.Ordinal); pictureWait = 0; return; }
+        if (image(win.PicturePath) is not { } tex) { pictureLate = IsDownload(win.PicturePath); pictureWait = 0; return; }
         picture.Pages.Add(tex);
         RenderingServer.CanvasItemAddTextureRect(picture.Id, new Rect2(At(CharacterWindow.PictureX, CharacterWindow.PictureY), At(CharacterWindow.PictureSize, CharacterWindow.PictureSize)), tex.GetRid(), false, Colors.White);
     }

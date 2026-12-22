@@ -348,7 +348,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     ulong late;
     double lateTime;
     const double LateStep = 0.5;
-    static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
+    protected static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
 
     void LookForLatePictures(double delta)
     {
