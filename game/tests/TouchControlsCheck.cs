@@ -231,6 +231,7 @@ public partial class TouchControlsDriver : Node
                 {
                     yield return 2;
                     Shot($"page{page + 1}");
+                    yield return 1;
                     while (reader.Page != page) reader.TurnPage(1, Time.GetTicksMsec());   // a slow picture outlasts the page's 3 s
                 }
                 Clear();
@@ -288,7 +289,7 @@ public partial class TouchControlsDriver : Node
                 double down = Time.GetTicksMsec();
                 Finger(0, At(b), true);
                 Drag(0, At(b) + dir * 9f * Mm);     // with the press: two slow frames can outlast the hold's time
-                while (Time.GetTicksMsec() < down + TouchReader.AimHoldMs + 50) yield return 0;
+                for (int w = 0; w <= TouchReader.DecideFrames || Time.GetTicksMsec() < down + TouchReader.AimHoldMs + 50; w++) yield return 0;
                 yield return 2;
                 Check(Pressed == 0, $"{kind}: the drag cast before the finger was off");
                 Check(reader.CanCancel, $"{kind}: no cancel mark on the drag");
@@ -311,7 +312,7 @@ public partial class TouchControlsDriver : Node
             double landed = Time.GetTicksMsec();
             Finger(0, At(b), true);
             Drag(0, At(b) + new Vector2(-9f * Mm, 0f));
-            while (Time.GetTicksMsec() < landed + TouchReader.AimHoldMs + 50) yield return 0;
+            for (int w = 0; w <= TouchReader.DecideFrames || Time.GetTicksMsec() < landed + TouchReader.AimHoldMs + 50; w++) yield return 0;
             yield return 2;
             Drag(0, At(TouchButton.Cancel));
             yield return 2;

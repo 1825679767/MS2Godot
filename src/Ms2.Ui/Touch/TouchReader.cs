@@ -40,6 +40,9 @@ public sealed class TouchReader
     /// <summary>A still finger holds the slot's key after this long, on a slot that aims after <see cref="AimHoldMs"/> (time to
     /// start the drag); a drag still down after <see cref="FlickMs"/> aims.</summary>
     public const double HoldMs = 150, AimHoldMs = 250, FlickMs = 220, FieldTapMs = 300, PageMs = 3000;
+    /// <summary>None of these times is over before the finger has been down for this many frames: when the game runs slowly or stalls,
+    /// a finger's whole flick arrives within a few frames, and the clock alone would read it as a hold.</summary>
+    public const int DecideFrames = 4;
     /// <summary>Millimetres: a finger that moved less is still, a flick is at least this long, an aim nearer than this has no direction.</summary>
     public const float SlipMm = 2.5f, FlickMm = 5f, AimMm = 4f;
     /// <summary>The part of the stick's radius that reads as centred.</summary>
@@ -58,6 +61,7 @@ public sealed class TouchReader
         public bool Moved, KeyDown;
         public float X0, Y0, X, Y;
         public double Down;
+        public int Frames;
     }
 
     readonly Finger[] fingers = new Finger[MaxFingers];
@@ -228,15 +232,15 @@ public sealed class TouchReader
         switch (f.Role)
         {
             case Role.Stick:
-                bool tap = !f.Moved && now - f.Down <= FieldTapMs;
+                bool tap = !f.Moved && !Over(f, now, FieldTapMs);
                 EndStick();
                 if (tap) Send(TouchAct.FieldTap, TouchButton.None, -1, x, y);
                 break;
             case Role.Look:
-                if (!f.Moved && now - f.Down <= FieldTapMs) Send(TouchAct.FieldTap, TouchButton.None, -1, x, y);
+                if (!f.Moved && !Over(f, now, FieldTapMs)) Send(TouchAct.FieldTap, TouchButton.None, -1, x, y);
                 break;
             case Role.Arc:
-                if (now - f.Down <= FlickMs && Travel(f) >= FlickMm * Layout.PxPerMm && FlickOf(f) is 2 or -2) TurnPage(FlickOf(f) / 2, now);
+                if (!Over(f, now, FlickMs) && Travel(f) >= FlickMm * Layout.PxPerMm && FlickOf(f) is 2 or -2) TurnPage(FlickOf(f) / 2, now);
                 break;
             case Role.Button: LiftButton(f, now); break;
             case Role.Slot: LiftSlot(ref f, now); break;
@@ -264,11 +268,13 @@ public sealed class TouchReader
         if (f.Phase is Phase.Hold or Phase.Aim) SetAim(f);
     }
 
+    static bool Over(in Finger f, double now, double ms) => f.Frames >= DecideFrames && now - f.Down >= ms;
+
     /// <summary>Ends the undecided moment of a slot press when its time is over.</summary>
     void Decide(ref Finger f, double now)
     {
-        if (f.Phase == Phase.Wait && now - f.Down >= (UseOf(f.Slot, f.Button) == TouchUse.Aim ? AimHoldMs : HoldMs)) StartHold(ref f);
-        else if (f.Phase == Phase.Drag && now - f.Down >= FlickMs)
+        if (f.Phase == Phase.Wait && Over(f, now, UseOf(f.Slot, f.Button) == TouchUse.Aim ? AimHoldMs : HoldMs)) StartHold(ref f);
+        else if (f.Phase == Phase.Drag && Over(f, now, FlickMs))
         {
             var use = UseOf(f.Slot, f.Button);
             if (use == TouchUse.Held) { StartHold(ref f); return; }
@@ -389,6 +395,7 @@ public sealed class TouchReader
         for (int i = 0; i < MaxFingers; i++)
         {
             ref var f = ref fingers[i];
+            if (f.Role != Role.Free && f.Frames < DecideFrames) f.Frames++;
             if (f.Role is Role.Slot or Role.Arc) onArc = true;
             if (f.Role == Role.Slot) Decide(ref f, now);
         }

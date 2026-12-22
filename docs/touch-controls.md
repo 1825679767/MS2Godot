@@ -29,6 +29,9 @@ The page goes back to the first one after a cast or 3 seconds. An option keeps i
   Drag onto the cancel mark to cast nothing.
 - **Short flick outward:** uses the slot in the same place on page 2, without turning the page. Inward uses page 3.
 
+A press only becomes a hold or an aim after it has also lasted a few frames, so a slow picture cannot turn a flick into
+the first page's skill.
+
 Ground skills in this game land at a fixed distance in front of the character, so the circle turns with the direction
 but cannot be moved nearer or further.
 

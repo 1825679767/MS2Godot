@@ -52,6 +52,12 @@ public class TouchControlsTests
         return d < 1 ? (-0.7071f, 0.7071f) : (dx / d, dy / d);
     }
 
+    /// <summary>The frames a finger rests before the reader takes the time as a hold.</summary>
+    private void Frames(double now)
+    {
+        for (int i = 0; i < TouchReader.DecideFrames; i++) reader.Tick(now);
+    }
+
     // ---- the layout ----
 
     [TestCase(2400, 1080, 405, 90)]
@@ -165,6 +171,30 @@ public class TouchControlsTests
         }
     }
 
+    /// <summary>At six frames a second a flick takes longer than its limit, and a stall eats a whole tap: still a flick and a tap.</summary>
+    [Test]
+    public void ASlowGameStillReadsAFlickAndATap()
+    {
+        var (x, y) = At(TouchButton.Slot3);
+        var o = Out(TouchButton.Slot3);
+        reader.Down(1, x, y, 0);
+        reader.Tick(160);
+        reader.Move(1, x + Mm(4) * o.X, y - Mm(4) * o.Y, 160);
+        reader.Tick(320);
+        reader.Up(1, x + Mm(7) * o.X, y - Mm(7) * o.Y, 480);
+        var e = Events();
+        Assert.That(e, Has.Count.EqualTo(1));
+        Assert.That((e[0].Act, e[0].Slot), Is.EqualTo((TouchAct.SlotUse, TouchLayout.Places + 2)), "page 2, not the first page's skill");
+
+        Array.Fill(reader.Uses, TouchUse.Held);
+        reader.Down(1, x, y, 1000);
+        reader.Tick(1600);
+        reader.Up(1, x, y, 1600);
+        e = Events();
+        Assert.That(e, Has.Count.EqualTo(1));
+        Assert.That((e[0].Act, e[0].Slot), Is.EqualTo((TouchAct.SlotUse, 2)), "a tap, no hold");
+    }
+
     [Test]
     public void AFlickToAnEmptySlotCastsNothing()
     {
@@ -211,9 +241,9 @@ public class TouchControlsTests
     public void ThePageGoesBackAfterThreeSeconds()
     {
         Swipe(TouchButton.Page, 0, 0, 50);
-        reader.Tick(3000);
+        Frames(3000);
         Assert.That(reader.Page, Is.EqualTo(1));
-        reader.Tick(3051);
+        Frames(3051);
         Assert.That(reader.Page, Is.Zero);
     }
 
@@ -222,7 +252,7 @@ public class TouchControlsTests
     {
         Swipe(TouchButton.Page, 0, 0, 50);
         reader.Down(1, layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3), 2900);
-        reader.Tick(5000);
+        Frames(5000);
         Assert.That(reader.Page, Is.EqualTo(1));
         reader.Up(1, layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3), 5010);
         Assert.That(Events()[^1], Is.EqualTo(new TouchEvent(TouchAct.SlotUp, TouchButton.Slot3, 10, 0, 0)));
@@ -234,7 +264,7 @@ public class TouchControlsTests
     {
         reader.KeepPage = true;
         Swipe(TouchButton.Page, 0, 0, 50);
-        reader.Tick(60000);
+        Frames(60000);
         Assert.That(Swipe(TouchButton.Slot1, 0, 0, 50, 60000)[0].Slot, Is.EqualTo(8));
         Assert.That(reader.Page, Is.EqualTo(1));
     }
@@ -247,9 +277,9 @@ public class TouchControlsTests
         reader.Uses[0] = TouchUse.Held;
         var (x, y) = At(TouchButton.Slot1);
         reader.Down(1, x, y, 0);
-        reader.Tick(TouchReader.HoldMs - 1);
+        Frames(TouchReader.HoldMs - 1);
         Assert.That(Events(), Is.Empty);
-        reader.Tick(TouchReader.HoldMs);
+        Frames(TouchReader.HoldMs);
         Assert.That(Events(), Has.Count.EqualTo(1));
     }
 
@@ -258,11 +288,11 @@ public class TouchControlsTests
     {
         var (x, y) = At(TouchButton.Slot1);
         reader.Down(1, x, y, 0);
-        reader.Tick(TouchReader.AimHoldMs - 1);
+        Frames(TouchReader.AimHoldMs - 1);
         Assert.That(Events(), Is.Empty);
-        reader.Tick(TouchReader.AimHoldMs);
+        Frames(TouchReader.AimHoldMs);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot1, 0, 0, 0) }));
-        reader.Tick(4000);
+        Frames(4000);
         Assert.That(Events(), Is.Empty);
         reader.Move(1, x + Mm(10), y, 4100);
         Assert.That((reader.AimX, reader.AimY), Is.EqualTo((1f, 0f)), "a drag turns the held skill");
@@ -288,7 +318,7 @@ public class TouchControlsTests
         var (x, y) = At(TouchButton.Slot3);
         reader.Down(1, x, y, 0);
         reader.Move(1, x, y - Mm(8), 50);
-        reader.Tick(300);
+        Frames(300);
         Assert.That(reader.CanCancel, Is.True);
         reader.Move(1, layout.X(TouchButton.Cancel), layout.Y(TouchButton.Cancel), 400);
         Assert.That(reader.OnCancel, Is.True);
@@ -303,7 +333,7 @@ public class TouchControlsTests
         var (x, y) = At(TouchButton.Slot3);
         reader.Down(1, x, y, 0);
         reader.Move(1, x, y - Mm(8), 50);
-        reader.Tick(300);
+        Frames(300);
         reader.Up(1, x, y, 500);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotUse, TouchButton.Slot3, 2, 0, 0) }));
     }
@@ -316,7 +346,7 @@ public class TouchControlsTests
         var (x, y) = At(TouchButton.Slot3);
         reader.Down(1, x, y, 1000);
         reader.Move(1, x, y - Mm(6), 1050);
-        reader.Tick(1300);
+        Frames(1300);
         reader.Up(1, x, y - Mm(5.5f), 1400);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotUse, TouchButton.Slot3, 2, 0, 0) }));
     }
@@ -328,7 +358,7 @@ public class TouchControlsTests
         var (x, y) = At(TouchButton.Slot2);
         reader.Down(1, x, y, 0);
         reader.Move(1, x - Mm(10), y, 60);
-        reader.Tick(230);
+        Frames(230);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, 1, -1, 0) }));
         Assert.That(reader.CanCancel, Is.False);
         reader.Up(1, x - Mm(10), y, 900);
@@ -356,7 +386,7 @@ public class TouchControlsTests
         reader.TurnPage(1, 200);
         var (x, y) = At(TouchButton.Slot2);
         reader.Down(1, x, y, 300);
-        reader.Tick(300 + TouchReader.AimHoldMs);
+        Frames(300 + TouchReader.AimHoldMs);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, TouchReader.SlotOf(1, 1), 0, 0) }));
     }
 
@@ -372,7 +402,7 @@ public class TouchControlsTests
         reader.Move(1, 1300 + Mm(9), 300, 50);
         var (x, y) = At(TouchButton.Slot1);
         reader.Down(2, x, y, 60);
-        reader.Tick(60 + TouchReader.AimHoldMs);
+        Frames(60 + TouchReader.AimHoldMs);
         Assert.That((reader.StickX, reader.StickY, reader.StickLean), Is.EqualTo((0f, 1f, 1f)));
         reader.TakeLook(out float lx, out float ly);
         Assert.That(lx, Is.EqualTo(Mm(4)).Within(0.01));
@@ -388,7 +418,7 @@ public class TouchControlsTests
     {
         reader.Down(0, 300, 800, 0);
         reader.Move(0, layout.X(TouchButton.Slot1), layout.Y(TouchButton.Slot1), 100);
-        reader.Tick(1000);
+        Frames(1000);
         reader.Up(0, layout.X(TouchButton.Slot1), layout.Y(TouchButton.Slot1), 1100);
         Assert.That(Events(), Is.Empty);
     }
@@ -416,6 +446,7 @@ public class TouchControlsTests
         reader.Down(1, 300, 700, 100);
         reader.Up(1, 300, 700, 190);
         reader.Down(1, 1300, 300, 200);
+        Frames(850);
         reader.Up(1, 1300, 300, 900);
         Assert.That(Events(), Is.EqualTo(new[]
         {
@@ -431,7 +462,7 @@ public class TouchControlsTests
         reader.Up(1, x, y, 50, lost: true);
         Assert.That(Events(), Is.Empty);
         reader.Down(1, x, y, 100);
-        reader.Tick(400);
+        Frames(400);
         reader.Down(1, x, y, 500);          // the same finger again: its lift was lost
         var got = Events();
         Assert.That(got[0].Act, Is.EqualTo(TouchAct.SlotDown));
@@ -447,7 +478,7 @@ public class TouchControlsTests
         reader.Move(0, 300, 500, 10);
         reader.Down(1, x, y, 20);
         reader.Down(2, jx, jy, 20);
-        reader.Tick(300);
+        Frames(300);
         Events();
         reader.ReleaseAll();
         Assert.That(Events(), Is.EquivalentTo(new[]
@@ -456,7 +487,7 @@ public class TouchControlsTests
         }));
         Assert.That(reader.StickLean, Is.Zero);
         reader.Move(0, 300, 300, 400);
-        reader.Tick(900);
+        Frames(900);
         reader.Up(1, x, y, 1000);
         Assert.That(Events(), Is.Empty, "a finger still down does nothing more");
         Assert.That(reader.StickLean, Is.Zero);
