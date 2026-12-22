@@ -81,7 +81,12 @@ public partial class DroppedBodyHooksCheck : Node3D
             try { a(); }
             catch (Exception e) { fails.Add($"{when}: {what}: {(e.InnerException ?? e).GetType().Name}"); }
         }
+        // a state the server put the current character into is not left for a state of the old body
+        var state = typeof(Ms2.Net.Packets.MyCharacter).GetProperty(nameof(Ms2.Net.Packets.MyCharacter.State));
+        state.SetValue(session.Me, 0x21);
         Try("state change", () => RaiseState(p));
+        if (session.Me.State != 0x21) fails.Add($"{when}: the old body's state change left the character's server state");
+        state.SetValue(session.Me, 0);
         Try("state effect", () => { if (p.StateEffects.Spawn(fx) != 0) fails.Add($"{when}: a state effect was kept"); });
         Try("seat effect", () => { if (p.StartFurnitureEffect(fx) != 0) fails.Add($"{when}: a seat effect was kept"); });
         Try("seat end effect", () => p.InsertFurnitureEffect(fx));

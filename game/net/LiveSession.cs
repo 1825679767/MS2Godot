@@ -3801,7 +3801,7 @@ public partial class LiveSession : Node
         // StateUseFurniture::vfunc_5 InsertEffect (stateusefurnituredata.cpp:331): the end effect plays once
         player.InsertFurnitureEffect = fx => { if (KeepOnBody(fx) is var h and not 0) ReleaseKeptEffect(h); };
         player.FurnitureExited += key => { if (game != null && !string.IsNullOrEmpty(key)) Send(new FunctionCubeUseRequest(key)); };
-        player.MoveStateEntered += BodyStateEntered;     // ChangeState: the body's own state replaces the server's
+        player.MoveStateEntered += id => { if (player == found) BodyStateEntered(id); };   // ChangeState: the body's own state replaces the server's (a dropped body's does not)
         player.HoldLookup = (id, node) => remote?.FindHoldTarget(selfObject, id, node) ?? default;
         player.GrabLookup = (id, node) => remote?.FindGrabTarget(id, node) ?? default;
         player.HoldRideeCarry = id => remote?.RideeOf(id)?.Carry;
