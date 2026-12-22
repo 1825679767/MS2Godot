@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 03:00:48 -0600
+Subject: [PATCH] Path tracing: a freed bindless texture slot is handed out
+ once
+
+When a texture of the path tracer's bindless table is freed, the scrub at the
+next frame puts the white default texture into its slot and the slot on the
+freelist. The scrub after that found the default there, a valid texture, and
+mapped the default to that slot although it was still free. The next new texture
+took the slot, and every material without a texture, which looks up the default,
+then sampled that texture instead of white.
+
+The scrub skips slots that hold the default: they are on the freelist already, and
+the default stays at index 0. The table does its own scrub, so a test can run it
+without a device.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../rendering/renderer_rd/bindless_block.cpp  | 21 +-------------
+ .../rendering/renderer_rd/bindless_block.h    | 29 +++++++++++++++++--
+ .../rendering/test_render_raytracing.cpp      | 19 ++++++++++++
+ 3 files changed, 47 insertions(+), 22 deletions(-)
+
+diff --git a/servers/rendering/renderer_rd/bindless_block.cpp b/servers/rendering/renderer_rd/bindless_block.cpp
+index 25a5016..6033511 100644
+--- a/servers/rendering/renderer_rd/bindless_block.cpp
++++ b/servers/rendering/renderer_rd/bindless_block.cpp
+@@ -53,25 +53,6 @@ void BindlessBlock::initialize(RenderingDevice *p_rd) {
+ 	}
+ }
+ 
+-void BindlessBlock::_scrub(TextureTable &r_table) {
+-	r_table.texture_to_index.clear();
+-	r_table.texture_to_index[r_table.default_texture] = 0;
+-
+-	for (uint32_t i = 1; i < r_table.textures.size(); i++) {
+-		if (!rd->texture_is_valid(r_table.textures[i])) {
+-			r_table.textures[i] = r_table.default_texture;
+-			if (r_table.free_indices_count < r_table.free_indices.size()) {
+-				r_table.free_indices[r_table.free_indices_count] = i;
+-			} else {
+-				r_table.free_indices.push_back(i);
+-			}
+-			++r_table.free_indices_count;
+-		} else {
+-			r_table.texture_to_index[r_table.textures[i]] = i;
+-		}
+-	}
+-}
+-
+ void BindlessBlock::begin_frame() {
+ 	if (!is_initialized()) {
+ 		return;
+@@ -87,7 +68,7 @@ void BindlessBlock::begin_frame() {
+ 	uniform_set = RID();
+ 
+ 	for (uint32_t t = 0; t < TABLE_MAX; t++) {
+-		_scrub(tables[t]);
++		tables[t].scrub([this](RID p_texture) { return rd->texture_is_valid(p_texture); });
+ 	}
+ 
+ 	needs_refinalize = true;
+diff --git a/servers/rendering/renderer_rd/bindless_block.h b/servers/rendering/renderer_rd/bindless_block.h
+index 41c5829..5ec78c3 100644
+--- a/servers/rendering/renderer_rd/bindless_block.h
++++ b/servers/rendering/renderer_rd/bindless_block.h
+@@ -76,7 +76,6 @@ public:
+ 	void clear();
+ 	~BindlessBlock();
+ 
+-private:
+ 	struct TextureTable {
+ 		LocalVector<RID> textures;
+ 		HashMap<RID, uint32_t> texture_to_index;
+@@ -84,14 +83,40 @@ private:
+ 		uint32_t free_indices_count = 0; // logical top to avoid resize of free_indices array
+ 		uint32_t max_textures = 0;
+ 		RID default_texture;
++
++		// Rebuilds texture_to_index and frees the slots of textures that are gone. p_is_valid(RID): the texture still exists.
++		template <typename IsValid>
++		void scrub(IsValid p_is_valid) {
++			texture_to_index.clear();
++			texture_to_index[default_texture] = 0;
++
++			for (uint32_t i = 1; i < textures.size(); i++) {
++				if (textures[i] == default_texture) {
++					// Freed by an earlier scrub and still on the freelist. The default is valid: mapping it to this slot
++					// would hand the slot out twice, once as the default and once to the next texture that takes it.
++					continue;
++				}
++				if (p_is_valid(textures[i])) {
++					texture_to_index[textures[i]] = i;
++					continue;
++				}
++				textures[i] = default_texture;
++				if (free_indices_count < free_indices.size()) {
++					free_indices[free_indices_count] = i;
++				} else {
++					free_indices.push_back(i);
++				}
++				++free_indices_count;
++			}
++		}
+ 	};
+ 
++private:
+ 	RenderingDevice *rd = nullptr;
+ 	TextureTable tables[TABLE_MAX];
+ 	RID uniform_set;
+ 	bool needs_refinalize = false;
+ 	uint64_t version = 0;
+ 
+-	void _scrub(TextureTable &r_table);
+ 	void _append_table(Vector<RD::Uniform> &r_uniforms, Table p_table, uint32_t p_binding) const;
+ };
+diff --git a/tests/servers/rendering/test_render_raytracing.cpp b/tests/servers/rendering/test_render_raytracing.cpp
+index 3eb0098..be14944 100644
+--- a/tests/servers/rendering/test_render_raytracing.cpp
++++ b/tests/servers/rendering/test_render_raytracing.cpp
+@@ -419,6 +419,25 @@ TEST_CASE("[RenderRaytracing] Execution reordering needs both the setting and th
+ 	CHECK(SceneShaderRaytracing::ser_flag(false, true) == SceneShaderRaytracing::RT_FLAG_NONE);
+ }
+ 
++TEST_CASE("[RenderRaytracing] A freed bindless texture slot stays free and is listed once") {
++	const RID white = RID::from_uint64(1), kept = RID::from_uint64(2), gone = RID::from_uint64(3);
++	BindlessBlock::TextureTable table;
++	table.default_texture = white;
++	table.textures.push_back(white);
++	table.textures.push_back(gone);
++	table.textures.push_back(kept);
++
++	const auto is_valid = [&](RID p_texture) { return p_texture != gone; };
++	for (int pass = 0; pass < 3; pass++) {
++		table.scrub(is_valid);
++		CHECK(table.texture_to_index[white] == 0);
++		CHECK(table.texture_to_index[kept] == 2);
++		CHECK_FALSE(table.texture_to_index.has(gone));
++		CHECK(table.free_indices_count == 1);
++		CHECK(table.free_indices[0] == 1);
++	}
++}
++
+ TEST_CASE("[RenderRaytracing] Shadow renderers only apply while shadows are enabled and visible") {
+ 	constexpr RSE::ShadowRenderer RASTER = RSE::SHADOW_RENDERER_RASTERIZER;
+ 	constexpr RSE::ShadowRenderer PT = RSE::SHADOW_RENDERER_PATH_TRACER;
+-- 
+2.56.1
+
