@@ -1153,8 +1153,25 @@ public class AsTextField : AsInteractiveObject
     }
     [As] public void replaceSelectedText(string s) => replaceText(Math.Min(SelBegin, SelEnd), Math.Max(SelBegin, SelEnd), s);
     [As] public int length => Text.Length;
-    [As] public double textWidth => TextW();
-    [As] public double textHeight => TextH();
+    [As] public double textWidth => AutoSized(TextW(), out _);
+    [As] public double textHeight { get { AutoSized(0, out double h); return h; } }
+
+    /// <summary>
+    /// <paramref name="w"/> and textHeight as GetTextWidth / GetTextHeight read them: with a text auto size
+    /// (TextFieldEx.setTextAutoSize) DocView::Format (@0x14260f920, sfr_render_03b.cpp:2489-2490) stores the laid out size
+    /// times the auto size scale, in whole twips, so a shrunk text reports the width it is drawn at.
+    /// </summary>
+    double AutoSized(double w, out double h)
+    {
+        h = TextH();
+        // the client scales regardless of autoSize; an autoSize view follows its text, so its scale is 1 and skipping it is the same
+        if (textAutoSize is not ("shrink" or "fit") || autoSizeMode != "none" || Text.Length == 0) return w;
+        double tw = w > 0 ? w : TextW();
+        double scale = TextAutoSizeScale(textAutoSize, tw, h, Box.W - 4, Box.H - 4, TextMeasure.LineHeight(FontName, Size, 0));
+        if (scale == 1) return w;
+        h = Math.Floor(h * scale * 20) / 20;
+        return Math.Floor(w * scale * 20) / 20;
+    }
     [As] public int numLines => Math.Max(1, Lines().Count);
     [As] public string getLineText(int i) { var l = Lines(); return i >= 0 && i < l.Count ? l[i] : throw R.RangeError("Error #2006: The supplied index is out of bounds."); }
     // Scaleform's TextField::getLineLength / getLineOffset (sfr_as3_13.cpp:1347, :1363; DocView::GetLineLength / GetLineOffset,

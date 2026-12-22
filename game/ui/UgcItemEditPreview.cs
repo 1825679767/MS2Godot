@@ -98,7 +98,7 @@ public sealed partial class UgcItemEditPreview : Node
             KeepAspect = Camera3D.KeepAspectEnum.Height,
             Current = true,
             Compositor = Ms2Bloom.GammaOut(),
-            CullMask = ~Field.ShimmerLayer & 0xFFFFF,
+            CullMask = AvatarView.ModelViewMask,
         };
         p.view.AddChild(p.camera);
         p.SetProcess(false);

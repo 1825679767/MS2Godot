@@ -131,6 +131,9 @@ public static class ChaosLayers
         public bool OwnGlow;
         /// <summary>On the base layer: the twin draws the chaos glow now.</summary>
         public bool ChaosGlow;
+        /// <summary>On the base layer of a worn item's mesh, while a layer is on: the material every wearer's twin shares,
+        /// and the copy of it <see cref="Glow"/> draws the chaos glow with.</summary>
+        public ShaderMaterial Shared, Copy;
     }
 
     /// <summary>Times a glow twin was switched (for the checks: only when a layer goes on or the last comes off).</summary>
@@ -149,10 +152,8 @@ public static class ChaosLayers
     {
         if (!entries.TryGetValue(mesh, out var list))
         {
-            // the name and path are tracked wrappers made per call: disposed here, not left to the GC
-            using var name = mesh.Name;
-            using var path = new NodePath(name + "_glow");
-            var own = mesh.GetParent()?.GetNodeOrNull<MeshInstance3D>(path);
+            // the build's twin, a sibling (a worn item's: a child); its name and path wrappers are disposed there
+            var own = ModelBuilder.GlowTwinOf(mesh);
             entries[mesh] = list = new List<Layer>(2) { new Layer { Id = -1, Mesh = mesh, IsBase = true, Glow = own, OwnGlow = own != null } };
         }
         var layer = new Layer { Id = id, Mesh = mesh, Values = values };
@@ -223,10 +224,27 @@ public static class ChaosLayers
         }
         if (b.Glow == null || !GodotObject.IsInstanceValid(b.Glow)) return;
         GlowSwitches++;
+        if (!b.OwnGlow) { b.Glow.Visible = chaos; return; }
+        // a worn item's twin (the mesh's child) draws a material every wearer shares (ModelBuilder.AddGlowTwin): the layer
+        // draws with a copy of it, which leaves with the layer; under a fade both are the material the restore puts back
+        if (b.Glow.GetParent() == b.Mesh)
+        {
+            if (chaos)
+            {
+                if (NodeFade.GlowBase(b.Glow) is not { } shared) return;
+                var copy = MaterialCopy.Of(shared);
+                copy.SetShaderParameter(ShaderParam.ChaosGlow, true);
+                (b.Shared, b.Copy) = (shared, copy);
+                NodeFade.SetGlowBase(b.Glow, copy);
+                return;
+            }
+            var (back, was) = (b.Shared, b.Copy);
+            (b.Shared, b.Copy) = (null, null);
+            if (was != null && NodeFade.GlowBase(b.Glow) == was) { NodeFade.SetGlowBase(b.Glow, back); return; }
+        }
         // on the glow material outside a fade and on the fade's copy (NodeFade.GlowParam): a switch under the mesh's fade
         // shows at once and is kept by its restore
-        if (b.OwnGlow) NodeFade.GlowParam(b.Glow, ShaderParam.ChaosGlow, chaos);
-        else b.Glow.Visible = chaos;
+        NodeFade.GlowParam(b.Glow, ShaderParam.ChaosGlow, chaos);
     }
 }
 
