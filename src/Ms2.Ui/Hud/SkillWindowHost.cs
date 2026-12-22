@@ -52,17 +52,27 @@ public sealed class SkillWindowHost : NativeWindowHost
 
     protected override void Dragged(string binding) => Window.SetDragged(DragSkill = binding == null ? 0 : controller.BookSkillId(binding));
 
+    /// <summary>What the tooltip over a part of the window says, null for a part without one.</summary>
+    public object TooltipOf(SkillWindowHit hit)
+    {
+        if (hit.Part == SkillPart.Point) return controller.PointTooltip();
+        string data = hit.Part switch
+        {
+            SkillPart.Skill => "getTooltipFromSkillID",
+            SkillPart.Prev => "getTooltipFromPrevLevel",
+            SkillPart.Next => "getTooltipFromNextLevel",
+            _ => null,
+        };
+        return data == null || hit.Index < 0 || hit.Index >= Window.SkillCount ? null : controller.GetUserData(data, new object[] { Window.Skill(hit.Index).Id });
+    }
+
     void OnHover(SkillWindowHit from, SkillWindowHit to)
     {
         var s = to.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next ? Window.Skill(to.Index) : default;
-        if (!NextTooltip(from == to, s.Id)) return;
-        if (to.Part == SkillPart.Point)
-            Tooltip(Host.ToAs(controller.PointTooltip()), SkillWindow.PointX, SkillWindow.PointY, SkillWindow.PointWidth, SkillWindow.PointTipHeight);
-        if (s.Id == 0) return;
-        string data = to.Part == SkillPart.Skill ? "getTooltipFromSkillID" : to.Part == SkillPart.Prev ? "getTooltipFromPrevLevel" : "getTooltipFromNextLevel";
-        if (controller.GetUserData(data, new object[] { s.Id }) is not { } tip) return;
+        if (!NextTooltip(from == to, s.Id) || TooltipOf(to) is not { } tip) return;
         var (x, y) = SkillWindow.SkillPlace(s);
-        if (to.Part == SkillPart.Skill) Tooltip(Host.ToAs(tip), x, y, SkillWindow.SkillTipWidth, SkillWindow.SkillTipHeight);
+        if (to.Part == SkillPart.Point) Tooltip(Host.ToAs(tip), SkillWindow.PointX, SkillWindow.PointY, SkillWindow.PointWidth, SkillWindow.PointTipHeight);
+        else if (to.Part == SkillPart.Skill) Tooltip(Host.ToAs(tip), x, y, SkillWindow.SkillTipWidth, SkillWindow.SkillTipHeight);
         else Tooltip(Host.ToAs(tip), x + (to.Part == SkillPart.Prev ? SkillWindow.PrevX : SkillWindow.NextX), y + SkillWindow.StepY, SkillWindow.StepWidth, SkillWindow.StepHeight);
     }
 }

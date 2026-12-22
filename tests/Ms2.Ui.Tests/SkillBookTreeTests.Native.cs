@@ -163,6 +163,13 @@ public partial class SkillBookTreeTests
         (hx, hy) = On(n, First, SkillPart.Next);
         Assert.That(Beside(hx, hy), Is.EqualTo((sx + 60, sy + 76, 32.0, 37.0)));
         Assert.That(Beside(120, 905), Is.EqualTo((19.0, 886.0, 274.0, 49.0)));
+        // the same texts without a mouse
+        int first = n.Window.IndexOf(First);
+        Assert.That(((AsTooltip)n.TooltipOf(new(SkillPart.Skill, first)))["skillID"], Is.EqualTo(First));
+        Assert.That(n.TooltipOf(new(SkillPart.Next, first)), Is.Not.Null);
+        Assert.That(n.TooltipOf(new(SkillPart.Prev, first)), Is.Null, "no level under the first");
+        Assert.That(n.TooltipOf(new(SkillPart.Point)), Is.Not.Null);
+        Assert.That((n.TooltipOf(new(SkillPart.Close)), n.TooltipOf(new(SkillPart.Skill, n.Window.SkillCount))), Is.EqualTo(((object)null, (object)null)));
     }
 
     [Test, GameData]
@@ -321,6 +328,39 @@ public class SkillWindowTests
         w.MouseDown(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
         w.MouseUp(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
         Assert.That(sent, Is.EqualTo(new[] { "onChangeSubJob(1)" }), "no second rank, no button");
+    }
+
+    [Test]
+    public void EveryClickCanBeDoneWithoutAMouseUnderTheSameChecks()
+    {
+        var (w, sent) = Window();
+        void Check(bool on, Action act, string says)
+        {
+            sent.Clear();
+            act();
+            Assert.That(sent, Is.EqualTo(on ? new[] { says } : []), $"{says}, allowed {on}");
+        }
+        foreach (bool on in new[] { true, false })
+        {
+            w.SetButtons(on, on, !on, on);
+            w.UpdateSkill(Skill(101, 0, 0, 0) with { CanNext = on, CanPrev = on });
+            w.SetJob(50, 1, on);
+            w.SetTabs(on ? [5, 7] : [5, 7, 9], on ? ["a", "b"] : ["a", "b", "c"], 0);
+            Check(on, w.Apply, "onApplySkill()");
+            Check(on, w.Reset, "onResetSkill()");
+            Check(on, w.Distribute, "onAutoDistribute()");
+            Check(on, w.UseTab, "onUseTab()");
+            Check(on, () => w.RaiseSkill(101), "onSkillPointUp(101)");
+            Check(on, () => w.LowerSkill(101), "onSkillPointDown(101)");
+            Check(on, () => w.PickRank(1), "onChangeSubJob(1)");
+            Check(on, w.AddTab, "onAddTab()");
+            Check(true, w.OpenLapenshard, "onLapenshardBtn()");
+        }
+        Check(false, () => w.RaiseSkill(999), "a skill that is not in the tree");
+        Check(false, () => w.PutOnBar(999), "a skill that is not in the tree");
+        Check(false, () => w.PickTab(3), "a tab that is not there");
+        Check(false, () => w.PickTab(w.SelectedTab), "the shown tab");
+        Check(true, () => w.PickTab(1), "onChangeTab(7)");
     }
 
     [Test]

@@ -386,23 +386,39 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         if (from.Part == SkillPart.None || Hover.Part != from.Part || SkillOf(Hover) != skill || skill == 0 && Hover != from || !Enabled(Hover)) return;
         switch (from.Part)
         {
-            case SkillPart.Close: CloseAsked?.Invoke(); break;
-            case SkillPart.Tab: ClickTab(from.Index); break;
-            case SkillPart.AddTab: Send("onAddTab"); break;
-            case SkillPart.Rank: Send("onChangeSubJob", from.Index); break;
-            case SkillPart.Lapenshard: Send("onLapenshardBtn"); break;
-            case SkillPart.Prev: Send("onSkillPointDown", skill); break;
-            case SkillPart.Next: Send("onSkillPointUp", skill); break;
-            case SkillPart.Apply: Send("onApplySkill"); break;
-            case SkillPart.Reset: Send("onResetSkill"); break;
-            case SkillPart.Distribute: Send("onAutoDistribute"); break;
-            case SkillPart.UseTab: Send("onUseTab"); break;
+            case SkillPart.Close: Close(); break;
+            case SkillPart.Tab: PickTab(from.Index); break;
+            case SkillPart.AddTab: AddTab(); break;
+            case SkillPart.Rank: PickRank(from.Index); break;
+            case SkillPart.Lapenshard: OpenLapenshard(); break;
+            case SkillPart.Prev: LowerSkill(skill); break;
+            case SkillPart.Next: RaiseSkill(skill); break;
+            case SkillPart.Apply: Apply(); break;
+            case SkillPart.Reset: Reset(); break;
+            case SkillPart.Distribute: Distribute(); break;
+            case SkillPart.UseTab: UseTab(); break;
         }
     }
 
-    void ClickTab(int i)
+    // ---- what a click does, for a window without a mouse too: each looks itself whether it may
+
+    public void Close() => CloseAsked?.Invoke();
+    public void AddTab() { if (CanAddTab) Send("onAddTab"); }
+    /// <summary>The other skill tree of the job, 0 or 1.</summary>
+    public void PickRank(int i) { if (RankButtons && i is 0 or 1) Send("onChangeSubJob", i); }
+    public void OpenLapenshard() => Send("onLapenshardBtn");
+    public void LowerSkill(uint skill) { if (IndexOf(skill) is >= 0 and var i && Enabled(new(SkillPart.Prev, i))) Send("onSkillPointDown", skill); }
+    public void RaiseSkill(uint skill) { if (IndexOf(skill) is >= 0 and var i && Enabled(new(SkillPart.Next, i))) Send("onSkillPointUp", skill); }
+    /// <summary>The skill goes to the first free quick slot.</summary>
+    public void PutOnBar(uint skill) { if (CanDrag(IndexOf(skill))) Send("OnRegisterShortcutkey", skill); }
+    public void Apply() { if (CanApply) Send("onApplySkill"); }
+    public void Reset() { if (CanReset) Send("onResetSkill"); }
+    public void Distribute() { if (CanDistribute) Send("onAutoDistribute"); }
+    public void UseTab() { if (!Current) Send("onUseTab"); }
+
+    public void PickTab(int i)
     {
-        if (i == SelectedTab) return;
+        if (i == SelectedTab || i < 0 || i >= TabCount) return;
         SelectedTab = i;
         Mark(SkillDirty.Tabs);
         Send("onChangeTab", ((ulong)tabIds[i]).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -415,7 +431,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         uint skill = rightSkill;
         rightSkill = 0;
         MouseMove(x, y);
-        if (skill != 0 && Hover.Part == SkillPart.Skill && SkillOf(Hover) == skill && CanDrag(Hover.Index)) Send("OnRegisterShortcutkey", skill);
+        if (skill != 0 && Hover.Part == SkillPart.Skill && SkillOf(Hover) == skill) PutOnBar(skill);
     }
 
     public void SetDragged(uint skill)
