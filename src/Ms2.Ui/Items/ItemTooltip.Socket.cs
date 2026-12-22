@@ -62,7 +62,7 @@ public sealed partial class ItemTooltip
             bool personal = !ItemTradeRules.GemLocked(gem, now) && gd.ShopSell;                         // IsGemShopSellable
             bool tradeable = !ItemTradeRules.GemBound(gem) && !ItemTradeRules.GemLocked(gem, now)
                 && (ItemTradeRules.ComputeRule(gd.TransferType) & 4) != 0;                              // IsGemTradeable
-            string bindName = gem.HasBind ? gem.BindName : "";                                          // GetBindName
+            string bindName = gem.HasBind ? model.ShownName(gem.BindName) : "";                                          // GetBindName
             bool bindable = gd.TransferType is 2 or 3 or 4;                                             // FUN_14053d7c0
             string text = TradeText(item, tradeable, personal, bindable, bindName.Length != 0, ", ", 0, bindName, false);
             if (text.Length != 0) text = CommonF("s_tooltip_itemoption_socket_transfer", text);
@@ -139,7 +139,7 @@ public sealed partial class ItemTooltip
         {
             var r = item.Record;
             text = r != null && r.BindingId != 0                                  // CItem::FUN_14052a480 / FUN_14052a4f0
-                ? Add(text, CommonF("s_word_item_limit_moveDisable_store_in", r.BindingName))
+                ? Add(text, CommonF("s_word_item_limit_moveDisable_store_in", model.ShownName(r.BindingName)))
                 : Add(text, Common("s_word_item_limit_moveDisable"));
         }
         return text;

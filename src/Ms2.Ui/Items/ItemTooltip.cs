@@ -739,7 +739,7 @@ public sealed partial class ItemTooltip
         // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
         bool personal = d.ShopSell && !locked;
         bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
-        string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? o.Name : t.BindingName) : "";
+        string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
         bool countLeft = ItemTradeRules.HasTradeCountLeft(t);
         int count = countLeft ? t.Count : 0;
         // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
@@ -785,7 +785,7 @@ public sealed partial class ItemTooltip
             if (!(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
                 text += "\n" + Common("s_word_item_limit_socket_transfer");
         }
-        if (!string.IsNullOrEmpty(r.CoupleName)) text = Join(text, CommonF("s_couple_effect_partner", r.CoupleName));
+        if (!string.IsNullOrEmpty(r.CoupleName)) text = Join(text, CommonF("s_couple_effect_partner", model.ShownName(r.CoupleName)));
         Data["notExchange"] = text;
     }
 
@@ -917,12 +917,12 @@ public sealed partial class ItemTooltip
                 return;
             }
             var t = Ms2.Net.MsTime.LocalTm(look.CreationTime);
-            Data["itemCreateTime"] = CommonF("s_item_edit_time", look.Author, t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);   // 0xb7
+            Data["itemCreateTime"] = CommonF("s_item_edit_time", model.ShownName(look.Author), t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);   // 0xb7
             Data["designOrgItemName"] = Tables.ItemName(d.Id);                                    // CStringTable::FUN_141811980(1, id)
         }
         else if (d.IsScoreItem && d.CustomNote && item.Record is { HasMusic: true } rec && !string.IsNullOrEmpty(rec.MusicWriter))
         {
-            Data["itemCreateTime"] = Format(Tables.Common(0x9c2), rec.MusicWriter);
+            Data["itemCreateTime"] = Format(Tables.Common(0x9c2), model.ShownName(rec.MusicWriter));
         }
     }
 

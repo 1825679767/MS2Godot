@@ -151,7 +151,7 @@ public sealed class NpcDuelHpBarController : UiController, Skills.IDuelBuffPanel
         if (objectId == 0) return;
         if (LocalPlayer() is { } pc)
         {
-            Host.SetChildText("m_leftName", pc.Name);
+            Host.SetChildText("m_leftName", ShownName(pc.Name, true));
             if (Host.FindNamed("m_leftJobIcon") is { } icon)       // FUN_140cffca0: gotoAndStop the child by the label
                 Host.Invoke(icon, "gotoAndStop", "_" + pc.SubJob.ToString(CultureInfo.InvariantCulture));
             Host.Invoke(Host.Entity, "setLeftProfile", pc.Profile ?? "");

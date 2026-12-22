@@ -169,6 +169,7 @@ public partial class HudScene
         // UIMessenger::HandlePartyLink (:2302): the chat lines' party links
         ChatLog.PartyLinks = new PartyLinks
         {
+            ShownName = hudModel.ShownName,
             SelfName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
             IsInParty = () => partyBook.IsInParty,
             EnterState = id => live?.DungeonEnterStateOf(id) ?? 0,

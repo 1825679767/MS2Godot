@@ -399,7 +399,7 @@ public sealed class DungeonRewardDialogController : UiController
         if (info == null) return;
         var charInfo = Host.Child("m_charInfo", info);
         if (charInfo == null) return;
-        SetText(Host.Child("m_charName", charInfo), Pc.Name);
+        SetText(Host.Child("m_charName", charInfo), ShownName(Pc.Name, true));
         SetFrame(Host.Child("m_jobMovie", charInfo), "_" + Pc.SubJob.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

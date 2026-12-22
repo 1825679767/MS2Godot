@@ -424,8 +424,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
                         else if (bindKind == 2) ShowBox(Model.Tables.Common(0xdc) ?? "", 0);  // :459
                         return true;
                     }
-                    if (bindKind == 1) msg = ClientFormat.Format(Model.Tables.Common(0xda) ?? "", ownerName);
-                    else if (bindKind == 2) msg = ClientFormat.Format(Model.Tables.Common(0xdd) ?? "", ownerName);
+                    if (bindKind == 1) msg = ClientFormat.Format(Model.Tables.Common(0xda) ?? "", Model.ShownName(ownerName));
+                    else if (bindKind == 2) msg = ClientFormat.Format(Model.Tables.Common(0xdd) ?? "", Model.ShownName(ownerName));
                 }
                 else return true;
             }
@@ -433,7 +433,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
         // Move-disable character binding (FUN_14052a480 / FUN_14052a4f0, :477-482)
         if (msg.Length == 0 && rec.BindingId != 0 && rec.BindingId != self && !hasChar(rec.BindingId))
-            msg = ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", rec.BindingName ?? "");
+            msg = ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", Model.ShownName(rec.BindingName));
 
         if (msg.Length > 0)
         {

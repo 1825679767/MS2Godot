@@ -49,6 +49,6 @@ public sealed class OtherPetSystemDialogController : PetSystemDialogController
 
     void SetTitle()
     {
-        if (Owner != null && Host.Child("m_title") is { } title) Host.Set(title, "text", ClientFormat.Format(T("s_pet_owner"), Owner));
+        if (Owner != null && Host.Child("m_title") is { } title) Host.Set(title, "text", ClientFormat.Format(T("s_pet_owner"), Model.ShownName(Owner)));
     }
 }

@@ -57,6 +57,8 @@ public sealed class DungeonClosingPhotoWindow
     };
 
     public GameTables Tables = GameTables.Empty;
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>GetTickCountMs2.</summary>
     public Func<long> NowMs = () => Environment.TickCount64;
     /// <summary>The local player exists (FUN_141924680 opens nothing without it).</summary>
@@ -244,5 +246,5 @@ public sealed class DungeonClosingPhotoWindow
     }
 
     void Notice(int id) => SystemNotice(Tables.Common(id));
-    void Notice(int id, string who) => SystemNotice(ClientFormat.Format(Tables.Common(id), who ?? ""));
+    void Notice(int id, string who) => SystemNotice(ClientFormat.Format(Tables.Common(id), ShownName(who) ?? ""));
 }

@@ -153,8 +153,16 @@ public sealed class PvPGuildTeamResultDialogController : UiController
         // FUN_1413420e0(own id, true): the guild that is not the own one
         var other = A.Id == OwnGuildId() ? B : A;
         string key = other.Result switch { "win" => VsGameLoseKey, "lose" => VsGameWinKey, "draw" => VsGameDrawKey, _ => null };
+        (vsRewardKey, vsRewardGuild) = (key, other.Name);
         if (key != null) Reward = ClientFormat.Format(CommonKey(key), other.Name);
     }
+
+    /// <summary>The vs game's reward line: its key and the other guild's name; the text to draw is made when the movie shows it.</summary>
+    string vsRewardKey, vsRewardGuild;
+
+    string ShownReward() => Mode == 1 && vsRewardKey != null && IsStreamerMode ? ClientFormat.Format(CommonKey(vsRewardKey), ShownGuild(vsRewardGuild)) : Reward;
+
+    string ShownGuild(string name) => Model.ShownGuild(name);
 
     static Guild FromVsGame((long GuildId, string Name, string Mark, int Score) g) => new()
     {
@@ -172,9 +180,9 @@ public sealed class PvPGuildTeamResultDialogController : UiController
         Host.SetChildText("m_msg", Title);
         var left = Side(true);
         var right = Side(false);
-        Host.Invoke(Host.Entity, "setLeftData", left.Result, left.Score, left.Name, left.Time);
-        Host.Invoke(Host.Entity, "setRightData", right.Result, right.Score, right.Name, right.Time);
-        Host.Invoke(Host.Entity, "setRewardText", Reward, RewardItemId != 0 ? "item" : "text");
+        Host.Invoke(Host.Entity, "setLeftData", left.Result, left.Score, ShownGuild(left.Name), left.Time);
+        Host.Invoke(Host.Entity, "setRightData", right.Result, right.Score, ShownGuild(right.Name), right.Time);
+        Host.Invoke(Host.Entity, "setRewardText", ShownReward(), RewardItemId != 0 ? "item" : "text");
         SetGuildMark(left.Id, left.Mark);
         SetGuildMark(right.Id, right.Mark);
         if (RewardItemId != 0 && T?.Items.Get(RewardItemId) is { } item)

@@ -1724,6 +1724,7 @@ public partial class LiveSession
         if (remote == null || questUserFind.TargetCharacterId == 0 || questUserFind.QuestId == 0) return "";
         string name = remote.UserNameByCharacter(questUserFind.TargetCharacterId);
         if (string.IsNullOrEmpty(name)) return "";
+        name = Ms2Godot.Ui.StreamerView.ShownName(name);
         if (questUserFind.QuestId != userFindCaptionQuest || questUserFind.TargetCharacterId != userFindCaptionChar
             || name != userFindCaptionName || userFindCaption == null)
         {

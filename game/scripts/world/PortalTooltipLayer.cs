@@ -76,7 +76,7 @@ public sealed partial class PortalTooltipLayer : CanvasLayer
         Unbind();
         if (p == null) return;
         boundPortals = p;
-        tooltips = new PortalTooltips(p, massiveFormat, mapName)
+        tooltips = new PortalTooltips(p, massiveFormat, mapName, StreamerView.ShownName)
         {
             Added = Open,
             Removed = Drop,

@@ -130,7 +130,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
     public bool SendForfeit(string name)
     {
         if (!HasPlayer()) return false;
-        if (PlayerName() != name) { ShowCommon(0x7e5); return false; }
+        if (PlayerName() != RealName(name)) { ShowCommon(0x7e5); return false; }
         if (Host?.Entity is not { } e) return false;
         Host.Invoke(e, "onSell");
         Send(new HomeForfeitRequest());
@@ -152,7 +152,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
         if (maps?.GroupOf(info.Field20, info.Field24) == null) return;
         var members = new List<(string, object)>
         {
-            ("houseName", PlayerName() ?? ""),
+            ("houseName", ShownName(PlayerName(), true)),
             ("address", MapText(info.Field20) ?? ""),
         };
         long days = (info.HomeId - ServerTime()) / 86400;   // CTimeSpan::GetDays truncates toward zero

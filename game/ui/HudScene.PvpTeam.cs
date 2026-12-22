@@ -36,6 +36,7 @@ public partial class HudScene
         if (Net.LiveSession.Instance is not { } live) return;
         pvpTeamDialogs = new PvpTeamDialogs
         {
+            ShownName = hudModel.ShownName,
             Common = id => hudModel?.Tables?.Common(id) ?? "",
             Notice = text => ChatLog.ShowSystemNotice?.Invoke(text, PvpTeamDialogs.NoticeType, true),
             // GetDialog(0x4ed2) is the made dialog, open or not; OpenDialog(0x4ed2) loads it when it is not open

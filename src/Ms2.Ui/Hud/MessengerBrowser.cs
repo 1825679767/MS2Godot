@@ -1021,7 +1021,7 @@ public sealed class MessengerBrowser
             if (kind != 3) return line;
             var fields = ItemTooltip.SplitTokens(args, ':');
             if (fields.Count != 3) return line;
-            string name = fields[0], item = Tables.ItemDisplayName(ItemTooltip.ParseInt(fields[1]));
+            string name = ShownName(fields[0], IsStreamerMode), item = Tables.ItemDisplayName(ItemTooltip.ParseInt(fields[1]));
             string count = NumberText.Group(ItemTooltip.ParseInt(fields[2]).ToString());          // FUN_140763e10
             return ClientFormat.Format(Tables.Common(IsMesoAnnounceId((uint)uid) ? "s_msg_item_open_item_announce_to_world_meso" : "s_msg_item_open_item_announce_to_world_merat"), name, item, count);
         }
@@ -1046,11 +1046,11 @@ public sealed class MessengerBrowser
         var t = Tables;
         switch (kind)
         {
-            case 1: return ClientFormat.Format(t.Common(0x960), args, link);
+            case 1: return ClientFormat.Format(t.Common(0x960), ShownName(args, IsStreamerMode), link);
             case 2:
             {
                 var fields = ItemTooltip.SplitTokens(args, ':');
-                string first = fields.Count > 0 ? fields[0] : "", second = fields.Count > 1 ? fields[1] : "";
+                string first = fields.Count > 0 ? ShownName(fields[0], IsStreamerMode) : "", second = fields.Count > 1 ? fields[1] : "";
                 return ClientFormat.Format(t.Common(0x962), first, link, tip.MaxStatLines(item, second));
             }
             case 3 or 6:
@@ -1058,10 +1058,10 @@ public sealed class MessengerBrowser
                 var fields = ItemTooltip.SplitTokens(args, ':');
                 if (fields.Count != 2) return "";
                 return ClientFormat.Format(t.Common(kind == 3 ? "s_msg_item_open_item_announce_to_world" : "s_msg_item_identified_item_announce_to_world"),
-                    fields[0], t.ItemDisplayName(ItemTooltip.ParseInt(fields[1])), link);
+                    ShownName(fields[0], IsStreamerMode), t.ItemDisplayName(ItemTooltip.ParseInt(fields[1])), link);
             }
-            case 4: return ClientFormat.Format(t.Common(0xc42), args, link);
-            case 5: return ClientFormat.Format(t.Common("s_item_merge_chat_maxoption"), args, link, tip.MergeOptionFirstLine(item));
+            case 4: return ClientFormat.Format(t.Common(0xc42), ShownName(args, IsStreamerMode), link);
+            case 5: return ClientFormat.Format(t.Common("s_item_merge_chat_maxoption"), ShownName(args, IsStreamerMode), link, tip.MergeOptionFirstLine(item));
         }
         return "";
     }
