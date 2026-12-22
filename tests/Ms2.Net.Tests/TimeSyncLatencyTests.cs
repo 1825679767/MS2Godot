@@ -36,11 +36,33 @@ public class TimeSyncLatencyTests {
         Assert.That(l.Average, Is.EqualTo(0));
     }
 
-    static ByteReader Sync(byte cmd, int sequence) {
+    static ByteReader Sync(byte cmd, int sequence, int tick = 0) {
         var w = new ByteWriter();
-        w.WriteByte(cmd); w.WriteInt(0); w.WriteLong(0); w.WriteInt(0); w.WriteByte(0);
+        w.WriteByte(cmd); w.WriteInt(tick); w.WriteLong(0); w.WriteInt(0); w.WriteByte(0);
         if (cmd == 0) w.WriteInt(sequence);
         return new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
+    }
+
+    /// <summary>The game thread reads the server tick while the net thread takes the next sync: it gets the old base or the new one,
+    /// never the new server tick with the old local one. The clock, which the sync reads in between, stands in for the game thread.</summary>
+    [Test]
+    public void TheServerTickReadDuringALaterSyncIsNeverAMixOfTwoBases() {
+        long now = 1000;
+        ClientSession s = null;
+        var seen = new List<int>();
+        bool watch = false;
+        s = new ClientSession(new MapleChannel(new MemoryStream())) { Clock = () => {
+            if (watch) { watch = false; seen.Add(s.ServerTick); watch = true; }
+            return now;
+        } };
+        s.ApplyTimeSync(Sync(1, 0, 50_000));
+        now = 11_000;
+        watch = true;
+        s.ApplyTimeSync(Sync(1, 0, 60_003));
+        watch = false;
+        Assert.That(seen, Is.Not.Empty);
+        Assert.That(seen, Is.All.InRange(60_000, 60_003));
+        Assert.That(s.ServerTick, Is.EqualTo(60_003));
     }
 
     [Test]
