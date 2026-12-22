@@ -3866,6 +3866,7 @@ public partial class LiveSession : Node
         if (game == null) { PumpLogin(); return; }
         DrainGame();   // each packet on its own: one that throws is warned and the next is handled (LiveSession.PacketFault.cs)
         if (game == null) return;   // a GameToGame let the connection go: the next server's comes with the migration
+        ShutdownNotices.Tick((uint)Time.GetTicksMsec());   // the client platform's update @0x140c77e80
         TickFishing();   // CFishingManager::Update (LiveSession.Fishing.cs)
         TickFishingFloat(delta);   // StateFishingFloat (LiveSession.FishingFloat.cs)
         TickMagicGuide(delta);   // StateSkillMagicControl / StatePcGuideObjectController (LiveSession.MagicGuide.cs)
@@ -4682,6 +4683,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.MaidCraftItem)) OnMaidCraftItem(MaidCraftItemPacket.Read(p.Reader())); // CManufactureManager (networkservice.cpp:693)
             else if (game.Is(p, Inbound.HomeBlock)) OnHomeBlock(HomeBlockPacket.Read(p.Reader()));         // OnHomeBlock (scenestategame.cpp:5437): no ExpectEnd
             else if (game.Is(p, Inbound.AdminBlock)) OnAdminBlock(AdminBlockPacket.Read(p.Reader()));      // OnAdminBlock (scenestategame.cpp:3707): no ExpectEnd
+            else if (game.Is(p, Inbound.ShutdownNotice)) OnShutdownNotice(ShutdownNoticePacket.Read(p.Reader()));   // GetClientPlatform()'s handler (networkservice.cpp:695): no ExpectEnd
             else if (game.Is(p, Inbound.Tombstone))
             {
                 var t = TombstoneUpdate.Read(p.Reader());      // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300
