@@ -213,6 +213,35 @@ public partial class BuffBarGuardTests
         Assert.That(seen, Is.EqualTo(new[] { false, true }));
     }
 
+    /// <summary>The effects' map gives a new effect the place of a removed one, so its order is not the shown one.</summary>
+    [Test]
+    [GameData]
+    public void TheIconsKeepTheirPlacesWhenTheyChangeSides()
+    {
+        var p = new Pair();
+        p.Do(b =>
+        {
+            for (int k = 1; k <= 4; k++) b.Add(k, Ring(), 1000, 11000u * (uint)k);
+            for (int k = 11; k <= 13; k++) b.Add(k, Ring(debuff: true), 1000, 11000u * (uint)k);
+            b.Run(4);
+            b.C.RemoveBuffEffect(2); b.C.RemoveBuffEffect(11);
+            b.Run(2);
+            b.Add(5, Ring(), 1000, 55000); b.Add(14, Ring(debuff: true), 1000, 154000);
+            b.Run(4);
+        });
+        p.Same("before");
+        p.Native.C.NativeBuffs = false;
+        p.Do(b => b.Run(4));
+        Assert.That(Places(p.Native, p.Native.Buffs), Is.EqualTo(Places(p.Movie, p.Movie.Buffs)), "buffs in the movie");
+        Assert.That(Places(p.Native, p.Native.Debuffs), Is.EqualTo(Places(p.Movie, p.Movie.Debuffs)), "debuffs in the movie");
+        p.Native.C.NativeBuffs = true;
+        p.Do(b => b.Run(4));
+        p.Same("after");
+    }
+
+    static List<string> Places(Bar b, AsContainer row) =>
+        row.Children.Select(c => $"{c.x},{c.y} {b.Text(c, "m_textField")}").ToList();
+
     [Test]
     [GameData]
     public void NativeDebuffThePlayerCastOnAnotherHasTheYellowBorder()
