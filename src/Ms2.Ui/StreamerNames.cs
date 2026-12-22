@@ -21,7 +21,7 @@ public sealed class StreamerNames
     public string Label(string name, bool isSelf, bool enabled)
     {
         if (string.IsNullOrEmpty(name)) return "";
-        if (!enabled) return name;
+        if (!enabled) return Drawn(name, NameKind.Player);
         if (isSelf)
         {
             self = name;
@@ -52,12 +52,70 @@ public sealed class StreamerNames
     public string GroupLabel(string name, bool enabled)
     {
         if (string.IsNullOrEmpty(name)) return "";
-        if (!enabled) return name;
+        if (!enabled) return Drawn(name, NameKind.Group);
         if (groupLabels.TryGetValue(name, out string label)) return label;
         label = $"{StreamerMode.HiddenClubLabel} {groupLabels.Count + 1}";
         groupLabels[name] = label;
         groups[label] = name;
         return label;
+    }
+
+    /// <summary>The text to draw for a guild's name: the name with the mode off, else the neutral word.</summary>
+    public string GuildLabel(string name, bool enabled)
+    {
+        if (!enabled && !string.IsNullOrEmpty(name)) Drawn(name, NameKind.Guild);
+        return StreamerMode.GuildName(name, enabled);
+    }
+
+    /// <summary>What a drawn name belongs to.</summary>
+    public enum NameKind : byte { Player, Group, Guild }
+
+    const int DrawnCount = 16;
+    readonly (string Name, NameKind Kind)[] drawn = new (string, NameKind)[DrawnCount];
+    int drawnAt;
+
+    // The names last given out unhidden. A fixed ring: the mode is off nearly always, and then this must cost nothing.
+    string Drawn(string name, NameKind kind)
+    {
+        ref var last = ref drawn[(drawnAt + DrawnCount - 1) % DrawnCount];
+        if (last.Kind == kind && last.Name == name) return name;
+        drawn[drawnAt] = (name, kind);
+        drawnAt = (drawnAt + 1) % DrawnCount;
+        return name;
+    }
+
+    /// <summary>The names last drawn unhidden that <paramref name="text"/> holds, the longest first: null for none. For a finished
+    /// line whose maker asked for its names just before, so that it can still be hidden when the mode goes on.</summary>
+    public List<(string Name, NameKind Kind)> DrawnIn(string text)
+    {
+        List<(string Name, NameKind Kind)> found = null;
+        foreach (var d in drawn)
+            if (d.Name != null && text.Contains(d.Name, StringComparison.Ordinal) && found?.Contains(d) != true)
+                (found ??= new()).Add(d);
+        found?.Sort(static (a, b) => b.Name.Length - a.Name.Length);
+        return found;
+    }
+
+    /// <summary><paramref name="text"/> with the given names replaced, outside its html tags: a link keeps what it sends.</summary>
+    public static string Hide(string text, List<(string Name, NameKind Kind)> found, Func<string, NameKind, string> label)
+    {
+        var sb = new System.Text.StringBuilder(text.Length + 16);
+        for (int i = 0; i < text.Length;)
+        {
+            if (text[i] == '<' && text.IndexOf('>', i) is var end and > 0)
+            {
+                sb.Append(text, i, end + 1 - i);
+                i = end + 1;
+                continue;
+            }
+            int hit = -1;
+            for (int n = 0; n < found.Count && hit < 0; n++)
+                if (string.CompareOrdinal(text, i, found[n].Name, 0, found[n].Name.Length) == 0) hit = n;
+            if (hit < 0) { sb.Append(text[i++]); continue; }
+            sb.Append(label(found[hit].Name, found[hit].Kind));
+            i += found[hit].Name.Length;
+        }
+        return sb.ToString();
     }
 
     /// <summary>The real target of a "/whisper Player 1 text" or "/club Club 1 text" line: <paramref name="target"/> is the line after

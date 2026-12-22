@@ -403,14 +403,27 @@ public sealed class MessengerBrowser
     /// FUN_141a247c0 (:3247), the system lines (FUN_1412751b0, unit_141274d10_uihelpers.cpp:247): none for an empty text;
     /// the value words replaced (ReplaceValueWords: the local player's name; the gender words read no gender here), then
     /// FUN_14183f080(line, 0, font size) (texttohtml.cpp:401): s_html_chat_notice (0x676) with s_color21
-    /// (chatTextSystemMessage) and the shared font size.
+    /// (chatTextSystemMessage) and the shared font size. The callers give a finished text, so for a later switch to streamer mode
+    /// the names in it are found among the ones last drawn (<see cref="StreamerNames.DrawnIn"/>). A line made with the mode on
+    /// keeps its labels.
     /// </summary>
     public void AddSystemLine(string text, int kind)
     {
         if (string.IsNullOrEmpty(text)) return;
-        string line = Tables.ReservedWords.ReplaceValueWords(text, Model?.HasLocalPlayer == true ? ShownName(Model.Player.Name, IsStreamerMode) : null);
-        AddLog(ClientFormat.Format(Tables.Common("s_html_chat_notice"), Tables.ChatTextColors["chatTextSystemMessage"],
-            (uint)GlobalScreen.FontSize, line), kind);
+        bool now = IsStreamerMode;
+        string self = Model?.HasLocalPlayer == true ? Model.Player.Name : null;
+        string line = Line(text, now);
+        // the own name's words are put in here, after the caller's names
+        var names = now ? null : Model?.StreamerNames.DrawnIn(Tables.ReservedWords.ReplaceValueWords(text, self));
+        AddLog(line, kind, names == null ? null : sm => Line(sm ? StreamerNames.Hide(text, names, (name, k) => k switch
+        {
+            StreamerNames.NameKind.Group => Model.StreamerNames.GroupLabel(name, true),
+            StreamerNames.NameKind.Guild => Model.StreamerNames.GuildLabel(name, true),
+            _ => ShownName(name, true),
+        }) : text, sm));
+
+        string Line(string t, bool sm) => ClientFormat.Format(Tables.Common("s_html_chat_notice"), Tables.ChatTextColors["chatTextSystemMessage"],
+            (uint)GlobalScreen.FontSize, Tables.ReservedWords.ReplaceValueWords(t, self == null ? null : ShownName(self, sm)));
     }
 
     string ShownName(string name, bool enabled)

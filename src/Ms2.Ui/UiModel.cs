@@ -230,7 +230,7 @@ public sealed class UiModel
     /// <summary>The text to draw for a club's or group chat's name in a line, notice or box: the name, or with streamer mode on its label.</summary>
     public string ShownGroup(string name) => StreamerNames.GroupLabel(name, IsStreamerMode);
     /// <summary>The text to draw for a guild's name in a line, notice or box: the name, or with streamer mode on the neutral word.</summary>
-    public string ShownGuild(string name) => Ms2.Formats.Options.StreamerMode.GuildName(name, IsStreamerMode);
+    public string ShownGuild(string name) => StreamerNames.GuildLabel(name, IsStreamerMode);
 
     /// <summary>Opt-in magnetic edge snapping for dragged dialogs (default off, bypassed while holding Alt).</summary>
     public Func<bool> WindowEdgeSnap;
