@@ -65,9 +65,9 @@ public sealed class VideoPlayback : IDisposable
                 lock (gate) { ready.Enqueue(slot); Monitor.PulseAll(gate); }
             }
         }
-        catch (Exception e) when (e is IndexOutOfRangeException or InvalidOperationException)
+        catch (Exception)
         {
-            // a corrupt stream ends the movie
+            // a corrupt stream ends the movie, whatever the decode throws on it: on this thread it would end the program
         }
         lock (gate) { decoderDone = true; Monitor.PulseAll(gate); }
     }

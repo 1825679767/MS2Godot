@@ -76,6 +76,18 @@ public class WebBrowserServiceTests
         Assert.That(s.IsAllowedUrl("http://other/"), Is.False);
     }
 
+    /// <summary>Each login gives the list again: a pattern already held is not held twice.</summary>
+    [Test]
+    public void TheAllowListDoesNotGrowWithTheSamePatterns()
+    {
+        var s = new WebBrowserService();
+        for (int login = 0; login < 5; login++) s.AddAllowedUrls("^https?://h   www.example.com ^https?://h");
+        Assert.That(s.AllowedCount, Is.EqualTo(2));
+        Assert.That(s.AddAllowedUrl("www.example.com"), Is.True, "held is not refused");
+        Assert.That(s.AllowedCount, Is.EqualTo(2));
+        Assert.That(s.IsAllowedUrl("https://h/x") && s.IsAllowedUrl("www.example.com"), Is.True);
+    }
+
     [TestCase("ab|cd", "acd", true)]      // AltE -> E '|' AltE: a(b|c)d
     [TestCase("ab|cd", "ab", false)]
     [TestCase("{a+}\\0", "aaaa", true)]   // \0 = the first {} group

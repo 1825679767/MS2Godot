@@ -176,7 +176,12 @@ public sealed class StreamFeed
             if (!done)
             {
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                n = c.Read(floats, Chunk);
+                try { n = c.Read(floats, Chunk); }
+                catch (Exception e)
+                {
+                    // a sound that does not decode ends there, as one played to its end
+                    GD.PushWarning($"streamed sound ended early: {e.Message}");
+                }
                 StreamFeeder.DecodeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
                 StreamFeeder.DecodedSeconds += (double)n / c.Source.Rate;
             }
@@ -274,7 +279,16 @@ public static class StreamFeeder
                 long waited = System.Diagnostics.Stopwatch.GetTimestamp() - asked;
                 if (n > 0 && waited > GateWaitMaxTicks) GateWaitMaxTicks = waited;
                 if (EngineCalls.Closed) return;
-                for (int i = 0; i < n; i++) pass[i].Pump();
+                for (int i = 0; i < n; i++)
+                {
+                    // one voice's failure takes that voice off: thrown out of this thread it would end the program
+                    try { pass[i].Pump(); }
+                    catch (Exception e)
+                    {
+                        Remove(pass[i]);
+                        GD.PushWarning($"streamed voice stopped: {e.Message}");
+                    }
+                }
             }
             Array.Clear(pass, 0, n);
         }
