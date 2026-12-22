@@ -134,6 +134,8 @@ public partial class SettingsBackupDriver : Node
         // the page's clip loads after the movie opened
         if (!await Until(() => LobbyButton("m_exportSettings") && LobbyButton("m_importSettings"), 300))
             Fail("lobby: Settings backup buttons missing on Graphics tab");
+        foreach (string name in new[] { "m_bugReportCopy", "m_openLogFolder", "m_openScreenshotFolder" })
+            if (!LobbyButton(name)) Fail($"lobby: {name} missing on Graphics tab");
         await Frames(10);
         Shot("d_options_backup_lobby.png");
         lobbyOpts.Close();
