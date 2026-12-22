@@ -18,7 +18,11 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style);
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style)
+{
+    /// <summary>A field that stands turned: its own box and how it is placed; <see cref="Rect"/> is only the box around it.</summary>
+    public (Rect2 Box, Transform2D Place)? Turned { get; init; }
+}
 
 /// <summary>
 /// One frame of a movie symbol as a flat list of atlas rectangles, for a window that draws itself. Nothing is baked into a
@@ -420,7 +424,8 @@ public sealed partial class NativePictures
                 if ((string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters)));
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters))
+                            { Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null });
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
