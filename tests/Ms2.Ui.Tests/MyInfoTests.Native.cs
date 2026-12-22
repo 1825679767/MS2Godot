@@ -10,12 +10,12 @@ namespace Ms2.Ui.Tests;
 /// <summary>The character window drawn without its movie, over the same controller (<see cref="CharacterWindowHost"/>).</summary>
 public partial class MyInfoTests
 {
-    static (CharacterWindowHost N, UiHost H, MyInfoController C, MyCharacter Me) LoadNative(Action<MyInfoController> setup = null)
+    static (CharacterWindowHost N, UiHost H, MyInfoController C, MyCharacter Me) LoadNative(Action<MyInfoController> setup = null, bool other = false)
     {
         var model = NewModel();
         model.HasLocalPlayer = true;
         var me = UiFixture.Character();
-        var c = new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints };
+        var c = new MyInfoController { PcInfoDialog = other, Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints };
         setup?.Invoke(c);
         var n = new CharacterWindowHost(c);
         n.Player.StageW = 1280; n.Player.StageH = 720;
@@ -138,5 +138,43 @@ public partial class MyInfoTests
         Assert.That(c.ShownBag, Is.EqualTo(MyInfoController.GemBag));
         Assert.That(n.Window.Binding(0), Does.StartWith(MyInfoController.GemBag));
         Assert.That(n.Window.LookOf(2).Item.Empty, Is.False, "the chat balloon badge");
+    }
+
+    // the window's objects stay in this frame: the test keeps only the controller and weak references
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (MyInfoController C, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative(bool other)
+    {
+        var (n, h, c, _) = LoadNative(other: other);
+        Assert.That(n.Window.Tabs, Is.Not.Empty, "the window was filled");
+        n.Reset();
+        h.Unload();
+        h.Release();
+        n.Release();
+        return (c, new WeakReference(n.Window), new WeakReference(n.Player), new WeakReference(n.Player.RT));
+    }
+
+    [Test, GameData]
+    public void AClosedNativeWindowsControllerKeepsNoWindow([Values] bool other)
+    {
+        Packs();
+        var (c, window, player, runtime) = ClosedNative(other);
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        string slot = c.GetBagSlotBindings(other ? MyInfoController.PcEquipBag : MyInfoController.EquipBag).First(n => c.WornSlot(n) != null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(window.IsAlive, Is.False, "the window");
+            Assert.That(player.IsAlive, Is.False, "its player");
+            Assert.That(runtime.IsAlive, Is.False, "and its runtime");
+            // what the game still tells or asks a closed window's controller
+            Assert.That(() => c.MarkChanged(1000), Throws.Nothing);
+            Assert.That(() => c.MarkDirty(1000), Throws.Nothing);
+            Assert.That(() => c.Process(5000), Throws.Nothing);
+            Assert.That(() => c.OtherStatsChanged(1000), Throws.Nothing);
+            Assert.That(() => c.OnStreamerModeChanged(), Throws.Nothing);
+            Assert.That(() => c.RefreshProfileImage(), Throws.Nothing);
+            Assert.That(() => c.RefreshSlot(slot), Throws.Nothing);
+            Assert.That(() => c.TodayMemoChanged("a"), Throws.Nothing);
+            Assert.That(() => c.Close(), Throws.Nothing);
+        });
     }
 }
