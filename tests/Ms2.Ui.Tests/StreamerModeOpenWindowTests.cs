@@ -220,7 +220,8 @@ public class StreamerModeOpenWindowTests
         {
             new ArcadeMainDialogController.RankRow(1, First, 900_000), new ArcadeMainDialogController.RankRow(2, Second, 800_000),
         })).ToList());
-        SwitchOpen("arcade", c, h, mode, () => NamesDrawn(h, m).ToList(), First, Second);
+        var holders = ArcadeGame.Records(m.Tables, c.Games[0].Id).Select(r => r.Name).Take(8).ToArray();
+        SwitchOpen("arcade", c, h, mode, () => NamesDrawn(h, m).Concat(Texts(h.Entity).Where(holders.Contains)).ToList(), holders.Append(First).Append(Second).ToArray());
     }
 
     // ---- homes, pets, music ----
