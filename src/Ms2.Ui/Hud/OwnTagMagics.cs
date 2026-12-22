@@ -1633,10 +1633,7 @@ public sealed class OwnTagMagics
     /// (<see cref="LookAt"/>).
     /// The path segment magic's cull (magicdata.cpp:1291-1293) is <see cref="TickRay"/>'s and the scene's (UpdateCulling, :2250)
     /// <see cref="MagicSceneEffect.Hidden"/>.
-    /// STILL-OPEN: the link magic's cull (FUN_141463960, :1662-1664) belongs to the mode 8 tag's CMagicModel (Init with m_n53C 1,
-    /// scenestategame.cpp:7171), which is not ported (the decode's STILL-OPEN in <c>SkillDamage</c>). Its beam is the attack's
-    /// &lt;chain effect&gt; (SkillChain::Load, skillattackdata.cpp:465-469) played between two points (a CEffectService points
-    /// request, FUN_1411a49c0 with m_bFlag 1), which the effect player has no form of; 3 KMS attacks name one, no GMS2 attack.
+    /// The link magic's cull (FUN_141463960, :1662-1664; the mode 8 tag's CMagicModel, m_n53C 1) is <see cref="LinkMagics"/>'s.
     /// </summary>
     static void EndEffects(Magic m, bool lifeEnd, List<MagicEndEffect> endEffects)
     {
