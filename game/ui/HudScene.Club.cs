@@ -28,8 +28,8 @@ public partial class HudScene
         if (ClubOpen) return;
         if (clubMovie != null) { clubMovie.Host.Unload(); clubMovie.QueueFree(); clubMovie = null; }
         var book = Ms2Godot.Net.LiveSession.Instance is { } live ? live.Clubs : (offlineClubs ??= new ClubBook());
-        book.ShownName = hudModel.ShownName;
-        book.ShownGroup = hudModel.ShownGroup;
+        book.ShownName = name => hudModel.ShownName(name);
+        book.ShownGroup = name => hudModel.ShownGroup(name);
         if (Ms2Godot.Net.LiveSession.Instance == null)
         {
             book.Common = id => hudModel.Tables.Common(id) ?? "";

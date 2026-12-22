@@ -102,6 +102,16 @@ public class StreamerNameSiteTests
     [TestCase("// Notice(member.Name)", 0)]
     public void TheScanSeesABareName(string code, int found) => Assert.That(Scan("a", Comment.Replace(code, "")).Values.Sum(), Is.EqualTo(found));
 
+    /// <summary>The HUD sets hooks before it makes its model, and a method taken from a model that is not there throws, which
+    /// leaves the HUD unbuilt. A hook for a shown name asks the model when it is called.</summary>
+    [Test]
+    public void NoHookTakesTheShownNameFromAModelThatMayNotBeThere()
+    {
+        var group = new Regex(@"\bhudModel\??\.(?:Shown(?:Name|Guild|Group)|IsStreamerMode)\s*(?=[,;)}\]?:])");
+        var bad = StreamerModeModelTests.Sources(StreamerModeModelTests.Tree(), "game").SelectMany(f => group.Matches(f.Text).Select(m => f.File + ": " + m.Value)).ToList();
+        Assert.That(bad, Is.Empty, "write name => hudModel.ShownName(name)");
+    }
+
     /// <summary>The classes with a hook for the shown name, and the file that sets it.</summary>
     static readonly Dictionary<string, string> Wired = new()
     {

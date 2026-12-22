@@ -101,7 +101,7 @@ public partial class HudScene
             Manager = live.Wedding,
             HasLocalPlayer = () => GetTree().GetFirstNodeInGroup(Player.Group) is Player,
             CharacterId = () => live.CharacterId,
-            ShownName = hudModel.ShownName,
+            ShownName = name => hudModel.ShownName(name),
             LocalGender = () => live.Me.User?.Gender ?? (byte)hudModel.Player.Gender,
             BlockSameGender = () => hudModel.IsFeatureEnabled(0x105),
             FindFieldUserByName = name => live.OtherUserInFieldByName(name) is { } u ? (u.CharacterId, u.Gender) : null,

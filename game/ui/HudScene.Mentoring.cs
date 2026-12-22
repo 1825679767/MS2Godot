@@ -113,7 +113,7 @@ public partial class HudScene
     {
         if (unwatchMentoring != null) return;
         var book = live.Mentoring;
-        book.ShownName = hudModel.ShownName;
+        book.ShownName = name => hudModel.ShownName(name);
         // CMentoringManager's Unk_MMDialog is CUIService::FindObject: the C++ mentoring dialog lives for the whole run, so the mode 9
         // show (OnShowDialog, mentoringmanager.cpp:443) finds it with its movie down too and makes it (FUN_141924680); the other
         // actions are guarded by the open movie below

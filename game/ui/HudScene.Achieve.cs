@@ -132,7 +132,7 @@ public partial class HudScene
             Trigger = (type, value) => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)type, value),
             ProgressRestricted = () => Ms2.Ui.Guide.GuideManager.Current?.IsRestricted(Ms2.Ui.Guide.GuideLimit.ProgressAchieve) == true,
             PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
-            ShownName = hudModel.ShownName,
+            ShownName = name => hudModel.ShownName(name),
             SkillIcon = code => hudModel.Tables.Skills.GetSkillData(code)?.Icon,
             AppendMessage = (msg, type) =>
             {

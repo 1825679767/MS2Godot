@@ -94,8 +94,8 @@ public partial class HudScene
         clubsWatched = true;
         var book = live.Clubs;
         book.Common = id => hudModel.Tables.Common(id) ?? "";
-        book.ShownName = hudModel.ShownName;
-        book.ShownGroup = hudModel.ShownGroup;
+        book.ShownName = name => hudModel.ShownName(name);
+        book.ShownGroup = name => hudModel.ShownGroup(name);
         book.LocalName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
         book.BuffKnown = (id, level) => hudModel.Tables.ClubBuffs.FindByEffect(id, level) != null;   // clubcli.cpp:511 FindBuffByEffect
         book.InviteNameCheck = name => ClubBook.CheckInviteName(name, book.LocalName(), CommunityChecker());   // CheckName @0x141276c80
@@ -134,7 +134,7 @@ public partial class HudScene
             Tables = tables,
             SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
             Buddies = CommunityBook(),
-            ShownName = hudModel.ShownName,
+            ShownName = name => hudModel.ShownName(name),
             IsBlindBlocked = name => GameOptions.Blind.IsBlocked(0, name),  // partymanager.cpp:1362
             StringIdText = t => Notices?.Text(t) ?? t.Text ?? "",
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
@@ -169,7 +169,7 @@ public partial class HudScene
         // UIMessenger::HandlePartyLink (:2302): the chat lines' party links
         ChatLog.PartyLinks = new PartyLinks
         {
-            ShownName = hudModel.ShownName,
+            ShownName = name => hudModel.ShownName(name),
             SelfName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
             IsInParty = () => partyBook.IsInParty,
             EnterState = id => live?.DungeonEnterStateOf(id) ?? 0,
@@ -199,7 +199,7 @@ public partial class HudScene
             Tables = (menuModel ??= NewModel()).Tables,
             SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
             Dialog = () => PartyWindowOpen ? party : null,
-            ShownName = hudModel.ShownName,
+            ShownName = name => hudModel.ShownName(name),
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Notice = SystemNoticeText,                          // ShowSystemNotice(text, 1, 1)
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),

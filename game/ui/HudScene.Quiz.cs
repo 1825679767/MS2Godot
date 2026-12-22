@@ -256,7 +256,7 @@ public partial class HudScene
     /// (FUN_140dff700: OK checks the meso balance against the fee, then moves).</summary>
     void OnUgcOxMove(Net.LiveSession live, UgcOxMove m) =>
         UgcOxHostCommands.OnMove(m, live.OwnAccountId, QuizCommon, () => hudModel.HasLocalPlayer, () => hudModel.Player.Mesos,
-            msg => SystemNoticeText(msg), live.SendRequestMoveFieldMode0, shownName: hudModel.ShownName);
+            msg => SystemNoticeText(msg), live.SendRequestMoveFieldMode0, shownName: name => hudModel.ShownName(name));
 
     /// <summary>Subs 0xd-0xf @0x140e00b40: the prize dialog opened and set (<see cref="OnUgcOxStage"/>), the host dialog's round, the
     /// entrants' massive event stage, then the host's or the entrants' view.</summary>
@@ -343,7 +343,7 @@ public partial class HudScene
                 if (hudModel.HasLocalPlayer && Net.LiveSession.Instance is { } l)
                     l.PortalAction.SendMode2(0, 0, 0, acc, "");
             },
-            shownName: hudModel.ShownName);
+            shownName: name => hudModel.ShownName(name));
     }
 
     /// <summary>FUN_140e00f00 @0x140e00f00.</summary>
