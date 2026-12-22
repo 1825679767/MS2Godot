@@ -34,6 +34,23 @@ public class ListScrollTests
         Assert.That(s.PartAt(770, 130), Is.EqualTo(ScrollPart.Track));
     }
 
+    [TestCase(4)]
+    [TestCase(40)]
+    [TestCase(300)]
+    public void ThumbCanHaveOneLengthForEveryList(int rows)
+    {
+        var s = Bar(rows);
+        s.MinThumb = s.MaxThumb = 40;
+        s.MoveTo(rows);
+        Assert.That((s.ThumbHeight, s.ThumbY), Is.EqualTo((40.0, 123.0 + 524 - 40)));
+        Assert.That(s.PartAt(780, 640), Is.EqualTo(ScrollPart.Thumb));
+        s.Press(ScrollPart.Thumb, 640);
+        s.Drag(640 - 484);
+        Assert.That(s.First, Is.Zero, "the thumb's way is the track without the thumb");
+        s.SetRows(3, 3);
+        Assert.That(s.ThumbHeight, Is.Zero);
+    }
+
     [Test]
     public void PartsFollowTheThumb()
     {
