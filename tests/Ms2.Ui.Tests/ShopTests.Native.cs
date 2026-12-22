@@ -194,6 +194,29 @@ public partial class ShopTests
         Assert.That(Told(nh, nc), Is.EqualTo(Told(h, c)).IgnoreCase);   // the controller takes the names in either case
     }
 
+    /// <summary>A window opens over the resting mouse and closes again (the item preview after a click): the product under the mouse
+    /// lights up and its tooltip comes back, though the mouse did not move.</summary>
+    [Test]
+    [GameData]
+    public void NativeHover_ComesBackWhenAWindowOverTheMouseCloses()
+    {
+        Packs();
+        var (h, c, win) = LoadNative(0, ThirtyTwo());
+        var p = h.Player;
+        int tips = 0;
+        var ext = p.External;
+        p.External = (id, args) => { if (id == "Tooltip" && "createTooltip".Equals(args[0])) tips++; return ext(id, args); };
+        var cell = ShopLayout.Of(ShopForm.Plain).CellAt(2);
+        var (x, y) = ((AsDisplayObject)c.Dialog).LocalToGlobal(cell.X + 20, cell.Y + 100);
+        p.MouseMove(x, y); p.Tick();
+        var on = win.Hover;
+        Assert.That((on.Part, tips), Is.EqualTo((ShopPart.Cell, 1)));
+        p.MouseRetest(true); p.Tick();
+        Assert.That(win.Hover, Is.EqualTo(ShopHit.None));
+        p.MouseRetest(false); p.Tick();
+        Assert.That((win.Hover, tips), Is.EqualTo((on, 2)));
+    }
+
     /// <summary>The shown texts, row by row; <paramref name="row"/>: how far apart the rows are.</summary>
     static List<string> TextsAt(AsDisplayObject list, double row)
     {
