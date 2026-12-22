@@ -637,6 +637,7 @@ public partial class CharacterListScene : LobbyFieldScene
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);     // it follows the window's size
         top.AddChild(rect);
         AddChild(top);
         return rect;
