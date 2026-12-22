@@ -72,7 +72,8 @@ public partial class PadRebindHoldDriver : Node
 
     void FocusInAttackPadCell()
     {
-        int tab = dialog.GetPageByIndex(12) is InputOptionPage ? 12 : 9;   // the pad's key page (feature 0xb5), else the first key page
+        // the pad's key page (feature 0xb5), else the first key page; our entries in the lists before it move its movie tab on
+        int tab = dialog.MovieIndexOf(dialog.Page(12) as InputOptionPage ?? dialog.Page(9));
         dialog.Call("OnOpenTab", tab);
         dialog.Call("OnTabInit", tab);
         dialog.Call("onFocusInThirdly", AttackAction.ToString(System.Globalization.CultureInfo.InvariantCulture));
