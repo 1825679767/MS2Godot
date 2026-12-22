@@ -1,0 +1,410 @@
+game/flow/FrontEndBoxes.cs	name	2	the name the user typed: the refused name of a new character
+game/net/CreateRefusalText.cs	name	4	the name the user typed: the refused name of a new character
+game/net/DropLayer.cs	group + "/" + name	-	game data
+game/net/EquipApplier.cs	m.FileName ?? m.Name	-	game data
+game/net/EquipApplier.cs	part.WornName	-	game data
+game/net/LiveNameTags.cs	t.PetOwner	1	not drawn: the owner's object id
+game/net/LiveSession.Combat.cs	"/debug packet " + live.OwnTriggerEmotionBytes(new[] { name ?? "" })	1	not drawn: a test command
+game/net/LiveSession.Guide.cs	name	-	game data
+game/net/LiveSession.Interact.cs	name	4	masked where it is drawn: the guild flag's tooltip masks its caption; the others are object names
+game/net/LiveSession.Portals.cs	target	-	game data
+game/net/LiveSession.cs	"/kill player " + partner	1	not drawn: a test command
+game/net/LiveSession.cs	look?.Name	1	not drawn: a log line or a lookup by the real name
+game/net/LiveSession.cs	name	2	not drawn: an item's name, and the key of a player who left the field
+game/net/LiveSession.cs	poster.Name	1	not drawn: a log line or a lookup by the real name
+game/net/NpcLayer.cs	i.PetOwner	1	not drawn: the owner's object id
+game/net/RemoteLayer.cs	gone.Name ?? ""	1	not drawn: the key of the leaving player
+game/net/RemoteLayer.cs	old.Name ?? ""	1	not drawn: the key of the leaving player
+game/scripts/GcRecorder.cs	"# error " + ex.GetType().Name + ": " + ex.Message	1	not drawn: an exception's type in a log
+game/scripts/SkySight.cs	name	-	game data
+game/scripts/movement/PadPoll.cs	name	-	game data
+game/scripts/movement/PlayerMicroGameCoupleDance.cs	Dance.Partner	1	not drawn: the partner's id in the request
+game/scripts/movement/PlayerMicroGameRps.cs	Rps.Partner	1	not drawn: the partner's id in the request
+game/scripts/movement/PlayerMicroGameRps.cs	partner	1	not drawn: the partner's id in the request
+game/scripts/world/FieldInteractDraws.cs	name	-	game data
+game/ui/HudScene.Community.cs	b.HomeName	1	masked where it is drawn: the address goes through the address mask
+game/ui/HudScene.LinkLive.cs	target	-	game data
+game/ui/HudScene.Party.cs	name	1	masked where it is drawn: the invite line masks it
+game/ui/HudScene.PcInfo.cs	i.HomeName	1	masked where it is drawn: the address goes through the address mask
+game/ui/HudScene.cs	b.HomeName	1	masked where it is drawn: the address goes through the address mask
+game/ui/HudScene.cs	chat.Kind == 4 ? chat.Target ?? "" : ""	1	masked where it is drawn: the chat log masks it
+game/ui/HudScene.cs	n.Killer	1	masked where it is drawn: the notice's own function masks it
+game/ui/HudScene.cs	n.Name	1	masked where it is drawn: the notice's own function masks it
+game/ui/HudScene.cs	name	1	masked where it is drawn: the chat log and the notices mask it
+game/ui/HudScene.cs	target	-	game data
+game/ui/MessageBoxLayer.cs	name	1	the name the user typed: the refused name in the rename box
+game/ui/PadRadialView.cs	name	-	game data
+game/ui/create/CharacterCreateController.cs	s.Name ?? ""	-	game data
+game/ui/native/NGameMenu.cs	name	-	game data
+game/ui/native/NMenuButton.cs	(Big ? "export_common_menu_big_" : "export_common_menu_") + name	-	game data
+src/Ms2.Ui/Accessibility/UiReader.cs	Get(it.Target, LabelName)	-	game data
+src/Ms2.Ui/AchieveNotices.cs	name	-	game data
+src/Ms2.Ui/AchieveTexts.cs	(int)(target / 60)	-	game data
+src/Ms2.Ui/AchieveTexts.cs	(int)target	-	game data
+src/Ms2.Ui/ActionCaption.cs	name	-	game data
+src/Ms2.Ui/AddressTable.cs	homeName	1	masked where it is drawn: the address goes through the address mask
+src/Ms2.Ui/AddressTable.cs	name	-	game data
+src/Ms2.Ui/BlindList.cs	target	-	game data
+src/Ms2.Ui/BuddyBook.cs	F(0x5ff, m.Name)	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/BuddyBook.cs	F(0x600, m.Name)	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/BuddyBook.cs	F(0x602, b7.Name)	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/BuddyBook.cs	F(0x61b, m.Name)	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/CashCall.cs	name	-	game data
+src/Ms2.Ui/CashMarketState.cs	m.GiftTarget ?? ""	1	masked where it is drawn: the gift line's caller puts ShownName on it
+src/Ms2.Ui/CharNameChange.cs	myName	1	masked where it is drawn: the caller passes the shown own name
+src/Ms2.Ui/CharNameChange.cs	name	1	the name the user typed: the wanted new name
+src/Ms2.Ui/CharNameChange.cs	name ?? ""	2	the name the user typed: the wanted new name
+src/Ms2.Ui/CharacterCreateSelectController.cs	j.Name ?? ""	-	game data
+src/Ms2.Ui/CharacterListController.cs	s.Name ?? ""	-	game data
+src/Ms2.Ui/CubeCellMap.cs	Owner	1	not drawn: the owner's id
+src/Ms2.Ui/CubeLooks.cs	Exists(name)	-	game data
+src/Ms2.Ui/CubeLooks.cs	name	-	game data
+src/Ms2.Ui/CubePlots.cs	owner	1	not drawn: the owner's id
+src/Ms2.Ui/FieldObjectStates.cs	l.Name	-	game data
+src/Ms2.Ui/FieldObjectStates.cs	m.Name	-	game data
+src/Ms2.Ui/FieldObjectStates.cs	name	-	game data
+src/Ms2.Ui/GameEventStates.cs	name	-	game data
+src/Ms2.Ui/GuildBook.cs	GetGrade(m.Grade)?.Name ?? ""	-	game data
+src/Ms2.Ui/GuildBook.cs	grade.Name	-	game data
+src/Ms2.Ui/GuildBook.cs	m.Name	13	masked where it is drawn: the line's function puts ShownName on it
+src/Ms2.Ui/GuildBook.cs	m.NewName	2	masked where it is drawn: the line's function puts ShownName on it
+src/Ms2.Ui/GuildBook.cs	member.Name	1	masked where it is drawn: the line's function puts ShownName on it
+src/Ms2.Ui/GuildBook.cs	name	3	masked where it is drawn: the line's function puts ShownName on it
+src/Ms2.Ui/GuildBook.cs	v.Name	1	masked where it is drawn: the line's function puts ShownName on it
+src/Ms2.Ui/HomeBlockBook.cs	F(0xd57, a.Entry.Name ?? "")	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/HomeBlockBook.cs	F(0xd58, row.Entry.Name ?? "")	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/HomeBlockBook.cs	F(0xd59, row.Entry.Name ?? "")	1	masked where it is drawn: F puts ShownName on it
+src/Ms2.Ui/HomemadeCubeState.cs	counts[name]	-	game data
+src/Ms2.Ui/HomemadeCubeState.cs	name	-	game data
+src/Ms2.Ui/Hud/AdPushLimitedDialogController.cs	Owner	-	game data
+src/Ms2.Ui/Hud/AdPushLimitedDialogController.cs	p?.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/AttendGiftDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BingoEventDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	PageChild(page, name)	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	c.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	m.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	s.Percent ? s.Name + " (%)" : s.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.AutoCompleteName	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BlueMarbleGameDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/BootyPopupController.cs	name	-	game data
+src/Ms2.Ui/Hud/BootyPopups.cs	name	-	game data
+src/Ms2.Ui/Hud/BossNotice.cs	name	-	game data
+src/Ms2.Ui/Hud/BossRewardPreviewDialogController.cs	Name	-	game data
+src/Ms2.Ui/Hud/BossRewardPreviewDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/BuffEffects.cs	name	-	game data
+src/Ms2.Ui/Hud/CardReverseGameDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/CashAttendDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/CharacterAbilityController.cs	cat.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/ChatHtml.cs	name	-	game data
+src/Ms2.Ui/Hud/ClosetDialogController.cs	t.Name	-	game data
+src/Ms2.Ui/Hud/ClosetDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/ClubDialogController.cs	MemberRow(leader, true)	1	not drawn: the member row, which puts the label on it
+src/Ms2.Ui/Hud/CollectItemGroupEventDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/CommunityController.cs	target	3	stays real: the request needs the real name
+src/Ms2.Ui/Hud/CommunityQueryController.cs	b.Name	2	masked where it is drawn: Notice puts ShownName on it
+src/Ms2.Ui/Hud/CommunityQueryController.cs	m.Name	8	masked where it is drawn: Notice puts ShownName on it
+src/Ms2.Ui/Hud/CurrencyFeed.cs	name	-	game data
+src/Ms2.Ui/Hud/CutSceneCinematicController.cs	name	-	game data
+src/Ms2.Ui/Hud/DungeonClosingPhotoWindow.cs	m.Name	10	masked where it is drawn: Notice puts ShownName on it
+src/Ms2.Ui/Hud/DungeonLobbyController.cs	name	-	game data
+src/Ms2.Ui/Hud/DungeonRewardDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/DungeonRoomDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	m.Name	-	game data
+src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	name	2	masked where it is drawn: SetMember puts ShownName on it
+src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	target	-	game data
+src/Ms2.Ui/Hud/DungeonSearchController.cs	target	-	game data
+src/Ms2.Ui/Hud/DynamicActionDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/FittingDollDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/FittingDollDialogController.cs	owner ? 1 : 0	1	not drawn: the owner mark
+src/Ms2.Ui/Hud/GambleDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/GameDictionaryController.cs	e.Name	-	game data
+src/Ms2.Ui/Hud/GameMenuController.cs	name	-	game data
+src/Ms2.Ui/Hud/GameMenuController.cs	node.Target	-	game data
+src/Ms2.Ui/Hud/GameMenuController.cs	on ? def.Name + "_event" : def.Name	-	game data
+src/Ms2.Ui/Hud/GameOptionController.cs	ExperimentalOptionPage.LabelName(row.Name)	-	game data
+src/Ms2.Ui/Hud/GameOptionController.cs	ani.Class.Name	-	game data
+src/Ms2.Ui/Hud/GameOptionController.cs	name	-	game data
+src/Ms2.Ui/Hud/GameOptionController.cs	row.Name	-	game data
+src/Ms2.Ui/Hud/GameOptionController.cs	row.SecondaryName	-	game data
+src/Ms2.Ui/Hud/GamePadMenuController.cs	Table.Find(id)?.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/GamePadMenuController.cs	name	-	game data
+src/Ms2.Ui/Hud/GroupMessengerBrowserController.cs	name	7	masked where it is drawn: the message line puts ShownName on it
+src/Ms2.Ui/Hud/GroupMessengerController.cs	ChatStickerRequest.SendInGroup(id, Name)	1	not drawn: the chat's own name in the request and the lookup
+src/Ms2.Ui/Hud/GroupMessengerController.cs	Name ?? ""	1	not drawn: the chat's own name in the request and the lookup
+src/Ms2.Ui/Hud/GroupMessengerController.cs	log.Name	2	masked where it is drawn: the message line puts ShownName on it
+src/Ms2.Ui/Hud/GroupMessengerController.cs	memberName	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/GroupMessengerController.cs	name	6	masked where it is drawn: the message line puts ShownName on it
+src/Ms2.Ui/Hud/GuideEventController.cs	KeyOfTag(name, value, summary, gamepad)	-	game data
+src/Ms2.Ui/Hud/GuideEventController.cs	KeyOfTag(name, value, summary: false, gamepad: false)	-	game data
+src/Ms2.Ui/Hud/GuideEventController.cs	dialog.DialogName	-	game data
+src/Ms2.Ui/Hud/GuideEventController.cs	name	-	game data
+src/Ms2.Ui/Hud/GuideEventController.cs	target	-	game data
+src/Ms2.Ui/Hud/GuildDialogController.cs	Book.FindSearchResultByName(masterName)?.MasterId ?? 0	1	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	Book.GetSeason().Name ?? ""	-	game data
+src/Ms2.Ui/Hud/GuildDialogController.cs	Book.HasMemberPermission(name, 0x40)	1	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	Book.HasMemberPermission(name, 8)	1	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	Book.IsMaster(name)	1	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	g.Name	-	game data
+src/Ms2.Ui/Hud/GuildDialogController.cs	masterName	1	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	name	4	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	old.Name	-	game data
+src/Ms2.Ui/Hud/GuildHouseUpgradeDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeInfoDialogController.cs	m.Name ?? ""	1	stays real: the report request needs the real name
+src/Ms2.Ui/Hud/HomeInfoDialogController.cs	m.Owner	1	stays real: the report request needs the real name
+src/Ms2.Ui/Hud/HomeInfoDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeInfoDialogController.cs	owner	2	stays real: the report request needs the real name
+src/Ms2.Ui/Hud/HomeInfoEditDialogController.cs	CubeMap()?.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/HomeInfoEditDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeMenuDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeOptionDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeSaveSlotDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/HomeVisitGate.cs	targetName ?? ""	1	masked where it is drawn: the gate's callers put ShownName on it
+src/Ms2.Ui/Hud/HousingPointDialogController.cs	r.Name	-	game data
+src/Ms2.Ui/Hud/InventoryController.ItemBox.cs	name	-	game data
+src/Ms2.Ui/Hud/InventoryController.ItemRename.cs	new ItemNameChangeRequest(uid, name)	-	game data
+src/Ms2.Ui/Hud/InventoryController.UseFunctions.cs	name	1	the name the user typed: the partner of a couple item, and item names
+src/Ms2.Ui/Hud/InventoryController.cs	"$s_tooltip_inven_" + name	-	game data
+src/Ms2.Ui/Hud/InventoryController.cs	TabLabel(name, Localize)	-	game data
+src/Ms2.Ui/Hud/InventoryController.cs	name	-	game data
+src/Ms2.Ui/Hud/InviteMentoringDialogController.cs	who	2	the accept box has the shown name; the buddy request keeps the real one
+src/Ms2.Ui/Hud/ItemBillboardDialogController.cs	ProfilePath(Info.FirstId, Info.FirstName)	1	not drawn: the portrait's path
+src/Ms2.Ui/Hud/ItemBreakDialogController.cs	Loc("s_inventory_tab_" + name)	-	game data
+src/Ms2.Ui/Hud/ItemBreakDialogController.cs	object> { ["type"] = t, ["label"] = Loc("s_inventory_tab_" + name) }	-	game data
+src/Ms2.Ui/Hud/ItemBreakDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/ItemColoringDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemColoringDialogController.cs	row.Name	-	game data
+src/Ms2.Ui/Hud/ItemColoringPayload.cs	strName	-	game data
+src/Ms2.Ui/Hud/ItemEnchantDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemEnchantTransformDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemEventOpenBoxController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	LockItemText(lockId, LockLevel(Target))	-	game data
+src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	Tip.RemakeOptionText(Target, 2, true, out _)	-	game data
+src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	Colored(Tip.Name(target), target.Rarity)	-	game data
+src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/ItemSocketScrollDialogController.cs	ColoredName(target)	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemDialogController.cs	Idx(name, i)	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemGemStoneManagePage.cs	SelectedName	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemGemStoneManagePage.cs	target + 1	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemGemStoneSwapPage.cs	TargetName	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemGemStoneUpgradePage.cs	NextName	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemGemStoneUpgradePage.cs	SelectedName	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	ColoredName(target)	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	TargetName	-	game data
+src/Ms2.Ui/Hud/ItemSocketSystemSocketUnlockPage.cs	SelectedName	-	game data
+src/Ms2.Ui/Hud/ItemTreasureMapDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/KeySettingSelectController.cs	target	-	game data
+src/Ms2.Ui/Hud/LapenshardSystemController.cs	tabs[i].Name	-	game data
+src/Ms2.Ui/Hud/LapenshardUpgradePanels.cs	name	-	game data
+src/Ms2.Ui/Hud/LearningQuestController.cs	Table.ChapterText(chapter)?.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/LoginNoticeController.cs	target	-	game data
+src/Ms2.Ui/Hud/MaidDialogController.cs	d.OwnerName	1	free text a player wrote: the maid's profile
+src/Ms2.Ui/Hud/MaidDialogController.cs	p.OwnerName	1	free text a player wrote: the maid's profile
+src/Ms2.Ui/Hud/MailListController.cs	m.AdName	-	game data
+src/Ms2.Ui/Hud/MailListController.cs	sender	2	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/ManufactureDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/MapleSurvivalBuyBundleDialogController.cs	Handler(name, a)	-	game data
+src/Ms2.Ui/Hud/MapleSurvivalPassDialogController.cs	Handler(name, a)	-	game data
+src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	Handler(name, a)	-	game data
+src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/MasteryController.cs	name	-	game data
+src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	m.ObjName	-	game data
+src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	n.Name	-	game data
+src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	name	-	game data
+src/Ms2.Ui/Hud/MentoringDialogController.cs	Label(name)	-	game data
+src/Ms2.Ui/Hud/MentoringDialogController.cs	e.Name ?? ""	1	stays real: the row's key the movie hands back; the drawn name is the label
+src/Ms2.Ui/Hud/MentoringDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/MentoringDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/MessageBoxController.cs	name	4	the name the user typed: the refused name in the rename box
+src/Ms2.Ui/Hud/MessageBoxData.cs	CharName	1	not drawn: no caller makes this card
+src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
+src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
+src/Ms2.Ui/Hud/MessengerController.cs	Name	-	game data
+src/Ms2.Ui/Hud/MessengerController.cs	new Ms2.Net.Packets.UgcOxRules(hostName, fee, max, share)	1	stays real: the request, the menu and the reply target need the real name
+src/Ms2.Ui/Hud/MessengerController.cs	newName	-	game data
+src/Ms2.Ui/Hud/MessengerController.cs	tab.Name	-	game data
+src/Ms2.Ui/Hud/MessengerController.cs	target	-	game data
+src/Ms2.Ui/Hud/MessengerController.cs	who	2	stays real: the request, the menu and the reply target need the real name
+src/Ms2.Ui/Hud/MicrogameManager.cs	NameOf(d.Target)	2	masked where it is drawn: Format puts ShownName on it
+src/Ms2.Ui/Hud/MicrogameManager.cs	name	2	masked where it is drawn: Format puts ShownName on it
+src/Ms2.Ui/Hud/MicrogameManager.cs	target	2	not drawn: the partner's id
+src/Ms2.Ui/Hud/MinimapController.Npc.cs	name	-	game data
+src/Ms2.Ui/Hud/MinimapController.cs	Model.Field.Name	-	game data
+src/Ms2.Ui/Hud/MinimapController.cs	f.Name	-	game data
+src/Ms2.Ui/Hud/MyInfoController.cs	guildName	1	masked where it is drawn: the value is the shown guild name
+src/Ms2.Ui/Hud/MyInfoController.cs	name	-	game data
+src/Ms2.Ui/Hud/NpcDuelHpBarController.cs	name	-	game data
+src/Ms2.Ui/Hud/PartyController.cs	chName	-	game data
+src/Ms2.Ui/Hud/PartyController.cs	m.Leader ? 1 : 0	1	not drawn: the leader mark
+src/Ms2.Ui/Hud/PartyDpsController.cs	PlayerText.Escape(m.User.Name)	1	stays real: the line is sent to the party as chat
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x329, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32a, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32b, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32d, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32e, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x330, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x331, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x332, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x333, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x336, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x337, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x338, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33c, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33e, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x35, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x979, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	name	4	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	name ?? ""	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	s.Name	2	masked where it is drawn: the messenger puts ShownName on its invite line
+src/Ms2.Ui/Hud/PartyObserving.cs	target	-	game data
+src/Ms2.Ui/Hud/PartySearchRegisterDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts ShownName on it
+src/Ms2.Ui/Hud/PcBangDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/PetSystemDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/PetSystemDialogController.cs	t.Name	-	game data
+src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/PopupMenuController.cs	MenuKind == PetMenuKind ? t.Name : MenuName(t.Name)	1	masked where it is drawn: MenuName puts the label on a player's name
+src/Ms2.Ui/Hud/PopupMenuController.cs	MenuName(name)	3	masked where it is drawn: MenuName puts the label on a player's name
+src/Ms2.Ui/Hud/PopupMenuController.cs	name	2	stays real: the lookup and the request of the chosen player
+src/Ms2.Ui/Hud/PopupMenuController.cs	target	1	stays real: the lookup and the request of the chosen player
+src/Ms2.Ui/Hud/PortalTooltips.cs	p.OwnerName	1	masked where it is drawn: the tooltip's shown name hook
+src/Ms2.Ui/Hud/PvPGuildTeamResultDialogController.cs	other.Name	1	masked where it is drawn: ShownReward puts the label on it
+src/Ms2.Ui/Hud/PvPTeamResultDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/QuestDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/QuestGuideController.cs	Table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/QuestGuideController.cs	name	-	game data
+src/Ms2.Ui/Hud/RandomCouponController.cs	PickName	-	game data
+src/Ms2.Ui/Hud/RankPvPDialogController.cs	Handler(name, a)	-	game data
+src/Ms2.Ui/Hud/RealEstateDialogController.cs	OwnerName	1	stays real: the report request needs the real name
+src/Ms2.Ui/Hud/RecallUserBox.cs	new RecallUserText(invite.Name, 4)	1	a send: the server gets the name
+src/Ms2.Ui/Hud/ReportDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/RewardNotifyController.cs	CountedName(name, n)	-	game data
+src/Ms2.Ui/Hud/RewardNotifyController.cs	name	-	game data
+src/Ms2.Ui/Hud/RoomStageDungeonCli.cs	name	-	game data
+src/Ms2.Ui/Hud/SidePopupTalkController.cs	p.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/SidePopupTalkController.cs	t.Bride	1	masked where it is drawn: the popup puts ShownName on both when it draws them
+src/Ms2.Ui/Hud/SidePopupTalkController.cs	t.Groom	1	masked where it is drawn: the popup puts ShownName on both when it draws them
+src/Ms2.Ui/Hud/SkillBookAutoDistributeController.cs	Common(Presets[Selected].Name)	-	game data
+src/Ms2.Ui/Hud/SkillBookAutoDistributeController.cs	Common(Presets[i].Name)	-	game data
+src/Ms2.Ui/Hud/SkillBookTreeController.cs	Common("s_skillbook_tree_config_apply_tab", tab.Name)	-	game data
+src/Ms2.Ui/Hud/SkillBookTreeController.cs	name	-	game data
+src/Ms2.Ui/Hud/SkillBookTreeController.cs	tab.Name	-	game data
+src/Ms2.Ui/Hud/SkillBookTreeController.cs	tabs[i].Name	-	game data
+src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)name	-	game data
+src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)t.Name	-	game data
+src/Ms2.Ui/Hud/SkillCompactControlController.cs	name	-	game data
+src/Ms2.Ui/Hud/SmartPushNotices.cs	name	-	game data
+src/Ms2.Ui/Hud/StoreDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/SystemMailNotifyDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/TalkCinematicController.cs	e.Name	-	game data
+src/Ms2.Ui/Hud/TalkPanelSettingController.cs	name	-	game data
+src/Ms2.Ui/Hud/TalkPanelSettingController.cs	tab.Name	-	game data
+src/Ms2.Ui/Hud/TradeDialogController.cs	ProfilePath(uidTarget, targetChar) ?? ""	-	game data
+src/Ms2.Ui/Hud/TradeDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	act.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	actions[i].Name ?? ""	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	cname	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	displayName	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	st.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	tr.Condition.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/TriggerEditorDialogController.cs	tr.Condition.Negated ? "!" + tr.Condition.Name : tr.Condition.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/UgcBannerPictures.cs	name	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	Ctx.Tables.UgcCubeCategoryName(c.Name) ?? ""	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	Ctx.Tables.UgcCubeCategoryName(s.Name) ?? ""	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	Ctx.Tables.UgcCubeCategoryName(tab.Name) ?? ""	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	cube.Name	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	m.Text ?? Ctx.Tables.UgcCubeCategoryName(m.Name) ?? ""	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	object> { ["label"] = Ctx.Tables.UgcCubeCategoryName(c.Name) ?? "", ["categorylist"] = (uint)c.Category, }	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	object> { ["label"] = Ctx.Tables.UgcCubeCategoryName(s.Name) ?? "", ["sortOrder"] = s.Order, }	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	object> { ["label"] = Ctx.Tables.UgcCubeCategoryName(tab.Name) ?? "" }	-	game data
+src/Ms2.Ui/Hud/UgcCubePaletteDialogController.cs	object> { ["label"] = m.Text ?? Ctx.Tables.UgcCubeCategoryName(m.Name) ?? "", ["categoryID"] = (uint)m.Category, ["filter"] = m.Filter, }	-	game data
+src/Ms2.Ui/Hud/UgcItemEditDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/UgcPortalDialogController.cs	Name	-	game data
+src/Ms2.Ui/Hud/UgcPortalDialogController.cs	Target	-	game data
+src/Ms2.Ui/Hud/UgcUploads.cs	Name	-	game data
+src/Ms2.Ui/Hud/UgcUploads.cs	f.Name	-	game data
+src/Ms2.Ui/Hud/UgcUploads.cs	name	-	game data
+src/Ms2.Ui/Hud/UnlimitedEnchantDialogController.cs	binder.BindItem(target)	-	game data
+src/Ms2.Ui/Hud/UnlimitedEnchantDialogController.cs	tip.Name(target)	-	game data
+src/Ms2.Ui/Hud/UpperHpBarController.cs	(object)e.Name	1	masked where it is drawn: the bar puts ShownName on strName
+src/Ms2.Ui/Hud/UpperHudController.cs	name	-	game data
+src/Ms2.Ui/Hud/UpperHudController.cs	target	-	game data
+src/Ms2.Ui/Hud/VipGoodsShopDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/VisitorsBookDialogController.cs	(ulong)(map?.Owner ?? 0)	1	not drawn: the owner's id
+src/Ms2.Ui/Hud/WatchAGameDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/WebBrowserDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/WeddingDialogController.cs	!groom	1	not drawn: which side of the couple the player is
+src/Ms2.Ui/Hud/WeddingDialogController.cs	groom	1	not drawn: which side of the couple the player is
+src/Ms2.Ui/Hud/WeddingDialogController.cs	partner	2	masked where it is drawn: the caller passes the shown name
+src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	IsGuestSelected(name)	1	not drawn: the lookup by the real name
+src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(b.Name, b.AccountId, b.CharacterId, ExtraText(b.Level, b.Job), ProfileImagePath(b.CharacterId, b.ProfilePath))	1	masked where it is drawn: Row puts ShownName on it
+src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(g.Name, g.AccountId, g.CharacterId, null, null)	1	masked where it is drawn: Row puts ShownName on it
+src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(m.Name, m.FirstId, m.CharId, ExtraText(m.Level, m.JobCode), ProfileImagePath(m.CharId, m.Code))	1	masked where it is drawn: Row puts ShownName on it
+src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(name, accountId, characterId, null, null)	1	masked where it is drawn: Row puts ShownName on it
+src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	bride	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	groom	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Bride)	1	not drawn: the portrait of the couple
+src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Groom)	1	not drawn: the portrait of the couple
+src/Ms2.Ui/Hud/WhisperNotifyController.cs	name	-	game data
+src/Ms2.Ui/Hud/WorldMapController.cs	info.Name	-	game data
+src/Ms2.Ui/Hud/WorldMapController.cs	name	-	game data
+src/Ms2.Ui/Hud/WorldMapController.cs	showName	-	game data
+src/Ms2.Ui/Hud/WriteMusicDialogController.cs	target	-	game data
+src/Ms2.Ui/InvalidNameRename.cs	name	1	the name the user typed: the refused name in the rename box
+src/Ms2.Ui/InvalidNameRename.cs	name ?? ""	3	the name the user typed: the refused name in the rename box
+src/Ms2.Ui/Items/EnchantScrollBook.cs	new EnchantScrollPutRequest(SlotOwner, item.Uid)	-	game data
+src/Ms2.Ui/Items/EquipmentSetName.cs	e.Name	-	game data
+src/Ms2.Ui/Items/IndividualDropTable.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Box.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Box.cs	product.Name ?? ""	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Box.cs	withName ? "export_common_tooltip_item_package_and_name" : "export_common_tooltip_item_package"	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Compare.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.QuestInfo.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Set.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Socket.cs	bindName	2	masked where it is drawn: the caller passes the shown name
+src/Ms2.Ui/Items/ItemTooltip.cs	bindName	2	masked where it is drawn: the caller passes the shown name
+src/Ms2.Ui/Items/ItemTooltip.cs	name	-	game data
+src/Ms2.Ui/Items/PetActor.cs	name	-	game data
+src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
+src/Ms2.Ui/LiveInteractObjects.cs	name	-	game data
+src/Ms2.Ui/OwnStateExit.cs	name	-	game data
+src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
+src/Ms2.Ui/QuestUserFindAction.cs	targetName	2	masked where it is drawn: the caller passes the shown name
+src/Ms2.Ui/ServerListDialogController.cs	s.Name	-	game data
+src/Ms2.Ui/ServerListDialogController.cs	server.Name	-	game data
+src/Ms2.Ui/Shop/BannerImages.cs	name	-	game data
+src/Ms2.Ui/Shop/MarketBillDialogController.cs	name	3	the name the user typed: the recipient of a gift, in the question and the request
+src/Ms2.Ui/Shop/MarketBillDialogController.cs	r.Name	-	game data
+src/Ms2.Ui/Shop/MeratMarketDialogController.Commands.cs	Common(0xa10, sname)	1	masked where it is drawn: the movie hands the label back
+src/Ms2.Ui/Shop/MeratMarketDialogController.Commands.cs	cname	1	stays real: the request needs the real name
+src/Ms2.Ui/Shop/MeratMarketDialogController.cs	b.Name	-	game data
+src/Ms2.Ui/Shop/MeratMarketDialogController.cs	clsName.Length == 0 ? "UIMeratMarketDialog_tab" : clsName	-	game data
+src/Ms2.Ui/Shop/MeratMarketDialogController.cs	name	-	game data
+src/Ms2.Ui/Shop/MeratMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
+src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
+src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data
+src/Ms2.Ui/Shop/ShopController.cs	Npcs?.Find(info.NpcId)?.Name ?? ""	-	game data
+src/Ms2.Ui/Shop/ShopController.cs	name	-	game data
+src/Ms2.Ui/Skills/CoupleEmotionState.cs	h.Name	1	masked where it is drawn: the scene's notice puts ShownName on it
+src/Ms2.Ui/Skills/CoupleEmotionState.cs	name	1	masked where it is drawn: the scene's notice puts ShownName on it
+src/Ms2.Ui/Skills/CoupleEmotionState.cs	p.Name	1	masked where it is drawn: the scene's notice puts ShownName on it
+src/Ms2.Ui/Skills/CoupleEmotionState.cs	t.Name	3	masked where it is drawn: the scene's notice puts ShownName on it
+src/Ms2.Ui/Skills/SkillSet.cs	cur.KeySettingName	-	game data
+src/Ms2.Ui/SurveyState.cs	l.Name	1	free text a player wrote: the survey's title
+src/Ms2.Ui/SurveyState.cs	r.Name	1	free text a player wrote: the survey's title
+src/Ms2.Ui/SurveyState.cs	s.Name	1	free text a player wrote: the survey's title
+src/Ms2.Ui/TradeBook.cs	name ?? ""	1	stays real: the request's lookup; the lines put ShownName on it
+src/Ms2.Ui/TradeSummary.cs	name	-	game data
+src/Ms2.Ui/UiController.cs	target	-	game data
+src/Ms2.Ui/UiHost.cs	target	-	game data
+src/Ms2.Ui/UiModel.cs	name	-	game data
+src/Ms2.Ui/UiSound.cs	name	-	game data

@@ -23,6 +23,8 @@ public sealed class PvpTeamDialogs
 
     /// <summary>GetStringCommon(id).</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>ShowSystemNotice(text, 4, 1).</summary>
     public Action<string> Notice = _ => { };
     /// <summary>The result dialog 0x4ed2: the made one (open or closed), opened first with <c>open</c>; null before it was made
@@ -79,8 +81,8 @@ public sealed class PvpTeamDialogs
                 break;
             }
             case PvpTeamFlagNotice f:
-                if (f.Kind == 1) ShowNotice(ClientFormat.Format(Common(FlagNoticeA), f.Name ?? ""));
-                else if (f.Kind == 2) ShowNotice(ClientFormat.Format(Common(FlagNoticeB), f.Name ?? ""));
+                if (f.Kind == 1) ShowNotice(ClientFormat.Format(Common(FlagNoticeA), ShownName(f.Name) ?? ""));
+                else if (f.Kind == 2) ShowNotice(ClientFormat.Format(Common(FlagNoticeB), ShownName(f.Name) ?? ""));
                 break;
         }
     }

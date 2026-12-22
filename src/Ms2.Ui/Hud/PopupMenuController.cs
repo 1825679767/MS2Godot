@@ -1133,7 +1133,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 GroupMessenger()?.InviteOrCreate(name);
                 break;
             case VisitHouse:                                            // FUN_141a86970 (:3378)
-                HomeVisitGate.TryRequestVisit(VisitState(), AccountId, charId, MenuKind, name, i => Model?.Tables.Common(i) ?? "",
+                HomeVisitGate.TryRequestVisit(VisitState(), AccountId, charId, MenuKind, MenuName(name), i => Model?.Tables.Common(i) ?? "",
                     VisitNotice, Visit.Move, ShowBox);
                 break;
             case HomeSmite:                                             // RequestHomeActionMode1 (:3446): m_90 not empty

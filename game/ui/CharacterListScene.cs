@@ -389,7 +389,7 @@ public partial class CharacterListScene : LobbyFieldScene
         {
             if (id == Ms2.Ui.Hud.LoginNoticeController.CreateDialogId) UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnCreatePC);
         };
-        var m = new MovieDialog(assets, c, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), GetViewport().GetVisibleRect().Size);
+        var m = new MovieDialog(assets, c, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), GetViewport().GetVisibleRect().Size);
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -486,7 +486,7 @@ public partial class CharacterListScene : LobbyFieldScene
     public static MovieDialog OpenList(UiAssets assets, CharacterListController controller, Vector2 window)
     {
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the character list runs interpreted");
-        return new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)) { StreamerMode = static () => Settings.StreamerMode }, window);
+        return new MovieDialog(assets, controller, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), window);
     }
 
     /// <summary>The select preview's equipment applier. The preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439),

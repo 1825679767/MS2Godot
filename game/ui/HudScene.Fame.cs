@@ -79,7 +79,7 @@ public partial class HudScene
         if (famePointBoard == null)
         {
             var reserved = hudModel.Tables.ReservedWords;
-            string Player() => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
+            string Player() => hudModel.ShownSelfName;
             var c = new FamePointBoardController
             {
                 QuestRewarded = FameQuestRewarded,

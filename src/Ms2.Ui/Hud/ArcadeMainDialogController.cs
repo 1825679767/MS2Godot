@@ -288,6 +288,12 @@ public sealed class ArcadeMainDialogController : UiController
         ShowBoard();
     }
 
+    /// <summary>Streamer mode switched: the shown game's rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowBoard();
+    }
+
     /// <summary>FUN_140ef7230 (@0x140ef7230): the rank view shown, the empty view hidden, the game's name and description (string
     /// tables 0x20 and 0x21), the ten rows (name, score, rank icon frame i+1), the own best score and the banner.</summary>
     void ShowBoard()
@@ -301,10 +307,11 @@ public sealed class ArcadeMainDialogController : UiController
         Text(rankView, "m_gameName", t.StringTableText(0x20, g.Id));
         Text(rankView, "m_gameDesc", t.StringTableText(0x21, g.Id));
         var board = Board(g.Id);
+        var holders = IsStreamerMode ? ArcadeGame.Records(t, g.Id) : null;   // the npc holders are no players
         for (int i = 0; i < RankRows; i++)
         {
             if (Host.Child("m_rank" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), rankView) is not { } row) continue;
-            Text(row, "m_charName", board[i].Name);
+            Text(row, "m_charName", holders != null && holders.Contains(board[i]) ? board[i].Name : ShownName(board[i].Name));
             Text(row, "m_score", ScoreText(board[i].Score));
             if (Host.Child("m_rankIcon", row) is { } icon) Host.Invoke(icon, "gotoAndStop", i + 1);
         }

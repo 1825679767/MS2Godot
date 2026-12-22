@@ -66,7 +66,7 @@ public partial class HudScene
         if (WeddingManagerState.ErrorKey(code) is { } key)
         {
             string text = hudModel.Tables.Common(key) ?? "";
-            if (code is 0x16 or 0x17 or 0x18) text = ClientFormat.Format(text, Ms2Godot.Net.LiveSession.Instance?.Wedding.Target ?? "");   // WM_CHAT_NAME
+            if (code is 0x16 or 0x17 or 0x18) text = ClientFormat.Format(text, hudModel.ShownName(Ms2Godot.Net.LiveSession.Instance?.Wedding.Target));   // WM_CHAT_NAME
             else if (code == 0x1f) text = ClientFormat.Format(text, hudModel.Tables.ItemName(hudModel.Tables.WeddingProposeItemId));   // the propose item's name
             SystemNoticeText(text);
         }
@@ -101,6 +101,7 @@ public partial class HudScene
             Manager = live.Wedding,
             HasLocalPlayer = () => GetTree().GetFirstNodeInGroup(Player.Group) is Player,
             CharacterId = () => live.CharacterId,
+            ShownName = name => hudModel.ShownName(name),
             LocalGender = () => live.Me.User?.Gender ?? (byte)hudModel.Player.Gender,
             BlockSameGender = () => hudModel.IsFeatureEnabled(0x105),
             FindFieldUserByName = name => live.OtherUserInFieldByName(name) is { } u ? (u.CharacterId, u.Gender) : null,

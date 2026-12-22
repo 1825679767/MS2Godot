@@ -16,10 +16,10 @@ public static class GuildInviteBox
     /// <summary>s_strGuildInvite (@0x1400f4830); HandlePlainTag compares the whole tag.</summary>
     public const string Tag = "guildinvite";
 
-    /// <summary>Shows the invite's box and returns it.</summary>
-    public static MessageBoxData Show(GuildInviteInfo invite, bool streamerMode = false)
+    /// <summary>Shows the invite's box and returns it; <paramref name="shownName"/> gives the text drawn for the inviter (null: the name).</summary>
+    public static MessageBoxData Show(GuildInviteInfo invite, Func<string, string> shownName = null, bool streamerMode = false)
     {
-        string inviter = Ms2.Formats.Options.StreamerMode.PlayerName(invite.Inviter, false, streamerMode);
+        string inviter = (shownName ?? (name => name))(invite.Inviter ?? "");
         string guild = Ms2.Formats.Options.StreamerMode.GuildName(invite.GuildName, streamerMode);
         var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x38c), PlayerText.Escape(inviter), PlayerText.Escape(guild)), null, Tag);
         box.SetTimer(0x14, 1, MessageBoxData.Common(0x2b8));    // 20 s, the countdown line s_msg_popup_time

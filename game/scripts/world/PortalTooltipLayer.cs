@@ -76,7 +76,7 @@ public sealed partial class PortalTooltipLayer : CanvasLayer
         Unbind();
         if (p == null) return;
         boundPortals = p;
-        tooltips = new PortalTooltips(p, massiveFormat, mapName)
+        tooltips = new PortalTooltips(p, massiveFormat, mapName, StreamerView.ShownName)
         {
             Added = Open,
             Removed = Drop,
@@ -104,7 +104,7 @@ public sealed partial class PortalTooltipLayer : CanvasLayer
         try
         {
             var c = new PortalTooltipController(t);
-            var m = new MovieDialog(assets, c, new UiModel(tables), new Vector2(1280, 720)) { Visible = false };
+            var m = new MovieDialog(assets, c, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720)) { Visible = false };
             AddChild(m);
             m.Relayout(size);
             entries.Add(new Entry { Tooltip = t, Controller = c, Movie = m });

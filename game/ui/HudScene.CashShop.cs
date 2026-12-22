@@ -32,7 +32,7 @@ public partial class HudScene
         // CCashMarketMan::FUN_140b07cb0 (cashinventorybag.cpp:740-746): the gift's box FormatStringId(0xa63, name) whose
         // answer (FUN_140b08fe0, :964) closes the bill dialog the cash shop opened.
         Action<string> onGift = name => MessageBoxQueue.ShowWithCallback(
-            Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(0xa63) ?? "", name), 0, (_, _) =>
+            Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(0xa63) ?? "", hudModel.ShownName(name)), 0, (_, _) =>
             {
                 if (MarketBillOpen && marketBill.Param?.DialogId == CashShopDialogController.UiId) marketBill.Close();
                 return true;

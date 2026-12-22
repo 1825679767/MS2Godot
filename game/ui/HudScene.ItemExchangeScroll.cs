@@ -62,7 +62,7 @@ public partial class HudScene
             Money = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             SaleRate = id => live?.ExchangeScrollSales.Rate(id) ?? 0,
             BuildLevel = () => ChatLog?.GmLevel() ?? 0,
-            PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
+            PlayerName = () => hudModel.ShownSelfName ?? "",
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
         };
         c.NoticeText += SystemNoticeText;

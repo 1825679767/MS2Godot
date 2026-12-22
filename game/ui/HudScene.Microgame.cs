@@ -69,7 +69,7 @@ public partial class HudScene
             Notice = SystemNoticeText,
             StringId = id => hudModel.Tables?.Common(id) ?? "",
             StringKey = MicroText,
-            Format = (text, name) => ClientFormat.Format(text, name),
+            Format = (text, name) => ClientFormat.Format(text, hudModel.ShownName(name)),
             NameOf = id => live.FieldPcNameOfCharacter(id) ?? "",
             InField = id => live.FieldPcNameOfCharacter(id) != null,
             IsBlocked = id => live.FieldPcNameOfCharacter(id) is { } n && live.Buddies.FindByName(n) is { Blocked: true },

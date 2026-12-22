@@ -89,6 +89,13 @@ public sealed class PvPRankDuelResultDialogController : UiController
         Show(result);
     }
 
+    /// <summary>Streamer mode switched: both sides' names again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (Result is { } r) ShowSides(r);
+    }
+
     /// <summary>
     /// FUN_140f91120 (@0x140f91120): needs a winner and a local PC. Each side gets setLeftData / setRightData(winner, me, score,
     /// name, rating line): a gain (seconds field above 0) is common 0x3ff of both numbers, otherwise the first number with, for a
@@ -101,10 +108,7 @@ public sealed class PvPRankDuelResultDialogController : UiController
         if (r.WinnerId == 0) return;
         if (OwnCharacterId() is not long me) return;
         var t = Tables;
-        string left = RatingText(r.Left), right = RatingText(r.Right);
-        Host.Invoke(Host.Entity, "setLeftData", r.Left.CharacterId == r.WinnerId, me == r.Left.CharacterId, r.Left.Score, r.Left.Name ?? "", left);
-        Host.Invoke(Host.Entity, "setRightData", r.Right.CharacterId == r.WinnerId, me == r.Right.CharacterId, r.Right.Score, r.Right.Name ?? "", right);
-        LastRatingTexts = (left, right);
+        ShowSides(r);
         SetPlayerProfile(r.Left.CharacterId, true);
         SetPlayerProfile(r.Right.CharacterId, false);
         int reward = me == r.Left.CharacterId ? r.Left.Reward : me == r.Right.CharacterId ? r.Right.Reward : 0;
@@ -117,6 +121,15 @@ public sealed class PvPRankDuelResultDialogController : UiController
             return;
         }
         Sound(RewardSound);
+    }
+
+    void ShowSides(PvpRankDuelResult r)
+    {
+        if (r.WinnerId == 0 || OwnCharacterId() is not long me) return;
+        string left = RatingText(r.Left), right = RatingText(r.Right);
+        Host.Invoke(Host.Entity, "setLeftData", r.Left.CharacterId == r.WinnerId, me == r.Left.CharacterId, r.Left.Score, ShownName(r.Left.Name), left);
+        Host.Invoke(Host.Entity, "setRightData", r.Right.CharacterId == r.WinnerId, me == r.Right.CharacterId, r.Right.Score, ShownName(r.Right.Name), right);
+        LastRatingTexts = (left, right);
     }
 
     string RatingText(PvpDuelSide s)

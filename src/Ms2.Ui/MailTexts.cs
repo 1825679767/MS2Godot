@@ -130,6 +130,9 @@ public sealed class MailTexts
     /// </summary>
     public void Resolve(MailInfo m)
     {
+        // a second resolve (the streamer mode changed) starts from the server's texts, not from the resolved ones
+        if (m.AsSent is { } sent) (m.Sender, m.Title, m.Content) = sent;
+        else m.AsSent = (m.Sender, m.Title, m.Content);
         if (MailInfo.TemplateKind(m.Kind))
         {
             var tpl = AllDigits(m.Content) ? GetMail(Ms2.Formats.World.ReservedWords.Atoi(m.Content)) : null;

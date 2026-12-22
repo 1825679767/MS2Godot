@@ -410,7 +410,7 @@ public sealed class PlayInstrumentDialogController : UiController
         if (!ItemSlot.Build(slot, it, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources)) return null;
         var rec = it.Record;
         string title = ItemTooltip.MusicTitle(it, Model.Tables.ItemName(it.Data.Id));
-        string writer = rec is { HasMusic: true } ? rec.MusicWriter : "";
+        string writer = rec is { HasMusic: true } ? ShownName(rec.MusicWriter) : "";
         int seconds = (int)(InstrumentManager.ScoreDuration(it) / 1000.0f);
         int ms = seconds * 1000;
         slot.Add(("title", ClientFormat.Format(Common("s_play_instrument_ui_score_info_title"), title)));

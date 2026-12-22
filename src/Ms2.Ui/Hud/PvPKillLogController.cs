@@ -79,15 +79,15 @@ public sealed class PvPKillLogController : UiController
             return;
         }
         if (MyName() is not { } me) return;
-        Host.Invoke("addKill", Host.Obj(("attackerName", attacker), ("targetName", target), ("myName", me)));
+        Host.Invoke("addKill", Host.Obj(("attackerName", Model.ShownName(attacker)), ("targetName", Model.ShownName(target)), ("myName", Model.ShownName(me))));
         if (attacker == me)
         {
             Sound(KillSound);
             if (target.Length != 0)
-                ChatLine(ReplaceValueWords(ClientFormat.Format(Common(KillLogKillText), target)), ChatKind);
+                ChatLine(ReplaceValueWords(ClientFormat.Format(Common(KillLogKillText), Model.ShownName(target))), ChatKind);
         }
         if (target == me && attacker.Length != 0)
-            ChatLine(ReplaceValueWords(ClientFormat.Format(Common(KillLogDieText), attacker)), ChatKind);
+            ChatLine(ReplaceValueWords(ClientFormat.Format(Common(KillLogDieText), Model.ShownName(attacker))), ChatKind);
         if (attacker == me || target == me) Sound(KillPlayerSound);
     }
 }

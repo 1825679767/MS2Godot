@@ -56,6 +56,13 @@ public sealed class VisitorsBookDialogController : UiController
     /// <summary>CWebBrowserService::SendNewsNotification(true, m_nBrowserId) from OnLoadComplete.</summary>
     public event Action<bool, int> NewsRequested;
 
+    /// <summary>Streamer mode switched: the home's owner again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        Host.Invoke(Host.Entity, "setHomeOwnerName", ShownName(CubeMap()?.Name));
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x14135b610): UIDialog's, the browser size (not ported), the news request, the position floored,
     /// setHomeOwnerName with the home's name, the browser shown and m_strUrl from VisitorBookURL with the owner's account id.
@@ -70,7 +77,7 @@ public sealed class VisitorsBookDialogController : UiController
         Host.Set(e, "x", Math.Floor(Rt.ToNumber(Host.Get(e, "x"))));
         Host.Set(e, "y", Math.Floor(Rt.ToNumber(Host.Get(e, "y"))));
         var map = CubeMap();
-        Host.Invoke(e, "setHomeOwnerName", map?.Name ?? "");
+        Host.Invoke(e, "setHomeOwnerName", ShownName(map?.Name));
         ShowBrowser(true);                                              // vfunc_84(true)
         PendingUrl = ExpandUrlPrefix(string.Format(VisitorBookUrl, (ulong)(map?.Owner ?? 0))) ?? "";
     }

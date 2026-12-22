@@ -93,7 +93,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
             c.MaxPointEffect = tables.PetTamingMaxPointEffect;
             c.SpawnEffect = (a, name) => byActor.TryGetValue(a, out var t) && IsInstanceValid(t.Root) && SpawnEffect != null ? SpawnEffect(name, t.Root) : 0;
             c.StopEffect = id => StopEffect?.Invoke(id);
-            movie = new MovieDialog(FieldContents.Ui(packs), c, new UiModel(tables), new Vector2(1280, 720));
+            movie = new MovieDialog(FieldContents.Ui(packs), c, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720));
             AddChild(movie);
             controller = c;
         }

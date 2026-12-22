@@ -333,6 +333,8 @@ public partial class HudScene : Node, IUiStageHost
     void OnStreamerModeChanged(bool on)
     {
         ChatLog.RefreshStreamerMode();
+        Ms2Godot.Net.LiveSession.Instance?.Mails.ResolveAgain();   // before the mail list draws them
+        offlineMails?.ResolveAgain();
         if (whisperNotifyMovie != null && IsInstanceValid(whisperNotifyMovie)) whisperNotifyMovie.Visible = !on;
         for (int i = 0; i < MovieDialog.Live.Count; i++) MovieDialog.Live[i].OnStreamerModeChanged();
     }
@@ -1466,7 +1468,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void UpperHud(Control ui)
     {
-        var model = upperHudModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
+        var model = upperHudModel = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         if (GatePath != null) model.ServerTime = () => GateClock;   // the perf gate: no minute change mid-run
         else model.ServerTime = UiModel.ServerClock(() => Ms2Godot.Net.LiveSession.Instance?.ServerTime);
         model.Features.Clear();
@@ -1925,7 +1927,7 @@ public partial class HudScene : Node, IUiStageHost
             // OnCheckCharNameResult (scenestategame.cpp:4698): the name change's used-name box or its confirm
             Action<Ms2.Net.Packets.CheckCharNameResult> onCharName = r =>
             {
-                var box = Ms2.Ui.CharNameChange.ResultBox(r.Used, r.ItemUid, r.Name, hudModel.HasLocalPlayer ? hudModel.Player.Name : null, hudModel.Tables.Common);
+                var box = Ms2.Ui.CharNameChange.ResultBox(r.Used, r.ItemUid, r.Name, hudModel.ShownSelfName, hudModel.Tables.Common);
                 if (box == null) return;
                 if (!r.Used) Ms2.Ui.Hud.MessageBoxQueue.Next();     // FUN_14151f200
                 Ms2.Ui.Hud.MessageBoxQueue.Show(box);
@@ -1956,7 +1958,7 @@ public partial class HudScene : Node, IUiStageHost
             unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
-                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));
+                t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
             unwatchNotices = () => live.Notice -= onNotice;
@@ -2129,7 +2131,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             Tables = hudModel.Tables,
             Trigger = hudModel.Tables.TriggerStrings,
-            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.ShownSelfName),
             Language = lang,                    // DAT_143ab0250: "KR", or SetLanguage (localepath.cpp:577) for "-language"
             ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             ShowMessage = (t, type, option) => SystemText?.ShowMessage(t, type, option),
@@ -3203,6 +3205,7 @@ public partial class HudScene : Node, IUiStageHost
         var book = live?.GroupChats ?? new GroupChatBook();
         Func<string> localName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
         book.Common = hudModel.Tables.Common;
+        book.ShownName = name => hudModel.ShownName(name);
         book.LocalName = localName;
         book.Send = live != null ? live.SendGroupChat : packet => GD.Print($"groupchat: offline, not sent: {packet}");
         book.ChatLimited = () => live?.FieldHasLimitContent(0x100) ?? false;    // groupchatmanager.cpp:566
@@ -4976,7 +4979,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     UiModel NewModel(UiModel localPlayerOf = null)
     {
-        var model = new UiModel(GameTables.Shared(assets.Packs, assets.Language), localPlayerOf)
+        var model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language), localPlayerOf)
         {
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),
             MenuButtonLabels = MenuButtonLabelsOption,   // our "Show button labels" (null: feature 0xc4 decides)
@@ -4991,15 +4994,10 @@ public partial class HudScene : Node, IUiStageHost
             OpenDungeonRoom = LinkOpenDungeonRoom,       // UIObject::vfunc_45 "dungeon" -> OpenRoom
             OpenPetCollectGroup = id => { if (PetSystemOpen) petSystem.OpenCollectTab(id); else OpenPetSystem(id); },   // "petCollectGroup" (uipetsystemdialog.cpp:226-240)
             BottomHudMargin = BottomHudSnapMargin,
-            StreamerMode = static () => Settings.StreamerMode,   // the party windows' models have no parent to take it from
-            StreamerNames = streamerNames,
-        };
+        });
         model.ShowCommonNotice = key => SystemNoticeText(model.Tables.Common(key));
         return model;
     }
-
-    /// <summary>The player labels of streamer mode for every window of the scene.</summary>
-    readonly Ms2.Ui.StreamerNames streamerNames = new();
 
     float BottomHudSnapMargin() =>
         MovieDialog.IsViewShown(playerInfoMovie) || MovieDialog.IsViewShown(expBarMovie) ? 78f : 0f;
@@ -5843,13 +5841,15 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// UIUGCEventDispatcher::OnProfileImage(character id, key) to the HUD's listeners: the minimap (changePlayer with
-    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)) and the two character windows (the key).
+    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the saved sellers of the Meret Market and the
+    /// two character windows (the key).
     /// </summary>
     void ProfileImageReady(long characterId, string key)
     {
         var images = Ms2Godot.Net.ProfileImageService.Images;
         minimapSide?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         popupMenu?.OnProfileImage(characterId, images.ProfileImagePath(key, false));
+        meratMarket?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         myInfo?.OnProfileImage(characterId, key);
         pcInfo?.OnProfileImage(characterId, key);
     }

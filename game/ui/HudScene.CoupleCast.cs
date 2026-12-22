@@ -40,7 +40,7 @@ public partial class HudScene
         {
             var t = hudModel.Tables;
             // ShowSystemNotice(FormatStringId(id, name), 1, 1) for 0xcef / 0xcee, FUN_141275260(id, 1, 1) for the others
-            SystemNoticeText(o.NoticeName != null ? Ms2.Quest.ClientFormat.Format(t.Common(o.Notice), o.NoticeName) : t.Common(o.Notice));
+            SystemNoticeText(o.NoticeName != null ? Ms2.Quest.ClientFormat.Format(t.Common(o.Notice), hudModel.ShownName(o.NoticeName)) : t.Common(o.Notice));
         }
         bool sent = false;
         if (o.Start != null && live != null)

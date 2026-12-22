@@ -433,7 +433,7 @@ public sealed partial class InventoryController
             ShowBox(MessageBoxQueue.Create(0, ClientFormat.Format(Model.Tables.Common(0x2f3) ?? ""), null, ""));
             return true;
         }
-        UseFunctionBox(item, ClientFormat.Format(Model.Tables.Common(0x2f2) ?? "", Pc.Name ?? ""), noEnter: true);
+        UseFunctionBox(item, ClientFormat.Format(Model.Tables.Common(0x2f2) ?? "", ShownName(Pc.Name, true)), noEnter: true);
         return true;
     }
 

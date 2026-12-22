@@ -427,10 +427,8 @@ public class PetSystemDialogTests
         Assert.That(r.Host.RT.Errors, Is.Empty);
     }
 
-    [Test, GameData]
-    public void AnotherPlayersPetShowsWithTheOwnerAndNoRename()
+    internal static Item AnotherPet()
     {
-        var other = new OtherPetSystemDialogController();
         Packs();
         var t = GameTables.Shared(packs, "en");
         var row = BattlePet(t);
@@ -439,6 +437,14 @@ public class PetSystemDialogTests
         var pet = Item.Create(t.Items, id, 1);
         pet.Uid = PetUid;
         pet.Record = new EquipItem { Id = id, Uid = PetUid, PetLevel = 2, PetName = "theirs" };
+        return pet;
+    }
+
+    [Test, GameData]
+    public void AnotherPlayersPetShowsWithTheOwnerAndNoRename()
+    {
+        var other = new OtherPetSystemDialogController();
+        var pet = AnotherPet();
         other.ShowPet(pet, "Owner");
         var r = new Rig(other);
         Assert.That(r.C.PetItem, Is.SameAs(pet));
@@ -453,9 +459,9 @@ public class PetSystemDialogTests
         if (title != null)
             Assert.That(r.Text(title), Does.Contain("Owner"));
 
-        var next = Item.Create(t.Items, id, 1);
+        var next = Item.Create(GameTables.Shared(packs, "en").Items, pet.Record.Id, 1);
         next.Uid = PetUid + 1;
-        next.Record = new EquipItem { Id = id, Uid = PetUid + 1, PetLevel = 5 };
+        next.Record = new EquipItem { Id = pet.Record.Id, Uid = PetUid + 1, PetLevel = 5 };
         other.ShowPet(null, "Nobody");
         Assert.That(r.C.PetItem, Is.SameAs(pet), "a null pet is ignored");
         other.ShowPet(next, null);

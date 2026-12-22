@@ -69,7 +69,7 @@ public class ChapterBookController : UiController
         }
         else if (Epilogue != 0 && tables.ChapterBooks.Get(Epilogue) is { } book)
         {
-            string text = tables.ReservedWords.ReplaceValueWords(tables.ChapterBookDesc(Epilogue), Model.HasLocalPlayer ? Model.Player.Name : null);
+            string text = tables.ReservedWords.ReplaceValueWords(tables.ChapterBookDesc(Epilogue), Model.ShownSelfName);
             var fields = new List<(string, object)>
             {
                 ("id", book.Id), ("chapter", tables.ChapterBookName(Epilogue)), ("epilogue", text),

@@ -24,6 +24,9 @@ public sealed class HomeBlockBook
 
     /// <summary>GetStringCommon(id).</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_140710590: the send.</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>ShowSystemNotice(text, 1, 1): HomeMessage(id, 1, 1, name) and FUN_141275260(id, 1, 1).</summary>
@@ -82,7 +85,7 @@ public sealed class HomeBlockBook
         byCharacter.TryAdd(e.CharacterId, row);
     }
 
-    string F(int id, string name) => ClientFormat.Format(Common(id) ?? "", name);
+    string F(int id, string name) => ClientFormat.Format(Common(id) ?? "", ShownName(name));
 
     /// <summary>FindById (@0x140a47490) as its community row; FindBuddyById (@0x140a477f0).</summary>
     public BuddyInfo FindBuddyById(long id) => byId.TryGetValue(unchecked((ulong) id), out var r) ? r.Entry.ToBuddy(r.Memo) : null;

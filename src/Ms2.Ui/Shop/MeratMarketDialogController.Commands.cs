@@ -825,7 +825,7 @@ public sealed partial class MeratMarketDialogController
             {
                 if (s == null) continue;
                 int stateId = Held.IsSettled(s, now) ? 0xa2f : 0xa30;
-                string sellerName = string.IsNullOrEmpty(s.Name) ? Common(0x573) : s.Name;
+                string sellerName = string.IsNullOrEmpty(s.Name) ? Common(0x573) : ShownName(s.Name);
                 var tm = Ms2.Net.MsTime.LocalTm(s.Value88);
                 string date = $"{tm.Year:0000}-{tm.Month:00}-{tm.Day:00}";
                 string line = Common(0xa2e, date, sellerName, s.Value78,
@@ -1055,7 +1055,7 @@ public sealed partial class MeratMarketDialogController
                 {
                     float x = (float)Rt.ToNumber(args[0]), y = (float)Rt.ToNumber(args[1]);
                     long.TryParse(Rt.ToString(args[2]), NumberStyles.Integer, CultureInfo.InvariantCulture, out long cid);
-                    string cname = Rt.ToString(args[3]) ?? "";
+                    string cname = RealName(Rt.ToString(args[3]));
                     if (cid > 0) OpenSellerPopup?.Invoke(x, y, cid, cname);
                 }
                 return true;
@@ -1063,12 +1063,22 @@ public sealed partial class MeratMarketDialogController
         }
     }
 
+    /// <summary>FUN_141028be0(character, picture, 0, ""): the picture to draw for a saved seller; a missing one starts its download.</summary>
+    public Func<long, string, string> ProfileImagePath = (_, _) => "";
+
+    /// <summary>A profile image arrived (@0x1412ed430, uimeratmarketdialog.cpp:1303): the saved seller's row draws it.</summary>
+    public void OnProfileImage(long characterId, string path)
+    {
+        if (Host?.Entity == null || IsClosed || !loaded[5] || Page(5) is not { } page) return;
+        Host.Invoke(page, "updateProfile", Host.Obj(("charSN", characterId.ToString(CultureInfo.InvariantCulture)), ("imgpath", path ?? "")));
+    }
+
     List<object> BuildSellerRows()
     {
         var rows = new List<object>();
-        string cap = Common(0x9de);
+        string cap = Model?.Tables.Common(0x9de);
         foreach (var entry in Held.BookMarkEntries)
-            if (MeratMarketRows.SellerRow(entry.Info, cap) is { } r) rows.Add(Host.ToAs(r));
+            if (MeratMarketRows.SellerRow(entry.Info, cap, Model, ProfileImagePath) is { } r) rows.Add(Host.ToAs(r));
         return rows;
     }
 
@@ -1083,7 +1093,7 @@ public sealed partial class MeratMarketDialogController
     public void ShowSellerProducts(long sellerId)
     {
         if (Host?.Entity == null || Held.FindBookMark(sellerId) is not { Info: { } bm } entry) return;
-        string msg = Common(0xa1d, bm.Name ?? "");
+        string msg = Common(0xa1d, ShownName(bm.Name));
         ShowData(MessageBoxQueue.Create(0, msg, null, ""));
         ChatNotice(msg);
         var rows = new List<object>();
@@ -1094,7 +1104,7 @@ public sealed partial class MeratMarketDialogController
                 ApplyProductIcon(p, r);
                 rows.Add(Host.ToAs(r));
             }
-        var sellerRow = MeratMarketRows.SellerRow(bm, Common(0x9de));
+        var sellerRow = MeratMarketRows.SellerRow(bm, Model?.Tables.Common(0x9de), Model, ProfileImagePath);
         if (Page(5) is { } page && sellerRow != null)
             Host.Invoke(page, "addSellerComplete", Host.ToAs(sellerRow), ToArray(rows), rows.Count, true);
     }
@@ -1291,6 +1301,9 @@ public sealed partial class MeratMarketDialogController
         ShowProduct(p);
         return true;
     }
+
+    /// <summary>Streamer mode switched: the saved sellers' names again. A product's seller is not drawn; a report reads it from the held product.</summary>
+    public override void OnStreamerModeChanged() => UpdateSellerList();
 
     /// <summary>ShowProduct (@0x1412ebc40, uimeratmarketdialog.cpp:1060): refreshes a single product row on its page
     /// using ASMeratMarketLimitedProduct::vfunc_2 (@0x1409be1f0) for limited/home cards.</summary>

@@ -33,6 +33,7 @@ public partial class HudScene
         return new DungeonClosingPhotoWindow
         {
             Tables = hudModel.Tables,
+            ShownName = name => hudModel.ShownName(name),
             NowMs = () => (long)Time.GetTicksMsec(),
             HasLocalPlayer = () => hudModel.HasLocalPlayer,
             FindPlayer = uid => live?.LookOfCharacter(uid) is { } look ? new ClosingActor(look.CharacterId, look.Name, look.Job) : null,

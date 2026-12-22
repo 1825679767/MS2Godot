@@ -430,20 +430,20 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     string F(int id, params object[] args) => ClientFormat.Format(browser.Common(id), args);
 
     /// <summary>AddInvitedMessage (@0x14194a340, :760): the header, then line 0x80e with the inviter and the other name.</summary>
-    public void AddInvitedMessage(string name, string other) { RefreshWindow(); AddSystemMessage(name, F(0x80e, name, other)); }
+    public void AddInvitedMessage(string name, string other) { RefreshWindow(); AddSystemMessage(name, F(0x80e, ShownMember(name), ShownMember(other))); }
 
     /// <summary>FUN_14194a3c0 (:769): the header, then line 0x810 (left, 0) or 0x813 (refused, 1), "" for another mode.</summary>
     public void AddMemberRemovedMessage(string name, int mode)
     {
         RefreshWindow();
-        AddSystemMessage(name, mode == 0 ? F(0x810, name) : mode == 1 ? F(0x813, name) : "");
+        AddSystemMessage(name, mode == 0 ? F(0x810, ShownMember(name)) : mode == 1 ? F(0x813, ShownMember(name)) : "");
     }
 
     /// <summary>AddMemberOnlineMessage (@0x14194a4d0, :782): the header, then line 0x811.</summary>
-    public void AddMemberOnlineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x811, name)); }
+    public void AddMemberOnlineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x811, ShownMember(name))); }
 
     /// <summary>AddMemberOfflineMessage (@0x14194a540, :791): the header, then line 0x812.</summary>
-    public void AddMemberOfflineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x812, name)); }
+    public void AddMemberOfflineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x812, ShownMember(name))); }
 
     /// <summary>
     /// AddMessageLine (@0x14194d3d0, :1335): an item on m_textOutput: frame (GetMessageFrameName: "notify" for a system

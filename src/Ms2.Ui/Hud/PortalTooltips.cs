@@ -93,14 +93,15 @@ public sealed class PortalTooltip
     public float ScreenX { get; private set; }
     public float ScreenY { get; private set; }
 
-    public PortalTooltip(LivePortal portal, string massiveFormat = null, string targetMapName = null, Action<LivePortal> onFade = null)
+    public PortalTooltip(LivePortal portal, string massiveFormat = null, string targetMapName = null, Action<LivePortal> onFade = null,
+        string shownOwner = null)
     {
         Portal = portal ?? throw new ArgumentNullException(nameof(portal));
         WorldPosition = new Vector3((float)portal.Position.X, (float)portal.Position.Y, (float)portal.Position.Z);
         this.onFade = onFade;
         endTime = unchecked((uint)portal.EndTick);
         if (!string.IsNullOrEmpty(portal.OwnerName) && !string.IsNullOrEmpty(massiveFormat))
-            massiveSuffix = ClientFormat.Format(massiveFormat, portal.OwnerName, targetMapName ?? "");
+            massiveSuffix = ClientFormat.Format(massiveFormat, shownOwner ?? portal.OwnerName, targetMapName ?? "");
         else
             massiveSuffix = "";
         Shown = true;
@@ -271,17 +272,20 @@ public sealed class PortalTooltips : IDisposable
     readonly Func<string> massiveFormat;
     readonly Func<int, string> mapName;
     readonly Action<LivePortal> notifyFade;
+    readonly Func<string, string> shownName;
     readonly Dictionary<int, PortalTooltip> byId = new();
     readonly List<PortalTooltip> list = new();
 
     public Action<PortalTooltip> Added;
     public Action<PortalTooltip> Removed;
 
-    public PortalTooltips(LivePortals portals, Func<string> massiveFormat = null, Func<int, string> mapName = null)
+    public PortalTooltips(LivePortals portals, Func<string> massiveFormat = null, Func<int, string> mapName = null,
+        Func<string, string> shownName = null)
     {
         this.portals = portals ?? throw new ArgumentNullException(nameof(portals));
         this.massiveFormat = massiveFormat;
         this.mapName = mapName;
+        this.shownName = shownName;
         notifyFade = portals.NotifyFade;
         portals.Added += OnPortalAdded;
         portals.Removed += OnPortalRemoved;
@@ -319,7 +323,7 @@ public sealed class PortalTooltips : IDisposable
         }
         string fmt = string.IsNullOrEmpty(p.OwnerName) ? null : massiveFormat?.Invoke();
         string map = string.IsNullOrEmpty(p.OwnerName) ? null : mapName?.Invoke(p.TargetMap);
-        var tip = new PortalTooltip(p, fmt, map, notifyFade);
+        var tip = new PortalTooltip(p, fmt, map, notifyFade, fmt == null ? null : shownName?.Invoke(p.OwnerName));
         byId[p.Id] = tip;
         list.Add(tip);
         Added?.Invoke(tip);
