@@ -169,7 +169,24 @@ public partial class CrashReportDriver : Node
         Check(!CrashReport.Begin(dir, log), "after a clean quit the next start reports nothing");
         Check(CrashReport.KeptLog == null, "and keeps no log");
         CrashReport.CleanExit();
+        await NoLogBox(dir, Path.Combine(dir, "none", "godot.log"), gone);
+        CrashReport.CleanExit();
         Directory.Delete(dir, true);
+    }
+
+    /// <summary>A crashed run that left no log file (Android: the engine writes none): the box names none and has Dismiss alone.</summary>
+    async Task NoLogBox(string dir, string log, int gone)
+    {
+        File.WriteAllText(CrashMarker.MarkerPath(dir, gone), "638000000000000000");
+        Check(CrashReport.Begin(dir, log) && CrashReport.KeptLog == null, "a crashed run without a log file is reported, no log kept");
+        var box = CrashReport.ShowIfCrashed();
+        Check(await Until(() => BoxShown, 60), "its box shows");
+        await Frames(30);
+        Check(box.Msg == CrashReport.NoLogText && !box.Msg.Contains(CrashMarker.LastCrashLogName), $"its text '{box.Msg}'");
+        Check(ButtonLabel(0) == CrashReport.DismissLabel && box.Btn1 == "" && box.EscapeButton == 0, $"its one button '{ButtonLabel(0)}'");
+        Shot("crash_box_no_log.png");
+        Layer.Click(0);
+        Check(await Until(() => !BoxShown, 120) && opened.Count == 1, "Dismiss closes it and opens nothing");
     }
 
     void Kill()

@@ -239,7 +239,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (grown.TryGetValue(t.Style, out var s)) return s;
         s = t.Style;
         var size = t.Rect.Size / t.Scale;
-        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, false, false, false, false,
+        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, false,
             t.Name, movie, 1);
         return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
     }

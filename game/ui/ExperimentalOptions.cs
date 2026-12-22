@@ -86,6 +86,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     bool MenuLabelsDataDefault() => MenuButtonLabelsDefault?.Invoke() ?? true;
 
+    /// <summary>A phone's rows go back to what a phone starts with.</summary>
+    public string DeviceDefault(string key) => Settings.PhoneDefault(key);
+
     /// <summary>Reset restores the row's default; show button labels goes back to what the data set shows.</summary>
     public bool DefaultOf(string key) =>
         key == "menu_button_labels" ? MenuLabelsDataDefault() : Ms2.Formats.Options.ExperimentalOptionPage.DefaultOf(key);

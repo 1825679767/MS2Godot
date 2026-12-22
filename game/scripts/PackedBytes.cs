@@ -27,6 +27,7 @@ public static class PackedBytes
     /// in place (DdsPixels.FixForGodotReader, the in-place ForGodotReader), so the caller hands over bytes it drops after.
     /// A DDS of a short mip chain goes over completed (DdsMipChain.Complete, a new array: Godot reads it as an empty image).
     /// An image that loads empty is <see cref="Error.FileCorrupt"/>, never Ok: CreateFromImage fails on an empty image.
+    /// On a device without BC formats a DDS image comes back in one it has (<see cref="DeviceTextures"/>).
     /// </summary>
     public static Error LoadTexture(Image image, Span<byte> bytes)
     {
@@ -40,7 +41,9 @@ public static class PackedBytes
         }
         using var v = Of(full ?? (ReadOnlySpan<byte>)bytes);
         var err = (Error)image.Call(png ? Image.MethodName.LoadPngFromBuffer : Image.MethodName.LoadDdsFromBuffer, v).AsInt32();
-        return err == Error.Ok && image.IsEmpty() ? Error.FileCorrupt : err;
+        if (err == Error.Ok && image.IsEmpty()) return Error.FileCorrupt;
+        if (err == Error.Ok && !png) DeviceTextures.Fit(image, bytes);
+        return err;
     }
 
     /// <summary>An image of <paramref name="bytes"/> (<see cref="Image.CreateFromData"/> without its byte[]).</summary>

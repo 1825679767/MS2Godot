@@ -162,6 +162,8 @@ public static class Hook
     public const string MSEARCH_OUT = "MS2_MSEARCH_OUT";
     public const string NOGLOW = "MS2_NOGLOW";
     public const string NOPARTICLES = "MS2_NOPARTICLES";
+    /// <summary>1 = act as a device without BC texture formats, as a phone (<see cref="DeviceTextures"/>).</summary>
+    public const string NO_BC = "MS2_NO_BC";
     public const string NOSHADOW = "MS2_NOSHADOW";
     public const string PERF = "MS2_PERF";
     public const string PERF_FX = "MS2_PERF_FX";
@@ -171,6 +173,8 @@ public static class Hook
     public const string PERF_GATE_DUMP = "MS2_PERF_GATE_DUMP";
     public const string PERF_GATE_GPU = "MS2_PERF_GATE_GPU";
     public const string PERF_GATE_INPUTS = "MS2_PERF_GATE_INPUTS";
+    /// <summary>1 = start with a phone's settings (<see cref="Ms2.Formats.Options.PhonePreset"/>) on a desktop.</summary>
+    public const string PHONE = "MS2_PHONE";
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
     public const string PERF_GATE_REMOTE_JOBS = "MS2_PERF_GATE_REMOTE_JOBS";
     public const string PERF_GATE_REMOTE_WEAPON = "MS2_PERF_GATE_REMOTE_WEAPON";
@@ -318,6 +322,7 @@ public static class Hook
     public const string MSEARCH_OUT = null;
     public const string NOGLOW = null;
     public const string NOPARTICLES = null;
+    public const string NO_BC = null;
     public const string NOSHADOW = null;
     public const string PERF = null;
     public const string PERF_FX = null;
@@ -327,6 +332,7 @@ public static class Hook
     public const string PERF_GATE_DUMP = null;
     public const string PERF_GATE_GPU = null;
     public const string PERF_GATE_INPUTS = null;
+    public const string PHONE = null;
     public const string PERF_GATE_REMOTES = null;
     public const string PERF_GATE_REMOTE_JOBS = null;
     public const string PERF_GATE_REMOTE_WEAPON = null;

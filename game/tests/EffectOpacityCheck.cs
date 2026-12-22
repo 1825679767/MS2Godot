@@ -35,6 +35,8 @@ namespace Ms2Godot.Tests;
 public partial class EffectOpacityCheck : Node3D
 {
     const string NpcArchive = "Resource/Model/Npc";
+    /// <summary>Effect steps of 1/60 s before the shots: 0.4 s, when all of them are visible and none reaches another's region.</summary>
+    const int ShotSteps = 24;
     int failures;
     string outDir;
 
@@ -54,6 +56,25 @@ public partial class EffectOpacityCheck : Node3D
             img.SavePng(Path.Combine(outDir, file));
         }
         return img;
+    }
+
+    /// <summary>Waits until two shots in a row are the same picture (the first frames still load), at most 120 pairs.</summary>
+    async System.Threading.Tasks.Task<bool> PictureSettled()
+    {
+        byte[] last = null;
+        for (int i = 0; i < 120; i++)
+        {
+            await Frames(3);
+            using var img = GetViewport().GetTexture().GetImage();
+            byte[] now = img.GetData();
+            if (last != null && now.AsSpan().SequenceEqual(last))
+            {
+                GD.Print($"effect opacity check: picture settled after {i + 1} shots");
+                return true;
+            }
+            last = now;
+        }
+        return false;
     }
 
     static double RegionDiffPercent(Image a, Image b, int x0, int y0, int x1, int y1)
@@ -271,10 +292,12 @@ public partial class EffectOpacityCheck : Node3D
         if ((int)swooshSup.GetShaderParameter("fx_opacity_group") != (int)EffectOpacityGroup.PartySupport)
             Fail("support swoosh material missing fx_opacity_group=PartySupport");
 
-        // Advance effects to peak visibility, then freeze animation for pixel-locked same-camera comparison
-        await Frames(18);
+        // Stop the effects' own ticking before the first frame and step them to a fixed moment, 0.4 s: with frames of real
+        // time a slow machine took the shots later, when a party effect crosses the boss region (about 0.8 s, and again
+        // after 1.7 s) or the party cluster is as bright at 25% as at 100%.
         SetEffectsProcess(skills, false);
-        await Frames(3);
+        for (int i = 0; i < ShotSteps; i++) StepEffects(skills, 1 / 60.0);
+        if (!await PictureSettled()) Fail("the frozen scene still changes from frame to frame");
 
         int baseMats = CountEffectMaterials(skills, out int baseFx, out int basePartyFx, out int baseSupFx);
         GD.Print($"effect opacity check: BEFORE (100% default, 10 party players) effectInstances={baseFx} (party={basePartyFx}, support={baseSupFx}), effectMaterials={baseMats}");
@@ -482,9 +505,13 @@ public partial class EffectOpacityCheck : Node3D
         });
 
         // ---- Phase 4: Busy boss fight frame cost (10 party players casting, component ms + B/frame + ObjectCount) ----
-        // Advance looping particle pools past their one-time clone/buffer ramp before steady-state measurement
-        for (int w = 0; w < 60; w++) StepEffects(skills, 0.05);
-        SetEffectsProcess(skills, true);
+        // Advance looping particle pools past their one-time clone/buffer ramp before steady-state measurement. A particle
+        // buffer doubles once, when its live count passes its size, and how high the count goes depends on the step length:
+        // on real frame times a loaded machine moved that one growth into a measured window. So the effects stay on the
+        // check's own clock here too, one step of 1/60 s per drawn frame, and the ramp ends in this loop.
+        const double Step = 1 / 60.0;
+        for (int w = 0; w < 600; w++) StepEffects(skills, Step);
+        async Task SteppedFrames(int n) { for (int i = 0; i < n; i++) { StepEffects(skills, Step); await Frames(1); } }
         var vp = GetViewport().GetViewportRid();
         RenderingServer.ViewportSetMeasureRenderTime(vp, true);
 
@@ -510,9 +537,9 @@ public partial class EffectOpacityCheck : Node3D
                 // Fade out the 10 pre-existing party effects so 0% measures steady-state with party DPS skipped
                 foreach (int h in partyHandles) skills.FadeOut(h, 0);
                 partyHandles.Clear();
-                await Frames(4);
+                await SteppedFrames(4);
             }
-            for (int f = 0; f < WarmFrames; f++) await Frames(1);
+            await SteppedFrames(WarmFrames);
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             long bytes0 = GC.GetAllocatedBytesForCurrentThread();
             long obj0 = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);
@@ -522,6 +549,7 @@ public partial class EffectOpacityCheck : Node3D
             sw.Restart();
             for (int f = 0; f < MeasureFrames; f++)
             {
+                StepEffects(skills, Step);
                 await Frames(1);
                 frameMs.Add(sw.Elapsed.TotalMilliseconds);
                 cpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(vp));

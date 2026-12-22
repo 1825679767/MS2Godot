@@ -9,7 +9,8 @@ namespace Ms2Godot;
 /// (the field) or <see cref="Ms2Bloom.GammaOut"/> (views without bloom). Without it the view comes out washed out
 /// (the gamma values encoded once more). A camera whose compositor has neither, or whose Ms2Bloom could not set up its
 /// RenderingDevice passes, is logged as an error and gets the conversion from its environment instead
-/// (<see cref="Fallback"/>): a visible frame, without the bloom. Cameras in the <see cref="Exempt"/> group draw no
+/// (<see cref="Fallback"/>): a visible frame, without the bloom. The Mobile renderer always takes that way
+/// (<see cref="Ms2Bloom.NoPasses"/>), without an error. Cameras in the <see cref="Exempt"/> group draw no
 /// gamma-valued output for the screen (the glow target: <see cref="GlowPass"/>).
 /// </summary>
 public partial class GammaGuard : Node
@@ -59,6 +60,11 @@ public partial class GammaGuard : Node
             pending.RemoveAt(i);
             if (bloom == null)
                 GD.PushError($"{cam.GetPath()}: 3D view without Ms2Bloom or Ms2Bloom.GammaOut(); converting through its environment instead");
+            else if (Ms2Bloom.NoPasses)
+            {
+                if (!noPassesLogged) GD.Print("renderer: Mobile, no screen effects (bloom, glow, outline, shimmer, depth of field)");
+                noPassesLogged = true;
+            }
             else if (bloom.Failed)
                 GD.PushError($"{cam.GetPath()}: Ms2Bloom could not set up its passes; converting through the environment instead (no bloom)");
             else continue;
@@ -66,12 +72,15 @@ public partial class GammaGuard : Node
         }
     }
 
+    static bool noPassesLogged;
     static ImageTexture decode;
 
     /// <summary>
     /// Godot applies the environment's colour correction after its linear -> sRGB encode, so a 1D lookup that decodes
-    /// sRGB leaves the buffer's gamma values on screen, as Ms2Bloom's conversion does. The camera gets its own copy of
-    /// the environment it draws with (the world's may serve other cameras that do convert).
+    /// sRGB leaves the buffer's gamma values on screen, as Ms2Bloom's conversion does. On the Mobile renderer every camera
+    /// converts this way, so the correction goes on the environment the camera draws with: the field goes on changing that
+    /// one (the day's light and fog, the backdrop). Elsewhere, after an error, the camera gets its own copy as it is now,
+    /// because the world's may serve other cameras that do convert.
     /// </summary>
     static void Fallback(Camera3D cam)
     {
@@ -87,9 +96,9 @@ public partial class GammaGuard : Node
             decode = ImageTexture.CreateFromImage(lut);
         }
         if (env != null && env.AdjustmentColorCorrection == decode) return;
-        var own = (Godot.Environment)env?.Duplicate() ?? new Godot.Environment { AmbientLightSource = Godot.Environment.AmbientSource.Disabled };
+        var own = (Ms2Bloom.NoPasses ? env : (Godot.Environment)env?.Duplicate()) ?? new Godot.Environment { AmbientLightSource = Godot.Environment.AmbientSource.Disabled };
         own.AdjustmentEnabled = true;
         own.AdjustmentColorCorrection = decode;
-        cam.Environment = own;
+        if (own != env) cam.Environment = own;
     }
 }

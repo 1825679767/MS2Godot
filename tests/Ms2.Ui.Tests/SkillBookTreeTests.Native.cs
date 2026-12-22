@@ -232,6 +232,39 @@ public partial class SkillBookTreeTests
         Rounds(500);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
     }
+
+    // the window's objects stay in this frame: the test keeps only the controller and weak references
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (SkillBookTreeController C, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNativeBook()
+    {
+        var (n, c, h, _, _) = LoadNativeBook();
+        ClickOn(n, On(n, First, SkillPart.Next).X, On(n, First, SkillPart.Next).Y);
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+        n.Reset();
+        h.Unload();
+        h.Release();
+        n.Release();
+        opened?.Remove(n.Player.RT);
+        return (c, new WeakReference(n.Window), new WeakReference(n.Player), new WeakReference(n.Player.RT));
+    }
+
+    [Test, GameData]
+    public void AClosedNativeTreesControllerKeepsNoWindow()
+    {
+        var (c, window, player, runtime) = ClosedNativeBook();
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            Assert.That(window.IsAlive, Is.False, "the window");
+            Assert.That(player.IsAlive, Is.False, "its player");
+            Assert.That(runtime.IsAlive, Is.False, "and its runtime");
+            // what the game still tells or asks a closed window's controller
+            Assert.That(() => c.OnSkillPointsChanged(), Throws.Nothing);
+            Assert.That(() => c.OnSkillTierChanged(), Throws.Nothing);
+            Assert.That(() => c.OnLevelChanged(2), Throws.Nothing);
+            Assert.That(() => c.Close(), Throws.Nothing);
+        });
+    }
 }
 
 /// <summary>The skill window's own state, without data.</summary>
