@@ -231,11 +231,21 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
     {
         float width = TextWidth(t, s), size = width <= room ? 1 : room / width;
-        if (middle) t = Middle(t, size);
-        if (size == 1) { DrawText(l, t, s, at, color); return; }
+        if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
         var style = StyleOf(t);
+        if (t.Scale == Vector2.One)
+        {
+            // the line is laid out at its own size and made smaller as a whole, as the movie's text is
+            var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), OneLine, static _ => default);
+            float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - MathF.Floor(block.Height * size * 20 + 1e-4f) / 20) / 2) : 0;
+            text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, size, lower);
+            return;
+        }
+        if (middle) t = Middle(t, size);
         text.Draw(l.Id, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
+
+    const float OneLine = 1e5f;
 
     /// <summary>The field moved so that its one line, drawn <paramref name="size"/> times as large, stands halfway down it
     /// (TextFieldEx.setVerticalAlign "center").</summary>
