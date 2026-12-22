@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 /// Args after "--": --out DIR saves a picture per sample; --only TEXT takes the samples whose name has the text;
 /// --wait N lets each stand N frames before its picture;
 /// --boxes DIR writes where each drawn piece of a tooltip lies; --same checks instead that the original tooltip and ours lie at
-/// the same place, and that an open one follows the options. Quits with 0 when every sample showed, else 1.
+/// the same place, and that an open one follows the options; --every I/N compares the texts of every item instead. Quits with 0 when every sample showed, else 1.
 /// </summary>
 public partial class ItemTooltipLookCheck : Node
 {
@@ -220,7 +220,7 @@ public partial class ItemTooltipLookCheck : Node
 
     async Task Run()
     {
-        string outDir = null, boxes = null, only = "";
+        string outDir = null, boxes = null, every = null, list = null, only = "";
         bool same = false;
         int wait = 5;
         var args = OS.GetCmdlineUserArgs();
@@ -229,6 +229,8 @@ public partial class ItemTooltipLookCheck : Node
         {
             if (args[i] == "--out") outDir = args[i + 1];
             else if (args[i] == "--boxes") boxes = args[i + 1];
+            else if (args[i] == "--every") every = args[i + 1];
+            else if (args[i] == "--list") list = args[i + 1];
             else if (args[i] == "--only") only = args[i + 1];
             else if (args[i] == "--wait") wait = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
         }
@@ -262,6 +264,7 @@ public partial class ItemTooltipLookCheck : Node
             if (up) break;
         }
         if (same) { await Same(layer, only); return; }
+        if (every != null) { await Every(layer, every, list, only, outDir); return; }
         foreach (var s in samples)
         {
             if (!only.Split(',').Any(s.Name.Contains)) continue;
