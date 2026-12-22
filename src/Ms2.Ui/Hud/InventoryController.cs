@@ -112,6 +112,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The window that shows the bag in place of the movie (<see cref="BagUiMode.Native"/>); null = the movie.</summary>
     public IBagWindow Native { get; set; }
 
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
     /// <summary>
     /// UIInventoryDialog::vfunc_43 (@0x1419974e0, uiinventorydialog.cpp:564-576): in the tutorial align mode the bag goes right of
     /// centre, ASDisplayObject::vfunc_2(4 = CENTERRIGHT, -200, 0), and loses its drag, FUN_141923710(0) = ASWindow::SetCanDrag(0)
@@ -123,6 +125,15 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         AlignTo(4, -200, 0);
         if (Native != null) Native.SetCanDrag(false);
         else Host.Invoke("setCanDrag", false);
+    }
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
     }
 
     /// <summary>CUIService::ToggleDialog(id) of a button: item break 0x4e8d, item lock 0x4f08, socket and gem 0x4f0a, enchant 0x4e91.</summary>

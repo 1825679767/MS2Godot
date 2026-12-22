@@ -12,8 +12,13 @@ public readonly record struct BagTab(string Label, string Tooltip, int Tab);
 /// </summary>
 public interface IBagWindow
 {
+    /// <summary>Makes the window on its host's stage and gives the clip the dialog's placing, layer and drag work on.</summary>
+    Ms2.Avm2.AsObject Open(UiHost host);
+
     /// <summary>The window can be moved by its title bar (off in the tutorial's fixed place).</summary>
     void SetCanDrag(bool on);
+    /// <summary>The size the window is centred on the stage by.</summary>
+    (double Width, double Height) CentredSize { get; }
 
     void SetTabs(IReadOnlyList<BagTab> tabs);
     /// <summary>The bag opened on the tab button (initData).</summary>

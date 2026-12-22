@@ -79,8 +79,16 @@ public abstract class UiController
     public virtual void Layout(double stageW, double stageH)
     {
         if (IsDialog && KeepsPlace(stageW, stageH)) return;
-        if (Host.Player.FindOwner("alignment") is { } al) { Host.Invoke(al, "alignment"); if (IsDialog) CentreByVisibleSize(stageW, stageH); }
+        if (AlignEntity(stageW, stageH) && IsDialog) CentreByVisibleSize(stageW, stageH);
         if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW, stageH);
+    }
+
+    /// <summary>The entity's own alignment() puts it in its place; false when the movie has none.</summary>
+    protected virtual bool AlignEntity(double stageW, double stageH)
+    {
+        if (Host.Player.FindOwner("alignment") is not { } al) return false;
+        Host.Invoke(al, "alignment");
+        return true;
     }
 
     /// <summary>
