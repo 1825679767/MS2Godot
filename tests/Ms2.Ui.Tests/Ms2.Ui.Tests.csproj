@@ -4,7 +4,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
-    <RollForward>Major</RollForward>
+    <!-- the session reset tests load the game assembly, which is net10.0: take the newest installed runtime, not 8 -->
+    <RollForward>LatestMajor</RollForward>
     <!-- the debug endpoint's interact command is compiled in below, so it needs the devtools switch -->
     <DefineConstants>$(DefineConstants);MS2_DEVTOOLS</DefineConstants>
   </PropertyGroup>
