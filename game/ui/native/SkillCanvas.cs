@@ -258,7 +258,9 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
     void DrawBody()
     {
         body.Clear(); glow.Clear(); levels.Clear(); line.Clear();
-        DrawPicture(body, BodyOf(pics, win.Rank, jobFrame), BodyAt);
+        // the first rank's panel stays under the second's, whose edge lets it through
+        DrawPicture(body, BodyOf(pics, 1, jobFrame), BodyAt);
+        if (win.Rank == 2) DrawPicture(body, BodyOf(pics, 2, jobFrame), BodyAt);
         if (win.Rank == 2)
             for (int f = 0; f < GlowFrames; f++)
             {
