@@ -67,29 +67,45 @@ public class ItemLevelTests
         var oneHanded = Make(Data(1, 0x1f, 20), 3);                  // 210
         var offHand = Make(Data(1, 0x22, 20), 1);                    // 200
         bool All(Item _) => true;
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = twoHanded }, 4f, All), Is.EqualTo(((uint, uint)?)(405u, 0u)));
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [4] = twoHanded }, 4f, All), Is.EqualTo(((uint, uint)?)(200u, 0u)),
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = twoHanded }, 4f, "KR", All), Is.EqualTo(((uint, uint)?)(405u, 0u)));
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [4] = twoHanded }, 4f, "KR", All), Is.EqualTo(((uint, uint)?)(200u, 0u)),
             "slot 4 alone is not added");
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = oneHanded }, 4f, All), Is.EqualTo(((uint, uint)?)(252u, 0u)),
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = oneHanded }, 4f, "KR", All), Is.EqualTo(((uint, uint)?)(252u, 0u)),
             "200 + 210 / 4 in float, truncated");
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [4] = offHand, [5] = oneHanded }, 4f, All), Is.EqualTo(((uint, uint)?)(205u, 0u)),
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [4] = offHand, [5] = oneHanded }, 4f, "KR", All), Is.EqualTo(((uint, uint)?)(205u, 0u)),
             "two: the Lua part, a gap of 10 / 210: the means");
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [4] = offHand, [5] = oneHanded }, 4f, All,
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [4] = offHand, [5] = oneHanded }, 4f, "KR", All,
             oneHanded: (lo, hi, loMax, hiMax) => ((int)(lo + hi), (int)(loMax + hiMax))), Is.EqualTo(((uint, uint)?)(410u, 0u)));
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = twoHanded }, 4f, it => it != armor),
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = twoHanded }, 4f, "KR", it => it != armor),
             Is.EqualTo(((uint, uint)?)(205u, 0u)), "an item the player cannot use adds nothing");
-        Assert.That(ItemLevels.Worn(new Dictionary<int, Item>(), 4f, All), Is.EqualTo(((uint, uint)?)(0u, 0u)));
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item>(), 4f, "KR", All), Is.EqualTo(((uint, uint)?)(0u, 0u)));
     }
 
     [Test]
     public void OneHandedPairFollowsTheScriptBranches()
     {
-        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 300, 0, 41), Is.EqualTo((150, 20)), "no low level: half the high");
-        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 0, 5, 7), Is.EqualTo((0, 7)), "nothing: the high values");
-        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 120, 10, 30), Is.EqualTo((110, 20)), "gap 1/6: the means");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 300, 0, 41, "KR"), Is.EqualTo((150, 20)), "no low level: half the high");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 0, 5, 7, "KR"), Is.EqualTo((0, 7)), "nothing: the high values");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 120, 10, 30, "KR"), Is.EqualTo((110, 20)), "gap 1/6: the means");
         // gap 0.5: 100 + 100 * 0.5 * 0.5 and 100 * 0.5 * 0.5, the additional from the totals
-        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 200, 10, 30), Is.EqualTo((125, 25)));
-        Assert.That(ItemLevels.OneHandedAdditionalLevel(200, 200, 9, 4), Is.EqualTo((200, 4)), "equal: the high values");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 200, 10, 30, "KR"), Is.EqualTo((125, 25)));
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(200, 200, 9, 4, "KR"), Is.EqualTo((200, 4)), "equal: the high values");
+    }
+
+    [Test]
+    public void OneHandedPairFollowsTheGms2ScriptOnGms2Data()
+    {
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 300, 0, 41, "NA"), Is.EqualTo((150, 20)), "a gap of 1: half the high");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 0, 5, 7, "NA"), Is.EqualTo((0, 7)), "nothing: the high values");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(95, 100, 10, 30, "NA"), Is.EqualTo((100, 30)), "gap 0.05: the high values");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 120, 10, 30, "NA"), Is.EqualTo((116, 26)), "gap 1/6: 120 - 20 / 6, 30 - 20 / 6");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(100, 200, 10, 30, "NA"), Is.EqualTo((150, 20)), "gap 0.5: 200 - 50, 30 - 10");
+        Assert.That(ItemLevels.OneHandedAdditionalLevel(200, 200, 9, 4, "NA"), Is.EqualTo((200, 4)), "equal: the high values");
+
+        var main = Make(Data(1, 0x1f, 20), 3);                       // 210
+        var off = Make(Data(1, 0x22, 20), 1);                        // 200
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [4] = off, [5] = main }, 4f, "NA", _ => true),
+            Is.EqualTo(((uint, uint)?)(210u, 0u)), "a gap of 10 / 210 takes nothing off the better weapon");
     }
 
     [Test]

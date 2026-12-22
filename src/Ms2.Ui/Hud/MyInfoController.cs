@@ -598,15 +598,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// The record's m_3cc / m_3d0: PC::vfunc_125 (pc.cpp:4154) zeroes them and vfunc_126 adds the layer-0 items' levels
     /// (<see cref="ItemLevels.Worn"/>; layers 1 and 2 add nothing). PC::CanUseItem here is its first test,
     /// <see cref="ItemLevels.Usable"/>; its PC bang, VIP, wedding and owner tests are not (the shown player's worn items
-    /// passed them when worn). Null, the label left, when a level needs Lua (two one-handed weapons:
-    /// CalcOHItemAdditionalLevel).
+    /// passed them when worn). Null, the label left, without the shown player's items or when an item level is not known.
     /// </summary>
     (uint, uint)? KnownItemLevel()
     {
         var maps = EquipMaps(info);
         if (maps == null) return null;
         long now = ServerTime?.Invoke() ?? 0;
-        return ItemLevels.Worn(maps[0], Model.Tables.BothHandGearScorePenaltyDiv, it => ItemLevels.Usable(it, now));
+        return ItemLevels.Worn(maps[0], Model.Tables.BothHandGearScorePenaltyDiv, Model.Tables.Locale, it => ItemLevels.Usable(it, now));
     }
 
     /// <summary>The attack / defense label: detail "", value "{0}" of the score; with feature 0xdf the html label text and
