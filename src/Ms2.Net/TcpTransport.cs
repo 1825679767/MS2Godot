@@ -151,10 +151,14 @@ public sealed class TcpTransport : IDisposable {
                 using var wait = new CancellationTokenSource(GameClient.MoveConnectWaitMs);
                 try { next.ConnectAsync(host, port, wait.Token).AsTask().GetAwaiter().GetResult(); }
                 catch { next.Dispose(); throw; }
-                try { t.tcp.Dispose(); } catch { }
+                var old = t.tcp;
                 Volatile.Write(ref t.tcp, next);
-                t.Attach(new MapleChannel(next.GetStream(), t.carry));
-                return true;
+                try {
+                    // Dispose sets the flag before it closes tcp: it either closes this socket or is seen here
+                    if (Volatile.Read(ref t.disposed) != 0) { next.Dispose(); return false; }
+                    t.Attach(new MapleChannel(next.GetStream(), t.carry));
+                    return true;
+                } finally { try { old.Dispose(); } catch { } }   // after the attach: the old read loop then ends as a replaced one, not as a failed attempt
             } catch (Exception) { return false; }
         }
         public void Close() { try { t.tcp.Dispose(); } catch { } }
