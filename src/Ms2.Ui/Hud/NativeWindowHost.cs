@@ -81,6 +81,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual void Built(AsMovieClip entity) { }
     /// <summary>The binding of the slot at a place of the window, null where there is none.</summary>
     protected virtual string SlotAt(double x, double y) => null;
+    /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
+    protected virtual bool BarAt(double x, double y) => false;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -133,6 +135,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         Function(e, "stopTweens", _ => StopMotion());
         Function(e, "stopOpenTweens", _ => { if (motion == Motion.Open) StopMotion(); });
         Built(e);
+        host.Cursor?.Watch(() => motion != Motion.Close && BarAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0);
 
         var stage = Player.Stage;
         Listen(stage, "mouseMove", Move);
@@ -379,6 +382,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     /// <summary>The window is hidden, its field changes or the player lost it: no drag, press or tooltip outlives that.</summary>
     public void Reset()
     {
+        Host?.Cursor?.WindowGone();
         if (DragSprite != null)
         {
             Player.DrawnOnTop = null;
