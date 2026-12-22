@@ -203,6 +203,8 @@ public partial class HudScene
             // the field music's segment switches follow the audio clock (wall time), so they would land in whichever
             // window is running then: the gate holds the playing segment (FieldAudio.GateHoldMusic)
             FieldAudio.Instance?.GateHoldMusic();
+            // MS2_PERF_GATE_TOUCH=1 (off by default, not for baselines): the on-screen touch controls are on in every window
+            if (TestHooks.Env(Hook.PERF_GATE_TOUCH) == "1") Settings.TouchMode = Ms2.Formats.Options.TouchOptions.Mode.On;
             return;
         }
         // the NIF cache's sweep (its minute timer is off in a gate session): once, here in the settle, so its one-time
@@ -212,6 +214,7 @@ public partial class HudScene
         if (t == -GateQuiet) GateCollect();
         if (t < 0) return;
         if (t == 0) { GateIdleStart("idle"); if (TestHooks.Env(Hook.PERF_GATE_ATTRIB) == "1") WrapperAttrib.Install(GetTree().Root); }
+        if (t == 0) gateOut["touch"] = touchView is { Visible: true };
         if (t == GateIdle) GateIdleEnd();   // its collection is also the first open's (GateQuiet frames before it)
         t -= GateIdle + GateQuiet;
         if (t < 0) return;
@@ -300,8 +303,10 @@ public partial class HudScene
         else if (t == gateRemoteStartAt + GateIdle + 30 - GateQuiet) gateHoverAt = t + GateQuiet;
         // the item tooltips (HudScene.PerfGateHover.cs)
         if (gateSkillAt == null && gateHoverAt is { } hoverAt && t >= hoverAt - GateQuiet && GateHoverStep(t - hoverAt)) gateSkillAt = t + GateQuiet;
-        // the skill window in use (HudScene.PerfGateSkill.cs), the last windows: those before it keep their numbers
-        if (gateSkillAt is { } skillAt && t >= skillAt && GateSkillStep(t - skillAt))
+        // the skill window in use (HudScene.PerfGateSkill.cs)
+        if (gateBuffsAt == null && gateSkillAt is { } skillAt && t >= skillAt && GateSkillStep(t - skillAt)) gateBuffsAt = t + GateQuiet;
+        // the own buffs of a fight (HudScene.PerfGateBuffs.cs), the last window: those before it keep their numbers
+        if (gateBuffsAt is { } buffsAt && t >= buffsAt && GateBuffStep(t - buffsAt))
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;

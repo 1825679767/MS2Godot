@@ -489,25 +489,26 @@ public sealed class BuffEffectManager
     int posAx, posAy, posBx, posBy;
 
     /// <summary>
-    /// Gives the icons to <paramref name="strip"/>, or back to the movie with null, also while effects run: every effect lets its
-    /// icon go and the next <see cref="Update"/> attaches it on the new side with its time and its start as they were. The "+N"
-    /// of hidden icons stays the movie's own object on both sides.
+    /// Gives the icons to <paramref name="strip"/>, or back to the movie with null, also while effects run: every shown effect
+    /// changes sides in the order the rows have (the effects' map has another one), with its time and its start as they were. The
+    /// "+N" of hidden icons stays the movie's own object on both sides.
     /// </summary>
     public void SetStrip(BuffStrip strip)
     {
         if (Strip == strip) return;
         walk.Clear();
-        walk.AddRange(effects.Values);
+        walk.AddRange(buffs);
+        walk.AddRange(debuffs);
         foreach (var e in walk)
         {
-            if (!e.IsLoaded) continue;
             Detach(e);
             e.Unload();
         }
-        walk.Clear();
         Strip = strip;
         strip?.MoveBuffs(posAx, posAy);
         strip?.MoveDebuffs(posBx, posBy);
+        foreach (var e in walk) Attach(e);
+        walk.Clear();
         dirty = true;
     }
 

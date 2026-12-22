@@ -595,6 +595,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>The AS object quick slot <paramref name="i"/> was bound with; null = not bound.</summary>
     public object SlotObject(int i) => i >= 0 && i < SlotCount ? slotObjects[i] : null;
 
+    /// <summary>The bar the quick slots, the page arrows and number and the two minimise buttons are in (SlotInfo's m_skillCommon,
+    /// with the pad's bar m_gamePadSkillCommon); null = no movie.</summary>
+    public object SkillBar => Host?.Entity != null && Slot is { } s ? Host.Get(s, SlotExpand ? "m_gamePadSkillCommon" : "m_skillCommon") : null;
+
     /// <summary>25-bit mask of quick slots whose Flash display object is currently effectively visible (0 B).</summary>
     public uint VisibleSlotMask()
     {

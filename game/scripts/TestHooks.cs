@@ -178,6 +178,7 @@ public static class Hook
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
     public const string PERF_GATE_REMOTE_JOBS = "MS2_PERF_GATE_REMOTE_JOBS";
     public const string PERF_GATE_REMOTE_WEAPON = "MS2_PERF_GATE_REMOTE_WEAPON";
+    public const string PERF_GATE_TOUCH = "MS2_PERF_GATE_TOUCH";
     public const string PERF_INTERP = "MS2_PERF_INTERP";
     public const string PERF_MAXFPS = "MS2_PERF_MAXFPS";
     public const string PERF_MEM = "MS2_PERF_MEM";
@@ -336,6 +337,7 @@ public static class Hook
     public const string PERF_GATE_REMOTES = null;
     public const string PERF_GATE_REMOTE_JOBS = null;
     public const string PERF_GATE_REMOTE_WEAPON = null;
+    public const string PERF_GATE_TOUCH = null;
     public const string PERF_INTERP = null;
     public const string PERF_MAXFPS = null;
     public const string PERF_MEM = null;

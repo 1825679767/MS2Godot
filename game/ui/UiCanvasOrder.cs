@@ -21,6 +21,8 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public static class UiCanvasOrder
 {
+    /// <summary>The touch controls (our own, <see cref="TouchView"/>): under the HUD's stage, so an open window covers them.</summary>
+    public const int Touch = 8;
     /// <summary>The screen mask (ScreenMask, 10), under the HUD's movies.</summary>
     public const int ScreenMask = 9;
     /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35), the party frame and the popup talk line.</summary>
