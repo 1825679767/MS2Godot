@@ -384,6 +384,17 @@ Repro: `engine/repro/quitpool` queues 200 short low priority tasks and quits. A 
 | 0001-0046 | 2 of 2 hang | 2 of 2 hang |
 | 0001-0046 and 0049 | 0 of 4 hang | 0 of 4 hang |
 
+In the game: `res://tests/interact_draws.tscn` draws many new materials and quits. With no pipeline cache
+(`user://vulkan/*.cache` removed, `__GL_SHADER_DISK_CACHE=0`) its pipelines are still compiling at the quit. The main
+thread of a hung scene waits at the same addresses as in the repro. With a warm cache nothing is queued, so the hang shows
+only on the first runs of a scene. With the patch such a cold quit takes 5 to 14 s, because the queued pipelines are
+compiled first.
+
+| Engine | No pipeline cache | Warm cache |
+|---|---|---|
+| 0001-0046 | 5 of 5 hang | 0 of 76 hang |
+| 0001-0046 and 0049 | 0 of 59 hang | |
+
 ### Results
 
 `engine/repro/run.sh` on Linux (X11, Vulkan), the official 4.8-rc2 build against the patched build. A run fails when it
