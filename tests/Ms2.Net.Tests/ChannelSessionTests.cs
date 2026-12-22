@@ -54,6 +54,7 @@ public class ChannelSessionTests {
         var key = ResponseKey.Read(new ByteReader(body));
         Assert.That((key.AccountId, key.Token), Is.EqualTo((42L, 0x0506070801020304UL)));
         await s.WriteAsync(srv.Frame(Inbound.MoveResult, w => w.WriteByte(0)));
+        await s.WriteAsync(srv.Frame(Inbound.ServerEnter, OwnEnter));
         await s.WriteAsync(srv.Frame(Inbound.RequestFieldEnter, w => {
             w.WriteByte(0); w.WriteInt(2000001); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
             w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteInt(0);
@@ -67,6 +68,14 @@ public class ChannelSessionTests {
         w.WriteByte(0); w.WriteInt(2000001); w.WriteByte(0); w.WriteByte(0); w.WriteInt(0); w.WriteInt(0);
         for (int i = 0; i < 6; i++) w.WriteFloat(0);
         w.WriteInt(0);
+    }
+
+    static void OwnEnter(ByteWriter w) {
+        w.WriteInt(7); w.WriteLong(20000000000); w.WriteShort(1); w.WriteLong(100); w.WriteLong(50); w.WriteLong(9);
+        for (int i = 0; i < 14; i++) w.WriteLong(i);
+        w.WriteUnicodeString("pic"); w.WriteByte(0);
+        w.WriteShort(1); w.WriteInt(2000001); w.WriteShort(0);
+        w.WriteLong(0); w.WriteUnicodeString(""); w.WriteUnicodeString("u1"); w.WriteUnicodeString("u2"); w.WriteUnicodeString("u3");
     }
 
     /// <summary>An entry against a server that sends these frames after the MoveResult.</summary>
@@ -93,12 +102,22 @@ public class ChannelSessionTests {
     [Test] public async Task ABadPacketDuringTheEntryDoesNotEndIt() {
         var (entry, fault) = await Enter(8000, srv => new[] {
             srv.Frame(Inbound.SyncNumber, w => w.WriteByte(1)),
-            srv.Frame(Inbound.ServerEnter, w => w.WriteByte(1)),
+            srv.Frame(Inbound.ServerEnter, OwnEnter),
             srv.Frame(Inbound.RequestFieldEnter, w => w.WriteByte(0)),
             srv.Frame(Inbound.RequestFieldEnter, FieldEnter),
         });
         Assert.That(entry.Field.MapId, Is.EqualTo(2000001));
         Assert.That(fault, Does.Contain(nameof(Inbound.RequestFieldEnter)));
+    }
+
+    /// <summary>The own object and character ids are ServerEnter's: without one that read, the entry fails and names the packet; it
+    /// does not hand over a field with no own player.</summary>
+    [Test] public void AnEntryWhoseServerEnterDoesNotReadFails() {
+        var e = Assert.ThrowsAsync<IOException>(() => Enter(8000, srv => new[] {
+            srv.Frame(Inbound.ServerEnter, w => w.WriteByte(1)),
+            srv.Frame(Inbound.RequestFieldEnter, FieldEnter),
+        }));
+        Assert.That(e.Message, Does.Contain("a packet was dropped").And.Contain(nameof(Inbound.ServerEnter)));
     }
 
     [Test] public void AnEntryThatFailsNamesThePacketItDropped() {

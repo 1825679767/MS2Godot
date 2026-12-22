@@ -280,6 +280,8 @@ public sealed class GameClient {
                     case Inbound.SyncNumber: sync = Read(p, SyncNumber.Read) ?? sync; early.Add(p); break;
                     case Inbound.RequestFieldEnter:
                         if (Read(p, RequestFieldEnter.Read) is not { } field) break;
+                        // the own object and character ids are ServerEnter's: a field entered without one that read has no own player
+                        if (enter == null) throw new IOException("game entry without a ServerEnter (" + EndpointText(address, port) + ")" + Dropped());
                         return (new GameEntry(enter, sync, field) {
                             Early = early, EarlyBeforeEnter = beforeEnter < 0 ? early.Count : beforeEnter,
                         }, game);
