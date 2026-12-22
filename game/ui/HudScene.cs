@@ -6567,7 +6567,8 @@ public partial class HudScene : Node, IUiStageHost
         Func<string, string> checkGuildName = name => CommunityChecker().CheckGuildName(name, hudModel.Tables.GuildNameLengthMin,
             hudModel.Tables.GuildNameLengthMax, out var msg) == 0 ? null : msg ?? "";
         Action<string> boxNotice = SystemNoticeText;
-        boxes.UseOpenMassive = (uid, text) => ActiveInventory()?.ConfirmOpenMassive(uid, text) ?? false;     // HandleOpenMassiveButton
+        Func<long, string, bool> useOpenMassive = (uid, text) => ActiveInventory()?.ConfirmOpenMassive(uid, text) ?? false;     // HandleOpenMassiveButton
+        boxes.UseOpenMassive = useOpenMassive;
         boxes.UseGuildNameItem = useGuildName; boxes.CheckGuildName = checkGuildName; boxes.SystemNotice = boxNotice;
         Action<long, string> useCharName = (uid, name) => ActiveInventory()?.ConfirmCharName(uid, name);     // HandleConfirmChangeCharNameButton
         boxes.UseCharNameItem = useCharName;
@@ -6593,6 +6594,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (boxes.UseBindFuncItem == use) boxes.UseBindFuncItem = null;
             if (boxes.UseBindItemSkill == useBindItemSkill) boxes.UseBindItemSkill = null;
+            if (boxes.UseOpenMassive == useOpenMassive) boxes.UseOpenMassive = null;
             if (boxes.UseGuildNameItem == useGuildName) boxes.UseGuildNameItem = null;
             if (boxes.UseCharNameItem == useCharName) boxes.UseCharNameItem = null;
             if (boxes.CheckGuildName == checkGuildName) boxes.CheckGuildName = null;
