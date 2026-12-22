@@ -44,6 +44,8 @@ public sealed class QuestGuideController : UiController
     public IDictionary<long, int> SavedPages;
     /// <summary>The goto buttons of a quest (SetQuestGotoButtons' checks, QuestCommon); null = the array is not set.</summary>
     public Func<QuestData, QuestRecord, List<string>> GotoButtons;
+    /// <summary>CMsTime of a server time: the server's calendar time.</summary>
+    public Func<long, DateTime> LocalTm = t => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime;
     /// <summary>CFeatureManager::IsFeatureEnabled by id.</summary>
     public Func<int, bool> FeatureOn = _ => true;
     /// <summary>Client::Constants QuestGuidePageCount / QuestGuideMaxCount (Define defaults 4 and 40,
@@ -593,17 +595,27 @@ public sealed class QuestGuideController : UiController
         // SetQuestGotoButtons (:897): the quest dialog's goto buttons without the give-up one
         if (GotoButtons?.Invoke(d, r) is { } buttons) o["gotoButton"] = buttons.Where(b => b != "giveup").Cast<object>().ToList();
         o["conditions"] = Conditions(d, r);
-        if (d != null && QuestCommon.IsTimeLimited(d) && r.Expired)
+        // SetQuestPeriod (:857): a time-limited quest's end, or that it is over
+        if (d != null && QuestCommon.IsTimeLimited(d) && Period(d, r) is { } period)
         {
-            // SetQuestPeriod (:857): an expired quest; the end time of a running one needs the server time (not here)
-            o["period"] = Table.Common("s_quest_end_time_expired") ?? "";
-            o["expired"] = 1;
+            o["period"] = period;
+            o["expired"] = r.Expired ? 1 : 0;
         }
         // SetQuestNavigationState (:883): with feature 0x77 the quest's navigation flag (CQuest::GetFlag, the data's useNavi)
         // and whether the navigator traces it
         bool on = FeatureOn(QuestNavigationFeature);
         o["navi"] = on && d is { UseNavi: true } ? 1 : 0;
         o["tracing"] = on && IsTraced(r.Id) ? 1 : 0;
+    }
+
+    /// <summary>SetQuestPeriod's text (@0x141aac6a0): s_quest_end_time_expired, or s_quest_end_time of CQuest::GetEndTime's calendar
+    /// time; null while the end time is not known.</summary>
+    string Period(QuestData d, QuestRecord r)
+    {
+        if (r.Expired) return Table.Common("s_quest_end_time_expired") ?? "";
+        if (QuestCommon.EndTimeOn(d, r, State) is not long end) return null;
+        var t = LocalTm(end);
+        return Ms2.Quest.ClientFormat.Format(Table.Common("s_quest_end_time") ?? "", t.Year, t.Month, t.Day, t.Hour, t.Minute);
     }
 
     /// <summary>SetQuestConditions (uiquesteventlistener.cpp:833): each condition's text and whether its goal is reached,
@@ -804,6 +816,10 @@ public sealed class QuestGuideController : UiController
     public event Action<string, int> Goto;
     /// <summary>onClose / onEntityOverflow: CQuest::RequestTrackingState(0) of the quest (the tracking packet).</summary>
     public event Action<int> StopTracking;
+    /// <summary>onLinkQuestDialog: UIQuestDialog::FocusQuest of the clicked quest (the open log goes to it, a shut one opens on it).</summary>
+    public event Action<int> OpenQuest;
+    /// <summary>onLinkFieldMission: UIWorldMapDialog::SetFieldMissionMode (the world map in its field mission mode).</summary>
+    public event Action OpenFieldMission;
 
     /// <summary>vfunc_28 (uiquesteventlistener.cpp:456): the movie's calls.</summary>
     public override bool OnCallback(string name, object[] args)
@@ -852,8 +868,20 @@ public sealed class QuestGuideController : UiController
                     Notice?.Invoke(0x5f1);
                 }
                 return false;
-            case "onLinkQuestDialog": case "onLinkFieldMission":
-                return false;       // the dialogs they open are not here
+            case "onLinkQuestDialog":
+                // :493-508: a click on the entity's name: a quest the manager holds (vfunc_o10_3) has to be tracked
+                // (GetTrackingState), one it does not hold (the recommended quest) has to be startable now (vfunc_1(id, 0));
+                // then UIQuestDialog::FocusQuest (@0x141a9bff0)
+                if (args.Length > 0 && State != null)
+                {
+                    int id = (int)Rt.ToUint32(args[0]);
+                    if (State.Get(id) is { } held ? TrackingState(held) != 0 : State.CanStart(id)) OpenQuest?.Invoke(id);
+                }
+                return false;
+            case "onLinkFieldMission":
+                // :525-529: a click on the field mission panel, outside a dungeon stage: UIWorldMapDialog::SetFieldMissionMode
+                if (Stage() == null) OpenFieldMission?.Invoke();
+                return false;
         }
         return false;
     }

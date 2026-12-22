@@ -181,6 +181,7 @@ public partial class HudScene : Node, IUiStageHost
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
         WatchParty();
@@ -696,11 +697,12 @@ public partial class HudScene : Node, IUiStageHost
 
     readonly List<MovieDialog> resizing = new();
 
-    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, tooltip and cursor movies,
+    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, banner, tooltip and cursor movies,
     /// <see cref="MovieDialog.SceneResizes"/>) are restored with the HUD's own.</summary>
     public static void AddRootLayers(List<MovieDialog> into)
     {
         AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, MessageBoxLayer.BannerMovie);
         AddRootLayer(into, TooltipLayer.LayerMovie);
         AddRootLayer(into, MouseCursorLayer.LayerMovie);
     }
@@ -789,6 +791,23 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>
+    /// The player's UI scale settings, set before any movie of the game scene is made: CUIService::FUN_141aec9c0
+    /// (uiservice.cpp:2932-2951) sets the option's scale ahead of LoadBackgroundMovie. The movies already up at the tree root
+    /// (the message box, tooltip and cursor) take a changed scale here, as they leave their own relayout to this scene
+    /// (<see cref="MovieDialog.SceneResizes"/>).
+    /// </summary>
+    void ApplyPlayerScale()
+    {
+        bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        changed |= UiScale.SetExtraScale(Settings.UiScale);
+        changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        if (!changed) return;
+        var root = new List<MovieDialog>();
+        AddRootLayers(root);
+        MovieDialog.Restore(root, ScreenMode.PixelSize(GetWindow()));
+    }
+
+    /// <summary>
     /// Lays the HUD out for the window. The client draws its movies into the whole back buffer: every movie's viewport is the
     /// active render target's size (GFxMovie::vfunc_6 / vfunc_7, GFxManager::ResizeMovies), one pixel larger on every side,
     /// with no letterbox and no fixed design size; the dialogs align themselves on the stage that gives (UiScale).
@@ -801,9 +820,6 @@ public partial class HudScene : Node, IUiStageHost
         uiRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
-        UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
-        UiScale.SetExtraScale(Settings.UiScale);
-        UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         FirstRunScaleBanner.Ensure(this);
         UiScale.Changed -= QueueRelayout;
         UiScale.Changed += QueueRelayout;
@@ -1798,9 +1814,10 @@ public partial class HudScene : Node, IUiStageHost
                 d?.HasCubeTextureMesh ?? false, it is { HasUgc: true, Ugc.Uid: not 0 },
                 !(it.ExpiryTime > 0 && it.ExpiryTime <= now)));      // FUN_140528980: not expired
         }
+        guideInventory.Items = guideItems;
+        if (NativeBag is { } bag) { guideInventory.ScrollPage = bag.FirstRow; return guideInventory; }
         var host = inventoryMovie.Host;
         var list = host.Child("m_itemBagEx");
-        guideInventory.Items = guideItems;
         guideInventory.ScrollPage = list == null ? 0 : (int)Rt.ToNumber(host.Get(list, "scrollPosition"));
         return guideInventory;
     }
@@ -1823,6 +1840,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inv.Tabs.Count; i++)
             if (string.Equals(inv.Tabs[i].Name, name, StringComparison.Ordinal)) { index = i; break; }
         if (index < 0) return null;
+        if (NativeBag != null) return (Ms2.Ui.Hud.BagWindow.TabX, Ms2.Ui.Hud.BagWindow.TabY, 0, index * Ms2.Ui.Hud.BagWindow.TabStep);
         var host = inventoryMovie.Host;
         var bar = host.Child("m_tab");
         if (bar == null) return null;
@@ -2233,6 +2251,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
             LocalPlayer = LocalMinimapPlayer,
@@ -2416,6 +2435,11 @@ public partial class HudScene : Node, IUiStageHost
         // the field meta table the quest table already read (QuestTable.Load), not a second parse of fieldmetadata.xml
         // (none without the table: no portal npcs and no taxi, the other marks still placed)
         var meta = FieldMeta.EntryOf(assets.Packs) != null ? QuestMapGraph.SharedMeta(assets.Packs) : null;
+        if (meta != null)
+        {
+            c.NpcFieldOpen = NpcFieldOpen;
+            c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+        }
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
@@ -3569,6 +3593,7 @@ public partial class HudScene : Node, IUiStageHost
             CharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0,
             SavedPages = questGuidePages,
             GotoButtons = (d, q) => QuestCommon.Buttons(d, q, QuestInputs(), meta, log.State, hudModel.Tables.DungeonRooms),
+            LocalTm = Ms2.Net.MsTime.LocalTm,
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
             MaxCount = constants.Int("QuestGuideMaxCount", 40),
@@ -3593,6 +3618,8 @@ public partial class HudScene : Node, IUiStageHost
         var guideGoto = QuestGoto(() => log.State);
         questGuideSide.Goto += (name, id) => guideGoto.Handle(name, id);
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
+        questGuideSide.OpenQuest += LinkOpenQuestLog;
+        questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
         var model = NewModel();
         questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(questGuide);
@@ -3709,8 +3736,16 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Guide = () => questGuideSide;
             questLogSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
             questLogSide.SendGiveUp += id => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.QuestAbandonRequest(id));
-            // onOkSetting: an open world map takes the new display options (OnDisplaySettingsChanged)
-            questLogSide.SettingsChanged += () => { if (WorldMapOpen) worldMapSide.DisplaySettingsChanged(); };
+            // onOkSetting (uiquestdialog.cpp:437-461): the flags go to the character's options, an open world map
+            // (OnDisplaySettingsChanged) and the minimap (RefreshQuestIconChecks) take them, and the character file is written.
+            // The portals' quest masks the client runs too (WorldService FUN_141bd3880) do not read the flags.
+            questLogSide.Options = static () => GameOptions.Etc;
+            questLogSide.SettingsChanged += () =>
+            {
+                if (WorldMapOpen) worldMapSide.DisplaySettingsChanged();
+                minimapSide?.RefreshQuestIconChecks(GameOptions.Etc);
+                GameOptions.SaveCharacterSettings();
+            };
             var logGoto = QuestGoto(() => log.State);
             questLogSide.Goto += (name, id) => logGoto.Handle(name, id);
         }
@@ -4054,6 +4089,13 @@ public partial class HudScene : Node, IUiStageHost
         Ms2.Ui.WorldMap.VisitedFieldList.Fold(d.VisitedFields, d.LoadedFields, ParentFieldOf, TileLoaded);
     }
 
+    /// <summary>GetServerTime for the npcs' time windows; the machine's clock offline.</summary>
+    static long NpcWindowTime => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>FUN_1406fbb50 (<see cref="FieldMeta.NpcFieldOpen"/>) for the minimap, the world map, the dictionary and the level-up guide.</summary>
+    bool NpcFieldOpen(int npc, int field) =>
+        (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).NpcFieldOpen(npc, field, NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+
     int? ParentFieldOf(int id) => (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).ParentFields.TryGetValue(id, out int p) ? p : null;
 
     /// <summary>FUN_141bd7c60's check: the field's world map tile is loaded (m_21, "public").</summary>
@@ -4077,7 +4119,7 @@ public partial class HudScene : Node, IUiStageHost
     /// files, fielddata, the map names). Offline there is no server: the icon request is answered with no icons and every
     /// field but this one shows sealed (the visited fields are the server's).
     /// </summary>
-    void OpenWorldMap(string openValue = null)
+    void OpenWorldMap(string openValue = null, bool fieldMission = false)
     {
         if (GuideRefusesOpen("WorldMapDialog")) return;
         if (worldMap != null) { worldMap.Host.Unload(); worldMap.QueueFree(); worldMap = null; }
@@ -4096,6 +4138,7 @@ public partial class HudScene : Node, IUiStageHost
             {
                 Table = worldMapTable,
                 Meta = meta,
+                NpcFieldOpen = NpcFieldOpen,
                 FieldId = fieldId,
                 PlayerName = Ms2Godot.Net.LiveSession.Active ? hudModel.Player.Name : data.Player.Name,
                 PlayerLevel = PlayerLevel,
@@ -4119,7 +4162,7 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
-            worldMapSide.QuestDisplayOptions = () => questLogSide is { } q ? (q.DisplayEpic, q.DisplayWorld, q.DisplayRepeat) : (true, true, true);
+            worldMapSide.QuestDisplayOptions = () => (GameOptions.Etc.DisplayEpicQuest, GameOptions.Etc.DisplayWorldQuestV2, GameOptions.Etc.DisplayRepeatQuest);
             // the tiles the open queued, read on a worker while the movie takes five a frame; the ones no frame took go at the close
             worldMapSide.TilesQueued = images =>
             {
@@ -4157,6 +4200,7 @@ public partial class HudScene : Node, IUiStageHost
         worldMapSide.SelfCharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0;
         worldMapSide.CurrentChannel = () => Ms2Godot.Net.LiveSession.Instance?.CurrentChannel ?? 0;
         worldMapSide.OpenValue = openValue;
+        if (fieldMission) worldMapSide.SetFieldMissionMode();   // read at the load below
         // RequestWorldmap and its answer (live); offline the icon request is answered at once with no icons. FUN_1414738f0:
         // the channel class table's count for groups 0-7, 0 for any other
         worldMapSide.BossTooltipCount = hudModel.Tables.WorldmapBossTooltipCount;
@@ -4274,6 +4318,7 @@ public partial class HudScene : Node, IUiStageHost
                 Rows = recommendContents,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
             };
             levelUpGuide.SendGuideReward += SendGuideReward;
             levelUpGuide.OpenWorldMap += (field, search) =>
@@ -4339,6 +4384,7 @@ public partial class HudScene : Node, IUiStageHost
                 Words = questTable.Words,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
                 SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc),   // LegionBattle's rows
             };
             gameDictionary.Owner = () =>
@@ -4375,7 +4421,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The dialog object, made at field entry (the client builds it with the UI and keeps it): the seen files read, and for
     /// the first field of a character the game start's new marks (NotifyGameStart) and OnChangeServer's
-    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A quest record change (vfunc_o178_2) and a level change
+    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A completed quest (vfunc_o178_2) and a level change
     /// (vfunc_oa0_9) mark it again; <see cref="_Process"/> runs its vfunc_72, which opens it on a new learning quest.
     /// </summary>
     void LearningQuest()
@@ -4431,16 +4477,15 @@ public partial class HudScene : Node, IUiStageHost
         c.LoadSeen();
         if (gameStart) { c.OnGameStart(); c.MarkDirty(); }
         gameMenu?.UpdateNotifyCount(0x4f18);   // if GameMenu opened synchronously before LearningQuest(), refresh 0x4f18 now
-        Action<int> onQuest = _ => c.MarkDirty();
         Action<Ms2.Ui.StatusEvent> onStatus = e => { if (e == Ms2.Ui.StatusEvent.Level) c.MarkDirty(); };
         hudModel.Changed += onStatus;
-        if (live != null) live.Quests.Changed += onQuest;
+        var unlistenQuests = live == null ? null : c.ListenToQuests(live.Quests, id => questTable?.Quest(id)?.Type ?? -1);
         Action onChangeMyPc = c.OnChangeMyPc;   // NotifyChangeMyPC (FUN_140ea1d70): the seen marks dropped
         Ms2.Ui.NotifyChangeMyPc.Posted += onChangeMyPc;
         unwatchLearningQuest = () =>
         {
             hudModel.Changed -= onStatus;
-            if (live != null) live.Quests.Changed -= onQuest;
+            unlistenQuests?.Invoke();
             Ms2.Ui.NotifyChangeMyPc.Posted -= onChangeMyPc;
         };
     }
@@ -6272,7 +6317,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inventory.Tabs.Count; i++)
             if (view.Used(inventory.Tabs[i].Tab) > 0)
             {
-                inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", i);
+                inventory.ShowTab(inventory.Tabs[i].Tab);
                 return true;
             }
         return false;
@@ -6681,16 +6726,64 @@ public partial class HudScene : Node, IUiStageHost
         return itemUseInventory;
     }
 
+    Native.NativeWindowArt bagArt;      // the native bag's pictures and glyphs, kept from its first open for the next ones
+    System.Threading.Tasks.Task<Native.NativeWindowArt> bagArtStarted;
+
+    /// <summary>The native bag's pictures are laid out on a worker once the first field is up (or once the option is
+    /// set back to it), not at the key press.</summary>
+    void PrepareBagArt()
+    {
+        if (!Settings.OriginalInventory && !bagArtBroken && assets != null)
+            bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
+    }
+
+    bool bagArtBroken;      // the player's UI packs lack a part of the native bag
+
+    /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
+    /// packs (own or damaged ones) lack something the native window draws.</summary>
+    Native.NativeWindowArt BagArt()
+    {
+        if (Settings.OriginalInventory || bagArtBroken) return null;
+        try { bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, InventoryController.MovieName, Native.BagCanvas.Ask); }
+        catch (Exception e) { RefuseBagArt(e.Message); }
+        bagArtStarted = null;
+        if (bagArt?.Pictures.Broken is { } what) RefuseBagArt(what);
+        return bagArt;
+    }
+
+    void RefuseBagArt(string what)
+    {
+        GD.PushWarning($"inventory: the original window opens, the UI packs lack a part of the new one ({what})");
+        bagArt?.EndReads();
+        bagArt = null;
+        bagArtBroken = true;
+    }
+
     void OpenInventory()
     {
-        if (GuideRefusesOpen("InventoryDialog")) return;
+        if (!GuideRefusesOpen("InventoryDialog")) ShowInventory();
+    }
+
+    void ShowInventory()
+    {
         if (inventoryMovie != null) { inventoryMovie.Host.Unload(); inventoryMovie.QueueFree(); inventoryMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
+        var art = BagArt();
+        var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
+        if (native != null)
+        {
+            m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
+            {
+                RefuseBagArt(what);
+                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+            }));
+        }
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -7805,6 +7898,7 @@ public partial class HudScene : Node, IUiStageHost
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
+        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

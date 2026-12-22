@@ -28,7 +28,7 @@ public sealed partial class InventoryController
     void BindSearchInput()
     {
         searchText = "";
-        if (Host.Child("m_inputSearch") is not { } input) return;
+        if (Native != null || Host.Child("m_inputSearch") is not { } input) return;   // the native window calls OnSearchTextChanged itself
         Func<object[], object> onChange = _ => { Host.RT.Guard("inventory search", OnSearchTextChanged); return null; };
         Host.Invoke(input, "addEventListener", "change", onChange, false, 0, false);
     }
@@ -50,12 +50,15 @@ public sealed partial class InventoryController
     /// </summary>
     public void OnSearchTextChanged()
     {
-        if (Host?.Entity == null || Host.Child("m_inputSearch") is not { } input || !SearchFocused(input)) return;
-        string text = Rt.ToString(Host.Get(input, "text")) ?? "";
+        if (Host?.Entity == null) return;
+        object input = Native == null ? Host.Child("m_inputSearch") : null;
+        if (!(Native?.SearchFocused ?? (input != null && SearchFocused(input)))) return;
+        string text = Native != null ? Native.SearchText ?? "" : Rt.ToString(Host.Get(input, "text")) ?? "";
         if (text.Length == 0) return;
         string form = JamoSearchText.Of(text.TrimEnd(' ', '\t', '\n', '\v', '\f', '\r'));
         var names = form.Length > 0 ? FindMatchingItemNames(form) : new List<string>();
         CandidateRows = Math.Min(5, names.Count);
+        if (Native != null) { Native.SetCandidates(names); return; }
         Host.Set(input, "m_rowCount", CandidateRows);
         Host.Invoke(input, "setCandidates", DataProvider(names.Select(n => Host.Obj(("label", n)))));
     }
@@ -119,7 +122,7 @@ public sealed partial class InventoryController
         if (slot > -1)
         {
             // the GMS2 movie's m_itemBag (an ItemBag, a TileCacheList) has the same scrollPosition setter; INFERRED (no GMS2 C++)
-            if (SlotList() is { } list) Host.Set(list, "scrollPosition", slot / 6);
+            ScrollToSlot(slot);
             return;
         }
         if (searchText.Length > 0 && FindMatchInOtherTab(searchText, out int targetTab, out int targetSlot) && ShowTab(targetTab))
@@ -129,10 +132,15 @@ public sealed partial class InventoryController
             finally { keepSearchOnRebuild = false; }
             int found = FindSlotBySearch(searchText);
             if (found < 0) found = targetSlot;
-            if (SlotList() is { } list) Host.Set(list, "scrollPosition", found / 6);
+            ScrollToSlot(found);
             return;
         }
-        if (Host.Child("m_inputSearch") is { } input)
+        if (Native != null)
+        {
+            Native.FocusSearch(false);
+            Native.ClearSearch();
+        }
+        else if (Host.Child("m_inputSearch") is { } input)
         {
             SetFocused(input, 0);
             Host.Set(input, "htmlText", "");
@@ -142,6 +150,12 @@ public sealed partial class InventoryController
         var box = MessageBoxQueue.Create(0, Model?.Tables.Common(0x937) ?? "", null, "");
         box.Callback = (result, _) => { OnSearchNotFoundConfirm(result); return true; };
         ShowBox(box);
+    }
+
+    void ScrollToSlot(int slot)
+    {
+        if (Native != null) Native.ScrollToRow(slot / 6);
+        else if (SlotList() is { } list) Host.Set(list, "scrollPosition", slot / 6);
     }
 
     /// <summary>Scans every visible bag tab other than the current one in button order for the first slot matching
@@ -174,9 +188,12 @@ public sealed partial class InventoryController
     /// <summary>OnSearchNotFoundConfirm @0x14199c7b0: OK (0) makes this dialog the top one (FUN_1422d4dd0) and focuses the input.</summary>
     void OnSearchNotFoundConfirm(int result)
     {
-        if (result != 0 || Host?.Entity == null || Host.Child("m_inputSearch") is not { } input) return;
+        if (result != 0 || Host?.Entity == null) return;
+        object input = Native == null ? Host.Child("m_inputSearch") : null;
+        if (Native == null && input == null) return;
         if (Model != null) Model.TopLayer = Host.Id;
-        SetFocused(input, 1);
+        if (Native != null) Native.FocusSearch(true);
+        else SetFocused(input, 1);
     }
 
     /// <summary>
@@ -194,7 +211,7 @@ public sealed partial class InventoryController
         for (int i = 0; i < n && i < slotCount; i++)
         {
             if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
-            Host.Push(SlotName(i));
+            PushSlot(i);
             if (found < 0 && form.Length > 0 && NameMatches(t.Name(item), form)) found = i;
         }
         return found;
@@ -217,6 +234,13 @@ public sealed partial class InventoryController
     {
         if (Host?.Entity == null || IsClosed) return false;
         if (Model != null && Model.TopLayer != null && Model.TopLayer != Host.Id) return false;
+        if (Native != null)
+        {
+            if (!Native.SearchFocused) { Native.FocusWindow(false); return false; }
+            Search(Native.SearchText ?? "");
+            Native.FocusWindow(true);
+            return true;
+        }
         if (Host.Child("m_inputSearch") is not { } input) return false;
         if (SearchFocused(input))
         {

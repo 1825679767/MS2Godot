@@ -65,7 +65,10 @@ public sealed class WeddingHallReservationDialogController : UiController
     public Func<int, bool> HasCoupon = _ => false;
     /// <summary>Opens the bill dialog (0x4e7b) with the data and this dialog as the owner.</summary>
     public Action<BillData> ShowBill = _ => { };
-    /// <summary>The partner's portrait path: the UGC profile when the partner is in the field.</summary>
+    /// <summary>The character's user is in the own field (<see cref="WeddingReservationRules.InField"/>).</summary>
+    public Func<long, bool> InField = _ => false;
+    /// <summary>GetPartnerProfileIconPath @0x140fdab30 (weddinghallreservationdata.cpp:41-48): the partner's profile picture while their
+    /// user is in the own field, else the default portrait.</summary>
     public Func<WeddingPartner, string> Portrait = _ => DefaultPortrait;
 
     /// <summary>m_nPackage / m_nMode, set by the talk action before the dialog opens.</summary>
@@ -120,7 +123,7 @@ public sealed class WeddingHallReservationDialogController : UiController
         schedulePrivate = false;
         Rules ??= new WeddingReservationRules
         {
-            Manager = Manager, Halls = Halls, Now = Now, CharacterId = CharacterId,
+            Manager = Manager, Halls = Halls, Now = Now, CharacterId = CharacterId, InField = InField,
             ModifyLimitHour = Model?.Tables?.WeddingHallModifyLimitHour ?? 3, PromiseLimitDay = Model?.Tables?.WeddingPromiseLimitDay ?? 7,
         };
         FillTabs();
@@ -315,7 +318,7 @@ public sealed class WeddingHallReservationDialogController : UiController
 
     // ---- the sends
 
-    /// <summary>WeddingManager::SendReservationChange (weddingmanager.cpp:1010): not enabled 0x12, the partner offline 0x22, a rule error
+    /// <summary>WeddingManager::SendReservationChange (weddingmanager.cpp:1010): not enabled 0x12, the partner not in the same field 0x22, a rule error
     /// against the own ticket as it is (m_ticket); else the change goes out.</summary>
     public bool SendReservationChange()
     {
@@ -339,7 +342,7 @@ public sealed class WeddingHallReservationDialogController : UiController
 
     void Dispatch(Ms2.Net.Wire.IOutPacket p) { Sent = p; Send(p); }
 
-    /// <summary>WeddingManager::CanVisit: not enabled 0x12, the partner offline 0x22, the visit rule against the booking time.</summary>
+    /// <summary>WeddingManager::CanVisit: not enabled 0x12, the partner not in the same field 0x22, the visit rule against the booking time.</summary>
     public bool CanVisit()
     {
         int n = !Manager.IsEnabled() ? 0x12 : !Rules.IsPartnerOnline() ? 0x22 : Rules.CheckVisit(Manager.GetTicket(Now()), Time);

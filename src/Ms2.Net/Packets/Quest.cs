@@ -12,6 +12,9 @@ public enum QuestStateValue { Untaken = 3, Started = 1, Completed = 2 }
 public sealed class QuestRecord {
     public int Id; public int State; public int CompletionCount; public long StartTime, CompleteTime; public bool Tracked;
     public long[] Progress = Array.Empty<long>();
+    /// <summary>CQuest m_trackedValue (0x70, 0 from the ctor, questmanager_1.cpp:97): the quest's end was reported to the server
+    /// (<see cref="QuestExpiredRequest"/>). A new start or a new quest list makes a new record, so it can be reported again.</summary>
+    public bool ExpiryReported;
 }
 
 /// <summary>A decoded Inbound 0x52 packet (one per OnQuest mode). Unread modes are kept as <see cref="Other"/> with the mode number.</summary>

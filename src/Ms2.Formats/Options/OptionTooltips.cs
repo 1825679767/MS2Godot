@@ -42,6 +42,7 @@ public static class OptionTooltips
         ["minimap_wheel_zoom"] = "The mouse wheel zooms the minimap. Shift+wheel resizes it.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["window_edge_snap"] = "Windows snap to screen edges and to each other. Hold Alt to drag freely.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["original_reward_toasts"] = "Reward pop-ups show for their full time, one per reward.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Off = repeats are counted in one pop-up.</FONT>",
+        ["original_inventory"] = "Opens the bag as the original's own window, which takes longer to open.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Counts from the next time you open the bag.</FONT>",
         ["world_map_zoom_glide"] = "The world map glides between zoom levels.\n\n<FONT color='#FFD200' >Default: On. Off = the original's jump.</FONT>",
         ["msgbox_close_fade"] = "Message boxes fade out when they close.\n\n<FONT color='#FFD200' >Default: On. Off = the original, which closes at once.</FONT>",
         ["msgbox_key_hints"] = "Message box buttons show their key, such as [Enter] or [Esc].\n\n<FONT color='#FFD200' >Default: Off.</FONT>",

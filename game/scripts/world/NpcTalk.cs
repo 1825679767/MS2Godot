@@ -181,6 +181,9 @@ public sealed partial class NpcTalk : Node
     public override void _EnterTree()
     {
         Current = this;
+        sizeSource = GetViewport();
+        sizeSource.SizeChanged += RelayoutMovies;
+        UiScale.Changed += RelayoutMovies;
         MessageBoxLayer.Ensure(this);    // the accept's unrequire-group box (CUIService::CreateAllDialogs has the one layer)
         if (live == null) return;
         live.NpcTalkReceived += OnLiveTalk;
@@ -197,6 +200,17 @@ public sealed partial class NpcTalk : Node
         live.Quests.ProgressUpdated += OnLiveQuestProgress;
     }
 
+    Viewport sizeSource;            // the viewport whose size_changed relays the talk out, while connected
+
+    /// <summary>The open talk window and quest popup take the window's new size or the new UI scale, as every loaded movie does
+    /// (<see cref="MovieDialog.Restore"/>). They are the field scene's movies, which the HUD's own relayout does not walk.</summary>
+    void RelayoutMovies()
+    {
+        var size = ScreenMode.PixelSize(GetWindow());
+        if (window != null) MovieDialog.Restore(new[] { window }, size);
+        if (popupMovie != null) MovieDialog.Restore(new[] { popupMovie }, size);
+    }
+
     /// <summary>A talk ui's close sent NpcTalk 0 (SendNpcTalkMode0): the talk is over (m_nTalking = 0) and ResetTalk hides the
     /// talk window.</summary>
     void OnTalkEndedByUi() { keepTalkingAfterTeardown = false; liveTalking = null; liveRequested = null; live.TalkNpcId = 0; Teardown(); }
@@ -204,6 +218,8 @@ public sealed partial class NpcTalk : Node
     public override void _ExitTree()
     {
         if (Current == this) Current = null;
+        if (sizeSource != null) { sizeSource.SizeChanged -= RelayoutMovies; sizeSource = null; }
+        UiScale.Changed -= RelayoutMovies;
         talkVoice?.StopAll();                // a field change: the talk's voice goes with it
         GameTts.SetGameVoiceGate(null);
         talkTts?.Stop();
@@ -336,8 +352,16 @@ public sealed partial class NpcTalk : Node
         return Rules.CanStart(quest, npc) == true ? 0x5d9 : 0x5d8;
     }
 
-    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language.</summary>
-    public static NpcQuestMarks QuestMarks(PackSet packs) => TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+    static readonly Func<Ms2.Formats.Options.GameOption.Etc> questDisplayOptions = static () => GameOptions.Etc;
+
+    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language. The
+    /// character's quest display options go on here, on the main thread: the table's load may run on a worker and reads no option.</summary>
+    public static NpcQuestMarks QuestMarks(PackSet packs)
+    {
+        var marks = TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+        marks.Options = questDisplayOptions;
+        return marks;
+    }
 
     /// <summary>
     /// CQuestManager::GetNpcQuestState for the npc on the character's records (the live session's, else the sandbox's): the
@@ -671,9 +695,7 @@ public sealed partial class NpcTalk : Node
             PlayerName = () => PlayerName ?? "",
             RewardItemNotify = (id, grade) => live?.TalkRewardSink?.Invoke(id, grade),
             PlayerIllustName = PlayerIllustName,
-            ClientWidth = (int)size.X,
-            ClientHeight = (int)size.Y,
-            MovieScale = UiScale.MovieScale(size),
+            ClientSize = () => UiScale.ClientSize(GetWindow()),
             ReduceFlashing = () => Settings.ReduceFlashing,
         };
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a

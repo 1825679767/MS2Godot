@@ -71,6 +71,26 @@ public sealed class WorldMapMissionTests
         return (host, c, model, sent, boxes);
     }
 
+    /// <summary>SetFieldMissionMode (@0x141b5c230, uiworldmapdialog.cpp:1696): set before the open, the load runs in the mode
+    /// (:391, :1690) and selects the shown field; on an open map the movie switches at once. The close ends it (:314).</summary>
+    [Test]
+    [GameData]
+    public void TheFieldMissionModeIsReadByTheLoadAndTakenByAnOpenMap()
+    {
+        static bool Mode(UiHost h) => Rt.ToBoolean(h.Get(h.Entity, "m_fieldMissionMode"));
+        var (plain, open, _, _, _) = OpenMap();
+        Assert.That(open.SelectedField, Is.Zero, "a plain open selects nothing");
+        Assert.That(Mode(plain), Is.False);
+        open.SetFieldMissionMode();
+        Assert.That(Mode(plain), Is.True, "the open map");
+
+        var (host, set, _, _, _) = OpenMap(c => c.SetFieldMissionMode());
+        Assert.That(Mode(host), Is.True, "the load");
+        Assert.That(set.SelectedField, Is.EqualTo(2000001u), "the load selects the field in the mode");
+        set.Close();
+        Assert.That(set.FieldMissionMode, Is.False, "the close");
+    }
+
     [Test]
     [GameData]
     public void ExplorationClaimSendsQuestMode1aOnlyWhenTargetReached()

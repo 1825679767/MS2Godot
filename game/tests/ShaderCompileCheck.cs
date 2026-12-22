@@ -97,10 +97,12 @@ public partial class ShaderCompileCheck : Node
     /// <summary>Names a shader's included files test that no builder sets for it: ms2_fog.gdshaderinc declares fog_share unless
     /// the including shader defines MS2_FOG_SHARE_PACKED and names it a component of its own varying (field_lit does, the
     /// character shader does not), so that define on the character shader is not a form but a shader without fog_share.
-    /// BLEND and ONE are set by the character form (ModelBuilder.CharacterForms) with its render mode line, not crossed with it.</summary>
+    /// BLEND and ONE are set by the character form (ModelBuilder.CharacterForms) with its render mode line, not crossed with it.
+    /// OWN_LIGHTS goes with a blend form and a cull alone (ModelBuilder.OwnLightsShaderForms, in <see cref="BuiltForms"/>).</summary>
     static readonly Dictionary<string, string[]> NotForms = new()
     {
         ["character_lit.gdshader"] = new[] { "MS2_FOG_SHARE_PACKED", "BLEND", "ONE" },
+        ["field_lit.gdshader"] = new[] { "OWN_LIGHTS" },
     };
 
     /// <summary>The names a source's conditionals test: #ifdef and #ifndef names, defined(NAME) terms, and every other word of an
@@ -170,6 +172,7 @@ public partial class ShaderCompileCheck : Node
             .Concat(ScreenBrightness.ShaderForms())
             .Concat(Ui.ColorMap.ShaderForms())
             .Concat(Ui.DamageText.ShaderForms())
+            .Concat(ModelBuilder.OwnLightsShaderForms())
             .Concat(Field.ShaderForms());
 
     static string GroupOf(string name)

@@ -461,7 +461,7 @@ uniform bool alpha_boost = false;
 FOGDECL
 LIGHTDECL
 MORPHDECL
-void vertex() { MORPHVERT FOGVERT vec3 la, ld; light_vert(lit_normals ? normalize(mat3(MODEL_MATRIX) * NORMAL) : vec3(0.0), la, ld); light_amb = la; light_dif = ld; }
+void vertex() { MORPHVERT FOGVERT vec3 la, ld; light_vert(lit_normals ? normalize(mat3(MODEL_MATRIX) * NORMAL) : vec3(0.0), CAMERA_VISIBLE_LAYERS, la, ld); light_amb = la; light_dif = ld; }
 MAPDECL
 void fragment() {
     vec4 t = has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter) : vec4(1.0);
@@ -566,7 +566,7 @@ FOGDECL
 LIGHTDECL
 // the quad's normal is its x axis cross its y axis (AlignedQuad.Quad: the aligned normal; a facing quad's camera right
 // cross up, the facing generator's normal, NiPSFacingQuadGenerator.cpp:340-341)
-void vertex() { cell = INSTANCE_CUSTOM.xy; FOGVERT vec3 la, ld; light_vert(normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)), la, ld); light_amb = la; light_dif = ld; }
+void vertex() { cell = INSTANCE_CUSTOM.xy; FOGVERT vec3 la, ld; light_vert(normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)), CAMERA_VISIBLE_LAYERS, la, ld); light_amb = la; light_dif = ld; }
 MAPDECL
 void fragment() {
     // the quad's texture coordinate (the flipbook cell's), then each map's own transform, clamp and filter modes as
@@ -814,6 +814,10 @@ vec3 ms2_fog_apply(vec3 c, uint layers) {
     // While the day and night cycle runs (ms2_fx_own 1, Field.DayNight) the effects take the field's own light colours
     // (ms2_fx_*), not the hour's, so skill effects, markers and drop beams read the same at night; the effects placed in
     // the field and the weather (cycle_lit, EffectInstance's cycleLit) take the hour's as the scene around them.
+    // Through a window's camera (WINDOW_LAYER, Ui.AvatarView.WindowLayer) neither reaches them: UIModelView::vfunc_12
+    // (uimodelview.cpp:195-230) takes the lights off the view's nodes and attaches its own pair, so what hangs on the model
+    // is lit as the model is (vfunc_14, :292-316; Ui.PortraitView.OwnLights has the same values). The user portrait's pair
+    // (PORTRAIT_LAYER, Ui.PortraitView.PortraitLayer) differs in its direction only (UIPortrait::vfunc_14, uiportrait.cpp:129-142).
     const string LightDecl = @"global uniform vec3 ms2_sun_color;
 global uniform vec3 ms2_sun_ambient;
 global uniform vec3 ms2_sun_dir;
@@ -825,16 +829,22 @@ uniform vec3 mat_diffuse = vec3(1.0);
 uniform int light_form = 1;
 uniform bool lit_normals = true;
 uniform bool cycle_lit = false;
+const uint WINDOW_LAYER = 4194304u;    // 1 << 22, AvatarView.WindowLayer
+const uint PORTRAIT_LAYER = 8388608u;  // 1 << 23, PortraitView.PortraitLayer
 varying vec3 light_amb;
 varying vec3 light_dif;
-void light_vert(vec3 n, out vec3 amb, out vec3 dif) {
-    float ndl = max(dot(n, -ms2_sun_dir), 0.0);
+void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
     amb = vec3(0.0); dif = vec3(0.0);
     if (light_form == 0) return;
     bool own = ms2_fx_own > 0.5 && !cycle_lit;
-    vec3 sun = own ? ms2_fx_sun_color : ms2_sun_color, sun_amb = own ? ms2_fx_sun_ambient : ms2_sun_ambient;
+    vec3 sun = own ? ms2_fx_sun_color : ms2_sun_color, sun_amb = own ? ms2_fx_sun_ambient : ms2_sun_ambient, dir = ms2_sun_dir;
     amb = own ? ms2_fx_ambient : ms2_ambient;
+    if ((layers & WINDOW_LAYER) != 0u) {
+        amb = sun = vec3(0.9); sun_amb = vec3(0.0);
+        dir = (layers & PORTRAIT_LAYER) != 0u ? vec3(1.0, 0.0, 0.0) : vec3(-0.3600, -0.9142, 0.1860);
+    }
     if (!lit_normals) return;
+    float ndl = max(dot(n, -dir), 0.0);
     if (light_form == 1) { amb += sun_amb; dif = sun * ndl; }
     else dif = sun * ndl + sun_amb * (1.0 - ndl);
 }";
@@ -2118,19 +2128,26 @@ void fragment() {
         z.Dispose();
     }
 
-    // the frame's camera, fetched once per frame for all effects (one viewport holds them); its position is still read
-    // per effect, as the camera may move between two effects' _Process
-    static ulong camFrame = ulong.MaxValue; static Camera3D camThisFrame;
-    Camera3D FrameCamera() => inTree ? FrameCamera(this) : null;
+    // the frame's camera of one viewport: the field's effects share one fetch, and a window's model view, which draws its
+    // effects with a camera of its own, takes another; its position is still read per effect, as the camera may move between
+    // two effects' _Process
+    static ulong camFrame = ulong.MaxValue; static Viewport camOf; static Camera3D camThisFrame;
+    Camera3D FrameCamera() => inTree ? FrameCamera(viewport ??= GetViewport()) : null;
 
-    /// <summary>The camera of the viewport the field's effects are drawn in, fetched once per frame for every effect node
-    /// (these instances, beams, lightning) that asks; <paramref name="effect"/> is in the tree.</summary>
-    internal static Camera3D FrameCamera(Node effect)
+    /// <summary>The camera of <paramref name="of"/>, the viewport an effect node (these instances, beams, ribbons, lightning)
+    /// is drawn in and keeps while it is in the tree: fetched once per frame for all of one viewport's that ask in a row.</summary>
+    internal static Camera3D FrameCamera(Viewport of)
     {
         ulong f = Engine.GetProcessFrames();
-        if (f != camFrame || camThisFrame == null || !IsInstanceValid(camThisFrame)) { camFrame = f; camThisFrame = effect.GetViewport()?.GetCamera3D(); }
+        if (f != camFrame || camOf != of || camThisFrame == null || !IsInstanceValid(camThisFrame)) { camFrame = f; camOf = of; camThisFrame = of?.GetCamera3D(); }
         return camThisFrame;
     }
+
+#if MS2_TESTHOOKS
+    /// <summary>For checks: whether the effect reads a camera, and where the camera it last stepped with stands in the world.</summary>
+    internal bool ReadsCamera => needCam;
+    internal Vector3 CameraPlace => zWorld * camLocalFx;
+#endif
 
     Transform3D Local(int i, float t)
     {

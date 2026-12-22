@@ -158,4 +158,34 @@ public class LearningQuestGateTests
         c.OnCallback("onOk", Array.Empty<object>());
         Assert.That((modelHouse, started), Is.EqualTo((1, new[] { 1 })));
     }
+
+    /// <summary>The guide's only quest listener slot is the completed quest's (vfunc_o178_2 @0x140ea1da0): a quest that starts,
+    /// moves on, is given up or runs out of time never opens it, nor does a completed one of the types with a slot of their own.</summary>
+    [Test]
+    public void OnlyACompletedQuestOpensTheGuideByItself()
+    {
+        var types = new Dictionary<int, int> { [1] = 1, [2] = 4, [3] = 3, [4] = 5, [5] = 7, [6] = 10 };
+        var none = new List<long>();
+        bool Opens(int id, Func<int, Ms2.Net.Packets.QuestMessage> message)
+        {
+            var book = new Ms2.Net.Packets.QuestBook();
+            book.Apply(new Ms2.Net.Packets.QuestMessage.Start(id, 0, false, none));
+            var c = Guide(out var log);
+            var detach = c.ListenToQuests(book, q => types.GetValueOrDefault(q, -1));
+            book.Apply(message(id));
+            c.Update();
+            detach();
+            return log.Count != 0;
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(Opens(1, id => new Ms2.Net.Packets.QuestMessage.Expired(new[] { id })), Is.False, "a quest out of time");
+            Assert.That(Opens(1, id => new Ms2.Net.Packets.QuestMessage.Abandon(id)), Is.False, "a quest given up");
+            Assert.That(Opens(1, id => new Ms2.Net.Packets.QuestMessage.Update(id, none)), Is.False, "progress");
+            Assert.That(Opens(1, id => new Ms2.Net.Packets.QuestMessage.Tracking(id, true)), Is.False, "tracking");
+            Assert.That(Opens(1, _ => new Ms2.Net.Packets.QuestMessage.Start(7, 0, false, none)), Is.False, "another quest started");
+            foreach (int id in types.Keys)
+                Assert.That(Opens(id, q => new Ms2.Net.Packets.QuestMessage.Complete(q, 1, 0)), Is.EqualTo(id == 1), $"a completed quest of type {types[id]}");
+        });
+    }
 }

@@ -29,9 +29,9 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class PlayerOptimizer
 {
-    /// <summary>One other PC: its object id, distance to the local player (Entry's m_fDistance, FUN_140f4a450), and whether it is
+    /// <summary>One other PC: its object id and character id, distance to the local player (Entry's m_fDistance, FUN_140f4a450), and whether it is
     /// a member of the local player's party (CPartyManager::IsMemberByCharId) and guild (CGuildManager::FindMemberByName).</summary>
-    public readonly record struct Pc(int Id, float Distance, bool Party, bool Guild);
+    public readonly record struct Pc(int Id, long CharacterId, float Distance, bool Party, bool Guild);
 
     /// <summary>The PCs of one pass, an array and a count (a List of the struct is a generic instance no precompiled image holds:
     /// the JIT compiled its 13 methods when the first other player came in).</summary>
@@ -78,7 +78,7 @@ public sealed class PlayerOptimizer
 
     readonly Dictionary<int, bool> hidden = new();
     Dictionary<int, float> selected = new(), next = new();
-    readonly HashSet<int> preload = new();
+    readonly HashSet<long> preload = new();   // character ids
     readonly PcList pcs = new(), candidates = new();
     readonly List<int> preferred = new();
     float updateTime;
@@ -129,10 +129,12 @@ public sealed class PlayerOptimizer
     /// object (GameObject::vfunc_24 sets nothing).</summary>
     public bool OptimalHidden(int id) => Flags != 0 && world.Loaded && Hidden(id);
 
-    /// <summary>AddPreloadPlayer: a party or guild member's change, applied by the next <see cref="Update"/>.</summary>
-    public void AddPreloadPlayer(int id)
+    /// <summary>AddPreloadPlayer (:536): a character that became or stopped being a party or guild member
+    /// (<see cref="Ms2.Net.Packets.PartyBook.PreloadPlayer"/>, <see cref="GuildBook.PreloadPlayer"/>); the next <see cref="Update"/> gives its PC
+    /// the flags.</summary>
+    public void AddPreloadPlayer(long characterId)
     {
-        if (Flags != 0 && Flags != 1 && world.Loaded) preload.Add(id);
+        if (Flags != 0 && Flags != 1 && world.Loaded) preload.Add(characterId);
     }
 
     /// <summary>A PC left the world: RemoveSelectedPlayer (:548), and its m_unk_40 goes with it.</summary>
@@ -162,7 +164,7 @@ public sealed class PlayerOptimizer
             if (preload.Count != 0)
             {
                 world.Players(pcs);
-                for (int i = 0; i < pcs.Count; i++) if (preload.Contains(pcs[i].Id)) Hide(pcs[i], Flags);
+                for (int i = 0; i < pcs.Count; i++) if (preload.Contains(pcs[i].CharacterId)) Hide(pcs[i], Flags);
                 preload.Clear();
             }
             return;

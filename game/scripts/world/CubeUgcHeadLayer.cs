@@ -155,6 +155,7 @@ public sealed partial class CubeUgcHeadLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         Relayout();
         if (editor != null) editor.Changed += Refresh;
     }
@@ -165,6 +166,7 @@ public sealed partial class CubeUgcHeadLayer : CanvasLayer
     public override void _ExitTree()
     {
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         if (editor != null) editor.Changed -= Refresh;
         Unbind();
         SetProcess(false);

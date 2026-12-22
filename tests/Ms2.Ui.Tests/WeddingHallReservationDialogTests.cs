@@ -43,7 +43,7 @@ public class WeddingHallReservationDialogTests
     }
 
     static WeddingReservationRules Rules(WeddingManagerState m, WeddingHallTable halls = null) =>
-        new() { Manager = m, Halls = halls ?? Halls(), Now = () => Now, CharacterId = () => Own };
+        new() { Manager = m, Halls = halls ?? Halls(), Now = () => Now, CharacterId = () => Own, InField = id => id == Partner };
 
     // ---- the rules
 
@@ -241,13 +241,14 @@ public class WeddingHallReservationDialogTests
         public WeddingAction Last => Sent.LastOrDefault() as WeddingAction;
     }
 
-    static Run Start(int mode, WeddingManagerState m, Func<int, bool> coupon = null, WeddingTable table = null, WeddingHallTable halls = null)
+    static Run Start(int mode, WeddingManagerState m, Func<int, bool> coupon = null, WeddingTable table = null, WeddingHallTable halls = null, bool partnerInField = true)
     {
         var run = new Run();
         var model = Model();
         run.C = new WeddingHallReservationDialogController
         {
             Manager = m, Halls = halls ?? Halls(), Table = table ?? new WeddingTable(), Now = () => Now, CharacterId = () => Own,
+            InField = id => id == Own || partnerInField && id == Partner,
             HallName = id => "map" + id, Send = run.Sent.Add, Notice = run.Notices.Add, ShowError = run.Errors.Add,
             EndTalk = () => run.Ended++, HasCoupon = coupon ?? (_ => false), ShowBill = run.Bills.Add,
             Package = 1, Mode = mode,
@@ -401,6 +402,24 @@ public class WeddingHallReservationDialogTests
         ok.Tick();
         Assert.That(ok.C.CurrentPage, Is.EqualTo("PageSelect"));
         Assert.That(ok.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void AChangeAndAVisitNeedThePartnerInTheSameField()
+    {
+        // WeddingManager::IsPartnerOnline (weddingmanager.cpp:1077) looks the other partner up among the field's users; the online flag
+        // of the proxy does not count (0x22 = the partner has to be in the same field)
+        var away = Start(1, Manager(2, Now + 20 * 3600, bridgeOnline: true), partnerInField: false);
+        Assert.That(away.C.CanVisit(), Is.False);
+        Assert.That(away.C.SendReservationChange(), Is.False);
+        Assert.That(away.Errors, Is.EqualTo(new[] { 0x22, 0x22 }), "online on another map");
+        Assert.That(away.Sent, Is.Empty);
+        Assert.That(away.C.IsClosed, Is.False);
+
+        var here = Start(1, Manager(2, Now + 20 * 3600, bridgeOnline: false), partnerInField: true);
+        here.C.SendReservationChange();
+        Assert.That(here.Errors, Has.None.EqualTo(0x22), "in the field, whatever the flag says");
     }
 
     [Test]

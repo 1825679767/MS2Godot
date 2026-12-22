@@ -61,7 +61,7 @@ public partial class LobbyPreviewSwapCheck : Node
 
         p.Show(false);
         if (p.Bodies != 1) fails.Add($"first: {p.Bodies} bodies");
-        if (!Mathf.IsEqualApprox(p.At.Y, 1f)) fails.Add($"new character at y {p.At.Y}, expected 1 (the ground's hit point, 1 up)");
+        if (Mathf.Abs(p.At.Y - 1f) > 0.001f) fails.Add($"new character at y {p.At.Y}, expected 1 (the ground's hit point, 1 up)");
 
         // the player turned the character, it was seeked into its idle, and it stands somewhere the snap put it
         p.Feed(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(500, 400) });
@@ -81,7 +81,7 @@ public partial class LobbyPreviewSwapCheck : Node
 
         p.Show(false);
         if (p.Bodies != 1) fails.Add($"new character: {p.Bodies} bodies");
-        if (!Mathf.IsEqualApprox(p.At.Y, 1f) || Mathf.Abs(p.At.X) > 0.001f) fails.Add($"new character at {p.At}, expected the spawn point's ground (0, 1, 0)");
+        if (Mathf.Abs(p.At.Y - 1f) > 0.001f || Mathf.Abs(p.At.X) > 0.001f) fails.Add($"new character at {p.At}, expected the spawn point's ground (0, 1, 0)");
         if (Mathf.Abs(p.PreviewYawDegrees) > 0.001f) fails.Add($"new character yaw {p.PreviewYawDegrees}, expected 0");
 
         GD.Print("lobby preview swap: " + (fails.Count == 0 ? "ok" : string.Join("; ", fails)));

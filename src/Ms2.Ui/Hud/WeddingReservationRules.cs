@@ -17,6 +17,9 @@ public sealed class WeddingReservationRules
     public WeddingHallTable Halls = new();
     public Func<long> Now = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public Func<long> CharacterId = () => 0;
+    /// <summary>The character's user is in the own field (WorldService::FUN_141bd1530 @0x141bd1530 over the field's actors, or
+    /// FindProxyObjectByOwner).</summary>
+    public Func<long, bool> InField = _ => false;
 
     /// <summary>CheckBase: not enabled 0x12, a proxy not in state 1 0x23, past the promise limit 0x29.</summary>
     public int CheckBase()
@@ -55,8 +58,9 @@ public sealed class WeddingReservationRules
         return CheckReservationCancel(current, characterId);
     }
 
-    /// <summary>IsPartnerOnline: the other partner of the proxy is online.</summary>
-    public bool IsPartnerOnline() => Manager.Proxy != null && WeddingManagerState.Self(Manager.Proxy, CharacterId()).Online;
+    /// <summary>WeddingManager::IsPartnerOnline (@0x141b8a580, weddingmanager.cpp:1077): in spite of its name the other partner has to be
+    /// in the own field; the proxy's online flag is not read (error 0x22 is s_wedding_result_err_same_field).</summary>
+    public bool IsPartnerOnline() => Manager.Proxy != null && InField(WeddingManagerState.Self(Manager.Proxy, CharacterId()).CharacterId);
 
     /// <summary>IsEarlierDay (a, b): false when a is after b, else the calendar day of a is before the day of b.</summary>
     public static bool IsEarlierDay(long a, long b)

@@ -51,6 +51,9 @@ public partial class HudScene
             Table = table,
             Now = () => live.ServerTime,
             CharacterId = () => live.CharacterId,
+            InField = id => live.FieldUsers().Any(u => u.CharacterId == id),
+            Portrait = p => live.FieldUsers().FirstOrDefault(u => u.CharacterId == p.CharacterId) is { } u
+                ? Net.ProfileImageService.Images.Path(u.CharacterId, u.Picture ?? "", true) : WeddingHallReservationDialogController.DefaultPortrait,
             HallName = id => hudModel.Tables.MapName(id) ?? "",
             Send = live.SendBirthdayWedding,
             Notice = SystemNoticeText,

@@ -1018,7 +1018,8 @@ public partial class MyInfoTests
         // +10 adds nothing below gear score 70 and data rank 4 (FUN_14053f390); 15000307 (gear score 70, rank 4) adds it
         var low = Ms2.Ui.Hud.InventoryController.ToItem(weapon, t.Items);
         low.EnchantLevel = 10;
-        Assert.That(ItemLevels.Of(low), Is.EqualTo(((int, int)?)(105, 0)));
+        // the GMS2 script has no such floor: 105 * 0.44
+        Assert.That(ItemLevels.Of(low), Is.EqualTo(((int, int)?)(low.Data.IsGms2File ? (151, 46) : (105, 0))));
         var item = Ms2.Ui.Hud.InventoryController.ToItem(new EquipItem { Id = 15000307, Uid = 13, Rarity = 4, Amount = 1 }, t.Items);
         item.EnchantLevel = 10;
         var (lvl, add) = ItemLevels.Of(item).Value;

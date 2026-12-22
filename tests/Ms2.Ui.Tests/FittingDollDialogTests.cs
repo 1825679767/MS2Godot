@@ -714,4 +714,49 @@ public class FittingDollDialogTests
         Assert.That(body, Is.GreaterThan(0));
         Assert.That(other, Is.Empty);
     }
+
+    /// <summary>The same drag dropped on a slot of the bag drawn without a movie: the two windows share the stage.</summary>
+    [GameData]
+    [Test]
+    public void AWornDollSlotDraggedOntoTheNativeBagUnequips()
+    {
+        var r = new Rig();
+        const int Slot = 3;
+        var pick = Enumerable.Range(11400001, 200).Select(r.T.Items.Get).First(d => d is { Type: 1, HasSkinType: false } && d.IsGenderAllowed(1));
+        var item = Items.Item.Create(r.T.Items, pick.Id, 1); item.Uid = 4242;
+        int gameSlot = r.T.ItemModels.Get(pick.ItemPreset).FirstSlotType;
+        string name = r.C.SlotName(gameSlot);
+        r.Host.Model.ItemSlots[name] = FittingDollDialogController.WornSlot(name, item);
+        r.C.TellBag();
+        var p = r.Host.Player;
+        for (int i = 0; i < 10; i++) p.Tick();
+        var slot = (AsDisplayObject)((AsContainer)r.Host.Child("m_equip")).Children.Cast<AsObject>()
+            .Single(ch => Rt.ToString(r.Host.Get(ch, "binding")) == name);
+        var b = slot.GetBounds(null);
+        double x = b.X + b.W / 2, y = b.Y + b.H / 2;
+
+        var bag = new InventoryController { View = new InventoryView(new ItemBook { TabOf = _ => 0, BaseSlots = _ => 48 }) };
+        var native = new BagWindowHost(bag);
+        native.Player.StageW = 1280; native.Player.StageH = 720;
+        var bagHost = new UiHost(native.Player, bag, r.Host.Model);
+        Assert.That(bagHost.Load(), Is.True);
+        for (int i = 0; i < 60 && native.Running; i++) native.Advance(0.05);
+        native.Player.Tick(); bag.Process();
+        var stage = new UiStage();
+        (double X, double Y) onBag = (-1, -1);
+        stage.Add(r.Host, () => (x, y), () => 0);
+        stage.Add(bagHost, () => onBag, () => 1);
+        native.Join(stage);
+
+        p.MouseMove(x, y);
+        p.MouseButton(true);
+        p.MouseMove(x + 10, y + 10);
+        var (sx, sy) = native.Window.SlotPlace(Slot);
+        onBag = native.Entity.LocalToGlobal(sx + 30, sy + 30);
+        Assert.That(native.SlotBindingAt(onBag.X, onBag.Y), Is.EqualTo(InventoryController.SlotName(Slot)));
+        p.MouseMove(x + 200, y + 40);
+        p.MouseButton(false);
+        Assert.That(r.Errs(), Is.Empty, "AS3 errors");
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new FittingDollUnequipRequest(77, (byte)gameSlot) }));
+    }
 }

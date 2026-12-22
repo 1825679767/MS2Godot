@@ -34,6 +34,9 @@ public sealed class BeautyCouponTable
         }
     }
 
+    /// <summary>The shops with a coupon list.</summary>
+    public IReadOnlyCollection<uint> ShopIds => coupons.Keys;
+
     /// <summary>The coupon item ids of a shop; empty when the shop has none.</summary>
     public uint[] CouponsOf(uint shopId) => coupons.TryGetValue(shopId, out var c) ? c : Array.Empty<uint>();
 }

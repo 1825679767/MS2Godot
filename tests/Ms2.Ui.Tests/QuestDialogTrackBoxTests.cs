@@ -129,6 +129,36 @@ public class QuestDialogTrackBoxTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
     }
 
+    /// <summary>The settings pane shows the character's stored display flags (initializeSetting, uiquestdialog.cpp:335-337) and
+    /// its OK writes them back to the same options and tells the host (onOkSetting :443-461).</summary>
+    [Test]
+    [GameData]
+    public void TheDisplaySettingsAreTheCharactersOptions()
+    {
+        var etc = new Ms2.Formats.Options.GameOption.Etc { DisplayWorldQuestV2 = false };
+        var table = Table();
+        int changed = 0;
+        var log = new QuestDialogController { Log = new QuestLog(table, new State()), Options = () => etc };
+        log.SettingsChanged += () => changed++;
+        var h = Open(log);
+        object Pane(string key) => h.Child(key, h.Child("m_setting"));
+        bool Shown(string key) => Rt.ToBoolean(h.Get(Pane(key), "selected"));
+        Assert.That((Shown("epic"), Shown("world"), Shown("repeat")), Is.EqualTo((true, false, true)));
+
+        foreach (var key in new[] { "epic", "world", "repeat" }) h.Set(Pane(key), "selected", !Shown(key));
+        Assert.That((Shown("epic"), Shown("world"), Shown("repeat")), Is.EqualTo((false, true, false)));
+        h.Player.Call(Pane("ok"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.MouseEvent").Construct("click", false, false) });
+        Assert.That((etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest), Is.EqualTo((false, true, false)));
+        Assert.That(changed, Is.EqualTo(1));
+
+        // a settings import with the log open: the boxes show the imported options, and nothing is sent back
+        etc = new Ms2.Formats.Options.GameOption.Etc { DisplayRepeatQuest = false };
+        log.ReloadAfterImport();
+        Assert.That((Shown("epic"), Shown("world"), Shown("repeat")), Is.EqualTo((true, true, false)));
+        Assert.That(changed, Is.EqualTo(1));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void EveryQuestKindOfTheJournalTabsKeepsATickAndSendsTheTrackingPacket()

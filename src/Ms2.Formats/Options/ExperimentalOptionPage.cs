@@ -1192,6 +1192,8 @@ public static class ExperimentalOptionPage
                 "Captions under menu buttons. Applies at once.", true),
             B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
                 "Full-length toasts, no repeat count. Applies at once."),
+            B("original_inventory", "m_originalInventory", "Original inventory window",
+                "The original's bag window. Applies at next open."),
             B("system_cursor", "m_systemCursor", "System cursor",
                 "OS draws the game cursor (no lag). Applies at once."),
             Drop("cursor_size", "m_cursorSize", "Cursor size",

@@ -27,9 +27,29 @@ public partial class HudScene
     public Vector2? BagScreenPoint()
     {
         if (inventory is not { IsClosed: false } || inventoryMovie?.View is not { } view) return null;
+        if (NativeBag is { } bag)
+            return view.GetGlobalTransformWithCanvas() * BagPoint(Ms2.Ui.Hud.BagWindow.TabX, Ms2.Ui.Hud.BagWindow.TabY, Ms2.Ui.Hud.BagWindow.TabWidth, bag.Tabs.Count * Ms2.Ui.Hud.BagWindow.TabStep);
         if (inventoryMovie.Host.Child("m_tab") is not AsDisplayObject tabs) return null;
         var b = tabs.GetBounds(null);
         return view.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+    }
+
+    /// <summary>The bag's window when it is the one drawn natively, null for the movie.</summary>
+    Ms2.Ui.Hud.BagWindow NativeBag => inventory?.Native as Ms2.Ui.Hud.BagWindow;
+
+    /// <summary>The middle of a part of the native bag window, in the movie's stage units.</summary>
+    Vector2 BagPoint(double x, double y, double width, double height)
+    {
+        var e = (AsDisplayObject)inventoryMovie.Host.Entity;
+        return new((float)(e.x + (x + width / 2) * e.scaleX), (float)(e.y + (y + height / 2) * e.scaleY));
+    }
+
+    /// <summary>The middle of the native bag window's slot of the name, null when it is not shown.</summary>
+    Vector2? NativeSlotPoint(Ms2.Ui.Hud.BagWindow bag, string slot)
+    {
+        if (slot == null || !int.TryParse(slot.AsSpan(slot.LastIndexOf('.') + 1), out int i) || bag.ShownOf(i) is not (>= 0 and var shown)) return null;
+        var (x, y) = bag.SlotPlace(shown);
+        return BagPoint(x, y, Ms2.Ui.Hud.BagWindow.SlotSize, Ms2.Ui.Hud.BagWindow.SlotSize);
     }
 
     /// <summary>The bag's own end of a drag that left the slot <paramref name="name"/> on no slot (the movie's notifySlotDragEnd with no
@@ -62,8 +82,10 @@ public partial class HudScene
     /// <summary>The search button with <paramref name="text"/> in the input (OnItemSearch with the input's text).</summary>
     public bool BagSearchScripted(string text)
     {
-        if (inventory is not { IsClosed: false } || inventoryMovie.Host.Child("m_inputSearch") is not { } input) return false;
-        inventoryMovie.Host.Set(input, "text", text);
+        if (inventory is not { IsClosed: false }) return false;
+        if (NativeBag is { } bag) { bag.SearchTextSet(text); bag.SearchChanged(text); }
+        else if (inventoryMovie.Host.Child("m_inputSearch") is { } input) inventoryMovie.Host.Set(input, "text", text);
+        else return false;
         return inventory.OnCallback("OnItemSearch", new object[] { text });
     }
 
@@ -79,7 +101,7 @@ public partial class HudScene
     {
         var host = inventoryMovie.Host;
         bool marked = Ms2.Avm2.Rt.ToBoolean(host.Get(inventory.GetBindingUnrecorded(slot), "updateIconSearchOn"));
-        int scroll = host.Child("m_itemBagEx") is { } list ? (int)Ms2.Avm2.Rt.ToNumber(host.Get(list, "scrollPosition")) : -1;
+        int scroll = NativeBag is { } bag ? bag.FirstRow : host.Child("m_itemBagEx") is { } list ? (int)Ms2.Avm2.Rt.ToNumber(host.Get(list, "scrollPosition")) : -1;
         return (marked, scroll);
     }
 

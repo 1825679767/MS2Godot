@@ -39,9 +39,12 @@ public sealed partial class ActorSeqEffects : Node
     static readonly int[] MeshMaskBit = { 1, 2, 4, 8, 16 };
     static readonly int[] GlowMaskBit = { 1, 2, 0, 0, 4 };
 
-    // Per-frame cached camera frustum side planes (normalized: n.p + d >= -reach), shared across all instances so
-    // GetViewport().GetCamera3D() + Projection runs once per frame rather than once per actor.
+    // Per-frame cached camera frustum side planes (normalized: n.p + d >= -reach) of one viewport, shared across its
+    // instances so GetCamera3D() + Projection runs once per frame rather than once per actor; an actor in a window's model
+    // view goes by that view's camera.
     static ulong viewFrame = ulong.MaxValue;
+    static Viewport viewOf;
+    Viewport viewport;
     static bool viewHasCam;
     static Vector4 frustumL, frustumR, frustumB, frustumT;
 
@@ -57,10 +60,12 @@ public sealed partial class ActorSeqEffects : Node
     bool InView()
     {
         ulong f = Engine.GetProcessFrames();
-        if (f != viewFrame)
+        viewport ??= GetViewport();
+        if (f != viewFrame || viewOf != viewport)
         {
             viewFrame = f;
-            var cam = GetViewport()?.GetCamera3D();
+            viewOf = viewport;
+            var cam = viewport?.GetCamera3D();
             viewHasCam = cam != null;
             if (viewHasCam)
             {
@@ -569,7 +574,11 @@ public sealed partial class ActorSeqEffects : Node
         }
     }
 
-    public override void _ExitTree() => Unhook();
+    public override void _ExitTree()
+    {
+        viewport = null;
+        Unhook();
+    }
 
     public override void _Notification(int what)
     {

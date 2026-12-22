@@ -65,13 +65,14 @@ public partial class MovieDialog : Node2D
     /// </summary>
     public bool OwnMovie { get; init; }
 
-    public MovieDialog(UiAssets assets, UiController controller, UiModel model, Vector2 window, ICharacterFolder folder = null)
+    public MovieDialog(UiAssets assets, UiController controller, UiModel model, Vector2 window, ICharacterFolder folder = null,
+        INativeWindowHost native = null)
     {
         var perf = PerfLog.On ? new PerfLog.Steps("open " + controller.Movie) : null;
         // the movies are parsed, and their code and layouts read, once per pack set and shared by every open (the client's
         // loader keeps a movie's definition once loaded); the runtime, player and display list are still made on each open
         var src = assets.Movies;
-        if (perf != null)
+        if (perf != null && native == null)
         {
             // the same reads and parses Open does, first, so each is timed on its own
             void Prefetch(string key, HashSet<string> seen)
@@ -86,12 +87,14 @@ public partial class MovieDialog : Node2D
             foreach (var k in keys) src.Abc(k);
             perf.Step("abc-parse");
         }
-        var (rt, p) = src.Open(controller.Movie, r => r.Budget = 20_000_000, controller.Libraries);
+        // a window without a movie brings its own player: nothing to read, parse or run
+        this.native = native;
+        var (rt, p) = native != null ? (native.Player.RT, native.Player) : src.Open(controller.Movie, r => r.Budget = 20_000_000, controller.Libraries);
         perf?.Step("layout+abc-load");
         Player = p;
         stageController = controller;
         Resize(window);
-        view = new As3View(p, assets) { Rs = As3View.RsFor(controller.Movie) };
+        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie) };
         AddChild(view);
         Place(window);
         perf?.Step("view");
@@ -108,7 +111,7 @@ public partial class MovieDialog : Node2D
         // (VisibleOnLoad) but its controller hid until its data comes (the skill book until its tab packet) names what it
         // draws once shown, kept until the first frame it shows. A dialog the load leaves hidden (a HUD part shown on an
         // event) names none: its atlases are read when it shows.
-        if (Loaded)
+        if (Loaded && native == null)
         {
             bool shown = As3View.Shows(Host.Entity);
             if (shown || controller.VisibleOnLoad && controller.LoadSetsVisibility)
@@ -131,7 +134,7 @@ public partial class MovieDialog : Node2D
     // processed only while an open is being timed (MS2_PERF), its atlases read ahead wait (the first two shown frames) or the
     // read-ahead of its play-time clips' atlases waits for the loading screen to go or counts the frames after their first
     // show: no per-frame call otherwise
-    public override void _Ready() => SetProcess(openPerf != null || atlasReads != null || readAheadClasses != null);
+    public override void _Ready() => SetProcess(resizePending || openPerf != null || atlasReads != null || readAheadClasses != null);
 
     // the atlases the open reads ahead; the ones the first sync of the shown dialog (the view, a child, processes after
     // this node) did not take are let go at the next frame, or when the dialog leaves the tree first. A dialog shown later
@@ -240,6 +243,16 @@ public partial class MovieDialog : Node2D
         Player.StageH = stage.Y;
     }
 
+    /// <summary>The movie's stage and the scale it is drawn at are the ones <paramref name="window"/> gives now. False when the
+    /// UI scale was changed since the last layout: the old stage at the new scale would not cover the window.</summary>
+    public bool Fits(Vector2 window)
+    {
+        var (lw, _) = LayoutWindow(window);
+        float option = Option(lw);
+        var stage = UiScale.MovieStage(lw, option);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == UiScale.For(lw, option);
+    }
+
     Vector2 window;
 
     /// <summary>
@@ -298,20 +311,32 @@ public partial class MovieDialog : Node2D
     {
         if (released) return;            // a released dialog put back in the tree (its parent moved) joins nothing again
         left = false;
+        bool fits = Fits(window);        // the UI scale may have changed while the movie was out of the tree (a loading screen carried over)
         Place(window);
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
+        if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
+        if (fits) return;
+        Relayout(window);
+        resizePending = true;            // Place above already took the new scale, so the relayout may not see a change
+        SetProcess(true);
     }
 
     /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
     /// its close; one the delay option still holds would else show over nothing.</summary>
-    void ViewHidden() => Host?.DestroyOwnedTooltips();
+    void ViewHidden()
+    {
+        native?.Reset();
+        Host?.DestroyOwnedTooltips();
+    }
+
+    readonly INativeWindowHost native;
 
     public override void _ExitTree()
     {
@@ -327,6 +352,7 @@ public partial class MovieDialog : Node2D
     {
         if (left) return;
         left = true;
+        native?.Reset();
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;
@@ -486,16 +512,15 @@ public partial class MovieDialog : Node2D
     }
 
     /// <summary>
-    /// The window was resized: the new stage, then the controller's vfunc_18 with the stage before and after (UIDialog keeps
-    /// its position's ratio, then the layout).
+    /// The window was resized: the new viewport with its queued Event.RESIZE (<see cref="ResizeViewport"/>; the loading screen
+    /// puts its bands, picture and progress on the new stage from it), then the controller's vfunc_18 with the stage before
+    /// and after (UIDialog keeps its position's ratio, then the layout).
     /// </summary>
     public void Relayout(Vector2 window)
     {
-        double oldW = Player.StageW, oldH = Player.StageH;
-        Resize(window);
-        Place(window);
-        SetClientStage(window);
-        Host.Controller.Resize(oldW, oldH, Player.StageW, Player.StageH);
+        if (released) return;            // closed: no stage left to resize
+        var before = ResizeViewport(window);
+        Host.Controller.Resize(before.W, before.H, Player.StageW, Player.StageH);
     }
 
     /// <summary>
@@ -513,9 +538,12 @@ public partial class MovieDialog : Node2D
     {
         var before = (Player.StageW, Player.StageH);
         if (released) return before;     // closed: no stage left to resize
-        bool changed = window != this.window;      // SetViewport notifies only a changed viewport
+        var from = this.window;
+        float drawn = view.StageScale;
         Resize(window);
         Place(window);
+        // SetViewport notifies a changed viewport or scale; the widest shape setting changes the stage in the same window
+        bool changed = window != from || view.StageScale != drawn || before != (Player.StageW, Player.StageH);
         SetClientStage(window);
         if (changed) { resizePending = true; SetProcess(true); }
         return before;

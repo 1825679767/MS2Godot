@@ -152,6 +152,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public int Mode => mode;
     public uint SelectedField => selected;
     public int QueuedTiles => queue.Count;
+    public bool FieldMissionMode => missionMode;
 
     // ---- strings ----
     string Common(string key) => Model.Tables.Common(key) ?? "";
@@ -253,6 +254,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (o == null) return;
         if (Host.Child("m_fieldMission") is { } panel) Host.Invoke(panel, "setData", o);
         if (missionMode) Host.Invoke("setFieldMissionMode", 1);
+    }
+
+    /// <summary>SetFieldMissionMode (@0x141b5c230, :1696): the field mission mode is on; an open map switches to it now. A shut
+    /// one has to be opened by the caller (FUN_141924680): its load reads the flag (<see cref="OnLoadComplete"/>).</summary>
+    public void SetFieldMissionMode()
+    {
+        missionMode = true;
+        if (Host?.Entity != null && !IsClosed) Host.Invoke("setFieldMissionMode", 1);
     }
 
     /// <summary>
@@ -1509,7 +1518,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public DungeonRoomTable Rooms;
     /// <summary>
     /// CFieldMetaTable::FUN_1406fbb50 for an (npc, field) pair with a time window (FieldMeta.TimedNpcFields): the server
-    /// time is inside it. Offline it is shut, as the quest log's state has it (NoQuestState).
+    /// time is inside it (FieldMeta.NpcFieldOpen, which the host gives).
     /// </summary>
     public Func<int, int, bool> NpcFieldOpen = (_, _) => false;
 
@@ -1878,6 +1887,13 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     {
         if (Host?.Entity == null || IsClosed) return;
         OnDisplaySettingsChanged();
+    }
+
+    /// <summary>An open map draws its quest icons by the imported display options.</summary>
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        DisplaySettingsChanged();
     }
 
     /// <summary>OnDisplaySettingsChanged (:1648): the display options again, the icons rebuilt and the world again.</summary>

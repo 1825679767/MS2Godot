@@ -147,8 +147,8 @@ public sealed partial class MeratPreviewViews : Node
                 return view;
             }
             case 2:
-                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size, presetModel,
-                    c.Camera is { AvatarKind: 2 } cubeCam ? cubeCam : null) : null;
+                return c.Avatar != null ? CubeAvatarView.Create(packs, nifXml, (ItemData)from, c.Avatar, size,
+                    c.Camera is { AvatarKind: 2 } cubeCam ? cubeCam : MeratPreviewCamera.For(2, null, tables, null), presetModel) : null;
             case 4:
             {
                 var cam = c.Camera;

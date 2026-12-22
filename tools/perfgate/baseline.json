@@ -6,13 +6,14 @@
     "Xml.m2d": "8da7798293104d90",
     "pack_index": "6c33e3e410fd473c"
   },
+  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "added": {
     "field.install.jit_methods": 10,
     "field.session.jit_methods": 10,
     "open.options.": 3,
-    "gpu.open.options.": 3
+    "gpu.open.options.": 3,
+    "open.inventory.": 4
   },
-  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "metrics": {
     "field.install.gc0": {
       "min": 26,
@@ -1460,54 +1461,54 @@
       "worst": 0
     },
     "open.inventory.install.jit_all_methods": {
-      "median": 51,
-      "median_max": 56,
-      "worst": 56
+      "median": 243.5,
+      "median_max": 246,
+      "worst": 246
     },
     "open.inventory.install.jit_methods": {
-      "min": 47,
-      "max": 56,
-      "limit": 73
+      "min": 237,
+      "max": 241,
+      "limit": 253
     },
     "open.inventory.install.jit_ms": {
-      "median": 7.836,
-      "median_max": 9.414,
-      "worst": 9.414
+      "median": 57.252,
+      "median_max": 134.595,
+      "worst": 134.595
     },
     "open.inventory.install.kept_objects": {
-      "min": 7,
-      "max": 7,
-      "limit": 71
+      "min": 10,
+      "max": 11,
+      "limit": 76
     },
     "open.inventory.install.main_bytes": {
-      "min": 15220040,
-      "max": 15409792,
-      "limit": 15907740
+      "min": 1647496,
+      "max": 1647984,
+      "limit": 1681432
     },
     "open.inventory.install.ms": {
-      "median": 104.206,
-      "median_max": 112.879,
-      "worst": 112.879
+      "median": 122.304,
+      "median_max": 292.119,
+      "worst": 292.119
     },
     "open.inventory.install.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.install.objects": {
-      "min": 1759,
-      "max": 1759,
-      "limit": 1812
+      "min": 27,
+      "max": 28,
+      "limit": 45
     },
     "open.inventory.install.total_bytes": {
-      "median": 17838552,
-      "median_max": 17838768,
-      "worst": 17838768
+      "median": 10370280,
+      "median_max": 10370744,
+      "worst": 10370744
     },
     "open.inventory.install.wrappers_kept": {
-      "min": 1772,
-      "max": 1772,
-      "limit": 1861
+      "min": 78,
+      "max": 78,
+      "limit": 94
     },
     "open.inventory.repeat.atlas_main_reads": {
       "min": 0,
@@ -1535,9 +1536,9 @@
       "limit": 2
     },
     "open.inventory.repeat.jit_all_methods": {
-      "median": 236.5,
-      "median_max": 347,
-      "worst": 486
+      "median": 17.75,
+      "median_max": 31,
+      "worst": 134
     },
     "open.inventory.repeat.jit_methods": {
       "min": 0,
@@ -1545,9 +1546,9 @@
       "limit": 10
     },
     "open.inventory.repeat.jit_ms": {
-      "median": 0,
-      "median_max": 0,
-      "worst": 0.238
+      "median": 0.056,
+      "median_max": 0.163,
+      "worst": 0.291
     },
     "open.inventory.repeat.kept_objects": {
       "min": 0,
@@ -1555,39 +1556,39 @@
       "limit": 18
     },
     "open.inventory.repeat.main_bytes": {
-      "min": 9432672,
-      "max": 9474824,
-      "limit": 9706473
+      "min": 1160928,
+      "max": 1177864,
+      "limit": 1218358
     },
     "open.inventory.repeat.ms": {
-      "median": 82.582,
-      "median_max": 87.307,
-      "worst": 113.01
+      "median": 15.888,
+      "median_max": 19.209,
+      "worst": 163.34
     },
     "open.inventory.repeat.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.repeat.objects": {
-      "min": 1753,
-      "max": 1753,
-      "limit": 1806
+      "min": 18,
+      "max": 18,
+      "limit": 34
     },
     "open.inventory.repeat.total_bytes": {
-      "median": 11873748,
-      "median_max": 11875112,
-      "worst": 11904024
+      "median": 1177102,
+      "median_max": 1177308,
+      "worst": 1178192
     },
     "open.inventory.repeat.wrappers_kept": {
-      "min": 1686,
-      "max": 1686,
-      "limit": 1771
+      "min": 15,
+      "max": 15,
+      "limit": 31
     },
     "open.inventory.repeat1.kept_objects": {
-      "min": 1,
-      "max": 2,
-      "limit": 67
+      "min": 0,
+      "max": 1,
+      "limit": 66
     },
     "open.inventory.session.atlas_main_reads": {
       "min": 0,
@@ -1615,54 +1616,54 @@
       "limit": 2
     },
     "open.inventory.session.jit_all_methods": {
-      "median": 53.25,
-      "median_max": 55.5,
-      "worst": 57
+      "median": 245.5,
+      "median_max": 253,
+      "worst": 253
     },
     "open.inventory.session.jit_methods": {
-      "min": 48,
-      "max": 57,
-      "limit": 74
+      "min": 239,
+      "max": 248,
+      "limit": 265
     },
     "open.inventory.session.jit_ms": {
-      "median": 7.737,
-      "median_max": 8.92,
-      "worst": 9.574
+      "median": 45.538,
+      "median_max": 119.464,
+      "worst": 119.464
     },
     "open.inventory.session.kept_objects": {
-      "min": 7,
-      "max": 7,
-      "limit": 71
+      "min": 10,
+      "max": 11,
+      "limit": 76
     },
     "open.inventory.session.main_bytes": {
-      "min": 15219400,
-      "max": 15508016,
-      "limit": 16106793
+      "min": 1647496,
+      "max": 1647736,
+      "limit": 1680931
     },
     "open.inventory.session.ms": {
-      "median": 98.352,
-      "median_max": 145.09,
-      "worst": 179.769
+      "median": 88.78,
+      "median_max": 267.593,
+      "worst": 267.593
     },
     "open.inventory.session.nodes": {
-      "min": 1654,
-      "max": 1654,
-      "limit": 1704
+      "min": 13,
+      "max": 13,
+      "limit": 29
     },
     "open.inventory.session.objects": {
-      "min": 1759,
-      "max": 1759,
-      "limit": 1812
+      "min": 28,
+      "max": 28,
+      "limit": 44
     },
     "open.inventory.session.total_bytes": {
-      "median": 17791244,
-      "median_max": 17887924,
-      "worst": 17936992
+      "median": 10370376,
+      "median_max": 10370496,
+      "worst": 10370496
     },
     "open.inventory.session.wrappers_kept": {
-      "min": 1772,
-      "max": 1772,
-      "limit": 1861
+      "min": 78,
+      "max": 78,
+      "limit": 94
     },
     "open.myinfo.install.atlas_main_reads": {
       "min": 0,

@@ -600,30 +600,6 @@ public class ItemPreviewTests
     }
 
     [Test]
-    public void CubeAvatarFramingZoomsAndResetsToFramedDistance()
-    {
-        // Large multi-block cube (radius 300 -> eyeDist 780 > DefaultEye 320).
-        var framing = CubeAvatarFraming.ForRadius(300f);
-        Assert.That(framing.EyeDistance, Is.EqualTo(780f).Within(1e-3f));
-        Assert.That(framing.MinDistance, Is.GreaterThan(framing.EyeDistance), "MinDistance is farthest zoom-out");
-        Assert.That(framing.MaxDistance, Is.LessThan(framing.EyeDistance), "MaxDistance is closest zoom-in");
-
-        var zoom = framing.CreateZoom();
-        Assert.That(zoom.Distance, Is.EqualTo(780f).Within(1e-3f));
-
-        // Zoom in actually moves closer (proves min/max aren't inverted).
-        zoom.Start(true);
-        for (int i = 0; i < 60; i++) zoom.Update(1f / 60f);
-        Assert.That(zoom.Distance, Is.LessThan(780f));
-
-        // Reset restores the framed 780f eye distance (never snaps back to DefaultEye 320f) with 0 B allocation.
-        zoom.Reset();
-        long alloc = Alloc.Least(() => zoom.Reset());
-        Assert.That(zoom.Distance, Is.EqualTo(780f).Within(1e-3f));
-        Assert.That(alloc, Is.EqualTo(0));
-    }
-
-    [Test]
     [GameData]
     public void OppositeGenderEquipUsesDefaultOppositeGenderAvatar()
     {

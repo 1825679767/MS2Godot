@@ -13,6 +13,8 @@ public partial class HudScene
     public Vector2? SlotScreenPointScripted(string which, string slot)
     {
         MovieDialog movie = which switch { "bag" => inventoryMovie, "pet" => petSystemMovie, "other" => otherPetMovie, _ => null };
+        if (which == "bag" && NativeBag is { } bag && inventoryMovie.View is { } bagView)
+            return NativeSlotPoint(bag, slot) is { } p ? bagView.GetGlobalTransformWithCanvas() * p : null;
         if (movie?.View is not { } view || movie.Host.BindingScope(slot) is not AsDisplayObject obj) return null;
         var b = obj.GetBounds(null);
         return view.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));

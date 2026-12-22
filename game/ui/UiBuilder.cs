@@ -663,6 +663,7 @@ public partial class TextNode : Node2D
             PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - 4 - lm - rm) / sc.X, Bounds.Size.Y / sc.Y));
         }
         else PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - lm - rm) / sc.X, Bounds.Size.Y / sc.Y));
+        if (centred) CentreLines();
     }
 
     /// <summary>
@@ -710,16 +711,14 @@ public partial class TextNode : Node2D
     /// and keeps the label's centre (x + oldWidth / 2 - newWidth / 2); Constraints.update then sets the text field to that
     /// width. The label's scale is reset to 1 first, so the widths are stage pixels: <paramref name="scaleX"/> is the
     /// accumulated x scale the field sits under (m_name is placed at scale 2) and the text's width is taken in it. A long name
-    /// grows the field about its centre instead of being cut at both ends. The label keeps its vertical place
+    /// grows the field about its centre instead of being cut at both ends. The vertical alignment stays
     /// (<see cref="AlignCenter"/>).
     /// </summary>
     public void AutoSizeCenter(float scaleX)
     {
         float sx = Math.Max(scaleX, 0.001f);
         float width = (MathF.Ceiling(TextWidth * sx) + 5) / sx;
-        float y = Label.Position.Y;
         Resize(new Rect2(Bounds.Position.X + (Bounds.Size.X - width) / 2, Bounds.Position.Y, width, Bounds.Size.Y));
-        Label.Position = new Vector2(Label.Position.X, y);
         RefreshClip();
     }
 
@@ -1002,7 +1001,7 @@ public partial class TextNode : Node2D
     public float RasterScale = 1;
 
     /// <summary>Distance from a Godot label's top to its first baseline, for text in the font's primary face.</summary>
-    static float GodotBaseline(Font font, int fontSize)
+    internal static float GodotBaseline(Font font, int fontSize)
     {
         var rids = font.GetRids();
         using var ridsOwner = (Godot.Collections.Array)rids;
@@ -1396,6 +1395,7 @@ public partial class TextNode : Node2D
     /// </summary>
     public void AlignBottom()
     {
+        centred = false;
         var (lineHeight, advance) = LineMetrics();
         float room = Bounds.Size.Y - 4;
         FlashTextHeight();
@@ -1408,9 +1408,20 @@ public partial class TextNode : Node2D
 
     /// <summary>
     /// TextFieldEx.setVerticalAlign(VALIGN_CENTER): the lines sit centred in the text rect (the field less its 2 px gutters),
-    /// in flash line metrics; text taller than the rect starts at its top.
+    /// in flash line metrics; text taller than the rect starts at its top. The alignment is the field's from then on
+    /// (TextFieldEx::setVerticalAlign @0x1424cbf60, sfr_as3_15.cpp:484-511: SetVAlignment on the field's document, which every
+    /// format of it uses), so <see cref="Place"/> applies it again after a new scale, font or box.
     /// </summary>
     public void AlignCenter()
+    {
+        centred = true;
+        CentreLines();
+    }
+
+    /// <summary>The field was given VALIGN_CENTER (<see cref="AlignCenter"/>).</summary>
+    bool centred;
+
+    void CentreLines()
     {
         float room = Bounds.Size.Y - 4, height = FlashTextHeight();
         Label.Position = new Vector2(Label.Position.X, Bounds.Position.Y + BaselineShift + Math.Max(0, (room - height) / 2));

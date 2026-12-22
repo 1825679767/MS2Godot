@@ -27,7 +27,8 @@ public class PlayerOptimizerTests
             Last[id] = (hidden, model);
             Calls++;
         }
-        public void Add(int id, float distance, bool party = false, bool guild = false) => Pcs.Add(new(id, distance, party, guild));
+        public void Add(int id, float distance, bool party = false, bool guild = false) => Pcs.Add(new(id, CharacterId(id), distance, party, guild));
+        public static long CharacterId(int id) => 1L << 40 | (uint)id;
         public void Move(int id, float distance)
         {
             for (int i = 0; i < Pcs.Count; i++)
@@ -192,7 +193,7 @@ public class PlayerOptimizerTests
         o.Configure(2, true, false, false, 0, false);
         w.Move(2, 50f);
         int calls = w.Calls;
-        o.AddPreloadPlayer(2);
+        o.AddPreloadPlayer(World.CharacterId(2));
         Assert.That(w.Calls, Is.EqualTo(calls));
         o.Update(0.01f);
         Assert.That(w.Calls, Is.EqualTo(calls + 1), "the preloaded one only");
@@ -202,7 +203,7 @@ public class PlayerOptimizerTests
         var (w1, o1) = Make();
         o1.Configure(2, false, false, false, 0, false);
         calls = w1.Calls;
-        o1.AddPreloadPlayer(2);
+        o1.AddPreloadPlayer(World.CharacterId(2));
         o1.Update(0.01f);
         Assert.That(w1.Calls, Is.EqualTo(calls), "flags 1: no preload");
 
