@@ -33,7 +33,6 @@ public sealed partial class NpcTalk
     MovieDialog popupMovie;
     CanvasLayer popupLayer;
     UiModel popupModel;
-    static KeyTable popupKeys;                         // the key setting and defaultkey tables, parsed once
     static readonly HashSet<int> popupOpened = new();    // m_198, for the character below
     static long popupOpenedFor;
     static Dictionary<int, List<int>> fieldQuests;     // QuestDataTable m_240
@@ -79,15 +78,7 @@ public sealed partial class NpcTalk
         if (popupModel != null) return popupModel;
         tables ??= GameTables.Shared(packs, GameOptions.StringLanguage);
         popupModel = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
-        // GetKeyName's game pad icons: feature 0xb5 and GetPadKindName's pad kind
-        bool padFeature = LobbyFeatures.IsEnabledByName(packs, FeatureTable.Names[0xb5 - 1]);
-        popupModel.Keys = popupKeys ??= new KeyTable(packs, GameOptions.StringLanguage)
-        {
-            PadFeature = () => padFeature,
-            PadKind = () => GameOptionHost.DetectPadKind(padFeature),
-            PadStyle = static () => Settings.PadPromptStyle,
-            PadModelOf = static () => Ms2Godot.Movement.PadPoll.Model,
-        };
+        popupModel.Keys = TextTables.PopupKeys.Get(packs, GameOptions.StringLanguage);
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         popupModel.ServerKeys = live?.KeyTable is { Loaded: true } k ? k : UiFixture.NewCharacterKeyTable();
         popupModel.Keys.Apply(popupModel.ServerKeys);

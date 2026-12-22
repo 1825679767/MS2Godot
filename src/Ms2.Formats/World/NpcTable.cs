@@ -352,11 +352,11 @@ public sealed class NpcTable
     /// en, as in the constructor; the table belongs to the PackSet object (compared by reference), so another Data folder has
     /// its own. A caller during the build waits for it (a field enter's prefetch may be building it); a build that throws is
     /// dropped, so the next call builds again instead of throwing the kept exception on every field enter.
-    /// A second language's build never runs in play: the game's string language is set once at startup (GameOptions.Load,
-    /// CGameOption::LoadLanguageOption gameoption.cpp:1821-1849, in use until a restart; nothing in the game sets it again),
-    /// and every game caller asks in it, so the one build is the field load's (FieldContents.Prefetch, the npc spawn) under
-    /// the loading cover. A caller asking another language (the dev check scenes ask en) pays a whole build outside any cover:
-    /// GMS2's npc/ fold alone is about 3 s once the load's collection has freed it.
+    /// A second language's build runs in play only after the player changed the language (ours: GameOptions.SwitchLanguageNow, on
+    /// login and character select; the client's is in use until a restart, CGameOption::LoadLanguageOption gameoption.cpp:1821-1849).
+    /// Every game caller asks in the string language, so that build is the next field load's (FieldContents.Prefetch, the npc
+    /// spawn) under the loading cover. A caller asking another language (the dev check scenes ask en) pays a whole build outside
+    /// any cover: GMS2's npc/ fold alone is about 3 s once the load's collection has freed it.
     /// </summary>
     public static NpcTable For(PackSet packs, string language = null)
     {

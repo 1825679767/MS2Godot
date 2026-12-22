@@ -34,7 +34,9 @@ public partial class HudScene
             GameOptions.SaveCharacterSettings();
         }
     }
-    static QuestNavigationMap questNavigationMap;      // CQuestNavigationMap's trace table, built once per run
+    // CQuestNavigationMap's trace table, built once per quest table (one per string language) and gone with it
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestTable, QuestNavigationMap> questNavigationMaps = new();
+    QuestNavigationMap questNavigationMap;             // the one over questTable
     readonly Dictionary<int, World.FieldNpcs.Placed> questNavigationNpcs = new();
     // the field's interact objects by name: their row id and position, read once at open (the entities do not move)
     readonly Dictionary<string, (int RowId, Vec3 Position)> questNavigationProps = new(StringComparer.OrdinalIgnoreCase);
@@ -61,7 +63,7 @@ public partial class HudScene
         questNavigationOpened = true;
         var log = QuestLogSource();
         if (log == null || questTable == null) return;
-        try { questNavigationMap ??= new QuestNavigationMap(questTable, fieldMeta, QuestMapGraph.Shared(assets.Packs).Graph); }
+        try { questNavigationMap ??= questNavigationMaps.GetValue(questTable, t => new QuestNavigationMap(t, fieldMeta, QuestMapGraph.Shared(assets.Packs).Graph)); }
         catch (Exception e) { GD.PushWarning("quest navigation map: " + e.Message); }
         var live = Ms2Godot.Net.LiveSession.Instance;
         int FieldNow() => live?.FieldId is int f and not 0 ? f : fc.FieldId;

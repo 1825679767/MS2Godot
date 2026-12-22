@@ -231,7 +231,6 @@ public partial class LiveSession
     sealed class LiveGuideWorld : GuideWorld
     {
         readonly LiveSession s;
-        QuestTable quests;
 
         public LiveGuideWorld(LiveSession s) => this.s = s;
 
@@ -455,13 +454,17 @@ public partial class LiveSession
         /// <summary>IsQuestActive (questdata.cpp:427): CQuest::IsActive, state 1.</summary>
         public override bool IsQuestActive(int questId) => s.Quests.Get(questId)?.State == 1;
 
+        // the guide reads per tick: the data folder and its pack set are looked up only when the table is not the one held
+        static QuestTable QuestRows() => TextTables.Quests.TryGet(GameOptions.StringLanguage, out var held) ? held
+            : Ms2Godot.World.NpcTalk.ClientQuests(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
+
         /// <summary>IsQuestComplete (questdata.cpp:435): CQuest::IsComplete, the goals met by the progress.</summary>
         public override bool IsQuestComplete(int questId)
         {
             var q = s.Quests.Get(questId);
             if (q == null) return false;
             QuestData data;
-            try { data = (quests ??= Ms2Godot.World.NpcTalk.ClientQuests(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir))).Quest(q.Id); }
+            try { data = QuestRows().Quest(q.Id); }
             catch (Exception e) { GD.Print($"live: quest data unavailable ({e.Message})"); return false; }
             return data != null && QuestRules.IsComplete(data, q.State, q.Progress);
         }

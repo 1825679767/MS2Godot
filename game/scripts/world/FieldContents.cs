@@ -450,7 +450,6 @@ public partial class FieldContents : Node3D
     internal static ClientConstants Constants(PackSet packs) => constantTable ??= Ms2.Ui.FeatureElements.Constants(packs);
     static UiAssets uiAssets;
     internal static UiAssets Ui(PackSet packs) => uiAssets != null && uiAssets.Packs == packs ? uiAssets : uiAssets = UiAssets.Shared(packs);
-    static LoadingTipTable tipTable;
 
     /// <summary>The server's field entry after a portal move: the player stands at the target portal, facing its way, until
     /// the own FieldAddUser comes. The client makes the MyPC there (OnAddUser, scenestategame.cpp:11117-11181), at the
@@ -699,14 +698,9 @@ public partial class FieldContents : Node3D
     {
         try
         {
-            // the tips' words are resolved as the table loads them (no tip uses $script, so no script table is needed)
-            if (tipTable == null)
-            {
-                var text = new GameStrings(packs, GameOptions.StringLanguage);
-                tipTable = new LoadingTipTable(packs, text, new ReservedWords(text, null), Ms2.Ui.LobbyFeatures.LocaleOf(packs));
-            }
+            var tips = TextTables.LoadingTips.Get(packs, GameOptions.StringLanguage);
             // GetRandomTip's CMsTime now(_time64(0)): the PC's clock in the server's zone (loadingdescription.cpp:134-150)
-            return tipTable.Pick(new Random(), Ms2.Net.MsTime.LocalTm(DateTimeOffset.UtcNow.ToUnixTimeSeconds())) ?? "";
+            return tips.Pick(new Random(), Ms2.Net.MsTime.LocalTm(DateTimeOffset.UtcNow.ToUnixTimeSeconds())) ?? "";
         }
         catch { return ""; }
     }
