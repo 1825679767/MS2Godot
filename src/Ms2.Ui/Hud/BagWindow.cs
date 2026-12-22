@@ -40,7 +40,7 @@ public sealed class BagButton
 /// arguments as from the movie. It has no engine reference: the canvas reads it, <see cref="BagWindowHost"/> feeds it.
 /// Every change marks only the parts it touches (<see cref="TakeDirty"/>, <see cref="TakeSlots"/>), so an idle bag draws nothing.
 /// </summary>
-public sealed class BagWindow : IBagWindow
+public sealed class BagWindow : IBagWindow, INativeWindow
 {
     public const double Width = 582, Height = 834;
     public const int Columns = 6, ShownRows = 8, ShownSlots = Columns * ShownRows;
@@ -317,6 +317,7 @@ public sealed class BagWindow : IBagWindow
 
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
     public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
+    public bool Pressing => Pressed.Part != BagPart.None;
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || repeatIn < double.PositiveInfinity;
 
