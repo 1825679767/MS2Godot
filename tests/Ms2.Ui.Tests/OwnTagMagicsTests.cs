@@ -226,4 +226,37 @@ public class OwnTagMagicsTests
         Assert.That(pass.Run(new[] { new TombTarget(77, false, tomb, new Vector3(0, -100, 0), Vector3.Zero) }, found), Is.EqualTo(1));
         Assert.That(hits, Is.EqualTo(1));
     }
+
+    /// <summary>A bounce chain of three (a root and two links) whose targets are gone: the root's end drops the first link, and
+    /// each dropped link the next one, so none stays in the list.</summary>
+    [Test] public void ABounceChainWithoutTargetsLeavesNoLinkBehind([Values(0, 1)] int method)
+    {
+        var m = BounceChain(method, out var owner);
+        Assert.That(m.Count, Is.EqualTo(3));
+        var pass = new TombTagPass();
+        for (int t = 1000; t < 3000; t += 16) m.Tick(t, 0, owner, pass);
+        Assert.That(m.Count, Is.EqualTo(0), "links left in the list");
+        Assert.That(m.AnyDue(3000, 0), Is.False);
+    }
+
+    /// <summary>A link with no start tick yet (m_nStartTick 0, magicdata.cpp:758) has nothing to do: only its root is due.</summary>
+    [Test] public void AWaitingLinkIsNotDue()
+    {
+        var m = BounceChain(0, out _);
+        Assert.That(m.AnyDue(999, 0), Is.False, "before the root's start tick");
+        Assert.That(m.AnyDue(1000, 0), Is.True, "the root");
+    }
+
+    static OwnTagMagics BounceChain(int method, out MagicOwner owner)
+    {
+        var paths = new MagicPathTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><type id=\"5\"><move delayTime=\"0\" spawnTime=\"0\" lifeTime=\"0.1\" destroyTime=\"0\"/></type></ms2>"));
+        var a = new SkillAttackData { MagicPathId = 5, BrokenOffence = 1, AttackMethodType = method };
+        a.Range.Shape = 1; a.Range.Width = 200; a.Range.Distance = 200; a.Range.Height = 200;
+        a.Arrow.BounceCount = 2;
+        var m = new OwnTagMagics();
+        m.Add(null, a, new List<SkillDamageTarget> { new(7, 9, 0, new[] { new SkillDamageLink(8, 10, 1, 0), new SkillDamageLink(9, 11, 2, 0) }) }, 1000, paths);
+        owner = new MagicOwner(Vector3.Zero, 0, true, false, false, Pc: true);
+        return m;
+    }
 }

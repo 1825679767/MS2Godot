@@ -657,12 +657,17 @@ public partial class Player
         if (Mount != null)
         {
             fallStartY = float.NaN;
+            CancelSkillSequence();                                                  // which leaves the ridee's StateSkill (State::vfunc_5)
             Enter(MoveState.Idle);                                                  // spRidee->vfunc_59(1)
         }
         else
         {
             // vfunc_59(5) when not dead (Enter refuses with the dead flag) and not in StateCoupleEmotion (mypc.cpp:2747)
-            if (State != MoveState.CoupleEmotion) Enter(MoveState.Fall);
+            if (State != MoveState.CoupleEmotion)
+            {
+                if (!DeadFlag) CancelSkillSequence();                               // it leaves StateSkill (State::vfunc_5): the own cast ends
+                Enter(MoveState.Fall);
+            }
             fallStartY = float.NaN;                                                 // FUN_141676060(ZERO): m_posC10 = ZERO
         }
         GlobalPosition = new Vector3(pos.X, pos.Z, -pos.Y);                         // field (x, y, z) -> Godot (x, z, -y)

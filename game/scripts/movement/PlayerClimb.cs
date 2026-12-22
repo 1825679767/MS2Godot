@@ -70,6 +70,7 @@ public partial class Player
     {
         if (DeadFlag || !CheckClimb || Mount != null || !SnapToWall()) return false;
         climbSkill = ClimbSkillId; climbEp = 0;
+        CancelSkillSequence();   // vfunc_59 leaves a running StateSkill (its vfunc_5, stateskill.cpp:502-571)
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
         return true;
@@ -105,6 +106,7 @@ public partial class Player
     {
         if (DeadFlag || (!ClimbWallAhead(true) && !ClimbDownEdge(true))) return false;
         climbSkill = skill; climbEp = ep;
+        CancelSkillSequence();   // vfunc_59 leaves a running StateSkill (its vfunc_5, stateskill.cpp:502-571)
         Enter(MoveState.Climb);
         ClimbEnter(ClimbWallAhead(true) ? ClimbSub.TakeUp : ClimbSub.TakeDown);
         return true;

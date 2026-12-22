@@ -578,10 +578,11 @@ public partial class HudScene
     /// StateSkill::vfunc_8 @0x1417e6990 (stateskill.cpp:633-641) each frame while the own sequence runs: FUN_1417eeb10 polls
     /// MyPC::vfunc_104 with bAuto (mypc.cpp:1668), so a key held down (<see cref="PollOwnKey"/>) gives a record each frame as
     /// a press would (<see cref="OwnPress"/>): holding the attack key queues the basic attack again at each window, and it
-    /// chains at "selfcombo" or the end. A press this frame went its way already (<see cref="CastKeys"/>). The same key and
-    /// skill as the queued next cast (or as the key's skill the poll queued it for, when the request went to the running
-    /// record's combo output: a held charging key), or one refused in the same window, is not asked again, so a held key
-    /// costs 0 B/frame (the client makes a record per frame; the outcome is the same).
+    /// chains at "selfcombo" or the end. A press this frame went its way already (<see cref="CastKeys"/>). The client makes a
+    /// record per frame; here the request is settled without one (<see cref="PeekKey"/>) and a record is made only when it comes
+    /// to something else than the queued next cast or than the refusal in the same window (<see cref="HeldAsk"/>): a held key
+    /// casts once its sp, ep, hp, silence, cooldown or fall no longer refuses it, and its skill takes the place of the normal
+    /// attack queued for it. 0 B/frame while nothing changes.
     /// </summary>
     void PollOwnPress()
     {
@@ -608,7 +609,11 @@ public partial class HudScene
             if (picked)
             {
                 if (cr == null) OwnAutoPress();
-                else if (cr != ownQueued && (!OwnSkillStateRuns() || !OwnPress(cr, false))) RefusePoll(0, cr.Skill, cw);
+                else if (cr != ownQueued)
+                {
+                    if (!OwnSkillStateRuns() || !OwnPress(cr, false)) ownAsk.Refuse(0, compactAsked, ownCast, cw, compactAskedAs, false);
+                    else ownAsk.Queue(cr, compactAskedAs);
+                }
                 return;
             }
         }
@@ -621,24 +626,57 @@ public partial class HudScene
         if (dik == 0) { OwnAutoPress(); return; }
         var s = OwnKeySkill(dik);
         if (s == null) { OwnAutoPress(); return; }
-        // the request lands on the running record's combo output (CreateSkillRecord's FUN_141764be0), so the queued record of a
-        // held charging key is another skill than the key's: the key's skill it was polled for is kept beside it
-        if (ownNext != null && ownNext.Key == dik && ((object)ownNext.Skill == s || (ownNext == ownNextFromPoll && (object)ownNextPollSkill == s))) return;
+        var o = PeekKey(dik);
         var w = OwnPressWindow();
-        if (PollRefused(dik, s, w)) { if (pollRefusedNoRecord) OwnAutoPress(); return; }
+        switch (ownAsk.Next(dik, s, ownCast, w, ownNext, o))
+        {
+            case HeldAsk.Step.Keep: return;
+            case HeldAsk.Step.Auto: OwnAutoPress(); return;
+        }
         KeyRequest(dik, out var r);
         if (r == null)
         {
-            RefusePoll(dik, s, w);
-            pollRefusedNoRecord = true;
+            ownAsk.Refuse(dik, s, ownCast, w, o, true);
             OwnAutoPress();
             return;
         }
-        if (!OwnSkillStateRuns() || !OwnPress(r, false)) RefusePoll(dik, s, w);
-        else { ownNextFromPoll = r; ownNextPollSkill = s; }
+        if (!OwnSkillStateRuns() || !OwnPress(r, false)) ownAsk.Refuse(dik, s, ownCast, w, o, false);
+        else ownAsk.Queue(r, o);
     }
-    CastRecord ownNextFromPoll;                     // the last record the poll queued (m_spNext then) and its key's skill
-    SkillData ownNextPollSkill;
+
+    readonly HeldAsk ownAsk = new();                // the held key's (and the compact pick's) last request in the skill state
+    WeaponAction peekHeld;
+    SlotWorld peekWorld;
+    Func<int, int> peekNormalAttack;
+    Func<int, long> peekSlotItemUid, peekKeyItemUid;
+
+    /// <summary>What <see cref="KeyRequest"/>'s key pick comes to now, with no record, no aim and no notice. 0 B.</summary>
+    SkillCast.Outcome PeekKey(int dik)
+    {
+        if (hudModel?.Keys is not { } keys || CubeModeHoldsPick() || player is not { PollsSkills: true }) return default;
+        var w = OwnPollWorld();
+        peekSlotItemUid ??= i => playerInfo?.SlotItemUid(i, ownPollWorld) ?? 0;
+        int id = QuickSlotEdit.KeyItemSkill(w, keys.GetQuickSlotItemUidByKey(dik, playerInfo != null ? peekSlotItemUid : null), out bool refused);
+        if (refused) return default;
+        if (id == 0) id = OwnKeySkillId(dik);
+        return id == 0 ? default : PeekOwn(w, (uint)id, ownPollHeld, dik);
+    }
+
+    /// <summary>What <see cref="RequestOwn"/> comes to now, with no record, no aim and no notice. 0 B.</summary>
+    SkillCast.Outcome PeekOwn(SlotWorld w, uint skillId, WeaponAction held, int key)
+    {
+        if (player == null || Net.LiveSession.Instance is { TaxiHoldsSkill: true }) return default;
+        var d = w.Tables.GetSkillData(skillId);
+        slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
+        if (d?.GetLevelData(w.Jobs?.SkillLevel(skillId) ?? 1) != null && heldKeys.HeldTooLong(d, key, (uint)Net.LiveSession.CastTick(),
+                (uint)slotConstants.Int("KeyIsDownSkill_MaxDurationTick", 30000))) return default;
+        FillCastWorld(w, player, OwnSkillStateRuns());
+        peekWorld = w; peekHeld = held;
+        peekNormalAttack ??= _ => SkillCast.NormalAttackSkillId(peekHeld, weaponActions, peekWorld.RightHandSkill);
+        peekKeyItemUid ??= k => hudModel?.Keys?.GetQuickSlotItemUidByKey(k, playerInfo != null ? peekSlotItemUid : null) ?? 0;
+        castItemAtLevel ??= uid => Net.LiveSession.Instance?.ItemAtOwnLevel(uid);
+        return ownAsk.Peek(w, castWorld, skillId, key, player.PollsSequenceSkills, peekNormalAttack, peekKeyItemUid, castItemAtLevel);
+    }
 
     readonly HeldKeyPoll heldKeys = new();          // MyPC m_map17c0, m_n15ec / m_n15f0
     readonly System.Collections.Generic.List<int> boundKeys = new();
@@ -659,21 +697,6 @@ public partial class HudScene
 
     SlotWorld ownPollWorld;                         // the poll's world for the keys' skills, taken once per state
     WeaponAction ownPollHeld;
-    // the last polled key the request or MayFollow refused, with the state and window it was refused in
-    int pollRefusedKey;
-    SkillData pollRefusedSkill;
-    CastRecord pollRefusedIn;
-    SkillFollow.Window pollRefusedWindow;
-
-    bool PollRefused(int dik, SkillData s, in SkillFollow.Window w) =>
-        pollRefusedKey == dik && (object)pollRefusedSkill == s && (object)pollRefusedIn == ownCast && pollRefusedWindow.Same(w);
-
-    void RefusePoll(int dik, SkillData s, in SkillFollow.Window w)
-    {
-        pollRefusedKey = dik; pollRefusedSkill = s; pollRefusedIn = ownCast; pollRefusedWindow = w; pollRefusedNoRecord = false;
-    }
-
-    bool pollRefusedNoRecord;                      // the refused poll made no record (vfunc_104 null: the auto change goes)
 
     /// <summary>The poll's world for the keys' skills (QuickSlotWorld), taken once per state. The level, hp, sp, ep and their
     /// maxima, meso, ride and the buffs' skill mask are read again each call (the auto change's CreateSkillRecord checks them,
@@ -913,7 +936,7 @@ public partial class HudScene
 
     /// <summary>vfunc_104(1, 1, 1) at the end step: this frame's press, else the key held (<see cref="PollOwnKey"/>); the queued
     /// cooling record for its own key and skill, but not a continue round queued at the loopend (a new record replaces it);
-    /// null for none or a key refused before in this state.</summary>
+    /// null for none or a key still refused (<see cref="HeldAsk"/>).</summary>
     CastRecord OwnEndPoll()
     {
         if (framePressFrame != Engine.GetProcessFrames())
@@ -928,10 +951,12 @@ public partial class HudScene
         if (s == null) return null;
         // a continue round queued at the loopend (Charged) is not the key's cast: MyPC::vfunc_104 (mypc.cpp:1668-1729) builds a
         // new record each call and vfunc_102 queues it in the round's place (SetChargeRecord, :1152-1166)
-        if (ownQueued != null && ownQueued.Key == dik && (object)ownQueued.Skill == s && !ownQueued.Charged) return ownQueued;
-        if (PollRefused(dik, s, ownWindow)) return null;
+        var o = PeekKey(dik);
+        if (ownQueued != null && ownQueued.Key == dik && !ownQueued.Charged && ownAsk.Keeps(ownQueued, o)) return ownQueued;
+        if (ownAsk.IsRefused(dik, s, ownCast, ownWindow, o)) return null;
         KeyRequest(dik, out var r);
-        if (r == null) RefusePoll(dik, s, ownWindow);
+        if (r == null) ownAsk.Refuse(dik, s, ownCast, ownWindow, o, true);
+        else ownAsk.Queue(r, o);
         return r;
     }
 
@@ -1029,19 +1054,31 @@ public partial class HudScene
     /// StateSkill::FUN_1417eeb10 (stateskill.cpp:2996-3016) with bChain for a record attached to an actor: FUN_1417f0230
     /// (<see cref="HoldAttackNext"/>) after the key poll's FUN_1417eeb10(false) (<see cref="PollOwnKeys"/>), the auto change (<see cref="OwnAutoPress"/>) without a record,
     /// then FUN_1417eed70 (<see cref="OwnPress"/>). The client makes a record each frame the key is held; here a queued hold
-    /// attack is not made again, and a record refused (or not made) in the same state and window is not asked again until the
-    /// window changes, so a held key costs 0 B/frame (the outcome is the same). <paramref name="chainOpen"/> is
-    /// <see cref="HoldAttackChainOpen"/> this frame.
+    /// attack is not made again, and one refused (or not made) is asked again when the state, the window or what its request
+    /// comes to (<see cref="HeldAsk.PeekRecord"/>) changes, so a held key costs 0 B/frame while nothing does.
+    /// <paramref name="chainOpen"/> is <see cref="HoldAttackChainOpen"/> this frame.
     /// </summary>
     void PollHoldAttack(CastRecord running, bool chainOpen)
     {
         if (ownNext is { Attached: true }) return;
         var w = OwnPressWindow();
-        if ((object)holdRefusedIn == running && holdRefusedWindow.Same(w)) { if (holdRefusedNoRecord) OwnAutoPress(); return; }
         if (!chainOpen) { OwnAutoPress(); return; }
+        var o = PeekHoldAttack();
+        if (holdAsk.IsRefused(0, null, running, w, o)) { if (holdAsk.NoRecord) OwnAutoPress(); return; }
         var r = HoldAttackRecord(running.AttachId, running.AttachNode);
-        if (r == null) { RefuseHoldAttack(running, w, true); OwnAutoPress(); return; }
-        if (!OwnPress(r, false)) RefuseHoldAttack(running, w, false);
+        if (r == null) { holdAsk.Refuse(0, null, running, w, o, true); OwnAutoPress(); return; }
+        if (!OwnPress(r, false)) holdAsk.Refuse(0, null, running, w, o, false);
+    }
+
+    readonly HeldAsk holdAsk = new();               // the hold attack's last request (FUN_1417f0230)
+
+    /// <summary>What <see cref="HoldAttackRecord"/> comes to now, without the record. 0 B.</summary>
+    SkillCast.Outcome PeekHoldAttack()
+    {
+        var w = OwnPollWorld();
+        if (w.Tables.Skills.GetSkillLevelData((uint)hudModel.Tables.HoldAttackSkillId, 1) is not { } row) return default;
+        FillCastWorld(w, player, false);
+        return holdAsk.PeekRecord(w, castWorld, row);
     }
 
     /// <summary><see cref="HoldAttackNext"/>'s test without the record.</summary>
@@ -1052,15 +1089,6 @@ public partial class HudScene
         return HoldAttack.ChainAllowed(hudModel.IsFeatureEnabled(HoldAttack.Feature), live?.AttackKeyHeld ?? false, live?.Me.User?.JobCode ?? 0,
             true, t.Kind != Ms2.Net.Replay.HoldKind.None, t.Kind == Ms2.Net.Replay.HoldKind.Npc);
     }
-
-    void RefuseHoldAttack(CastRecord running, in SkillFollow.Window w, bool noRecord)
-    {
-        holdRefusedIn = running; holdRefusedWindow = w; holdRefusedNoRecord = noRecord;
-    }
-
-    CastRecord holdRefusedIn;                       // the attached state and window a hold attack record was refused in
-    SkillFollow.Window holdRefusedWindow;
-    bool holdRefusedNoRecord;
 
     /// <summary>The own skill state's exit to another state than a skill state (vfunc_5, stateskill.cpp:515-565): the exit
     /// (<see cref="ExitOwnSkillState"/>) and the charge tick cleared (:564-565, n != 0x10; <see cref="SkillLoop.LeaveSkillState"/>).</summary>

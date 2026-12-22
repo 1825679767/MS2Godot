@@ -34,6 +34,7 @@ public partial class Player
     {
         if (DeadFlag) return;
         if (State == MoveState.TriggerFollowNpc && followNpc == npcObjectId) return;
+        CancelSkillSequence();                              // the vfunc_59 leaves StateSkill (State::vfunc_5): the own cast ends
         Enter(MoveState.TriggerFollowNpc);
         if (State != MoveState.TriggerFollowNpc) return;
         HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.TriggerFollowNpc);

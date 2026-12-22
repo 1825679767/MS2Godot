@@ -417,6 +417,41 @@ public static class SkillCast
     public static Result Request(SlotWorld w, CastWorld c, CastRequest req, Func<int, int> normalAttack, Func<int, long> keyItemUid = null,
         Func<long, bool?> itemAtLevel = null)
     {
+        var o = Settle(w, c, req, normalAttack, keyItemUid, itemAtLevel);
+        if (o.Level == null) return new(null, o.Why, o.Notice);
+        var rec = Build(c, req, o.Level);
+        rec.Origin = o.Origin;
+        return new(rec, 0, null);
+    }
+
+    /// <summary>What a request comes to before its record is made: the level row the record would take (null = refused, with the
+    /// reason or notice), the asked skill of a normal attack fallback and the key's item.</summary>
+    public readonly struct Outcome
+    {
+        public readonly SkillLevelData Level;
+        public readonly int Why;
+        public readonly string Notice;
+        public readonly uint Origin;
+        public readonly long ItemUid;
+
+        public Outcome(SkillLevelData level, int why, string notice, uint origin = 0, long itemUid = 0)
+        {
+            Level = level; Why = why; Notice = notice; Origin = origin; ItemUid = itemUid;
+        }
+
+        public bool Same(in Outcome o) =>
+            (object)Level == o.Level && Why == o.Why && Notice == o.Notice && Origin == o.Origin && ItemUid == o.ItemUid;
+
+        /// <summary>The record <paramref name="r"/> is what this request would make.</summary>
+        public bool Gives(CastRecord r) =>
+            Level != null && r != null && (object)Level == r.Level && Origin == r.Origin && ItemUid == r.ItemUid;
+    }
+
+    /// <summary>CSkillSystem::FUN_141764e30's checks (<see cref="Request"/>) without the record and its aim: the request takes
+    /// the item, skill and level it lands on. 0 B.</summary>
+    public static Outcome Settle(SlotWorld w, CastWorld c, CastRequest req, Func<int, int> normalAttack, Func<int, long> keyItemUid = null,
+        Func<long, bool?> itemAtLevel = null)
+    {
         if (w.Jobs == null || !w.Jobs.IsLearned(req.SkillId)) return new(null, 0, CastNotice.NotLearntKey);
         if (keyItemUid?.Invoke(req.Key) is long uid && uid != 0)
         {
@@ -427,8 +462,8 @@ public static class SkillCast
             }
             req.ItemUid = uid;
         }
-        var r = CreateRecord(w, c, req);
-        if (r.Record != null) return r;
+        var r = SettleRecord(w, c, req);
+        if (r.Level != null) return r;
         var level = CastGate.LevelData(w, req.SkillId);
         if (level == null) return r;
         var skill = level.Skill;
@@ -448,9 +483,8 @@ public static class SkillCast
         req.SkillId = def;
         req.Level = defLevel.Level;
         req.HasSequence = defLevel.HasSequenceName;
-        var d = CreateRecord(w, c, req);
-        if (d.Record != null) d.Record.Origin = origin;
-        return d;
+        var d = SettleRecord(w, c, req);
+        return d.Level != null ? new(d.Level, 0, null, origin, req.ItemUid) : d;
     }
 
     /// <summary>
@@ -536,12 +570,24 @@ public static class SkillCast
     /// </summary>
     public static Result CreateRecord(SlotWorld w, CastWorld c, CastRequest req)
     {
+        var o = SettleRecord(w, c, req);
+        return o.Level == null ? new(null, o.Why, null) : new(Build(c, req, o.Level), 0, null);
+    }
+
+    /// <summary><see cref="CreateRecord"/>'s level and check without the record; the request takes the level's skill. 0 B.</summary>
+    public static Outcome SettleRecord(SlotWorld w, CastWorld c, CastRequest req)
+    {
         var level = ResolveLevel(w, c, req.SkillId, req.Level, req.HasSequence);
         if (level == null) return new(null, 0, null);
         int why = Check(w, c, level, req);
         if (why != 0) return new(null, why, null);
         req.SkillId = level.Skill.Id;
         req.Level = level.Level;
+        return new(level, 0, null, 0, req.ItemUid);
+    }
+
+    static CastRecord Build(CastWorld c, CastRequest req, SkillLevelData level)
+    {
         var rec = new CastRecord
         {
             Skill = level.Skill, Level = level, Tick = req.Tick, SendTick = req.Tick, CastId = req.CastId, Motion = req.Motion,
@@ -549,7 +595,7 @@ public static class SkillCast
             Flag = req.Flag, HasSequence = req.HasSequence, Key = req.Key, ItemUid = req.ItemUid,
         };
         if (!req.NoAim) c.Aim(rec);
-        return new(rec, 0, null);
+        return rec;
     }
 
     /// <summary>
