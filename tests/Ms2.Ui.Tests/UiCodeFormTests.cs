@@ -21,15 +21,18 @@ namespace Ms2.Ui.Tests;
 public class UiCodeFormTests
 {
     const int RecordedVersion = 7;
-    const string RecordedCodeHash = "02a481f6984c5140";
+    const string RecordedCodeHash = "e5bc11d8f495dd13";
     const string RecordedSurfaceHash = "1bd0ab99a0996cfe";
 
-    const string GeneratorFile = "src/Ms2.UiGen/UiGenerator.cs";
-    const string TranslatorFile = "src/Ms2.Swf/Abc/Translator.cs";
+    const string GeneratorFolder = "src/Ms2.UiGen", GeneratorFile = GeneratorFolder + "/UiGenerator.cs", GeneratorProject = GeneratorFolder + "/Ms2.UiGen.csproj";
+    const string AbcFolder = "src/Ms2.Swf/Abc", TranslatorFile = AbcFolder + "/Translator.cs";
 
-    /// <summary>What the generated text comes from: the translator, the reader of the ABC it translates and the file layout around the bodies.</summary>
-    static readonly string[] CodeFiles =
-        { GeneratorFile, TranslatorFile, "src/Ms2.Swf/Abc/AbcFile.cs", "src/Ms2.Swf/Abc/Disasm.cs" };
+    /// <summary>The one file of the ABC folder no generated text comes from (<see cref="TheHashedCodeStandsAlone"/>).</summary>
+    const string Decompiler = AbcFolder + "/Decompiler.cs";
+
+    /// <summary>What the generated text comes from: the translator, the reader of the ABC it translates and the file layout around
+    /// the bodies. Every file of the two folders but the decompiler, so a new one is hashed too.</summary>
+    static List<string> CodeFiles() => FormGuard.Files(GeneratorFolder).Concat(FormGuard.Files(AbcFolder)).Where(f => f != Decompiler).ToList();
 
     static int Next => UiGenerator.Version == RecordedVersion ? RecordedVersion + 1 : UiGenerator.Version;
 
@@ -43,17 +46,35 @@ public class UiCodeFormTests
     public void GeneratorCodeIsHashedAtItsVersion()
     {
         // the version's own number is left out, so the hash of an edit is the same before and after its bump
-        var text = string.Concat(CodeFiles.Select(f => f + "\n" + FormGuard.Read(f) + "\n--\n"));
+        var files = CodeFiles();
+        var text = string.Concat(files.Select(f => f + "\n" + FormGuard.Read(f) + "\n--\n"));
         var version = new Regex(@"public const int Version = \d+;");
         Assert.That(version.Matches(text), Has.Count.EqualTo(1), "UiGenerator.Version not found once");
-        var hash = FormGuard.Hash(version.Replace(text, "public const int Version = N;"));
+        // the compiler makes the kept file too: the version of its package is hashed with the sources
+        var compiler = Regex.Match(FormGuard.Read(GeneratorProject), @"<PackageReference Include=""Microsoft\.CodeAnalysis\.CSharp"" Version=""[^""]+""");
+        Assert.That(compiler.Success, $"the C# compiler's package not found in {GeneratorProject}");
+        var hash = FormGuard.Hash(version.Replace(text, "public const int Version = N;") + compiler.Value);
 
         Assert.That(UiGenerator.Version, Is.GreaterThanOrEqualTo(RecordedVersion), "UiGenerator.Version went down");
         Assert.That(hash == RecordedCodeHash && UiGenerator.Version == RecordedVersion, Is.True,
             $"The UI code generator changed: hash {hash} at UiGenerator.Version {UiGenerator.Version}, recorded hash {RecordedCodeHash} at Version " +
-            $"{RecordedVersion} (hashed: {string.Join(", ", CodeFiles.Select(Path.GetFileName))}). " +
-            Choice("the edit changes the generated C# of some movie, or the order ConstOperands gives",
+            $"{RecordedVersion} (hashed: {string.Join(", ", files.Select(Path.GetFileName))} and the C# compiler's package version). " +
+            Choice("the edit changes the generated C# of some movie, the order ConstOperands gives, or what the compiler makes of it",
                    "the generated C# stays the same (a comment, a rename, a speed-up, the statistics, the references)", nameof(RecordedCodeHash), hash));
+    }
+
+    /// <summary>The hashed ABC files name no type of another file of Ms2.Swf, so none the generated text comes from is missing.</summary>
+    [Test]
+    public void TheHashedCodeStandsAlone()
+    {
+        static string Code(string f) => Regex.Replace(FormGuard.Read(f), @"//.*", "");
+        var files = CodeFiles();
+        foreach (var name in new[] { "Translator", "Disasm", "AbcFile" }) Assert.That(files, Does.Contain($"{AbcFolder}/{name}.cs"));
+        var code = string.Concat(files.Where(f => f.StartsWith(AbcFolder, StringComparison.Ordinal)).Select(Code));
+        foreach (var f in FormGuard.Files("src/Ms2.Swf").Where(f => !files.Contains(f)))
+            foreach (Match t in Regex.Matches(Code(f), @"^(?:(?:public|internal|static|sealed|abstract|readonly|ref|partial)\s+)*(?:class|struct|record|enum|interface)\s+(\w+)", RegexOptions.Multiline))
+                Assert.That(Regex.IsMatch(code, @"\b" + t.Groups[1].Value + @"\b"), Is.False,
+                    $"the UI code generator names {t.Groups[1].Value} of {f}: hash that file too and record the new hash");
     }
 
     [Test]
