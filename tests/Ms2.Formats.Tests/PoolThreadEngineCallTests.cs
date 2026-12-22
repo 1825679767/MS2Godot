@@ -310,6 +310,10 @@ public class PoolThreadEngineCallTests
             "engine), and the check waits for it before it goes on"),
         new("tests/OptionsThreadsCheck.cs", "new Thread(() =>", null,
             "the options-threads check scene: reads the options from 8 threads on purpose and joins them before it quits"),
+        new("tests/FieldMaterialFormCheck.cs", "GC.WaitForPendingFinalizers()", null,
+            "the field material list check: the worker only collects and waits for the finalizers, so that unused material copies are " +
+            "destroyed off the main thread while the main thread goes through the list (the case it checks); the scene waits for the " +
+            "task in every round"),
     };
 
     static readonly Regex Entry = new(
