@@ -899,6 +899,8 @@ public sealed class RemotePcStates
     bool castInLoop;   // m_b117: inside the loop (a "loopstart" passed, no "loopend" since or a next round's)
     IReadOnlyDictionary<string, string> castTags;   // the motion's m_mapTagEffects
     readonly SkillTagEffects.Handles castTagIds = new();   // the record's m_map138
+    object castEffectScope;                                 // the effect layer they were kept in (StateEffectScope)
+    void CastEffectKept() => castEffectScope = StateEffectScope?.Invoke();
     bool castNotKeepEffect, nextNotKeepEffect;   // the running record's skill's notKeepEffect; the next cast's
     SkillTagEffects.MotionEffects castEffects, nextEffects;   // the running record's motion's effect files; the next cast's
     float castLoopStart; double castLoopMs;
@@ -1367,7 +1369,10 @@ public sealed class RemotePcStates
         ChangeState(StateSkill, 0, true);
         // AnimActivated (:750-761) once the new record's sequence is the target: m_n84 is 0 for a new record
         if (Cur == StateSkill && castTagIds.Motion == 0 && !string.IsNullOrEmpty(castEffects.Motion))
+        {
             castTagIds.Motion = KeepEffect?.Invoke(castEffects.Motion) ?? 0;
+            CastEffectKept();
+        }
     }
 
     /// <summary>
@@ -1419,12 +1424,16 @@ public sealed class RemotePcStates
         if (Cur != StateSkill) return;
         if (castTags != null && castTags.TryGetValue(key, out var fx) && SkillTagEffects.Plays(pc.CastKeyTime(key), castInLoop,
                 false, castLoop, CastKeyOrLength("loopstart"), CastKeyOrLength("loopend"), CastKeyOrLength("charging_attack")))
+        {
             castTagIds.Set(key, TagEffect?.Invoke(key, fx) ?? 0);   // the record's m_n9c stays 0 for this PC
+            CastEffectKept();
+        }
         if (SkillTagEffects.IsEventSoundKey(key)) EventSound?.Invoke(key);   // :834-841, the PC's event voice
         if (key == "loopstart") castInLoop = true;   // :844, before the m_bLoop test
         if (key == "loopstart" && !castLoop)
         {
             castTagIds.LoopStart(castEffects.Loop, KeepEffect, StopEffect);   // :846-859, the record's loop effect
+            CastEffectKept();
             castLoopStart = time;
             castLoopEnded = false;
             castLoopMs = 0;
@@ -1479,7 +1488,7 @@ public sealed class RemotePcStates
         }
         switch (SkillTagEffects.LoopKeepKey(key))   // :1039-1045
         {
-            case 1: castTagIds.StartLoopKeep(castEffects.LoopKeep, KeepEffect); break;
+            case 1: castTagIds.StartLoopKeep(castEffects.LoopKeep, KeepEffect); CastEffectKept(); break;
             case 2: castTagIds.EndLoopKeep(castEffects.LoopEnd, StopEffect, InsertEffect); break;
         }
     }
@@ -1825,8 +1834,20 @@ public sealed class RemotePcStates
 
     /// <summary>The PC's teardown: State's destructor (state.h:104, the dtor beside slots 4/5) runs FUN_1417b9310, so the
     /// kept state effects of a PC that leaves the field (or is added again) in an emotion state stop with it; and
-    /// StateGlide's (stateglide.cpp:99-106) stops its m_nEffect when set, so a PC freed mid-glide stops its glide effect.</summary>
-    public void FreeStateEffects() { StopStateEffects(); StopGlideEffect(); }
+    /// StateGlide's (stateglide.cpp:99-106) stops its m_nEffect when set, so a PC freed mid-glide stops its glide effect.
+    /// StateSkill's (~StateSkill @0x1417e5210, stateskill.cpp:354-367) runs StopRecordEffects (@0x1417f1060, :2296-2310): a PC
+    /// (or ridee) freed in a cast stops the record's motion, loop and tag effects at once, with no end effect and nothing
+    /// released. Its loop keep effect, which only the state's exit stops (:567), goes with them here: it is kept on the body
+    /// that is freed.</summary>
+    public void FreeStateEffects() { StopStateEffects(); StopGlideEffect(); FreeCastEffects(); }
+
+    void FreeCastEffects()
+    {
+        if (castTagIds.Count == 0) return;
+        bool here = ReferenceEquals(castEffectScope, StateEffectScope?.Invoke());
+        castTagIds.End(true, here ? StopEffect : null, null);
+        castEffectScope = null;
+    }
 
     /// <summary>State::FUN_1417b92a0 (@0x1417b92a0, state.cpp:934-939): the kept state effects stop, then the current state's
     /// (vfunc_1) effects of StateEffectMgr are kept.</summary>

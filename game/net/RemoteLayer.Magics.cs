@@ -346,7 +346,11 @@ public sealed partial class RemoteLayer
     /// ridee.cpp:539-545), and no event voice plays (TextKeyEvent's DynamicCast&lt;PC&gt; of the mount is null,
     /// stateskill.cpp:834-836).
     /// </summary>
-    void HookRideeSkill(Remote r, RemotePc ridee) => HookSkillState(r, ridee.States, ridee, ridee.Visual);
+    void HookRideeSkill(Remote r, RemotePc ridee)
+    {
+        HookSkillState(r, ridee.States, ridee, ridee.Visual);
+        ridee.States.StateEffectScope = () => KeptEffectScope;   // the layer its cast's effects are kept in (FreeStateEffects)
+    }
 
     string dashEffect;   // GetCommonResource()->m_strDashEffect, read once
     string talkSuccessEffect, talkFailEffect;   // GetCommonResource() +0x290 / +0x298, read once

@@ -2807,6 +2807,49 @@ public class RemotePcStatesTests {
         Assert.That(b.StateEffectIds, Is.Empty);
     }
 
+    [Test] public void APcFreedInACastStopsItsCastEffectsOnlyInTheFieldTheyWereKeptIn() {
+        // ~StateSkill (@0x1417e5210, stateskill.cpp:354-367) runs StopRecordEffects: the motion, loop and tag effects stop at
+        // once, nothing is released and no end effect plays; the loop keep effect goes with the body
+        object layer = new object();
+        var log = new List<string>();
+        RemotePcStates InACast()
+        {
+            var sm = new RemotePcStates(new Body());
+            int next = 100;
+            sm.TagEffect = (_, _) => next++;
+            sm.KeepEffect = _ => next++;
+            sm.InsertEffect = fx => log.Add("insert " + fx);
+            sm.StopEffect = id => log.Add("stop " + id);
+            sm.ReleaseEffect = id => log.Add("release " + id);
+            sm.StateEffectScope = () => layer;
+            sm.Spawn(); Run(sm, 0.5f);
+            sm.Cast(10100281, false, Vector3.Zero, 0f, tagEffects: new Dictionary<string, string> { ["Hit_01"] = "tag.xml" },
+                effects: new SkillTagEffects.MotionEffects("motion.xml", "loop.xml", "end.xml", "keep.xml", "keepend.xml"));
+            sm.CastTextKey("Hit_01", 0.1f);
+            sm.CastTextKey("loopstart", 0.2f);
+            sm.CastTextKey("startLoopKeepEffect", 0.3f);
+            Assert.That(log, Is.Empty);
+            Assert.That(next, Is.EqualTo(104), "the motion, tag, loop and loop keep effects are kept");
+            return sm;
+        }
+        var a = InACast();
+        a.FreeStateEffects();
+        Assert.That(log, Is.EquivalentTo(new[] { "stop 100", "stop 101", "stop 102", "stop 103" }), "each kept id stops once");
+        a.FreeStateEffects();
+        Assert.That(log, Has.Count.EqualTo(4), "a second call has nothing left to stop");
+        log.Clear();
+        var b = InACast();
+        layer = new object();
+        b.FreeStateEffects();
+        Assert.That(log, Is.Empty, "the field changed first: the ids name other effects in the new layer");
+        var c = InACast();
+        c.CastSequenceEnded();
+        Assert.That(log, Is.Not.Empty, "the cast's own end ends them");
+        log.Clear();
+        c.FreeStateEffects();
+        Assert.That(log, Is.Empty, "freed out of a cast: nothing is kept any more");
+    }
+
     [Test] public void AnEmotionRecordPlaysTheAnimThenTheIdleAnimAndItsBoreSubs() {
         // the record's m_n64 is StateEmotionData's emotion (vfunc_2); StateEmotion::vfunc_4 plays the face, the offsets and
         // the anim forced; its EndOfSequence goes to StateEmotionIdle (no face rest between), whose vfunc_9 plays the sub's
