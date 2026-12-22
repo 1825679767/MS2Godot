@@ -298,10 +298,11 @@ frees those of the frame before.
 | Engine | separate | safe |
 |---|---|---|
 | Official 4.7.2 | 2 of 3 runs hang | |
+| 4.8-stable without patches | 4 of 4 fail (3 crashes, 1 hang) | 0 of 1 fails |
 | 4.8-stable, 0001-0039 | 12 of 12 runs fail (8 crashes, 4 hangs) | 0 of 3 fail |
 | 4.8-stable, 0001-0040 | 0 of 8 fail (52,000 to 97,000 shaders each) | 0 of 1 fails |
 
-The runs were made one at a time on a machine under other load. The two 4.8 rows were in part run in turns, on two builds
+The runs were made one at a time on a machine under other load. The two patched 4.8 rows were in part run in turns, on two builds
 with the same flags that differ only in this patch. In a debugger, one hang showed the render thread waiting on the
 version's mutex in `version_free()`, and four aborts were in the lock of that mutex, on either thread. The memory of
 the process stayed at 0.7 to 1.2 GB, so these are not failures from a lack of memory.
