@@ -52,12 +52,29 @@ public class MagicTargetKeepEffectTests
     static readonly MagicPathTable Paths =
         new(XDocument.Parse("<ms2><type id=\"600\"><move lifeTime=\"0.2\" destroyTime=\"0.1\"/></type></ms2>"));
 
-    static OwnTagMagics Made(SkillAttackData a, int target)
+    static OwnTagMagics Made(SkillAttackData a, int target, Func<int, bool> hidden = null)
     {
-        var m = new OwnTagMagics();
+        var m = new OwnTagMagics { OwnerHidden = hidden };
         Assert.That(m.Add(null, a, new CastRecord { CastId = 5 }, new List<SkillDamageTarget> { new(7, target, 0, Array.Empty<SkillDamageLink>()) },
             T, Paths, _ => Vector3.Zero, ownerId: 42, objects: Objects), Is.EqualTo(1));
         return m;
+    }
+
+    [Test]
+    public void AnOwnerHiddenAtTheAddHasNoTargetKeepEffectEvenWhenShownLater()
+    {
+        // FUN_141464b40 runs once, from CMagic::Init, and tests COptimizer::FUN_14161ce60 (magicdata.cpp:2145)
+        var attack = Attack("targetKeepEffect=\"Eff/keep.xml\"");
+        bool hide = true;
+        var m = Made(attack, Target, id => hide && id == 42);
+        Assert.That(Keep(m), Is.Empty);
+        hide = false;
+        Assert.That(Keep(m), Is.Empty, "the test is not made again");
+        var shown = Made(attack, Target, id => hide && id == 42);
+        hide = true;
+        Assert.That(Keep(shown), Has.Count.EqualTo(1), "hidden after the Add: the effect stays");
+        hide = true;
+        Assert.That(Keep(Made(attack, Target, id => id == 43)), Has.Count.EqualTo(1), "another owner is hidden");
     }
 
     [Test]

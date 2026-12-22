@@ -193,6 +193,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public long BuddyId;
     /// <summary>HomeBlockManager's list: the home block items (FUN_141a84cb0) and their queries (FUN_141a84130).</summary>
     public HomeBlockBook HomeBlocks = new();
+    /// <summary>A GMS2 session: that client has no home blocks (no packet either way), so their items are left out.</summary>
+    public Func<bool> IsGms2 = () => false;
     /// <summary>m_d8: the home block id the menu was opened with (PopUpMenuForHomeBlock, or FUN_141a7eb60's
     /// HomeBlockManager::FindByAccountId of the character); 0 = none.</summary>
     public long HomeBlockId { get; private set; }
@@ -883,7 +885,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if ((flags & 0x2000) != 0 && kind == 2 && OtherCharacter(id) && InOwnHome() && Registered(GrantFurnishingRights))
             Add(GrantFurnishingRights);                                                                    // AddRequestCubeMenu: FUN_1418fd670
         if ((flags & 0x10) != 0 && kind != 1 && (id != 0 || t.ByName)) AddBlockItems(t.ByName ? Buddies.FindByName(t.Name) : Buddies.FindByAccount(id));         // FUN_141a84860 (:2984)
-        if ((flags & 0x20000) != 0 && kind != 1 && id != 0) AddHomeBlockItems(HomeBlocks?.FindByCharacterId(id));       // FUN_141a84cb0 (:3100)
+        if ((flags & 0x20000) != 0 && kind != 1 && id != 0 && !IsGms2()) AddHomeBlockItems(HomeBlocks?.FindByCharacterId(id));       // FUN_141a84cb0 (:3100)
         if ((flags & 0x400) != 0 && kind == PetTargetKind) Add(ViewPet);                                   // AddRequestPetMenu (:3043)
         if ((flags & 0x800) != 0 && kind == PetTargetKind) Add(UnsummonPet);                               // FUN_141a84a90 (:3050)
         if ((flags & 0x8000) != 0 && kind != 1) Add(CoupleAction);                                         // AddCoupleActionMenu (:3066)

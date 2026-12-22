@@ -181,6 +181,25 @@ public class CommunityTests
         return (q, sent, notices, boxes);
     }
 
+    /// <summary>The GMS2 dialog's OnOk: 3 is the block memo; the home block modes open and ask nothing.</summary>
+    [Test]
+    public void AGms2DialogsThirdModeIsTheBlockMemoAndItHasNoHomeBlocks()
+    {
+        var (q, sent, notices, boxes) = Query(Book(B(6, "Bo", blocked: true)));
+        q.IsGms2 = () => true;
+        int opened = 0;
+        q.OpenRequested += () => opened++;
+        q.OnQuery(0, 4, "Bo", "6");
+        Assert.That(opened, Is.EqualTo(1));
+        q.OnCallback("OnOk", new object[] { 3, "Bo", " spam " });
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.EditMemo(6, "Bo", "spam") }));
+        Assert.That((boxes.Count, notices.Count), Is.EqualTo((0, 0)));
+
+        foreach (int home in new[] { 3, 5 }) q.OnQuery(0, home, "Bo", "6", "9");
+        q.OnQuery(1, 8, "Bo", "6", "9");
+        Assert.That((opened, boxes.Count), Is.EqualTo((1, 0)));
+    }
+
     [Test]
     public void TheRequestChecksTheNameAndTheBookBeforeItIsSent()
     {

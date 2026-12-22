@@ -700,10 +700,10 @@ public sealed partial class RemoteLayer
     void PlayDamageHitEffect(in DamageHitEffect fx, bool danger = false, Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full)
     {
         if (fx.ActorId != 0)
-            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger, opacityGroup);
+            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger, opacityGroup, fx.OwnerHidden);
         else
             combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), ClientBasis(fx.AxisX, fx.AxisY, fx.AxisZ),
-                fx.CasterKind, danger, opacityGroup);
+                fx.CasterKind, danger, opacityGroup, fx.OwnerHidden);
         DamageHitEffectsPlayed++;
         if (FxTrace)
         {
@@ -802,8 +802,7 @@ public sealed partial class RemoteLayer
             bool self = id == Tracker.SelfObjectId;
             float rot = self ? magicPlayer.FacingRotZ : PoseOf(id)?.RotZ ?? 0f;
             var extent = DamageHitEffects.Extent(c, rot);
-            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss, c.PetOfSelf), c.FixedBig,
-                c.Kind == HitKind.Pc && c.Dead);
+            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss, c.PetOfSelf), c.FixedBig);
             return true;
         }
         o = default;

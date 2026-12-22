@@ -125,17 +125,12 @@ public class QuestNavigationPortalsTests
         var (meta, graph) = QuestMapGraph.Shared(packs);
         var nav = new QuestNavigationMap(table, meta, graph);
         var fieldPortals = new Dictionary<int, List<FieldEntity>>();
+        var unread = new UnreadFiles();
         List<FieldEntity> PortalsOf(int field)
         {
             if (fieldPortals.TryGetValue(field, out var l)) return l;
-            l = null;
-            try
-            {
-                var xb = FieldData.FindById(packs, field)?.XBlock;
-                if (xb != null) l = FieldMap.Load(packs, flats, xb).Entities.Where(e => e.HasMixin("Portal")).ToList();
-            }
-            catch (Exception) { }
-            return fieldPortals[field] = l;
+            return fieldPortals[field] = unread.Read("field " + field, () => FieldData.FindById(packs, field)?.XBlock is { } xb
+                ? FieldMap.Load(packs, flats, xb).Entities.Where(e => e.HasMixin("Portal")).ToList() : null);
         }
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         void Count(string k) => counts[k] = counts.GetValueOrDefault(k) + 1;
@@ -180,7 +175,7 @@ public class QuestNavigationPortalsTests
                     continue;
                 }
                 var portals = PortalsOf(from);
-                if (portals == null) { Count("no route: field xblock unreadable"); continue; }
+                if (portals == null) { Count("no route: the field has no xblock"); continue; }
                 have[q.Id] = step.Complete ? Status.Completed : Status.Active;     // QuestMaskStatus.Of of the record
                 var live = new LivePortals(from, masks, null, id => have.GetValueOrDefault(id));
                 live.Attach(portals);
@@ -221,6 +216,7 @@ public class QuestNavigationPortalsTests
         TestContext.WriteLine($"{env}: {targets} targets; " + string.Join("; ", counts.Select(kv => $"{kv.Key} {kv.Value}")));
         TestContext.WriteLine($"{env}: route found now, No Route before ({maskOpened.Count}): " + string.Join(" | ", maskOpened.Take(40)));
         foreach (var r in rows.Take(60)) TestContext.WriteLine($"{env}: {r}");
+        unread.Check();
         Assert.That(targets, Is.GreaterThan(500));
         Assert.That(maskOpened, Is.Not.Empty, "targets the quest masks open");
     }

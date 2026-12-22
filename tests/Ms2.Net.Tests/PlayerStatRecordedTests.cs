@@ -65,4 +65,39 @@ public class PlayerStatRecordedTests {
         Assert.That(s.Values[PlayerStat.Spirit], Is.EqualTo(new long[] { 100, 100, 100 }));
         Assert.That(r.Available, Is.EqualTo(0));
     }
+
+    // kms2 recording: the own pc's stat list, 473 bytes: command 1, count 0xFF, then the 35 rows with their ids and nothing after them.
+    const string KmsCount255 =
+        "91b2310001ff 00100000000f00000010000000 01210000002000000021000000 020f0000000e0000000f000000 " +
+        "03ce000000be000000ce000000 04a9040000000000009d04000000000000a904000000000000 050a0000000a0000000a000000 " +
+        "06b80b0000b80b0000b80b0000 07640000006400000064000000 08020000000200000002000000 09c8000000c8000000c8000000 " +
+        "0a780000007800000078000000 0b0a0000000a0000000a000000 0cf4010000f4010000f4010000 0d640000006400000064000000 " +
+        "0e640000006400000064000000 0f520000005200000052000000 104d0000004d0000004d000000 11450000003500000045000000 " +
+        "12fa000000fa000000fa000000 13320000003200000032000000 14d00000001b000000d0000000 15000000000000000000000000 " +
+        "16640000006400000064000000 17870000007d00000087000000 18050000000400000005000000 19150000000700000015000000 " +
+        "1a080000000700000008000000 1b9f000000000000009f000000 1cf300000000000000f3000000 1d000000000000000000000000 " +
+        "1e000000000000000000000000 1f000000000000000000000000 20640000006400000064000000 21000000000000000000000000 " +
+        "22000000000000000000000000";
+
+    /// <summary>The client sets every row it reads and its read past the end throws to the packet loop (mypc.cpp:1078,
+    /// networkservice.cpp:571): the 35 rows are the pc's, for the own reader and for another player's.</summary>
+    [Test] public void KmsCount255KeepsTheRowsBeforeTheEnd() {
+        var b = Convert.FromHexString(KmsCount255.Replace(" ", ""));
+        Assert.That((b.Length, b[4], b[5]), Is.EqualTo((473, (byte) 1, (byte) 0xFF)));
+        foreach (var (id, values) in new[] { Own(PlayerStat.Read(new ByteReader(b))), Other(PcStat.Read(new ByteReader(b))) }) {
+            Assert.That(id, Is.EqualTo(3256977));
+            Assert.That(values.Keys, Is.EqualTo(Enumerable.Range(0, PlayerStat.Total).Select(i => (byte) i)));
+            Assert.That(values[PlayerStat.Health], Is.EqualTo(new long[] { 1193, 1181, 1193 }));
+            Assert.That(values[PcStat.MovementSpeed], Is.EqualTo(new long[] { 100, 100, 100 }));
+        }
+        static (int, IReadOnlyDictionary<byte, long[]>) Own(PlayerStat s) => (s.ObjectId, s.Values);
+        static (int, IReadOnlyDictionary<byte, long[]>) Other(PcStat s) => (s.ObjectId, s.Values);
+    }
+
+    /// <summary>A packet that ends inside a row is still an error.</summary>
+    [Test] public void APacketThatEndsInsideARowThrows() {
+        var b = Gms2Two[..^1];
+        Assert.That(() => PlayerStat.Read(new ByteReader(b)), Throws.Exception);
+        Assert.That(() => PcStat.Read(new ByteReader(b)), Throws.Exception);
+    }
 }

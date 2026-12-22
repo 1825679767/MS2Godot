@@ -228,6 +228,9 @@ public partial class HudScene
         gameMenu?.OnDialogOpened(0x4e4d);
     }
 
+    /// <summary>The GMS2 client's friend dialogs (no home blocks): the session's version, offline the data's.</summary>
+    bool Gms2Community() => Ms2Godot.Net.LiveSession.Instance?.GameProfile.IsGms2 ?? hudModel.Tables.Locale == "NA";
+
     /// <summary>The query dialog's C++ side (made once; it opens itself through OpenRequested).</summary>
     CommunityQueryController CommunityQuery()
     {
@@ -240,6 +243,7 @@ public partial class HudScene
             SelfName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
             Send = SendBuddy,
             HomeBlocks = HomeBlocks(),
+            IsGms2 = Gms2Community,
         };
         q.SystemNotice += text => SystemNoticeText(text);
         q.Sound += key => FieldAudio.Instance?.PlayUi(key);

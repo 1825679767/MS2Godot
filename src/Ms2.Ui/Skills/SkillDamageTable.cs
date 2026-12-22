@@ -8,8 +8,8 @@ namespace Ms2.Ui.Skills;
 /// SkillAttackData::Load :574 as m_damage): the damage and push attributes. A missing attribute keeps the ctor's value
 /// (:175: count 1, pushprob 1, hitSpeedRate 1, damagedVibrateRatio 1, the rest 0); an attack without &lt;damage&gt; keeps
 /// them all. Also the attack element's own hitImmuneBreak, attackMethodType, grabTargetType and grabNodeCategory (SkillAttackData::Load
-/// :582-596, 0 from the ctor :498-503), which the hit reaction reads with the push. STILL-OPEN, not read yet:
-/// IgnoreOptimalHideDamageHitEffect / RemainEffect, isConstDamageValue, constDamageByTargetSP and damageEventDisable.
+/// :582-596, 0 from the ctor :498-503), which the hit reaction reads with the push. Not kept: isConstDamageValue,
+/// constDamageByTargetSP and damageEventDisable, which the client only loads, compares and saves.
 /// </summary>
 public sealed class SkillAttackDamage
 {
@@ -25,6 +25,11 @@ public sealed class SkillAttackDamage
     public float DamagedVibrateRatio { get; internal set; } = 1f;
     public string EffectHit { get; internal set; } = "";
     public string EffectRemain { get; internal set; } = "";
+    /// <summary>"IgnoreOptimalHideDamageHitEffect" / "IgnoreOptimalHideDamageRemainEffect" (:265-266, false from the ctor): the
+    /// effectHit / effectRemain keeps all its parts when the optimizer hides the effect's owner
+    /// (<see cref="Hud.DamageHitEffect.OwnerHidden"/>).</summary>
+    public bool IgnoreOptimalHideDamageHitEffect { get; internal set; }
+    public bool IgnoreOptimalHideDamageRemainEffect { get; internal set; }
     public float DamageByTargetMaxHP { get; internal set; }
     public long ConstDamageByTargetHP { get; internal set; }
     /// <summary>"push" (SkillPushType, XmlValue: an enum read as a number).</summary>
@@ -142,6 +147,8 @@ public sealed class SkillAttackDamage
             a.Count == b.Count && a.Hand == b.Hand && a.Rate.Equals(b.Rate) && a.Value == b.Value
             && a.HitSpeedRate.Equals(b.HitSpeedRate) && a.HitPauseTime.Equals(b.HitPauseTime)
             && a.DamagedVibrateRatio.Equals(b.DamagedVibrateRatio) && a.EffectHit == b.EffectHit && a.EffectRemain == b.EffectRemain
+            && a.IgnoreOptimalHideDamageHitEffect == b.IgnoreOptimalHideDamageHitEffect
+            && a.IgnoreOptimalHideDamageRemainEffect == b.IgnoreOptimalHideDamageRemainEffect
             && a.DamageByTargetMaxHP.Equals(b.DamageByTargetMaxHP) && a.ConstDamageByTargetHP == b.ConstDamageByTargetHP
             && a.Push == b.Push && a.PushDistance.Equals(b.PushDistance) && a.PushDuration.Equals(b.PushDuration)
             && a.PushProb.Equals(b.PushProb) && a.PushEaseType == b.PushEaseType && a.PushApplyField == b.PushApplyField
@@ -161,7 +168,8 @@ public sealed class SkillAttackDamage
     void Reset()
     {
         Count = 1; Hand = 0; Rate = 0f; Value = 0; HitSpeedRate = 1f; HitPauseTime = 0f; DamagedVibrateRatio = 1f;
-        EffectHit = ""; EffectRemain = ""; DamageByTargetMaxHP = 0f; ConstDamageByTargetHP = 0;
+        EffectHit = ""; EffectRemain = ""; IgnoreOptimalHideDamageHitEffect = false; IgnoreOptimalHideDamageRemainEffect = false;
+        DamageByTargetMaxHP = 0f; ConstDamageByTargetHP = 0;
         Push = 0; PushDistance = 0f; PushDuration = 0f; PushProb = 1f; PushEaseType = 0; PushApplyField = 0; PushUpDistance = 0f;
         PushDown = 0; PushFall = 0; PushPriority = 0; PushPriorityHitImmune = 0; PushAnimation = "";
         StateHitIgnore = 0; StateHitOnly = 0; SuperArmorBreak = 0; AttackMaterial = 0; InvokeEffectDisable = 0;
@@ -182,6 +190,8 @@ public sealed class SkillAttackDamage
             case "value": Value = Atoll(v.Of(r)); break;
             case "effectRemain": EffectRemain = v.String(r); break;
             case "effectHit": EffectHit = v.String(r); break;
+            case "IgnoreOptimalHideDamageHitEffect": IgnoreOptimalHideDamageHitEffect = Bool(v.Of(r)); break;
+            case "IgnoreOptimalHideDamageRemainEffect": IgnoreOptimalHideDamageRemainEffect = Bool(v.Of(r)); break;
             case "damageByTargetMaxHP": DamageByTargetMaxHP = Float(v.Of(r)); break;
             case "constDamageByTargetHP": ConstDamageByTargetHP = Atoll(v.Of(r)); break;
             case "push": Push = (int)Atoll(v.Of(r)); break;
@@ -205,6 +215,9 @@ public sealed class SkillAttackDamage
     }
 
     static float Float(ReadOnlySpan<char> s) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : 0f;
+
+    /// <summary>XmlGetAttr of a bool (as <see cref="Xml.Bool"/>): "true" in any case, or a number other than 0.</summary>
+    static bool Bool(ReadOnlySpan<char> s) => s.Equals("true", StringComparison.OrdinalIgnoreCase) || Atoll(s) != 0;
 
     internal static long Atoll(ReadOnlySpan<char> s)
     {

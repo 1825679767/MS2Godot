@@ -26,6 +26,7 @@ public class TriggerHiddenParticlesCensusTests
         var flats = new FlatLibrary(packs);
         var assets = new AssetIndex(packs);
         var particles = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var unread = new UnreadFiles();
         int fields = 0, hidden = 0, withParticles = 0, dynamic = 0;
         var maps = new SortedSet<string>();
         var models = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,8 +48,7 @@ public class TriggerHiddenParticlesCensusTests
                     var (archive, entry) = assets.Resolve(llid);
                     has = false;
                     if (archive != null && entry != null)
-                        try { has = NifFile.Load(spec, packs.Read(archive, entry)).Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem"); }
-                        catch (Exception) { }
+                        has = unread.Read(entry, () => NifFile.Load(spec, packs.Read(archive, entry)).Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem"));
                     particles[llid] = has;
                     if (has) models.Add(entry);
                 }
@@ -59,6 +59,7 @@ public class TriggerHiddenParticlesCensusTests
             }
         }
         TestContext.Progress.WriteLine($"{variable}: {fields} fields, {hidden} hidden trigger draws, {withParticles} with a particle model on {maps.Count} maps ({string.Join(", ", maps)}), {dynamic} of them dynamic; models {string.Join(", ", models)}");
+        unread.Check();
         Assert.That(hidden, Is.GreaterThan(0));
         Assert.That(dynamic, Is.EqualTo(0), "a dynamic trigger draw loaded hidden has particle systems: FieldBuilder's STILL-OPEN note no longer holds");
     }

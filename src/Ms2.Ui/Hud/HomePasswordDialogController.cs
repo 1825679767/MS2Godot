@@ -28,7 +28,7 @@ public sealed class HomePasswordDialogController : UiController, IMessageBoxList
 
     /// <summary>WorldService::GetLocalPlayer is there.</summary>
     public Func<bool> HasPlayer = () => true;
-    /// <summary>MyPC::GetUGCMapInfo (null for none); +0x38 (<see cref="ResponseCubeHomeInfo.Field38"/>) is the password's expiry.</summary>
+    /// <summary>MyPC::GetUGCMapInfo (null for none); +0x38 (<see cref="ResponseCubeHomeInfo.PasswordExpiry"/>) is the password's expiry.</summary>
     public Func<ResponseCubeHomeInfo> OwnInfo = () => null;
     public Func<long> ServerTime = () => 0;
     public Func<int, string> Common = MessageBoxData.Common;
@@ -45,7 +45,7 @@ public sealed class HomePasswordDialogController : UiController, IMessageBoxList
     string F(int id, params object[] args) => ClientFormat.Format(Common(id) ?? "", args);
 
     /// <summary>The password's expiry (+0x38) while it is later than the server time, else null.</summary>
-    long? ActiveExpiry() => OwnInfo() is { } info && ServerTime() < info.Field38 ? info.Field38 : null;
+    long? ActiveExpiry() => OwnInfo() is { } info && ServerTime() < info.PasswordExpiry ? info.PasswordExpiry : null;
 
     /// <summary>
     /// OnLoadComplete (@0x1412c8db0, :88-115): UIDialog's; with a player and its home info, "setState"(text, set) where set is

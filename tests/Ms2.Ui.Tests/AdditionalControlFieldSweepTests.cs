@@ -49,6 +49,28 @@ public class AdditionalControlFieldSweepTests
             ? s.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => uint.Parse(p.Trim(), CultureInfo.InvariantCulture)).Distinct().OrderBy(v => v).ToArray()
             : null;
 
+    /// <summary>
+    /// The one &lt;Motion&gt; field the level data does not hold: ignoreCollisionGroups (additionalactionadditional.cpp:1110,
+    /// summed at additionalcli_2.cpp:744-756) would leave groups out of a player's move (pcbase.cpp:1771). No row of either
+    /// data set names a group, so the player's move asks no buff. A row that does fails here.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoEffectTakesACollisionGroupOutOfTheMove()
+    {
+        int levels = 0;
+        var named = new List<string>();
+        foreach (var row in Rows(TestData.Packs(DataSets.Dir())))
+            foreach (var level in row.Elements("level"))
+            {
+                levels++;
+                var groups = ((string)level.Element("Motion")?.Attribute("ignoreCollisionGroups") ?? "").Trim();
+                if (groups.Length != 0 && groups != "0") named.Add($"effect {(string)row.Attribute("id")}: {groups}");
+            }
+        Assert.That(levels, Is.GreaterThan(1000));
+        Assert.That(named, Is.Empty, string.Join("\n", named.Take(20)));
+    }
+
     [Test]
     [GameData]
     public void EveryControlFieldIsReadAndHeld()

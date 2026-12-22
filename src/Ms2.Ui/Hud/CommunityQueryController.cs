@@ -14,6 +14,8 @@ namespace Ms2.Ui.Hud;
 /// home block ask first in a message box. The sends (SendOp::Buddy 0x30) go through <see cref="Send"/>.
 /// The home blocks go to <see cref="HomeBlocks"/> (HomeBlockManager FUN_140a46f00, FUN_140a47c80, RequestRemove); the
 /// HomeBlock packet (0x138) closing the dialog on its modes 2, 3 and 5 is <see cref="OnHomeBlockResult"/>.
+/// The GMS2 client has no home blocks, so its movie and dialog count the block memo as mode 3 (GMS2 InitData @0x140d10440, OnOk
+/// @0x140d10800); this side keeps the KMS numbers and changes that one on the way to and from the movie (<see cref="IsGms2"/>).
 /// STILL-OPEN: vfunc_8(1) at the end of InitData is left out.
 /// </summary>
 public sealed class CommunityQueryController : ModalDialogController, IMessageBoxListener
@@ -58,6 +60,10 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// <summary>HomeBlockManager: FUN_140a46f00(home id, memo) of the homeBlock box, FUN_140a47c80(id, memo) of a home block's
     /// memo (mode 5) and RequestRemove(id) of the delHomeBlock box.</summary>
     public HomeBlockBook HomeBlocks = new();
+    /// <summary>The GMS2 client's dialog: the movie's mode 3 is the block memo and the home block modes open nothing.</summary>
+    public Func<bool> IsGms2 = () => false;
+
+    const int BlockMemoMode = 4, Gms2BlockMemoMode = 3;
 
     public CommunityQueryController(BuddyBook book) => Book = book;
 
@@ -98,7 +104,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         if (mode == 1) text = Common(0x60a);
         else if (mode == 4) { if (id > 0 && Book.FindById(id) is { } b) text = b.Memo; }
         else if (mode == 5) { if (id > 0 && HomeBlocks?.FindById(id) is { } h) text = h.Memo ?? ""; }
-        Host.Invoke(Host.Entity, "initData", mode, name, text);
+        Host.Invoke(Host.Entity, "initData", mode == BlockMemoMode && IsGms2() ? Gms2BlockMemoMode : mode, name, text);
     }
 
     /// <summary>
@@ -108,6 +114,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// </summary>
     public bool OnQuery(int result, int queryMode, string queryName = "", string entryId = "", string queryHomeId = "")
     {
+        if (queryMode is 3 or 5 or 8 && IsGms2()) return true;     // the GMS2 dialog has no home block modes
         mode = queryMode;
         name = queryName ?? "";
         id = unchecked((long)ReservedWords.ParseUInt64(entryId ?? ""));
@@ -178,6 +185,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         {
             if (args is not { Length: > 0 }) return false;
             int m = Rt.ToInt32(args[0]);
+            if (IsGms2() && m >= Gms2BlockMemoMode) m = m == Gms2BlockMemoMode ? BlockMemoMode : 0;   // above 3 the GMS2 dialog closes
             name = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
             memo = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
             RunMode(m);

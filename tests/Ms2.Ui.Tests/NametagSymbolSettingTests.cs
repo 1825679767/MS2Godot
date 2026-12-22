@@ -33,7 +33,7 @@ public class NametagSymbolSettingTests
         Packs();
         var sent = new List<IOutPacket>();
         var c = new NametagSymbolSettingController { Player = () => Level21, Current = () => current, Send = sent.Add };
-        if (packs.FindByFileName("Resource/Gfx", c.Movie + ".gfx") == null) Assert.Ignore("no " + c.Movie + " in this data");
+        if (!DataMovies.Held(packs, c.Movie)) Assert.Ignore("no " + c.Movie + " in this data");
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');

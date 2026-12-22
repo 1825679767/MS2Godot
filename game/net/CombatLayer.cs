@@ -129,8 +129,8 @@ void fragment() {
         => PlayEffect(xmlPath, at, new Basis(Godot.Vector3.Up, yawRadians), casterKind, danger, opacityGroup);
 
     /// <summary>The same turned by a full rotation (godot space), as an effect's NiTransform turns it.</summary>
-    public void PlayEffect(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
-        => Play(xmlPath, at, rotation, casterKind, null, danger, opacityGroup);
+    public void PlayEffect(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full, bool ownerHidden = false)
+        => Play(xmlPath, at, rotation, casterKind, null, danger, opacityGroup, ownerHidden);
 
     /// <summary>
     /// An effect on an actor (CEffect SetActor, no transform of its own); nothing when the actor is gone. Each nif part goes
@@ -146,10 +146,10 @@ void fragment() {
     /// on a skill state's release, is RegionSkills.ReleaseFromState's.
     /// A type 0 part with onGround starts on the ground below its root (<see cref="EffectGround"/>).
     /// </summary>
-    public void PlayEffectOn(string xmlPath, Node3D actor, int casterKind, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+    public void PlayEffectOn(string xmlPath, Node3D actor, int casterKind, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full, bool ownerHidden = false)
     {
         if (actor == null || !GodotObject.IsInstanceValid(actor)) return;
-        Play(xmlPath, actor.GlobalPosition, Basis.Identity, casterKind, actor, danger, opacityGroup);
+        Play(xmlPath, actor.GlobalPosition, Basis.Identity, casterKind, actor, danger, opacityGroup, ownerHidden);
         EffectsOnActors++;
     }
 
@@ -158,7 +158,8 @@ void fragment() {
     /// <summary>Attach type 1-4 nif parts the client makes no target for (<see cref="EffectAttach.Hang"/>), so not made.</summary>
     public int PartsNotHung;
 
-    void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+    // ownerHidden: the optimizer hides the object the effect's request names (FUN_14161ce60), without the request's ignore flag
+    void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full, bool ownerHidden = false)
     {
         if (!ShowEffects || string.IsNullOrEmpty(xmlPath)) return;
         bool isDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(casterKind, danger);
@@ -166,6 +167,7 @@ void fragment() {
         var parts = effects.Get(xmlPath);
         if (parts == null) { EffectsNoXml++; MissingEffects.Add(xmlPath); return; }
         var owner = EffectOwners.Of(casterKind, actor);
+        if (ownerHidden) owner = owner with { OptimalHidden = true };
         var played = Ms2.Formats.World.EffectRandom.PlayList(parts, 0, Ms2.Formats.World.EffectRandom.Tick, playParts, owner);
         // no glow light beside a light part this play makes
         playOwnLight = EffectInstance.Glowing.On && Ms2.Formats.World.EffectGlow.OwnLight(played, owner);

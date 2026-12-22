@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tarfile
@@ -25,7 +26,9 @@ with open(os.path.join(REPO, "external", "nifxml", "nif.xml"), "rb") as _f:
     REAL_NIFXML = _f.read().replace(b"\r\n", b"\n")
 with open(os.path.join(REPO, "external", "nifxml", "LICENSE"), "rb") as _f:
     REAL_NIFXML_LICENSE = _f.read().replace(b"\r\n", b"\n")
-NIFXML_NOTICE_BYTES = ("\n".join(pc.NIFXML_NOTICE) + "\n").encode("utf-8")
+# the notices every package needs (a stub: the phrases the check looks for)
+NIFXML_NOTICE_BYTES = ("\n".join(pc.NIFXML_NOTICE + [n for part in (*pc.LINKED_NOTICE.values(), *pc.LINKED_NOTICE_WINDOWS.values())
+                                                    for n in part]) + "\n").encode("utf-8")
 
 
 def pck(files, version=3):
@@ -343,6 +346,43 @@ class PackageCheckTest(unittest.TestCase):
             self.assertEqual([], ok)
         # no renderer, no rule
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "c"), package=True), package=True))
+
+    def test_a_package_carries_the_licence_text_of_linked_code(self):
+        with open(os.path.join(os.path.dirname(__file__), "THIRD-PARTY-NOTICES.txt"), "rb") as f:
+            real = f.read()
+        for platform in ("linux", "windows"):
+            self.assertEqual([], self.run_check(export(os.path.join(self.root, f"ok_{platform}"), platform, package=True,
+                                                       extra={"THIRD-PARTY-NOTICES.txt": real}), platform, package=True))
+        parts = {**pc.LINKED_NOTICE, **pc.LINKED_NOTICE_WINDOWS}
+        for i, (part, phrases) in enumerate(parts.items()):
+            with self.subTest(part=part):
+                stub = "\n".join(pc.NIFXML_NOTICE + [n for k, v in parts.items() if k != part for n in v] + phrases[1:]).encode()
+                def errors(platform):
+                    root = export(os.path.join(self.root, f"{platform}{i}"), platform, package=True, extra={"THIRD-PARTY-NOTICES.txt": stub})
+                    return self.run_check(root, platform, package=True)
+                self.assert_fails(errors("windows"), f"THIRD-PARTY-NOTICES.txt: no {part} licence text")
+                if part in pc.LINKED_NOTICE_WINDOWS:
+                    self.assertEqual([], errors("linux"))
+                else:
+                    self.assert_fails(errors("linux"), f"THIRD-PARTY-NOTICES.txt: no {part} licence text")
+
+    def test_copyright_lines_the_engine_patches_add_are_in_the_notices(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "THIRD-PARTY-NOTICES.txt"), encoding="utf-8") as f:
+            notices = " ".join(f.read().split())
+        patches = os.path.join(here, "..", "..", "engine", "patches")
+        seen = set()
+        for name in sorted(os.listdir(patches)):
+            if not name.endswith(".patch"):
+                continue
+            with open(os.path.join(patches, name), encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    m = re.match(r"\+.*?(Copyright \([cC]\) [0-9].*?)(?: All rights reserved.*|\s*\*/\s*|\s*)$", line)
+                    if m:
+                        seen.add(m[1])
+        self.assertIn("Copyright (c) 2023 Electronic Arts Inc.", seen)
+        for line in sorted(seen):
+            self.assertIn(line, notices)
 
     def test_cef_files_fail_anywhere(self):
         names = ["libcef.so", "chrome-sandbox", "chrome_100_percent.pak", "resources.pak", "v8_context_snapshot.bin",
@@ -664,6 +704,22 @@ class PredictTest(unittest.TestCase):
             sys.argv = argv
         self.assertIn("predicted pack of", out.getvalue())
         self.assertIn(", OK", out.getvalue())
+
+
+class WorkflowTest(unittest.TestCase):
+    """The build server's jobs run with the rights they name, not with the repository's default ones."""
+
+    def test_every_workflow_names_its_permissions(self):
+        folder = os.path.join(REPO, ".github", "workflows")
+        files = sorted(f for f in os.listdir(folder) if f.endswith((".yml", ".yaml")))
+        self.assertGreaterEqual(len(files), 3, files)
+        for name in files:
+            with self.subTest(name):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                block = re.search(r"^permissions:\n((?:  \S.*\n)+)", text, re.M)
+                self.assertIsNotNone(block, name + " has no top level permissions block")
+                self.assertEqual(["contents: read"], [l.strip() for l in block.group(1).splitlines()], name)
 
 
 if __name__ == "__main__":

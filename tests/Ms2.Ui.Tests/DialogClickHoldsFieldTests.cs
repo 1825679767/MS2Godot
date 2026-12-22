@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -24,9 +25,12 @@ public class DialogClickHoldsFieldTests
     static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
     static readonly PerDataSet<MovieSource> srcBySet = new();
 
+    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
+    static readonly PerDataSet<PackSet> packsBySet = new();
+
     static void Init()
     {
-        if (src == null) src = TestData.Movies(TestData.Packs(DataSets.Dir()));
+        if (src == null) src = TestData.Movies(packs = TestData.Packs(DataSets.Dir()));
     }
 
     /// <summary>Whether the point is inside a mask by the mask's own rectangle (not its shape).</summary>
@@ -83,9 +87,9 @@ public class DialogClickHoldsFieldTests
             catch (Exception) { continue; }
             if (string.IsNullOrEmpty(movie) || !c.IsDialogEntity) continue;
             Player p;
-            // a movie this data set does not ship (an event window added later) has nothing to press
-            try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
-            catch (FileNotFoundException) { continue; }
+            // a movie this data set does not ship has nothing to press
+            if (!DataMovies.Held(packs, movie)) continue;
+            (_, p) = src.Open(movie, r => r.Budget = 20_000_000);
             dialogs++;
             p.StageW = 1280; p.StageH = 720;
             p.HostLayer = c.LoadLayer;

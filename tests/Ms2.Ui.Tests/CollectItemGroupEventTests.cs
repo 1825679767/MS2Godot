@@ -136,7 +136,7 @@ public class CollectItemGroupEventTests
         public CollectItemGroupEventDialogController C; public UiHost Host; public Runtime Rt; public Player P; public UiModel Model;
     }
 
-    /// <summary>Loads the dialog on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
+    /// <summary>Loads the dialog on the data set; both data sets have the movie.</summary>
     static Opened Open(string set, Rig r)
     {
         var (packs, src) = SetData();
@@ -144,11 +144,6 @@ public class CollectItemGroupEventTests
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
         var o = new Opened();
         var c = new CollectItemGroupEventDialogController(r.Board);
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
@@ -158,8 +153,6 @@ public class CollectItemGroupEventTests
         return o;
     }
 
-    const string NoMovie = "the GMS2 data has no uicollectitemgroupeventdialog movie";
-
     static bool Visible(Opened o, object target) => Rt.ToBoolean(o.Host.Get(target, "visible"));
 
     [TestCaseSource(nameof(Sets))]
@@ -168,7 +161,6 @@ public class CollectItemGroupEventTests
     {
         var r = new Rig(Event(), Event(6, 41, Item(A, 1, 1), Item(B, 1, 1)));
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uicollectitemgroupeventdialog"));
         Assert.That(c.Contexts, Has.Count.EqualTo(2));
@@ -197,7 +189,6 @@ public class CollectItemGroupEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var button = o.Host.Child("m_recieveItemButton");
         Assert.That(Rt.ToBoolean(o.Host.Get(button, "enabled")), Is.False, "nothing held");
@@ -222,7 +213,6 @@ public class CollectItemGroupEventTests
     {
         var r = new Rig();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Selected, Is.EqualTo(-1));
         Assert.That(Visible(o, o.Host.Child("m_eventButton0")), Is.False);
@@ -244,7 +234,6 @@ public class CollectItemGroupEventTests
     {
         var r = new Rig();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         int unloads = 0;
         o.C.Unloaded += () => unloads++;
         var x = o.Host.Child("m_closeButton");

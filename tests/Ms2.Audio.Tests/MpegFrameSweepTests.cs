@@ -116,6 +116,7 @@ public class MpegFrameSweepTests
         }
         TestContext.Progress.WriteLine($"{variable}: {total} samples decoded, {compared} compared with the stream reader, {failures.Count} failures");
         Assert.That(failures, Is.Empty, string.Join("\n", failures.Take(60)));
+        Assert.That(compared, Is.GreaterThan(total / 2), "samples the stream reader opened too");
     }
 
     static int FirstDifference(short[] a, short[] b)

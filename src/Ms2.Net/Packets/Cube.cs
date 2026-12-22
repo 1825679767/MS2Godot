@@ -216,14 +216,15 @@ public sealed record ResponseCubeAwayCubes(IReadOnlyList<(int Key, int RespawnTi
 /// <summary>
 /// ResponseCube 0x14 (CSceneStateGame::OnResponseCube, scenestategame.cpp:10199-10203), the home's map info:
 /// UserUGCMapInfo::FUN_1408b4220 (@0x1408b4220, ugcmapoptions.cpp:291) reads i32 the owner's object id (+0x18), i32 the plot id
-/// (+0x1c), i32 (+0x20), i32 (+0x24), the unicode string (+0x28), i64 (+0x30, 0 = no home), i64 (+0x38), u8 the result
+/// (+0x1c), i32 (+0x20), i32 (+0x24), the unicode string (+0x28), i64 (+0x30, 0 = no home), i64 (+0x38) when
+/// the home's password runs out (the home password dialog compares the server time with it, uihomepassworddialog.cpp:88-115), u8 the result
 /// (the client's nResult, which the taxi refresh reads) and u8 the open type (+0x40: 0 public, 1 password, 2 private).
-/// GMS2 (every recorded 0x14) has one more i32 after +0x24 (0 in all of them) and one byte after +0x38, which this reads as
+/// GMS2 (every recorded 0x14) has one more i32 after +0x24 (0 in all of them), so the expiry is at +0x40 there, and one byte after it, which this reads as
 /// the result (1 as in the KMS2 recordings); it has no open type byte, so OpenType stays 0.
-/// STILL-OPEN: what +0x20, +0x24, +0x28 and +0x38 mean is not recovered, so they keep the client's offsets as names.
+/// STILL-OPEN: what +0x20, +0x24 and +0x28 mean is not recovered, so they keep the client's offsets as names.
 /// </summary>
 public sealed record ResponseCubeHomeInfo(int OwnerObjectId, int PlotId, int Field20, int Field24, string Field28,
-                                          long HomeId, long Field38, byte Result, byte OpenType)
+                                          long HomeId, long PasswordExpiry, byte Result, byte OpenType)
 {
     public const byte Mode = 0x14;
 

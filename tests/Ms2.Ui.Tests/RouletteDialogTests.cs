@@ -118,11 +118,6 @@ public class RouletteDialogTests
         Assert.That(o.Board.Apply(new RouletteMessage(RouletteMessage.Open, 1, items, 0, Array.Empty<RouletteSpin>())), Is.True);
         o.Board.DialogOpen = () => true;     // the dialog is up from here on
         var c = new RouletteDialogController(o.Board) { SendTalkEnd = () => o.TalkEnds++ };
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
@@ -132,14 +127,11 @@ public class RouletteDialogTests
         return o;
     }
 
-    const string NoMovie = "the GMS2 data has no uiroulettedialog movie";
-
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheMovieBindsTheTwelveSlotsAndTheirTooltips(string set)
     {
         var o = OpenDialog(set);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uiroulettedialog"));
         Assert.That(c.TypeName, Is.EqualTo("RouletteDialog"));
@@ -158,7 +150,6 @@ public class RouletteDialogTests
     public void OneSpinPlaysTheSelectSoundShowsTheRewardAndSendsTheEnd(string set)
     {
         var o = OpenDialog(set);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var notices = new List<(int, int)>();
         c.RewardNotice = (id, rank) => notices.Add((id, rank));
@@ -188,7 +179,6 @@ public class RouletteDialogTests
     public void SeveralSpinsRunOneAfterTheOtherAndSendTheEndOnce(string set)
     {
         var o = OpenDialog(set);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var notices = new List<(int, int)>();
         c.RewardNotice = (id, rank) => notices.Add((id, rank));
@@ -213,7 +203,6 @@ public class RouletteDialogTests
     public void MultiSpinCallsShowRewardPageAndModifyScriptOnOpenTalk(string set)
     {
         var o = OpenDialog(set);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var (packs, src) = SetData();
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { HasLocalPlayer = true };
@@ -265,7 +254,6 @@ public class RouletteDialogTests
     {
         // vfunc_43 (@0x141ac4d70, uirewardnotify.cpp:905-921): lower cut n != -1 -> Align(1, 0, n - ceil(height) - 2), else Align(1, 0, 0).
         var o = OpenDialog(set);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         double Y() => Ms2.Avm2.Rt.ToNumber(o.Host.Get(o.Host.Entity, "y"));
         c.LowerCutGlobalY = () => -1;

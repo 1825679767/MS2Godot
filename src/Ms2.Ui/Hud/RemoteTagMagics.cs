@@ -121,6 +121,30 @@ public sealed class RemoteTagMagics
     }
     Func<bool> updateEnabled;
 
+    /// <summary>The optimizer's hide of a magic's owner for every owner's magics (<see cref="OwnTagMagics.OwnerHidden"/>).</summary>
+    public Func<int, bool> OwnerHidden
+    {
+        get => ownerHidden;
+        set
+        {
+            ownerHidden = value;
+            foreach (var o in owners.Values) o.Magics.OwnerHidden = value;
+        }
+    }
+    Func<int, bool> ownerHidden;
+
+    /// <summary>The effect files that ignore the optimizer, for every owner's magics (<see cref="OwnTagMagics.IgnoresOptimize"/>).</summary>
+    public Func<string, bool> IgnoresOptimize
+    {
+        get => ignoresOptimize;
+        set
+        {
+            ignoresOptimize = value;
+            foreach (var o in owners.Values) o.Magics.IgnoresOptimize = value;
+        }
+    }
+    Func<string, bool> ignoresOptimize;
+
     /// <summary>The magics of <paramref name="ownerId"/> still kept (0 for an unknown owner).</summary>
     public int Count(int ownerId) => owners.TryGetValue(ownerId, out var o) ? o.Magics.Count : 0;
 
@@ -197,6 +221,8 @@ public sealed class RemoteTagMagics
             if (hitEffects != null) o.Magics.HitEffects = hitEffects;
             o.Magics.BounceEffectShutdown = bounceEffectShutdown;
             o.Magics.UpdateEnabled = updateEnabled;
+            o.Magics.OwnerHidden = ownerHidden;
+            o.Magics.IgnoresOptimize = ignoresOptimize;
             o.Magics.NodePosition = NodeOf(ownerId);
             o.Magics.Guides = guides;
         }

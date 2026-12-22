@@ -1368,7 +1368,8 @@ public partial class Player : CharacterBody3D
     /// @0x141bd36f0, worldservice_1.cpp:7072-7083: there is no test against the floor, and the up/down part is dropped while
     /// the move goes down) with one more controller move. A mount moves the same body, as the client's Ridee is a PCBase.
     /// Both moves leave out <paramref name="exclude"/> (nFlags, :1820 and :1853).
-    /// STILL-OPEN: nFlags also takes the buffs' groups (GetIgnoreCollisionGroups, AdditionalCliList, :1771); not ported.
+    /// nFlags also takes the buffs' groups (GetIgnoreCollisionGroups, AdditionalCliList, :1771); no effect of either data set
+    /// names one (AdditionalControlFieldSweepTests.NoEffectTakesACollisionGroupOutOfTheMove).
     /// </summary>
     NxController.Hit MoveStep(Vector3 delta, float dt = 0, uint exclude = 0)
     {

@@ -6,15 +6,16 @@ using NUnit.Framework;
 
 namespace Ms2.Net.Tests;
 
-/// <summary>LoadUgcMap: hasInfo=0 passes; the 458-byte hasInfo=1 packet carries the design/blueprint lists after the home
-/// and the current caller leaves 186 bytes when the account is unknown. Layouts: the GMS2 packet layout notes §B9.</summary>
+/// <summary>LoadUgcMap: hasInfo=0 is the map alone; with hasInfo=1 the home follows, and after it the design and blueprint
+/// lists, which the client reads for its own account's house only (scenestategame.cpp:2219). Layouts: the GMS2 packet layout notes §B9.</summary>
 public class RcLoadUgcMapTests {
     // gms2 recording: 1-Audience chamber.msb packet 2251, 9 bytes (0x7F)
     static readonly byte[] NoInfo = RcPkt.Hex(
         "000000000000000000");
-    // gms2 recording: Air_Mounts-A76FE.msb packet 3915, 458 bytes (0x7F, names/message masked with '*' and account id with 0x11)
+    // gms2 recording: Air_Mounts-A76FE.msb packet 3915, 458 bytes (0x7F, names/message masked with '*' and account id with 0x11;
+    // the mask had run over the message's length too: 0x60 again, the only length with which the rest of the packet fits)
     static readonly byte[] HasInfo = RcPkt.Hex(
-        "410B0000000000000111111111111111110D002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A",
+        "410B0000000000000111111111111111110D002A002A002A002A002A002A002A002A002A002A002A002A002A0060002A",
         "002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A",
         "002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A",
         "002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A002A",
@@ -72,10 +73,9 @@ public class RcLoadUgcMapTests {
             "a byte past the own house's layouts still faults");
     }
 
-    [Ignore("GMS2 design lists not read yet")]
-    [Test] public void HasInfoOneReadsTheDesignListsEvenForAnUnknownAccount() {
+    [Test] public void Gms2OwnHouseReadsEveryFieldAndItsDesigns() {
         var r = new ByteReader(HasInfo);
-        var m = LoadUgcMap.Read(r, 0L);
+        var m = LoadUgcMap.Read(r, 0x1111111111111111L);
         Assert.That((m.Mode, m.MapId), Is.EqualTo((2881, 0)));
         var h = m.Home;
         Assert.That(h, Is.Not.Null);
@@ -94,10 +94,9 @@ public class RcLoadUgcMapTests {
         Assert.That(r.Available, Is.EqualTo(0), "the 186-byte tail (5 designs, 0 blueprints) must be read");
     }
 
-    [Ignore("GMS2 design lists not read yet")]
-    [Test] public void KmsHasInfoOneReadsTheDesignsAndBlueprintsEvenForAnUnknownAccount() {
+    [Test] public void KmsOwnHouseReadsEveryFieldItsDesignsAndBlueprints() {
         var r = new ByteReader(KmsHasInfo);
-        var m = LoadUgcMap.Read(r, 0L);
+        var m = LoadUgcMap.Read(r, 0x1111111111111111L);
         Assert.That((m.Mode, m.MapId), Is.EqualTo((4, 0)));
         var h = m.Home;
         Assert.That(h, Is.Not.Null);

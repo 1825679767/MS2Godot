@@ -236,7 +236,7 @@ public class EffectCasterKindSiteTests
         new("net/CombatLayer.cs", "FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind)", "casterKind", PassThrough),
         new("scripts/world/RegionSkills.cs", "FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind)", "casterKind",
             "the effect's kind: SpawnOn's, a region skill's owner (RegionSkillObject.OwnerKind, regionskillobject.cpp:103-118), else 0"),
-        new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger, opacityGroup)", "fx.CasterKind",
+        new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger, opacityGroup, fx.OwnerHidden)", "fx.CasterKind",
             "a hit effect's m_nObject (DamageHitEffects.KindOf)"),
         new("net/RemoteLayer.Magics.cs", "combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), ClientBasis(", "fx.CasterKind",
             "a hit effect's m_nObject (DamageHitEffects.KindOf)"),
@@ -372,7 +372,7 @@ public class EffectCasterKindSiteTests
     /// soundMusic and light parts are not tested by the client (their effects have no vfunc_8, :337). RegionSkills.Play tests
     /// for every caller with a kind other than 0, SpawnOn's too, not only a region skill's.
     /// </summary>
-    [TestCase("net/CombatLayer.cs", "void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)", "Skip.PartOutOfView(part, casterKind,")]
+    [TestCase("net/CombatLayer.cs", "void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full, bool ownerHidden = false)", "Skip.PartOutOfView(part, casterKind,")]
     [TestCase("scripts/world/RegionSkills.cs", "List<Node3D> Play(string xml, Xform at, bool keep, int handle,", "skipTable.PartOutOfView(part, casterKind,")]
     [TestCase("scripts/world/RegionSkills.cs", "List<Node3D> Play(string xml, Xform at, bool keep, int handle,", "var skipTable = casterKind != 0 ? Skip : null;")]
     [TestCase("audio/FieldAudio.cs", "public int PlayEffectSound(EffectPart part, EffectOwner owner,", "EffectSkipTable.SoundEventOutOfView(effectSkip, part, owner.Kind,")]

@@ -6,18 +6,14 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Ms2.Net;
 using Ms2.Net.Packets;
-using Ms2.Net.Replay;
-using Ms2.Ui.Hud;
-using Ms2.Ui.Items;
-using Ms2.Ui.Shop;
-using Ms2.Ui.Skills;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
 /// <summary>
 /// Verifies Return-to-Login disconnect wiring, ServerKeyTable.Reset(), move cancellation inside
-/// ResetSessionCaches(), central SessionResetRegistry, 2-cycle cache reset, and a LiveSession field walker
+/// ResetSessionCaches(), central SessionResetRegistry, the reset list of a real LiveSession over two sessions and
+/// over every field it can fill (<see cref="SessionResetProbe"/>), and a LiveSession field walker over the source
 /// that fails if any new per-session cache field is omitted from LiveSession.SessionReset.cs.
 /// </summary>
 [NonParallelizable]
@@ -214,219 +210,19 @@ public class SessionResetTests
     [Test]
     public void AllSessionCachesClearCleanlyAcrossTwoCycles()
     {
-        var items = new ItemBook();
-        var storage = new StorageBook();
-        var lockBook = new ItemLockBook();
-        var quests = new QuestBook();
-        var party = new PartyBook();
-        var battle = new BattleRecordManager();
-        var skillPoints = new SkillPoints();
-        var scrollBook = new EnchantScrollBook();
-        var enchantBook = new ItemEnchantBook();
-        var dungeonRecords = new DungeonRecordBook();
-        var dungeonEnter = new DungeonEnterStates();
-        var shutdown = new ContentShutdownState();
-        var loginNotice = new LoginNoticeEvents();
-        var keyLayers = new KeyInputLayers();
-        var keyTable = new ServerKeyTable();
-        uint tick = 1000;
-        int syncWorldSends = 0;
-        var idleTimer = new WorldIdleTimer(() => tick, _ => syncWorldSends++);
-        var fieldTimer = new WorldTimer();
-        var emotions = new EmotionList();
-        var fame = new FameBook();
-        var autoEquip = new AutoEquip { FeatureEnabled = () => true };
-        var wedding = new WeddingManagerState();
-        var adventure = new AdventureData();
-        var lapenshards = new LapenshardData();
-        var abilities = new CharacterAbilityData();
-        var mastery = new MasteryData();
-        var fishingBook = new FishingBookData();
-        var homeCooldowns = new HomeCooldowns();
-        var housing = new HousingState();
-        var pets = new PetManager();
-        var spawns = new SpawnNpcGuarantees();
-        var savedAddr = new SavedServerAddress();
-        var taxiAction = new TaxiStationAction();
-        var factors = new GlobalFactor();
-        var moveSpeed = new OwnMoveSpeed();
-        var bingos = new HeldEventContexts<BingoEvent>(e => e.Id);
-        var ugcComm = new UgcMapCommendationEvents();
-        var petSpawns = new BattlePetSpawnEvents();
-        var attend = new AttendEvents();
-        var userValues = new GameEventUserValues(() => 1000L);
-        var meratHeld = new MeratHeldProducts();
-        var adBanners = new AdBannerStore();
-        var starShop = new StarShopEventValue();
+        GameSessionContext.Run(typeof(SessionResetProbe), nameof(SessionResetProbe.TwoCycles));
+    }
 
-        var reg = new SessionResetRegistry();
-        reg.Register("items", items.Clear);
-        reg.Register("storage", storage.ResetAll);
-        reg.Register("lockBook", lockBook.Clear);
-        reg.Register("quests", quests.Clear);
-        reg.Register("party", party.ClearPartyAndRecruitment);
-        reg.Register("battle", battle.ClearAll);
-        reg.Register("skillPoints", skillPoints.Clear);
-        reg.Register("scrollBook", scrollBook.Clear);
-        reg.Register("enchantBook", enchantBook.Clear);
-        reg.Register("dungeonRecords", dungeonRecords.Clear);
-        reg.Register("dungeonEnter", dungeonEnter.Clear);
-        reg.Register("shutdown", shutdown.Clear);
-        reg.Register("loginNotice", loginNotice.Clear);
-        reg.Register("keyLayers", keyLayers.ReleaseAll);
-        reg.Register("keyTable", keyTable.Reset);
-        reg.Register("idleTimer", idleTimer.Clear);
-        reg.Register("fieldTimer", fieldTimer.Clear);
-        reg.Register("emotions", emotions.Clear);
-        reg.Register("fame", fame.Clear);
-        reg.Register("autoEquip", autoEquip.ResetAutoEquip);
-        reg.Register("wedding", wedding.Reset);
-        reg.Register("adventure", adventure.Clear);
-        reg.Register("lapenshards", lapenshards.Clear);
-        reg.Register("abilities", abilities.Clear);
-        reg.Register("mastery", mastery.Clear);
-        reg.Register("fishingBook", fishingBook.Clear);
-        reg.Register("homeCooldowns", homeCooldowns.Clear);
-        reg.Register("housing", housing.ResetAll);
-        reg.Register("pets", pets.Reset);
-        reg.Register("spawns", spawns.Clear);
-        reg.Register("savedAddr", savedAddr.Clear);
-        reg.Register("taxiAction", taxiAction.Clear);
-        reg.Register("factors", factors.Reset);
-        reg.Register("moveSpeed", moveSpeed.Reset);
-        reg.Register("bingos", bingos.Clear);
-        reg.Register("ugcComm", ugcComm.Clear);
-        reg.Register("petSpawns", petSpawns.Clear);
-        reg.Register("attend", () => { attend.Clear(); attend.ClearTimes(); });
-        reg.Register("userValues", userValues.Clear);
-        reg.Register("meratHeld", meratHeld.Clear);
-        reg.Register("adBanners", adBanners.Clear);
-        reg.Register("starShop", starShop.Clear);
-        reg.Register("termTags", () => TermTagStore.Instance.Clear());
-
-        for (int cycle = 1; cycle <= 2; cycle++)
-        {
-            items.Apply(new ItemMessage.Add(new EquipItem { Uid = 100 + cycle, Id = 20000001, Amount = 5, InventorySlot = 0 }));
-            items.Apply(new ItemMessage.ExpandCount(0, 12));
-            storage.Apply(new StorageMessage.Currency(5000 * cycle));
-            storage.Apply(new StorageMessage.Add(0, new EquipItem { Uid = 200 + cycle, Id = 20000002, Amount = 3, InventorySlot = 0 }));
-            lockBook.Mode = 1;
-            lockBook.DialogOpen = true;
-            quests.Apply(new QuestMessage.Start(50000001 + cycle, 1, false, new long[] { 2 }));
-            quests.IncrementRefreshCount();
-            party.Apply(new PartyJoin(new PartyUser { AccountId = 1, CharacterId = 1000 + cycle, Name = "Tester" }), 1000 + cycle, false);
-            battle.StartGroup(0);
-            battle.AddRecord(0, 1000 + cycle);
-            battle.StartGroup(1);
-            battle.AddRecord(1, 1000 + cycle);
-            skillPoints.Apply(new SkillPointPacket { Sources = new (int, IReadOnlyList<(int, int)>)[] { (1, new[] { (1, 10) }) }, Extra = 3 });
-            scrollBook.UpdateScrollInfo();
-            dungeonRecords.OnRates(2, 3);
-            dungeonEnter.Apply(new[] { new DungeonEnterEntry(20001, 2) });
-            shutdown.Apply(new ushort[] { 1, 5 });
-            loginNotice.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
-            {
-                Names = new[] { (99 + cycle, "LoginNotice") },
-            });
-            keyLayers.MoveAndAttack(false, 0x4e48);
-            keyTable.Locked = true;
-            idleTimer.SetIdleInterval(5000);
-            idleTimer.ResetIdleTimer();
-            tick += 6000;
-            idleTimer.CheckIdleTimeout();
-            int sendsBeforeReset = syncWorldSends;
-            fieldTimer.Set(1000, 30000, 1);
-            emotions.Apply(new EmoteMessage.Learn(new EmoteEntry(901 + cycle, 1, true, 0, 0, false)), 100);
-            fame.Apply(new UserEnvMessage.FameByAlliance(true, new Dictionary<ushort, int> { [1] = 500 * cycle }));
-            autoEquip.SetPendingItem(777 + cycle);
-            autoEquip.ExcludeFromAutoEquip(888 + cycle);
-            wedding.Target = "Partner";
-            wedding.Step = 2;
-            adventure.Exp = 1234 * cycle;
-            adventure.Claimed.Add((uint)cycle);
-            lapenshards.Apply(new LapenshardMessage.Equipped(1, 50001 + cycle));
-            abilities.Apply(new CharacterAbilityMessage.Loaded(new[] { 10 + cycle }, 500, 3), _ => true);
-            mastery.Load(new[] { 0, 100, 200 });
-            fishingBook.Apply(new FishingMessage.List(new[] { new FishingMessage.Record(301, 2, 1, 50) }), true);
-            homeCooldowns.Seed(1000, 2000);
-            housing.Apply(new ResponseCubeHousingGrade(true, 100, 3, 500, new[] { 1, 2 }));
-            pets.Inventory.ResetSlots(4);
-            spawns.Set(2000001, 9001, 5000);
-            savedAddr.Save("127.0.0.1", 21001);
-            taxiAction.AddRequested(2000001);
-            var stats = new long[MoveSpeedRate.StatCount];
-            stats[MoveSpeedRate.MovementSpeedStat] = 150;
-            stats[MoveSpeedRate.MountSpeedStat] = 150;
-            moveSpeed.Apply(stats);
-            starShop.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
-            {
-                EventContexts = new object[] { new StarShopEvent(700 + cycle, 2001) },
-            });
-            TermTagStore.Instance.Apply(new TermTagMessage(0, Array.Empty<TermTagContext>(), new[] { new TermTagContext(10 + cycle, "Tag" + cycle, 0, 9999, false) }));
-
-            reg.ResetAll();
-
-            // Zero leftovers across every cache and timer; Clear() on idleTimer must NOT send SyncWorld.
-            Assert.That(syncWorldSends, Is.EqualTo(sendsBeforeReset), $"cycle {cycle}: idleTimer.Clear must not send SyncWorld");
-            Assert.That(idleTimer.IntervalMs, Is.EqualTo(0), $"cycle {cycle}: idleTimer interval");
-            Assert.That(idleTimer.DeadlineTick, Is.EqualTo(0u), $"cycle {cycle}: idleTimer deadline");
-            Assert.That(idleTimer.Idle, Is.False, $"cycle {cycle}: idleTimer idle");
-            Assert.That(fieldTimer.State, Is.EqualTo((0u, 0u, 0)), $"cycle {cycle}: fieldTimer");
-            Assert.That(items.All, Is.Empty, $"cycle {cycle}: items");
-            Assert.That(items.ExtraSlots, Is.Empty, $"cycle {cycle}: item extra slots");
-            Assert.That(storage.Count, Is.EqualTo(0), $"cycle {cycle}: storage items");
-            Assert.That(storage.Meso, Is.EqualTo(0), $"cycle {cycle}: storage meso");
-            Assert.That(lockBook.Mode, Is.EqualTo(0), $"cycle {cycle}: lock mode");
-            Assert.That(lockBook.DialogOpen, Is.False, $"cycle {cycle}: lock dialog");
-            Assert.That(quests.All, Is.Empty, $"cycle {cycle}: quests");
-            Assert.That(quests.RefreshCount, Is.EqualTo(0), $"cycle {cycle}: quest refresh");
-            Assert.That(party.PartyId, Is.EqualTo(0), $"cycle {cycle}: party id");
-            Assert.That(party.Members, Is.Empty, $"cycle {cycle}: party members");
-            Assert.That(battle.AnyGroupActive(), Is.False, $"cycle {cycle}: battle records");
-            Assert.That(skillPoints.RankTotal(1), Is.EqualTo(0), $"cycle {cycle}: skill points");
-            Assert.That(skillPoints.Extra, Is.EqualTo(0), $"cycle {cycle}: extra skill points");
-            Assert.That(scrollBook.SlotRegistered, Is.False, $"cycle {cycle}: scroll slot");
-            Assert.That(dungeonRecords.RecordCount, Is.EqualTo(0), $"cycle {cycle}: dungeon records");
-            Assert.That(dungeonEnter.Known, Is.False, $"cycle {cycle}: dungeon enter known");
-            Assert.That(dungeonEnter.StateOf(20001), Is.EqualTo(0), $"cycle {cycle}: dungeon enter state");
-            Assert.That(shutdown.IsShutdown(1), Is.False, $"cycle {cycle}: content shutdown");
-            Assert.That(loginNotice.On, Is.False, $"cycle {cycle}: login notice");
-            Assert.That(keyLayers.MoveHeld, Is.False, $"cycle {cycle}: move key lock");
-            Assert.That(keyLayers.AttackHeld, Is.False, $"cycle {cycle}: attack key lock");
-            Assert.That(keyTable.Locked, Is.False, $"cycle {cycle}: keyTable locked");
-            Assert.That(emotions.All, Is.Empty, $"cycle {cycle}: emotions");
-            Assert.That(fame.Points, Is.Empty, $"cycle {cycle}: fame points");
-            Assert.That(autoEquip.PendingItem, Is.EqualTo(0), $"cycle {cycle}: autoEquip pending");
-            Assert.That(autoEquip.ExcludedUids, Is.Empty, $"cycle {cycle}: autoEquip excluded");
-            Assert.That(wedding.Target, Is.Empty, $"cycle {cycle}: wedding target");
-            Assert.That(wedding.Step, Is.EqualTo(0), $"cycle {cycle}: wedding step");
-            Assert.That(adventure.Exp, Is.EqualTo(0), $"cycle {cycle}: adventure exp");
-            Assert.That(adventure.Claimed, Is.Empty, $"cycle {cycle}: adventure claimed");
-            Assert.That(lapenshards.Count, Is.EqualTo(0), $"cycle {cycle}: lapenshards");
-            Assert.That(abilities.Ids, Is.Empty, $"cycle {cycle}: abilities");
-            Assert.That(mastery.Loaded, Is.False, $"cycle {cycle}: mastery loaded");
-            Assert.That(mastery.Get(1), Is.EqualTo(0u), $"cycle {cycle}: mastery exp");
-            Assert.That(fishingBook.Count, Is.EqualTo(0), $"cycle {cycle}: fishing book");
-            Assert.That(homeCooldowns.LastBank, Is.EqualTo(0), $"cycle {cycle}: home bank cooldown");
-            Assert.That(homeCooldowns.LastDoctor, Is.EqualTo(0), $"cycle {cycle}: home doctor cooldown");
-            Assert.That(housing.Grade, Is.EqualTo(0), $"cycle {cycle}: housing grade");
-            Assert.That(housing.RewardedGrades, Is.Empty, $"cycle {cycle}: housing rewarded");
-            Assert.That(pets.Inventory.SlotCount, Is.EqualTo(0), $"cycle {cycle}: pet bag slots");
-            Assert.That(spawns.Count, Is.EqualTo(0), $"cycle {cycle}: spawn guarantees");
-            Assert.That(savedAddr.Host, Is.Empty, $"cycle {cycle}: saved server address");
-            Assert.That(taxiAction.Requested, Is.Empty, $"cycle {cycle}: taxi requested");
-            Assert.That(factors.Applied, Is.False, $"cycle {cycle}: global factor");
-            Assert.That(moveSpeed.PcRate, Is.EqualTo(1f), $"cycle {cycle}: move speed");
-            Assert.That(starShop.Value, Is.EqualTo(0), $"cycle {cycle}: star shop");
-            Assert.That(TermTagStore.Instance.RunningCount, Is.EqualTo(0), $"cycle {cycle}: term tags running");
-            Assert.That(TermTagStore.Instance.Loaded, Is.False, $"cycle {cycle}: term tags loaded");
-        }
+    [Test]
+    public void EverySessionFieldLosesWhatTheLastSessionPutIn()
+    {
+        GameSessionContext.Run(typeof(SessionResetProbe), nameof(SessionResetProbe.EveryFieldIsCleared));
     }
 
     // Explicitly documented non-session LiveSession fields (process-lifetime infrastructure, immutable XML tables,
     // field-scoped Godot scene/visual objects torn down on scene unload, or live test-harness scratch).
     // Any NEW per-session cache field added to LiveSession MUST be registered in LiveSession.SessionReset.cs instead!
-    static readonly Dictionary<string, string> NonSessionLiveSessionFields = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> NonSessionLiveSessionFields = new(StringComparer.Ordinal)
     {
         // Process-lifetime infrastructure & log redaction
         ["machine"] = "process-lifetime machine id bytes",

@@ -34,7 +34,7 @@ public class MaterialAlphaHoldCensusTests
         return ModelData.Load(nif);
     }
 
-    static Model Read(NifSpec spec, PackSet packs, AssetIndex assets, string llid)
+    static Model Read(NifSpec spec, PackSet packs, AssetIndex assets, string llid, UnreadFiles unread)
     {
         var r = new Model();
         try
@@ -52,7 +52,7 @@ public class MaterialAlphaHoldCensusTests
             var kf = KfAnimation.FromControllers(nif, loopWhenAnyLoops: true);
             r.Taken = kf != null && kf.Channels.Keys.Any(n => md.BoneIndex(n) >= 0 || md.Meshes.Any(m => !m.Skinned && m.Name == n));
         }
-        catch (Exception) { }
+        catch (Exception x) { unread.Add(llid, x); }
         return r;
     }
 
@@ -83,6 +83,7 @@ public class MaterialAlphaHoldCensusTests
         var flats = new FlatLibrary(packs);
         var assets = new AssetIndex(packs);
         var models = new Dictionary<string, Model>(StringComparer.OrdinalIgnoreCase);
+        var unread = new UnreadFiles();
         int fields = 0, held = 0, shown = 0, hidden = 0, triggers = 0, triggerProps = 0, triggerPropsHidden = 0;
         var heldMaps = new SortedSet<string>();
         var shownMaps = new SortedSet<string>();
@@ -96,7 +97,7 @@ public class MaterialAlphaHoldCensusTests
             foreach (var e in map.Entities)
             {
                 if (e.Get("NifAsset") is not { } llid) continue;
-                if (!models.TryGetValue(llid, out var m)) { models[llid] = m = Read(spec, packs, assets, llid); m.Name = e.ModelName; }
+                if (!models.TryGetValue(llid, out var m)) { models[llid] = m = Read(spec, packs, assets, llid, unread); m.Name = e.ModelName; }
                 m.Entities++;
                 if (TriggerObjects.KindOf(e.HasMixin) is TriggerObjectKind.Mesh or TriggerObjectKind.Rope or TriggerObjectKind.Cube)
                 {
@@ -121,6 +122,7 @@ public class MaterialAlphaHoldCensusTests
         TestContext.Progress.WriteLine($"{variable}: {triggers} trigger mesh/rope/cube entities, {triggerProps} drawn as props on {triggerMaps.Count} maps ({triggerPropsHidden} loaded hidden)");
         foreach (var (llid, m) in models.Where(p => p.Value.Held > 0).Take(40))
             TestContext.Progress.WriteLine($"  {m.Name} ({llid[9..17]}): {m.Entities} entities, {m.Held} held meshes ({m.Shown} from 0, {m.Hidden} to 0), {(m.Taken ? "prop" : "multimesh")}");
+        unread.Check();
         Assert.That(shown, Is.GreaterThan(0), "no placed model whose stored alpha 0 a CLAMP controller raises");
         Assert.That(triggerProps, Is.GreaterThan(0), "no trigger object drawn as a prop");
     }

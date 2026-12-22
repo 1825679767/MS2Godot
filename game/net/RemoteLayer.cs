@@ -927,13 +927,16 @@ public sealed partial class RemoteLayer : Node3D
             BodiesOnWorkers = () => LiveSession.Active,
         };
         npcTable = table;
-        combat = new CombatLayer(packs, mb, EffectTable.For(packs), this) { Lease = field.ModelLease };
+        var effectTable = EffectTable.For(packs);
+        combat = new CombatLayer(packs, mb, effectTable, this) { Lease = field.ModelLease };
         npcs.Combat = combat;
         npcs.Preload = field.EffectPreloader;
         npcs.Optimizer = Optimizer;
         Optimizer.SuppressedChanged = on => PlayerHide.SetSuppressed(on);   // AddSuppressor / RemoveSuppressor -> SetSuppressed
         optimizerEnabled = () => Optimizer.Enabled;
         remoteMagics.UpdateEnabled = npcMagics.UpdateEnabled = optimizerEnabled;
+        remoteMagics.OwnerHidden = ownerHiddenCheck ??= OptimalHidden;   // only another PC is ever hidden (COptimizer::FUN_14161ce60)
+        remoteMagics.IgnoresOptimize = effectTable.HasIgnoreOptimize;
         npcs.BossTargeted = field.BossTargeted;   // CBossTargetCamera::FUN_140a38550 from CNpc
         field.ObjectPosition = npcs.ClientPosition;
         // the models of the npcs the field can spawn, built under the loading screen (it comes up before the field is built);

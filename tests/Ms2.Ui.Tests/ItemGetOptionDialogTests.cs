@@ -30,7 +30,7 @@ public class ItemGetOptionDialogTests
         Packs();
         var saves = new List<string>();
         var c = new ItemGetOptionDialogController { Saved = () => saved, SaveCharacterSettings = () => saves.Add("save"), Feature = feature ?? (_ => true), RegionCn = () => cn };
-        if (packs.FindByFileName("Resource/Gfx", c.Movie + ".gfx") == null) Assert.Ignore("no " + c.Movie + " in this data");
+        if (!DataMovies.Held(packs, c.Movie)) Assert.Ignore("no " + c.Movie + " in this data");
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');

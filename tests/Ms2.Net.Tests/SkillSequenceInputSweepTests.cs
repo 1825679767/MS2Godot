@@ -77,6 +77,7 @@ public class SkillSequenceInputSweepTests
         var entries = packs.List("Xml").Where(n => n.StartsWith("skilldata/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).ToList();
         if (entries.Count == 0) entries = packs.List("Xml").Where(n => SkillTable.PerSkillId(n) != null).ToList();
         var motions = new List<(int skill, string seq, string weapons)>();
+        var unread = new UnreadFiles();
         foreach (var entry in entries)
         {
             System.Xml.Linq.XDocument x;
@@ -86,7 +87,7 @@ public class SkillSequenceInputSweepTests
                 if (fileId != null) { x = System.Xml.Linq.XDocument.Parse(PackXml.Text(packs.Read("Xml", entry))); SkillTable.ToSkillRows(x); }
                 else x = PackXml.Parse(packs.Read("Xml", entry));
             }
-            catch (System.Xml.XmlException) { continue; }
+            catch (System.Xml.XmlException e) { unread.Add(entry, e); continue; }
             foreach (var sk in fileId != null ? new[] { x.Root } : x.Descendants("skill"))
             {
                 if (sk == null || !int.TryParse(fileId ?? (string)sk.Attribute("id"), out int id)) continue;
@@ -103,7 +104,7 @@ public class SkillSequenceInputSweepTests
             if (byCat.TryGetValue(cat, out var l)) return l;
             l = new List<KfmFile>();
             foreach (var n in kfms.Where(n => Path.GetFileName(n).StartsWith("1" + cat, StringComparison.Ordinal)))
-                try { l.Add(KfmFile.Load(packs.Read(items, n))); } catch (InvalidDataException) { }
+                if (unread.Read(n, () => KfmFile.Load(packs.Read(items, n))) is { } kfm) l.Add(kfm);
             return byCat[cat] = l;
         }
         var sb = new StringBuilder();
@@ -124,6 +125,7 @@ public class SkillSequenceInputSweepTests
         if (!string.IsNullOrEmpty(outPath)) File.AppendAllText(outPath, sb.ToString());
         TestContext.Progress.WriteLine(sb.ToString());
         Assert.That(entries, Is.Not.Empty, "the data has skill XML");
+        unread.Check();
     }
 
     enum Scenario { Hold, Mash, Output, Release, HoldOutput }

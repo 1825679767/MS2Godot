@@ -207,8 +207,11 @@ public sealed record NpcStat(int ObjectId, byte Flag, byte Stat, long[] Values, 
 /// Inbound 0x2E for the own player (CSceneStateGame::OnStat, scenestategame.cpp:9424, then PCBase::vfunc_90, pcbase.cpp:2409):
 /// i32 object id, u8 command (0), u8 count. Writer: StatsPacket.Init / Update(entity, attributes) in the kms2525 server.
 /// count 35 (BASIC_TOTAL) = Init: every attribute in index order without the id byte; otherwise count x (u8 attribute,
-/// total, base, current), i64 for Health (4), i32 for the rest. This is the self reader: the own packet is consumed by the
-/// session before the field tracker; another player's packet uses <see cref="PcStat"/> (PC::vfunc_90's other 0x23 form).
+/// total, base, current), i64 for Health (4), i32 for the rest. A recorded KMS packet counts 0xFF and carries the 35 rows: the
+/// client sets each row as it reads it (MyPC::vfunc_90, mypc.cpp:1078) and the read past the end only throws to the packet
+/// loop (networkservice.cpp:571), so the rows before the end count here too. This is the self reader: the own packet is
+/// consumed by the session before the field tracker; another player's packet uses <see cref="PcStat"/> (PC::vfunc_90's
+/// other 0x23 form).
 /// </summary>
 public sealed record PlayerStat(int ObjectId, IReadOnlyDictionary<byte, long[]> Values) {
     public const int Total = 35, Health = 4, Spirit = 7, Stamina = 10;
@@ -216,6 +219,7 @@ public sealed record PlayerStat(int ObjectId, IReadOnlyDictionary<byte, long[]> 
         int id = r.ReadInt(); r.ReadByte(); int count = r.ReadByte();
         var d = new Dictionary<byte, long[]>();
         for (int n = 0; n < count; n++) {
+            if (count != Total && r.Available == 0) break;
             byte a = count == Total ? (byte) n : r.ReadByte();
             var v = new long[3];
             for (int i = 0; i < 3; i++) v[i] = a == Health ? r.ReadLong() : (uint) r.ReadInt();
@@ -252,7 +256,7 @@ public sealed record PcStat(int ObjectId, IReadOnlyDictionary<byte, long[]> Valu
                 Set(MountSpeed, (uint) r.ReadInt()); Set(JumpHeight, (uint) r.ReadInt());
             }
         } else {
-            for (int n = 0; n < count; n++) {
+            for (int n = 0; n < count && r.Available > 0; n++) {   // as PlayerStat: the rows before the packet's end are set
                 byte s = r.ReadByte();
                 var v = new long[3];
                 for (int i = 0; i < 3; i++) v[i] = s == Health ? r.ReadLong() : (uint) r.ReadInt();

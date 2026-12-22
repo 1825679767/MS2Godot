@@ -85,6 +85,37 @@ public partial class HudTests
 
     [Test]
     [GameData]
+    public void AGms2SessionsPlayerMenuHasNoHomeBlockItems()
+    {
+        var users = new Dictionary<long, UserBlock>
+        {
+            [6] = new() { AccountId = 9006, CharacterId = 6, Name = "FixtureMage" },
+            [8] = new() { AccountId = 9008, CharacterId = 8, Name = "FixtureThief" },
+        };
+        var c = new PopupMenuController
+        {
+            HomeBlocks = HomeBlockFixture(), SelfCharacterId = PartyFixture.SelfCharacterId,
+            ProfileImagePath = (_, _) => "", FieldUser = id => users.GetValueOrDefault(id), InOwnHome = () => true,
+        };
+        var h = Load(c, Model());
+        int[] items = { PopupMenuController.HomeBlockAdd, PopupMenuController.HomeBlockRemove, PopupMenuController.HomeBlockMemo };
+        foreach (bool gms2 in new[] { false, true })
+        {
+            c.IsGms2 = () => gms2;
+            var shown = new List<int>();
+            foreach (long id in new long[] { 6, 8 })
+            {
+                c.OpenForNearby(100, 200, id);
+                Assert.That(c.Items, Does.Contain(PopupMenuController.Block), $"{id}: the menu is open");
+                shown.AddRange(c.Items.Intersect(items));
+            }
+            Assert.That(shown, gms2 ? Is.Empty : Is.EquivalentTo(items), $"gms2 {gms2}");
+        }
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void CommunityPopupMemoAndHomeBlockItemsGoToTheDialogOrTheQuery()
     {
         // EditBuddyMemo (:3238) / EditHomeBlockMemo (:3515): with m_d0 / m_d8 and the community on tab 3 / 4 the community
