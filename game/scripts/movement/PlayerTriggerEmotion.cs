@@ -38,6 +38,7 @@ public partial class Player
         if (DeadFlag) return;
         if (RideeRefuses(0x35)) return;
         if (State == MoveState.TriggerEmotion && !data.Force) return;
+        CancelSkillSequence();                              // the vfunc_59 leaves StateSkill (State::vfunc_5): the own cast ends
         Enter(MoveState.TriggerEmotion);
         HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.TriggerEmotion);
         string first = triggerEmotion.Enter(data, (long)(gameTime * 1000));

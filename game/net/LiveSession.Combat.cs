@@ -3479,7 +3479,7 @@ public partial class LiveSession
                 live.DarkStreamReceived -= onDs;
                 continue;
             }
-            if (step.StartsWith("holdattack:"))      // holdattack:<npc id>:<frames>: spawns the npc, holds on to it by the action key (as hold:), then the attack key held down for that many frames through the input path (a player's press), the own state, skill and target each 10 frames with shots, released, and the state 2 s later
+            if (step.StartsWith("holdattack:"))      // holdattack:<npc id>:<frames>[:<skill id>]: spawns the npc, holds on to it by the action key (as hold:; with a skill id 6 frames into its cast), then the attack key held down for that many frames through the input path (a player's press), the own state, skill and target each 10 frames with shots, released, and the state 2 s later
             {
                 var hap = step[11..].Split(':');
                 int nid = int.Parse(hap[0]);
@@ -3503,10 +3503,17 @@ public partial class LiveSession
                     if (hfc.CurrentAction == Ms2.Ui.ActionKeyTarget.Hold) break;
                 }
                 if (hfc.CurrentAction != Ms2.Ui.ActionKeyTarget.Hold) { Check($"{step}: the hold is the current action", false); continue; }
+                var me = live.player;
+                if (hap.Length > 2)      // the third part: a skill cast first, the action key 6 frames into it
+                {
+                    bool cast = hud.CastSkillScripted(uint.Parse(hap[2]));
+                    await frames(6);
+                    Check($"{step}: skill {hap[2]} runs (sequence {me.SkillSequence}, state {me.State})", cast && me.SkillSequence != null);
+                }
                 hfc.ActivateCurrentAction();
                 await until(() => live.player.State == Player.MoveState.Hold, 60 * 3);
+                if (hap.Length > 2) Check($"{step}: the hold ended the cast (sequence {me.SkillSequence}, state {me.State} {me.ClientStateId:x})", me.State == Player.MoveState.Hold && me.SkillSequence == null);
                 await frames(30);
-                var me = live.player;
                 Check($"{step}: held on (state {me.State}, target {me.HoldTargetId}, job {live.Me.User?.JobCode})", me.State == Player.MoveState.Hold && me.HoldTargetId == hn.ObjectId);
                 Shot($"holdattack_{nid}_0.png");
                 if (hud.AttackKeyScripted() is not { } ak) { Check($"{step}: a key is bound to the attack", false); continue; }
