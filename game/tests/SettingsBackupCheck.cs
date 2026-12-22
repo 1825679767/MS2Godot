@@ -136,6 +136,8 @@ public partial class SettingsBackupDriver : Node
             Fail("lobby: Settings backup buttons missing on Graphics tab");
         foreach (string name in new[] { "m_bugReportCopy", "m_openLogFolder", "m_openScreenshotFolder" })
             if (!LobbyButton(name)) Fail($"lobby: {name} missing on Graphics tab");
+        // the picture shows them: they are at the bottom of the page
+        lobbyOpts.Host.Movie.Host.Set(lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_scrollBar"), "position", 10000.0);
         await Frames(10);
         Shot("d_options_backup_lobby.png");
         lobbyOpts.Close();
