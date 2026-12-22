@@ -273,6 +273,20 @@ public partial class SettingsBackupDriver : Node
             return t == null ? null : $"{t.Attribute("rateX")?.Value} {t.Attribute("rateY")?.Value}";
         }
         string optionsPlace = PlaceIn(optionsFile);
+
+        // A learning quest marked as seen: the mark is in the character's or the account's file.
+        const System.Reflection.BindingFlags Inner = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(HudScene).GetMethod("LearningQuest", Inner)?.Invoke(hud, null);
+        var learning = (LearningQuestController)typeof(HudScene).GetField("learningQuest", Inner).GetValue(hud);
+        var seenMarks = learning == null ? null : (System.Collections.Generic.Dictionary<int, int>)typeof(LearningQuestController).GetField("seen", Inner).GetValue(learning);
+        int learningId = learning?.Rows.Keys.FirstOrDefault() ?? 0;
+        bool Seen() => seenMarks != null && seenMarks.TryGetValue(learningId, out int mark) && mark != 0;
+        if (learningId == 0) Fail("no learning quest to mark");
+        else
+        {
+            seenMarks[learningId] = 1;
+            typeof(LearningQuestController).GetMethod("SaveSeen", Inner).Invoke(learning, null);
+        }
         if (optionsPlace == null) Fail("the options dialog's place was not saved");
 
         var (beforeX, beforeY) = PosOf(inv);
@@ -304,6 +318,8 @@ public partial class SettingsBackupDriver : Node
         var (wipedX, wipedY) = PosOf(inv);
         GD.Print($"settings-backup-check: after wipe inv=({wipedX:F1},{wipedY:F1}) tab='{wipedTab}' desktop={Settings.AlertDesktop} mainSound={GameOptions.Current.SoundOption.MainSoundStep}");
         if (wipedTab == "RaidBackup") Fail("chat tab stayed RaidBackup after wipe");
+        learning?.LoadSeen();       // what the run holds when the import comes: the quest is new
+        if (Seen()) Fail("the learning quest stayed seen after wipe");
         if (Settings.AlertDesktop) Fail("AlertDesktop stayed true after wipe");
         if (Settings.OriginalRewardToasts || toasts.OriginalToasts)
             Fail($"original_reward_toasts stayed on after wipe (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
@@ -351,6 +367,8 @@ public partial class SettingsBackupDriver : Node
         if (options is { IsClosed: false }) Fail("the options dialog stayed open over the import");
         string optionsAfter = PlaceIn(optionsFile);
         if (optionsAfter != optionsPlace) Fail($"the options dialog saved its old place over the imported one: {optionsAfter} instead of {optionsPlace}");
+        GD.Print($"settings-backup-check: learning quest {learningId} seen after import: {Seen()}");
+        if (!Seen()) Fail("the imported learning quest mark is not read");
         if (string.IsNullOrEmpty(imported.BackupPath) || !File.Exists(imported.BackupPath))
             Fail("pre-import backup zip was not created");
         if (!Settings.AlertDesktop || !Settings.DayNight)
