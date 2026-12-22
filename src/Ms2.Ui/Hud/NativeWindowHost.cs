@@ -403,4 +403,8 @@ public abstract class NativeWindowHost : INativeWindowHost
         window.MouseGone();
         HideTooltip();
     }
+
+    /// <summary>The dialog is freed. Its controller may be kept (it answers for the closed window) and must then hold neither this
+    /// host nor the window: a kept one keeps the player and the view with it.</summary>
+    public abstract void Release();
 }
