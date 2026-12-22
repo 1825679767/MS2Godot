@@ -248,6 +248,18 @@ public class ShopWindowTests
     }
 
     [Test]
+    public void TheShopsNoticeGivesWayToTheRestockBar()
+    {
+        var s = new Shop(form: ShopForm.Pssb, restock: false);
+        s.I.Start(s.W.Opened with { Notice = "take the crates apart" });
+        Assert.That(s.W.Notice, Is.EqualTo("take the crates apart"));
+        s.I.SetReset(new ShopResetLine(true, "", true, "10", ""));
+        Assert.That(s.W.Notice, Is.Empty);
+        s.I.SetReset(new ShopResetLine(false, "", false, "", ""));
+        Assert.That(s.W.Notice, Is.EqualTo("take the crates apart"));
+    }
+
+    [Test]
     public void TheFigureIsTurnedAndTheWornItemsTakenOff()
     {
         var s = new Shop(form: ShopForm.Gacha);

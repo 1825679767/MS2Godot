@@ -196,6 +196,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
 
     public ShopResetLine ResetLine { get; private set; }
     public bool GaugeShown => ResetLine is { Enabled: true };
+    /// <summary>The shop's own line at the bottom; it has the restock bar's place and shows only without that bar.</summary>
+    public string Notice => GaugeShown ? "" : Opened?.Notice ?? "";
     public bool ResetButtonShown => ResetLine is { Enabled: true, Button: true } && Layout.Reset.Width > 0;
 
     void IShopWindow.SetReset(ShopResetLine line)

@@ -324,7 +324,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (form == ShopForm.Plain && !string.IsNullOrEmpty(start.Icon) && pics.Has(Emblem + start.Icon))
             DrawPicture(head, pics.Get(Emblem + start.Icon, 0), pics.PlaceOf(skin.Dialog, "m_emblem") ?? new Vector2(9, -14));
         DrawDialogText(head, "m_title", start.Title.StartsWith('$') ? assets.Str(start.Title) : start.Title, frame);
-        DrawDialogText(head, "m_notice", start.Notice, frame);
+        DrawDialogText(head, "m_notice", win.Notice, frame, true);
     }
 
     void DrawDialogText(DrawLayer l, string child, string s, int frame, bool middle = false)
