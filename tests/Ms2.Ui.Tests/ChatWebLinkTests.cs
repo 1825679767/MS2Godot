@@ -157,9 +157,27 @@ public class ChatWebLinkTests
     {
         Assert.That(ChatWebLinks.ConfirmText(Linked("https://example.com:8443/a")), Does.Contain("Site: example.com:8443\n"));
         Assert.That(ChatWebLinks.ConfirmText(Linked("https://www.google.com.evil.example/a")), Does.Contain("Site: www.google.com.evil.example\n"));
-        foreach (var number in new[] { "http://3232235777/", "http://0xC0A80101/", "http://192.168.257/", "http://0300.0250.1.1/" })
-            Assert.That(Linked(number), Is.EqualTo("http://192.168.1.1/").Or.Null, number);
+        foreach (var number in new[] { "http://3405803777/", "http://0xCB007101/", "http://203.0.28929/", "http://0313.0.0161.1/" })
+            Assert.That(Linked(number), Is.EqualTo("http://203.0.113.1/").Or.Null, number);
         Assert.That(ChatWebLinks.ConfirmText(Linked("http://[2001:db8::1]:81/")), Does.Contain("Site: [2001:db8::1]:81\n"));
+    }
+
+    [Test]
+    public void AnAddressOfThePlayersOwnNetworkStaysText()
+    {
+        foreach (var host in new[]
+                 {
+                     "localhost", "localhost:8080", "LOCALHOST", "localhost.", "app.localhost", "router", "printer.local", "nas.local.",
+                     "127.0.0.1", "127.1", "0.0.0.0", "10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.0.1:8080", "169.254.1.1", "100.64.0.1",
+                     "3232235777", "0xC0A80101", "192.168.257", "0300.0250.1.1", "[::1]", "[::]", "[fe80::1]", "[fd00::1]", "[::ffff:192.168.1.1]",
+                 })
+        {
+            string line = "a http://" + host + "/setup?x=1 b";
+            Assert.That(ChatWebLinks.Linkify(line), Is.EqualTo(line), host);
+            Assert.That(ChatWebLinks.Address(ChatWebLinks.Encode("http://" + host + "/")), Is.Null, host);
+        }
+        foreach (var open in new[] { "http://172.32.0.1/", "http://100.128.0.1/", "http://192.169.0.1/", "http://localhost.example/", "http://[2001:db8::1]/" })
+            Assert.That(Linked(open), Is.EqualTo(open), open);
     }
 
     [Test]

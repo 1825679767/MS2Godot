@@ -94,6 +94,7 @@ public static class ChatWebLinks
     /// <item>white space, control, direction, zero width, private and unassigned characters, and '\\' (some programs read
     /// it as '/');</item>
     /// <item>a host longer than a name can be, with an empty part, or a number that is not a plain IPv4 address;</item>
+    /// <item>an address of the player's own computer or network (<see cref="IsOwnNetwork"/>);</item>
     /// <item>a form longer than <see cref="MaxLength"/>, or one the browser call would change again.</item>
     /// </list>
     /// </summary>
@@ -123,12 +124,31 @@ public static class ChatWebLinks
             string host = u.IdnHost;
             if (u.HostNameType == UriHostNameType.IPv6) host = "[" + host.Trim('[', ']') + "]";
             else if (u.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4) || !IsHostName(host, u.HostNameType)) return null;
+            if (IsOwnNetwork(host)) return null;
             string target = u.Scheme + "://" + host + (u.IsDefaultPort ? "" : ":" + u.Port.ToString(CultureInfo.InvariantCulture))
                 + u.GetComponents(UriComponents.PathAndQuery | UriComponents.Fragment, UriFormat.UriEscaped);
             if (target.Length > MaxLength || target.AsSpan().IndexOfAnyExceptInRange('!', '~') >= 0) return null;
             return WebPage.Target(target) == target ? target : null;
         }
         catch (Exception e) when (e is UriFormatException or ArgumentException) { return null; }   // a host with no ASCII form
+    }
+
+    /// <summary>The player's own computer or network: another player has no page there to show, but a router or a local
+    /// program answers to a plain address.</summary>
+    static bool IsOwnNetwork(string host)
+    {
+        if (!IPAddress.TryParse(host, out var ip))
+        {
+            string name = host.TrimEnd('.');
+            return name.IndexOf('.') < 0 || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+        }
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (b.Length == 16) return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal || ip.Equals(IPAddress.IPv6Any);
+        return b[0] is 0 or 10 or 127 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and < 128);
     }
 
     static bool IsHostName(string host, UriHostNameType type)
