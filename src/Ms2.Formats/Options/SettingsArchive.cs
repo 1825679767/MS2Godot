@@ -388,7 +388,7 @@ public static class SettingsArchive
         if (payload.TryGetValue(SettingsCfgEntry, out var cfgBytes) && !string.IsNullOrWhiteSpace(options.SettingsCfgPath))
         {
             string existingCfg = File.Exists(options.SettingsCfgPath) ? File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8) : "";
-            string importedCfg = StrictUtf8.GetString(cfgBytes);
+            string importedCfg = DecodeText(cfgBytes);
             string mergedCfg = MergeSettingsCfgPreservingPaths(existingCfg, importedCfg);
             plannedWrites.Add((Path.GetFullPath(options.SettingsCfgPath), StrictUtf8.GetBytes(mergedCfg)));
             restoredCfg = true;
@@ -504,7 +504,7 @@ public static class SettingsArchive
         error = null;
         try
         {
-            text = StrictUtf8.GetString(bytes);
+            text = DecodeText(bytes);
         }
         catch (DecoderFallbackException)
         {
@@ -632,7 +632,7 @@ public static class SettingsArchive
 
     static byte[] SanitizeGameOptionXml(byte[] rawBytes)
     {
-        string text = StrictUtf8.GetString(rawBytes);
+        string text = DecodeText(rawBytes);
         if (!TryParseSecureXml(text, out var doc, out string err))
             throw new InvalidDataException("Invalid GameOption.xml: " + err);
         StripConnectIdentity(doc);
@@ -641,7 +641,7 @@ public static class SettingsArchive
 
     static byte[] MergeGameOptionXmlPreservingConnect(byte[] existingTargetBytes, byte[] importedBytes)
     {
-        string importedText = StrictUtf8.GetString(importedBytes);
+        string importedText = DecodeText(importedBytes);
         if (!TryParseSecureXml(importedText, out var importedDoc, out string err))
             throw new InvalidDataException("Invalid imported GameOption.xml: " + err);
 
@@ -651,7 +651,7 @@ public static class SettingsArchive
         {
             try
             {
-                string existingText = StrictUtf8.GetString(existingTargetBytes);
+                string existingText = DecodeText(existingTargetBytes);
                 if (TryParseSecureXml(existingText, out var existingDoc, out _)
                     && existingDoc.Root?.Element("connect") is { } existingConnect
                     && importedDoc.Root != null)
@@ -680,6 +680,12 @@ public static class SettingsArchive
                 connect.Remove();
         }
     }
+
+    /// <summary>A file's bytes as strict UTF-8 text without a leading byte order mark. The files written with XDocument.Save on
+    /// a stream (the blocked list, the group chat windows) and those saved in a text editor start with one, and neither the XML
+    /// reader on a string nor the settings.cfg section parser skips it.</summary>
+    static string DecodeText(ReadOnlySpan<byte> bytes) =>
+        StrictUtf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
 
     static byte[] SerializeXml(XDocument doc) =>
         StrictUtf8.GetBytes((doc.Declaration != null ? doc.Declaration + "\n" : "") + doc.Root);
@@ -892,7 +898,11 @@ public static class SettingsArchive
         ManifestDto m;
         try
         {
-            m = JsonSerializer.Deserialize<ManifestDto>(manifestBytes);
+            m = JsonSerializer.Deserialize<ManifestDto>(DecodeText(manifestBytes));
+        }
+        catch (DecoderFallbackException)
+        {
+            return Invalid("manifest.json is not valid UTF-8.");
         }
         catch (JsonException ex)
         {
@@ -915,7 +925,7 @@ public static class SettingsArchive
         if (hasGameOpt)
         {
             string xmlText;
-            try { xmlText = StrictUtf8.GetString(gameOptBytes); }
+            try { xmlText = DecodeText(gameOptBytes); }
             catch (DecoderFallbackException) { return Invalid("GameOption.xml is not valid UTF-8."); }
             if (!TryParseSecureXml(xmlText, out var doc, out string xmlErr))
                 return Invalid("Invalid GameOption.xml: " + xmlErr);
@@ -927,7 +937,7 @@ public static class SettingsArchive
         if (payload.TryGetValue(KeybindsXmlEntry, out var kbBytes))
         {
             string kbText;
-            try { kbText = StrictUtf8.GetString(kbBytes); }
+            try { kbText = DecodeText(kbBytes); }
             catch (DecoderFallbackException) { return Invalid("keybinds.xml is not valid UTF-8."); }
             if (!TryParseKeybindsXmlStrict(kbText, out parsedKeybinds, out string kbErr))
                 return Invalid(kbErr);
@@ -941,7 +951,7 @@ public static class SettingsArchive
             if (k.StartsWith(AccountPrefix, StringComparison.Ordinal))
             {
                 string xmlText;
-                try { xmlText = StrictUtf8.GetString(bytes); }
+                try { xmlText = DecodeText(bytes); }
                 catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
                 if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
                     return Invalid($"Invalid XML in {k}: {xmlErr}");
@@ -950,7 +960,7 @@ public static class SettingsArchive
             else if (k.StartsWith(CharacterPrefix, StringComparison.Ordinal))
             {
                 string xmlText;
-                try { xmlText = StrictUtf8.GetString(bytes); }
+                try { xmlText = DecodeText(bytes); }
                 catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
                 if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
                     return Invalid($"Invalid XML in {k}: {xmlErr}");

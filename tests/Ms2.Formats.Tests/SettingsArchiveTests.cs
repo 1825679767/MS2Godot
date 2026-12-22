@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Text;
+using System.Xml.Linq;
 using Ms2.Formats.Options;
 using NUnit.Framework;
 
@@ -406,6 +408,74 @@ public sealed class SettingsArchiveTests
         // Earlier writes (settings.cfg and GameOption.xml) must be rolled back to their exact pre-import content!
         Assert.That(File.ReadAllText(cfgPath), Is.EqualTo(oldCfg), "settings.cfg rolled back on mid-import failure");
         Assert.That(File.ReadAllText(gameOptPath), Is.EqualTo(oldGameOpt), "GameOption.xml rolled back on mid-import failure");
+    }
+
+    /// <summary>The blocked list and the group chat windows are written with XDocument.Save on a stream, which puts a byte
+    /// order mark first: the export took such a file and the import then refused the whole archive.</summary>
+    [TestCase("1001", "BlindList.xml", "<ms2><blind type=\"0\" target=\"A\" time=\"9223372036854775807\"/></ms2>")]
+    [TestCase("1001/2002", "GroupMessenger0.xml", "<GroupMessenger offsetX=\"0\" offsetY=\"0\" name=\"Group 1\"/>")]
+    public void AnExportWithAFileThatStartsWithAByteOrderMarkCanBeImported(string folder, string file, string xml)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string path = Path.Combine(configRoot, folder, file);
+        AtomicFile.Write(path, XDocument.Parse(xml).Save);
+        byte[] exported = File.ReadAllBytes(path);
+        Assert.That(exported.AsSpan().StartsWith(Encoding.UTF8.Preamble), Is.True, "the file starts with the mark");
+
+        string zip = Path.Combine(workDir, "bom.zip");
+        SettingsArchive.Export(zip, new SettingsExportOptions(cfg, gameOpt, configRoot, AccountId: 1001, CharacterId: 2002));
+        File.Delete(path);
+        var s = SettingsArchive.Inspect(zip);
+        Assert.That(s.Valid, Is.True, s.Error);
+        SettingsArchive.Import(zip, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002));
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(exported));
+    }
+
+    /// <summary>A GameOption.xml saved in a text editor can start with a byte order mark: the export threw, and with it every
+    /// import, which exports a backup first.</summary>
+    [Test]
+    public void AGameOptionFileWithAByteOrderMarkIsExportedAndKeepsItsLoginBlockOverAnImport()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string zip = Path.Combine(workDir, "o.zip");
+        SettingsArchive.Export(zip, new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002));
+        File.WriteAllText(gameOpt, "<ms2><option version=\"21\" /><connect UserName=\"kept\" /></ms2>", new UTF8Encoding(true));
+
+        Assert.DoesNotThrow(() => SettingsArchive.Export(Path.Combine(workDir, "p.zip"),
+            new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002)));
+        SettingsArchive.Import(zip, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002));
+        Assert.That((string)XDocument.Load(gameOpt).Root.Element("connect")?.Attribute("UserName"), Is.EqualTo("kept"));
+    }
+
+    /// <summary>A folder archive whose files were saved in a text editor with a byte order mark.</summary>
+    [TestCase("settings.cfg")]
+    [TestCase("GameOption.xml")]
+    [TestCase("keybinds.xml")]
+    [TestCase("manifest.json")]
+    public void AFolderArchiveWithAnEditedFileThatStartsWithAByteOrderMarkIsRead(string entry)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        string dir = Path.Combine(workDir, "folder");
+        SettingsArchive.Export(dir, new SettingsExportOptions(cfg, gameOpt, configRoot, 1001, 2002, SampleKeybinds()));
+        string file = Path.Combine(dir, entry);
+        File.WriteAllText(file, File.ReadAllText(file), new UTF8Encoding(true));
+        File.WriteAllText(cfg, "[privacy]\nstreamer_mode=false\n");
+
+        var s = SettingsArchive.Inspect(dir);
+        Assert.That(s.Valid, Is.True, s.Error);
+        var result = SettingsArchive.Import(dir, new SettingsImportOptions(cfg, gameOpt, configRoot,
+            Path.Combine(userRoot, "backups"), 1001, 2002, SampleKeybinds()));
+        Assert.That(result.ImportedKeybinds, Has.Count.EqualTo(4));
+        Assert.That(File.ReadAllText(cfg), Does.Contain("streamer_mode=true"));
+        Assert.That(File.ReadAllBytes(cfg).AsSpan().StartsWith(Encoding.UTF8.Preamble), Is.False, "written without the mark");
     }
 
     /// <summary>A settings.cfg that does not parse whole was left out of the backup and then written over with the imported
