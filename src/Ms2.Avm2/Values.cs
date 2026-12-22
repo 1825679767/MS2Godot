@@ -135,16 +135,60 @@ public static class Rt
         _ => v.ToString(),
     };
 
+    /// <summary>
+    /// A Number's text (@0x142525f20, sfr_as3_19.cpp:6622): a whole number below 1e21 in full, else 16 significant digits as
+    /// %.16g writes them, so 1.1 + 2.2 is 3.3. The client then drops a lone last digit that follows a run of zeros past the
+    /// first decimal (1.205 is "1.2", 12.05 stays), and writes 1.5e-6 as 0.0000015. Not as there: 1e-5 to 9e-6 with one digit
+    /// come out empty in the client (it goes back to the start of the buffer and writes nothing); here they are "1e-5".
+    /// </summary>
     public static string NumberToString(double d)
     {
+        if (d == (int)d) return ((int)d).ToString(CultureInfo.InvariantCulture);
         if (double.IsNaN(d)) return "NaN";
-        if (double.IsPositiveInfinity(d)) return "Infinity";
-        if (double.IsNegativeInfinity(d)) return "-Infinity";
-        if (d == 0) return "0";
-        if (Math.Abs(d) < 1e21 && d == Math.Truncate(d)) return d.ToString("0", CultureInfo.InvariantCulture);
-        var r = d.ToString("R", CultureInfo.InvariantCulture);
-        if (r.Contains('E')) r = r.Replace("E+", "e+").Replace("E-", "e-");
-        return r;
+        if (double.IsInfinity(d)) return d > 0 ? "Infinity" : "-Infinity";
+        if (Math.Abs(d) < 1e21 && d == Math.Truncate(d)) return ((Int128)d).ToString(CultureInfo.InvariantCulture);
+
+        Span<char> e = stackalloc char[32], o = stackalloc char[32];
+        d.TryFormat(e, out int len, "E15", CultureInfo.InvariantCulture);   // [-]d.ddddddddddddddde[+-]ddd
+        int n = 0;
+        if (e[0] == '-') { o[n++] = '-'; e = e[1..]; len--; }
+        int exp = int.Parse(e[18..len], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        Span<char> digits = stackalloc char[16];
+        digits[0] = e[0];
+        e.Slice(2, 15).CopyTo(digits[1..]);
+        digits = digits.TrimEnd('0');
+
+        if (exp is >= -4 and < 16)
+        {
+            int whole = Math.Max(exp + 1, 0), dot;
+            if (whole == 0) o[n++] = '0';
+            for (int i = 0; i < whole; i++) o[n++] = i < digits.Length ? digits[i] : '0';
+            if (digits.Length > whole)
+            {
+                dot = n;
+                o[n++] = '.';
+                for (int i = exp + 1; i < 0; i++) o[n++] = '0';
+                digits[whole..].CopyTo(o[n..]);
+                n += digits.Length - whole;
+                int z = n - 2;
+                while (z > dot && o[z] == '0') z--;
+                if (z < n - 2 && z != dot) n = z + 1;
+            }
+            return new string(o[..n]);
+        }
+        if (exp is -5 or -6 && digits.Length > 1)
+        {
+            "0.00000".AsSpan(0, 1 - exp).CopyTo(o[n..]);
+            n += 1 - exp;
+            digits.CopyTo(o[n..]);
+            return new string(o[..(n + digits.Length)]);
+        }
+        o[n++] = digits[0];
+        if (digits.Length > 1) { o[n++] = '.'; digits[1..].CopyTo(o[n..]); n += digits.Length - 1; }
+        o[n++] = 'e';
+        o[n++] = exp < 0 ? '-' : '+';
+        Math.Abs(exp).TryFormat(o[n..], out int w, default, CultureInfo.InvariantCulture);
+        return new string(o[..(n + w)]);
     }
 
     /// <summary>String conversion for coerce_s / String-typed slots: null and undefined stay null.</summary>
