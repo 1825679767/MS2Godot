@@ -188,6 +188,8 @@ public static class DataCache
         if (Ms2.Ui.Guide.GuideTable.BuildCache(packs, s)) built.Add("guide events");
         progress?.Invoke(phase, 0.97);
         if (Ms2.Ui.Guide.GuideStrings.BuildCache(packs, quests.Language, s)) built.Add("guide strings");
+        // the item models' heads and slots: an item's first tooltip and its worn look read them
+        if (Ms2.Ui.Items.ItemModelTable.BuildCache(packs, s)) built.Add("item models");
         if (Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s)) built.Add("glide rows");
         progress?.Invoke(phase, 0.99);
         // a table built: the archive was read, so its bytes are hashed again; a folder named for other bytes than the ones
