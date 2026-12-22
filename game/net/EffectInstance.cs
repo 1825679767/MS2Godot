@@ -816,7 +816,8 @@ vec3 ms2_fog_apply(vec3 c, uint layers) {
     // the field and the weather (cycle_lit, EffectInstance's cycleLit) take the hour's as the scene around them.
     // Through a window's camera (WINDOW_LAYER, Ui.AvatarView.WindowLayer) neither reaches them: UIModelView::vfunc_12
     // (uimodelview.cpp:195-230) takes the lights off the view's nodes and attaches its own pair, so what hangs on the model
-    // is lit as the model is (vfunc_14, :292-316; Ui.PortraitView.OwnLights has the same values).
+    // is lit as the model is (vfunc_14, :292-316; Ui.PortraitView.OwnLights has the same values). The user portrait's pair
+    // (PORTRAIT_LAYER, Ui.PortraitView.PortraitLayer) differs in its direction only (UIPortrait::vfunc_14, uiportrait.cpp:129-142).
     const string LightDecl = @"global uniform vec3 ms2_sun_color;
 global uniform vec3 ms2_sun_ambient;
 global uniform vec3 ms2_sun_dir;
@@ -829,6 +830,7 @@ uniform int light_form = 1;
 uniform bool lit_normals = true;
 uniform bool cycle_lit = false;
 const uint WINDOW_LAYER = 4194304u;    // 1 << 22, AvatarView.WindowLayer
+const uint PORTRAIT_LAYER = 8388608u;  // 1 << 23, PortraitView.PortraitLayer
 varying vec3 light_amb;
 varying vec3 light_dif;
 void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
@@ -837,7 +839,10 @@ void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
     bool own = ms2_fx_own > 0.5 && !cycle_lit;
     vec3 sun = own ? ms2_fx_sun_color : ms2_sun_color, sun_amb = own ? ms2_fx_sun_ambient : ms2_sun_ambient, dir = ms2_sun_dir;
     amb = own ? ms2_fx_ambient : ms2_ambient;
-    if ((layers & WINDOW_LAYER) != 0u) { amb = sun = vec3(0.9); sun_amb = vec3(0.0); dir = vec3(-0.3600, -0.9142, 0.1860); }
+    if ((layers & WINDOW_LAYER) != 0u) {
+        amb = sun = vec3(0.9); sun_amb = vec3(0.0);
+        dir = (layers & PORTRAIT_LAYER) != 0u ? vec3(1.0, 0.0, 0.0) : vec3(-0.3600, -0.9142, 0.1860);
+    }
     if (!lit_normals) return;
     float ndl = max(dot(n, -dir), 0.0);
     if (light_form == 1) { amb += sun_amb; dif = sun * ndl; }

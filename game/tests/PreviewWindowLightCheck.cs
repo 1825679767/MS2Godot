@@ -22,7 +22,8 @@ namespace Ms2Godot.Tests;
 /// design editor's models. Each view attaches its own pair of lights and no field light (UIModelView::vfunc_14 @0x140e67f80,
 /// uimodelview.cpp:292-316; UIPortrait::vfunc_14, uiportrait.cpp:129-142). So in every state:
 /// - no mesh the view's camera draws takes the field's light (its shader reads the field's globals and the own lights are off);
-/// - the picture is the same under a bright day and a dark, foggy, tinted night.
+/// - the picture is the same under a bright day and a dark, foggy, tinted night;
+/// - an effect's lit mesh in the view takes the view's own directional light from the direction the model takes it from.
 /// Needs a display, MS2_DATA and MS2_NIFXML. PREVIEW_OUT: a folder for the pictures. Quits with 0 when every check holds, else 1.
 /// </summary>
 public partial class PreviewWindowLightCheck : Node3D
@@ -131,8 +132,59 @@ public partial class PreviewWindowLightCheck : Node3D
             await Frames(12);
             await Judge(name + tag, view);
         }
+        await EffectLight(name, view, view is PortraitView ? PortraitView.PortraitLightDir : PortraitView.ModelViewLightDir);
         view.QueueFree();
         await Frames(1);
+    }
+
+    /// <summary>Six squares in an effect mesh's shader, each with a normal along one world axis and a diffuse term only, held
+    /// before the view's own camera: each shows the view's directional light (0.9) by its N.L. A seventh takes no light and
+    /// tells how the picture stores a known 0.5.</summary>
+    async Task EffectLight(string name, Node view, Vector3 dir)
+    {
+        var port = view.FindChildren("*", "SubViewport", true, false).OfType<SubViewport>().First();
+        var cam = port.GetCamera3D();
+        view.ProcessMode = ProcessModeEnum.Disabled;
+        var shader = new Shader { Code = EffectInstance.ShaderForms().First(f => f.Name.StartsWith("effect mesh [") && f.Name.Contains("cull_disabled") && f.Name.EndsWith("mix morph0")).Code };
+        var normals = new[] { Vector3.Right, Vector3.Left, Vector3.Up, Vector3.Down, Vector3.Back, Vector3.Forward, Vector3.Zero };
+        var root = new Node3D { TopLevel = true };
+        port.AddChild(root);
+        const float step = 20f, half = 8f;
+        float depth = cam.Near * 1.5f;
+        Vector2 At(int i) => new(step * (i % 4 + 1), step * (i / 4 + 1));
+        for (int i = 0; i < normals.Length; i++)
+        {
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            Vector3 P(float x, float y) => cam.ProjectPosition(At(i) + new Vector2(x, y) * half, depth);
+            arrays[(int)Mesh.ArrayType.Vertex] = new[] { P(-1, -1), P(1, -1), P(1, 1), P(-1, -1), P(1, 1), P(-1, 1) };
+            var n = normals[i] == Vector3.Zero ? Vector3.Up : normals[i];
+            arrays[(int)Mesh.ArrayType.Normal] = new[] { n, n, n, n, n, n };
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            var m = new ShaderMaterial { Shader = shader, RenderPriority = 127 };
+            m.SetShaderParameter("has_tex", false);
+            m.SetShaderParameter("no_fog", true);
+            m.SetShaderParameter("light_form", normals[i] == Vector3.Zero ? 0 : 1);
+            m.SetShaderParameter("tint", normals[i] == Vector3.Zero ? new Vector4(0.5f, 0.5f, 0.5f, 1f) : new Vector4(0f, 0f, 0f, 1f));
+            root.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = m });
+        }
+        await Frames(3);
+        var img = Shot(port, name, "effect");
+        float Read(int i) => img.GetPixelv((Vector2I)At(i)).G;
+        float known = Read(6);
+        bool srgb = Mathf.Abs(known - 0.735f) < 0.02f;
+        if (!srgb && Mathf.Abs(known - 0.5f) > 0.02f) fails.Add($"{name}: an unlit 0.5 in an effect's shader reads {known:F3}");
+        var got = new float[6];
+        for (int i = 0; i < 6; i++)
+        {
+            float v = Read(i), want = 0.9f * Mathf.Max(normals[i].Dot(-dir), 0f);
+            got[i] = !srgb ? v : v <= 0.04045f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
+            if (Mathf.Abs(got[i] - want) > 0.03f) fails.Add($"{name}: an effect's face towards {normals[i]} takes {got[i]:F3} of the window's light, expected {want:F3}");
+        }
+        GD.Print($"preview window light:   {name}: effect faces +x -x +y -y +z -z {string.Join(" ", got.Select(v => v.ToString("F3")))}");
+        root.QueueFree();
+        view.ProcessMode = ProcessModeEnum.Inherit;
     }
 
     async Task Judge(string name, Node view)

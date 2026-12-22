@@ -103,7 +103,7 @@ public sealed partial class PortraitView : Node
             copy = visual;
             view.AddChild(copy);
             camera = new Camera3D { Fov = Fov, Near = Near, Far = Far, KeepAspect = Camera3D.KeepAspectEnum.Height, Current = true, Compositor = Ms2Bloom.GammaOut(),   // character_lit writes gamma values
-                CullMask = AvatarView.ModelViewMask };   // unlightable model view: no haze, no glow pass twins (AvatarView)
+                CullMask = AvatarView.ModelViewMask | PortraitLayer };   // unlightable model view: no haze, no glow pass twins (AvatarView)
             view.AddChild(camera);
             skeleton = copy.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
             head = skeleton.FindBone("Bip01 Head");
@@ -243,6 +243,11 @@ public sealed partial class PortraitView : Node
     /// STILL-OPEN: the light is fixed in the portrait's world, so how it falls on the model follows the copy's rotation there;
     /// the copy here stands unrotated (facing the client's -y).</summary>
     internal static readonly Vector3 PortraitLightDir = new(1f, 0f, 0f);
+
+    /// <summary>The bit the portrait's camera has beside <see cref="AvatarView.WindowLayer"/>: the effects on its copy take the
+    /// directional light from <see cref="PortraitLightDir"/>, not from the paper doll's direction (PORTRAIT_LAYER,
+    /// EffectInstance's LightDecl). No mesh has the bit.</summary>
+    internal const uint PortraitLayer = 1u << 23;
 
     /// <summary>The world direction UIModelView::vfunc_14's directional light travels (uimodelview.cpp:292-316, the paper
     /// doll and the mount portrait): SetRotate(MakeXRotation(11.5) * MakeYRotation(68.9) * MakeZRotation(180)), whose first
