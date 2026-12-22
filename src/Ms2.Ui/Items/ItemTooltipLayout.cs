@@ -127,7 +127,10 @@ public sealed class ItemTooltipLayout
             made.IsCompare = true;
             double height = 0;
             if (Map(data, "rhsTooltip") is { } right) { made.Side(right, 0, -Column); height = made.Height; }
-            if (Map(data, "lhsTooltip") is { } left) { made.Side(left, Column, Column); height = Math.Max(height, made.Height); }
+            // a second column on the left moves the whole tooltip: the leftmost column always starts at its place
+            double at = made.twoColumns ? Column : 0;
+            if (at > 0) for (int i = 0; i < made.Pieces.Count; i++) made.Pieces[i] = made.Pieces[i] with { X = made.Pieces[i].X + at };
+            if (Map(data, "lhsTooltip") is { } left) { made.Side(left, at + Column, Column); height = Math.Max(height, made.Height); }
             made.Height = height;
             made.Width = CompareWidth + (made.twoColumns ? Column : 0);
         }

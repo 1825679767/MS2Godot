@@ -182,15 +182,27 @@ public class NativeItemTooltipTests
     }
 
     [Test]
-    public void TheWornItemsBoxesGoLeftInACompareTooltip()
+    public void TheSecondColumnOfTheLeftItemMovesACompareTooltipToTheRight()
     {
         var many = Item(("itemStatusSet", Enumerable.Range(0, 30).Select(i => (object)("Row " + i)).ToList()));
         var made = ItemTooltipLayout.Make(new Dictionary<string, object> { ["tooltip"] = ItemTooltipLayout.Compare, ["rhsTooltip"] = many, ["lhsTooltip"] = Item() },
             new Parts(), StageH);
         Assert.That(made.IsCompare, Is.True);
         Assert.That(made.Width, Is.EqualTo(799 + 402), "with the second column");
-        Assert.That(made.Pieces.Min(p => p.X), Is.LessThan(0), "the second column of the left one");
-        Assert.That(made.Pieces.Max(p => p.X), Is.LessThan(804));
+        var boxes = made.Pieces.Where(p => p.Child == "m_background").Select(p => p.X).Distinct();
+        Assert.That(boxes, Is.EqualTo(new[] { 402.0, 0, 804 }), "the item, its second column on the left, the other item");
+        Assert.That(made.Pieces.Min(p => p.X), Is.GreaterThanOrEqualTo(0), "nothing left of where the tooltip is put");
+        Assert.That(made.Pieces.Max(p => p.X), Is.LessThan(made.Width + 5));
+    }
+
+    [Test]
+    public void TheSecondColumnOfTheRightItemLeavesACompareTooltipWhereItIs()
+    {
+        var many = Item(("itemStatusSet", Enumerable.Range(0, 30).Select(i => (object)("Row " + i)).ToList()));
+        var made = ItemTooltipLayout.Make(new Dictionary<string, object> { ["tooltip"] = ItemTooltipLayout.Compare, ["rhsTooltip"] = Item(), ["lhsTooltip"] = many },
+            new Parts(), StageH);
+        Assert.That(made.Width, Is.EqualTo(799 + 402));
+        Assert.That(made.Pieces.Where(p => p.Child == "m_background").Select(p => p.X).Distinct(), Is.EqualTo(new[] { 0.0, 402, 804 }));
     }
 
     [Test]
