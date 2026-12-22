@@ -52,6 +52,7 @@ public partial class LookCacheCheck : Node
 
         var meshesA = Meshes(a.visual); var meshesB = Meshes(b.visual);
         if (meshesA.Count == 0 || !meshesA.SetEquals(meshesB)) fails.Add($"second build did not reuse the meshes ({meshesA.Intersect(meshesB).Count()} of {meshesA.Count})");
+        if (HairMeshes(a.visual).Count == 0) fails.Add("no hair morph part in the look: the hair copy rule was not checked");
         if (HairMeshes(a.visual).Overlaps(HairMeshes(b.visual))) fails.Add("two wearers draw one hair morph copy: one's hair length would change the other's");
         if (a.anim.GetAnimation("idle") != b.anim.GetAnimation("idle")) fails.Add("second build did not reuse the idle animation");
 
