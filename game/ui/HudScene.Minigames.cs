@@ -86,11 +86,14 @@ public partial class HudScene
         live.Notice += labNotice;
         Action handCubes = () => { if (GameMakerOpen) gameMaker.CubesUnsaved = true; };
         live.UgdReceived += ugd;
+        Action<DesignLabScriptMessage> labStored = m => labScripts.OnStored(m.ProjectId, m.Version, m.Script);
+        live.LabScriptReceived += labStored;
         live.OwnCubesEdited += handCubes;
         live.GameLinkLost += RestorePlayArcadeHud;
         live.GameLinkLost += labScripts.LeaveRoom;
         unwatchMinigames = () =>
         {
+            live.LabScriptReceived -= labStored;
             live.PlayArcadeReceived -= arcade;
             live.MapleopolyReceived -= marble;
             live.CardReverseReceived -= cards;

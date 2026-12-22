@@ -75,6 +75,8 @@ public partial class LiveSession
 
     /// <summary>Raised after a server extension ChannelLoad answer: the channel lists rebuild with the load words.</summary>
     public event Action ChannelLoadsChanged;
+    /// <summary>Server extension DesignLabScript: the stored script of the own project the room holds.</summary>
+    public event Action<DesignLabScriptMessage> LabScriptReceived;
 
     /// <summary>A notice by common string id and its {0} argument (-1: none), shown by the HUD (FUN_141275260 /
     /// FUN_1412751b0 with a formatted string).</summary>
@@ -127,9 +129,17 @@ public partial class LiveSession
     /// <summary>An Extension packet: taken only for a command this game connection agreed on; a stray one and unknown commands are dropped.</summary>
     void OnExtension(Ms2.Net.Wire.RawPacket p)
     {
+        var agreed = game?.Session?.Extensions ?? Ms2.Net.Wire.ExtensionSet.Empty;
         ChannelLoadAnswer answer;
-        try { answer = ChannelLoadAnswer.Accept(game?.Session?.Extensions ?? Ms2.Net.Wire.ExtensionSet.Empty, p); }
-        catch (Exception ex) { GD.PushWarning("live: extension channel load does not read: " + ex.Message); return; }
+        DesignLabScriptMessage script;
+        try { answer = ChannelLoadAnswer.Accept(agreed, p); script = DesignLabScriptMessage.Accept(agreed, p); }
+        catch (Exception ex) { GD.PushWarning($"live: extension {ChannelLoadAnswer.CommandOf(p)} does not read: {ex.Message}"); return; }
+        if (script != null)
+        {
+            if (LogPackets) GD.Print($"live: extension design lab script project {script.ProjectId} version {script.Version}, {script.Script.Length} characters");
+            LabScriptReceived?.Invoke(script);
+            return;
+        }
         if (answer == null) return;
         ChannelLoads.Set(answer.Percent);
         if (LogPackets) GD.Print($"live: extension channel load {DescribeLoad(answer.Percent)}");
