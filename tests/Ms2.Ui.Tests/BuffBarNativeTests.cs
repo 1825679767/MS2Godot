@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
@@ -209,6 +210,45 @@ public partial class BuffBarGuardTests
         p.Do(b => { b.Server += 500; b.Run(4); });
         p.Same("native again");
         Assert.That(seen, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test]
+    [GameData]
+    public void NativeDebuffThePlayerCastOnAnotherHasTheYellowBorder()
+    {
+        var p = new Pair();
+        var l = Ring(debuff: true);
+        p.Do(b =>
+        {
+            b.List.Apply(new BuffPacket(BuffPacket.Add, 2, 1, 1, 0, new BuffState(1000, 100000, l.Parent.Id, l.Level, 1, 1), 0));
+            b.Add(2, l, 1000, 100000);
+            b.Run(20);
+        });
+        p.Same("another's and the own");
+        Assert.That(new[] { p.Strip.Debuffs[0].Border, p.Strip.Debuffs[1].Border }, Is.EqualTo(new[] { BuffBorder.Yellow, BuffBorder.Red }));
+    }
+
+    [Test]
+    [GameData]
+    public void AMarkNamesOnlyWhatChanged()
+    {
+        var b = new Bar();
+        b.C.NativeBuffs = true;
+        var row = b.C.BuffStrip.Buffs;
+        BuffIconMark[] Take() => Enumerable.Range(0, row.Count).Select(row.Take).ToArray();
+        b.Add(1, Ring(), 1000, 101000);
+        b.Add(2, Ring(), 1000, 101000);
+        b.Run(60);
+        Assert.That(row[0].Frame, Is.GreaterThanOrEqualTo(BuffIcon.RingFirst));
+        Take();
+        b.Add(3, Ring(), 1000, 101000);
+        b.Run(1);
+        Assert.That(Take(), Is.EqualTo(new[] { BuffIconMark.None, BuffIconMark.None, BuffIconMark.All }), "a new icon beside two that stay");
+        b.Run(60);
+        Take();
+        b.Server += 20000;
+        b.Run(60);
+        Assert.That(Take(), Is.All.EqualTo(BuffIconMark.Ring | BuffIconMark.Texts), "time passed");
     }
 
     [Test]
