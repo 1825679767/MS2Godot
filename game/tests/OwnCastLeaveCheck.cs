@@ -16,6 +16,8 @@ namespace Ms2Godot.Tests;
 ///   (state.cpp:984) and CStateManager::ChangeState do: a cast left this way must not finish later.
 /// - An instant interaction and an instant reactor flush the own movement records before their request
 ///   (MyPC::FUN_14152e0c0, mypc.cpp:3641; actionkeyobject.cpp:1597, 2932), so the server checks the place the pc is at.
+/// - The enchant dialog's result keeps its effect on the talking pc until the next phase or the talk's end
+///   (StateTalk::vfunc_9 and vfunc_5, statetalk.cpp:142-197).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OwnCastLeaveCheck : Node3D
@@ -37,6 +39,7 @@ public partial class OwnCastLeaveCheck : Node3D
         var field = new FieldStub(packs);
         AddChild(field);
         layer = new RemoteLayer(field, builder, 1);
+        field.AddChild(new RegionSkills(packs, builder) { Name = "RegionSkills" });
         var (visual, anim, md, bodyDir) = Ms2Godot.Look.PlayerLook.Build(builder, packs);
         pc = Player.Create(visual, anim, faceGrids);
         pc.Anims = ActionAnims.Load(packs, builder, md, anim, bodyDir);
@@ -55,6 +58,7 @@ public partial class OwnCastLeaveCheck : Node3D
         if (++frame != 10) return;
         SkillLeavesTheCasts();
         InstantUseFlushesTheMovement();
+        TheEnchantResultShowsOnTheTalkingPc();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "own cast leave: ok" : $"own cast leave: {fails.Count} FAILED");
         session.Free();
@@ -102,6 +106,35 @@ public partial class OwnCastLeaveCheck : Node3D
         Set("polledReactor", 7);
         session.UseReactor();
         Check(sent == 1, $"an instant reactor sent {sent} movement records first, not 1");
+    }
+
+    void TheEnchantResultShowsOnTheTalkingPc()
+    {
+        var u = new Ms2.Net.Packets.FieldAddUser { ObjectId = 9, User = new Ms2.Net.Packets.UserBlock { Name = "a" } };
+        u.Stats[0].Health = 500; u.Stats[2].Health = 500;
+        session.Me.Apply(u);
+        void Tick() => typeof(LiveSession).GetMethod("TickOwnStateExit", Private).Invoke(session, new object[] { 0.016 });
+        session.SelectOwnTalkBranch(1);
+        Tick();
+        Check(session.OwnTalkEffectId == 0, "a result effect outside the talk");
+        session.Me.ApplyUserState(9, 0x16);
+        Tick();
+        Check(session.OwnTalkEffectId == 0 && session.OwnTalkPhase == OwnStateExit.TalkPhaseNone, $"the talk starts in phase 0x{session.OwnTalkPhase:x}, effect {session.OwnTalkEffectId}");
+        int last = 0;
+        foreach (var (result, phase) in new[] { (1, 0x4a), (2, 0x4b) })
+        {
+            session.SelectOwnTalkBranch(result);
+            Tick();
+            int fx = session.OwnTalkEffectId;
+            Check(session.OwnTalkPhase == phase && fx != 0 && fx != last && session.IsKeptEffect(fx), $"result {result}: phase 0x{session.OwnTalkPhase:x}, effect {fx} {session.LastOwnTalkEffect}");
+            Check(last == 0 || !session.IsKeptEffect(last), "the last result's effect stays");
+            Tick();
+            Check(session.OwnTalkEffectId == fx, "the effect starts again");
+            last = fx;
+        }
+        session.Me.ApplyUserState(9, 1);
+        Tick();
+        Check(session.OwnTalkEffectId == 0 && !session.IsKeptEffect(last), "the effect outlives the talk");
     }
 
     /// <summary>One movement record made and not sent yet.</summary>

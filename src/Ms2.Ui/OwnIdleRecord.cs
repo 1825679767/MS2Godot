@@ -14,7 +14,7 @@ public readonly record struct OwnIdleRecord(byte Id, byte Sub, int Data, string 
     /// The state that runs, in the order the own state id is read (LiveSession.InteractPlayerStateId). StateReactData::vfunc_1
     /// writes the reactor id and the animation, StateTreeWateringData::vfunc_1 the animation; StateRecall, StateAutoInteraction,
     /// StateSummon, StateInteractionNpc, StateTalk and StateStun have no data to write, only their sub (the summon 0x82 ride or
-    /// 0x83 pet, the talk 0x47 to 0x49, the stun 0x3d to 0x46). No allocation.
+    /// 0x83 pet, the talk 0x47 to 0x4b, the stun 0x3d to 0x46). No allocation.
     /// </summary>
     /// <param name="ownState">The own state the server or the talk set, 0x16 with <paramref name="talkPhase"/> and 0x12 with
     /// <paramref name="stunSub"/>.</param>
