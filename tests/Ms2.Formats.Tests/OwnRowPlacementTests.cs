@@ -50,6 +50,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(132));
+        Assert.That(n, Is.EqualTo(133));
     }
 }
