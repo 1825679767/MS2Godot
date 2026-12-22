@@ -177,10 +177,10 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         long maidUid = 0)
     {
         Remove(root);
-        if (movie == null || row == null || !row.Nametag || string.IsNullOrEmpty(row.Name)) return;
-        string name = row.Name;
-        if (pet != null && Ms2.Ui.Items.PetActor.TagText(pet.Name, tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId), row.Nametag,
-                pet.OwnerId, tamingPointMax, tables.Common) is { } petName) name = petName;
+        if (movie == null || row == null) return;
+        string tableName = pet != null ? tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId) : null;
+        if (Ms2.Ui.Items.PetActor.TagName(row.Name, row.Nametag, pet != null, pet?.Name, tableName, pet?.OwnerId ?? 0, tamingPointMax,
+                tables.Common) is not { } name) return;
         var color = NpcPresence.TagColor(constants, row, false);
         string guild = maidUid > 0 && MaidTitle != null ? MaidTitle(maidUid, row.NameTagGuild) : row.NameTagGuild;   // CNpc::GetTitle
         var node = NpcPresence.BuildTag(movie, u, name, guild, color);
