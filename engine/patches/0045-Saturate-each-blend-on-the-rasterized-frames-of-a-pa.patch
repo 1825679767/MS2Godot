@@ -14,21 +14,22 @@ stayed that way.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- .../forward_clustered/render_forward_clustered.cpp           | 5 ++---
- 1 file changed, 2 insertions(+), 3 deletions(-)
+ .../forward_clustered/render_forward_clustered.cpp           | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 662535b..f58e6b9 100644
+index 662535b..3c72cd5 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-@@ -2781,15 +2781,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2781,15 +2781,15 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  
  	// The transparent list blends in an 8-bit target when the project asks for it (rendering/transparency/saturate_each_blend)
  	// and the viewport has not turned it off (RenderingServer.viewport_set_saturate_each_blend, e.g. for HDR output, which
 -	// keeps values above 1 on purpose): not for reflection probes, stereo, path tracing (its scene holds linear values above
 -	// 1) or an 8-bit buffer. Everything in the alpha list goes through it, editor gizmos included.
-+	// keeps values above 1 on purpose): not for reflection probes, stereo or an 8-bit buffer. A traced frame does
-+	// not come here; one the path tracer hands back to be rasterized does, and blends like any other. Everything in the alpha list goes through it, editor gizmos included.
++	// keeps values above 1 on purpose): not for reflection probes, stereo or an 8-bit buffer. A traced frame does not come
++	// here; one the path tracer hands back to be rasterized does, and blends like any other. Everything in the alpha list
++	// goes through it, editor gizmos included.
  	// The screen texture (hint_screen_texture) is copied before this pass, so it holds the opaque scene unclamped.
  	// With MSAA the OIT pass would composite into the MSAA color this skips, so the pass is off then; without MSAA the OIT
  	// pass composites after it, unclamped.
