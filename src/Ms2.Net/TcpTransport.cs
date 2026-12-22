@@ -21,8 +21,8 @@ public sealed class TcpTransport : IDisposable {
     string lastHost = ""; int lastPort;
     volatile bool wantAttempt, connected;
     readonly SoloLoop driver;
-    volatile bool held;      // a resume token arrived on this transport: the server holds the character when the connection breaks
-    Timer silence;           // made with the first token, so a server without the extension costs nothing
+    volatile bool held;      // the resume keys were exchanged on this transport: the server holds the character when the connection breaks
+    Timer silence;           // made with the first key, so a server without the extension costs nothing
     ClientSession watched; int watchedFrames, quietSeconds;
 
     /// <summary>The reconnection manager this connection reports to (TSingleton CReconnectionManagerCli): the server's options and context land here, a dropped game connection is taken back through it.</summary>
@@ -112,7 +112,7 @@ public sealed class TcpTransport : IDisposable {
         var next = new ClientSession(channel) { Manager = Reconnection };
         if (last != null) { next.ContinueFrom(last); Failure = null; }   // a reconnect: the drop it recovers from is no failure of the new connection
         channel.KeepPending = () => Resuming;
-        next.ResumeTokenReceived += OnResumeToken;
+        next.ResumeReady += OnResumeReady;
         session = next;
         session.Sender = SendAsync;   // the heartbeat, tick sync and time sync answers go through SendPacket's hold path (networkservice.cpp:746/753/796)
         carry = channel.Out;
@@ -179,7 +179,7 @@ public sealed class TcpTransport : IDisposable {
     /// live one is never this quiet, and a socket whose network went away may not say so for minutes. Shorter during a resume's attempt.</summary>
     public const int SilentSeconds = 10, SilentAttemptSeconds = 5;
 
-    void OnResumeToken() {
+    void OnResumeReady() {
         held = true;
         if (Volatile.Read(ref silence) != null || Volatile.Read(ref disposed) != 0) return;
         var timer = new Timer(_ => WatchSilence(), null, 1000, 1000);

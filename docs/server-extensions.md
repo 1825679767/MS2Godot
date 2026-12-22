@@ -54,7 +54,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 2 | Smoother other players: a movement record goes out when it is made, not up to 100 ms later (see below) | Client sends the early copy and plays it; fork passes it on to capable clients | Retail sends and movement |
 | 3 | Own movement correction by the server (reserved, see below) | Fork | Retail movement sends, no corrections |
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
-| 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a resume token | Retail reconnect path |
+| 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
 | 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
@@ -116,23 +116,30 @@ one-use ticket, and only the ticket goes into the login packet.
 
 A player whose connection breaks comes back in the same field, at the same place, without the login screen, and the players
 around them saw them stand still. It is the original client's own reconnect (ReconnectionOptions, Reconnect 0x05, 0x07, 0x08)
-plus a token that proves who comes back. Offered on game connections only, and not at all when the server's hold time is 0.
+plus a proof of who comes back. Offered on game connections only, and not at all when the server's hold time is 0.
 
 **Wire** (extension command 5; everything else is a retail packet):
 
-- Server to client: a 32-byte token. Sent with the ReconnectionOptions and the reconnect context after the entry into the
-  server, again after each resume.
-- Client to server: no body, "I am leaving". Sent when the player closes the game or logs out, so no hold starts.
-- The client's Reconnect request carries the token at its end when it holds one. A resumed connection must agree on the same
-  bits as the lost one.
-- A taken resume is answered with a new token, the retransmit request 0x08, the Reconnect result, then the server's missed
+- Server to client: 64 bytes, a P-256 public key made for this session (X, then Y, 32 bytes each, big endian). Sent once, with
+  the ReconnectionOptions and the reconnect context after the entry into the server.
+- Client to server, 64 bytes: the client's own public key, the answer to the server's. The first one counts. Without it, or
+  with bytes that are no point of the curve, the server does not hold the session.
+- Client to server, no body: "I am leaving". Sent when the player closes the game or logs out, so no hold starts.
+- Both sides then have the secret `K = SHA-256("M2EX resume secret" || Z || server key || client key)`, where `Z` is the X
+  coordinate of the shared point (32 bytes, big endian) and the texts are ASCII without an end mark.
+- The client's Reconnect request ends with 32 more bytes when it has the secret: `HMAC-SHA-256(K, "M2EX resume request" ||
+  u32 receive IV || u32 send IV || i64 account || i64 character || i32 packet sequence)`, little endian. The IVs are the first
+  two of the new connection's hello, in its order; the rest are the request's own fields. A resumed connection must agree on
+  the same bits as the lost one.
+- A taken resume is answered with the retransmit request 0x08, the Reconnect result, then the server's missed
   packets by number. The client sends 0x07, its own unacknowledged packets by number, then 0x08.
 
 **Rules:**
 
-- The token is random, works once, belongs to one account, character and channel, and is renewed at each resume. The server keeps
-  only its hash and compares in constant time. Neither side logs it. Every refusal looks the same (session ended) and leads to
-  the ordinary login; refused tries are limited per address.
+- The secret never goes over the connection and neither side logs it, so reading the connection does not give the session away,
+  and a request copied from it does not work on another connection. The keys belong to one session (account, character and
+  channel) and end with it. The server compares in constant time. Every refusal looks the same (session ended), leads to the
+  ordinary login and changes nothing for the held session.
 - Only a lost connection is held. A logout, a kick, a ban, a duplicate login, a channel or server move and a server stop are not.
 - The character is saved at the loss as always, and again when the hold runs out. A normal login during a hold ends it, saves,
   then logs in: there is one live copy at any time.

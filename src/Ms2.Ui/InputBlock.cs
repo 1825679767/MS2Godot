@@ -22,7 +22,7 @@ public static class InputBlock
     /// <summary>The typing game holds the keyboard (SetModifier2, UITypingGameDialog::SetKeyModifier @0x140ee5fc0); the game sets it.</summary>
     public static bool TypingGame;
 
-    /// <summary>The game connection is lost and being taken up again with a resume token (<c>TcpTransport.Resuming</c>); the
+    /// <summary>The game connection is lost and being taken up again (<c>TcpTransport.Resuming</c>); the
     /// game sets it. It is read from the transport, so it ends with the resume, the give-up or the session. Not the client's: a
     /// request made meanwhile has no connection to go to and is dropped, so no key or click may start one. False on a server
     /// without the session resume extension.</summary>

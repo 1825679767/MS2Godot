@@ -139,11 +139,12 @@ public sealed record RemoteMotionIn(int ObjectId, StateSync Record, bool Ride) {
 }
 
 /// <summary>
-/// Inbound Extension SessionResume: the 32 random bytes that take this character back after a lost connection. Each is good for one
-/// resume; the server sends the first after the entry and a new one with every resume. The bytes are a secret: they are never logged.
+/// Extension SessionResume, both ways: a public key of 64 bytes (<see cref="ResumeSecret"/>). The server sends its own at the end of the entry
+/// and the client answers with this packet; from then on a lost connection can be taken back.
 /// </summary>
-public static class SessionResumeToken {
-    public const int Size = 32;
+public sealed record SessionResumeKey(byte[] Key) : IOutPacket {
+    public Outbound Op => Outbound.Extension;
+    public void Write(ByteWriter w) { w.WriteByte((byte) ExtensionCommand.SessionResume); w.WriteBytes(Key); }
 
     /// <summary>True for the SessionResume command on a connection that agreed on it.</summary>
     public static bool Is(ExtensionSet agreed, RawPacket p) =>
@@ -152,9 +153,8 @@ public static class SessionResumeToken {
     /// <summary>Reads an Extension packet body that starts with the SessionResume command.</summary>
     public static byte[] Read(ByteReader r) {
         if (r.ReadByte() != (byte) ExtensionCommand.SessionResume) throw new InvalidDataException("not an extension SessionResume");
-        // checked here: the reader's own errors quote the packet's bytes, and a fault line must not hold a part of the secret
-        if (r.Available != Size) throw new InvalidDataException($"a resume token of {r.Available} bytes");
-        return r.ReadBytes(Size);
+        if (r.Available != ResumeSecret.KeySize) throw new InvalidDataException($"a resume key of {r.Available} bytes");
+        return r.ReadBytes(ResumeSecret.KeySize);
     }
 }
 

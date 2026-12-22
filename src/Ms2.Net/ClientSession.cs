@@ -23,8 +23,9 @@ public sealed class ClientSession {
     public int FramesRead => Volatile.Read(ref framesRead);
     int framesRead;
 
-    /// <summary>A resume token arrived on this connection (<see cref="SessionResumeToken"/>). Raised on the network thread.</summary>
-    public event Action ResumeTokenReceived;
+    /// <summary>The keys of the SessionResume extension are exchanged (<see cref="SessionResumeKey"/>): from now on the server holds the
+    /// character when this connection breaks. Raised on the network thread.</summary>
+    public event Action ResumeReady;
 
     /// <summary>Frames received on this connection, the handshake included: what the client answers to a Ping (CGameSocket m_sequence).</summary>
     public int ReceivedCount { get; private set; }
@@ -202,7 +203,7 @@ public sealed class ClientSession {
             var p = await channel.ReadPacketAsync(ct);
             ReceivedCount++;
             Interlocked.Increment(ref framesRead);
-            bool answered = false;   // a RequestKey the reconnect request answered does not reach the owner, nor does a resume token
+            bool answered = false;   // a RequestKey the reconnect request answered does not reach the owner, nor does a resume key
             lock (OpcodeCounts) OpcodeCounts[p.Opcode] = OpcodeCounts.GetValueOrDefault(p.Opcode) + 1;
             if (channel.Profile.TryInbound(p.Opcode, out var op)) switch (op) {
                 case Inbound.Ping:
@@ -226,17 +227,23 @@ public sealed class ClientSession {
                     break;
                 case Inbound.RequestKey:
                     // OnRequestKey (networkservice.cpp:859): while reconnecting the answer is the reconnect request, not a ResponseKey
-                    if (Manager is { IsReconnecting: true }) { Manager.SendRequest(Extensions.Has(ServerExtension.SessionResume)); answered = true; }
+                    if (Manager is { IsReconnecting: true }) { Manager.SendRequest(Extensions.Has(ServerExtension.SessionResume) ? hs : null); answered = true; }
                     break;
                 case Inbound.GameToGame:
                 case Inbound.GameToLogin:
                     // the server let this session go: it closes the connection next, and that is no loss to resume from
-                    if (Manager is { ResumeToken: not null } && p.Body is [0, ..]) Manager.Reset();
+                    if (Manager is { Secret: not null } && p.Body is [0, ..]) Manager.Reset();
                     break;
                 case Inbound.Extension:
-                    if (Manager == null || !SessionResumeToken.Is(Extensions, p)) break;
-                    answered = true;   // a secret: no log and no owner sees it
-                    if (TryRead(p, SessionResumeToken.Read, out byte[] token)) { Manager.ResumeToken = token; ResumeTokenReceived?.Invoke(); }
+                    if (Manager == null || !SessionResumeKey.Is(Extensions, p)) break;
+                    answered = true;
+                    // the same key again changes nothing: the server took the first answer. One that does not work (or a system without
+                    // the curve) is a packet that does not read: no answer, and a loss ends as on a server without the extension
+                    if (!TryRead(p, SessionResumeKey.Read, out byte[] key) || Manager.Secret?.ServerKey.AsSpan().SequenceEqual(key) == true
+                        || !TryRead(p, _ => ResumeSecret.With(key), out var secret)) break;
+                    Manager.Secret = secret;
+                    await Send(new SessionResumeKey(secret.ClientKey), ct);
+                    ResumeReady?.Invoke();
                     break;
                 case Inbound.RequestHeartbeat:
                     if (TryRead(p, TickRequest.Read, out var beat)) await Send(new ResponseHeartbeat(beat.Tick, ElapsedMs), ct);
