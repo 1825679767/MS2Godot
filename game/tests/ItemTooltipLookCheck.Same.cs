@@ -4,6 +4,8 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
+using System.Reflection;
 
 namespace Ms2Godot.Tests;
 
@@ -34,7 +36,7 @@ public partial class ItemTooltipLookCheck
     {
         if (Lies(id) is not { } b) return null;
         // the click point in the window's pixels
-        var stage = tips.Items.GetGlobalTransformWithCanvas();
+        var stage = tips.GetViewport().GetFinalTransform() * tips.Items.GetGlobalTransformWithCanvas();
         Vector2 from = stage * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
         for (int i = 0; i <= 6; i++)
         {
@@ -75,6 +77,18 @@ public partial class ItemTooltipLookCheck
     static bool Near((double X, double Y, double W, double H)? a, (double X, double Y, double W, double H)? b, double by) =>
         a is { } p && b is { } q && Math.Abs(p.X - q.X) <= by && Math.Abs(p.Y - q.Y) <= by && Math.Abs(p.W - q.W) <= by && Math.Abs(p.H - q.H) <= by;
 
+    /// <summary>The differences that are meant: ours keeps the top of a tall tooltip on the stage; the original loses the last box
+    /// under a long panel; its readable font breaks a text a line earlier or later than it measures it.</summary>
+    static bool Known(string sample, (double X, double Y, double W, double H)? theirs, (double X, double Y, double W, double H)? ours)
+    {
+        if (theirs is not { } t || ours is not { } o) return false;
+        const double HintBox = 81.8, Line = 25;
+        if (t.Y < 0 && o.Y == 0 && Near(t with { Y = 0 }, o, 1.01)) return true;
+        if (sample.StartsWith("fill_") || sample == "compare_many")
+            return Math.Abs(o.H - t.H - HintBox) < 1.01 && Math.Abs(o.W - t.W) < 1.01 || Math.Abs(o.H - t.H) < 1.01 && o.W > t.W;
+        return Settings.ReadableFont && Math.Abs(o.H - t.H) <= Line && Math.Abs(o.Y - t.Y) <= Line && Math.Abs(o.X - t.X) < 1.01 && Math.Abs(o.W - t.W) < 1.01;
+    }
+
     static string Text((double X, double Y, double W, double H)? r) => r is { } b
         ? string.Create(CultureInfo.InvariantCulture, $"{b.X:0.#},{b.Y:0.#} {b.W:0.#}x{b.H:0.#}") : "none";
 
@@ -86,7 +100,7 @@ public partial class ItemTooltipLookCheck
         tips = layer;
         bool original = Settings.OriginalInventory;
         var stage = layer.Controller.Host.Player;
-        int cases = 0, bad = 0;
+        int cases = 0, bad = 0, known = 0;
         void Pair(Sample s, int align, (double X, double Y, double W, double H) owner)
         {
             (double X, double Y, double W, double H)? At(bool movie)
@@ -101,6 +115,7 @@ public partial class ItemTooltipLookCheck
             var (theirs, ours) = (At(true), At(false));
             cases++;
             if (Near(theirs, ours, 1.01)) return;
+            if (Known(s.Name, theirs, ours)) { known++; return; }
             bad++;
             Expect(false, $"{s.Name} align {align} owner {Text(owner)}: original {Text(theirs)}, ours {Text(ours)}");
         }
@@ -113,8 +128,8 @@ public partial class ItemTooltipLookCheck
             Pair(s, 3, (300, 200, 40, 40));
             if (cases % 8 == 0) await Frames(1);
         }
-        GD.Print($"item tooltip same: {cases} samples, {bad} apart");
-        (cases, bad) = (0, 0);
+        GD.Print($"item tooltip same: {cases} samples, {bad} apart, {known} apart as known");
+        (cases, bad, known) = (0, 0, 0);
         double[] xs = { 0, 0.3, 0.5, 0.7, 1 }, ys = { 0, 0.35, 0.7, 1 };
         foreach (var name in new[] { "bare", "bag_gear", "all_parts", "box_many", "compare", "item_package" })
         {
@@ -126,7 +141,7 @@ public partial class ItemTooltipLookCheck
                 await Frames(1);
             }
         }
-        GD.Print($"item tooltip same: {cases} places, {bad} apart");
+        GD.Print($"item tooltip same: {cases} places, {bad} apart, {known} apart as known");
 
         // an open one follows what changes under it
         Settings.OriginalInventory = false;
@@ -161,6 +176,7 @@ public partial class ItemTooltipLookCheck
         // more screen pixels per unit while one is open, as a larger window gives: the texts are drawn again with finer glyphs, as the movie's
         var root = GetViewport();
         float before = root.OversamplingOverride;
+        float twice = Math.Max(2, root.GetFinalTransform().Scale.X * 1.5f);      // finer than this window draws by itself
         async Task<Image> Look(bool movie, float finer)
         {
             root.OversamplingOverride = before;
@@ -176,12 +192,13 @@ public partial class ItemTooltipLookCheck
             return seen;
         }
         using (var coarse = await Look(false, before))
-        using (var fine = await Look(false, 2))
-        using (var theirs = await Look(true, 2))
+        using (var fine = await Look(false, twice))
+        using (var theirs = await Look(true, twice))
         {
             int changed = Apart(coarse, fine), left = Apart(fine, theirs);
             Expect(changed > 200, $"finer glyphs changed only {changed} pixels of an open tooltip");
-            Expect(left * 4 < changed, $"with finer glyphs {left} pixels differ from the movie's, {changed} from the coarse ones");
+            // a window that is fine already has little left to change
+            if (GetViewport().GetFinalTransform().Scale.X < 1.25f) Expect(left * 4 < changed, $"with finer glyphs {left} pixels differ from the movie's, {changed} from the coarse ones");
             GD.Print($"item tooltip same: finer glyphs change {changed} pixels, {left} differ from the movie's");
         }
         root.OversamplingOverride = before;
@@ -198,6 +215,15 @@ public partial class ItemTooltipLookCheck
         Take(still);
         Expect(layer.Items.Tips.Shown.Count == 0, "the tooltip stays after its owner took it away");
 
+        // a player's picture that is still on its way: looked for again, but the tooltip is drawn anew only when it came
+        int waiting = Put(new Dictionary<string, object>(gear.Data) { ["iconPath"] = "custom/none.png" }, 5, (300, 200, 40, 40));
+        await Frames(2);
+        fills = layer.Items.Fills;
+        Expect(layer.Items.IsProcessing(), "a tooltip that waits for a player's picture does not look for it again");
+        await Frames(90);
+        Expect(layer.Items.Fills == fills, $"a tooltip that waits for a player's picture was drawn {layer.Items.Fills - fills} times in 90 frames");
+        Take(waiting);
+
         // a pinned one: its button, and the option
         int pin = Put(gear.Data, 5, (300, 200, 40, 40), true);
         await Frames(2);
@@ -211,8 +237,9 @@ public partial class ItemTooltipLookCheck
         await Frames(2);
         var moved = await Dragged(pin);
         Expect(Near(classicMoved, moved, 1), $"a drag on a pinned tooltip leaves it at {Text(moved)}, the movie's at {Text(classicMoved)}");
-        if (layer.CloseButtonPoint() is { } at)
+        if (layer.CloseButtonPoint() is { } point)
         {
+            var at = GetViewport().GetFinalTransform() * point;
             foreach (bool down in new[] { true, false })
             {
                 Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
@@ -222,8 +249,60 @@ public partial class ItemTooltipLookCheck
             Expect(Lies(pin) == null, "the pinned tooltip's button did not close it");
         }
         else Expect(false, "a pinned tooltip has no button");
+        await DamagedPack(gear.Data);
         Settings.OriginalInventory = original;
         GD.Print($"item tooltip same: {(wrong.Count == 0 ? "ok" : wrong.Count + " failed")}");
         GetTree().Quit(wrong.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>UI packs that lack a part of our tooltip (a player's own or damaged ones): the original tooltip shows, never an
+    /// empty one or one without that part.</summary>
+    async Task DamagedPack(IDictionary<string, object> data)
+    {
+        const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+        FieldInfo Of(object o, string name) => o.GetType().GetField(name, Private) ?? throw new MissingFieldException(name);
+        var assets = (UiAssets)Of(tips, "layerAssets").GetValue(tips);
+        void Forget(Task<NativeWindowArt> art)
+        {
+            Of(tips, "itemArt").SetValue(tips, null);
+            Of(tips, "itemArtBroken").SetValue(tips, false);
+            Of(tips, "itemArtStarted").SetValue(tips, art);
+        }
+        Task<NativeWindowArt> Art(Action<NativePictures> more, string movie = "CommonTooltip") => NativeWindowArt.Start(assets, movie, p => { ItemTooltipCanvas.Ask(p); more(p); });
+        async Task Opens(string what)
+        {
+            int id = Put(data, 5, (300, 200, 40, 40));
+            await Frames(3);
+            Expect(tips.Items.Tips.Shown.Count == 0 && Lies(id) is { H: > 40 }, what + ": the original tooltip does not show");
+            Take(id);
+            await Frames(1);
+        }
+        Forget(Art(p => p.Get("no_such_symbol")));
+        await Opens("a symbol is missing");
+        Forget(Art(_ => { }, "no_such_movie"));
+        await Opens("the layout is missing");
+        Forget(Art(p =>
+        {
+            var quads = p.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
+            quads[0] = quads[0] with { File = "no_such_atlas.dds" };
+        }));
+        await Opens("an atlas is missing");
+        // one that is there and cannot be read shows only when it is drawn: in a still part, and in the moving shine
+        foreach (bool shine in new[] { false, true })
+        {
+            var art = Art(_ => { });
+            var pics = (await art).Pictures;
+            var quads = shine
+                ? ((Dictionary<string, NativeSweep>)Of(pics, "sweeps").GetValue(pics))!.Values.First().Parts[0].Picture.Quads
+                : pics.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
+            for (int i = 0; i < quads.Count; i++) quads[i] = quads[i] with { File = "no_such_atlas.dds" };
+            Forget(art);
+            await Opens(shine ? "the shine's atlas cannot be read" : "an atlas cannot be read");
+        }
+        Forget(null);
+        int whole = Put(data, 5, (300, 200, 40, 40));
+        await Frames(2);
+        Expect(tips.Items.Tips.Find(whole) != null, "with whole packs again the original tooltip stays");
+        Take(whole);
     }
 }

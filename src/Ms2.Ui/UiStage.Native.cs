@@ -13,6 +13,8 @@ public interface INativeWindowHost
     void Join(UiStage stage);
     /// <summary>The dialog is hidden or leaves the tree: no drag, press or tooltip of the window outlives that.</summary>
     void Reset();
+    /// <summary>The dialog is freed: the window lets go of the controller, which its owner may keep.</summary>
+    void Release();
 }
 
 /// <summary>

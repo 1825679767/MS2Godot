@@ -63,7 +63,7 @@ public sealed partial class MemProbe : Node
         sb.Append(unix).Append('\t').Append(sec.ToString("F0", CultureInfo.InvariantCulture)).Append('\t').Append(StallRecorder.Step.Replace('\t', ' '));
         var status = ReadStatus();
         foreach (var k in new[] { "VmRSS:", "RssAnon:", "RssFile:", "VmSwap:" }) Mb(sb, status.TryGetValue(k, out var kb) ? kb << 10 : 0);
-        var info = GC.GetGCMemoryInfo(GCKind.Any);
+        var info = GcInfo();
         Mb(sb, info.HeapSizeBytes); Mb(sb, info.TotalCommittedBytes); Mb(sb, info.FragmentedBytes); Mb(sb, GC.GetTotalMemory(false));
         var gens = info.GenerationInfo;
         for (int g = 0; g < 5; g++) Mb(sb, g < gens.Length ? gens[g].SizeAfterBytes : 0);
@@ -86,6 +86,13 @@ public sealed partial class MemProbe : Node
     public override void _ExitTree() { rows?.Dispose(); caches?.Dispose(); rows = caches = null; }
 
     static void Mb(StringBuilder sb, long bytes) => sb.Append('\t').Append((bytes / 1048576.0).ToString("F1", CultureInfo.InvariantCulture));
+
+    /// <summary>The last collection of any kind. Mono (Android) knows only the parameterless form, and no generations.</summary>
+    static GCMemoryInfo GcInfo()
+    {
+        try { return GC.GetGCMemoryInfo(GCKind.Any); }
+        catch (PlatformNotSupportedException) { return GC.GetGCMemoryInfo(); }
+    }
 
     static Dictionary<string, long> ReadStatus()
     {

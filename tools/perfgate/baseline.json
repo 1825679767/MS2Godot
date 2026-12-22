@@ -6,14 +6,16 @@
     "Xml.m2d": "8da7798293104d90",
     "pack_index": "6c33e3e410fd473c"
   },
-  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "added": {
     "field.install.jit_methods": 4,
     "field.session.jit_methods": 4,
     "open.options.": 4,
     "gpu.open.options.": 3,
-    "open.inventory.": 4
+    "open.inventory.": 4,
+    "hover": 4,
+    "gpu.hover": 3
   },
+  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "metrics": {
     "field.install.gc0": {
       "min": 26,
@@ -114,6 +116,56 @@
       "min": 1498862440,
       "max": 1501367968,
       "limit": 1533900856
+    },
+    "gpu.hover.buffer_mem_mb": {
+      "min": 63,
+      "max": 63,
+      "limit": 67
+    },
+    "gpu.hover.draw_calls": {
+      "min": 1400,
+      "max": 1400,
+      "limit": 1414
+    },
+    "gpu.hover.gpu_avg_ms": {
+      "median": 3.915,
+      "median_max": 5.164,
+      "worst": 5.164
+    },
+    "gpu.hover.gpu_max_ms": {
+      "median": 16.743,
+      "median_max": 31.642,
+      "worst": 31.642
+    },
+    "gpu.hover.objects_drawn": {
+      "min": 4855,
+      "max": 4855,
+      "limit": 4904
+    },
+    "gpu.hover.primitives": {
+      "min": 1256822,
+      "max": 1256822,
+      "limit": 1269391
+    },
+    "gpu.hover.render_cpu_avg_ms": {
+      "median": 3.777,
+      "median_max": 6.265,
+      "worst": 6.265
+    },
+    "gpu.hover.render_cpu_max_ms": {
+      "median": 32.055,
+      "median_max": 508.058,
+      "worst": 508.058
+    },
+    "gpu.hover.texture_mem_mb": {
+      "min": 219,
+      "max": 219,
+      "limit": 224
+    },
+    "gpu.hover.video_mem_mb": {
+      "min": 344.2,
+      "max": 348.2,
+      "limit": 360
     },
     "gpu.idle.buffer_mem_mb": {
       "min": 57.4,
@@ -714,6 +766,326 @@
       "min": 365.1,
       "max": 369.1,
       "limit": 381
+    },
+    "hover.install.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "hover.install.finalized_other_per_frame": {
+      "min": 1.78,
+      "max": 1.78,
+      "limit": 2
+    },
+    "hover.install.frame_median_ms": {
+      "median": 5.359,
+      "median_max": 6.312,
+      "worst": 6.312
+    },
+    "hover.install.frame_p99_ms": {
+      "median": 13.54,
+      "median_max": 49.447,
+      "worst": 49.447
+    },
+    "hover.install.frame_worst_ms": {
+      "median": 57.932,
+      "median_max": 168.769,
+      "worst": 168.769
+    },
+    "hover.install.fx_bytes_per_effect_frame": {
+      "min": 20.44,
+      "max": 21.16,
+      "limit": 30
+    },
+    "hover.install.fx_us_per_effect_ms": {
+      "median": 17.594,
+      "median_max": 20.507,
+      "worst": 20.507
+    },
+    "hover.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover.install.jit_all_methods": {
+      "median": 844.5,
+      "median_max": 1686,
+      "worst": 1686
+    },
+    "hover.install.jit_methods": {
+      "min": 39,
+      "max": 40,
+      "limit": 49
+    },
+    "hover.install.jit_ms": {
+      "median": 5.68,
+      "median_max": 38.788,
+      "worst": 38.788
+    },
+    "hover.install.main_bytes_per_frame": {
+      "min": 38949,
+      "max": 39815.4,
+      "limit": 48874
+    },
+    "hover.install.nodes": {
+      "min": 13,
+      "max": 14,
+      "limit": 31
+    },
+    "hover.install.objects": {
+      "min": 419,
+      "max": 446,
+      "limit": 489
+    },
+    "hover.install.total_bytes_per_frame": {
+      "median": 39539.45,
+      "median_max": 39815.4,
+      "worst": 39815.4
+    },
+    "hover.install.wrappers_per_frame": {
+      "min": 3.71,
+      "max": 3.83,
+      "limit": 5
+    },
+    "hover.session.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "hover.session.finalized_other_per_frame": {
+      "min": 1.78,
+      "max": 1.78,
+      "limit": 2
+    },
+    "hover.session.frame_median_ms": {
+      "median": 4.845,
+      "median_max": 8.858,
+      "worst": 8.858
+    },
+    "hover.session.frame_p99_ms": {
+      "median": 10.085,
+      "median_max": 30.392,
+      "worst": 30.392
+    },
+    "hover.session.frame_worst_ms": {
+      "median": 32.581,
+      "median_max": 54.412,
+      "worst": 54.412
+    },
+    "hover.session.fx_bytes_per_effect_frame": {
+      "min": 21.16,
+      "max": 21.16,
+      "limit": 30
+    },
+    "hover.session.fx_us_per_effect_ms": {
+      "median": 16.336,
+      "median_max": 26.451,
+      "worst": 26.451
+    },
+    "hover.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover.session.jit_all_methods": {
+      "median": 1252,
+      "median_max": 1904,
+      "worst": 1904
+    },
+    "hover.session.jit_methods": {
+      "min": 38,
+      "max": 39,
+      "limit": 48
+    },
+    "hover.session.jit_ms": {
+      "median": 4.847,
+      "median_max": 6.881,
+      "worst": 6.881
+    },
+    "hover.session.main_bytes_per_frame": {
+      "min": 38905.8,
+      "max": 40532.8,
+      "limit": 50352
+    },
+    "hover.session.nodes": {
+      "min": 13,
+      "max": 14,
+      "limit": 31
+    },
+    "hover.session.objects": {
+      "min": 435,
+      "max": 447,
+      "limit": 475
+    },
+    "hover.session.total_bytes_per_frame": {
+      "median": 39896.45,
+      "median_max": 40532.8,
+      "worst": 40532.8
+    },
+    "hover.session.wrappers_per_frame": {
+      "min": 3.83,
+      "max": 3.83,
+      "limit": 5
+    },
+    "hover_first.install.atlas_main_reads": {
+      "min": 1,
+      "max": 1,
+      "limit": 3
+    },
+    "hover_first.install.atlas_main_unnamed": {
+      "min": 1,
+      "max": 1,
+      "limit": 3
+    },
+    "hover_first.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover_first.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover_first.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "hover_first.install.jit_all_methods": {
+      "median": 178,
+      "median_max": 179,
+      "worst": 179
+    },
+    "hover_first.install.jit_methods": {
+      "min": 177,
+      "max": 179,
+      "limit": 189
+    },
+    "hover_first.install.jit_ms": {
+      "median": 20.33,
+      "median_max": 67.959,
+      "worst": 67.959
+    },
+    "hover_first.install.main_bytes": {
+      "min": 2781944,
+      "max": 2795736,
+      "limit": 2865443
+    },
+    "hover_first.install.ms": {
+      "median": 73.382,
+      "median_max": 230.128,
+      "worst": 230.128
+    },
+    "hover_first.install.nodes": {
+      "min": -7,
+      "max": -7,
+      "limit": 9
+    },
+    "hover_first.install.objects": {
+      "min": -8,
+      "max": -1,
+      "limit": 22
+    },
+    "hover_first.install.total_bytes": {
+      "median": 2795612,
+      "median_max": 2795736,
+      "worst": 2795736
+    },
+    "hover_first.install.wrappers": {
+      "min": 202,
+      "max": 202,
+      "limit": 218
+    },
+    "hover_first.session.atlas_main_reads": {
+      "min": 1,
+      "max": 1,
+      "limit": 3
+    },
+    "hover_first.session.atlas_main_unnamed": {
+      "min": 1,
+      "max": 1,
+      "limit": 3
+    },
+    "hover_first.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover_first.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover_first.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "hover_first.session.jit_all_methods": {
+      "median": 178.5,
+      "median_max": 179,
+      "worst": 179
+    },
+    "hover_first.session.jit_methods": {
+      "min": 178,
+      "max": 179,
+      "limit": 188
+    },
+    "hover_first.session.jit_ms": {
+      "median": 20.398,
+      "median_max": 31.33,
+      "worst": 31.33
+    },
+    "hover_first.session.main_bytes": {
+      "min": 2795576,
+      "max": 2795888,
+      "limit": 2852118
+    },
+    "hover_first.session.ms": {
+      "median": 59.318,
+      "median_max": 95.294,
+      "worst": 95.294
+    },
+    "hover_first.session.nodes": {
+      "min": -7,
+      "max": -7,
+      "limit": 9
+    },
+    "hover_first.session.objects": {
+      "min": -7,
+      "max": -1,
+      "limit": 21
+    },
+    "hover_first.session.total_bytes": {
+      "median": 2795796,
+      "median_max": 2795888,
+      "worst": 2795888
+    },
+    "hover_first.session.wrappers": {
+      "min": 202,
+      "max": 202,
+      "limit": 218
     },
     "idle.install.finalized_godot_per_frame": {
       "min": 0,

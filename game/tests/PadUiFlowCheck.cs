@@ -401,7 +401,7 @@ public partial class PadUiFlowDriver : Node
                     Done();
                     return;
                 }
-                var target = hud3.GetViewport().GetFinalTransform() * bag.SlotPoint;   // the mouse is in window pixels, the slot in the content's
+                var target = bag.SlotPoint;   // window pixels, as the mouse
                 const float near = 60f;   // a slow frame moves the cursor further than a slot is wide: the stick only brings it close
                 var cur = (Vector2)MousePos();
                 var diff = target - cur;

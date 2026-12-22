@@ -60,6 +60,8 @@ public sealed class ReactState : ICastingEventListener
     public string Target => target;
     /// <summary>StateReactData::m_strAnim: the animation played (the data's, else the pick).</summary>
     public string Anim { get; private set; } = "";
+    /// <summary>StateReactData's reactor id, which its vfunc_1 writes as the record's m_n64.</summary>
+    public int ReactorId { get; private set; }
     /// <summary>MyPC::GetCurStateId: 0x3d while the state runs, else <paramref name="other"/>.</summary>
     public int CurStateId(int other) => kind != 0 ? StateId : other;
 
@@ -75,6 +77,7 @@ public sealed class ReactState : ICastingEventListener
         if (kind != 0) Leave();
         if (data == null) return false;     // FUN_140b8e030: GetReactorData fails (MS2_ASSERT_AT 0x6e)
         kind = stateKind;
+        ReactorId = data.Id;
         target = name ?? "";
         finished = false;
         string pick = anim ?? "";
@@ -127,8 +130,8 @@ public sealed class ReactState : ICastingEventListener
     /// statereact.cpp:212-251): with the target found, a finished cast sends (FUN_140b8dfd0: StateReact for 0x9f), else the
     /// pc farther than the data's reactDistance from it ends the state; a finished cast ends it whether the target was found
     /// or not; then moving (FUN_1416749c0) ends it (state 2).
-    /// STILL-OPEN: vfunc_8's else branch (statereact.cpp:251), State::FUN_1417b9460 (state.cpp:984): a queued skill
-    /// (vfunc_104) leaves the react state for the cast; no queued-skill exit is ported.
+    /// vfunc_8's else branch (statereact.cpp:251), State::FUN_1417b9460 (state.cpp:984), starts a queued skill: here the skill
+    /// starts from its key press and leaves this state through <see cref="InteractKey.LeaveForSkill"/>.
     /// </summary>
     public void Tick(Vector3 playerPos, bool playerMoved)
     {

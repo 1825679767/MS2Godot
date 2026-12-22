@@ -10,8 +10,9 @@
 #   SCENES_WRAP        a command put in front of each Godot run (e.g. the machine's heavy-slot script)
 #   MS2_PERF_SYNCCHECK when set (here or in a scene's row), a scene whose full syncs logged differences fails (rc 3)
 #   MS2_SCENES_SERVER  ip:port of a login server, with MS2_RETRY_ACCOUNT=user:password: runs the live scenes; else skipped
-# Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11, and a
-# window manager on it (e.g. openbox) for the full screen steps of native_res_ui and screen_mode; without one those are skipped.
+# Needs an X display below 2560x1440 (window_row), on your own Xvnc with x11, and a window manager on it (e.g. openbox) for the
+# full screen steps of native_res_ui and screen_mode; without one those are skipped. hud_resize needs the opposite, a display of
+# at least 1920x1080 without a window manager: where $DISPLAY is not one, it gets an Xvnc of its own for its run.
 set -u
 tree=$(cd "$(dirname "$0")/../.." && pwd)
 game=$tree/game
@@ -29,11 +30,33 @@ dw=${size%x*}; dh=${size#*x}; [ -n "$size" ] || { dw=0; dh=0; size=unknown; }
 echo "run-all: display $DISPLAY $size, data $MS2_DATA, out $out"
 : > "$out/results.tsv"
 
+has_wm() { command -v xprop >/dev/null && xprop -display "$1" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; }
 # with a window manager on the display, full screen must work: the checks then fail where they would skip its steps
 unset MS2_SCENES_WM
-if command -v xprop >/dev/null && xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+if has_wm "$DISPLAY"; then
   export MS2_SCENES_WM=1
 fi
+
+# a display of the given size with no window manager on it, for one scene: sets own_display and own_pid (stopped by own_stop)
+own_pid=; own_display=
+own_start() {
+  own_display=; own_pid=
+  local n
+  for n in $(seq 5100 5139); do   # high numbers: the low ones belong to desktops
+    [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ] || continue
+    Xvnc ":$n" -geometry "$1" -depth 24 -SecurityTypes None -localhost -nolisten tcp > "$2/xvnc.log" 2>&1 < /dev/null &
+    own_pid=$!
+    for _ in $(seq 100); do
+      kill -0 "$own_pid" 2>/dev/null || break   # another run took the number first: the next one
+      if grep -q 'Listening for VNC connections' "$2/xvnc.log" && xdpyinfo -display ":$n" > /dev/null 2>&1; then own_display=:$n; return 0; fi
+      sleep 0.1
+    done
+    own_stop
+  done
+  return 1
+}
+own_stop() { [ -z "$own_pid" ] || { kill "$own_pid" 2>/dev/null; wait "$own_pid" 2>/dev/null; own_pid=; }; }
+trap own_stop EXIT
 
 # the scenes.tsv row of a scene: sets need, env, args, limit, engine (empty when the scene has no row)
 row() {
@@ -46,6 +69,8 @@ row() {
   limit=$(printf '%s' "$line" | awk -F'\t' '{print $5}')
   engine=$(printf '%s' "$line" | awk -F'\t' '{print $6}')
 }
+# true when $DISPLAY is at least WxH and has no window manager
+bare_ok() { [ "$dw" -ge "${1%x*}" ] && [ "$dh" -ge "${1#*x}" ] && ! has_wm "$DISPLAY"; }
 # why a scene is not run here (prints the reason), or nothing
 skip_reason() {
   case $1 in
@@ -54,6 +79,8 @@ skip_reason() {
     live-script) echo "live: needs a server and its own script beside it (servers stopped between steps, or keys typed from outside), so it does not run in the list"; return;;
     live) if [ -z "${MS2_SCENES_SERVER:-}" ] || [ -z "${MS2_RETRY_ACCOUNT:-}" ]; then
             echo "live: needs a login server (MS2_SCENES_SERVER=ip:port, MS2_RETRY_ACCOUNT=user:password), none given"; fi; return;;
+    bare\>=*) if ! command -v Xvnc >/dev/null && ! bare_ok "${1#bare>=}"; then
+            echo "needs a display of at least ${1#bare>=} without a window manager, and there is no Xvnc to make one"; fi; return;;
     display\>=*) local w=${1#display>=}; local mw=${w%x*} mh=${w#*x}
             if [ "$dw" -lt "$mw" ] || [ "$dh" -lt "$mh" ]; then echo "the display is $size; needs at least $w"; fi; return;;
     display\<*) local w=${1#display<}; local mw=${w%x*} mh=${w#*x}
@@ -73,6 +100,14 @@ for s in "${scenes[@]}"; do
     printf 'SKIP\t%s\t-\t0\t%s\n' "$s" "$why" | tee -a "$out/results.tsv"; continue
   fi
   tmp=$out/$s.d; mkdir -p "$tmp"
+  denv=
+  if [[ $need == bare\>=* ]] && ! bare_ok "${need#bare>=}"; then
+    if ! own_start "${need#bare>=}" "$tmp"; then
+      printf 'FAIL\t%s\t-\t0\t%s\n' "$s" "no display of its own: $(tail -1 "$tmp/xvnc.log" | cut -c1-160)" | tee -a "$out/results.tsv"
+      fails=$((fails + 1)); continue
+    fi
+    denv="-u MS2_SCENES_WM DISPLAY=$own_display"
+  fi
   start=$(date +%s); rc=0; run=0
   opts=$tmp/opts-$start.xml   # a new option file for every run of the scene
   lim=${limit:-$tmo}; [ "$lim" -ge "$tmo" ] || lim=$tmo
@@ -89,7 +124,7 @@ for s in "${scenes[@]}"; do
     if [ "$need" = live ]; then a="$a --ip=${MS2_SCENES_SERVER%:*} --port=${MS2_SCENES_SERVER#*:}"; e="MS2_LIVE_ACCOUNT=$MS2_RETRY_ACCOUNT $e"; fi
     # the wrapper goes outside the limit: a wait for a heavy slot is not the scene's run time
     # shellcheck disable=SC2086
-    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" dbus-run-session -- env -u WAYLAND_DISPLAY $denv XDG_SESSION_TYPE=x11 \
         DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono $drv $engine --audio-driver Dummy --resolution 1280x720 \
         --position 0,0 --log-file "$tmp/godot-$run.log" --path . "res://tests/$s.tscn" ${a:+-- $a} > "$tmp/run-$run.out" 2>&1 )
     rc=$?
@@ -106,6 +141,7 @@ for s in "${scenes[@]}"; do
     fi
     [ $rc = 0 ] || break
   done
+  own_stop
   secs=$(( $(date +%s) - start ))
   # rc 2 with a "<check>: SKIP <reason>" line: the scene cannot run in this setup (e.g. path tracing is off in the engine settings),
   # unless it printed a failure as well
@@ -115,7 +151,9 @@ for s in "${scenes[@]}"; do
   fi
   if [ $rc = 0 ]; then st=PASS; elif [ $rc = 124 ]; then st=TIMEOUT; fails=$((fails + 1)); else st=FAIL; fails=$((fails + 1)); fi
   note=
-  [ $rc = 0 ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
+  # the scene's own FAIL line; without one the first line that names an error (the trace of a warning can match that too)
+  [ $rc = 0 ] || note=$(grep -a -m1 -E '(^|: )FAIL' "$tmp/run-$run.out" | cut -c1-200)
+  [ $rc = 0 ] || [ -n "$note" ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
   [ $rc != 3 ] || note=$(tail -1 "$tmp/run-$run.out")
   printf '%s\t%s\trc=%s\t%s s\t%s\n' "$st" "$s" "$rc" "$secs" "$note" | tee -a "$out/results.tsv"
 done

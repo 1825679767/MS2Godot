@@ -88,4 +88,11 @@ public sealed class BagWindowHost : NativeWindowHost
         else if (Window.TextTooltip(to) is var (text, x, y, width, height, align))
             TextTooltip(text, x, y, width, height, align);
     }
+
+    /// <summary>The closed bag's controller is kept (it answers its last tab), and held this window, its player and its view with
+    /// it. Without the window it is as after its movie's unload: what it still sends the released host does nothing.</summary>
+    public void Release()
+    {
+        if (controller.Native == Window) controller.Native = null;
+    }
 }

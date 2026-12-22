@@ -85,6 +85,18 @@ public sealed class ScreenModes
     public (int Width, int Height) Available(int width, int height) => IsAvailable(width, height) ? (width, height) : (0x400, 0x300);
 
     /// <summary>
+    /// A phone's screen is its only size, and its owner can change it (the system's screen resolution setting): a stored size
+    /// the screen no longer has becomes the screen's, as a full window, before <see cref="Startup"/> would take 1024 x 768 for
+    /// it and leave bars at the sides. Not in the client. True when the option was changed (the caller then saves).
+    /// </summary>
+    public bool FollowScreen(GameOption.Graphic g, int screenWidth, int screenHeight)
+    {
+        if (IsAvailable(g.Width, g.Height) || !PickRow(g, screenWidth, screenHeight)) return false;
+        g.ScreenMode = 2;
+        return true;
+    }
+
+    /// <summary>
     /// MS2RenderService::OnInit (ms2renderservice.cpp:699-743). A fresh or outdated option file (<paramref name="fresh"/>,
     /// IsOptionFileMissingOrOutdated) starts as a full window at the desktop size; otherwise the stored screen mode and size
     /// (the accessors named GetHeight / GetWidth there return the width and the height, ms2renderservice.cpp:140-141).

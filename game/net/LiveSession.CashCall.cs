@@ -284,7 +284,8 @@ public partial class LiveSession
     /// The own state the move model keeps on the idle body, for the own records (MyPC::FUN_141524a80, mypc.cpp:2308: a new record
     /// when the state id changes). Its data is the state data's vfunc_1: StateCashCallData (@0x141022aa0) and
     /// StateHomeConvenientData (@0x140ddcf90) write the kind as text, StateTaxiCallData (statetaxicalldata.cpp:136-140) the taxi
-    /// id, StateInteractData (@0x1417d0cb0) the object id and the reaction's animation (<see cref="LiveInteractObjects.OwnSub"/>).
+    /// id, StateInteractData (@0x1417d0cb0) the object id and the reaction's animation (<see cref="LiveInteractObjects.OwnSub"/>);
+    /// the other states are <see cref="Ms2.Ui.OwnIdleRecord"/>'s.
     /// </summary>
     void SetIdleStateRecord()
     {
@@ -296,6 +297,8 @@ public partial class LiveSession
         else if (homeCall is { Finished: false } h) r = new Player.IdleStateRecord { Id = HomeConvenient.StateId, Sub = (byte)h.Phase, Text = IntText(h.Kind) };
         else if (taxiCall is { Finished: false } t) r = new Player.IdleStateRecord { Id = CashCall.StateTaxiCall, Sub = (byte)t.Phase, Text = t.TaxiIdText };
         else if (io != null && io.OwnSub != 0) r = new Player.IdleStateRecord { Id = 0x19, Sub = (byte)io.OwnSub, Data = io.OwnRow, Text = io.OwnAnim };
+        else r = Player.IdleStateRecord.Of(Ms2.Ui.OwnIdleRecord.Of(recallCast, autoInteraction, treeWatering, summonCast, reactState, InteractNpcs, Me.State,
+            ownStateExit.TalkPhase, ownStateExit.Stun.Sub));
         player.IdleState = r;
     }
 

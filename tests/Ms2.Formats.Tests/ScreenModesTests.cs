@@ -39,6 +39,21 @@ public class ScreenModesTests
     }
 
     [Test]
+    public void APhoneFollowsItsScreenWhenTheStoredSizeIsGone()
+    {
+        var m = new ScreenModes(new[] { new DisplayMode(3120, 1440, 32) });
+        var g = new GameOption.Graphic { ScreenMode = 1, ResolutionIndex = 0, Width = 2340, Height = 1080 };
+        Assert.That(m.FollowScreen(g, 3120, 1440), Is.True);
+        Assert.That((g.ScreenMode, g.ResolutionIndex, g.Width, g.Height), Is.EqualTo((2, 0, 3120, 1440)));
+        Assert.That(m.Startup(g, false, 3120, 1440, out _), Is.EqualTo(new WindowRequest(true, true, 3120, 1440)), "no 1024x768, no bars");
+        Assert.That(m.FollowScreen(g, 3120, 1440), Is.False, "the same screen again: nothing to store");
+
+        var small = new ScreenModes(new[] { new DisplayMode(960, 540, 32) });
+        Assert.That(small.FollowScreen(g, 960, 540), Is.False, "a screen under the smallest size leaves the option");
+        Assert.That((g.Width, g.Height), Is.EqualTo((3120, 1440)));
+    }
+
+    [Test]
     public void FreshStartIsAFullWindowAtTheDesktopSize()
     {
         var g = new GameOption.Graphic { ScreenMode = 1, ResolutionIndex = 4, Width = 1024, Height = 768 };

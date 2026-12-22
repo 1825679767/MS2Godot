@@ -63,6 +63,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`). A test checks that every
 key there is listed in this table.

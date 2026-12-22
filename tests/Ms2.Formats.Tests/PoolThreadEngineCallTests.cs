@@ -64,6 +64,13 @@ public class PoolThreadEngineCallTests
             "FieldData's shared index and FieldBgmSpec, Ms2.Formats PackSet reads, no engine), the sound library, the bank " +
             "open and the payload read (Ms2.Audio, as ReadAheadLoginBgm's); the voice, the playing cue and the read ahead's token are " +
             "taken on the main thread first; the log lines go through EngineCalls"),
+        new("scripts/DeviceTextures.cs", "s.Trim()", null,
+            "Open, the converted textures' folder kept under its limit: TextureStore.Trim is Ms2.Formats (file times, lengths and " +
+            "deletes, no engine); the folder's path is made before the task starts; the warning goes through EngineCalls"),
+        new("scripts/DeviceTextures.cs", "store.Value.Write(key, t)", null,
+            "Keep, one converted texture written: TextureStore.Write is Ms2.Formats (LZ4 and a file, no engine) over a byte array " +
+            "nobody writes to; the store, whose opening calls the engine, was opened by Fit's read of the same key before the task " +
+            "starts; the count is Interlocked and the warning goes through EngineCalls"),
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),

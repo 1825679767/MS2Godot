@@ -21,6 +21,9 @@ public sealed class TcpTransport : IDisposable {
     string lastHost = ""; int lastPort;
     volatile bool wantAttempt, connected;
     readonly SoloLoop driver;
+    volatile bool held;      // the resume keys were exchanged on this transport: the server holds the character when the connection breaks
+    Timer silence;           // made with the first key, so a server without the extension costs nothing
+    ClientSession watched; int watchedFrames, quietSeconds;
 
     /// <summary>The reconnection manager this connection reports to (TSingleton CReconnectionManagerCli): the server's options and context land here, a dropped game connection is taken back through it.</summary>
     public ReconnectionManager Reconnection { get; }
@@ -105,7 +108,12 @@ public sealed class TcpTransport : IDisposable {
     }
 
     void Attach(MapleChannel channel) {
-        session = new ClientSession(channel) { Manager = Reconnection };
+        var last = session;
+        var next = new ClientSession(channel) { Manager = Reconnection };
+        if (last != null) { next.ContinueFrom(last); Failure = null; }   // a reconnect: the drop it recovers from is no failure of the new connection
+        channel.KeepPending = () => Resuming;
+        next.ResumeReady += OnResumeReady;
+        session = next;
         session.Sender = SendAsync;   // the heartbeat, tick sync and time sync answers go through SendPacket's hold path (networkservice.cpp:746/753/796)
         carry = channel.Out;
         connected = true;
@@ -146,14 +154,57 @@ public sealed class TcpTransport : IDisposable {
         Reconnection.Tick();
         if (wantAttempt) {
             wantAttempt = false;
-            if (!InGame()) Reconnection.OnFailed(ReconnectionManager.ErrorNotInGame);
+            if (!CanReconnect) Reconnection.OnFailed(ReconnectionManager.ErrorNotInGame);
             else if (!Reconnection.TryConnect() && Reconnection.IsReconnecting) Reconnection.OnFailed(ReconnectionManager.ErrorConnectFailed);
         }
         await Task.Delay(100);
     }
 
+    /// <summary>In the game scene, or anywhere in the game while the server holds the character (a map change goes on after the resume).</summary>
+    bool CanReconnect => InGame() || Reconnection.Resumable;
+
+    /// <summary>The connection is lost and the server holds the character: until it has taken the player back, nothing the player asks for is
+    /// kept or sent (<see cref="KeptWhileResuming"/>).</summary>
+    public bool Resuming => Reconnection.Resumable && (!connected || Reconnection.IsReconnecting);
+
+    /// <summary>
+    /// What a resume may send late: the answers of the field load, which the server waits for whatever the time is, and the fall that ended
+    /// during the gap, so a pulled plug saves nobody from it. Everything else is a request or a state of its moment. It is dropped, never
+    /// queued: a purchase or a trade step made while the notice is up must not happen a minute later, or twice.
+    /// </summary>
+    public static bool KeptWhileResuming(IOutPacket packet) =>
+        packet is ResponseFieldEnter or RequestLoadUgcMap or UgcLoadBannersRequest || packet.Op == Outbound.StateFallDamage;
+
+    /// <summary>Seconds without one packet after which a connection counts as dead: a server that holds sessions
+    /// sends something at least every 5 s, so a live one is never this quiet, and a socket whose network went away may not say so for minutes.
+    /// Shorter during a resume's attempt.</summary>
+    public const int SilentSeconds = 10, SilentAttemptSeconds = 5;
+
+    void OnResumeReady() {
+        held = true;
+        if (Volatile.Read(ref silence) != null || Volatile.Read(ref disposed) != 0) return;
+        var timer = new Timer(_ => WatchSilence(), null, 1000, 1000);
+        Volatile.Write(ref silence, timer);
+        if (Volatile.Read(ref disposed) != 0) timer.Dispose();   // Dispose ran before it could see the timer
+    }
+
+    /// <summary>
+    /// Once a second: closes the socket of a connection that has been silent too long, and the reconnect starts as for any loss. It counts its
+    /// own rounds and not the time that passed, so a machine that slept or stood still does not lose a live connection. Internal for tests.
+    /// </summary>
+    internal void WatchSilence() {
+        var s = session;
+        int frames = s.FramesRead;
+        if (s != watched || frames != watchedFrames || !connected || !Reconnection.Resumable) { watched = s; watchedFrames = frames; quietSeconds = 0; return; }
+        if (++quietSeconds < (Reconnection.IsReconnecting ? SilentAttemptSeconds : SilentSeconds)) return;
+        quietSeconds = 0;
+        try { Volatile.Read(ref tcp).Dispose(); } catch { }
+    }
+
+    int gaveUp;
     /// <summary>The reconnect gave up (window message 0x465): the connection is closed for the owner now.</summary>
     void GaveUp(int code) {
+        if (Interlocked.Exchange(ref gaveUp, 1) != 0) return;   // the time ran out on an open attempt: closing its socket fails that attempt too
         ReconnectEnded = true;
         Failure ??= new IOException($"reconnect gave up (code {code})");
         Volatile.Write(ref closed, 1);
@@ -163,7 +214,7 @@ public sealed class TcpTransport : IDisposable {
 
     sealed class ReconnectHost(TcpTransport t) : IReconnectHost {
         public uint Now => unchecked((uint) Environment.TickCount64);
-        public bool InGame => t.InGame();
+        public bool InGame => t.CanReconnect;
         public bool HasConnection => t.session != null;
         public bool HasNetworkService => true;
         public bool SocketDisconnected => Volatile.Read(ref t.disposed) != 0;
@@ -183,6 +234,10 @@ public sealed class TcpTransport : IDisposable {
                 try {
                     // Dispose sets the flag before it closes tcp: it either closes this socket or is seen here
                     if (Volatile.Read(ref t.disposed) != 0) { next.Dispose(); return false; }
+                    if (t.Reconnection.Resumable && t.Channel is { } last && !last.Retire(500)) {
+                        old.Dispose();   // a send stuck on the dead socket: closing it ends the send
+                        if (!last.Retire(500)) { next.Dispose(); return false; }
+                    }
                     t.Attach(new MapleChannel(next.GetStream(), t.carry));
                     return true;
                 } finally { try { old.Dispose(); } catch { } }   // after the attach: the old read loop then ends as a replaced one, not as a failed attempt
@@ -204,6 +259,7 @@ public sealed class TcpTransport : IDisposable {
     /// CGameSocket::SendPacket (gamesocket.cpp:279-290). Not connected: dropped when the server's HoldSends option is 1, else held (PushPendingPacket).
     /// Connected during a reconnect: only types 1, 5, 6, 7 and 8 go out, everything else is held. Held packets are sent, numbered, ahead of the next
     /// packet the channel writes (FUN_140208960), so a reconnect's retransmit and the held ones never overlap.
+    /// While the server holds the character (<see cref="Resuming"/>) only <see cref="KeptWhileResuming"/> is held, the rest is dropped.
     /// </summary>
     public Task SendAsync(IOutPacket packet, CancellationToken ct = default) {
         var ch = Channel;
@@ -213,7 +269,9 @@ public sealed class TcpTransport : IDisposable {
         if (!Profile.Has(packet.Op)) return Task.FromException(new KeyNotFoundException($"{Profile.Name}: no outbound number for {packet.Op}"));   // a faulted task, never a throw into the caller
         ushort type = (ushort) Profile.Number(packet.Op);
         if (connected && type is 1 or 5 or 6 or 7 or 8) return ch.SendAsync(packet, ct);
-        if (!connected && Reconnection.Options[ReconnectionOptions.HoldSends] == 1) return Task.CompletedTask;
+        if (Resuming) {
+            if (!KeptWhileResuming(packet)) return Task.CompletedTask;
+        } else if (!connected && Reconnection.Options[ReconnectionOptions.HoldSends] == 1) return Task.CompletedTask;
         carry.PushPending(type, HeldBody(packet, Profile));
         return Task.CompletedTask;
     }
@@ -229,11 +287,27 @@ public sealed class TcpTransport : IDisposable {
     public void Dispose() {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         Volatile.Write(ref closed, 1);   // closed for the caller now; the read task ends on its own
+        Volatile.Read(ref silence)?.Dispose();
+        var leaving = held && connected ? SendLeave() : Task.CompletedTask;
         cts.Cancel();
         Loss.Dispose();
-        tcp.Dispose();   // unblocks a pending read
+        if (leaving.IsCompleted) CloseSocket();   // unblocks a pending read
+        else _ = Task.WhenAny(leaving, Task.Delay(LeaveWaitMs)).ContinueWith(_ => CloseSocket(), TaskScheduler.Default);
         // no wait: the read task ends by itself (its socket is closed) and releases the token source then
         if (run == null || run.IsCompleted) cts.Dispose();
         else run.ContinueWith(t => { _ = t.Exception; cts.Dispose(); }, TaskScheduler.Default);   // reads t.Exception: RunAsync swallows its errors, but an unobserved one must never reach UnobservedTaskException
+    }
+
+    const int LeaveWaitMs = 500;
+
+    /// <summary>Tells the server that this end is wanted, so it does not hold the character (<see cref="SessionLeave"/>). Normally written before it
+    /// returns; a lost one only means that the server holds the character until its time is over.</summary>
+    async Task SendLeave() {
+        try { await Channel.SendAsync(new SessionLeave()).ConfigureAwait(false); } catch { }
+    }
+
+    void CloseSocket() {
+        if (held) { try { tcp.Client?.Shutdown(SocketShutdown.Send); } catch { } }   // the leave's bytes go before the close
+        tcp.Dispose();
     }
 }

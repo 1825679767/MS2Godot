@@ -337,7 +337,8 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         var summary = SettingsArchive.Inspect(path);
         if (!summary.Valid)
         {
-            SetStatus("Cannot import: " + summary.Error, isError: true);
+            SetStatus(summary.ErrorKey is { } key ? new UiAssets(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)).Str(key)
+                : "Cannot import: " + summary.Error, isError: true);
             return;
         }
 

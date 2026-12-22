@@ -197,7 +197,7 @@ public partial class Player : ISkillMotionOwner
     /// </summary>
     public Vector3 CastAimDirection()
     {
-        if (Ms2.Ui.FieldMoveCover.Up) return Vector3.Zero;
+        if (Ms2.Ui.InputBlock.SceneHeld) return Vector3.Zero;
         var keys = ScriptDriven ? scriptKeys : MoveInput.Read().Move;
         // the client's UpdateMoveDirection runs first in the cast's frame (unit_141682f80.cpp:454-490): a diagonal let go
         // on this frame is held (m_moving) while its timer still runs at this frame's time, so the hold left after the

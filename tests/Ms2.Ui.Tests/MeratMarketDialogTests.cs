@@ -55,7 +55,7 @@ public partial class MeratMarketDialogTests
         Key = new MeratKey(0, uid),
         Ugc = new MeratUgcProduct
         {
-            Uid = uid, ItemId = 11000000, Price = price, Title = "plan" + uid, SellerName = "maker",
+            Uid = uid, ItemId = 35200000, Price = price, Title = "plan" + uid, SellerName = "maker",
             User = new MeratUgcUser(0, 1, 2, "", "maker"),
             Blueprint = new MeratBlueprint(uid + 1000, 2, 2, 2, 0, 0, 1, 2, "bp" + uid),
         },

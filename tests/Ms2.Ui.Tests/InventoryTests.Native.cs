@@ -227,4 +227,41 @@ public partial class InventoryTests
         DragBy(-2000, 0);
         Assert.That(heard, Is.Empty, "let go beside every window");
     }
+
+    // the window's objects stay in this frame: the test keeps only the controller and weak references
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (InventoryController C, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative(UiModel model)
+    {
+        var (n, h, c) = LoadNative(model);
+        n.Reset();
+        h.Unload();
+        h.Release();
+        n.Release();
+        return (c, new WeakReference(n), new WeakReference(n.Player), new WeakReference(n.Player.RT));
+    }
+
+    [Test, GameData]
+    public void AClosedNativeBagsControllerKeepsNoWindow()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (c, window, player, runtime) = ClosedNative(model);
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            Assert.That(window.IsAlive, Is.False, "the window");
+            Assert.That(player.IsAlive, Is.False, "its player");
+            Assert.That(runtime.IsAlive, Is.False, "and its runtime");
+            // what the game still tells a closed bag's controller
+            Assert.That(c.View.Tab, Is.Zero, "the last tab");
+            Assert.That(() => c.SetMesos(5), Throws.Nothing);
+            Assert.That(() => c.OnCooldownStarted(1), Throws.Nothing);
+            Assert.That(() => c.OnCooldownEnded(1), Throws.Nothing);
+            Assert.That(() => c.PlayExpandEffect(), Throws.Nothing);
+            Assert.That(() => c.OnQuestChanged(), Throws.Nothing);
+            Assert.That(() => c.View.SelectTab(3), Throws.Nothing);
+            Assert.That(() => c.Process(), Throws.Nothing);
+        });
+    }
 }

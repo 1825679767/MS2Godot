@@ -155,6 +155,8 @@ public sealed class QuestLog
     /// <summary>The map data BuildChapterFieldCodes reads; the codes are built on the first list that needs them.</summary>
     public FieldMeta Meta;
     public IReadOnlyDictionary<int, (int Continent, int Region)> FieldCodes;
+    /// <summary>WorldService::GetFieldId, read at each list: the log is kept over field changes.</summary>
+    public Func<int> CurrentField = () => 0;
 
     public QuestLog(QuestTable table, IQuestState state)
     {
@@ -602,8 +604,8 @@ public sealed class QuestLog
         return true;
     }
 
-    /// <summary>CQuest::GetTrackingState: forced quests are always registered, else the record's flag.</summary>
-    int TrackingState(QuestRecord q) => table.ForceRegist(q.Id) ? 1 : q.Tracking;
+    int TrackingState(QuestRecord q) =>
+        QuestCommon.TrackingState(table, q, CurrentField(), f => Meta != null && Meta.ParentFields.TryGetValue(f, out int p) ? p : null);
 
     /// <summary>
     /// QuestStateName: "fail" when expired; when complete "satisfied_epic" (epic), "satisfied_event" (event),

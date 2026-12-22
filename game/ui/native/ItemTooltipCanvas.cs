@@ -30,7 +30,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         public double GlowTime = -1;  // how long it has played, -1 once it is over
         public ItemTip Tip;
         public ItemTooltipLayout Layout;
-        public bool Shines, Late;
+        public bool Shines;
+        public string Late;     // the path of a player's picture still on its way
         public int Close = -1, Order = -1;
         public double X = double.NaN, Y = double.NaN;
         public bool Glows => GlowAt != null && GlowTime >= 0;
@@ -45,7 +46,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     TextPainter text;
     readonly Action<string> broken;
     readonly List<Drawn> drawn = new(), free = new();
-    readonly Dictionary<(string Symbol, string Child, int Frame), PictureText> fields = new();
+    readonly Dictionary<string, Field> fields = new();              // by symbol, one behind the other
+
+    /// <summary>A text field of a symbol. Found by its symbol's name: a key of several values would make the release build compile the
+    /// dictionary of such keys at the first tooltip, it only holds the ones of classes and plain types.</summary>
+    sealed record Field(string Child, int Frame, PictureText Text, Field Next);
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
     readonly Dictionary<PaintStyle, PaintStyle> wrapped = new();    // the styles of fields whose long lines break here
     readonly Dictionary<string, Func<string, string, bool>> keeps = new();
@@ -79,6 +84,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         textPercent = Settings.TextSize;
         fontRevision = Settings.UiFontRevision;
         text.Follow(this);
+        told = false;
+        foreach (var d in free) d.Shine.Clear();        // it is drawn once, from the pictures of before
     }
 
     public ItemTooltips Tips => tips;
@@ -98,7 +105,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             pics.Part(K + "/m_nameAndRank", Unnamed, (n, c) => n == null && c != PcBang, pics.FrameOf(K + "/m_nameAndRank", "_" + grade), Transform2D.Identity);
             pics.Part(K + "/m_rankIcon", Unnamed, (n, c) => n == null && c != PcBang, rank, Transform2D.Identity);
         }
-        pics.Sweep(K + "/m_eff");
+        pics.Sweep(K + "/m_eff", true);
         pics.Get(Close);
         pics.Get(GaugeGlow, SparksFrom);
     }
@@ -147,7 +154,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Tip.Visible && Contains(d.Tip)) continue;
             RenderingServer.CanvasItemSetVisible(d.Root, false);
             Empty(d);
-            d.Tip = null;
+            (d.Tip, d.Layout) = (null, null);
             drawn.RemoveAt(i);
             free.Add(d);
         }
@@ -167,7 +174,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (tip.HasClose && d.Close != tip.Close) DrawClose(d);
             if (d.Order != order) RenderingServer.CanvasItemSetDrawIndex(d.Root, d.Order = order);
             order++;
-            late |= d.Late || d.Glows;
+            late |= d.Late != null || d.Glows;
         }
         SetProcess(late);
         if (pics.Broken is { } what && !told)
@@ -210,7 +217,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         d.CloseButton.Clear();
         d.Glow.Clear();
         d.GlowAt = null;
-        d.Late = false;
+        d.Late = null;
     }
 
     void Fill(Drawn d)
@@ -254,7 +261,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         bool late = false, glows = false;
         foreach (var d in drawn)
         {
-            late |= d.Late;
+            late |= d.Late != null;
             if (!d.Glows) continue;
             d.GlowTime += delta;
             DrawGlow(d);
@@ -267,8 +274,10 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         }
         if ((untilPoll -= delta) > 0) return;
         untilPoll = DownloadPoll;
-        foreach (var d in drawn) if (d.Late) d.Layout = null;
-        Reconcile();
+        bool came = false;
+        foreach (var d in drawn)
+            if (d.Late != null && view.ResolveImage(d.Late) != null) { d.Layout = null; came = true; }
+        if (came) Reconcile();
     }
 
     // ---- the pieces ----
@@ -299,7 +308,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                     RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, (float)p.W, (float)p.H), tex.GetRid());
                     l.Pages.Add(tex);
                 }
-                else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late = true;
+                else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late ??= p.Text;
                 break;
             case TipKind.Gauge: DrawGauge(d, p, at); break;
             case TipKind.Band:
@@ -401,7 +410,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     void PlaceShine(Drawn d, TipPiece p)
     {
-        if (d.Shine.Pages.Count == 0) pics.Sweep(p.Symbol + "/" + p.Child).Draw(d.Shine);      // once: it is the same for every item
+        if (d.Shine.Pages.Count == 0) pics.Sweep(p.Symbol + "/" + p.Child, true).Draw(d.Shine);      // once: it is the same for every item
         RenderingServer.CanvasItemSetTransform(d.Shine.Id, new Transform2D(0, new Vector2((float)p.X, (float)p.Y)));
     }
 
@@ -427,10 +436,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     PictureText FieldOf(string symbol, string child, int frame)
     {
-        if (fields.TryGetValue((symbol, child, frame), out var t)) return t;
+        fields.TryGetValue(symbol, out var first);
+        for (var f = first; f != null; f = f.Next) if (f.Frame == frame && f.Child == child) return f.Text;
         var pic = child == null ? pics.Get(symbol, frame) : pics.Part(symbol, PartKey(child), Keep(child), frame, Transform2D.Identity);
         if (pic.Texts.Count == 0) pics.Fail($"no text {symbol}/{child}");
-        return fields[(symbol, child, frame)] = pic.Texts.Count > 0 ? pic.Texts[0] : null;
+        return (fields[symbol] = new Field(child, frame, pic.Texts.Count > 0 ? pic.Texts[0] : null, first)).Text;
     }
 
     PaintStyle StyleOf(PictureText t, bool wrap = false)

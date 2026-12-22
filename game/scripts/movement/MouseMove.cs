@@ -79,7 +79,7 @@ public partial class MouseMove : Node
     public override void _Input(InputEvent e)
     {
         NoteMotion(e);
-        if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive) return;
+        if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         var vp = GetViewport();
         var (over, control) = TakesMouse(vp, mb.Position);
@@ -191,7 +191,7 @@ public partial class MouseMove : Node
 
     void Release(InputEventMouseButton mb)
     {
-        if (Ms2.Ui.FieldMoveCover.Up) return;       // no field to click under a move's loading screen
+        if (Ms2.Ui.InputBlock.SceneHeld) return;       // no field to click under a move's loading screen
         // FUN_140ad23f0 (mousecontroller.cpp:492-493): in cube mode 1 the release returns before any pick, with no mark
         if (!Ms2.Ui.MouseClickEffect.TakesRelease(player.Craft.CubeMode1)) return;
         // A state flag on the own pc (a cutscene's key layer, a dialog's) does not stop the click: FUN_140ad23f0
@@ -289,7 +289,7 @@ public partial class MouseMove : Node
 
     public override void _Process(double delta)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive) { player.MouseInput = Vector2.Zero; return; }
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) { player.MouseInput = Vector2.Zero; return; }
         if (interact) UpdateHoverCursor(delta);
         if (interact && pick != Ms2.Ui.MousePick.None)
         {

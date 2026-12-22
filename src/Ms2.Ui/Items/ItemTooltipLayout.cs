@@ -128,11 +128,11 @@ public sealed class ItemTooltipLayout
             double height = 0;
             if (Map(data, "rhsTooltip") is { } right) { made.Side(right, 0, -Column); height = made.Height; }
             // a second column on the left moves the whole tooltip: the leftmost column always starts at its place
-            double at = made.twoColumns ? Column : 0;
+            double at = made.seconds * Column;
             if (at > 0) for (int i = 0; i < made.Pieces.Count; i++) made.Pieces[i] = made.Pieces[i] with { X = made.Pieces[i].X + at };
             if (Map(data, "lhsTooltip") is { } left) { made.Side(left, at + Column, Column); height = Math.Max(height, made.Height); }
             made.Height = height;
-            made.Width = CompareWidth + (made.twoColumns ? Column : 0);
+            made.Width = CompareWidth + made.seconds * Column;
         }
         else if (cls == Package)
         {
@@ -148,10 +148,11 @@ public sealed class ItemTooltipLayout
     // ---- the columns ----
 
     /// <summary>A box under the panel: how tall it is, when it gets its place (<see cref="Keeps"/> the first) and what draws it at a height.</summary>
-    readonly record struct Section(double H, int Turn, Action<double> Draw);
+    sealed record Section(double H, int Turn, Action<double> Draw);
     readonly List<Section> sections = new();
     double left;
-    bool twoColumns;
+    /// <summary>How many of the tooltip's sides have a second column.</summary>
+    int seconds;
 
     /// <summary>The boxes that never leave the panel's own column.</summary>
     const int Keeps = 0;
@@ -174,7 +175,7 @@ public sealed class ItemTooltipLayout
         if (full) Run(x + second, SecondTop, true);
         Height = Math.Max(sum, rest);
         Width = full ? 2 * Column : Column;
-        twoColumns |= full;
+        if (full) seconds++;
         sections.Clear();
 
         void Run(double at, double y, bool of)
