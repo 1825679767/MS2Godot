@@ -41,8 +41,8 @@ public struct CharacterPoint { public string Name, Value; public bool Spent, Can
 public sealed class CharacterSlotLook
 {
     public readonly BagSlotLook Item = new();
-    /// <summary>Drawn gray: a two-handed weapon in the other hand's slot, a suit in the trousers' slot.</summary>
-    public bool Gray;
+    /// <summary>Drawn dark (the member "grayColor"): a two-handed weapon in the other hand's slot, a suit in the trousers' slot.</summary>
+    public bool Dark;
     /// <summary>A badge slot that is locked, or that has settings of its own (a button on the slot opens them).</summary>
     public bool Lock, Config;
     /// <summary>The badge type its settings are for.</summary>
@@ -363,7 +363,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         look.Lock = BagSlotLook.On(members, "lock");
         look.Config = item && BagSlotLook.On(members, "config");
         look.Gem = BagSlotLook.Int(members, "gemSystem");
-        look.Gray = item && BagSlotLook.Int(members, "grayColor") != 0;
+        look.Dark = item && BagSlotLook.Int(members, "grayColor") != 0;
         look.Item.Read(item && BagSlotLook.Text(members, "iconPath") is { Length: > 0 } ? members : null);
         if (look.Item is { Total: > 0, Remain: > 0 } it) cooldowns[slot] = new(it.Remain, it.Total); else cooldowns.Remove(slot);
         return look;

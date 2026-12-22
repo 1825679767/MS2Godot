@@ -265,12 +265,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 
-    static readonly Vector4 Grays = new(0.3086f, 0.6094f, 0.082f, 0);
-    static readonly ColorMap GrayMap = new(Grays, Grays, Grays, new Vector4(0, 0, 0, 1), Vector4.Zero);
+    /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
+    /// brightness; measured against the original window.</summary>
+    const float DarkLevel = 0.35f;
 
-    /// <summary>Whether a layer shows its pictures without their colours.</summary>
-    protected static void SetGray(DrawLayer l, bool gray) =>
-        RenderingServer.CanvasItemSetMaterial(l.Id, gray && ColorMap.Shared(GrayMap, 0) is { } m ? m.GetRid() : default);
+    /// <summary>Whether a layer shows its pictures darkened.</summary>
+    protected static void SetDark(DrawLayer l, bool dark) =>
+        RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
 
     PaintStyle StyleOf(PictureText t)
     {

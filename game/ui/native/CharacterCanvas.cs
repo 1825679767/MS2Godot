@@ -6,7 +6,7 @@ namespace Ms2Godot.Ui.Native;
 /// <summary>
 /// The character window drawn natively: the picture of <see cref="CharacterWindowHost"/>'s window (<see cref="NativeWindowCanvas"/>).
 /// Another player's window is the same one.
-/// STILL-OPEN: the member "itemBothEquip" of a slot has no picture in the layout library.
+/// The member "itemBothEquip" of a slot changes nothing here: the original window shows the same slot with and without it.
 /// </summary>
 public sealed partial class CharacterCanvas : NativeWindowCanvas
 {
@@ -364,7 +364,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
             if ((changed & 1ul << i) == 0) continue;
             RenderingServer.CanvasItemSetTransform(slots[i].Id, new Transform2D(0, At(x + CharacterWindow.IconInset, y + CharacterWindow.IconInset)));
             DrawSlot(i);
-            SetGray(slots[i], look.Gray);
+            SetDark(slots[i], look.Dark);
         }
     }
 
