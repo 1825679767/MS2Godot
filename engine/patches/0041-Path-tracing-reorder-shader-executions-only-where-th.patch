@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 02:51:49 -0600
+Subject: [PATCH] Path tracing: reorder shader executions only where the driver
+ can
+
+The ray generation shader names hit objects (GL_EXT_shader_invocation_reorder)
+whenever the project setting use_shader_execution_reordering is on, which is the
+default, but a driver can trace rays without VK_EXT_ray_tracing_invocation_reorder
+(the extension is younger than ray tracing pipelines). There the shader declares a
+capability the device does not have: validation error, a pipeline that is not
+created (path tracing off for the session) or a driver crash.
+
+The Vulkan driver now keeps the queried rayTracingInvocationReorder bit, asks for
+the feature only when it is set, and reports it as
+RenderingDevice.SUPPORTS_RAYTRACING_INVOCATION_REORDER. The path tracer's flag
+needs both the setting and that feature.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ doc/classes/RenderingDevice.xml                             | 3 +++
+ drivers/vulkan/rendering_device_driver_vulkan.cpp           | 5 ++++-
+ drivers/vulkan/rendering_device_driver_vulkan.h             | 1 +
+ .../forward_clustered/scene_shader_raytracing.cpp           | 4 +---
+ .../renderer_rd/forward_clustered/scene_shader_raytracing.h | 3 +++
+ servers/rendering/rendering_device.cpp                      | 1 +
+ servers/rendering/rendering_device_commons.h                | 1 +
+ tests/servers/rendering/test_render_raytracing.cpp          | 6 ++++++
+ 8 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/doc/classes/RenderingDevice.xml b/doc/classes/RenderingDevice.xml
+index acfef08..8d2ab68 100644
+--- a/doc/classes/RenderingDevice.xml
++++ b/doc/classes/RenderingDevice.xml
+@@ -2874,6 +2874,9 @@
+ 		<constant name="SUPPORTS_VERTEX_PIPELINE_STORES" value="17" enum="Features">
+ 			Support for storage buffer writes from vertex shaders. On Vulkan, requires the [code]vertexPipelineStoresAndAtomics[/code] feature.
+ 		</constant>
++		<constant name="SUPPORTS_RAYTRACING_INVOCATION_REORDER" value="18" enum="Features">
++			Support for shader execution reordering in raytracing pipelines. On Vulkan, requires [code]VK_EXT_ray_tracing_invocation_reorder[/code] and its [code]rayTracingInvocationReorder[/code] feature.
++		</constant>
+ 		<constant name="LIMIT_MAX_BOUND_UNIFORM_SETS" value="0" enum="Limit">
+ 			Maximum number of uniform sets that can be bound at a given time.
+ 		</constant>
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index 0f59f11..e680e92 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -1166,6 +1166,7 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities() {
+ 		if (enabled_device_extension_names.has(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)) {
+ 			raytracing_capabilities.raytracing_pipeline_support = raytracing_pipeline_features.rayTracingPipeline;
+ 			raytracing_capabilities.validation = raytracing_validation_features.rayTracingValidation;
++			raytracing_capabilities.invocation_reorder_support = raytracing_capabilities.raytracing_pipeline_support && raytracing_invocation_reorder_features.rayTracingInvocationReorder;
+ 		}
+ 
+ 		if (enabled_device_extension_names.has(VK_KHR_RAY_QUERY_EXTENSION_NAME)) {
+@@ -1521,7 +1522,7 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
+ 	}
+ 
+ 	VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT raytracing_invocation_reorder_features = {};
+-	if (raytracing_capabilities.raytracing_pipeline_support && enabled_device_extension_names.has(VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME)) {
++	if (raytracing_capabilities.invocation_reorder_support) {
+ 		raytracing_invocation_reorder_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_EXT;
+ 		raytracing_invocation_reorder_features.pNext = create_info_next;
+ 		raytracing_invocation_reorder_features.rayTracingInvocationReorder = VK_TRUE;
+@@ -7992,6 +7993,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
+ 			return shader_capabilities.shader_device_clock_is_supported;
+ 		case SUPPORTS_VERTEX_PIPELINE_STORES:
+ 			return physical_device_features.vertexPipelineStoresAndAtomics;
++		case SUPPORTS_RAYTRACING_INVOCATION_REORDER:
++			return acceleration_structure_capabilities.acceleration_structure_support && raytracing_capabilities.invocation_reorder_support;
+ 		default:
+ 			return false;
+ 	}
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
+index eeb6945..61d1f7d 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.h
++++ b/drivers/vulkan/rendering_device_driver_vulkan.h
+@@ -108,6 +108,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver {
+ 		uint32_t shader_group_handle_size_aligned = 0;
+ 		uint32_t shader_group_base_alignment = 0;
+ 		bool validation = false;
++		bool invocation_reorder_support = false;
+ 	};
+ 
+ 	struct DescriptorIndexingCapabilities {
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
+index c7ef363..abfb191 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
+@@ -772,9 +772,7 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
+ 		flags |= RT_FLAG_DECALS_ENABLED;
+ 	}
+ 
+-	if (GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering")) {
+-		flags |= RT_FLAG_SER_ENABLED;
+-	}
++	flags |= ser_flag(GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering"), RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_INVOCATION_REORDER));
+ 
+ 	return rt_flags_pack(flags, sample_count, max_bounces);
+ }
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
+index 9571640..99f63cb 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
+@@ -174,6 +174,9 @@ public:
+ 		return result;
+ 	}
+ 
++	// A driver can trace rays without knowing reordering: its shaders must then not name a hit object.
++	static uint32_t ser_flag(bool p_setting, bool p_supported) { return p_setting && p_supported ? RT_FLAG_SER_ENABLED : RT_FLAG_NONE; }
++
+ 	// Build the full packed rt_flags from pathtracing environment settings.
+ 	// `p_environment` may be invalid (RT active with no pathtracing environment).
+ 	static uint32_t compute_rt_flags(RID p_environment, bool p_fog_enabled, bool p_volumetric_fog_enabled);
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index 8fab87d..315cb4f 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -10499,6 +10499,7 @@ void RenderingDevice::_bind_methods() {
+ 	BIND_ENUM_CONSTANT(SUPPORTS_RASTERIZATION_RATE_MAP);
+ 	BIND_ENUM_CONSTANT(SUPPORTS_SHADER_DEVICE_CLOCK);
+ 	BIND_ENUM_CONSTANT(SUPPORTS_VERTEX_PIPELINE_STORES);
++	BIND_ENUM_CONSTANT(SUPPORTS_RAYTRACING_INVOCATION_REORDER);
+ 
+ 	BIND_ENUM_CONSTANT(LIMIT_MAX_BOUND_UNIFORM_SETS);
+ 	BIND_ENUM_CONSTANT(LIMIT_MAX_FRAMEBUFFER_COLOR_ATTACHMENTS);
+diff --git a/servers/rendering/rendering_device_commons.h b/servers/rendering/rendering_device_commons.h
+index 0292f83..2945086 100644
+--- a/servers/rendering/rendering_device_commons.h
++++ b/servers/rendering/rendering_device_commons.h
+@@ -1042,6 +1042,7 @@ public:
+ 		SUPPORTS_GPU_MAPPABLE_BUFFER,
+ 		SUPPORTS_SHADER_DEVICE_CLOCK,
+ 		SUPPORTS_VERTEX_PIPELINE_STORES,
++		SUPPORTS_RAYTRACING_INVOCATION_REORDER,
+ 	};
+ 
+ 	enum SubgroupOperations {
+diff --git a/tests/servers/rendering/test_render_raytracing.cpp b/tests/servers/rendering/test_render_raytracing.cpp
+index d1f8942..3eb0098 100644
+--- a/tests/servers/rendering/test_render_raytracing.cpp
++++ b/tests/servers/rendering/test_render_raytracing.cpp
+@@ -413,6 +413,12 @@ TEST_CASE("[RenderRaytracing] Material buffer uniform sizes match the shader com
+ 	CHECK(SceneShaderRaytracing::material_buffer_uniform_size(uniform) == 4);
+ }
+ 
++TEST_CASE("[RenderRaytracing] Execution reordering needs both the setting and the driver") {
++	CHECK(SceneShaderRaytracing::ser_flag(true, true) == SceneShaderRaytracing::RT_FLAG_SER_ENABLED);
++	CHECK(SceneShaderRaytracing::ser_flag(true, false) == SceneShaderRaytracing::RT_FLAG_NONE);
++	CHECK(SceneShaderRaytracing::ser_flag(false, true) == SceneShaderRaytracing::RT_FLAG_NONE);
++}
++
+ TEST_CASE("[RenderRaytracing] Shadow renderers only apply while shadows are enabled and visible") {
+ 	constexpr RSE::ShadowRenderer RASTER = RSE::SHADOW_RENDERER_RASTERIZER;
+ 	constexpr RSE::ShadowRenderer PT = RSE::SHADOW_RENDERER_PATH_TRACER;
+-- 
+2.56.1
+
