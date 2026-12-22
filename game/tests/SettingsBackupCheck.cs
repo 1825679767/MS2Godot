@@ -24,6 +24,8 @@ namespace Ms2Godot.Tests;
 /// 5. Imports the zip back via SettingsBackupHost.ImportNow (verifying automatic pre-import backup in user://backups/),
 ///    verifies identical settings, keybinds (keyboard + pad), dialog position, and chat tab, and captures d_after_import.png.
 /// 6. Imports the same zip onto another character (5555/9999) and verifies cross-character files were written cleanly.
+/// Step 4 deletes the options folder, so the run needs a user folder of its own (XDG_DATA_HOME on Linux) and no
+/// --options-file: the check stops before it touches anything when it sees neither.
 /// </summary>
 public partial class SettingsBackupCheck : Node
 {
@@ -54,6 +56,21 @@ public partial class SettingsBackupDriver : Node
         if (Settings.TooltipDelay != delay || Ms2.Ui.TooltipDelay.Mode != delay)
             Fail($"{when}: tooltip delay {Settings.TooltipDelay} live {Ms2.Ui.TooltipDelay.Mode}, expected {delay}");
     }
+    /// <summary>The options' window, antialiasing and sound volumes put in force, as the options dialog does.</summary>
+    static void ApplyLive(GameOption.Graphic g)
+    {
+        ScreenMode.ApplyRequest(new WindowRequest(false, false, g.Width, g.Height));
+        RendererSettings.ApplyMultisample(((SceneTree)Engine.GetMainLoop()).Root, GraphicOptionTable.GetMultisampleValue(g.MultisamplingIndex));
+        FieldAudio.ApplyVolumes(SoundVolumes.From(GameOptions.Current.SoundOption, false, true));
+    }
+
+    /// <summary>What is in force now: the window, the root's antialiasing and the sound buses' volumes.</summary>
+    static string Applied()
+    {
+        var root = ((SceneTree)Engine.GetMainLoop()).Root;
+        return $"{root.Size.X}x{root.Size.Y} {root.Msaa3D} {SoundBuses.Describe()}";
+    }
+
     async System.Threading.Tasks.Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
     async System.Threading.Tasks.Task<bool> Until(Func<bool> cond, int maxFrames)
     {
@@ -74,9 +91,21 @@ public partial class SettingsBackupDriver : Node
         for (int i = 0; i + 1 < args.Length; i++)
             if (args[i] == "--out") shotDir = args[i + 1];
 
+        // step 4 deletes the whole options folder: only ever the one of a user folder made for this run
+        string ownRoot = Path.GetFullPath(ProjectSettings.GlobalizePath("user://Config"));
+        if (Path.GetFullPath(SettingsBackupHost.ConfigRootPath) != ownRoot || (OS.GetName() == "Linux" && string.IsNullOrEmpty(OS.GetEnvironment("XDG_DATA_HOME"))))
+        {
+            Done($"needs its own user folder (XDG_DATA_HOME) and no --options-file: it deletes {SettingsBackupHost.ConfigRootPath}");
+            return;
+        }
+
         const ulong AcctA = 1001, CharA = 2002;
         const ulong AcctB = 5555, CharB = 9999;
         CharacterFolder.Shot = new CharacterFolder((long)AcctA, (long)CharA);
+
+        // The window comes from the options here, as in the game: a scene that takes its window as it is (ScreenMode.AdoptWindow)
+        // saves the one it started with, and this check exports a saved one.
+        ScreenMode.ApplyRequest(new WindowRequest(false, false, 1280, 720));
 
         // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live in their own section
         //     on Graphics (the page the lobby opens on), not on Experimental.
@@ -95,29 +124,17 @@ public partial class SettingsBackupDriver : Node
         if (lobbyOpts.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
             Fail("lobby: Interface slice should not also expose export_settings");
         var lobbyEntity = lobbyOpts.Host.Movie.Host.Entity;
-        var lobbyOptBar = lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_option");
-        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 6);   // Experimental
-        lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
-        await Frames(15);
-        if (!Rt.IsNullish(lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1)))
-            Fail("lobby: Settings backup buttons should not appear on Experimental tab");
-        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 1);   // Graphics
-        lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
-        await Frames(15);
-        var lobbySb = lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_scrollBar");
-        if (!Rt.IsNullish(lobbySb))
-            lobbyOpts.Host.Movie.Host.Set(lobbySb, "position", 10000.0);
-        await Frames(10);
-        var lobbyExpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1);
-        var lobbyImpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_importSettings", -1);
-        if (Rt.IsNullish(lobbyExpBtn) || Rt.IsNullish(lobbyImpBtn))
+        bool LobbyButton(string name) => !Rt.IsNullish(lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", name, -1));
+        // the page's clip loads after the movie opened
+        if (!await Until(() => LobbyButton("m_exportSettings") && LobbyButton("m_importSettings"), 300))
             Fail("lobby: Settings backup buttons missing on Graphics tab");
+        await Frames(10);
         Shot("d_options_backup_lobby.png");
         lobbyOpts.Close();
         lobbyOpts.QueueFree();
         await Frames(10);
 
-        // 1b) In-game (field mode): Settings backup buttons live under Interface -> Client and NOT on Experimental.
+        // 1b) In-game (field mode): the settings backup buttons are on one page (Backup & Support), and only there.
         var frontOpts = new FrontEndOptions(assets, 0);
         AddChild(frontOpts);
         frontOpts.Open();
@@ -128,28 +145,20 @@ public partial class SettingsBackupDriver : Node
         }
         await Frames(10);
         var optEntity = frontOpts.Host.Movie.Host.Entity;
-        var mCategory = frontOpts.Host.Movie.Host.Get(optEntity, "m_category");
-        frontOpts.Host.Movie.Host.Set(mCategory, "selectedIndex", 1);   // Game -> Interface
-        frontOpts.Host.Movie.Host.Invoke(optEntity, "onCategory", (object)null);
-        await Frames(15);
-        // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
-        var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
-        if (!Rt.IsNullish(sb))
-            frontOpts.Host.Movie.Host.Set(sb, "position", 10000.0);
-        await Frames(10);
-        var expBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1);
-        var impBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_importSettings", -1);
-        if (Rt.IsNullish(expBtn) || Rt.IsNullish(impBtn))
-            Fail("in-game: Settings backup buttons missing on Interface tab");
-        Shot("d_options_backup.png");
-        // Verify Experimental does not duplicate the backup buttons in-game.
-        var optBar = frontOpts.Host.Movie.Host.Get(optEntity, "m_option");
-        frontOpts.Host.Movie.Host.Set(optBar, "selectedIndex", 6);   // Experimental
-        frontOpts.Host.Movie.Host.Invoke(optEntity, "onOption", (object)null);
-        await Frames(10);
-        if (!Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1))
-            || !Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_importSettings", -1)))
-            Fail("in-game: Settings backup buttons should not appear on Experimental tab");
+        bool HasButton(string name) => !Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", name, -1));
+        int exportPages = 0, importPages = 0, pages = 0;
+        for (int page = 1; page <= 64 && frontOpts.Host.Movie.ShowTab(page); page++)
+        {
+            pages++;
+            await Frames(3);
+            if (HasButton("m_importSettings")) importPages++;
+            if (!HasButton("m_exportSettings")) continue;
+            exportPages++;
+            await Frames(10);
+            Shot("d_options_backup.png");
+        }
+        if (exportPages != 1 || importPages != 1)
+            Fail($"in-game: the settings backup buttons are on {exportPages} and {importPages} of {pages} pages, not on one");
         frontOpts.Close();
         frontOpts.QueueFree();
         await Frames(10);
@@ -183,7 +192,12 @@ public partial class SettingsBackupDriver : Node
 
         // Write retail-compatible GameOption.xml
         GameOptions.Current.SoundOption.MainSoundStep = 3;
+        var graphic = GameOptions.Current.GraphicOption;
+        ScreenMode.Modes.Adopt(graphic, new WindowRequest(false, false, 1280, 720));
+        graphic.MultisamplingIndex = 2;
         GameOptions.Save();
+        ApplyLive(graphic);
+        string appliedBefore = Applied();
 
         // Customize both keyboard (0x21 = F) and gamepad (0x9b, combo 0x96+0x9b) bindings.
         int kbKey = 0x21;
@@ -262,6 +276,20 @@ public partial class SettingsBackupDriver : Node
         if (KeyTable.Game.TryGetBinding(kbKey, out var kbWiped) && kbWiped.Code != 0) Fail("kbKey was not wiped");
         Shot("d_after_wipe.png");
 
+        // The run is on other window, antialiasing and sound options, with the options dialog open, when the import comes.
+        var other = GameOptions.Current;
+        ScreenMode.Modes.Adopt(other.GraphicOption, new WindowRequest(false, false, 1024, 768));
+        other.GraphicOption.MultisamplingIndex = 0;
+        other.SoundOption.MainSoundStep = 9;
+        ApplyLive(other.GraphicOption);
+        await Frames(10);
+        string appliedOther = Applied();
+        if (appliedOther == appliedBefore) Fail("the other options did not change what is applied: " + appliedOther);
+        typeof(HudScene).GetMethod("OpenGameOption", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hud, new object[] { 0 });
+        var options = MovieDialog.Live.OfType<GameOptionController>().FirstOrDefault();
+        if (options == null) Fail("the options dialog did not open");
+        await Frames(10);
+
         // 5) Import back onto character 1001/2002 (verifies backup created first + full restoration).
         var imported = SettingsBackupHost.ImportNow(exportZip, AcctA, CharA);
         await Frames(25);
@@ -270,6 +298,10 @@ public partial class SettingsBackupDriver : Node
         var (afterX, afterY) = PosOf(inv);
         GD.Print($"settings-backup-check: after import inv=({afterX:F1},{afterY:F1}) tab='{restoredTab}' desktop={Settings.AlertDesktop} mainSound={GameOptions.Current.SoundOption.MainSoundStep} backup={imported.BackupPath}");
 
+        string appliedAfter = Applied();
+        GD.Print($"settings-backup-check: applied before export [{appliedBefore}], before import [{appliedOther}], after import [{appliedAfter}]");
+        if (appliedAfter != appliedBefore) Fail("the imported window, antialiasing and sound options are not in force");
+        if (options is { IsClosed: false }) Fail("the options dialog stayed open over the import");
         if (string.IsNullOrEmpty(imported.BackupPath) || !File.Exists(imported.BackupPath))
             Fail("pre-import backup zip was not created");
         if (!Settings.AlertDesktop || !Settings.DayNight)

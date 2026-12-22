@@ -74,9 +74,19 @@ public sealed partial class FrontEndOptions : Node
         layer.AddChild(m);
     }
 
-    public override void _EnterTree() => UiScale.Changed += OnUiScaleChanged;
+    public override void _EnterTree()
+    {
+        UiScale.Changed += OnUiScaleChanged;
+        SettingsBackupHost.OptionHost = ImportOptionHost;
+    }
 
-    public override void _ExitTree() => UiScale.Changed -= OnUiScaleChanged;
+    public override void _ExitTree()
+    {
+        UiScale.Changed -= OnUiScaleChanged;
+        if (SettingsBackupHost.OptionHost == ImportOptionHost) SettingsBackupHost.OptionHost = null;
+    }
+
+    GameOptionHost ImportOptionHost() => host;
 
     void OnUiScaleChanged()
     {

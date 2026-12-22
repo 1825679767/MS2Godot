@@ -1132,6 +1132,16 @@ public sealed class GameOptionDialog
         Simple = false;
         Tab = 1;
     }
+
+    /// <summary>Ours: the stored options are about to be replaced from outside (a settings import). The pages' unsaved
+    /// changes and a display question's revert belong to the old ones and are dropped, and an open dialog closes, so
+    /// nothing old is saved over the new ones.</summary>
+    public void CloseForReload()
+    {
+        DropAllChanges();
+        foreach (var p in pages.Values) (p as GraphicOptionPage)?.ForgetRevert();
+        if (!Host.IsClosed) Close();
+    }
 }
 
 /// <summary>CGameOptionCamera (gameoption.cpp:397-557). Port extension: replaces the original m_enableVibrateEffect checkbox
@@ -2729,6 +2739,14 @@ public sealed class GraphicOptionPage : OptionPage
 
     /// <summary>The display a pending keep question reverts to; null when none is pending.</summary>
     public DisplayState? PendingRevert => revertTo;
+
+    /// <summary>The stored options are replaced from outside (a settings import): the display the pending question would go
+    /// back to is not theirs, so its answer changes nothing.</summary>
+    public void ForgetRevert()
+    {
+        revertTo = null;
+        askKeep = false;
+    }
 
     /// <summary>After SaveGameSettings: a switched display asks whether to keep it, with a countdown.</summary>
     public override void AfterSave()

@@ -132,6 +132,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged += OnPadPromptStyleChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
+        SettingsBackupHost.OptionHost = ImportOptionHost;
         StreamerModeBadge.Ensure(this);
         ChatLog.UserChatReceived += GameTts.SpeakChat;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
@@ -345,6 +346,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        if (SettingsBackupHost.OptionHost == ImportOptionHost) SettingsBackupHost.OptionHost = null;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
@@ -1249,6 +1251,13 @@ public partial class HudScene : Node, IUiStageHost
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
         };
         optionDialog.AddOwnPages(ownOptions);
+    }
+
+    GameOptionHost ImportOptionHost()
+    {
+        if (assets == null) return null;
+        EnsureOptionHost();
+        return optionHost;
     }
 
     void ApplyRememberUtilityPanels(bool on)

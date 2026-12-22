@@ -46,9 +46,22 @@ public static class SettingsBackupHost
         return SettingsArchive.Export(destinationPath, options);
     }
 
+    /// <summary>The options host of the scene that is up (the field's HUD, login, character select); null when none is.</summary>
+    public static Func<GameOptionHost> OptionHost;
+
+    /// <summary>The scene's options host, else one of its own (its applies need no scene); null without game data.</summary>
+    static GameOptionHost CurrentOptionHost()
+    {
+        if (OptionHost?.Invoke() is { } host) return host;
+        if (Settings.DataDir is not { } data || Ms2.Formats.Pack.PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
+        return new GameOptionHost(null, Ms2.Formats.Pack.PackSet.Shared(data), static key => key);
+    }
+
     /// <summary>
     /// Backs up the current settings set first, imports from <paramref name="sourcePath"/> (zip or folder),
-    /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, and notifies any open HUD.
+    /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, puts the window, graphics
+    /// and sound options in force, and notifies any open HUD. An open options dialog closes first: its pages and layout are
+    /// those of the replaced files, and would be saved over the imported ones.
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
@@ -62,12 +75,18 @@ public static class SettingsBackupHost
             targetCharacterId,
             currentKeybinds);
 
+        var optionHost = CurrentOptionHost();
+        optionHost?.Dialog?.CloseForReload();
+        var optionsBefore = GameOptions.Current;
+        bool mouseControlBefore = GameOptions.MouseControl.Value;
+
         var result = SettingsArchive.Import(sourcePath, options);
 
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
         Settings.ReloadFromDisk();
         GameOptions.ReloadAfterImport();
         Net.CameraShakes.SyncOption();
+        if (optionHost != null) ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore);
 
         // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
         if (result.ImportedKeybinds.Count > 0)
