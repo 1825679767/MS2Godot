@@ -100,7 +100,8 @@ engine expands it there: the picture is the phone's, the memory is not.
 
 ## Settings a phone starts with
 
-Where nothing is stored yet, a phone starts with these. All are ordinary settings; what you choose wins.
+Where nothing is stored yet, a phone or a tablet starts with these. All are ordinary settings; what you choose wins, and
+Reset in the options goes back to these values.
 
 | Setting | On a phone |
 |---|---|
