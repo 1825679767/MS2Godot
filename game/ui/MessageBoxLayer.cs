@@ -135,6 +135,7 @@ public partial class MessageBoxLayer : CanvasLayer
         FollowLanguage();   // a switch between Build and the deferred add
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         GetTree().NodeAdded += KeepLast;
         Relayout();
     }
@@ -159,6 +160,7 @@ public partial class MessageBoxLayer : CanvasLayer
         bannerAdvertising = null;
         layerRoot = null;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         GetTree().NodeAdded -= KeepLast;
         if (MessageBoxQueue.Layer == controller) MessageBoxQueue.Layer = null;
         GameOptions.LanguageSwitched -= FollowLanguage;
@@ -238,6 +240,9 @@ public partial class MessageBoxLayer : CanvasLayer
 
     /// <summary>The layer's movie (CUIService's one message box movie), while it is made.</summary>
     public static MovieDialog LayerMovie => instance != null && IsInstanceValid(instance) ? instance.movie : null;
+
+    /// <summary>The advertising banner's movie, null while none is up: the HUD resizes it with <see cref="LayerMovie"/>.</summary>
+    public static MovieDialog BannerMovie => instance != null && IsInstanceValid(instance) ? instance.bannerAdvertisingMovie : null;
 
     /// <summary>
     /// GFxManager::ResizeMovies covers this movie as every other (gfxmanager.cpp:158): under the HUD the HUD's resize

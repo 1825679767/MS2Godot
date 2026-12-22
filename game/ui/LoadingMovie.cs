@@ -15,7 +15,7 @@ namespace Ms2Godot.Ui;
 /// drawn through the inverse of the root's final transform, for a window whose canvas_items stretch is on before the screen
 /// comes; not through the viewport stretch of the Linux full window, which scales the finished image (undoing it drew the
 /// screen at 1024 / 1440 of the screen's height, in the top left of the picture).
-/// A new window size gives the movie its new stage (<see cref="MovieDialog.Relayout"/>).
+/// A new window size or UI scale gives the movie its new stage (<see cref="MovieDialog.Relayout"/>).
 /// </summary>
 public partial class LoadingMovie : Node2D
 {
@@ -142,7 +142,7 @@ public partial class LoadingMovie : Node2D
         Transform = ScreenMode.Emulated == null && root.ContentScaleMode == Window.ContentScaleModeEnum.CanvasItems
             ? root.GetFinalTransform().AffineInverse() : Transform2D.Identity;
         var size = ScreenMode.PixelSize(root);
-        if (size == window) return;
+        if (size == window && Dialog.Fits(size)) return;
         window = size;
         Dialog.Relayout(window);
     }

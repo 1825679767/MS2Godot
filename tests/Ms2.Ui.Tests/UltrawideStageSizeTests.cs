@@ -209,4 +209,115 @@ public class UltrawideStageSizeTests
             Assert.That(new[] { b.X, b.X + b.W }, Is.EqualTo(new double[] { 0, sw }).Within(1.5), $"{Sizes[size]} layout {k}");
         }
     }
+
+    /// <summary>The cutscene background still covers the ultrawide stage on the frames after a layout, from every window before it.</summary>
+    [Test]
+    [GameData]
+    public void CutsceneBackgroundKeepsTheUltrawideStageAfterAResize([Values(0, 1, 2, 3, 4)] int from, [Values(4, 5, 6)] int to)
+    {
+        var (c, host, _, _, _, _) = Cut(from);
+        var now = Sizes[from];
+        c.ClientSize = () => (now.W, now.H, Window(now.W, now.H).Scale);
+        now = Sizes[to];
+        var (_, sw, sh) = Window(now.W, now.H);
+        host.Player.StageW = sw; host.Player.StageH = sh;
+        c.Layout(sw, sh);
+        for (int i = 0; i < 5; i++)
+        {
+            var b = Bounds(host.Get(host.Entity, "m_bgLayer"));
+            Assert.That(new[] { b.X, b.X + b.W }, Is.EqualTo(new double[] { 0, sw }).Within(1.5), $"{Sizes[from]} to {now}, frame {i}");
+            host.Player.Tick();
+        }
+    }
+
+    /// <summary>The job page's dark backdrop covers the stage at every window shape, also on the frames after a resize.</summary>
+    [Test]
+    [GameData]
+    public void JobPageBackdropCoversTheStage([Values(0, 1, 2, 3, 4, 5, 6)] int size)
+    {
+        Data();
+        var c = new CharacterCreateSelectController { KeepJob = 30 };
+        c.Load(packs, "en");
+        var (host, p) = Open(c, 1280, 720);
+        for (int k = 0; k < 2; k++)
+        {
+            var (_, sw, sh) = Window(Sizes[size].W, Sizes[size].H);
+            p.StageW = sw; p.StageH = sh;
+            c.Layout(sw, sh);
+            for (int i = 0; i < 5; i++)
+            {
+                var b = Bounds(host.Get(host.Entity, "m_fullBg"));
+                TestContext.WriteLine($"{Sizes[size]} stage {sw}x{sh} layout {k} frame {i}: {b.X:0.#},{b.Y:0.#} {b.W:0.#}x{b.H:0.#}");
+                Assert.That(b.X <= 1.5 && b.Y <= 1.5 && b.X + b.W >= sw - 1.5 && b.Y + b.H >= sh - 1.5, Is.True, $"{Sizes[size]} stage {sw}x{sh} layout {k} frame {i}: {b}");
+                p.Tick();
+            }
+        }
+    }
+
+    /// <summary>A talk that stays open over a resize shows the letterbox bars of a talk opened at the new size (a bar may
+    /// reach further past the stage's edges).</summary>
+    [Test]
+    [GameData]
+    public void TalkBarsFollowAResizeOfTheOpenTalk([Values(0, 3, 5)] int from, [Values(0, 1, 2, 3, 4, 5, 6)] int to)
+    {
+        var now = Sizes[from];
+        var (f, sw, sh) = Window(now.W, now.H);
+        var t = Talk(now.W, now.H, f);
+        t.ClientSize = () => (now.W, now.H, Window(now.W, now.H).Scale);
+        var (host, p) = Open(t, sw, sh);
+        t.Layout(sw, sh);
+        now = Sizes[to];
+        (f, sw, sh) = Window(now.W, now.H);
+        p.StageW = sw; p.StageH = sh;
+        t.Layout(sw, sh);
+        var t2 = Talk(now.W, now.H, f);
+        var (fresh, _) = Open(t2, sw, sh);
+        t2.Layout(sw, sh);
+        foreach (var bar in new[] { "m_upperCut", "m_lowerCut" })
+        {
+            RectD a = Bounds(Bar(host, bar)), b = Bounds(Bar(fresh, bar));
+            double[] On(RectD r) => new[] { Math.Max(r.X, 0), Math.Min(r.X + r.W, sw), r.Y, r.H };
+            Assert.That(On(a), Is.EqualTo(On(b)).Within(1), $"{Sizes[from]} to {now} {bar}");
+        }
+    }
+
+    /// <summary>The job change window gives its movie the client's size of now at each layout, not the one it was made with.</summary>
+    [Test]
+    [GameData]
+    public void JobChangeWindowFollowsAResize([Values(1, 2, 3, 4, 5, 6)] int to)
+    {
+        Data();
+        var now = Sizes[0];
+        JobChangeDialogController Dialog() => new() { Job = 10, Table = tables.JobPreviews, ClientWidth = now.W, ClientHeight = now.H, MovieScale = Window(now.W, now.H).Scale };
+        var (_, sw, sh) = Window(now.W, now.H);
+        var c = Dialog();
+        c.ClientSize = () => (now.W, now.H, Window(now.W, now.H).Scale);
+        var (host, p) = Open(c, sw, sh);
+        c.Layout(sw, sh);
+        now = Sizes[to];
+        (_, sw, sh) = Window(now.W, now.H);
+        p.StageW = sw; p.StageH = sh;
+        c.Layout(sw, sh);
+        var c2 = Dialog();
+        var (fresh, _) = Open(c2, sw, sh);
+        c2.Layout(sw, sh);
+        RectD a = Bounds(host.Entity), b = Bounds(fresh.Entity);
+        Assert.That(new[] { a.X, a.Y, a.W, a.H }, Is.EqualTo(new[] { b.X, b.Y, b.W, b.H }).Within(1.5), $"to {now}");
+    }
+
+    /// <summary>The cut scene movie's 16:9 picture (scaleMode maintainAspectRatio) is the largest the stage holds at each layout.</summary>
+    [Test]
+    [GameData]
+    public void CutsceneMoviePictureFillsTheStage([Values(1, 2, 3, 4, 5, 6)] int to)
+    {
+        var (_, sw, sh) = Window(Sizes[0].W, Sizes[0].H);
+        var c = new CutSceneMovieController(new CutSceneMovie(_ => { }));
+        var (host, p) = Open(c, sw, sh);
+        (_, sw, sh) = Window(Sizes[to].W, Sizes[to].H);
+        p.StageW = sw; p.StageH = sh;
+        c.Layout(sw, sh);
+        var player = host.Child("m_videoPlayer");
+        Assert.That(new[] { Rt.ToNumber(host.Get(player, "width")), Rt.ToNumber(host.Get(player, "height")) },
+            Is.EqualTo(new[] { Math.Min(sw, sh * 16 / 9.0), Math.Min(sh, sw * 9 / 16.0) }).Within(1), $"{Sizes[to]}");
+    }
 }

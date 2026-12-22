@@ -26,7 +26,10 @@ public static class UiScale
     /// <summary>Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).</summary>
     public static int HudMaxAspect => hudMaxAspect;
 
-    /// <summary>Fired when <see cref="SetExtraScale"/> or <see cref="SetHudMaxAspect"/> changes so open HUD/lobby scenes relayout live.</summary>
+    /// <summary>Fired when <see cref="SetOptionScale"/>, <see cref="SetExtraScale"/> or <see cref="SetHudMaxAspect"/> changes the
+    /// scale: every loaded movie takes its new stage with it (CUIService::FUN_141adbe00, uiservice.cpp:1191, ->
+    /// GFxManager::FUN_1422aff10, gfxmanager.cpp:730-752: UpdateStageSize and SetViewportScale on every movie), so whoever holds a
+    /// movie lays it out again on this, as on the window's size_changed.</summary>
     public static event Action Changed;
 
     /// <summary>Updates <see cref="ExtraScalePercent"/> (clamped 100..200); fires <see cref="Changed"/> when it changed.</summary>
@@ -77,9 +80,13 @@ public static class UiScale
     public static float EffectiveOption(Vector2 window) => Ms2.Formats.Options.GameOption.Interface.EffectiveScale(optionScale, window.X, window.Y);
 
     /// <summary>Updates <see cref="OptionScale"/> (clamped to 0.5..1.2, 1.0 if non-positive; a window narrower than 3840 applies it no lower than <see cref="MinOption(float)"/>);
-    /// returns true only when the clamped scale actually changed (CGameOptionInterface::vfunc_11, gameoptionstruct.cpp:396-401).</summary>
-    public static bool SetOptionScale(float scale) =>
-        Ms2.Formats.Options.GameOption.Interface.TryUpdateScale(ref optionScale, scale);
+    /// returns true and fires <see cref="Changed"/> only when the clamped scale actually changed (CGameOptionInterface::vfunc_11, gameoptionstruct.cpp:396-401).</summary>
+    public static bool SetOptionScale(float scale)
+    {
+        if (!Ms2.Formats.Options.GameOption.Interface.TryUpdateScale(ref optionScale, scale)) return false;
+        Changed?.Invoke();
+        return true;
+    }
 
     /// <summary>The client's viewport factor for a window width and the UI scale option (1 by default).</summary>
     public static float ViewportFactor(float width, float option = 1f) => Ms2.Formats.Options.GameOption.Interface.ViewportFactor(width, option);
@@ -91,6 +98,14 @@ public static class UiScale
     /// <summary>Height-aware GetMovieScale for <paramref name="window"/>.</summary>
     public static float MovieScale(Vector2 window) =>
         Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, EffectiveOption(window), extraScalePercent);
+
+    /// <summary>What a movie's setStageSize gets from vfunc_43: the client size (DAT_143af62d4 / DAT_143af62d8) and
+    /// GFxManager::GetMovieScale, both as they are at the call.</summary>
+    public static (int Width, int Height, double MovieScale) ClientSize(Window window)
+    {
+        var size = ScreenMode.PixelSize(window);
+        return (size.X, size.Y, MovieScale(size));
+    }
 
     /// <summary>Scale at which movies are drawn (using <see cref="OptionScale"/> and <see cref="ExtraScalePercent"/>).</summary>
     public static float For(Vector2 window) => For(window, EffectiveOption(window));
