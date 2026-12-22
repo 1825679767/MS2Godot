@@ -241,6 +241,15 @@ public partial class ItemTooltipLookCheck : Node
         ground.AddChild(new ColorRect { Color = new Color(0.35f, 0.45f, 0.5f), AnchorRight = 1, AnchorBottom = 1 });
         AddChild(ground);
         MakeSamples();
+        if (same)
+        {
+            // the player goes to the original windows and back in the options: the worker makes our pictures, not the first hover
+            Expect(!layer.ItemsPrepared, "the pictures were asked for before the switch: the next line proves nothing");
+            bool original = Settings.OriginalInventory;
+            foreach (bool on in new[] { true, false }) { Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); }
+            Expect(layer.ItemsPrepared, "a switch back to our windows does not start on their pictures");
+            Settings.OriginalInventory = original;
+        }
         int id = 7000, failed = 0, native = 0, ran = 0;
         var rect = new Dictionary<string, object> { ["x"] = 8.0, ["y"] = 8.0, ["width"] = 32.0, ["height"] = 32.0 };
         var opener = samples[0];
