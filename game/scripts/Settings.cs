@@ -1546,6 +1546,17 @@ public static class Settings
     }
     static bool? nightMode;
 
+    /// <summary>Port extension, the Sound tab's shorter pause between songs: a field cue's long silent segment
+    /// (<see cref="Ms2.Audio.MusicLongPause"/>) is passed over, so the song starts again after its own end
+    /// (<see cref="FieldAudio"/> reads it every frame). Off by default (the client's 33 to 40 s of silence);
+    /// [render] music_short_pause=true or MS2_MUSIC_SHORT_PAUSE=1 turns it on.</summary>
+    public static bool MusicShortPause
+    {
+        get => musicShortPause ??= RenderFlag("music_short_pause", false);
+        set => musicShortPause = value;
+    }
+    static bool? musicShortPause;
+
     /// <summary>
     /// The volume percentage (0..100) of the sounds other players make (<see cref="SoundMix.OtherPlayersPercent"/>).
     /// Default 100 (the client's mix); [render] other_volume or MS2_OTHER_VOLUME overrides.
@@ -1832,6 +1843,7 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "music_short_pause" => "MS2_MUSIC_SHORT_PAUSE",
         "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
@@ -2022,6 +2034,7 @@ public static class Settings
         bgVolume = null;
         combatVolume = null;
         nightMode = null;
+        musicShortPause = null;
         headphoneSpatialAudio = null;
         otherVolume = null;
         uiScale = null;

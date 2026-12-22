@@ -1058,7 +1058,8 @@ public class GameOptionDialogTests
         Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
     }
 
-    public void SoundTabHeadphoneSpatialAudioDefaultsOffAndSaves()
+    [Test]
+    public void SoundTabShorterPauseBetweenSongsDefaultsOffSavesAndResets()
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
@@ -1066,8 +1067,32 @@ public class GameOptionDialogTests
         d.Call("OnOpenTab", 7);
         d.Call("OnTabInit", 7);
 
-        Assert.That(ExperimentalOptionPage.TabOf("headphone_spatial_audio"), Is.EqualTo(OwnOptionTab.Sound));
-        Assert.That(page.Has("headphone_spatial_audio"), Is.False, "headphone_spatial_audio belongs on the Sound tab, not Experimental");
+        Assert.That(ExperimentalOptionPage.DefaultOf("music_short_pause"), Is.False, "off is the client's pause");
+        Assert.That(page.Has("music_short_pause"), Is.False);
+        Assert.That(sound.Value("music_short_pause"), Is.False);
+        Assert.That(h.T.Selected["m_musicShortPause"], Is.False);
+
+        h.T.Selected["m_musicShortPause"] = true;
+        d.Call("OnSave");
+        Assert.That(sound.Value("music_short_pause"), Is.True);
+
+        d.ResetPages(0);
+        d.Call("OnSave");
+        Assert.That(sound.Value("music_short_pause"), Is.False);
+    }
+
+    [Test]
+    public void SoundOutputPageHeadphoneSpatialAudioDefaultsOffAndSaves()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var sound = d.ExtrasOf(OwnOptionTab.SoundOutput);
+        int tab = d.MovieIndexOf(d.PageOf(OwnOptionTab.SoundOutput));
+        d.Call("OnOpenTab", tab);
+        d.Call("OnTabInit", tab);
+
+        Assert.That(ExperimentalOptionPage.TabOf("headphone_spatial_audio"), Is.EqualTo(OwnOptionTab.SoundOutput));
+        Assert.That(page.Has("headphone_spatial_audio"), Is.False, "headphone_spatial_audio belongs on the Output page, not Experimental");
         Assert.That(sound.Has("headphone_spatial_audio"), Is.True);
         Assert.That(sound.Value("headphone_spatial_audio"), Is.False);
         Assert.That(h.T.Selected["m_headphoneSpatialAudio"], Is.False);
@@ -3434,6 +3459,7 @@ public class GameOptionDialogTests
             ["combat_volume"] = OwnOptionTab.Sound,
             ["other_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
+            ["music_short_pause"] = OwnOptionTab.Sound,
             // Sound > Output
             ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,
             // Accessibility > Accessibility

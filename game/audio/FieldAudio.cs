@@ -1361,7 +1361,11 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             {
                 double pos = activePlayer.Position;
                 if (gateHold) { if (playbackGuard.InEndLead(pos)) activePlayer.PlayFrom(0); }
-                else if (playbackGuard.TryBeginPredecode(pos)) PredecodeNextSegment();
+                else
+                {
+                    if (playbackGuard.TryBeginPredecode(pos)) PredecodeNextSegment();
+                    FollowPauseOption();
+                }
             }
         }
         if (gateHold && (crossfade.HasOutgoing || !playbackGuard.IsSegmentActive)) HoldUntrackedVoices();
@@ -1448,6 +1452,47 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         DecodeSegmentInto(musicSink, clip, MusicController.IsUnconditionalSelfLoop(seg),
             entry => r => r.OnSegmentDecoded(gen, cue, seg, entry, crossfadeMs, promptUsec),
             advance ? () => r => r.OnAdvanceDecodeFailed(gen) : null);
+    }
+
+    /// <summary>
+    /// The Sound tab's shorter pause between songs (<see cref="Settings.MusicShortPause"/>), once per frame while a segment
+    /// plays: the option reaches the music state, which passes over a long pause at the song's end. On, the segment that
+    /// follows (and the playing one, which may be a pause the option came on in) is measured once on a pool thread, and a
+    /// pause that plays is left: silence, so nothing is cut, and the song starts from its start. Off, two compares.
+    /// </summary>
+    void FollowPauseOption()
+    {
+        if (MusicState == null) return;
+        bool on = Settings.MusicShortPause;
+        if (MusicState.SkipLongPauses != on) MusicState.SkipLongPauses = on;
+        if (!on || library == null) return;
+        if (MusicState.ShouldLeavePause)
+        {
+            if (!playbackGuard.TryAdvanceOnFinished()) return;
+            Unchain(crossfade.ActiveSlot);
+            AdvanceToNextSegment(0);
+            return;
+        }
+        var playing = MusicState.CurrentSegment;
+        if (MusicState.TryBeginMeasure(playing)) MeasurePause(playing);
+        var next = MusicState.PeekNextSegment();
+        if (MusicState.TryBeginMeasure(next)) MeasurePause(next);
+    }
+
+    /// <summary>One segment's <see cref="MusicLongPause.Measure"/> on a pool thread, no engine call. The answer goes to the
+    /// music state, which may live on in the next field (<see cref="MusicCarrier"/>), so it is given after this one leaves too.</summary>
+    void MeasurePause(MusicSegment seg)
+    {
+        var state = MusicState;
+        var lib = library;
+        var ready = cueSegments.TryGetValue(seg.Id, out var entry) ? entry.Clip : null;   // its payload is read already
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            bool pause = false;
+            try { pause = MusicLongPause.Measure(ready ?? lib.ResolveSegment(seg)); }
+            catch (Exception e) { EngineCalls.Warn($"audio: music segment {seg.Id} not measured: {e.Message}"); }
+            state.SetLongPause(seg.Id, pause);
+        });
     }
 
     void PredecodeNextSegment()
