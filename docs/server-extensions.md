@@ -78,7 +78,6 @@ Notes for the later items:
 
 - **Compression (bit 6)** must be agreed before the first compressed packet: the fork only compresses after it has read the
   request block, which comes before any game packet.
-- **Balance tables (bit 9).** The client checks a table version so a stock server or an older fork leaves the client's data alone.
 
 ## Login by HTTPS ticket (bit 8)
 
@@ -171,6 +170,59 @@ happen twice. A request sent just before the cut and not acknowledged goes out a
 hold time is over today's disconnect notice comes up; when the server refuses, the login screen says the session ended.
 
 **Without the bit** nothing of this is on the wire and a lost connection reads as today.
+
+## Balance tables (bit 9)
+
+The client shows many numbers from its own data files that the server decides: experience, prices, costs, limits. When a server
+owner changes them, the windows and tooltips would be wrong. With this bit the server names the numbers it uses, and the client
+lays them over its own. Nothing changes in what the server accepts or does.
+
+**Wire** (extension command 6, game connections):
+
+- Server to client, kind byte 0, then 32 bytes: the SHA-256 of the set (its raw bytes). Sent once at the end of the entry into
+  the server and into each channel.
+- Client to server, no body: "I do not have this set". Not sent when the client uses it already or has it in its cache.
+- Server to client, kind byte 1, `i32` size of the set, `i32` size deflated, the deflated bytes. At most once per connection, and
+  only after the hash.
+
+**The set:**
+
+- `u8` version (1); a count, then per text its key and value; a count, then per section `u8` id, its row count and its rows.
+- A row is its key, its field count and its fields. Counts are varints, keys and fields zigzag varints, a text is its byte
+  count and UTF-8. Rows are sorted by key, so the same numbers always have the same hash.
+- The texts are constants by their key in `table/constants.xml`, and the auto action prices: key `autoaction/<content>/<id>`,
+  value `minutes,merets,mesos`.
+- A client skips sections it does not know and fields after the ones it reads. A new field goes to the end of a row; anything
+  else needs a new version, which an older client refuses as a whole.
+
+| Section | Key | Fields |
+|---|---|---|
+| 2 NextExp | level | experience to the next level |
+| 3 PetExp | pet level | experience per rarity from 1 |
+| 4 PetEvolution | pet item level | evolution points per rarity from 1 |
+| 5 Gemstone | gem | next gem, each ingredient's count |
+| 6 Lapenshard | lapenshard | lapenshards needed, mesos, then each ingredient's tag and count |
+| 7 Recipe | recipe | level, mastery, mesos, mastery reward, high and normal rate limits, count and amounts of the ingredients, count and amounts of the rewards |
+| 9 VipGoods | premium goods | hours, price, sale price, red merets only, buy limit (-1: the server has none) |
+| 10 Dungeon | dungeon room | rewards, sub rewards, experience, experience rate (float bits), mesos, seconds, users from and to, gear score, level, revivals, cooldown value |
+| 11 GuildBuff | skill * 1000 + level | guild level, price, upgrade price, minutes, cooldown minutes |
+| 12 GuildHouse | rank * 1000 + theme | guild level, upgrade price, theme price |
+| 13 GuildNpc | type * 1000 + level | guild level, house level, upgrade price |
+| 14 GuildProperty | guild level | experience, funds at most, donations at most |
+
+**Rules:**
+
+- Only numbers. The client takes a constant only when its text is a number, and takes no rows its own data does not have (it has
+  no name, icon or model for them), but for the experience of further levels.
+- At most 256 KB deflated and 1 MB raw. A set that is larger, does not read or has another hash is refused with one warning in
+  the log, and the client shows its data files' numbers.
+- The client keeps the last 16 sets under `user://balance`, each under its hash, and checks the hash again when it reads one. The
+  game data is never written.
+- The numbers belong to the connected server: they go when a login starts and when a game connection does not agree on the bit.
+- Not in the set, since packets carry them already: enchant rates and costs. Not in it for its size: skill and buff values and
+  item option ranges.
+
+**Without the bit** nothing of this is on the wire and the client shows its data files' numbers, as the original does.
 
 ## Design Lab scripts (bit 10)
 

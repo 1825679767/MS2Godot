@@ -4069,7 +4069,7 @@ public partial class HudScene : Node, IUiStageHost
         c.FreeAirTaxi = () => Ms2Godot.Net.LiveSession.Instance?.EventStates.FreeAirTaxiActive ?? false;   // CGameRule::IsFreeAirTaxiActive
         c.TicketCount = tag => Ms2Godot.Net.LiveSession.Instance?.TicketCount(tag) ?? 0;
         c.AirTaxiDiscountRate = () => Ms2Godot.Net.LiveSession.Instance?.OwnAbilityRate(0xaa) ?? 0f;     // GetAbilityRate(0xaa)
-        c.MeratAirTaxiPrice = constants.Int("MeratAirTaxiPrice", (int)Ms2.Ui.CashCall.DefaultMeratAirTaxiPrice);
+        c.MeratAirTaxiPrice = () => constants.Int("MeratAirTaxiPrice", (int)Ms2.Ui.CashCall.DefaultMeratAirTaxiPrice);
         var warp = new HashSet<int>();      // Values<int> WarpOpenContinent: WarpOpenContinent0, 1, ... until one is missing
         for (int i = 0; constants.String("WarpOpenContinent" + i) != null; i++) warp.Add(constants.Int("WarpOpenContinent" + i, 0));
         c.WarpOpenContinents = warp;
@@ -4266,9 +4266,9 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.MissionGroup = live.Quests.Group;
             worldMapSide.CompletedMissions = live.Quests.CompletedFieldMissions();
             var qtable = questLog?.Table;
-            int maxAttack = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("FameContentsMissionAttackCount", 5);
+            var attackConstants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
             worldMapSide.IsMissionAttackField = fid => qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
-            worldMapSide.RemainingMissionAttackCount = () => maxAttack - live.Quests.RefreshCount;
+            worldMapSide.RemainingMissionAttackCount = () => attackConstants.Int("FameContentsMissionAttackCount", 5) - live.Quests.RefreshCount;
             worldMapSide.SendMissionAttack = fid =>
             {
                 int reqQuest = FameTextsNow().Table.GetSeasonRequireQuest(1);
@@ -4279,7 +4279,7 @@ public partial class HudScene : Node, IUiStageHost
                 bool hasMission = qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
                 // STILL-OPEN: CContentShutdown flag 0x53 is not kept on LiveSession (passed as false)
                 WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, false, reqDone, reqName,
-                    canLeave, hasMission, live.Quests.RefreshCount, maxAttack,
+                    canLeave, hasMission, live.Quests.RefreshCount, attackConstants.Int("FameContentsMissionAttackCount", 5),
                     hudModel.Tables.Common, hudModel.Tables.Common,
                     text => { if (!string.IsNullOrEmpty(text)) SystemNoticeText(text); },
                     live.Quests.IncrementRefreshCount, live.SendTalk);

@@ -2,6 +2,7 @@ using System.Text;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
+using Ms2.Formats.World;
 
 namespace Ms2.Quest;
 
@@ -20,6 +21,7 @@ public sealed class QuestRewards
 {
     // CExpTable
     readonly long[] nextExp = new long[100];                            // m_nextExp
+    readonly BalanceView<long[]> nextExpInUse;                          // the same with the connected server's numbers
     readonly Dictionary<uint, ExpCurve> curves = new();                 // m_curves
     readonly ExpCurve[] typeCurves = Enumerable.Range(0, 0x30).Select(_ => new ExpCurve()).ToArray();
     // RewardContentsTable
@@ -35,8 +37,17 @@ public sealed class QuestRewards
 
     readonly string locale;                                            // what set_locale of the client Lua is called with
 
-    public QuestRewards(string locale = "KR")
+    public QuestRewards(string locale = "KR", BalanceOverlay balance = null)
     {
+        nextExpInUse = new(balance, set =>
+        {
+            var levels = set.Section(BalanceSection.NextExp);
+            if (levels.Count == 0) return nextExp;
+            var now = (long[])nextExp.Clone();
+            foreach (var (level, exp) in levels)
+                if (level is >= 1 and <= 99 && exp.Length > 0) now[level] = exp[0];
+            return now;
+        });
         this.locale = locale;
         // LoadNextExp: levels 0 .. 98 start at the int64 maximum (the 100th slot is never set by the loop)
         for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
@@ -46,7 +57,7 @@ public sealed class QuestRewards
     /// RewardContentMesoTable, RewardContentMesoStaticTable, RewardContent, GuildQuestRewardFactor and multicontrol.</summary>
     public static QuestRewards Load(PackSet packs, string locale, Func<XElement, bool> available, bool withItems = false)
     {
-        var r = new QuestRewards(locale);
+        var r = new QuestRewards(locale, BalanceOverlay.Of(packs));
         XDocument Doc(string file)
         {
             // the locale's table folder first (as the field metadata table), then the shared one
@@ -151,7 +162,7 @@ public sealed class QuestRewards
     }
 
     /// <summary>CExpTable::GetNextExp: the exp of a level, the int64 maximum outside 1 .. 99.</summary>
-    public long GetNextExp(int level) => level < 1 || level > 99 ? long.MaxValue : nextExp[level];
+    public long GetNextExp(int level) => level < 1 || level > 99 ? long.MaxValue : nextExpInUse.Value[level];
 
     /// <summary>
     /// CExpTable::GetTypeValue: the exp type's curve at the level; type 8 reads GetBaseValue(level, 6), whose m_base no loader

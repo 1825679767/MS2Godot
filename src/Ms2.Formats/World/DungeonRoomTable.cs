@@ -23,11 +23,8 @@ public sealed class DungeonRoomTable
     /// <summary>The client's DungeonGroupType numbers the room list uses (uidungeonroomdialog.cpp): 1 and 2 are the random match groups, 3 the season rank rooms.</summary>
     public const int GroupMatchNormal = 1, GroupMatchHard = 2, GroupSeason = 3;
 
-    readonly SortedDictionary<uint, DungeonRoomData> rooms = new();
-    readonly List<DungeonRoomData> roomList = new();
-    readonly Dictionary<int, SortedSet<DungeonRoomData>> byGroup = new();
-    readonly SortedSet<DungeonRoomData> matchRooms = new(DungeonRoomData.Order);
-    readonly SortedSet<DungeonRoomData> allRooms = new(DungeonRoomData.Order);
+    readonly SortedDictionary<uint, DungeonRoomData> ownRooms = new();   // the data files' rows
+    readonly BalanceView<Rooms> inUse;
     readonly List<DungeonSeasonData> seasons = new();
     readonly SortedDictionary<uint, DungeonRankRequire> rankRequires = new();
     readonly SortedDictionary<uint, DungeonRankRewardBase> rankRewards = new();
@@ -48,12 +45,20 @@ public sealed class DungeonRoomTable
     /// <summary>The tables of a data set; <paramref name="constants"/> are the client's constants (Common::Constants).</summary>
     public DungeonRoomTable(PackSet packs, ClientConstants constants)
         : this(file => RootFromPacks(packs, file), (root, child, key) => FeatureElements.Collect(packs, root, child, key),
-               e => FeatureElements.IsAvailable(packs, e), constants) { }
+               e => FeatureElements.IsAvailable(packs, e), constants, BalanceOverlay.Of(packs)) { }
 
     /// <summary>The tables from the xml itself (tests): <paramref name="root"/> gives a file's root, <paramref name="collect"/> and <paramref name="available"/>
-    /// the feature and locale pick (every row, a later row of a key replacing the earlier, when null).</summary>
-    public DungeonRoomTable(RootOf root, Collector collect, Func<XElement, bool> available, ClientConstants constants)
+    /// the feature and locale pick (every row, a later row of a key replacing the earlier, when null). <paramref name="balance"/>: the
+    /// server's numbers to lay over the rooms.</summary>
+    public DungeonRoomTable(RootOf root, Collector collect, Func<XElement, bool> available, ClientConstants constants, BalanceOverlay balance = null)
     {
+        inUse = new(balance, set =>
+        {
+            var rows = ownRooms.Values.Select(r => (Own: r, Server: set.Row(BalanceSection.Dungeon, r.Id, DungeonRoomData.ServerNumbers)))
+                .Select(r => (Sent: r.Server != null, r.Own, InUse: r.Own.With(r.Server, this.constants))).ToList();
+            set.Compare(nameof(BalanceSection.Dungeon), rows);
+            return new Rooms(rows.Select(r => r.InUse));
+        });
         this.constants = constants ?? new ClientConstants(Array.Empty<KeyValuePair<string, string>>());
         collect ??= LastOfKey;
         available ??= _ => true;
@@ -180,42 +185,61 @@ public sealed class DungeonRoomTable
         foreach (var e in collect(root, "dungeonRoom", "dungeonRoomID"))
         {
             var r = DungeonRoomData.Load(e, constants);
-            rooms[r.Id] = r;
+            ownRooms[r.Id] = r;
         }
-        foreach (var r in rooms.Values) LinkRoom(r);
+        foreach (var r in ownRooms.Values) LinkRoom(r);
     }
 
     void LinkRoom(DungeonRoomData r)
     {
         r.CouponLink = GetCoupon(r.ExtraRewardTicketTableId);
         if (r.RoundId != 0) r.RoundGroup = GetRoundGroup(r.RoundId);
-        roomList.Add(r);
-        AddToSets(r);
     }
 
-    /// <summary>AddToSets (@0x140321eb0): a room of a non-zero group goes into its group's set; groups 1 and 2 also into the match set; it goes into the set of all.</summary>
-    void AddToSets(DungeonRoomData r)
+    /// <summary>The rooms in use with the lists sorted by their numbers (LinkRoom's second half): made whole, so a list never holds
+    /// a room whose sort numbers changed.</summary>
+    sealed class Rooms
     {
-        if (r == null || r.GroupType == 0) return;
-        GroupSet(r.GroupType).Add(r);
-        if (r.GroupType == 1 || r.GroupType == 2) matchRooms.Add(r);
-        allRooms.Add(r);
-    }
+        public readonly SortedDictionary<uint, DungeonRoomData> ById = new();
+        public readonly List<DungeonRoomData> List = new();
+        public readonly Dictionary<int, SortedSet<DungeonRoomData>> ByGroup = new();
+        public readonly SortedSet<DungeonRoomData> Match = new(DungeonRoomData.Order), All = new(DungeonRoomData.Order);
 
-    /// <summary>GetGroupSet (@0x140321fd0): operator[], an empty set for a group without rooms.</summary>
-    SortedSet<DungeonRoomData> GroupSet(int group)
-    {
-        if (!byGroup.TryGetValue(group, out var s)) byGroup[group] = s = new SortedSet<DungeonRoomData>(DungeonRoomData.Order);
-        return s;
+        /// <param name="rows">Every room, by id.</param>
+        public Rooms(IEnumerable<DungeonRoomData> rows)
+        {
+            foreach (var r in rows)
+            {
+                ById[r.Id] = r;
+                List.Add(r);
+                AddToSets(r);
+            }
+        }
+
+        /// <summary>AddToSets (@0x140321eb0): a room of a non-zero group goes into its group's set; groups 1 and 2 also into the match set; it goes into the set of all.</summary>
+        void AddToSets(DungeonRoomData r)
+        {
+            if (r.GroupType == 0) return;
+            GroupSet(r.GroupType).Add(r);
+            if (r.GroupType == 1 || r.GroupType == 2) Match.Add(r);
+            All.Add(r);
+        }
+
+        /// <summary>GetGroupSet (@0x140321fd0): operator[], an empty set for a group without rooms.</summary>
+        SortedSet<DungeonRoomData> GroupSet(int group)
+        {
+            if (!ByGroup.TryGetValue(group, out var s)) ByGroup[group] = s = new SortedSet<DungeonRoomData>(DungeonRoomData.Order);
+            return s;
+        }
     }
 
     // ---- lookups ----
 
-    public int RoomCount => rooms.Count;
+    public int RoomCount => ownRooms.Count;
     /// <summary>GetRoomList (@0x140321710): every room, by id.</summary>
-    public IReadOnlyList<DungeonRoomData> RoomList => roomList;
+    public IReadOnlyList<DungeonRoomData> RoomList => inUse.Value.List;
     /// <summary>GetRoom: the room of an id, null when none.</summary>
-    public DungeonRoomData GetRoom(uint id) => rooms.TryGetValue(id, out var r) ? r : null;
+    public DungeonRoomData GetRoom(uint id) => inUse.Value.ById.TryGetValue(id, out var r) ? r : null;
     /// <summary>GetRoom of a signed id the callers hold (a negative one reads as the unsigned id it wraps to, as the client's call does).</summary>
     public DungeonRoomData GetRoom(int id) => GetRoom(unchecked((uint)id));
     public DungeonRoomData GetRoom1003() => GetRoom(1003);
@@ -226,7 +250,7 @@ public sealed class DungeonRoomTable
     public IEnumerable<DungeonRoomData> GetRoomsOfDungeon(uint dungeonId)
     {
         uint from = DungeonRoomData.MakeRoomId(dungeonId, 1), to = DungeonRoomData.MakeRoomId(dungeonId, 999);
-        return rooms.Where(kv => kv.Key >= from && kv.Key <= to).Select(kv => kv.Value);
+        return inUse.Value.ById.Where(kv => kv.Key >= from && kv.Key <= to).Select(kv => kv.Value);
     }
 
     /// <summary>GetRooms of a dungeon as a list, by id (the quest dialog and the world map walk it).</summary>
@@ -288,17 +312,17 @@ public sealed class DungeonRoomTable
     // ---- room lists ----
 
     /// <summary>GetGroupRooms (@0x140321160): the group's whole set in DungeonRoomLess order.</summary>
-    public List<DungeonRoomData> GetGroupRooms(int group) => new(byGroup.TryGetValue(group, out var s) ? s : NoRooms);
+    public List<DungeonRoomData> GetGroupRooms(int group) => new(inUse.Value.ByGroup.TryGetValue(group, out var s) ? s : NoRooms);
 
     /// <summary>GetRoomsForLevel (@0x140320c30): from the first room at or below (gear score, level) in descending order, the rooms the level may enter.</summary>
-    public List<DungeonRoomData> GetRoomsForLevel(ushort level, uint gearScore) => Pick(allRooms, level, gearScore, 0);
+    public List<DungeonRoomData> GetRoomsForLevel(ushort level, uint gearScore) => Pick(inUse.Value.All, level, gearScore, 0);
 
     /// <summary>GetMatchRooms (@0x140320da0): the same over the match rooms (groups 1 and 2), stopping after the constant DungeonMatchRecommendPickCount picks when it is non-zero.</summary>
-    public List<DungeonRoomData> GetMatchRooms(ushort level, uint gearScore) => Pick(matchRooms, level, gearScore, PickCount);
+    public List<DungeonRoomData> GetMatchRooms(ushort level, uint gearScore) => Pick(inUse.Value.Match, level, gearScore, PickCount);
 
     /// <summary>GetGroupMatchRooms (@0x140320f80): the same over one group's rooms.</summary>
     public List<DungeonRoomData> GetGroupMatchRooms(int group, ushort level, uint gearScore) =>
-        Pick(byGroup.TryGetValue(group, out var s) ? s : NoRooms, level, gearScore, PickCount);
+        Pick(inUse.Value.ByGroup.TryGetValue(group, out var s) ? s : NoRooms, level, gearScore, PickCount);
 
     uint PickCount => (uint)constants.Int("DungeonMatchRecommendPickCount", 6);
 
@@ -330,7 +354,7 @@ public sealed class DungeonRoomTable
     public List<DungeonRoomData> GetBossRankingRooms(int group)
     {
         var res = new List<DungeonRoomData>();
-        foreach (var r in rooms.Values)
+        foreach (var r in inUse.Value.ById.Values)
         {
             if (r.BossRanking == 0 || r.GroupType != group) continue;
             bool inserted = false;
@@ -533,11 +557,49 @@ public sealed class DungeonRoomData
         XmlAttr.UInt(e, "rankTableID", ref r.RankTableIdRaw);
         XmlAttr.UInt(e, "representID", ref r.RepresentId);
         XmlAttr.UInt(e, "dungeonScaleStatID", ref r.DungeonScaleStatId);
-        // ApplyConstants (@0x14031e840)
-        if (constants.Int("DisableSoloPlayHighLevelDungeon", 0) != 0 && r.GroupType == 1 && r.LimitPlayerLevel >= 50) r.IsPartyOnly = true;
+        r.rowPartyOnly = r.IsPartyOnly;
+        r.IsPartyOnly = r.PartyOnly(constants);
         if (r.BossRankingType == 0 && r.BossRanking != 0) r.BossRankingType = 1;   // "use kill type as default"
         return r;
     }
+
+    bool rowPartyOnly;                                                  // isPartyOnly as the row has it
+
+    /// <summary>ApplyConstants (@0x14031e840): the constant DisableSoloPlayHighLevelDungeon makes a group 1 room from level 50 one for parties.</summary>
+    bool PartyOnly(ClientConstants constants) =>
+        rowPartyOnly || constants.Int("DisableSoloPlayHighLevelDungeon", 0) != 0 && GroupType == 1 && LimitPlayerLevel >= 50;
+
+    /// <summary>How many numbers a server sends of a room (<see cref="BalanceSection.Dungeon"/>).</summary>
+    internal const int ServerNumbers = 12;
+
+    /// <summary>The room with the connected server's numbers (null: only the constants can differ), itself when nothing differs.</summary>
+    internal DungeonRoomData With(long[] n, ClientConstants constants)
+    {
+        var r = (DungeonRoomData)MemberwiseClone();                     // the lists are shared: nothing writes them after the load
+        if (n != null)
+        {
+            r.RewardCount = (uint)n[0];
+            r.SubRewardCount = (uint)n[1];
+            r.RewardExp = n[2];
+            r.RewardExpRate = BitConverter.Int32BitsToSingle((int)n[3]);
+            r.RewardMeso = n[4];
+            r.DurationSeconds = (int)n[5];
+            r.MinUserCount = (uint)n[6];
+            r.MaxUserCount = (uint)n[7];
+            r.GearScore = (uint)n[8];
+            r.LimitPlayerLevel = (ushort)n[9];
+            r.DefaultRevivalLimitCount = (uint)n[10];
+            r.CooldownValue = (int)n[11];
+        }
+        r.IsPartyOnly = r.PartyOnly(constants);
+        return SameNumbers(r) ? this : r;
+    }
+
+    bool SameNumbers(DungeonRoomData r) =>
+        RewardCount == r.RewardCount && SubRewardCount == r.SubRewardCount && RewardExp == r.RewardExp && RewardExpRate.Equals(r.RewardExpRate)
+        && RewardMeso == r.RewardMeso && DurationSeconds == r.DurationSeconds && MinUserCount == r.MinUserCount && MaxUserCount == r.MaxUserCount
+        && GearScore == r.GearScore && LimitPlayerLevel == r.LimitPlayerLevel && DefaultRevivalLimitCount == r.DefaultRevivalLimitCount
+        && CooldownValue == r.CooldownValue && IsPartyOnly == r.IsPartyOnly;
 
     /// <summary>ParseBossRankingType (dungeonroom.cpp, case-insensitive).</summary>
     public static int ParseBossRankingType(string s) => s.ToLowerInvariant() switch

@@ -15,6 +15,7 @@ public sealed class LapenshardTable
     Dictionary<int, uint> masks;
     Dictionary<int, int> groups;
     Dictionary<int, Row> rows;
+    readonly BalanceView<IReadOnlyDictionary<int, Row>> inUse;          // rows with the connected server's numbers
     Dictionary<int, int> firstItems;
     Dictionary<int, Dictionary<int, int>> levels;
 
@@ -25,7 +26,24 @@ public sealed class LapenshardTable
 
     public static readonly LapenshardTable Empty = new(null);
 
-    public LapenshardTable(PackSet packs) { this.packs = packs; }
+    public LapenshardTable(PackSet packs)
+    {
+        this.packs = packs;
+        inUse = new(BalanceOverlay.Of(packs), set => { Load(); return set.Over(rows, BalanceSection.Lapenshard, id => id, 2, WithNumbers); });
+    }
+
+    /// <summary>The lapenshards needed, the mesos and the count of each ingredient the server names by its tag.</summary>
+    internal static Row WithNumbers(Row row, long[] n)
+    {
+        var ingredients = row.Ingredients.Select(i =>
+        {
+            for (int at = 2; i.Tag != 0 && at + 1 < n.Length; at += 2)
+                if (n[at] == i.Tag) return i with { Count = (int)n[at + 1] };
+            return i;
+        }).ToArray();
+        return row.MinCount == n[0] && row.Meso == n[1] && ingredients.SequenceEqual(row.Ingredients) ? row
+            : row with { MinCount = (int)n[0], Meso = n[1], Ingredients = ingredients };
+    }
 
     /// <summary>Get (:339)'s m_nMask: 1 red, 2 blue, 4 green; null without a row.</summary>
     public uint? Mask(int itemId)
@@ -42,11 +60,7 @@ public sealed class LapenshardTable
     }
 
     /// <summary>Get (:339): the row of an item, null without one.</summary>
-    public Row Get(int itemId)
-    {
-        Load();
-        return rows.TryGetValue(itemId, out var r) ? r : null;
-    }
+    public Row Get(int itemId) => inUse.Value.TryGetValue(itemId, out var r) ? r : null;
 
     /// <summary>GetLevel (:358): the row's LapenLevel, 0 without a row.</summary>
     public int Level(int itemId) => Get(itemId)?.Level ?? 0;

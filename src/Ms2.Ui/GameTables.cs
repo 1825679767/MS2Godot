@@ -12,7 +12,7 @@ namespace Ms2.Ui;
 /// </summary>
 public sealed partial class GameTables
 {
-    readonly Dictionary<int, long> nextExp = new();
+    readonly BalanceView<Dictionary<int, long>> nextExp;
     readonly IReadOnlyDictionary<string, string> jobNames = new Dictionary<string, string>();
     readonly IReadOnlyDictionary<string, string> mapNames = new Dictionary<string, string>();
     readonly Dictionary<string, string> mapTileDescs = new(), interactNames = new(), raceNames = new();
@@ -50,7 +50,14 @@ public sealed partial class GameTables
     /// read on first use, also off the main thread (the field's prefetch, the setup screen); each is built whole and then
     /// published, so threads that read one for the first time at once each get every row.</summary>
     public static GameTables Shared(PackSet packs, string language) =>
-        shared.GetOrCreateValue(packs).GetOrAdd(language, l => new GameTables(packs, l));
+        shared.GetOrCreateValue(packs).GetOrAdd(language, l => new GameTables(packs, l)).WithServerConstants();
+
+    // a table set made off the main thread while the server's numbers came could hold the constants of before
+    GameTables WithServerConstants()
+    {
+        if (!ReferenceEquals(constantsOf, balance.Current)) ReadServerConstants();
+        return this;
+    }
 
     /// <summary>The client's locale this data is (<see cref="LobbyFeatures.LocaleOf"/>); "KR" for a table set without packs.</summary>
     public string Locale => LobbyFeatures.LocaleOf(packs);
@@ -112,11 +119,111 @@ public sealed partial class GameTables
         return NumberText.DefaultLanguage;
     }
 
+    /// <summary>
+    /// The constants a server can send its own numbers for (<see cref="BalanceOverlay"/>), read again when these change; each default
+    /// is the client's, so the data files' numbers come back when the server's go. The other constants are read once.
+    /// </summary>
+    void ReadServerConstants()
+    {
+        var numbers = balance.Current;
+        var k = FeatureElements.Constants(packs);
+        AdventureLevelLvUpExp = k.Long("AdventureLevelLvUpExp", Empty.AdventureLevelLvUpExp);
+        AdventureLevelStartLevel = k.Int("AdventureLevelStartLevel", Empty.AdventureLevelStartLevel);
+        QuestRewardSaIgnoreLevel = k.Int("QuestRewardSAIgnoreLevel", Empty.QuestRewardSaIgnoreLevel);
+        UgcShopSellMinPrice = k.Long("UGCShopSellMinPrice", Empty.UgcShopSellMinPrice);
+        UgcShopSellMaxPrice = k.Long("UGCShopSellMaxPrice", Empty.UgcShopSellMaxPrice);
+        UgcShopAdFeeMerat = k.Long("UGCShopAdFeeMerat", Empty.UgcShopAdFeeMerat);
+        UgcShopSaleDay = k.Int("UGCShopSaleDay", Empty.UgcShopSaleDay);
+        ItemBoxMultiOpenMaxCount = k.Int("ItemBoxMultiOpenMaxCount", Empty.ItemBoxMultiOpenMaxCount);
+        UgcHomeSaleWaitingTime = k.Long("UgcHomeSaleWaitingTime", Empty.UgcHomeSaleWaitingTime);
+        WeddingInvitationMaxCount = k.Int("WeddingInvitationMaxCount", Empty.WeddingInvitationMaxCount);
+        WeddingProposeItemId = k.Int("WeddingProposeItemID", Empty.WeddingProposeItemId);
+        WeddingPromiseLimitDay = k.Int("WeddingPromiseLimitDay", Empty.WeddingPromiseLimitDay);
+        WeddingHallModifyLimitHour = k.Int("WeddingHallModifyLimitHour", Empty.WeddingHallModifyLimitHour);
+        IngredientFeeReduceLimit = k.Float("IngredientFeeReduceLimit", Empty.IngredientFeeReduceLimit);
+        PetMaxLevel = k.UInt("PetMaxLevel", Empty.PetMaxLevel);
+        TamingPetMaxPoint = k.Int("TamingPetMaxPoint", Empty.TamingPetMaxPoint);
+        UgcNameLengthMax = k.Int("UgcNameLengthMax", Empty.UgcNameLengthMax);
+        UgcTagLengthMax = k.Int("UgcTagLengthMax", Empty.UgcTagLengthMax);
+        MaidAffinityMax = k.Int("MaidAffinityMax", Empty.MaidAffinityMax);
+        MaidNameLengthMax = MaidLength("MaidNameLengthMax", Empty.MaidNameLengthMax);
+        MaidDescLengthMax = MaidLength("MaidDescLengthMax", Empty.MaidDescLengthMax);
+        // a server takes any length with a maximum of 0; here nothing would fit it
+        int MaidLength(string key, int def)
+        {
+            int most = k.Int(key, def);
+            return most <= 0 && numbers.Constants.ContainsKey(key) ? int.MaxValue : most;
+        }
+        MeratConsumeWorldChat = k.UInt("MeratConsumeWorldChat", Empty.MeratConsumeWorldChat);
+        MeratConsumeChannelChat = k.UInt("MeratConsumeChannelChat", Empty.MeratConsumeChannelChat);
+        SkillPointLimitLevel1 = k.Int("SkillPointLimitLevel1", Empty.SkillPointLimitLevel1);
+        SkillPointLimitLevel2 = k.Int("SkillPointLimitLevel2", Empty.SkillPointLimitLevel2);
+        BothHandGearScorePenaltyDiv = k.Float("BothHandGearScorePenaltyDiv", Empty.BothHandGearScorePenaltyDiv);
+        ClubNameLengthMin = k.Int("ClubNameLengthMin", Empty.ClubNameLengthMin);
+        ClubNameLengthMax = k.Int("ClubNameLengthMax", Empty.ClubNameLengthMax);
+        GuildCreatePrice = k.Int("GuildCreatePrice", Empty.GuildCreatePrice);
+        GuildDonateMeso = k.Int("guildDonateMeso", Empty.GuildDonateMeso);
+        GuildCreateMinLevel = k.Int("GuildCreateMinLevel", Empty.GuildCreateMinLevel);
+        BlackMarketSellEndDay = k.Int("BlackMarketSellEndDay", Empty.BlackMarketSellEndDay);
+        MailExpiryDays = k.Int("MailExpiryDays", Empty.MailExpiryDays);
+        MesoMarketBasePrice = k.Long("MesoMarketBasePrice", Empty.MesoMarketBasePrice);
+        GuildNameLengthMin = k.Int("GuildNameLengthMin", Empty.GuildNameLengthMin);
+        GuildNameLengthMax = k.Int("GuildNameLengthMax", Empty.GuildNameLengthMax);
+        TradeRequestDuration = k.Int("TradeRequestDuration", Empty.TradeRequestDuration);
+        TradeMinMeso = k.Long("TradeMinMeso", Empty.TradeMinMeso);
+        TradeMaxMeso = k.Long("TradeMaxMeso", Empty.TradeMaxMeso);
+        TradeFeePercent = k.Int("TradeFeePercent", Empty.TradeFeePercent);
+        StoreExpandMaxSlotCount = k.Int("StoreExpandMaxSlotCount", Empty.StoreExpandMaxSlotCount);
+        StoreExpandPrice1Row = k.Int("StoreExpandPrice1Row", Empty.StoreExpandPrice1Row);
+        StoreDepositMax = k.Int("StoreDepositMax", Empty.StoreDepositMax);
+        StoreWithdrawMax = k.Int("StoreWithdrawMax", Empty.StoreWithdrawMax);
+        InventoryExpandPrice1Row = k.Long("InventoryExpandPrice1Row", Empty.InventoryExpandPrice1Row);
+        ItemUnLockTime = k.UInt("ItemUnLockTime", Empty.ItemUnLockTime);
+        // unit_1402ab440_constantsblocks.cpp:936-937: the minimum floors at 0, the maximum at the minimum
+        UgcShopSellMinPrice = Math.Max(0, UgcShopSellMinPrice);
+        UgcShopSellMaxPrice = Math.Max(UgcShopSellMinPrice, UgcShopSellMaxPrice);
+        foreach (var (key, i) in new[] { ("str", 0), ("dex", 1), ("int", 2), ("luk", 3), ("hp", 4), ("cap", 0x11) })
+            StatPointLimit[i] = k.Int("StatPointLimit_" + key, Empty.StatPointLimit[i]);
+        foreach (var (cur, key) in TokenCapKeys) TokenCaps[cur] = k.Long(key, Empty.TokenCaps[cur]);
+        // Value<__int64> BlackMarketSellMinPrice / BlackMarketSellMaxPrice (read whole: an integer text), min clamped to 0 and
+        // max raised to min (unit_1402ab440_constantsblocks.cpp:942-945)
+        (BlackMarketSellMinPrice, BlackMarketSellMaxPrice) = BlackMarketPrices(k.String, Empty.BlackMarketSellMinPrice, Empty.BlackMarketSellMaxPrice);
+        // Values<__int64> MesoMarketProductUnit (keys MesoMarketProductUnit0, 1, ... up to the first missing one:
+        // unit_1402ab440_constantsblocks.cpp:1011, Values<T>::Define :367)
+        MesoMarketProductUnit = MesoMarketUnits(k.String);
+        constantsOf = numbers;
+    }
+
+    readonly BalanceOverlay balance;
+    volatile BalanceSet constantsOf;
+
+    /// <summary>Main thread, after the server's numbers changed: the constants of every shared table set of <paramref name="packs"/>
+    /// again. The rows of the tables follow by themselves (<see cref="BalanceView{T}"/>).</summary>
+    public static void RefreshBalance(PackSet packs)
+    {
+        if (!shared.TryGetValue(packs, out var made)) return;
+        foreach (var t in made.Values) t.ReadServerConstants();
+    }
+
+    /// <summary>For the log: makes each table here that has numbers of the connected server and returns the counts
+    /// (<see cref="BalanceSet.Compared"/>), those of tables made elsewhere among them.</summary>
+    public IReadOnlyDictionary<string, (int Sent, int Differ)> CompareBalance()
+    {
+        var set = balance?.Current ?? BalanceSet.Empty;
+        _ = (NextExp(1), GuildProperties, Vip, SmartPush.GetPackage("", 0), PetExp.Need(1, 1, 0), GemstoneUpgrades.Find(0), Lapenshards.Get(0),
+            MasteryRecipes.Find(0), DungeonRooms.GetRoom(0));
+        PetEvolution(0, 0);
+        set.Compare(nameof(BalanceSection.PetEvolution), petEvolution.SelectMany(own => Enumerable.Range(1, 4).Select(grade =>
+            (set.Row(BalanceSection.PetEvolution, own.Key, grade) != null, own.Value[grade], PetEvolution(own.Key, grade)))));
+        return set.Compared;
+    }
+
     GameTables() { }
 
     public GameTables(PackSet packs, params string[] languages)
     {
         this.packs = packs;
+        balance = BalanceOverlay.Of(packs);
         Items = new Items.ItemDataTable(packs);
         GachaBoxes = new Items.GachaBoxTable(packs);
         BreakIngredients = new Items.ItemBreakIngredientTable(packs, GachaBoxes, Items, Locale == "NA");
@@ -134,7 +241,15 @@ public sealed partial class GameTables
         var r = read = CacheStore.Load(packs, CachePiece, CacheConfig(packs, s.Languages), CacheBuild, () => Parse(packs, s), _ => { });
         equipmentSellRates = r.EquipmentSellRates;
         enchantScrollRecipeFactor = r.EnchantScrollRecipeFactor;
-        nextExp = r.NextExp;
+        nextExp = new(balance, set =>
+        {
+            var levels = set.Section(BalanceSection.NextExp);
+            if (levels.Count == 0) return r.NextExp;
+            var now = new Dictionary<int, long>(r.NextExp);
+            foreach (var (level, exp) in levels) if (exp.Length > 0) now[(int)level] = exp[0];      // a server can have levels the data has not
+            set.Compare(nameof(BalanceSection.NextExp), r.NextExp.Select(own => (levels.ContainsKey(own.Key), own.Value, now[own.Key])));
+            return now;
+        });
         // the name tables the reserved words also read are the data set's shared rows from here on (GameStrings.Adopt), so a
         // surface's own words (an npc's monologue, the loading tips) never parse them again in play
         jobNames = s.Adopt("jobname", r.JobNames);
@@ -159,27 +274,17 @@ public sealed partial class GameTables
         XDocument Xml(string path) => packs.Exists("Xml", path) ? GameStrings.Parse(packs.Read("Xml", path)) : null;
         Fame = r.Fame;
         var k = FeatureElements.Constants(packs);
-        AdventureLevelLvUpExp = k.Long("AdventureLevelLvUpExp", AdventureLevelLvUpExp);
-        AdventureLevelStartLevel = k.Int("AdventureLevelStartLevel", AdventureLevelStartLevel);
-        QuestRewardSaIgnoreLevel = k.Int("QuestRewardSAIgnoreLevel", QuestRewardSaIgnoreLevel);
+        ReadServerConstants();
         BossNotifyAbsLevel = k.Int("BossNotifyAbsLevel", BossNotifyAbsLevel);
         HoldAttackSkillId = k.Int("HoldAttackSkillID", HoldAttackSkillId);
         WorldmapBossTooltipCount = k.Int("WorldmapBossTooltipCount", WorldmapBossTooltipCount);
         BeautyStyleExpandSlotPrice = k.Long("BeautyStyleExpandSlotPrice", BeautyStyleExpandSlotPrice);
         BeautyStyleExpandSlotCount1time = k.Int("BeautyStyleExpandSlotCount1time", BeautyStyleExpandSlotCount1time);
-        UgcShopSellMinPrice = k.Long("UGCShopSellMinPrice", UgcShopSellMinPrice);
-        UgcShopSellMaxPrice = k.Long("UGCShopSellMaxPrice", UgcShopSellMaxPrice);
-        // unit_1402ab440_constantsblocks.cpp:936-937: the minimum floors at 0, the maximum at the minimum
-        UgcShopSellMinPrice = Math.Max(0, UgcShopSellMinPrice);
-        UgcShopSellMaxPrice = Math.Max(UgcShopSellMinPrice, UgcShopSellMaxPrice);
-        UgcShopAdFeeMerat = k.Long("UGCShopAdFeeMerat", UgcShopAdFeeMerat);
-        UgcShopSaleDay = k.Int("UGCShopSaleDay", UgcShopSaleDay);
         BeautyStyleDefaultSlotCount = k.Int("BeautyStyleDefaultSlotCount", BeautyStyleDefaultSlotCount);
         BeautyStyleMaxSlotCount = k.Int("BeautyStyleMaxSlotCount", BeautyStyleMaxSlotCount);
         BeautyHairShopGotoFieldId = k.Int("BeautyHairShopGotoFieldID", BeautyHairShopGotoFieldId);
         BeautyColorShopGotoFieldId = k.Int("BeautyColorShopGotoFieldID", BeautyColorShopGotoFieldId);
         BeautyFaceShopGotoFieldId = k.Int("BeautyFaceShopGotoFieldID", BeautyFaceShopGotoFieldId);
-        ItemBoxMultiOpenMaxCount = k.Int("ItemBoxMultiOpenMaxCount", ItemBoxMultiOpenMaxCount);
         ItemBoxMultiOpenLimitCount = k.Int("ItemBoxMultiOpenLimitCount", ItemBoxMultiOpenLimitCount);
         MaxClosetMaxCount = k.Int("MaxClosetMaxCount", MaxClosetMaxCount);
         ShowNameTagEnchantItemGrade = k.Int("ShowNameTagEnchantItemGrade", ShowNameTagEnchantItemGrade);
@@ -195,8 +300,6 @@ public sealed partial class GameTables
         WisperDurationTime = k.Int("WisperDurationTime", WisperDurationTime);
         WisperMaxCount = k.Int("WisperMaxCount", WisperMaxCount);
         UgcHomeExtensionNoticeDate = k.Int("UgcHomeExtensionNoticeDate", UgcHomeExtensionNoticeDate);
-        UgcHomeSaleWaitingTime = k.Long("UgcHomeSaleWaitingTime", UgcHomeSaleWaitingTime);
-        WeddingInvitationMaxCount = k.Int("WeddingInvitationMaxCount", WeddingInvitationMaxCount);
         WriteMusicDetailWebPage = k.String("WriteMusicDetailWebPage", WriteMusicDetailWebPage);
         AvatarDefaultItemMale = k.String("AvatarDefaultItemMale", AvatarDefaultItemMale);
         AvatarDefaultItemFemale = k.String("AvatarDefaultItemFemale", AvatarDefaultItemFemale);
@@ -229,10 +332,7 @@ public sealed partial class GameTables
         MusicListenInRadius = k.Float("MusicListenInRadius", MusicListenInRadius);
         MusicListenOutRadius = k.Float("MusicListenOutRadius", MusicListenOutRadius);
         WeddingInvitationMeso = k.Long("WeddingInvitationMeso", WeddingInvitationMeso);
-        WeddingProposeItemId = k.Int("WeddingProposeItemID", WeddingProposeItemId);
         WeddingProposeCooltime = k.Int("WeddingProposeCooltime", WeddingProposeCooltime);
-        WeddingPromiseLimitDay = k.Int("WeddingPromiseLimitDay", WeddingPromiseLimitDay);
-        WeddingHallModifyLimitHour = k.Int("WeddingHallModifyLimitHour", WeddingHallModifyLimitHour);
         PvpFfaRewardItem = k.Int("PvpFFARewardItem", PvpFfaRewardItem);
         PvpFfaAdditionRewardRate = k.Int("PvpFFAAdditionRewardRate", PvpFfaAdditionRewardRate);
         PvpOnePunchRewardItem = k.Int("PvpOnePunchRewardItem", PvpOnePunchRewardItem);
@@ -246,7 +346,6 @@ public sealed partial class GameTables
             PvpFfaRewardCounts[i] = k.Int("PvpFFAReward" + n + "Count", PvpFfaRewardCounts[i]);
             PvpOnePunchRewardCounts[i] = k.Int("PvpOnePunchReward" + n + "Count", PvpOnePunchRewardCounts[i]);
         }
-        IngredientFeeReduceLimit = k.Float("IngredientFeeReduceLimit", IngredientFeeReduceLimit);
         CharacterAbilityDefaultPoint = k.UInt("CharacterAbilityDefaultPoint", CharacterAbilityDefaultPoint);
         CharacterAbilityResetCoolTimeMinute = k.UInt("CharacterAbilityResetCoolTimeMinute", CharacterAbilityResetCoolTimeMinute);
         CharacterAbilityResetMeso = k.Long("CharacterAbilityResetMeso", CharacterAbilityResetMeso);
@@ -255,24 +354,15 @@ public sealed partial class GameTables
         MentorRequireLevel = k.UInt("MentorRequireLevel", MentorRequireLevel);
         MenteeRequireLevel = k.UInt("MenteeRequireLevel", MenteeRequireLevel);
         MaxChatLength = k.Int("MaxChatLength", MaxChatLength);
-        foreach (var (key, i) in new[] { ("str", 0), ("dex", 1), ("int", 2), ("luk", 3), ("hp", 4), ("cap", 0x11) })
-            StatPointLimit[i] = k.Int("StatPointLimit_" + key, StatPointLimit[i]);
-        PetMaxLevel = k.UInt("PetMaxLevel", PetMaxLevel);
         PetChangeNameMerat = k.Long("PetChangeNameMerat", PetChangeNameMerat);
         DailyPetEnchantMaxCount = k.Int("DailyPetEnchantMaxCount", DailyPetEnchantMaxCount);
-        TamingPetMaxPoint = k.Int("TamingPetMaxPoint", TamingPetMaxPoint);
         TamingPetEscapeTime = k.Int("TamingPetEscapeTime", TamingPetEscapeTime);
         GemPetSkinBaseItemID = k.UInt("gemPetSkinBaseItemID", GemPetSkinBaseItemID);
         PetNameLengthMin = k.Int("PetNameLengthMin", PetNameLengthMin);
         PetNameLengthMax = k.Int("PetNameLengthMax", PetNameLengthMax);
         UgcNameLengthMin = k.Int("UgcNameLengthMin", UgcNameLengthMin);
-        UgcNameLengthMax = k.Int("UgcNameLengthMax", UgcNameLengthMax);
-        UgcTagLengthMax = k.Int("UgcTagLengthMax", UgcTagLengthMax);
-        MaidAffinityMax = k.Int("MaidAffinityMax", MaidAffinityMax);
         MaidNameLengthMin = k.Int("MaidNameLengthMin", MaidNameLengthMin);
-        MaidNameLengthMax = k.Int("MaidNameLengthMax", MaidNameLengthMax);
         MaidDescLengthMin = k.Int("MaidDescLengthMin", MaidDescLengthMin);
-        MaidDescLengthMax = k.Int("MaidDescLengthMax", MaidDescLengthMax);
         PetTrapAreaDistanceEasy = k.Float("PetTrapAreaDistanceEasy", PetTrapAreaDistanceEasy);
         PetTrapAreaDistanceNormal = k.Float("PetTrapAreaDistanceNormal", PetTrapAreaDistanceNormal);
         PetTrapAreaDistanceHard = k.Float("PetTrapAreaDistanceHard", PetTrapAreaDistanceHard);
@@ -288,18 +378,8 @@ public sealed partial class GameTables
         PetTamingMaxPointEffect = k.String("PetTamingMaxPointEffect", PetTamingMaxPointEffect);
         PartyVoteReadyTagExpireSeconds = k.Int("PartyVoteReadyTagExpireSeconds", PartyVoteReadyTagExpireSeconds);
         PCBangItemDefaultPeriod = k.UInt("PCBangItemDefaultPeriod", PCBangItemDefaultPeriod);
-        MeratConsumeWorldChat = k.UInt("MeratConsumeWorldChat", MeratConsumeWorldChat);
-        MeratConsumeChannelChat = k.UInt("MeratConsumeChannelChat", MeratConsumeChannelChat);
-        foreach (var (cur, key) in TokenCapKeys) TokenCaps[cur] = k.Long(key, TokenCaps[cur]);
         // ConstantsBlocks (unit_1402ab440_constantsblocks.cpp:1169): read by JobSystem::GetLevelSkillPoint (jobsystem.cpp:301)
-        SkillPointLimitLevel1 = k.Int("SkillPointLimitLevel1", SkillPointLimitLevel1);
-        SkillPointLimitLevel2 = k.Int("SkillPointLimitLevel2", SkillPointLimitLevel2);
         ChangeJobLevel = k.Int("ChangeJobLevel", ChangeJobLevel);
-        BothHandGearScorePenaltyDiv = k.Float("BothHandGearScorePenaltyDiv", BothHandGearScorePenaltyDiv);
-        ClubNameLengthMin = k.Int("ClubNameLengthMin", ClubNameLengthMin);
-        ClubNameLengthMax = k.Int("ClubNameLengthMax", ClubNameLengthMax);
-        GuildCreatePrice = k.Int("GuildCreatePrice", GuildCreatePrice);
-        GuildDonateMeso = k.Int("guildDonateMeso", GuildDonateMeso);
         ShopBuyConfirmPrice = k.UInt("ShopBuyConfirmPrice", ShopBuyConfirmPrice);
         ShopSellConfirmPrice = k.UInt("ShopSellConfirmPrice", ShopSellConfirmPrice);
         foreach (var (key, rank) in new[] { ("SellPriceNormalMax", 1), ("SellPriceRareMax", 2), ("SellPriceEliteMax", 3),
@@ -307,7 +387,6 @@ public sealed partial class GameTables
             sellPriceMax[rank] = k.UInt(key, sellPriceMax[rank]);
         ExtendAutoFishMaxCount = k.UInt("extendAutoFishMaxCount", ExtendAutoFishMaxCount);
         ExtendAutoPlayInstrumentMaxCount = k.UInt("extendAutoPlayInstrumentMaxCount", ExtendAutoPlayInstrumentMaxCount);
-        GuildCreateMinLevel = k.Int("GuildCreateMinLevel", GuildCreateMinLevel);
         PropertyProtectionTime = k.Int("PropertyProtectionTime", PropertyProtectionTime);
         // std::vector<int> PartySearchRegisterComboValues (clientconstants.h:831, +0xe770): XmlSplit on "," (constantsblocks.cpp:1565)
         PartySearchRegisterComboValues = IntList(k.String("PartySearchRegisterComboValues"));
@@ -315,38 +394,14 @@ public sealed partial class GameTables
         DungeonRewardFailEmotions = IntList(k.String("DungeonRewardFailEmotions"));
         // std::vector<unsigned int> LapenShardOpenQuestID (clientconstants.h:605, +0xa040): the same Lookup (constantsblocks.cpp:1208)
         LapenShardOpenQuestID = IntList(k.String("LapenShardOpenQuestID"));
-        // Value<__int64> BlackMarketSellMinPrice / BlackMarketSellMaxPrice (read whole: an integer text), min clamped to 0 and
-        // max raised to min (unit_1402ab440_constantsblocks.cpp:942-945); Value<int> BlackMarketSellEndDay (:1002)
-        (BlackMarketSellMinPrice, BlackMarketSellMaxPrice) = BlackMarketPrices(k.String, BlackMarketSellMinPrice, BlackMarketSellMaxPrice);
-        BlackMarketSellEndDay = k.Int("BlackMarketSellEndDay", BlackMarketSellEndDay);
-        // Value<int> MailExpiryDays (unit_1402ab440_constantsblocks.cpp:1003)
-        MailExpiryDays = k.Int("MailExpiryDays", MailExpiryDays);
-        // Value<__int64> MesoMarketBasePrice (read whole), Values<__int64> MesoMarketProductUnit (keys MesoMarketProductUnit0,
-        // 1, ... up to the first missing one), Value<int> MesoMarketIconType / MesoMarketBuyPayType and Value<CString>
-        // MesoMarketTokenDetailUrl (unit_1402ab440_constantsblocks.cpp:1010-1014, Values<T>::Define :367)
-        MesoMarketBasePrice = k.Long("MesoMarketBasePrice", MesoMarketBasePrice);
-        MesoMarketProductUnit = MesoMarketUnits(k.String);
+        // Value<int> MesoMarketIconType / MesoMarketBuyPayType and Value<CString> MesoMarketTokenDetailUrl
+        // (unit_1402ab440_constantsblocks.cpp:1012-1014)
         MesoMarketIconType = k.Int("MesoMarketIconType", MesoMarketIconType);
         MesoMarketBuyPayType = k.Int("MesoMarketBuyPayType", MesoMarketBuyPayType);
         MesoMarketTokenDetailUrl = k.String("MesoMarketTokenDetailUrl", MesoMarketTokenDetailUrl);
-        GuildNameLengthMin = k.Int("GuildNameLengthMin", GuildNameLengthMin);
-        GuildNameLengthMax = k.Int("GuildNameLengthMax", GuildNameLengthMax);
+        CodiTabMaxDay = k.UInt("CodiTabMaxDay", CodiTabMaxDay);
         UGCImgUploadSizeLimit = k.Int("UGCImgUploadSizeLimit", UGCImgUploadSizeLimit);
         UGCImgFileCountCheck = k.Int("UGCImgFileCountCheck", UGCImgFileCountCheck);
-        // Common::Constants Value<__int64> TradeMinMeso / TradeMaxMeso (read whole: an integer text) and Value<int>
-        // TradeRequestDuration / TradeFeePercent (unit_1402ab440_constantsblocks.cpp:891, :1007-1009)
-        TradeRequestDuration = k.Int("TradeRequestDuration", TradeRequestDuration);
-        TradeMinMeso = k.Long("TradeMinMeso", TradeMinMeso);
-        TradeMaxMeso = k.Long("TradeMaxMeso", TradeMaxMeso);
-        TradeFeePercent = k.Int("TradeFeePercent", TradeFeePercent);
-        // Value<int> StoreExpandMaxSlotCount / StoreExpandPrice1Row / StoreDepositMax / StoreWithdrawMax (constantsblocks.cpp:929-932)
-        StoreExpandMaxSlotCount = k.Int("StoreExpandMaxSlotCount", StoreExpandMaxSlotCount);
-        StoreExpandPrice1Row = k.Int("StoreExpandPrice1Row", StoreExpandPrice1Row);
-        StoreDepositMax = k.Int("StoreDepositMax", StoreDepositMax);
-        StoreWithdrawMax = k.Int("StoreWithdrawMax", StoreWithdrawMax);
-        InventoryExpandPrice1Row = k.Long("InventoryExpandPrice1Row", InventoryExpandPrice1Row);
-        ItemUnLockTime = k.UInt("ItemUnLockTime", ItemUnLockTime);
-        CodiTabMaxDay = k.UInt("CodiTabMaxDay", CodiTabMaxDay);
         // SkillDataTable::LoadSkillData (skilloverlapcompare.cpp:1195): every ./Data/Xml/SkillData/*.xml (FindSkillFiles
         // :1352, not recursive), read on first use
         List<XElement> collect(XElement parent, string child, string key) => FeatureElements.Collect(packs, parent, child, key);
@@ -368,8 +423,7 @@ public sealed partial class GameTables
         Mentoring = r.Mentoring;
         UserConditionEvents = r.UserConditionEvents;
         MentoringShowIcon = r.Mentoring.ShowIcon;
-        foreach (var (level, accumExp) in r.GuildAccumExp) GuildAccumExp[level] = accumExp;
-        foreach (var (level, property) in r.GuildProperties) GuildProperties[level] = property;
+        guildLevels = new(balance, set => new(r.GuildAccumExp, r.GuildProperties, set));
         // UIMessengerBrowser::LoadDefaultWindows (uimessenger.cpp:3149): DefaultMessenger0..99.xml in the default option folder
         for (int i = 0; i < 100; i++)
         {
@@ -605,9 +659,10 @@ public sealed partial class GameTables
     DungeonCategoryTable dungeonCategories;
     /// <summary>The sub tabs of the dungeon finder (UIDungeonCategoryTable, Table/dungeonCategory.xml), read on the first use; empty without data.</summary>
     public DungeonCategoryTable DungeonCategories => dungeonCategories ??= DungeonCategoryTable.Load(packs);
-    VipTable vip;
+    BalanceView<VipTable> vip;
     /// <summary>CVIPTable (commonfiles/vipgoods.cpp): VIP goods, benefit items, benefit effects and goods names; empty without data.</summary>
-    public VipTable Vip => vip ??= packs == null ? VipTable.Empty : VipTable.Load(packs, strings?.Languages);
+    public VipTable Vip => packs == null ? VipTable.Empty : (vip ??= VipInUse(VipTable.Load(packs, strings?.Languages))).Value;
+    BalanceView<VipTable> VipInUse(VipTable own) => new(balance, own.With);
     SmartRecommendShopTable smartRecommend;
     /// <summary>CSmartRecommendShopTable (smartrecommendshoptable.cpp): table/smartrecommendshop.xml; empty without rows.</summary>
     public SmartRecommendShopTable SmartRecommend => smartRecommend ??= SmartRecommendShopTable.Load(packs);
@@ -692,8 +747,8 @@ public sealed partial class GameTables
     public string CommonResource(string key) => commonResource.TryGetValue(key, out var v) ? v : "";
 
     /// <summary>Exp needed from <paramref name="level"/> to the next level; 0 = unknown level.</summary>
-    public long NextExp(int level) => nextExp.TryGetValue(level, out var v) ? v : 0;
-    public int MaxLevel => nextExp.Count == 0 ? 0 : nextExp.Keys.Max();
+    public long NextExp(int level) => nextExp != null && nextExp.Value.TryGetValue(level, out var v) ? v : 0;
+    public int MaxLevel => nextExp == null || nextExp.Value.Count == 0 ? 0 : nextExp.Value.Keys.Max();
     MapleSurvivalTable mapleSurvival;
     /// <summary>CMapleSurvivalTable (Mushking Royale levels, level rewards, season periods), read on the first use; the level rewards
     /// are skipped while feature SurvivalContents03 (the pass mode) is on.</summary>
@@ -890,6 +945,8 @@ public sealed partial class GameTables
                 }
             petEvolution = built;
         }
+        if (grade is >= 1 and <= 4 && petEvolution.ContainsKey((ushort)itemLevel)
+            && balance?.Current.Row(BalanceSection.PetEvolution, (ushort)itemLevel, grade) is { } server) return (uint)server[grade - 1];
         return petEvolution.TryGetValue((ushort)itemLevel, out var g) && (uint)grade < g.Length ? g[grade] : 0;
     }
     public int AdventureLevelStartLevel = 50;
@@ -1199,9 +1256,30 @@ public sealed partial class GameTables
         return list;
     }
     /// <summary>CGuildXmlData's property map: the accumulated exp (accumExp) by guild level, in level order.</summary>
-    public readonly SortedDictionary<int, int> GuildAccumExp = new();
+    public SortedDictionary<int, int> GuildAccumExp => (guildLevels?.Value ?? GuildLevels.None).AccumExp;
     /// <summary>CGuildXmlData::GetProperty (by guild level): the property's fundMax (f28) and donationMax (f30).</summary>
-    public readonly Dictionary<int, GuildProperty> GuildProperties = new();
+    public Dictionary<int, GuildProperty> GuildProperties => (guildLevels?.Value ?? GuildLevels.None).Properties;
+
+    readonly BalanceView<GuildLevels> guildLevels;
+
+    /// <summary>The guild levels, the connected server's numbers over the data's: experience, funds and donations at most.</summary>
+    sealed class GuildLevels
+    {
+        public static readonly GuildLevels None = new(new(), new(), BalanceSet.Empty);
+        public readonly SortedDictionary<int, int> AccumExp;
+        public readonly Dictionary<int, GuildProperty> Properties;
+
+        public GuildLevels(Dictionary<int, int> accumExp, Dictionary<int, GuildProperty> properties, BalanceSet set)
+        {
+            AccumExp = new(accumExp);
+            Properties = new(properties);
+            foreach (int level in properties.Keys)
+                if (set.Row(BalanceSection.GuildProperty, level, 3) is { } n)
+                    (AccumExp[level], Properties[level]) = ((int)n[0], new GuildProperty(n[1], (int)n[2]));
+            set.Compare(nameof(BalanceSection.GuildProperty), properties.Select(own => (set.Row(BalanceSection.GuildProperty, own.Key, 3) != null,
+                (accumExp.GetValueOrDefault(own.Key), own.Value), (AccumExp.GetValueOrDefault(own.Key), Properties[own.Key]))));
+        }
+    }
 
     /// <summary>CGuildXmlData::GetLevelByExp (@0x1404d7130, guilddef_2.cpp:621): 0 without the table; the level of the first
     /// entry, in level order, whose accumExp is above <paramref name="exp"/>; else GetMaxLevel, the last level.</summary>
@@ -1731,7 +1809,7 @@ public sealed partial class GameTables
         : new Hud.SmartPushTable(
             Xml(TablePath.Resolve(packs, "smartpush.xml") ?? "table/smartpush.xml"),
             e => FeatureElements.IsAvailable(packs, e),
-            Xml(TablePath.Resolve(packs, "autoactionpricepackage.xml") ?? "table/autoactionpricepackage.xml"));
+            Xml(TablePath.Resolve(packs, "autoactionpricepackage.xml") ?? "table/autoactionpricepackage.xml"), balance);
     Ms2.Ui.Items.ItemEnchantTransformTable enchantTransform;
     /// <summary>CItemEnchantTransformTable (GetXmlPath("Table", "ItemEnchantTransform.xml"), the locale folder first as for
     /// smartPush above), read on first use.</summary>

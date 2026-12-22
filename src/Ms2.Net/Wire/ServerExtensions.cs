@@ -17,6 +17,8 @@ public enum ServerExtension {
     /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
     /// there, never into a game packet (Ms2.Net.WebLogin).</summary>
     WebLogin = 8,
+    /// <summary>The numbers the server uses where this client shows its own data files' (extension command BalanceTables).</summary>
+    BalanceTables = 9,
     /// <summary>The Design Lab scripts: the server sends the owner's stored project script (extension command DesignLabScript), and an
     /// empty script in a Save is a wanted erase.</summary>
     DesignLabScript = 10,
@@ -29,7 +31,7 @@ public readonly record struct ExtensionSet(ulong Bits) {
     /// <summary>The extensions this client build has: what it asks a server that offers extensions for.</summary>
     public static readonly ExtensionSet Implemented =
         Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.SessionResume, ServerExtension.WebLogin,
-            ServerExtension.DesignLabScript);
+            ServerExtension.BalanceTables, ServerExtension.DesignLabScript);
 
     public bool IsEmpty => Bits == 0;
 
