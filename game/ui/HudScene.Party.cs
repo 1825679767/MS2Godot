@@ -78,6 +78,9 @@ public partial class HudScene
         else GD.Print($"party: offline, not sent: {packet}");
     }
 
+    /// <summary>PlaySystemSound of the party sends (partymanager.cpp:770, :787).</summary>
+    static void PartySound(string key) => FieldAudio.Instance?.PlayUi(key);
+
     /// <summary>Takes the session's party (or the fixture) and follows its window calls; opens the window for a party already
     /// formed, as OnPartyInfo did before this scene was built.</summary>
     bool clubsWatched;
@@ -182,6 +185,7 @@ public partial class HudScene
             Common = id => tables.Common(id) ?? "",
             Notice = SystemNoticeText,                           // ShowSystemNotice(text, 1, 1)
             Send = PartySend,
+            PlaySound = PartySound,
             OpenRoom = OpenDungeonRoomOf,                        // UIDungeonRoomDialog::OpenRoom (FUN_141a16c50)
         };
         Action<PartyMessage> applied = msg =>

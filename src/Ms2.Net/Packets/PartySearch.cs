@@ -176,12 +176,26 @@ public sealed partial class PartyBook {
         if (condition.Page <= 1) SearchPending = true;
     }
 
+    /// <summary>DAT_143ae2ca8 (partymanager.cpp:254): the system sound after an invite or a listing join went out.</summary>
+    public const string InviteSound = "PC_InviteSuccess";
+    /// <summary>PlaySystemSound of the party sends; the host sets it beside <see cref="Send"/>.</summary>
+    public Action<string> PlaySound = _ => { };
+
+    /// <summary>CPartyManager::SendPartyMode1 (@0x14162ba50, partymanager.cpp:758): nothing for an empty name; else the invite, then the
+    /// sound. Every invite by name goes through here: the popup menu, the chat command, the chat link, the party search and mentoring.</summary>
+    public static void SendInvite(string name, Action<IOutPacket> send, Action<string> playSound) {
+        if (string.IsNullOrEmpty(name)) return;
+        send?.Invoke(new PartyInviteRequest(name));
+        playSound?.Invoke(InviteSound);
+    }
+
     /// <summary>SendPartyInviteFromRecruit (:792) and SendPartyMode23 (:775): nothing without a leader name; the own name is
-    /// notice 0x32e; else the join send.</summary>
+    /// notice 0x32e; else the join send and the sound.</summary>
     public void JoinRecruit(PartyRecruit recruit, string ownName) {
         if (recruit == null || string.IsNullOrEmpty(recruit.LeaderName)) return;
         if (string.Equals(recruit.LeaderName, ownName, StringComparison.OrdinalIgnoreCase)) { Notice?.Invoke(0x32e, Array.Empty<object>()); return; }
         Send(new PartyRecruitJoinRequest(recruit.PartyId, recruit.LeaderName, recruit.Id));
+        PlaySound(InviteSound);                             // :787
     }
 
     /// <summary>OnMatchParty (@0x1416310d0, partymanager.cpp:1579).</summary>

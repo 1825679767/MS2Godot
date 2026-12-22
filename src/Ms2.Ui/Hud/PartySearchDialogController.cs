@@ -317,7 +317,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         if (string.IsNullOrEmpty(who) || PlayerName() is not { } me) return;
         if (who == me) { Notice(0xb38); return; }
         if (book.IsInParty && !book.IsLeader(PlayerCharId())) { Notice(0xb39); return; }
-        book.Send(new PartyInviteRequest(who));
+        PartyBook.SendInvite(who, book.Send, book.PlaySound);
     }
 
     /// <summary>

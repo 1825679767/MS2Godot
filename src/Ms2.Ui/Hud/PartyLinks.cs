@@ -40,6 +40,8 @@ public sealed class PartyLinks
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>FUN_140710590: a packet goes out.</summary>
     public Action<IOutPacket> Send = _ => { };
+    /// <summary>PlaySystemSound, for the invite's sound.</summary>
+    public Action<string> PlaySound = _ => { };
     /// <summary>The own character's DungeonRecordManagerCli::GetRecord(room) as the server sent it; null = no record for the room
     /// (the client then reads a new zeroed one).</summary>
     public Func<int, DungeonRoomRecord> RecordOf = _ => null;
@@ -66,7 +68,7 @@ public sealed class PartyLinks
                 break;
             case "inviteParty":
                 if (args.Length != 2) return;
-                Send(new PartyInviteRequest(args[1]));                       // FUN_141a17690: SendPartyMode1 (partymanager.cpp:761)
+                PartyBook.SendInvite(args[1], Send, PlaySound);              // FUN_141a17690: SendPartyMode1 (partymanager.cpp:758)
                 break;
         }
     }

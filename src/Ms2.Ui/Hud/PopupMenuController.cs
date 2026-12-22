@@ -1071,11 +1071,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 Send(new PartyLeaveRequest());
                 break;
             case InviteToParty:                                         // InviteToParty (:3166) -> SendPartyMode1 (partymanager.cpp:761)
-                if (name.Length != 0)
-                {
-                    Send(new PartyInviteRequest(name));
-                    PlaySound("PC_InviteSuccess");                     // PlaySystemSound(DAT_143ae2ca8) after the send
-                }
+                PartyBook.SendInvite(name, Send, PlaySound);
                 break;
             case KickFromParty:                                         // ConfirmExpelPartyMember (:3173)
                 if (name.Length != 0) Confirm("s_party_check_expel_member", "expelMember", name);

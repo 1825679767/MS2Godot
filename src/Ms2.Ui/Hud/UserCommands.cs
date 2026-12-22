@@ -262,8 +262,7 @@ public sealed class UserCommands
         if (PartyBlocked(h)) return 1;
         var words = Words(arguments);
         if (words.Length != 1) return 1;
-        h.Send?.Invoke(new Ms2.Net.Packets.PartyInviteRequest(words[0]));
-        h.PlaySound?.Invoke("PC_InviteSuccess");
+        Ms2.Net.Packets.PartyBook.SendInvite(words[0], h.Send, h.PlaySound);
         return 1;
     }
 

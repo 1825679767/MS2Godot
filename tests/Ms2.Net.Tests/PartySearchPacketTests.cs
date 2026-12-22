@@ -129,6 +129,8 @@ public class PartySearchPacketTests {
         var sent = new List<IOutPacket>(); var notices = new List<int>();
         book.Send = sent.Add;
         book.Notice += (id, _) => notices.Add(id);
+        var sounds = new List<string>();
+        book.PlaySound = sounds.Add;
         book.RemoveRecruit();                                                    // no own listing: nothing
         book.RegisterRecruit("ab", false, 4);
         Assert.That(book.RecruitPending, Is.True);
@@ -144,6 +146,7 @@ public class PartySearchPacketTests {
         book.JoinRecruit(Recruit(5), "me");
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PartyRecruitRegisterRequest("ab", false, 4), new PartyRecruitRemoveRequest(), new PartyRecruitJoinRequest(9, "Lead", 5) }));
         Assert.That(notices, Is.EqualTo(new[] { 0xb2e, 0xb30, 0x32e }));
+        Assert.That(sounds, Is.EqualTo(new[] { "PC_InviteSuccess" }), "only the join that went out sounds (partymanager.cpp:787)");
     }
 
     [Test]

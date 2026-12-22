@@ -31,6 +31,7 @@ public partial class HudScene
         var book = partyBook;
         var t = (menuModel ??= NewModel()).Tables;
         book.Send = PartySend;
+        book.PlaySound = PartySound;
         Action<int, object[]> notice = (id, args) =>
             SystemNoticeText(args is { Length: > 0 } ? Ms2.Quest.ClientFormat.Format(t.Common(id), args) : t.Common(id));
         Action<int> box = id => MessageBoxQueue.Show(MessageBoxQueue.Create(0, t.Common(id), null, ""));
