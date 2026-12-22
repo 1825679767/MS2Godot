@@ -206,6 +206,20 @@ public sealed class MessengerBrowser
     public ChatTimestampMode TimestampMode { get; set; }
     /// <summary>When enabled, right-clicking a chat line or player name offers a Copy entry (off by default).</summary>
     public bool CopyEnabled { get; set; }
+    /// <summary>Web addresses in players' chat lines are links that ask before they open (<see cref="ChatWebLinks"/>); set
+    /// through <see cref="SetWebLinks"/> so the kept lines follow.</summary>
+    public bool WebLinks { get; private set; } = true;
+
+    /// <summary>Turns <see cref="WebLinks"/> on or off and draws the kept player lines again with or without the links.</summary>
+    public void SetWebLinks(bool on)
+    {
+        if (WebLinks == on) return;
+        WebLinks = on;
+        RefreshStreamerMode();
+    }
+    /// <summary>The confirm box of the last clicked web address, shown, queued or answered: all chat windows ask one at a
+    /// time (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    internal MessageBoxData WebLinkBox;
     /// <summary>Plain text of the chat line at the last right-click that opened <see cref="OpenUserMenu"/>.</summary>
     public string LastMenuLineText { get; set; }
     /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
@@ -324,7 +338,8 @@ public sealed class MessengerBrowser
         }
     }
 
-    /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> state and redraws open chat windows.</summary>
+    /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> and <see cref="WebLinks"/> state and
+    /// redraws open chat windows.</summary>
     public void RefreshStreamerMode()
     {
         bool sm = IsStreamerMode;
@@ -393,9 +408,15 @@ public sealed class MessengerBrowser
     public void AddSystemLine(string text, int kind)
     {
         if (string.IsNullOrEmpty(text)) return;
-        string line = Tables.ReservedWords.ReplaceValueWords(text, Model?.HasLocalPlayer == true ? Model.Player.Name : null);
+        string line = Tables.ReservedWords.ReplaceValueWords(text, Model?.HasLocalPlayer == true ? ShownName(Model.Player.Name, IsStreamerMode) : null);
         AddLog(ClientFormat.Format(Tables.Common("s_html_chat_notice"), Tables.ChatTextColors["chatTextSystemMessage"],
             (uint)GlobalScreen.FontSize, line), kind);
+    }
+
+    string ShownName(string name, bool enabled)
+    {
+        bool isSelf = Model?.HasLocalPlayer == true && name == Model.Player.Name;
+        return Model != null ? Model.StreamerNames.Label(name, isSelf, enabled) : Ms2.Formats.Options.StreamerMode.PlayerName(name, isSelf, enabled);
     }
 
     /// <summary>
@@ -406,8 +427,13 @@ public sealed class MessengerBrowser
     public void AddInvitePartyLine(string name)
     {
         string link = ClientFormat.Format(Tables.Common("s_html_chat_invite_party"), $"'event:inviteParty,{PlayerText.Attribute(name)}'");
-        string message = ClientFormat.Format(Tables.Common("s_html_chat_invite_party_message"), PlayerText.Escape(name), link);
-        AddLog(ClientFormat.Format(Tables.Common("s_html_chat_system_notice"), Tables.ChatColor(16), (uint)GlobalScreen.FontSize, message), TalkKind.PartyInvite);
+        // the link keeps the name for the invite; streamer mode hides the drawn one
+        string Line(bool sm)
+        {
+            string message = ClientFormat.Format(Tables.Common("s_html_chat_invite_party_message"), PlayerText.Escape(ShownName(name, sm)), link);
+            return ClientFormat.Format(Tables.Common("s_html_chat_system_notice"), Tables.ChatColor(16), (uint)GlobalScreen.FontSize, message);
+        }
+        AddLog(Line(IsStreamerMode), TalkKind.PartyInvite, Line);
     }
 
     /// <summary>
@@ -415,14 +441,14 @@ public sealed class MessengerBrowser
     /// (FUN_140d2e2b0, <see cref="ItemLink"/>), as a system line of kind 0x14 (FUN_1412751b0).
     /// </summary>
     public void AddItemDropNotice(string name, int itemId, int grade, long uid) =>
-        AddSystemLine(ClientFormat.Format(Tables.Common(0x342), name, ItemLink(itemId, grade, uid)), TalkKind.SystemNotice);
+        AddSystemLine(ClientFormat.Format(Tables.Common(0x342), ShownName(name, IsStreamerMode), ItemLink(itemId, grade, uid)), TalkKind.SystemNotice);
 
     /// <summary>
     /// AppendMessageKillBoss (FUN_141a22ee0 @0x141a22ee0, uimessenger.cpp:2983): common string 0x898 of the killer's name and the
     /// npc's display name (FUN_1401aa6a0, <see cref="GameTables.NpcNameWithTitle"/>), as a system line of kind 0x14.
     /// </summary>
     public void AddBossKillNotice(string killer, int npcId) =>
-        AddSystemLine(ClientFormat.Format(Tables.Common(BossKillNotice.MessageId), killer, Tables.NpcNameWithTitle(npcId)), TalkKind.SystemNotice);
+        AddSystemLine(ClientFormat.Format(Tables.Common(BossKillNotice.MessageId), ShownName(killer, IsStreamerMode), Tables.NpcNameWithTitle(npcId)), TalkKind.SystemNotice);
 
     /// <summary>
     /// AppendMessageAssistBonus (FUN_141a22fc0 @0x141a22fc0, uimessenger.cpp:2994): common string 0xaf2 of the npc's display name,
@@ -1146,7 +1172,6 @@ public sealed class MessengerBrowser
             ShowSystemNotice?.Invoke(ClientFormat.Format(t.Common("s_guild_chat_mega_phone"), megaName, megaText), SystemTextController.GuildMegaphone, false);
             SystemSound?.Invoke(GuildMegaphoneSound);
         }
-        uint fontSize = (uint)GlobalScreen.FontSize;
         string localName = Model?.HasLocalPlayer == true ? Model.Player.Name : null;
         WeddingChatHall wed = null;
         if (type == 0x19)
@@ -1161,14 +1186,16 @@ public sealed class MessengerBrowser
             var c = new ChatHtml.Context
             {
                 Tables = t, LocalName = localName, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText, StreamerMode = streamer,
+                WebLinks = WebLinks,
             };
+            uint fontSize = (uint)GlobalScreen.FontSize;      // now: a line drawn again after SetFontSize keeps the new size
             if (type == 0x19) return wed != null ? ChatHtml.WeddingLine(c, m, wed, text, fontSize) : "";
             return ChatHtml.Line(c, m, text, fontSize);
         }
         string html = RenderLine(sm);
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind, RenderLine);
-        ReportLine(name, html, kind);
+        ReportLine(name, sm ? RenderLine(false) : html, kind);      // a report carries what was said, whatever the screen shows
         // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
         bool isOwn = (charId != 0 && LocalCharacterId() == charId)
             || (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.Ordinal));

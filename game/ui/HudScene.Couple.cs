@@ -127,14 +127,14 @@ public partial class HudScene
         public void Notice(int id, string name)
         {
             var t = hud.hudModel.Tables;
-            hud.SystemNoticeText(name != null ? Ms2.Quest.ClientFormat.Format(t.Common(id), name) : t.Common(id));
+            hud.SystemNoticeText(name != null ? Ms2.Quest.ClientFormat.Format(t.Common(id), hud.hudModel.ShownName(name)) : t.Common(id));
         }
 
         public void ShowInviteBox(int emotion, long characterId, string name)
         {
             var t = hud.hudModel.Tables;
             int duration = World.FieldContents.Constants(hud.assets.Packs).Int("CoupleEmotionRequestDuration", CoupleEmotionInviteBox.DefaultDuration);
-            CoupleEmotionInviteBox.Show(emotion, characterId, name, t.SkillName(unchecked((uint)emotion)), duration);
+            CoupleEmotionInviteBox.Show(emotion, characterId, name, t.SkillName(unchecked((uint)emotion)), duration, Settings.StreamerMode);
         }
 
         public void EnterIdle() => Me.LeaveCouple();

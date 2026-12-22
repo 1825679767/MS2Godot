@@ -88,6 +88,10 @@ public sealed class TamingBarController : UiController
         public Entity Bar;
         /// <summary>GameObject m_unk_c8 (FUN_14123dbd0): the pet's model was added to the field.</summary>
         public bool ActorAdded = true;
+        /// <summary>CNpc GetOwnerId (FieldAddPet's owner): 0 for a wild pet, the only kind that gets the trap area effect.</summary>
+        public int OwnerId;
+        /// <summary>CPet m_nFxOther (+0x1088) and m_nFxMax (+0x108c): the kept trap area and max point effects, 0 for none.</summary>
+        public int FxOther, FxMax;
     }
 
     /// <summary>UITamingBar::Entity (@0x140e97670) over UIHudEntity::TimerEntity and Entity.</summary>
@@ -333,6 +337,78 @@ public sealed class TamingBarController : UiController
         a.Bar = null;
         Release(a.ObjectId);
     }
+
+    // ---- the taming effects (CPet::UpdateTamingEffects @0x140b10510, unit_140b0f4c0_petactor.cpp:479) ----------------
+
+    /// <summary>PetTrapAreaEffectEasy / Normal / Hard (FUN_140291c10 @0x140291c10, commonutil.cpp:1536: grade 1 / 2 / 3, any
+    /// other grade ""), PetTrapAreaEffectOtherUser and PetTamingMaxPointEffect.</summary>
+    public string TrapAreaEffectEasy = "", TrapAreaEffectNormal = "", TrapAreaEffectHard = "", TrapAreaEffectOtherUser = "",
+        MaxPointEffect = "";
+    /// <summary>CEffectService::FUN_1411a49c0 of a NoticeMessage on the pet (m_nKind 0, SetActor): the kept effect's id, 0 when
+    /// it did not spawn.</summary>
+    public Func<Actor, string, int> SpawnEffect = (_, _) => 0;
+    /// <summary>CEffectService::FUN_1411a6060: a kept effect stopped.</summary>
+    public Action<int> StopEffect = _ => { };
+    /// <summary>The NoticeMessage's m_nKind (0) both taming effects spawn with.</summary>
+    public const int EffectKind = 0;
+
+    /// <summary>FUN_140291c10: the trap area effect of a grade (m_nGradeFx).</summary>
+    public string TrapAreaEffect(int gradeFx) => gradeFx switch
+    {
+        1 => TrapAreaEffectEasy,
+        2 => TrapAreaEffectNormal,
+        3 => TrapAreaEffectHard,
+        _ => "",
+    };
+
+    /// <summary>
+    /// CPet::UpdateTamingEffects, which CPet::vfunc_53 (@0x140b0fb90) runs every frame. Its inputs (the taming point, the
+    /// tamer, the owner, the grade and the local player) only change at a <see cref="SetKind"/> / <see cref="SetTamingPoint"/>
+    /// or when the local player arrives or changes, so the field runs it after each sync and on a local player change.
+    /// <list type="bullet">
+    /// <item>At TamingPetMaxPoint with no max effect: PetTamingMaxPointEffect on the pet, only when the local player is the
+    /// tamer. Below the maximum the max effect stops.</item>
+    /// <item>An owned pet or a pet with no tamer (Kind 0) loses its trap area effect. A wild pet with a tamer and none gets one:
+    /// its grade's PetTrapAreaEffect* for the local tamer, PetTrapAreaEffectOtherUser (empty in both data sets) for anyone
+    /// else. The name is chosen at the spawn only; a later tamer change keeps the effect.</item>
+    /// </list>
+    /// An empty name spawns nothing (0), as an effect that does not load.
+    /// </summary>
+    public void UpdateTamingEffects(Actor a)
+    {
+        if (a == null) return;
+        int self = SelfObjectId();
+        if (a.Point == MaxPoint)
+        {
+            if (a.FxMax == 0 && self != 0 && self == a.Kind) a.FxMax = Spawn(a, MaxPointEffect);
+        }
+        else if (a.FxMax != 0)
+        {
+            StopEffect(a.FxMax);
+            a.FxMax = 0;
+        }
+        if (a.OwnerId != 0 || a.Kind == 0)
+        {
+            if (a.FxOther != 0)
+            {
+                StopEffect(a.FxOther);
+                a.FxOther = 0;
+            }
+        }
+        else if (a.FxOther == 0 && self != 0)
+            a.FxOther = Spawn(a, a.Kind == self ? TrapAreaEffect(a.GradeFx) : TrapAreaEffectOtherUser);
+    }
+
+    /// <summary>CPet's teardown (petactor.cpp:235-238): both kept taming effects stop.</summary>
+    public void StopTamingEffects(Actor a)
+    {
+        if (a == null) return;
+        if (a.FxOther != 0) StopEffect(a.FxOther);
+        if (a.FxMax != 0) StopEffect(a.FxMax);
+        a.FxOther = a.FxMax = 0;
+    }
+
+    int Spawn(Actor a, string name) => string.IsNullOrEmpty(name) ? 0 : SpawnEffect(a, name);
 
     // ---- the frame (UIHudEntity::vfunc_15, uihudentity.cpp @0x140f49950) ----------------------------------------------
 

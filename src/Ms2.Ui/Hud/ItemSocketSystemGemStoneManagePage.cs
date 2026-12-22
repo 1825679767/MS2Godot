@@ -276,6 +276,7 @@ public sealed class GemStoneManagePage : ItemSocketSystemPage
         var box = MessageBoxQueue.CreateWithCallback(msg, 1, (button, _) => OnPutOnAnswer(button, gemUid, target));
         box.Args.Add(gemUid.ToString(CultureInfo.InvariantCulture));
         box.Args.Add(target.ToString(CultureInfo.InvariantCulture));
+        box.EnterAllowed = false;   // FUN_141a024a0(0), itemsocketsystemutil.cpp:1186
         Owner.ShowBox(box);
         return true;
     }
@@ -338,6 +339,7 @@ public sealed class GemStoneManagePage : ItemSocketSystemPage
         box.Callback = (button, _) => OnPutOffAnswer(button, slot, lacking);
         box.Args.Add(slot.ToString(CultureInfo.InvariantCulture));
         box.Args.Add(lack ? "1" : "0");
+        box.EnterAllowed = false;   // FUN_141a024a0(0) for both box types, itemsocketsystempagesbase.cpp:1234
         Owner.ShowBox(box);
     }
 

@@ -28,6 +28,10 @@ public class PoolThreadEngineCallTests
             "OnPool, PredecodeHitSounds' attack materials read ahead (SkillDamageTable.AttackMaterials, Ms2.Ui, its load under " +
             "the table's lock), no engine; skipped once _ExitTree sets poolClosed; the warning goes through EngineCalls and the " +
             "result goes to the main thread (its queue, drained in _Process)"),
+        new("audio/FieldAudio.cs", "MusicLongPause.Measure(ready ?? lib.ResolveSegment(seg))", null,
+            "MeasurePause, whether one music segment is a long pause: the bank payload read (SoundClip.Mp3, a file read), " +
+            "MpegStream, MpegStreamCursor and MpegDecoder are Ms2.Audio (no engine); the warning goes through EngineCalls, the " +
+            "answer goes into the music state's concurrent map"),
         new("audio/FieldAudio.cs", "Task.Run(PredecodeWork)", null,
             "PredecodeEvents' one reader of the sounds read ahead (PredecodeWork, PredecodeList, PredecodeOne; it stops once " +
             "_ExitTree sets poolClosed): the lists it runs (the effect files' EffectTable.SoundEvents, the file read and parse " +

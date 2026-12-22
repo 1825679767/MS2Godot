@@ -270,10 +270,7 @@ public static class CastGate
     /// not in the bag.</summary>
     public static int GlideItemId(SlotWorld w, long itemUid)
     {
-        if (itemUid == 0) return 0;
-        foreach (var item in w.Inventory)
-            if (item.Uid == itemUid) return w.ItemData(item.Id)?.GlideItemId ?? 0;
-        return 0;
+        return SkillSlotState.FindByUid(w, itemUid) is { } item ? w.ItemData(item.Id)?.GlideItemId ?? 0 : 0;
     }
 
     /// <summary>
@@ -426,7 +423,7 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
     }
 
     /// <summary>Unk_Inventory::FindItemByUid (inventory.cpp:561): 0 finds nothing.</summary>
-    static EquipItem FindByUid(SlotWorld w, long uid)
+    internal static EquipItem FindByUid(SlotWorld w, long uid)
     {
         if (uid == 0) return null;
         if (w.Inventory is IList<EquipItem> list)

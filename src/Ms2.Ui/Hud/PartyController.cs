@@ -229,6 +229,7 @@ public sealed class PartyController : UiController
     {
         if (!Party.IsInParty || Host?.Entity == null) return;
         foreach (var m in Party.Members) UpdateMember(m, 0xa0);
+        RefreshVote();
     }
 
     /// <summary>AddMember @0x141a752a0 (:456).</summary>
@@ -273,7 +274,7 @@ public sealed class PartyController : UiController
         var o = new Dictionary<string, object>();
         if ((flags & 8) != 0) o["level"] = (int)u.Level;
         if ((flags & 4) != 0) o["job"] = u.Job;
-        if ((flags & 0x20) != 0) o["name"] = Ms2.Formats.Options.StreamerMode.PlayerName(u.Name, u.CharacterId == SelfCharacterId, sm);
+        if ((flags & 0x20) != 0) o["name"] = ShownName(u.Name, u.CharacterId == SelfCharacterId);
         if ((flags & 2) != 0)
         {
             o["hp"] = u.Hp;
@@ -405,7 +406,7 @@ public sealed class PartyController : UiController
         }
         Host.SetVisible(page, true);
         var at = page as Avm2.Flash.AsDisplayObject;
-        if (Host.FindNamed("m_title", at) is { } title) Host.Set(title, "htmlText", VoteTitle(Model.Tables, v, ServerNow()));
+        if (Host.FindNamed("m_title", at) is { } title) Host.Set(title, "htmlText", VoteTitle(Model.Tables, v, ServerNow(), ShownName(v.Name, v.Target == SelfCharacterId)));
         if (Host.FindNamed("m_yesCount", at) is { } yes) Host.Set(yes, "text", Id(v.Yes.Count));
         if (Host.FindNamed("m_noCount", at) is { } no) Host.Set(no, "text", Id(v.No.Count));
         bool voted = v.HasVoted(SelfCharacterId);
@@ -414,11 +415,12 @@ public sealed class PartyController : UiController
     }
 
     /// <summary>PartyVoteKickUserCli::vfunc_4 @0x140a89a00: s_party_vote_title_kick_user of the target's name, the reason
-    /// (the votes the kick needs) and the time left (GetRemainingTimeText @0x140a89720); "" for the other votes (the base).</summary>
-    public static string VoteTitle(GameTables tables, PartyVote v, long serverNow)
+    /// (the votes the kick needs) and the time left (GetRemainingTimeText @0x140a89720); "" for the other votes (the base).
+    /// <paramref name="shownName"/> is the target's streamer mode label, null for the name.</summary>
+    public static string VoteTitle(GameTables tables, PartyVote v, long serverNow, string shownName = null)
     {
         if (v.Kind != PartyVote.KickUser) return "";
-        return Format(tables.Common("s_party_vote_title_kick_user") ?? "", v.Name, (int)v.Reason, RemainingTimeText(tables, v.Expires, serverNow));
+        return Format(tables.Common("s_party_vote_title_kick_user") ?? "", shownName ?? v.Name, (int)v.Reason, RemainingTimeText(tables, v.Expires, serverNow));
     }
 
     /// <summary>GetRemainingTimeText @0x140a89720: the end (no earlier than now) less now, as FormatMinutesSeconds

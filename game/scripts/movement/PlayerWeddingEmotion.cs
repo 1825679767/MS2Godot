@@ -27,6 +27,7 @@ public partial class Player
     {
         if (DeadFlag) return;
         if (State == MoveState.WeddingEmotion && !data.Force) return;
+        CancelSkillSequence();                              // the vfunc_59 leaves StateSkill (State::vfunc_5): the own cast ends
         Enter(MoveState.WeddingEmotion);
         if (!data.KeepHeldItem) HeldStateEntered?.Invoke(HeldItemState.TriggerEmotion);
         weddingEmotionTail = Ms2.Net.Packets.StateSync.WeddingEmotionTail(

@@ -49,7 +49,7 @@ NAMES_OK = {
     "MS2_TTS", "MS2_TTS_NOTICES", "MS2_TTS_CHAT", "MS2_TTS_VOICE", "MS2_TTS_RATE",
     "MS2_READABLE_FONT", "MS2_TEXT_SIZE", "MS2_REDUCE_FLASHING", "MS2_REDUCE_UI_MOTION", "MS2_SCREEN_READER",
     "MS2_DISCORD_PRESENCE", "MS2_DISCORD_HIDE_MAP", "MS2_DISCORD_APP_ID", "MS2_DISCORD_LARGE_IMAGE",
-    "MS2_FRAME_LIMIT", "MS2_BG_FRAME_LIMIT_ON", "MS2_BG_FRAME_LIMIT", "MS2_BG_VOLUME", "MS2_COMBAT_VOLUME", "MS2_NIGHT_MODE", "MS2_OTHER_VOLUME",
+    "MS2_FRAME_LIMIT", "MS2_BG_FRAME_LIMIT_ON", "MS2_BG_FRAME_LIMIT", "MS2_BG_VOLUME", "MS2_COMBAT_VOLUME", "MS2_NIGHT_MODE", "MS2_MUSIC_SHORT_PAUSE", "MS2_OTHER_VOLUME",
     "MS2_UI_SCALE", "MS2_CAMERA_FOV", "MS2_CAMERA_ZOOM_MAX", "MS2_CAMERA_SMOOTH_COLLISION", "MS2_CAMERA_SMOOTH_FOLLOW", "MS2_CAMERA_ZOOM_NO_STOP", "MS2_CAMERA_MOUSE_SENSITIVITY", "MS2_CAMERA_MOUSE_INVERT_Y", "MS2_CAMERA_PAD_SENSITIVITY", "MS2_CAMERA_PAD_INVERT_Y", "MS2_PAD_DEAD_ZONE", "MS2_PAD_RUMBLE_STRENGTH", "MS2_HUD_MAX_ASPECT",
     "MS2_VIEW_DISTANCE",
     "MS2_PARTY_EFFECT_OPACITY", "MS2_OTHER_EFFECT_OPACITY", "MS2_PARTY_SUPPORT_ZONES",
@@ -166,12 +166,12 @@ def check_repo(repo):
         for n, v in off.items():
             if v.strip() != "null":
                 finds.append(("game/scripts/TestHooks.cs", 0, f"{cls}.{n} is not null in the #else list (the release export would keep its name)"))
-    presets = os.path.join(game, "export_presets.cfg")
-    text = open(presets, encoding="utf-8").read()
-    ef = re.findall(r'(?m)^exclude_filter="([^"]*)"', text)
-    nump = len(re.findall(r"(?m)^\[preset\.\d+\]$", text))
-    if nump == 0 or len(ef) != nump or any("tests/*" not in [x.strip() for x in e.split(",")] for e in ef):
-        finds.append(("game/export_presets.cfg", 0, "every export preset must list tests/* in its exclude_filter"))
+    for name in ("game/export_presets.cfg", "tools/release/android-preset.cfg"):
+        text = open(os.path.join(os.path.dirname(os.path.abspath(game)), name), encoding="utf-8").read()
+        ef = re.findall(r'(?m)^exclude_filter="([^"]*)"', text)
+        nump = len(re.findall(r"(?m)^\[preset\.\d+\]$", text))
+        if nump == 0 or len(ef) != nump or any("tests/*" not in [x.strip() for x in e.split(",")] for e in ef):
+            finds.append((name, 0, "every export preset must list tests/* in its exclude_filter"))
     proj = open(os.path.join(game, "MS2Godot.csproj"), encoding="utf-8").read()
     if not re.search(r"""Condition="'\$\(Configuration\)' == 'ExportRelease'[^"]*"\s*>\s*<Compile Remove="tests/\*\*"\s*/>""", proj):
         finds.append(("game/MS2Godot.csproj", 0, 'ExportRelease must drop game/tests: <Compile Remove="tests/**" />'))

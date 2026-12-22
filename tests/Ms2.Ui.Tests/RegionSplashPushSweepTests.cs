@@ -143,7 +143,7 @@ public class RegionSplashPushSweepTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { unreadable++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { unreadable++; continue; }
             maps++;
             bool any = false;
             foreach (var e in map.Entities)

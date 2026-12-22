@@ -30,8 +30,7 @@ public partial class HudScene
     {
         if (timeRunBoard != null) return timeRunBoard;
         Ms2Godot.Net.LiveQuestState state = null;
-        Ms2Godot.Net.LiveQuestState State() => state ??= new Ms2Godot.Net.LiveQuestState(live.Quests, TimeRunQuestTable(), live.GameSession, live.CharacterId,
-            PlayerLevel, live.FieldId, null) { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job };
+        Ms2Godot.Net.LiveQuestState State() => state ??= live.QuestStartState(assets.Packs, TimeRunQuestTable());
         return timeRunBoard = new TimeRunBoard
         {
             Event = () => live.TimeRuns.Current,
@@ -90,8 +89,7 @@ public partial class HudScene
         WatchTimeRun();
         if (timeRunMovie != null) { timeRunMovie.Host.Unload(); timeRunMovie.QueueFree(); timeRunMovie = null; }
         var table = TimeRunQuestTable();
-        var state = new Ms2Godot.Net.LiveQuestState(live.Quests, table, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job };
+        var state = live.QuestStartState(assets.Packs, table);
         var c = new TimeRunEventDialogController(TimeRunBoardOf(live)) { Table = table, State = state };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

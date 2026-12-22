@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -177,6 +179,85 @@ public class UpdateCheckTests
         {
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
+    }
+
+    /// <summary>A releases feed as the API pages it: newest first, <c>per_page</c> releases from <c>page</c>.</summary>
+    sealed class PagedFeed : HttpMessageHandler
+    {
+        public readonly List<string> Tags = new();
+        public readonly List<string> Asked = new();
+        /// <summary>The status of a page (from 1); null is OK.</summary>
+        public Func<int, HttpStatusCode?> StatusOf = _ => null;
+        /// <summary>Releases left out of their page, which is so many shorter.</summary>
+        public readonly HashSet<string> Withheld = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked.Add(request.RequestUri!.PathAndQuery);
+            var query = request.RequestUri.Query.TrimStart('?').Split('&').Select(p => p.Split('=')).ToDictionary(p => p[0], p => int.Parse(p[1]));
+            int per = query["per_page"], page = query.GetValueOrDefault("page", 1);
+            if (StatusOf(page) is { } status) return Task.FromResult(new HttpResponseMessage(status));
+            var newest = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+            var items = Tags.Select((tag, i) => (tag, json: $"{{\"tag_name\":\"{tag}\",\"draft\":false,\"published_at\":\"{newest.AddHours(-i):yyyy-MM-ddTHH:mm:ssZ}\","
+                + $"\"html_url\":\"https://github.com/org/repo/releases/tag/{tag}\"}}")).Skip((page - 1) * per).Take(per).Where(r => !Withheld.Contains(r.tag)).Select(r => r.json);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[" + string.Join(",", items) + "]", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    [TestCase(0, 1)]
+    [TestCase(9, 1)]
+    [TestCase(10, 2)]
+    [TestCase(37, 4)]
+    public async Task NewestClientReleaseIsFoundBehindEngineReleases(int engineReleases, int requests)
+    {
+        var feed = new PagedFeed();
+        for (int i = 0; i < engineReleases; i++) feed.Tags.Add($"engine-4.8-ms2.{engineReleases - i}");
+        feed.Tags.Add("client-abcdef123");
+        for (int i = 0; i < 25; i++) feed.Tags.Add($"client-{i:x9}");
+        using var client = new HttpClient(feed);
+        var (latest, ok) = await UpdateCheck.FetchAsync(UpdateCheck.ReleasesApiUrl("org/repo"), client, "org/repo");
+        Assert.That(latest?.Tag, Is.EqualTo("client-abcdef123"));
+        Assert.That(ok, Is.True);
+        Assert.That(feed.Asked, Has.Count.EqualTo(requests), string.Join(" ", feed.Asked));
+    }
+
+    [Test]
+    public async Task AShortPageDoesNotEndTheSearch()
+    {
+        var feed = new PagedFeed();
+        for (int i = 0; i < UpdateCheck.ReleasesPerPage; i++) feed.Tags.Add($"engine-{i}");
+        feed.Tags.Add("client-abcdef123");
+        feed.Withheld.Add("engine-3");
+        using var client = new HttpClient(feed);
+        var (latest, ok) = await UpdateCheck.FetchAsync(UpdateCheck.ReleasesApiUrl("org/repo"), client, "org/repo");
+        Assert.That(latest?.Tag, Is.EqualTo("client-abcdef123"));
+        Assert.That(ok, Is.True);
+        Assert.That(feed.Asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task FeedWithoutClientReleasesEndsTheCheck()
+    {
+        var feed = new PagedFeed();
+        using var client = new HttpClient(feed);
+        string url = UpdateCheck.ReleasesApiUrl("org/repo");
+        // the feed ends at its first empty page
+        for (int i = 0; i < 12; i++) feed.Tags.Add($"engine-{i}");
+        Assert.That(await UpdateCheck.FetchAsync(url, client, "org/repo"), Is.EqualTo(((UpdateNotice?)null, true)));
+        Assert.That(feed.Asked, Has.Count.EqualTo(3));
+        // a feed that goes on: a bounded number of requests
+        for (int i = 0; i < 500; i++) feed.Tags.Add($"satori-{i}");
+        feed.Asked.Clear();
+        Assert.That(await UpdateCheck.FetchAsync(url, client, "org/repo"), Is.EqualTo(((UpdateNotice?)null, true)));
+        Assert.That(feed.Asked, Has.Count.EqualTo(UpdateCheck.MaxPages));
+        // a later page rate limited is recorded like a first one, one that fails is asked again at the next start
+        feed.StatusOf = page => page == 2 ? HttpStatusCode.Forbidden : null;
+        Assert.That(await UpdateCheck.FetchAsync(url, client, "org/repo"), Is.EqualTo(((UpdateNotice?)null, true)));
+        feed.StatusOf = page => page == 2 ? HttpStatusCode.BadGateway : null;
+        Assert.That(await UpdateCheck.FetchAsync(url, client, "org/repo"), Is.EqualTo(((UpdateNotice?)null, false)));
     }
 
     [Test]

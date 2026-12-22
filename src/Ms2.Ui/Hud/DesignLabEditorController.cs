@@ -11,6 +11,9 @@ namespace Ms2.Ui.Hud;
 /// server's script errors; the content area holds the script, up to 65535 UTF-8 bytes (the u16 length of the Ugd string), with
 /// the byte count under it; the send button is Save. Two buttons of the movie's own class are added: Open file (the .lua file
 /// route, kept as the fallback: the file's text is put in the box) and Run.
+/// <para>The box shows the held project's text of <see cref="LabScripts"/>, which keeps one for each project: a load of another
+/// project changes the box with the title. When the server holds a script this client has not seen, the errors box says so, and a
+/// Save over it asks first; a Save with nothing changed sends nothing.</para>
 /// <para>Save stores the script in the held project through the console's save (Ugd 0x21 with the project's id and name); Run
 /// sends it through the console's script path (Ugd 0x1e, as the console's Play sends a file). A script over the limit is never
 /// sent. The server's script errors and stops come as notices ("[lab] line N: ...", "[lab] error: ...", "[lab] script stopped");
@@ -30,8 +33,10 @@ public sealed class DesignLabEditorController : UiController
     /// <summary>The error lines the box keeps (the newest).</summary>
     public const int MaxErrors = 4;
 
-    /// <summary>The held project's name, empty when none (the console's).</summary>
-    public Func<string> Project = () => "";
+    /// <summary>The script texts and the held project, shared with the console (the host's, one for the session).</summary>
+    public LabScripts Scripts = new();
+    /// <summary>The confirm box of the client (a host stand-in): asks, then answers true for OK. Without a host it answers Cancel.</summary>
+    public Action<string, Action<bool>> Confirm = (_, answer) => answer(false);
     /// <summary>Saves a script into the held project (the console's <see cref="GameMakerMainDialogController.SaveScript"/>).</summary>
     public Func<byte[], bool> SaveScript = _ => false;
     /// <summary>Runs a script (the console's <see cref="GameMakerMainDialogController.RunScript"/>).</summary>
@@ -42,14 +47,12 @@ public sealed class DesignLabEditorController : UiController
     public Func<string, byte[]> ReadFile = _ => null;
     /// <summary>Shows a system chat line.</summary>
     public Action<string> SystemMessage = _ => { };
-    /// <summary>The script text the editor opens with (the host keeps the last one of the session: the server sends no script back).</summary>
-    public string Initial = "";
-    /// <summary>The script text after each change of it (the host keeps it for the next open).</summary>
-    public Action<string> Keep = _ => { };
-
     readonly List<string> errors = new();
-    object errorBox, limit;
+    object errorBox, limit, head;
     int bytes;
+    long held;             // the project the box shows (0: none)
+    string given = "";     // the text the box was given, and how the field reads it back: a field that changes a character
+    string shown = "";     // on its own has not been typed in
 
     /// <summary>The script's size in UTF-8 bytes (with line ends as one '\n').</summary>
     public int Bytes => bytes;
@@ -63,8 +66,37 @@ public sealed class DesignLabEditorController : UiController
         base.OnLoadComplete();
         errors.Clear();
         Build();
-        SetText(Initial ?? "");
+        held = Scripts.HeldId;
+        ShowProject();
+        SetText(Scripts.Text);
         ShowErrors();
+        Scripts.Changed += OnScriptsChanged;
+    }
+
+    protected internal override void OnUnload()
+    {
+        Scripts.Changed -= OnScriptsChanged;
+        base.OnUnload();
+    }
+
+    /// <summary>Another project is held, or the held one's script became known or changed: the title, the box and the line about it follow.</summary>
+    void OnScriptsChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (held != Scripts.HeldId)
+        {
+            held = Scripts.HeldId;
+            errors.Clear();   // they were the other project's script's
+        }
+        ShowProject();
+        if (Scripts.Text != given) SetText(Scripts.Text);
+        ShowErrors();
+    }
+
+    void ShowProject()
+    {
+        string name = Scripts.HeldName;
+        if (head != null) Host.Set(head, "text", GameMakerText.EditorTitle(name.Length > 0 ? name : "-"));
     }
 
     object New(string cls)
@@ -93,7 +125,8 @@ public sealed class DesignLabEditorController : UiController
     void Build()
     {
         var entity = Host.Entity;
-        object head = null, contentHead = null, countHead = null;
+        object contentHead = null, countHead = null;
+        head = null;
         var rowHeads = new List<object>();
         for (int i = 0, n = Rt.ToInt32(Host.Get(entity, "numChildren")); i < n; i++)
         {
@@ -105,8 +138,6 @@ public sealed class DesignLabEditorController : UiController
             else if (x < 60 && y > 130) contentHead = ch; // the content's head (y 142)
             else if (x < 60) rowHeads.Add(ch);           // the receiver and title heads (y 62, 98)
         }
-        string project = Project() ?? "";
-        if (head != null) Host.Set(head, "text", GameMakerText.EditorTitle(project.Length > 0 ? project : "-"));
         if (contentHead != null) Host.Set(contentHead, "text", GameMakerText.Editor);
         foreach (var h in rowHeads) Hide(h);
         Hide(countHead);
@@ -168,30 +199,56 @@ public sealed class DesignLabEditorController : UiController
 
     void SetText(string text)
     {
-        if (Field() is { } field) Host.Set(field, "text", text);
+        if (Field() is not { } field) return;
+        Host.Set(field, "text", text);
+        given = text;
+        shown = Text();
         OnChange();
     }
 
+    /// <summary>Puts another text in the box as the player's own change (a picked file).</summary>
+    void Put(string text)
+    {
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        Scripts.Type(text);
+        SetText(text);
+    }
+
+    /// <summary>The box's text goes to the held project's (the text it was given counts as itself, however the field reads it back).</summary>
     void OnChange()
     {
         string t = Text();
+        if (t == shown) t = given;
+        else given = shown = t;
+        Scripts.Type(t);
         bytes = Encoding.UTF8.GetByteCount(t);
         if (limit != null) Host.Set(limit, "text", GameMakerText.Bytes(bytes, MaxBytes));
-        Keep(t);
     }
 
     byte[] Script()
     {
         OnChange();
         if (bytes > MaxBytes) { SystemMessage(GameMakerText.TooLarge(MaxBytes)); return null; }
-        return Encoding.UTF8.GetBytes(Text());
+        return Encoding.UTF8.GetBytes(given);
     }
 
     void Save()
     {
         if (Script() is not { } s) return;
-        if ((Project() ?? "").Length == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return; }
-        if (SaveScript(s)) { errors.Clear(); ShowErrors(); }
+        long id = Scripts.HeldId;
+        if (id == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return; }
+        if (!Scripts.Unsaved) { SystemMessage(GameMakerText.EditorNothingChanged); return; }
+        if (Scripts.SaveQuestion is not { } ask) { Send(s); return; }
+        Confirm(ask, yes =>
+        {
+            // the project the question named, or nothing
+            if (yes && !IsClosed && Host?.Entity != null && Scripts.HeldId == id) Send(s);
+        });
+    }
+
+    void Send(byte[] script)
+    {
+        if (SaveScript(script)) { errors.Clear(); ShowErrors(); }
     }
 
     void Run()
@@ -208,11 +265,9 @@ public sealed class DesignLabEditorController : UiController
         {
             if (f is not { } v || IsClosed || Host?.Entity == null) return;
             if (ReadFile(v.Path) is not { } raw) { SystemMessage(GameMakerMainDialogController.UnreadableText); return; }
-            int skip = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF ? 3 : 0;
-            int end = Array.IndexOf(raw, (byte)0, skip);
-            int len = (end >= 0 ? end : raw.Length) - skip;
-            if (len > MaxBytes) { SystemMessage(GameMakerText.TooLarge(MaxBytes)); return; }
-            SetText(Encoding.UTF8.GetString(raw, skip, len));
+            var script = GameMakerMainDialogController.ScriptOf(raw);
+            if (script.Length > MaxBytes) { SystemMessage(GameMakerText.TooLarge(MaxBytes)); return; }
+            Put(Encoding.UTF8.GetString(script));
         });
     }
 
@@ -235,7 +290,7 @@ public sealed class DesignLabEditorController : UiController
     void ShowErrors()
     {
         if (errorBox == null || Host?.Entity == null) return;
-        Host.Set(errorBox, "text", errors.Count == 0 ? GameMakerText.NoErrors : GameMakerText.ErrorsHead + "\n" + string.Join("\n", errors));
+        Host.Set(errorBox, "text", errors.Count == 0 ? Scripts.Status ?? GameMakerText.NoErrors : GameMakerText.ErrorsHead + "\n" + string.Join("\n", errors));
     }
 
     public override bool OnCallback(string name, object[] args)

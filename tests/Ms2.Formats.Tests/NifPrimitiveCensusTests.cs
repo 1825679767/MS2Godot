@@ -176,7 +176,7 @@ public class NifPrimitiveCensusTests
         {
             var field = x["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, field); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, field, out map)) { continue; }
             foreach (var e in map.Entities)
             {
                 // the model the field draws is the NifAsset (FieldBuilder, FieldCollision.NifLlid); the editor proxies

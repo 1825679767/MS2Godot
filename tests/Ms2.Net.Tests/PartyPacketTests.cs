@@ -82,6 +82,23 @@ public class PartyPacketTests {
     }
 
     [Test]
+    public void TheOwnLeadsChangeIsToldWhenItGoesOrComes() {
+        // OnPartyLeaderChange (partymanager.cpp:1092): CheckPlayState when the own character was the leader or is the new one
+        const long self = 11;
+        var book = new PartyBook();
+        var log = new List<string>();
+        book.ChiefChanged += (_, n) => log.Add("chief " + n?.User.Name);
+        book.OwnLeadChanged += () => log.Add("own");
+        PartyInfoMember M(long id, string name) => new(false, User(id, name));
+        book.Apply(new PartyInfo(false, 1, self, new[] { M(self, "Me"), M(12, "B"), M(13, "C") }, false, 0), self, false);
+        book.Apply(new PartyLeaderChange(self), self, true);                     // already the leader: nothing
+        book.Apply(new PartyLeaderChange(12), self, true);
+        book.Apply(new PartyLeaderChange(13), self, true);                       // between two others
+        book.Apply(new PartyLeaderChange(self), self, true);
+        Assert.That(log, Is.EqualTo(new[] { "chief B", "own", "chief C", "chief Me", "own" }));
+    }
+
+    [Test]
     public void TheInviteReadsAndIsKeptForItsAnswer() {
         // OnPartyInvite (partymanager.cpp:968): partyName, then partyKind; the Maple2 server's PartyPacket.Invite (mode 11)
         var invite = (PartyInvite) Read(Body(w => { w.WriteByte(0xb); w.WriteUnicodeString("Inviter"); w.WriteInt(77); }));

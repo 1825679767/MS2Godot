@@ -48,7 +48,8 @@ public class PartySearchDialogTests
         public readonly List<MessageBoxData> Boxes = new();
         public uint Now = 10_000;
         public int RegisterOpens;
-        public Env() { Book.Send = Sent.Add; }
+        public readonly List<string> Sounds = new();
+        public Env() { Book.Send = Sent.Add; Book.PlaySound = Sounds.Add; }
     }
 
     static PartySearchDialogController Search(Env e, Action<PartySearchDialogController> setup = null)
@@ -205,10 +206,12 @@ public class PartySearchDialogTests
         Assert.That(e.Notices, Is.EqualTo(new[] { 0xb35, 0xb34, 0xb38 }));
         c.OnCallback("onClickWhisper", new object[] { "Lead" });
         Assert.That(whispers, Is.EqualTo(new[] { "Lead" }));
+        Assert.That(e.Sounds, Is.Empty, "a refused join or invite is silent");
 
         c.OnCallback("onClickPartyJoin", new object[] { "5" });
         c.OnCallback("onClickPartyInvite", new object[] { "Lead" });
         Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new PartyRecruitJoinRequest(9, "Lead", 5), new PartyInviteRequest("Lead") }));
+        Assert.That(e.Sounds, Is.EqualTo(new[] { PartyBook.InviteSound, PartyBook.InviteSound }), "one each (partymanager.cpp:770, :787)");
 
         // with an own listing the join asks first; yes joins
         e.Book.Apply(new PartyRecruitRegistered(Recruit(77, "Me", 12)));

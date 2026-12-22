@@ -189,6 +189,33 @@ public class TriggerEditorDialogTests
         Assert.That((int)Rt.ToNumber(r.Host.Get(reportDp, "length")), Is.EqualTo(1));
     }
 
+    /// <summary>A negated condition ("!OnSwitchCube") goes into the movie and comes back out of its own save with the '!', and a
+    /// plain one stays plain: loading a script and saving it unchanged keeps its meaning.</summary>
+    [Test]
+    [GameData]
+    public void ANegatedConditionSurvivesTheMoviesOwnSave()
+    {
+        var r = new Rig();
+        r.Sent.Clear();
+        const string xml =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><ms2>" +
+            "<state name=\"Start\" posX=\"100\" posY=\"200\"><onEnter/>" +
+            "<condition name=\"!OnSwitchCube\" arg1=\"1002\" arg2=\"1\"><transition state=\"End\"/></condition>" +
+            "<condition name=\"OnSwitchCube\" arg1=\"1001\" arg2=\"2\"><transition state=\"End\"/></condition><onExit/></state>" +
+            "<state name=\"End\" posX=\"300\" posY=\"200\"><onEnter/><onExit/></state></ms2>";
+        Assert.That(r.C.LoadTriggerScript(xml), Is.True);
+        for (int i = 0; i < 10; i++) r.Host.Player.Tick();
+
+        r.Host.Invoke(r.Host.Child("m_btnSave"), "dispatchEvent",
+            r.Host.RT.Construct(r.Host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));   // the movie hands over its own state array
+        Assert.That(r.Boxes, Has.Count.EqualTo(1), r.Errs());
+        r.Boxes[0].Callback(0, r.Boxes[0]);
+        var save = r.Sent.OfType<TriggerSaveScriptRequest>().Single();
+        var names = System.Xml.Linq.XDocument.Parse(save.Xml).Descendants("condition").Select(e => (string)e.Attribute("name")).ToArray();
+        Assert.That(names, Is.EqualTo(new[] { "!OnSwitchCube", "OnSwitchCube" }));
+        Assert.That(r.C.Script.States.SelectMany(s => s.Transitions).Select(t => t.Condition.Name), Is.All.EqualTo("OnSwitchCube"), "the model keeps the bare name");
+    }
+
     [GameData]
     [Test]
     public void RollbackFoldHelpEscapeAndRemoveStateMatchClient()

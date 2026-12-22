@@ -60,6 +60,8 @@ public sealed class GuildHouseUpgradeDialogController : UiController
         if (upgradeButton != null) Host.Invoke(upgradeButton, "addEventListener", "buttonClick", Handler("guild house upgrade", OnUpgradeButtonClicked), false, 0, false);
         SetTabs();
         ShowHouse();
+        Book.HouseUpgradeRefresh -= ShowHouse;
+        Book.HouseUpgradeRefresh += ShowHouse;               // CGuildManager::FUN_1413c39e0 (guildmanager.cpp:2566)
     }
 
     Func<object[], object> Handler(string name, Action a) => _ => { Host.RT.Guard(name, a); return null; };
@@ -67,6 +69,7 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     /// <summary>vfunc_26 @0x140e398c0 clears m_themes; vfunc_67 @0x140e39900 drops the children.</summary>
     public override void Close()
     {
+        Book.HouseUpgradeRefresh -= ShowHouse;
         themes.Clear();
         tab = themeList = upgradeButton = null;
         base.Close();

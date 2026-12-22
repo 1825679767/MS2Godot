@@ -149,7 +149,7 @@ public class StreamerModeUiTests
         var selfObj = partyCtrl.MemberObject(selfMember, 0xa0);
         var otherObj = partyCtrl.MemberObject(otherMember, 0xa0);
         Assert.That(selfObj["name"], Is.EqualTo(StreamerMode.NeutralSelfLabel));
-        Assert.That(otherObj["name"], Is.EqualTo(StreamerMode.NeutralPlayerLabel));
+        Assert.That(otherObj["name"], Is.EqualTo(StreamerMode.NeutralPlayerLabel + " 1"), "each member has a label of their own, the same in every window");
         Assert.That(otherObj["chName"], Is.EqualTo(StreamerMode.HiddenChannelLabel));
 
         // 4) PartyInviteBox & GuildInviteBox mask inviter and guild name when streamerMode is true

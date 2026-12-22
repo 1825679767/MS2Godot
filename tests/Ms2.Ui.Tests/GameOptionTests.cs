@@ -601,7 +601,7 @@ public class GameOptionTests
         h.Set(sb, "position", 10000.0);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         double soundTabY = Rt.ToNumber(h.Get(soundTab, "y"));
-        foreach (var ctrl in new[] { "m_nightMode", "m_bgVolume" })
+        foreach (var ctrl in new[] { "m_nightMode", "m_musicShortPause", "m_bgVolume" })
         {
             var row = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
             Assert.That(Rt.IsNullish(row), Is.False, $"{ctrl} present on Sound");

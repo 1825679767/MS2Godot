@@ -18,6 +18,8 @@ allows:
     and the per-install UI code compiler (crossgen2/) is the one for the platform of the package;
   - every assembly and native library of the .NET folder is one the publish named in MS2Godot.deps.json, so the
     System.*/Microsoft.* name patterns cannot let in a file the build did not make;
+  - nothing is missing: the executable, the pack, our assemblies, the per-install UI code compiler with the libraries it
+    loads, every file MS2Godot.deps.json names and, with --repo, every entry the pack of that repository has (--predict);
   - no NVIDIA SDK file (nvsdk_ngx*, libnvidia-ngx*, nvngx_*): the DLSS SDK and its model libraries are never shipped,
     the player's own machine fetches them (docs/dlss-ray-reconstruction.md);
   - no CEF run-time file (libcef.so, chrome-sandbox, the .pak and V8 snapshot files...): the optional in-client web
@@ -112,6 +114,9 @@ OURS = ["MS2Godot.dll", "MS2Godot.deps.json", "MS2Godot.runtimeconfig.json", "Go
 # the deps file, and the runtime opens it beside those assemblies, which name it, so it is the one .NET file
 # MS2Godot.deps.json leaves out
 COMPOSITE = "MS2Godot.r2r.dll"
+# named in MS2Godot.deps.json and left out by the publish: the debugger's second copy of mscordaccore.dll, whose name
+# carries the build of the runtime
+DEPS_NOT_SHIPPED = {"linux": [], "windows": ["mscordaccore_amd64_amd64_*.dll"]}
 # NuGet packages our assemblies use (their licences are in THIRD-PARTY-NOTICES.txt); Microsoft.CodeAnalysis (Roslyn)
 # falls under FRAMEWORK below
 PACKAGES = ["Maple2.File.Parser.dll", "Maple2.File.IO.dll", "Maple2.File.Flat.dll", "Maple2.PacketLib.dll",
@@ -136,6 +141,11 @@ NATIVE = {
 CROSSGEN2 = {
     "linux": ["crossgen2", "libjitinterface_x64.so", "libclrjit_*_x64.so"],
     "windows": ["crossgen2.exe", "jitinterface_x64.dll", "clrjit_*_x64.dll", "Microsoft.DiaSymReader.Native.amd64.dll"],
+}
+# of those, what compiling for the player's own machine loads; the other JITs are for targets the game never asks for
+CROSSGEN2_NEED = {
+    "linux": ["crossgen2", "libjitinterface_x64.so", "libclrjit_unix_x64_x64.so"],
+    "windows": ["crossgen2.exe", "jitinterface_x64.dll", "clrjit_win_x64_x64.dll"],
 }
 # Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
 SHIPPED_FONTS = {"fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
@@ -356,7 +366,9 @@ def truetype(head):
     return 1 <= tables <= 64 and search == 16 * (1 << (tables.bit_length() - 1))
 
 
-def check(path, platform, package, tracked):
+def check(path, platform, package, tracked, expected=None):
+    """(findings, number of files) of an export folder or archive. tracked: the files of game/ (a pack entry must be one of
+    them); expected: the names of the entries the pack must hold (predict_pack)."""
     bad = []
     es = entries(path)
     data_dir = DATA_DIR[platform]
@@ -426,11 +438,11 @@ def check(path, platform, package, tracked):
             except ValueError:
                 bad.append(f"{e.path}: not JSON")
         if name == "MS2Godot.pck":
-            pck_bad, pck_has_font = check_pck(e, tracked)
+            pck_bad, pck_has_font = check_pck(e, tracked, expected)
             bad += pck_bad
             has_ofl_font |= pck_has_font
     exe = "MS2Godot.exe" if platform == "windows" else "MS2Godot.x86_64"
-    compiler = f"{data_dir}/crossgen2/" + ("crossgen2.exe" if platform == "windows" else "crossgen2")
+    need_named = []
     if deps is not None:
         named = deps_assets(deps)
         if named is None:
@@ -438,8 +450,10 @@ def check(path, platform, package, tracked):
         else:
             bad += [f"{p}: not named in MS2Godot.deps.json (not made by the publish)" for p in dotnet
                     if p[len(data_dir) + 1:] not in named and p[len(data_dir) + 1:] != COMPOSITE]
-    need = [exe, "MS2Godot.pck", f"{data_dir}/MS2Godot.dll", f"{data_dir}/MS2Godot.deps.json",
-            f"{data_dir}/GodotSharp.dll", compiler]
+            need_named = [f"{data_dir}/{n}" for n in sorted(named) if not match(n, DEPS_NOT_SHIPPED[platform])]
+    need = [exe, "MS2Godot.pck", *[f"{data_dir}/{n}" for n in OURS],
+            *[f"{data_dir}/crossgen2/{n}" for n in CROSSGEN2_NEED[platform]]]
+    need += [n for n in need_named if n not in need]
     if package:
         need += LICENCES + [f"{DENOISER_DIR}/{f}" for f in DENOISER_SETUP] + [f"{NIFXML_DIR}/{f}" for f in NIFXML_FILES]
     webview = [f"{WEBVIEW_DIR}/{f}" for f in WEBVIEW]
@@ -518,7 +532,12 @@ def pack_entry_finding(name, head, body, tracked):
     return None
 
 
-def check_pck(e, tracked):
+def pack_name(name):
+    """A pack entry's name without the export's own folder under .godot/exported/, which no repository file tells."""
+    return re.sub(r"^\.godot/exported/[^/]+/", f".godot/exported/{EXPORT_DIR_HASH}/", name)
+
+
+def check_pck(e, tracked, expected=None):
     data = e.data()
     try:
         files = pck_entries(data)
@@ -533,6 +552,11 @@ def check_pck(e, tracked):
         why = pack_entry_finding(name, head, lambda off=off, size=size: data[off:off + size], tracked)
         if why:
             bad.append(f"{e.path}:{name}: {why}")
+    if expected is not None:
+        have = {pack_name(name) for name, _, _ in files}
+        bad += [f"{e.path}:{n}: missing" for n in sorted(expected) if pack_name(n) not in have]
+    elif not any(name == "project.binary" for name, _, _ in files):
+        bad.append(f"{e.path}:project.binary: missing")
     print(f"  {e.path}: {len(files)} entries")
     return bad, has_font
 
@@ -548,7 +572,7 @@ IMPORT_EXT = {  # source extension -> the extension of the file Godot imports it
 SCENE_EXT = {".tscn": ".scn", ".scn": ".scn", ".tres": ".res", ".res": ".res"}   # exported as a binary resource, plus a .remap
 RAW_RESOURCE_EXT = (".gdshader", ".gdshaderinc", ".cs", ".gd")                   # stored as they are
 NO_PACK_FILES = ("project.godot", "export_presets.cfg", ".gdignore")             # settings Godot rewrites or never exports
-EXPORT_DIR_HASH = "0"   # the folder name under .godot/exported/ depends on the export; only the pattern is checked
+EXPORT_DIR_HASH = "0"   # stands for the folder name under .godot/exported/, which depends on the export (pack_name)
 
 
 def preset_filters(presets_text, platform):
@@ -639,15 +663,20 @@ def predict_pack(tracked, presets_text, platform, read):
     return [(n, h, b) for n, (h, b) in sorted(out.items())]
 
 
-def predict_check(repo, platform):
-    """(findings, number of predicted pack entries, number of tracked game files) of the pack the repository would make."""
+def repo_pack(repo, platform):
+    """(the files tracked in the repository's game/, predict_pack of them)."""
     ls = subprocess.run(["git", "-C", repo, "ls-files", "-z", "--", "game"], capture_output=True, check=True)
     tracked = {p[len("game/"):] for p in ls.stdout.decode("utf-8").split("\0") if p}
 
     def read(p):
         with open(os.path.join(repo, "game", p), "rb") as fh:
             return fh.read()
-    pack = predict_pack(tracked, read("export_presets.cfg").decode("utf-8"), platform, read)
+    return tracked, predict_pack(tracked, read("export_presets.cfg").decode("utf-8"), platform, read)
+
+
+def predict_check(repo, platform):
+    """(findings, number of predicted pack entries, number of tracked game files) of the pack the repository would make."""
+    tracked, pack = repo_pack(repo, platform)
     bad = []
     for name, head, body in pack:
         why = pack_entry_finding(name, head, lambda body=body: body, tracked)
@@ -660,7 +689,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--platform", required=True, choices=["linux", "windows"])
     ap.add_argument("--package", action="store_true", help="a release package: the licence files must be there")
-    ap.add_argument("--repo", help="the repository the build was made from: pack entries must be tracked in its game/")
+    ap.add_argument("--repo", help="the repository the build was made from: pack entries must be tracked in its game/, and none may be missing")
     ap.add_argument("--predict", action="store_true",
                     help="no export: predict the pack from the tracked game/ files and check that")
     ap.add_argument("paths", nargs="*")
@@ -675,13 +704,13 @@ def main():
         return 1 if bad else 0
     if not a.paths:
         ap.error("PATH required (or --predict)")
-    tracked = None
+    tracked, expected = None, None
     if a.repo:
-        ls = subprocess.run(["git", "-C", a.repo, "ls-files", "-z", "--", "game"], capture_output=True, check=True)
-        tracked = {p[len("game/"):] for p in ls.stdout.decode("utf-8").split("\0") if p}
+        tracked, pack = repo_pack(a.repo, a.platform)
+        expected = {name for name, _, _ in pack}
     rc = 0
     for p in a.paths:
-        bad, n = check(p, a.platform, a.package, tracked)
+        bad, n = check(p, a.platform, a.package, tracked, expected)
         for b in bad:
             print(f"FAIL {p}: {b}")
         print(f"package-check: {p}: {n} files, {'FAIL ' + str(len(bad)) if bad else 'OK'}")

@@ -192,7 +192,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             var chat = browser.Book.FindChat(GroupId);
             foreach (var (charId, pic) in pendingProfiles)
             {
-                string memberName = FindMemberNameById(chat, charId);
+                string memberName = ShownMember(FindMemberNameById(chat, charId));
                 string img = browser.ProfileImagePath(charId, pic);
                 Host.Invoke(Host.Entity, "updateProfile", memberName, img);
             }
@@ -200,6 +200,11 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         pendingProfiles.Clear();
         return true;
     }
+
+    /// <summary>The model whose streamer mode and labels this window uses: its own, or the browser's before it is loaded.</summary>
+    UiModel NameModel => Host?.Model ?? browser?.Host?.Model;
+    string ShownMember(string name) => NameModel is { } m ? m.StreamerNames.Label(name, name == browser.LocalName(), m.IsStreamerMode) : name ?? "";
+    string ShownGroup(string name) => NameModel is { } m ? m.StreamerNames.GroupLabel(name, m.IsStreamerMode) : name ?? "";
 
     static string FindMemberNameById(GroupChat chat, long characterId)
     {
@@ -438,7 +443,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
         bool isMe = browser.LocalName() == name;
         string frame = system ? "notify" : isMe ? "me" : "other";
-        string shownName = Ms2.Formats.Options.StreamerMode.PlayerName(name, isMe, sm);
+        string shownName = ShownMember(name);
         string shownMsg = Ms2.Formats.Options.StreamerMode.GroupMessage(msg, sm);
         string iconPath = "";
         if (!system && browser.Book.FindChat(GroupId)?.FindMemberByName(name) is { } sender)
@@ -470,9 +475,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (chat == null) return;
         if (Host?.Entity != null)
         {
-            bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
             Host.Invoke("setData", Host.Obj(("alpha", alpha), ("minimize", minimized ? 1 : 0), ("userlist", userList ? 1 : 0),
-                ("groupName", Ms2.Formats.Options.StreamerMode.ClubName(Name, sm)),
+                ("groupName", ShownGroup(Name)),
                 ("userCount", $"{chat.MemberCount}/{GroupChat.MaxMembers}")));
         }
         browser.RefreshWindowList();
@@ -502,12 +506,10 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (chat == null || Child("m_userList") is not { } list) return;
         if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
         Validate(list);
-        bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
-        string me = browser.LocalName();
         foreach (var m in chat.JoinedMembers.Concat(chat.OtherMembers))
             PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0),
                 ("iconPath", browser.ProfileImagePath(m.User.CharacterId, m.User.Picture)),
-                ("characterName", Ms2.Formats.Options.StreamerMode.PlayerName(m.Name, m.Name == me, sm)),
+                ("characterName", ShownMember(m.Name)),
                 ("levelAndJobName", ClientFormat.Format(browser.Common(0x20), m.User.Level, Model.Tables.JobName(m.User.Job)))));
         int count = ItemCount(list);
         Host.Set(list, "rowCount", (uint)(count > 8 ? 8 : count));
@@ -547,13 +549,13 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             case "onshowconfigdialog":
             {
                 var box = MessageBoxQueue.Create(0x15, "", this, EditTag);
-                box.Args.Add(Name);
+                box.Args.Add(ShownGroup(Name));
                 box.Append(alpha);
                 MessageBoxQueue.Show(box);
                 return false;
             }
             case "onleavegroupmessenger":
-                MessageBoxQueue.Show(MessageBoxQueue.Create(1, F(0x81b, Name), this, ExitTag));
+                MessageBoxQueue.Show(MessageBoxQueue.Create(1, F(0x81b, ShownGroup(Name)), this, ExitTag));
                 return false;
             case "onbuildscrollinglist": BuildUserList(); return false;
             case "eventtextinput": RemoveUnlistedLinks(); return true;
@@ -581,8 +583,9 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// of the chat, with the chat's log (newest line first, StripTags, ended before the line that would take it over 2000
     /// characters) as the report's history.
     /// </summary>
-    void OpenMemberPopupMenu(string name, float x, float y)
+    void OpenMemberPopupMenu(string shown, float x, float y)
     {
+        string name = NameModel is { } m ? m.StreamerNames.Real(shown, m.IsStreamerMode) : shown;
         if (browser.OpenMemberPopup == null || browser.LocalName() == name) return;
         var member = browser.Book.FindChat(GroupId)?.FindMemberByName(name);
         if (member == null) return;
@@ -674,6 +677,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
                 if (movieBox != null && !Rt.IsNullish(movieBox) && sender.Host.Get(movieBox, "m_textInput") is { } input && !Rt.IsNullish(input))
                 {
                     string name = Rt.ToString(sender.Host.Get(input, "text")) ?? "";
+                    // in streamer mode the box shows the label: left as it was drawn, the name stays; any other text is typed
+                    if (MessageBoxQueue.Current() is { Args.Count: > 0 } box && name == box.Args[0]) name = Name;
                     if (NameTaken(name)) return;
                     Name = name;
                 }

@@ -210,7 +210,7 @@ public class LivePortalTests
             var d = FieldData.FromEntry(packs, fd);
             if (d == null || string.IsNullOrEmpty(d.XBlock) || !seen.Add(d.XBlock)) continue;
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, d.XBlock); } catch { continue; }
+            if (!SweepMap.TryLoad(packs, flats, d.XBlock, out map)) { continue; }
             var ents = map.Entities.Where(x => x.HasMixin("Portal")).ToArray();
             if (ents.Length == 0) continue;
             maps++;

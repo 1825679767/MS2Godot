@@ -65,7 +65,13 @@ public class ItemSocketSystemDialogTests
             C.InInventory = Inventory.Contains;
             C.CountByTag = _ => TagCount;
             C.Meso = () => Mesos;
-            C.ShowBox = Boxes.Add;
+            // the put-on and take-off boxes call FUN_141a024a0(0) (itemsocketsystemutil.cpp:1186, itemsocketsystempagesbase.cpp:1234); the
+            // swap, transfer and unlock boxes come from the box factory without it, so Enter answers them
+            C.ShowBox = b =>
+            {
+                Boxes.Add(b);
+                Assert.That(b.EnterAllowed, Is.EqualTo(C.Page is not GemStoneManagePage), "Enter on box " + b.Type + ": " + b.Msg);
+            };
             C.NoticeText += Notices.Add;
             C.SelectTab(tab);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);

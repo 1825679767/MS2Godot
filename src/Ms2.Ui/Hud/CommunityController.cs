@@ -249,7 +249,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                     if (NearbyPlayers().FirstOrDefault(p => p.CharacterId == id) is { } p) who = p.Name;
                 }
                 // FUN_1418fd330(id) != 0, then FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm (:944): 1; a refusal 0
-                return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, who, Common, VisitNotice, Visit.Move, ShowBox) != null;
+                return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox) != null;
             }
             case "onbuddypopupmenu":
             {
@@ -266,8 +266,10 @@ public sealed class CommunityController : UiController, IMessageBoxListener
             {
                 if (!any) return true;
                 editingId = 0;
-                string who = Str(0), memo = Str(1);
+                string who = RealName(Str(0)), memo = Str(1);
                 long id = U64Arg(2);
+                // streamer mode draws no memo, so the edit starts empty: left empty it keeps the memo
+                if (memo.Length == 0 && IsStreamerMode) memo = (tab == 4 ? HomeBlocks.FindById(id)?.Memo : Book.FindById(id)?.Memo) ?? "";
                 if (Checker != null && Checker.CheckBuddyMemo(memo, out string message) != 0)
                 {
                     ShowBox(MessageBoxQueue.Create(0, message, this, $"{BanMemoFailTag},{unchecked((ulong)id)}"));
@@ -369,7 +371,8 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 break;
             case BuddyEventKind.MemoChanged:        // vfunc_buddy_11
                 if (tab == 3 && Book.FindById(id) is { Blocked: true } m)
-                    Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(id), m.Memo);
+                    Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(id),
+                        Ms2.Formats.Options.StreamerMode.MemoOrAddress(m.Memo, IsStreamerMode));
                 break;
         }
     }
@@ -547,7 +550,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         else state = Common(waiting ? 0x60b : 0x60d);
         var row = new Dictionary<string, object>
         {
-            ["charname"] = Ms2.Formats.Options.StreamerMode.PlayerName(b.Name, false, sm),
+            ["charname"] = ShownName(b.Name, false),
             ["buddysn"] = MailTexts.IdText(b.Id),
             ["imgpath"] = ProfileImagePath(b.CharacterId, b.ProfilePath),
             ["isWaiting"] = waiting ? 1 : 0,
@@ -577,7 +580,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         return new()
         {
             ["isPlayerInfo"] = true,
-            ["charname"] = Ms2.Formats.Options.StreamerMode.PlayerName(p.Name, false, sm),
+            ["charname"] = ShownName(p.Name, false),
             ["buddysn"] = MailTexts.IdText(p.CharacterId),
             ["isBuddy"] = Book.FindByAccount(p.CharacterId) is { IsFriend: true } ? 1 : 0,
             ["isParty"] = IsPartyMember(p.CharacterId) ? 1 : 0,

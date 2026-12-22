@@ -10,7 +10,27 @@ namespace Ms2.Ui.Hud;
 /// <param name="Target">The partner's id, the box's last argument.</param>
 /// <param name="Seconds">The box's timer (SetTimer), 0 for none.</param>
 /// <param name="CancelLabelId">The label string id of the waiting boxes' button (0x476), 0 for none.</param>
-public sealed record MicrogameBox(string Tag, string Text, string Name, int Value, long Target, int Seconds, int CancelLabelId);
+public sealed record MicrogameBox(string Tag, string Text, string Name, int Value, long Target, int Seconds, int CancelLabelId)
+{
+    /// <summary>
+    /// The box, not shown yet; <paramref name="answered"/> gets the button and <paramref name="cancelLabel"/> is the text of
+    /// <see cref="CancelLabelId"/>. None of these boxes is answered by Enter (FUN_141a024a0(0)): the requests and the waiting boxes
+    /// (microgamemanagercli.cpp:231, 252, 501, 521), the banner listeners' close question (uibannereventlistener.cpp:176, 268) and the
+    /// event windows' own (uirpseventdialog.cpp:246, uicoupledanceeventdialog.cpp:274).
+    /// </summary>
+    public MessageBoxData Create(Action<int> answered, string cancelLabel)
+    {
+        var box = MessageBoxQueue.CreateWithCallback(Text, 1, (button, _) => { answered(button); return true; });
+        box.SetButtonPreset(1);
+        box.Extra = Tag;
+        if (CancelLabelId != 0) box.Btn0 = cancelLabel ?? "";
+        if (Seconds > 0) box.SetTimer(Seconds, 1, MessageBoxData.Common(0x2b8));
+        box.NoInputBlock = true;
+        box.Modaless = true;
+        box.EnterAllowed = false;
+        return box;
+    }
+}
 
 /// <summary>
 /// The micro game manager of the client (microgamemanagercli.cpp: OnMicrogamePacket @0x140b73cc0 with the rock paper scissors switch

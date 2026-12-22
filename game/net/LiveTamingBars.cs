@@ -22,9 +22,9 @@ namespace Ms2Godot.Net;
 /// </summary>
 public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
 {
-    /// <summary>What the field gives for a pet's object id: its node, its Eff_UI anchor, its IsDead, its FUN_141670390 and its
-    /// FieldAddPet taming rank.</summary>
-    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, Func<bool> Dead, Func<float> Height, int TamingRank);
+    /// <summary>What the field gives for a pet's object id: its node, its Eff_UI anchor, its IsDead, its FUN_141670390, its
+    /// FieldAddPet taming rank and its FieldAddPet owner.</summary>
+    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, Func<bool> Dead, Func<float> Height, int TamingRank, int OwnerId);
 
     sealed class Tracked
     {
@@ -42,6 +42,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     Field field;
     float u = 1;
     bool layer;
+    int effectsSelf;   // the local player's object id the kept effects were last updated for
 
     /// <summary>The field's pet of an object id; null when there is none.</summary>
     public Func<int, Target?> Resolve;
@@ -53,6 +54,10 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     public Action MaxNotice;
     /// <summary>FUN_140b10c80: the pet's tag built again, with the tamed prefix while the point is at the maximum.</summary>
     public Action<int, bool> Retag;
+    /// <summary>FUN_1411a49c0 on the pet's node (NoticeMessage m_nKind 0): a kept effect's id, 0 when it did not spawn.</summary>
+    public Func<string, Node3D, int> SpawnEffect;
+    /// <summary>FUN_1411a6060: a kept effect stopped.</summary>
+    public Action<int> StopEffect;
 
     /// <summary>The live field's layer, while it is in the tree.</summary>
     public static LiveTamingBars Live { get; private set; }
@@ -81,6 +86,13 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
             c.TrapAreaDistanceEasy = tables.PetTrapAreaDistanceEasy;
             c.TrapAreaDistanceNormal = tables.PetTrapAreaDistanceNormal;
             c.TrapAreaDistanceHard = tables.PetTrapAreaDistanceHard;
+            c.TrapAreaEffectEasy = tables.PetTrapAreaEffectEasy;
+            c.TrapAreaEffectNormal = tables.PetTrapAreaEffectNormal;
+            c.TrapAreaEffectHard = tables.PetTrapAreaEffectHard;
+            c.TrapAreaEffectOtherUser = tables.PetTrapAreaEffectOtherUser;
+            c.MaxPointEffect = tables.PetTamingMaxPointEffect;
+            c.SpawnEffect = (a, name) => byActor.TryGetValue(a, out var t) && IsInstanceValid(t.Root) && SpawnEffect != null ? SpawnEffect(name, t.Root) : 0;
+            c.StopEffect = id => StopEffect?.Invoke(id);
             movie = new MovieDialog(FieldContents.Ui(packs), c, new UiModel(tables), new Vector2(1280, 720));
             AddChild(movie);
             controller = c;
@@ -110,7 +122,8 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     }
 
     /// <summary>OnSyncPetTamingPoint (scenestategame.cpp:4068): FindPetById, then SetKind(kind) and SetTamingPoint(point); the
-    /// max-point notice and the tag rename go to the field.</summary>
+    /// max-point notice and the tag rename go to the field, then CPet::UpdateTamingEffects (the trap area and max point
+    /// effects on the pet).</summary>
     public void Sync(int petId, int kind, long point)
     {
         if (controller == null) return;
@@ -120,6 +133,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
         var r = controller.SetTamingPoint(t.Actor, point);
         if (r.MaxNotice) MaxNotice?.Invoke();
         if (r.Rename) Retag?.Invoke(petId, point == controller.MaxPoint);
+        controller.UpdateTamingEffects(t.Actor);
     }
 
 #if MS2_TESTHOOKS
@@ -127,9 +141,11 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     public long? PointOf(int petId) => actors.TryGetValue(petId, out var t) ? t.Actor.Point : null;
     /// <summary>A field pet's trap area distance by its grade (TamingBarController.TrapAreaDistance); null when no sync came for it.</summary>
     public float? TrapAreaOf(int petId) => controller != null && actors.TryGetValue(petId, out var t) ? controller.TrapAreaDistance(t.Actor.GradeFx) : null;
+    /// <summary>A field pet's kept trap area and max point effect ids (m_nFxOther, m_nFxMax); null when no sync came for it.</summary>
+    public (int Other, int Max)? TamingEffectsOf(int petId) => actors.TryGetValue(petId, out var t) ? (t.Actor.FxOther, t.Actor.FxMax) : null;
 #endif
 
-    /// <summary>The pet left the field: its bar goes back to the pool.</summary>
+    /// <summary>The pet left the field: its bar goes back to the pool and its taming effects stop.</summary>
     public void Remove(int petId)
     {
         if (controller != null) Drop(petId);
@@ -165,7 +181,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
             Actor = new TamingBarController.Actor
             {
                 ObjectId = objectId, GradeFx = TamingBarController.CalcTamingPetRank(target.TamingRank),
-                Dead = target.Dead?.Invoke() ?? false, ActorAdded = true,
+                Dead = target.Dead?.Invoke() ?? false, ActorAdded = true, OwnerId = target.OwnerId,
             },
             Root = target.Root, Anchor = target.Anchor, Dead = target.Dead, Height = target.Height,
         };
@@ -177,6 +193,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     void Drop(int objectId)
     {
         if (!actors.Remove(objectId, out var t)) return;
+        controller.StopTamingEffects(t.Actor);
         byActor.Remove(t.Actor);
         controller.Remove(t.Actor);
     }
@@ -188,6 +205,14 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
             if (!IsInstanceValid(t.Root)) gone.Add(id);
         if (gone.Count > 0) { foreach (var id in gone) Drop(id); gone.Clear(); }
         if (actors.Count == 0) return;
+        // CPet::vfunc_53 runs UpdateTamingEffects every frame; besides a sync, only the local player's arrival or change moves
+        // its inputs (a sync before the player is in the field spawns nothing until then)
+        int self = SelfObjectId();
+        if (self != effectsSelf)
+        {
+            effectsSelf = self;
+            foreach (var t in actors.Values) controller.UpdateTamingEffects(t.Actor);
+        }
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;
         field ??= GetTree().GetFirstNodeInGroup(Field.Group) as Field;

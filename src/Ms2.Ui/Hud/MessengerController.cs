@@ -525,7 +525,8 @@ public sealed class MessengerController : UiController
             double sx = Host.Player.MouseX, sy = Host.Player.MouseY;
             var (lx, ly) = tf.GlobalToLocal(sx, sy);
             string link = tf.EventLinkAt(lx, ly);
-            if (link != null)
+            // a web link (ChatWebLinks, ours) is the line's text to the menu, so its address can be copied
+            if (link != null && !link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal))
             {
                 if (!link.StartsWith("userSelect,", StringComparison.OrdinalIgnoreCase)) return Rt.Undef;
                 var parts = link.Split(',');
@@ -888,7 +889,7 @@ public sealed class MessengerController : UiController
         if (!Browser.GetHistoryEntry(up, out var entry)) return;
         inputLinks.Clear();
         inputLinks.AddRange(entry.Links);
-        SetInputText(entry.Text, true);
+        SetInputText(Browser.IsStreamerMode ? HideTarget(entry.Text) : entry.Text, true);
     }
 
     /// <summary>FUN_141a17700 (:2446): an open emoticon preview takes Return while typing; else FUN_141a11e30.</summary>
@@ -1041,6 +1042,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     public void SubmitLine(string text, string html, bool history = false)
     {
+        RealTarget(ref text, ref html);
         bool links = HasChatLink(html);
         string send = links ? html : text;
         if (text.Length > 0 && text[0] == '/')
@@ -1325,15 +1327,93 @@ public sealed class MessengerController : UiController
 
     /// <summary>BeginWhisper (@0x141a17900, :2482): "{whisper command} " or "{whisper command} {target} " (common 0xaa5).</summary>
     void BeginWhisper(string target) =>
-        BeginLine(0xaa5, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
+        BeginLine(0xaa5, target, Model.StreamerNames.Label(target, false, Browser.IsStreamerMode));
     /// <summary>BeginTalk (@0x141a17a60): the same with the club command (common 0xaa6).</summary>
     void BeginTalk(string target) =>
-        BeginLine(0xaa6, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
+        BeginLine(0xaa6, target, Model.StreamerNames.GroupLabel(target, Browser.IsStreamerMode));
 
-    void BeginLine(int id, string target)
+    void BeginLine(int id, string target, string shown)
     {
         string command = Model.Tables.Common(id);
-        SetInputText(string.IsNullOrEmpty(target) ? command + " " : command + " " + target + " ", true);
+        placedLabel = shown != target ? shown : "";      // a club may be named like a label ("Club 1")
+        SetInputText(string.IsNullOrEmpty(shown) ? command + " " : command + " " + shown + " ", true);
+    }
+
+    // Streamer mode: the input shows a whisper's or club line's target as its label (StreamerNames); the line goes out, and into
+    // the history, with the name. placedLabel is the label the window put in the input itself: with the mode off only that one
+    // counts, so a name typed then is never taken for a label.
+    string placedLabel = "";
+
+    /// <summary>The start of a whisper or club line's target (after the command and its spaces), or -1 for any other line.</summary>
+    int TargetStart(string line, out bool club)
+    {
+        club = false;
+        if (string.IsNullOrEmpty(line) || line[0] != '/' || Model == null) return -1;
+        int at = line.IndexOf(' ');
+        if (at < 0) return -1;
+        int type = Commands.ChatType(line.Substring(0, at));
+        club = type == Talk;
+        if (type != 4 && !club) return -1;
+        while (at < line.Length && line[at] == ' ') at++;
+        return at < line.Length ? at : -1;
+    }
+
+    /// <summary>A line whose target is a label gets the real name in its text and its html.</summary>
+    void RealTarget(ref string text, ref string html)
+    {
+        int at = TargetStart(text, out bool club);
+        if (at < 0 || !Model.StreamerNames.TryTarget(text.Substring(at), club, out string label, out string name)) return;
+        if (!Browser.IsStreamerMode && label != placedLabel) return;
+        text = text.Substring(0, at) + name + text.Substring(at + label.Length);
+        html = ReplaceTarget(html, text, label, name);
+    }
+
+    /// <summary>A whisper or club line with its target's label in the place of the name.</summary>
+    string HideTarget(string line)
+    {
+        int at = TargetStart(line, out bool club);
+        if (at < 0) return line;
+        var names = Model.StreamerNames;
+        if (names.TryTarget(line.Substring(at), club, out string known, out _)) { placedLabel = known; return line; }
+        int end = line.IndexOf(' ', at);
+        if (end < 0) end = line.Length;
+        string name = line.Substring(at, end - at).Trim('"');
+        if (name.Length == 0) return line;
+        placedLabel = club ? names.GroupLabel(name, true) : names.Label(name, false, true);
+        return line.Substring(0, at) + placedLabel + line.Substring(end);
+    }
+
+    /// <summary>The line's html with its target changed: the first <paramref name="part"/> after the line's command, so a name that is
+    /// also a word of the markup before it changes nothing there.</summary>
+    static string ReplaceTarget(string html, string line, string part, string with)
+    {
+        int at = html?.IndexOf(line.Substring(0, line.IndexOf(' ')), StringComparison.Ordinal) ?? -1;
+        if (at >= 0) at = html.IndexOf(part, at, StringComparison.Ordinal);
+        return at < 0 ? html : html.Substring(0, at) + with + html.Substring(at + part.Length);
+    }
+
+    /// <summary>The mode was turned on or off: a whisper or club line being typed shows its target the new way.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (textInput == null || Host?.Entity == null || Model == null) return;
+        string text = Rt.ToString(Host.Get(textInput, "text")), html = Rt.ToString(Host.Get(textInput, "htmlText"));
+        int at = TargetStart(text, out _);
+        if (at < 0) { placedLabel = ""; return; }
+        string shown = text;
+        if (Browser.IsStreamerMode)
+        {
+            shown = HideTarget(text);
+            if (shown == text) return;
+            int end = text.IndexOf(' ', at);
+            html = ReplaceTarget(html, text, text.Substring(at, (end < 0 ? text.Length : end) - at), placedLabel);
+        }
+        else
+        {
+            RealTarget(ref shown, ref html);
+            placedLabel = "";       // the input shows the name again: what is typed from here on is no label
+            if (shown == text) return;
+        }
+        SetInputText(html, false);
     }
 
     /// <summary>FUN_141a14bb0 (:2025): a whisper to anyone but the local player (MyPC vfunc_77, its name); none without
@@ -1374,6 +1454,8 @@ public sealed class MessengerController : UiController
     /// <see cref="IsPreviewHudOn"/>; nothing when the uid links none, and nothing returned either way.
     /// "whisper": a whisper to the argument's name (FUN_141a14bb0, <see cref="WhisperTo"/>), nothing returned.
     /// "hyperLinkLeft": a click on a party link, <see cref="PartyLinks.Handle(string)"/> (nothing without the browser's links).
+    /// The movie's showTooltipTextLinkEvent sends every link name it does not know here with the link's whole text, so our
+    /// "chatWebLink,..." web links (<see cref="ChatWebLinks"/>) arrive here too and go to <see cref="ConfirmWebLink"/>.
     /// "getAchieve": a click on a trophy link, <see cref="Achieve"/>.
     /// "moveToHome" (:4699): name, account and character (_wtoi64) to <see cref="MessengerBrowser.MoveToHome"/>, the home
     /// visit gate and confirm box. "billDialog" (:4714): the product id (the first, unsigned) to
@@ -1387,6 +1469,27 @@ public sealed class MessengerController : UiController
     /// <see cref="MessengerBrowser.SendWeddingInvitation"/> with the id.
     /// </summary>
     static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
+
+    /// <summary>A click on a web address in a chat line (<see cref="ChatWebLinks"/>, our own addition): an OK / Cancel box
+    /// with the site and the full address; only its OK button opens it in the system browser. Enter does not answer it (the
+    /// box takes keys while a text field has the focus, so the Enter of a chat line being typed would open the page);
+    /// Escape cancels. A field <see cref="ChatWebLinks.Check"/> does not take opens no box, nor does a click while the box
+    /// of an earlier one is open or waits.</summary>
+    void ConfirmWebLink(string field)
+    {
+        if (MessageBoxQueue.Contains(Browser.WebLinkBox) || ChatWebLinks.Address(field) is not { } target) return;
+        var box = Browser.WebLinkBox = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
+        box.SetButtonPreset(2);
+        // without a second label the movie gives Escape to the first button, which opens the page
+        if (box.Btn0.Length == 0 || box.Btn1.Length == 0) box.SetButtonLabels("OK", "Cancel", "");
+        box.EnterAllowed = false;
+        box.Callback = (button, _) =>
+        {
+            if (button == 0) Model?.OpenExternalWeb?.Invoke(target);
+            return true;
+        };
+        (Browser.ShowBox ?? MessageBoxQueue.Show)(box);
+    }
 
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
@@ -1408,7 +1511,10 @@ public sealed class MessengerController : UiController
         }
         if (name == "hyperLinkLeft")                                  // :4756, HandlePartyLink; nothing returned
         {
-            Browser.PartyLinks?.Handle(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            string link = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            // the movie hands a link name it does not know here with its whole text: our web links (not a client link)
+            if (link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal)) ConfirmWebLink(link.Substring(ChatWebLinks.Prefix.Length));
+            else Browser.PartyLinks?.Handle(link);
             return null;
         }
         if (string.Equals(name, "moveToHome", StringComparison.OrdinalIgnoreCase))     // :4699-4713

@@ -48,7 +48,7 @@ public partial class LiveSession
         {
             var packs = PackSet.Shared(Settings.DataDir);
             var table = Ms2Godot.World.NpcTalk.ClientQuests(packs);
-            ids = new QuestRules(table, QuestStartState(packs, table, field)).AutoStartQuests(field);
+            ids = new QuestRules(table, QuestStartState(packs, table)).AutoStartQuests(field);
         }
         catch (System.Exception e) { GD.PushWarning($"live: quest auto start skipped ({e.Message})"); return; }
         if (ids.Count == 0) return;
@@ -56,24 +56,29 @@ public partial class LiveSession
         GD.Print($"live: quest auto start sent {string.Join(" ", ids)}");
     }
 
-    /// <summary>The start rules' inputs (CQuestManager::vfunc_1) as the session knows them now, on <paramref name="field"/>: the level, the
-    /// job, the sub job, the fame grades, the dungeon helper rewards and the parent fields (the field mission test). The caller checks
-    /// that the own user is known (<see cref="CanAskQuestStart"/>).</summary>
-    public LiveQuestState QuestStartState(PackSet packs, QuestTable table, int field)
-    {
-        var meta = QuestMapGraph.SharedMeta(packs);
-        return new LiveQuestState(Quests, table, GameSession, CharacterId, Me.User.Level, field,
-                                  f => meta.ParentFields.TryGetValue(f, out int p) ? p : null)
+    /// <summary>The start rules' inputs (CQuestManager::vfunc_1 and its vfunc_o10_ row) as the session knows them, each read when a rule
+    /// asks: a state may be kept across level-ups, job changes and field moves. The one place the game makes a <see cref="LiveQuestState"/>: a
+    /// state with fewer inputs answers "unknown" for the quests that need them, and those are never offered. Before the own user is known
+    /// the level is 0 (vfunc_o10_4 without a player) and the job unknown; <see cref="CanAskQuestStart"/> asks for it.</summary>
+    public LiveQuestState QuestStartState(PackSet packs, QuestTable table) =>
+        new(Quests, table, GameSession, CharacterId, 0, null, f => QuestMapGraph.SharedMeta(packs).ParentFields.TryGetValue(f, out int p) ? p : null)
         {
-            JobGroup = Me.User.JobCode, SubJobSource = () => Me.User?.Job,
-            FameGradeSource = a => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Fame.GetGradeByPoint(a, Fame.GetFamePoints(a)),
+            LevelSource = () => Me.User?.Level ?? 0, JobSource = () => Me.User?.JobCode, SubJobSource = () => Me.User?.Job,
+            FieldSource = () => FieldId, GearScoreSource = () => (int)Me.GearScore, CharacterTimeSource = () => Me.User?.CreationTime,
+            FameGradeSource = a => QuestTables(packs).Fame.GetGradeByPoint(a, Fame.GetFamePoints(a)),
             MasteryGradeSource = t => MasteryGradeOf(t),
+            InGuildSource = () => Guilds.InGuild, GuildLevelSource = () => QuestTables(packs).GuildLevelByExp(Guilds.Info?.Exp ?? 0),
+            GuildNpcLevelSource = () => Guilds.NpcLevel(6),
+            GuildMemberTimeSource = () => Me.User?.Name is { } own ? Guilds.FindMemberByName(own)?.Fc8 ?? 0 : null,
+            DungeonRecordSource = DungeonRecords.QuestClearCount,
             HelperRewardSource = DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = QuestDungeonEnterState,
             AchievementDoneSource = id => Achieves.Find((int)id)?.State == 3,
             AchievementGradeClearedSource = (id, g) => Achieves.IsGradeCleared((int)id, g),
+            MentoringRoleSource = () => Mentoring.LocalRole(), VipSource = () => Me.PremiumTime > ServerTime,   // pc.cpp:2209
             StampSource = HasStamp, EquipmentSource = WearsAny,
         };
-    }
+
+    static Ms2.Ui.GameTables QuestTables(PackSet packs) => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
 
     /// <summary>The start rules can be asked: in the game, on a field, with the own user (its level) known (vfunc_o10_4).</summary>
     public bool CanAskQuestStart => game != null && FieldId is int && Me.User != null;

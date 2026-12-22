@@ -345,7 +345,7 @@ public class TelescopeDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             var live = new LiveInteractObjects(new LiveInteractObjectsTests.Host(), table);
             live.Attach(map.Entities);
             if (live.Telescopes.Count == 0) continue;

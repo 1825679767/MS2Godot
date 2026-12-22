@@ -2007,6 +2007,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"chat: send kind {chat.Kind} ({chat.Message.Length} chars)");
             live.SendChat(chat);
+            if (GameMakerOpen) gameMaker.ChatSent(chat.Message);
         };
         ChatLog.SendSticker = sticker =>       // the chat window's emoticon sends (ChatSticker 0xB7)
         {
@@ -2984,6 +2985,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        ChatLog.SetWebLinks(Settings.ChatWebLinks);
         EnsureChatFileLogger();
     }
 
@@ -3000,6 +3002,7 @@ public partial class HudScene : Node, IUiStageHost
         var window = ScreenMode.PixelSize(GetWindow());
         ChatLog.TimestampMode = Settings.ChatTimestamps;
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        ChatLog.SetWebLinks(Settings.ChatWebLinks);
         EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
@@ -3739,23 +3742,9 @@ public partial class HudScene : Node, IUiStageHost
             perf?.Done();
             fieldCodes ??= QuestTable.FieldCodes(assets.Packs, FieldData.Document(assets.Packs));   // the session's parsed table
             var live = Ms2Godot.Net.LiveSession.Instance;
-            var meta = fieldMeta;
             IQuestState state = questFixture ? new QuestShotState(questTable, data.Player.Level)
                 : live?.GameSession != null
-                    ? new Ms2Godot.Net.LiveQuestState(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel,
-                                                      live.FieldId, f => meta.ParentFields.TryGetValue(f, out int p) ? p : null)
-                    {
-                        // kept by the quest tracker across level-ups and job changes: asked again at each use
-                        LevelSource = () => PlayerLevel,
-                        HelperRewardSource = live.DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = live.QuestDungeonEnterState,
-                        JobSource = () => live.Me.User?.JobCode,
-                        SubJobSource = () => live.Me.User?.Job,
-                        FameGradeSource = a => FameGradeNow(a),
-                        MasteryGradeSource = t => live.MasteryGradeOf(t),
-                        AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
-                        AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-                        StampSource = live.HasStamp, EquipmentSource = live.WearsAny,
-                    }
+                    ? live.QuestStartState(assets.Packs, questTable)   // kept by the quest tracker across level-ups and job changes: asked again at each use
                     : new NoQuestState(data.Player.Level);
             return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes };
         }
@@ -3763,19 +3752,7 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     Ms2Godot.Net.LiveQuestState MakeItemQuestState(Ms2Godot.Net.LiveSession live) =>
-        new(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        {
-            JobGroup = live.Me.User?.JobCode,
-            SubJobSource = () => live.Me.User?.Job,
-            FameGradeSource = a => FameGradeNow(a),
-            MasteryGradeSource = t => live.MasteryGradeOf(t),
-            HelperRewardSource = live.DungeonRecords.HelperRewardFlag,
-            DungeonEnterStateSource = live.QuestDungeonEnterState,
-            AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
-            AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-            StampSource = live.HasStamp,
-            EquipmentSource = live.WearsAny,
-        };
+        live.QuestStartState(assets.Packs, questTable);
 
     /// <summary>
     /// CQuestManager::GetQuestItemLinks (questmanager_2.cpp:1304) for an item tooltip: the quests of the item in the quest
@@ -4944,10 +4921,15 @@ public partial class HudScene : Node, IUiStageHost
             OpenDungeonRoom = LinkOpenDungeonRoom,       // UIObject::vfunc_45 "dungeon" -> OpenRoom
             OpenPetCollectGroup = id => { if (PetSystemOpen) petSystem.OpenCollectTab(id); else OpenPetSystem(id); },   // "petCollectGroup" (uipetsystemdialog.cpp:226-240)
             BottomHudMargin = BottomHudSnapMargin,
+            StreamerMode = static () => Settings.StreamerMode,   // the party windows' models have no parent to take it from
+            StreamerNames = streamerNames,
         };
         model.ShowCommonNotice = key => SystemNoticeText(model.Tables.Common(key));
         return model;
     }
+
+    /// <summary>The player labels of streamer mode for every window of the scene.</summary>
+    readonly Ms2.Ui.StreamerNames streamerNames = new();
 
     float BottomHudSnapMargin() =>
         MovieDialog.IsViewShown(playerInfoMovie) || MovieDialog.IsViewShown(expBarMovie) ? 78f : 0f;
@@ -5056,7 +5038,6 @@ public partial class HudScene : Node, IUiStageHost
         };
         // UIAlignWidgetManager::LoadWidgets (uiservice.cpp:1941): table/alignwidget.xml, one manager for the scene
         hudModel.AlignWidgets = alignWidgets ??= AlignWidgetManager.Load(assets.Table("table/alignwidget.xml")?.Root);
-        hudModel.StreamerMode = static () => Settings.StreamerMode;
         hudModel.Keys = new KeyTable(assets.Packs, assets.Language)
         {
             // CKeyTable::GetKeySkillId (keytable.cpp:1418): type 2 keys list by korDynamicAction.xml, type 1 keys go quiet
@@ -5323,6 +5304,7 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(playerInfoMovie);
         EnsureQuickSlotFeedback();
         WatchQuickSlotState();
+        WireClosetTabs();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)

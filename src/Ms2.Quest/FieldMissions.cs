@@ -86,7 +86,7 @@ public sealed class FieldMissions
                     if (!packs.Exists("Xml", entry)) continue;
                     m.Words.AddTable(table, packs.Read("Xml", entry), m.Available, fillOnly: true);
                 }
-        if (words == null) { m.Words.AddGameStringTables(packs, languages); m.Words.ResolveTables(); }
+        if (words == null) { m.Words.AddGameStringTables(packs, languages); m.Words.BuildPlurals(languages); m.Words.ResolveTables(); }
 
         foreach (var lang in languages)
         {
@@ -408,6 +408,20 @@ public sealed partial class ReservedWords
             foreach (var (id, name) in strings.Table(file, "name"))
                 if (!string.IsNullOrEmpty(name)) d.TryAdd((uint)FieldMissions.Long(id), name.Replace("\\n", "\n"));
         }
+    }
+
+    /// <summary>
+    /// The plural item and npc names of an English client, as GameStrings.Table gives them: a row that is the data's marker
+    /// ("&lt;Korean name&gt;:s", ":s") or Hangul is built from the singular name (GameStrings.PluralName), so the quest texts
+    /// read the same plural as every other surface. After the tables are read, before <see cref="ResolveTables"/>.
+    /// </summary>
+    public void BuildPlurals(string[] languages)
+    {
+        if (languages.Length == 0 || !Ms2.Formats.World.GameStrings.ReadsPlurals(languages[0])) return;
+        foreach (var (plural, singular) in new[] { (NpcNamePlural, NpcName), (ItemNamePlural, ItemName) })
+            if (tables.TryGetValue(plural, out var d))
+                foreach (var id in d.Where(kv => !Ms2.Formats.World.GameStrings.IsPluralName(kv.Value)).Select(kv => kv.Key).ToList())
+                    d[id] = Ms2.Formats.World.GameStrings.PluralName(d[id], Get(singular, id));
     }
 
     /// <summary>

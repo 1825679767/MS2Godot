@@ -20,6 +20,7 @@ public static class UiCode
     public static string RootPath => rootPath ??= ProjectSettings.GlobalizePath(Root);
     static string rootPath;
     static bool loaded;
+    static string failedFor;   // the data folder whose UI code did not load: said once, not tried again in this process
 
     static readonly System.Lazy<Ms2.Formats.Cache.Stamps> stamps = new(() => new(System.IO.Path.Combine(RootPath, "stamps.tsv")));
 
@@ -65,23 +66,27 @@ public static class UiCode
         return sw.Elapsed.TotalSeconds;
     }
 
-    /// <summary>The assembly for this data folder is built.</summary>
-    public static bool Built(string dataDir) => System.IO.File.Exists(DllPath(dataDir));
+    /// <summary>The assembly for this data folder is built, and is whole (<see cref="UiCodeFile.Whole"/>: read through once a launch).</summary>
+    public static bool Built(string dataDir) => UiCodeFile.Whole(DllPath(dataDir));
 
-    /// <summary>Loads the built assembly once; false when there is none.</summary>
+    /// <summary>Loads the built assembly once; false when there is none or it does not load (logged once). The movies then
+    /// run in the interpreter: every window that calls this goes on, so it never throws.</summary>
     public static bool Load(string dataDir)
     {
         if (loaded) return true;
+        if (failedFor != null && failedFor == dataDir) return false;
         // MS2_PERF_INTERP (with MS2_PERF): run the movies interpreted, to time them against the translated code
         if (Ms2Godot.Ui.PerfLog.On && !string.IsNullOrEmpty(TestHooks.Env(Hook.PERF_INTERP))) return false;
-        var dll = DllPath(dataDir);
+        string dll;
+        try { dll = DllPath(dataDir); }
+        catch (System.Exception e) { failedFor = dataDir; GD.PushWarning($"UI code: {e.GetType().Name}: {e.Message}"); return false; }
         if (!System.IO.File.Exists(dll)) return false;
         // its precompiled image when the setup step made it (Precompiled.Compile): the same assembly, without the JIT
-        var image = Precompiled.ImageOf(dll);
-        int n = GeneratedCode.LoadAssembly(image ?? dll);
+        int n = UiCodeFile.Load(dll, Precompiled.ImageOf, typeof(UiCode).Assembly.ManifestModule.ModuleVersionId.ToString("N"), w => GD.PushWarning(w), out var from);
+        if (from == null) { failedFor = dataDir; return false; }
         // render thread: the thread model in use (docs/render-thread.md); on the main thread, safe draws here, separate does not
         string renderThread = RenderingServer.IsOnRenderThread() ? "safe" : "separate";
-        GD.Print($"UI code: {n} blocks from {image ?? dll}; libraries: {Precompiled.Describe(OS.IsStdOutVerbose() || Ms2Godot.Ui.PerfLog.On)}; render thread: {renderThread}; gc: {GcName}");
+        GD.Print($"UI code: {n} blocks from {from}; libraries: {Precompiled.Describe(OS.IsStdOutVerbose() || Ms2Godot.Ui.PerfLog.On)}; render thread: {renderThread}; gc: {GcName}");
         return loaded = true;
     }
 

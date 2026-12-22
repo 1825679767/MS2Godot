@@ -387,8 +387,13 @@ public class GuildBookTests {
         Assert.That((b.CanAttend, b.Attend()), Is.EqualTo((false, false)));
         Assert.That(notices.Last(), Is.EqualTo("s_guild_err_attend_already"));
         me.Fd8 = Now - 86400;
+        uint tick = 5_000; b.TickMs = () => tick;
         Assert.That((b.CanAttend, b.Attend()), Is.EqualTo((true, true)));
         Assert.That(sent.Single(), Is.InstanceOf<GuildAttendRequest>());
+        tick += 999;                                    // SendPacketThrottled(0xf, 1000), guildmanager.cpp:633
+        Assert.That((b.Attend(), sent.Count), Is.EqualTo((true, 1)), "within a second: no second send");
+        tick += 1;
+        Assert.That((b.Attend(), sent.Count), Is.EqualTo((true, 2)));
         b.Apply(new GuildMessage(0xf));
         Assert.That((boxes.Single(), lines.Last()), Is.EqualTo(("s_guild_attend_complete", "s_guild_attend_complete")));
         Assert.That(b.CanAttend, Is.True, "the complete does not set the attend time (type 0x24 does)");
@@ -409,8 +414,12 @@ public class GuildBookTests {
         Assert.That(b.Donate(0), Is.False);
         Assert.That(b.Donate(2), Is.False);
         Assert.That(notices.Last(), Is.EqualTo("s_guild_err_donateMax"));
+        uint tick = 5_000; b.TickMs = () => tick;
         Assert.That(b.Donate(1), Is.True);
         Assert.That(((GuildDonateRequest)sent.Last()).Amount, Is.EqualTo(1));
+        tick += 199;                                    // SendPacketThrottled(0x71, 200), guildmanager.cpp:683
+        Assert.That((b.Donate(1), sent.Count), Is.EqualTo((true, 1)), "within 200 ms: no second send");
+        tick += 1;
         me.Ff8 = Now - 86400;                           // yesterday's count is 0 today
         Assert.That(b.DonationToday(me), Is.EqualTo(0));
         Assert.That(b.Donate(3), Is.True);
@@ -418,6 +427,7 @@ public class GuildBookTests {
         Assert.That(b.Donate(3), Is.False);
         Assert.That(notices.Last(), Is.EqualTo("s_guild_err_donate_guildFundMax"));
         b.Info.Fund = 86_000;
+        tick += 200;
         Assert.That(b.Donate(1), Is.True);              // 96000
         b.FundEventRate = () => 5000;                   // +50%: 86000 + 15000 > 100000
         Assert.That(b.Donate(1), Is.False);
@@ -486,7 +496,10 @@ public class GuildBookTests {
         Assert.That(b.UpgradeSkill(1), Is.False);
         Assert.That(notices.Last(), Is.EqualTo("s_guild_err_not_enough_guild_fund"));
         b.Info.Fund = 300;
+        uint tick = 5_000; b.TickMs = () => tick;
         Assert.That((b.UpgradeSkill(1), sent.Single()), Is.EqualTo((true, (IOutPacket)new GuildSkillUpgradeRequest(1))));
+        tick += 999;                                                    // SendPacketThrottled(0x5c, 1000), guildmanager.cpp:852
+        Assert.That((b.UpgradeSkill(1), sent.Count), Is.EqualTo((true, 1)), "within a second: no second send");
         b.Info.Skills[0] = new GuildSkillState(1, 2, 0);
         Assert.That(b.UpgradeSkill(1), Is.False);                       // no row above level 2
         Assert.That(notices.Last(), Is.EqualTo("s_guild_err_max_level"));
@@ -749,9 +762,12 @@ public class GuildBookTests {
         var lines = new List<(string, int)>(); int house = 0, npc = 0;
         b.ChatLine += (t, ty) => lines.Add((t, ty));
         b.HouseRefresh += () => house++; b.NpcRefresh += () => npc++;
+        var upgrade = new List<(int, int, int)>();
+        b.HouseUpgradeRefresh += () => upgrade.Add((b.HouseLevel, b.HouseTheme, lines.Count));
         Assert.That((b.HouseLevel, b.HouseTheme), Is.EqualTo((1, 1)));
         b.Apply(new GuildMessage((byte)0x39) { Name = "bo", HouseLevel = 2, HouseTheme = 3 });
         Assert.That((b.HouseLevel, b.HouseTheme, house, npc), Is.EqualTo((2, 3, 1, 1)));
+        Assert.That(upgrade, Is.EqualTo(new[] { (2, 3, 0) }), "the upgrade dialog refreshes with the new house, before the line");
         Assert.That(lines.Count, Is.EqualTo(1));
         Assert.That(lines[0].Item2, Is.EqualTo(0xd));
         Assert.That(lines[0].Item1, Does.Contain("bo").And.Contain("54:9").And.Contain("2"));
@@ -837,7 +853,11 @@ public class GuildBookTests {
         Assert.That(b.SendStorageGift(Item(2, 0, 1), "Bo"), Is.False, "tagged: only to oneself");
         Assert.That(notices, Is.EqualTo(new[] { "s_guild_err_empty_member", "c40d", "s_guild_err_empty_count", "s_guild_err_storage_over_slot_max_count", "s_guild_err_storage_not_enough_count", "s_guild_err_storage_send_only_to_me" }));
         Assert.That(sent, Is.Empty);
+        uint tick = 5_000; b.TickMs = () => tick;
         Assert.That(b.SendStorageGift(Item(1, 0, 5), "Bo"), Is.True);
+        tick += 999;                                    // SendPacketThrottled(0x6d, 1000), guildmanager.cpp:1089
+        Assert.That((b.SendStorageGift(Item(2, 0, 1), "Ma"), sent.Count), Is.EqualTo((true, 1)), "within a second: no second send");
+        tick += 1;
         Assert.That(b.SendStorageGift(Item(2, 0, 1), "Ma"), Is.True);
         Assert.That(sent.Count, Is.EqualTo(2));
         b.ItemSlotMax = null;

@@ -247,17 +247,66 @@ public sealed class MusicController
     public void OnSegmentStarted()
     {
         if (!TryGetMusicParameter(IntermissionParamId, out float value)) return;
-        if (IsNearlyEqual(value, 10f))
-            SetMusicParameter(IntermissionParamId, 0f, DefaultPriority, false);
-        else if (IsNearlyEqual(value, 0f))
-            SetMusicParameter(IntermissionParamId, 10f, DefaultPriority, false);
+        if (IntermissionToggle(value) is { } toggled)
+            SetMusicParameter(IntermissionParamId, toggled, DefaultPriority, false);
+    }
+
+    static float? IntermissionToggle(float value) =>
+        IsNearlyEqual(value, 10f) ? 0f : IsNearlyEqual(value, 0f) ? 10f : null;
+
+    /// <summary>Parameter 5 as <see cref="OnSegmentStarted"/> would leave it, null for as it is; it changes no state.</summary>
+    float? IntermissionAfterStart()
+    {
+        if (!TryGetMusicParameter(IntermissionParamId, out float value)) return null;
+        if (paramHistories.TryGetValue(IntermissionParamId, out var hist) && hist.Get(0, out var cur) && cur.Priority < DefaultPriority)
+            return null;   // SetMusicParameter turns the toggle away
+        return IntermissionToggle(value);
+    }
+
+    /// <summary>
+    /// Port extension, off as in the client: a long pause between songs (<see cref="MusicLongPause"/>) that the current
+    /// cue's links lead to is passed over, so what follows the pause starts at once. The links and parameters are the pause's
+    /// own (its start callback is made), so everything after it goes on as if it had played; a pause that leads nowhere, or
+    /// into another pause, plays. A cue that is fading out keeps its pauses (<see cref="NextSegmentOf"/>).
+    /// </summary>
+    public bool SkipLongPauses { get; set; }
+
+    enum Pause : byte { Measuring, Long, None }
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Pause> pauses = new();   // by segment id, set by the pool threads that measure
+
+    /// <summary>True once for each segment whose content is not known yet: the caller measures it (<see cref="MusicLongPause.Measure"/>)
+    /// on a pool thread and gives the answer to <see cref="SetLongPause"/>. Until then the segment plays as in the client.</summary>
+    public bool TryBeginMeasure(MusicSegment seg) =>
+        SkipLongPauses && seg != null && !pauses.ContainsKey(seg.Id) && pauses.TryAdd(seg.Id, Pause.Measuring);
+
+    /// <summary>The measured answer for a segment; from any thread.</summary>
+    public void SetLongPause(int segmentId, bool isLongPause) => pauses[segmentId] = isLongPause ? Pause.Long : Pause.None;
+
+    /// <summary>Whether <paramref name="seg"/> has been measured as a long pause.</summary>
+    public bool IsLongPause(MusicSegment seg) => seg != null && pauses.TryGetValue(seg.Id, out var p) && p == Pause.Long;
+
+    /// <summary>True while the current segment is a long pause to leave now (the option came on during it, or the pause
+    /// was measured after it began): the caller advances as at its end.</summary>
+    public bool ShouldLeavePause => SkipLongPauses && IsLongPause(CurrentSegment)
+        && NextSegmentOf(CurrentSegment) is { } next && !IsLongPause(next);
+
+    /// <summary>What follows <paramref name="next"/> when it is a long pause to pass over, else null; it changes no state.</summary>
+    MusicSegment AfterLongPause(MusicSegment next)
+    {
+        if (!SkipLongPauses || !IsLongPause(next)) return null;
+        var after = NextSegmentOf(next, IntermissionAfterStart());
+        return IsLongPause(after) ? null : after;
     }
 
     /// <summary>
     /// Evaluates the current segment's outgoing transition links (FEV comp/lnks/lfsd + cprm) against the live music
     /// parameters without mutating state. Zero allocations.
     /// </summary>
-    public MusicSegment PeekNextSegment() => NextSegmentOf(CurrentSegment);
+    public MusicSegment PeekNextSegment()
+    {
+        var next = NextSegmentOf(CurrentSegment);
+        return AfterLongPause(next) ?? next;
+    }
 
     /// <summary>
     /// The segment <paramref name="seg"/> goes to at its end under the live music parameters (its first matching outgoing
@@ -267,13 +316,16 @@ public sealed class MusicController
     /// cue 43 or 197 at 2.0 s with a 2.0 s crossfade goes on into 330 at 3.0 s, on a new channel at the fading gain
     /// (0.74 -> 0.49 -> 0 with the ramp); with parameter 5 at 0 it stops at 3.0 s. Zero allocations.
     /// </summary>
-    public MusicSegment NextSegmentOf(MusicSegment seg)
+    public MusicSegment NextSegmentOf(MusicSegment seg) => NextSegmentOf(seg, null);
+
+    /// <summary>With <paramref name="intermission"/> in place of parameter 5's live value (null for the live value).</summary>
+    MusicSegment NextSegmentOf(MusicSegment seg, float? intermission)
     {
         if (seg == null) return null;
         var links = seg.OutgoingLinks;
         for (int i = 0; i < links.Count; i++)
         {
-            if (LinkMatches(links[i]))
+            if (LinkMatches(links[i], intermission))
                 return fev.GetMusicSegment(links[i].TargetSegmentId);
         }
         return null;
@@ -286,15 +338,21 @@ public sealed class MusicController
     /// </summary>
     public MusicSegment AdvanceSegment()
     {
-        var next = PeekNextSegment();
+        var next = NextSegmentOf(CurrentSegment);
+        if (AfterLongPause(next) is { } after)
+        {
+            OnSegmentStarted();   // the pause's own start: the song's links see parameter 5 as after a pause that played
+            next = after;
+        }
         CurrentSegment = next;
         IsPlaying = next != null;
         return next;
     }
 
-    bool LinkMatches(MusicLink link)
+    bool LinkMatches(MusicLink link, float? intermission)
     {
         if (link.Condition == null) return true;
+        if (intermission is { } live && link.Condition.ParamId == IntermissionParamId) return link.Condition.Matches(live);
         return TryGetMusicParameter(link.Condition.ParamId, out float v) && link.Condition.Matches(v);
     }
 

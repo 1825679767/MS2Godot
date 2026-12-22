@@ -258,10 +258,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         targetName = Book.PartnerName;
         targetChar = Book.PartnerKey;
         if (!Model.HasLocalPlayer) return;
-        bool sm = IsStreamerMode;
         var data = Host.Obj(
-            ("myName", Ms2.Formats.Options.StreamerMode.PlayerName(MyName(), true, sm)),
-            ("targetName", Ms2.Formats.Options.StreamerMode.PlayerName(targetName, false, sm)),
+            ("myName", ShownName(MyName(), true)),
+            ("targetName", ShownName(targetName, false)),
             ("myProfile", MyProfile() ?? ""),
             ("targetProfile", ProfilePath(uidTarget, targetChar) ?? ""),
             ("slotCount", SlotCount),
@@ -271,9 +270,12 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         BindControls();
     }
 
+    /// <summary>The two drawn names again (the movie's setName, which initData calls too). Not initData: it empties the mesos and
+    /// listens to the controls once more in the middle of a trade.</summary>
     public override void OnStreamerModeChanged()
     {
-        if (Host?.Entity != null && Book != null) InitData();
+        if (Host?.Entity != null && Book != null && Model.HasLocalPlayer)
+            Host.Invoke(Host.Entity, "setName", ShownName(MyName(), true), ShownName(targetName, false));
     }
 
     void Listen(object target, string type, Action<object> a)

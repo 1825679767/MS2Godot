@@ -29,6 +29,12 @@ public abstract class UiController
     internal Guide.GuideControllerDialog GuideDialog;
     public UiModel Model => Host.Model;
     protected bool IsStreamerMode => Host?.Model?.IsStreamerMode == true;
+    /// <summary>The text to draw for a player's name: their streamer mode label with the mode on (<see cref="StreamerNames"/>).</summary>
+    protected string ShownName(string name, bool isSelf) => Host?.Model is { } m ? m.StreamerNames.Label(name, isSelf, m.IsStreamerMode) : name ?? "";
+    /// <summary>The player's name behind a drawn name the movie sent back.</summary>
+    protected string RealName(string shown) => Host?.Model is { } m ? m.StreamerNames.Real(shown, m.IsStreamerMode) : shown ?? "";
+    /// <summary>The home address to draw: none in streamer mode.</summary>
+    protected string ShownAddress(string address) => Ms2.Formats.Options.StreamerMode.MemoOrAddress(address, IsStreamerMode) ?? "";
     protected PlayerState Pc => Host.Model.Player;
 
     /// <summary>Called when Streamer Mode toggles so any open controller can re-render redacted text live.</summary>

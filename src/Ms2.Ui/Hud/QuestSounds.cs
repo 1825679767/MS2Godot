@@ -20,7 +20,7 @@ namespace Ms2.Ui.Hud;
 /// for type 5, whose three sounds are empty (questmissionclasses.cpp:116-120, :209-213). A quest without data is never
 /// made (CQuest::Init, :1010), so it plays nothing.
 /// CQuestManager::UpdateQuestProgress's own recount (questmanager_2.cpp:1418-1425) plays its sound itself:
-/// <see cref="Recounted"/>.
+/// <see cref="Recounted"/>, once per raised condition; the listeners it calls (<see cref="QuestBook.ProgressUpdated"/>) play none.
 /// </summary>
 public sealed class QuestSounds
 {
@@ -33,6 +33,31 @@ public sealed class QuestSounds
 
     /// <summary>The quest types whose class plays no sound: CDailyMission (3) and CEventMission (5).</summary>
     public static bool Silent(int type) => type is 3 or 5;
+
+    /// <summary>Plays the sounds of the book's quest packets; returns the call that stops it. The progress sound belongs to the
+    /// count packet (DecodeProgress, <see cref="QuestBook.ProgressDecoded"/>), not to every changed count: a recount also raises
+    /// <see cref="QuestBook.ProgressUpdated"/>, and its sound is <see cref="QuestRecountShow"/>'s.</summary>
+    public Action Watch(QuestBook book)
+    {
+        Action<int> started = Started, rewarded = Rewarded;
+        Action<int, long[]> decoded = Decoded;
+        book.Started += started; book.ProgressDecoded += decoded; book.Rewarded += rewarded;
+        return () => { book.Started -= started; book.ProgressDecoded -= decoded; book.Rewarded -= rewarded; };
+    }
+
+    /// <summary>
+    /// The count packet's sound. <paramref name="before"/> is the quest's counts before the packet.
+    /// Differs from the client on purpose (GitHub issue #247): DecodeProgress always ends with PlayProgressSound, but a packet
+    /// that changed no count of a quest with a condition the client counts itself (<see cref="QuestBook.IsConditionTypeCounted"/>)
+    /// plays nothing here. The Maple2 servers send such a packet for an item_exist condition on every pickup; its count is
+    /// ignored and the client's own recount of the same pickup plays the sound, so the two were heard as one sound twice as loud.
+    /// </summary>
+    public void Decoded(int id, long[] before)
+    {
+        if (Data(id) is { } d && Record(id)?.Progress is { } now && d.Conditions.Any(c => !QuestBook.IsConditionTypeCounted(c.Type))
+            && now.AsSpan().SequenceEqual(before)) return;
+        Progress(id);
+    }
 
     QuestData Sounding(int id) => Data(id) is { } d && !Silent(d.Type) ? d : null;
 

@@ -83,8 +83,7 @@ public partial class HudScene
         WatchStampEvent();
         if (stampEventMovie != null) { stampEventMovie.Host.Unload(); stampEventMovie.QueueFree(); stampEventMovie = null; }
         var table = World.NpcTalk.ClientQuests(assets.Packs);
-        var state = new Ms2Godot.Net.LiveQuestState(live.Quests, table, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job, StampSource = live.HasStamp };
+        var state = live.QuestStartState(assets.Packs, table);
         var c = new StampEventDialogController(StampBoardOf(live))
         {
             IsActive = id => live.Quests.Get(id)?.State == 1,
