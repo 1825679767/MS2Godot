@@ -1849,17 +1849,8 @@ public partial class As3View : Node2D
         if (IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
 
-    /// <summary>Godot key → Flash keyCode (letters and digits share their ASCII codes).</summary>
-    public static uint FlashKeyCode(Key k) => k switch
-    {
-        >= Key.A and <= Key.Z => (uint)k,
-        >= Key.Key0 and <= Key.Key9 => (uint)k,
-        Key.Enter or Key.KpEnter => 13, Key.Tab => 9, Key.Backspace => 8, Key.Escape => 27, Key.Space => 32, Key.Insert => 45, Key.Delete => 46,
-        Key.Left => 37, Key.Up => 38, Key.Right => 39, Key.Down => 40, Key.Home => 36, Key.End => 35, Key.Pageup => 33, Key.Pagedown => 34,
-        Key.Shift => 16, Key.Ctrl => 17, Key.Alt => 18,
-        >= Key.F1 and <= Key.F12 => 112 + (uint)(k - Key.F1),
-        _ => 0,
-    };
+    /// <summary>Godot key → Flash keyCode (<see cref="FlashKeys"/>).</summary>
+    public static uint FlashKeyCode(Key k) => FlashKeys.OfGodot((long)k);
 }
 
 /// <summary>
