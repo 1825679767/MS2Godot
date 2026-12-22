@@ -21,8 +21,8 @@ public sealed class BlockBook
     public Func<int, string> Common = MessageBoxData.Common;
     /// <summary>The common string of a key (FUN_14028dfa0's format).</summary>
     public Func<string, string> CommonByKey = k => MessageBoxData.CommonByKey(k);
-    /// <summary>FUN_1412751b0(text, 0x14): the system chat line.</summary>
-    public Action<string> Notice = _ => { };
+    /// <summary>FUN_1412751b0(text, 0x14): the system chat line; null while no HUD shows it.</summary>
+    public Action<string> Notice;
     /// <summary>FUN_140d73c60 / FUN_14151f150: show a message box.</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>CFeatureManager::IsRegionKR.</summary>
@@ -30,6 +30,24 @@ public sealed class BlockBook
 
     /// <summary>The block of a kind, expired or not (the checker's slot); null outside 1..10.</summary>
     public AccountBlock Record(int kind) => kind is >= 1 and <= 10 ? records[kind] : null;
+
+    /// <summary>The notices that came while <see cref="Notice"/> was null. The blocks come with the login: the client's chat log
+    /// is there by then (CreateAllDialogs in CUIService::OnInit), ours comes with the HUD.</summary>
+    readonly List<Func<string>> held = new();
+
+    void Say(Func<string> text)
+    {
+        if (Notice != null) Notice(text());
+        else held.Add(text);
+    }
+
+    /// <summary>Shows the held notices; the HUD calls it once <see cref="Notice"/> and the strings are set.</summary>
+    public void ShowHeldNotices()
+    {
+        if (Notice == null) return;
+        foreach (var text in held) Notice(text());
+        held.Clear();
+    }
 
     /// <summary>CBlockChecker::IsExpired @0x1401ca720.</summary>
     bool IsExpired(AccountBlock r) => r == null || r.Expiry < ServerNow();
@@ -45,13 +63,13 @@ public sealed class BlockBook
                     Set(r);
                     switch (r.Kind)
                     {
-                        case 2: Notice(Common(0x434)); break;
-                        case 4: Notice(Common(0x439)); break;
+                        case 2: Say(() => Common(0x434)); break;
+                        case 4: Say(() => Common(0x439)); break;
                         case 10:
                         {
                             // CMsTime t(expiry); AddDays(t, 1): the month and day after the block ends
                             var t = Quest.QuestTime.LocalTm(r.Expiry + 86400, ZoneOffset());
-                            Notice(Quest.ClientFormat.Format(CommonByKey("s_admin_block_cash_out") ?? "", t.Month, t.Day));
+                            Say(() => Quest.ClientFormat.Format(CommonByKey("s_admin_block_cash_out") ?? "", t.Month, t.Day));
                             break;
                         }
                     }
@@ -64,8 +82,8 @@ public sealed class BlockBook
                 SetExpiry(e.Id, e.NewExpiry);
                 if (e.Delta < 0)
                 {
-                    if (e.Type == 2) Notice(Quest.ClientFormat.Format(Common(0x435), -e.Delta));
-                    else if (e.Type == 4) Notice(Quest.ClientFormat.Format(Common(0x43a), -e.Delta));
+                    if (e.Type == 2) Say(() => Quest.ClientFormat.Format(Common(0x435), -e.Delta));
+                    else if (e.Type == 4) Say(() => Quest.ClientFormat.Format(Common(0x43a), -e.Delta));
                 }
                 break;
         }

@@ -3274,7 +3274,7 @@ public partial class LiveSession : Node
         dropLayer.Level = () => player != null && IsInstanceValid(player) && Me.User is { } u ? u.Level : null;
         dropLayer.ActionBlocked = a => Blocks.FindBlockedAction(a) != null;
         dropLayer.BlockedText = a => Blocks.BlockedMessage(a, 0x20);
-        dropLayer.ChatLine = text => Blocks.Notice(text);                  // FUN_1412751b0(text, 0x14): the HUD's chat line
+        dropLayer.ChatLine = text => Blocks.Notice?.Invoke(text);                  // FUN_1412751b0(text, 0x14): the HUD's chat line
         dropLayer.Notice = id =>
         {
             string text = Ms2.Ui.Hud.MessageBoxData.Common(id);
