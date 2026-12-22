@@ -66,6 +66,9 @@ public class LivePortalTests
         public void OpenApartmentDialog(int target, int portalId, int group) => Apartments.Add((target, portalId, group));
         public readonly List<int> ApartmentErrors = new();
         public bool ApartmentEnterError(int mode) { ApartmentErrors.Add(mode); return true; }
+        /// <summary>In the own house: the milliseconds since its timer started; null elsewhere.</summary>
+        public int? OwnHouseMs;
+        public bool OwnHouseTimerHolds(int ms) => OwnHouseMs is { } passed && passed <= ms;
     }
 
     static FieldEntity Xblock(int id, string maskIds = null, string maskStates = null, bool enabled = true, bool visible = true, string actionType = null)
@@ -137,6 +140,27 @@ public class LivePortalTests
             a2.Use();
             Assert.That(h2.Sent, Is.Not.Empty);
         }
+    }
+
+    /// <summary>PortalAction::vfunc_4 @0x1409559d0 (actionkeyobject.cpp:955-960): in the own house a touch portal waits on the key
+    /// until the house timer has run for 5000 ms; the key uses it meanwhile, and a step into it afterwards enters at once.</summary>
+    [Test]
+    public void ATouchPortalInTheOwnHouseWaitsForTheHouseTimer()
+    {
+        var (host, action, portals) = Field(Xblock(7, actionType: "1"));
+        portals.Apply(Add(7));
+        host.OwnHouseMs = 5000;
+        Assert.That(action.Poll(Origin) && action.Accept(), Is.True, "held: it stays on the key");
+        Assert.That((host.Sent.Count, action.LastUsed), Is.EqualTo((0, 0)), "not entered and not latched");
+        host.OwnHouseMs = 5001;
+        Assert.That(action.Poll(Origin) && action.Accept(), Is.False);
+        Assert.That(host.Sent, Has.Count.EqualTo(1), "the timer has run out: entered at once");
+
+        var (h2, a2, p2) = Field(Xblock(7, actionType: "1"));
+        p2.Apply(Add(7));
+        h2.OwnHouseMs = 0;
+        Enter(a2);
+        Assert.That(h2.Sent, Has.Count.EqualTo(1), "the key uses a held portal");
     }
 
     /// <summary>PortalAction::vfunc_1 @0x140955280 / vfunc_2 @0x140955580: a key portal just used stays latched while the pc stands in

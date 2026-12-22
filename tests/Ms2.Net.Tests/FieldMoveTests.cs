@@ -250,6 +250,36 @@ public class FieldMoveTests {
         l.Stop();
     }
 
+    /// <summary>CubeMapInformationService::SetTimerEnabled @0x1410cb8b0 and HasTimerExpired @0x1410cb920
+    /// (cubemapinformationservice_3.cpp:1137-1149): the timer starts with each set of the flag (a LoadUgcMap of mode 0, the
+    /// cube drain), runs out after more than the asked time, never while the flag is clear, and a field load leaves it.</summary>
+    [Test] public async Task TheHouseTimerRunsFromTheLastSetOfItsFlag() {
+        var (s, l, srv, e, game) = await Enter();
+        using (game) {
+            uint now = uint.MaxValue - 1000;
+            var entry = new FieldEntry(e.Field, () => now);
+            Assert.That(entry.HasTimerExpired(0), Is.False, "never set");
+            await Loaded(game, entry);
+            await Serve(s, srv, game, entry, srv.Frame(Inbound.LoadUgcMap, HouseMap(0, Account)));
+            now = unchecked(now + 500);
+            Assert.That((entry.HasTimerExpired(500), entry.HasTimerExpired(499)), Is.EqualTo((false, true)), "strictly after");
+            now = 10_000;
+            await Serve(s, srv, game, entry, srv.Frame(Inbound.LoadUgcMap, HouseMap(2, Account)));
+            Assert.That(entry.HasTimerExpired(0), Is.False, "another mode clears the flag");
+            entry.CubesMade(1, _ => { });
+            now += 5000;
+            Assert.That(entry.HasTimerExpired(5000), Is.False);
+            now++;
+            Assert.That(entry.HasTimerExpired(5000), Is.True);
+            await Serve(s, srv, game, entry, srv.Frame(Inbound.LoadUgcMap, HouseMap(0, Account)));
+            Assert.That(entry.HasTimerExpired(5000), Is.False, "set again: from now");
+            now += 5001;
+            entry.TornDown();
+            Assert.That(entry.HasTimerExpired(5000), Is.True, "a field teardown leaves it");
+        }
+        l.Stop();
+    }
+
     [Test] public async Task InGameFieldEnterErrorKeepsTheField() {
         var (s, l, srv, e, game) = await Enter();
         using (game) {
