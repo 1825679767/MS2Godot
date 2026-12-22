@@ -453,11 +453,9 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     /// <summary>
     /// The movie's stat page has this many lines a group and shows no stat beyond them, named or not (seen by filling it with other rows).
-    /// The GMS2 movie has no line for the shield, the ninth of the first group, and its data no name for it.
     /// </summary>
     static readonly int[] StatLines = { 9, 24, 18 };
-    static bool HasLine(CharacterStat s) =>
-        s.Group < StatLines.Length && s.Index < StatLines[s.Group] && !(s is { Group: 0, Index: 8 } && string.IsNullOrEmpty(s.Name));
+    static bool HasLine(CharacterStat s) => s.Group < StatLines.Length && s.Index < StatLines[s.Group];
 
     void ICharacterWindow.SetStats(IReadOnlyList<CharacterStat> list)
     {

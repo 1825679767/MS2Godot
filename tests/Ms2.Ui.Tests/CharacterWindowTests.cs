@@ -228,12 +228,12 @@ public class CharacterWindowTests
         Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointStop(2)" }), "the window closes while it is held");
     }
 
-    [TestCase("Shield", 9, 200.0, 692.0)]
-    [TestCase("", 8, 180.0, 672.0)]
-    public void TheStatPageShowsTheLinesTheMovieHas(string shield, int first, double second, double third)
+    [TestCase(9, 25, 19, 200.0, 692.0)]
+    [TestCase(8, 24, 18, 180.0, 672.0)]
+    public void TheStatPageShowsTheLinesTheMovieHas(int first, int attack, int defense, double second, double third)
     {
         var c = new Win();
-        c.I.SetStats(new[] { 9, 25, 19 }.SelectMany((n, g) => Enumerable.Range(0, n).Select(i => new CharacterStat(g, i, (g, i) switch { (0, 8) => shield, (1, 21) => "", _ => "s" }, "1", "-"))).ToArray());
+        c.I.SetStats(new[] { first, attack, defense }.SelectMany((n, g) => Enumerable.Range(0, n).Select(i => new CharacterStat(g, i, (g, i) is (1, 21) ? "" : "s", "1", "-"))).ToArray());
         Assert.That(c.W.Groups.Select(g => (g.Rows, g.Y)), Is.EqualTo(new[] { (first, 8.0), (24, second), (18, third) }), "a nameless stat between others keeps its line");
         Assert.That(c.W.Stats, Has.Count.EqualTo(first + 24 + 18));
     }

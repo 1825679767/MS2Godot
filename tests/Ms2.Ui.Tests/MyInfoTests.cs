@@ -643,6 +643,13 @@ public partial class MyInfoTests
             Assert.That(Cell(0, 7, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(14)));
         }
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
+        // the GMS2 client's rows: bonus attack is its stat 0x21, and the KMS specials without a name in its data are not sent
+        Assert.That(Cell(1, 1, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(UiDataRows.IsKr(Packs()) ? 0x1d : 0x21)).And.Not.Empty);
+        for (int g = 0; g < 3; g++)
+            for (int i = 0; i < (int)Rt.ToNumber(h.Get(h.Invoke(manager, "getChildAt", g), "numChildren")) - 1; i++)
+                Assert.That(Cell(g, i, "m_statName"), Is.Not.Empty.And.Not.EqualTo("null"), "row " + i + " of group " + g);
+        if (!UiDataRows.IsKr(Packs()))
+            Assert.That((Cell(1, 23, "m_statName"), Cell(2, 17, "m_statName")), Is.EqualTo((c.Model.Tables.SpecialAbilityName(0x36), c.Model.Tables.SpecialAbilityName(0x37))), "the last rows");
     }
 
     /// <summary>KMS only: GMS2 has no shield row (no s_pc_info_name_shield); <see cref="AdvancedShowsTheStatLabels"/> checks that
@@ -978,6 +985,12 @@ public partial class MyInfoTests
         shift = true;
         Assert.That(Rows(Tip(bag))[2], Is.EqualTo(S(0x17) + " value 25 up"));
         shift = false;
+
+        // bonus attack comes right after the attack of a weapon, under the id each client gives it
+        int bonus = UiDataRows.IsKr(Packs()) ? 0x1d : 0x21;
+        bag.Options.Stat[0][bonus] = 7; bag.Options.Stat[0][bonus + 1] = 3;
+        Assert.That(Rows(Tip(bag)).Skip(1).Take(2), Is.EqualTo(new[] { t.Common("s_word_stat_bap") + " value 7 up", S(bonus + 1) + " value 3 up" }));
+        bag.Options.Stat[0].Remove(bonus); bag.Options.Stat[0].Remove(bonus + 1);
 
         // a two-handed weapon replaces both hands: physical attack 0 - (40 + 5)
         Assert.That(Rows(Tip(Rec(15000001, 11, EquipSlot.RH))), Does.Contain(S(0x17) + " value 45 down"));

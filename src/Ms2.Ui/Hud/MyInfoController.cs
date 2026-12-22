@@ -656,6 +656,23 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     // ---- vfunc_86 / vfunc_87: the stats ----------------------------------------------------------------------------
 
+    /// <summary>vfunc_86's rows (@0x14132ff30) by group: basic (GetBasicStat) or special stat and its id. The shield row follows group 0.</summary>
+    static readonly (bool Basic, int Stat)[][] StatRows =
+    {
+        new[] { (true, 4), (true, 7), (true, 10), (true, 0), (true, 1), (true, 2), (true, 3), (true, 0xe) },
+        new[] { (true, 0x1b), (true, 0x1d), (true, 0x17), (true, 0x18), (true, 0x1f), (false, 0x1a), (false, 0x1b), (true, 0xf), (true, 0x11),
+            (true, 0x12), (false, 0x18), (false, 0x19), (false, 0x13), (false, 0x12), (false, 0x17), (false, 0x16), (false, 0x14), (false, 0x15),
+            (false, 0xc), (false, 7), (false, 0x10), (false, 0xce), (true, 0xd), (false, 0x23), (false, 0x36) },
+        new[] { (true, 0x14), (true, 0x19), (true, 0x1a), (true, 0x10), (true, 0x13), (false, 0x25), (false, 0x26), (false, 0x1d), (false, 0x1c),
+            (false, 0x21), (false, 0x20), (false, 0x1e), (false, 0x1f), (true, 0x15), (false, 0xcc), (false, 0x22), (false, 0x24), (true, 5),
+            (false, 0x37) },
+    };
+
+    /// <summary>The GMS2 client's rows (GMS2_64 vfunc_86 @0x140a4dfd0): bonus attack is stat 0x21, and it has no shield row and neither
+    /// special stat 0xce nor 0xcc, which its data gives no name.</summary>
+    static readonly (bool Basic, int Stat)[][] StatRowsGms2 = Array.ConvertAll(StatRows,
+        g => g.Where(r => r is not (false, 0xce or 0xcc)).Select(r => r is (true, 0x1d) ? (true, 0x21) : r).ToArray());
+
     /// <summary>vfunc_86 (@0x14132ff30): the item level, attack and defense labels, m_statLabelManager.setData(rows), vfunc_87.</summary>
     void Stats()
     {
@@ -680,19 +697,13 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (Native != null || labels != null)
         {
             var rows = new List<CharacterStat>();
-            int g = 0, n = 0;
-            foreach (int s in new[] { 4, 7, 10, 0, 1, 2, 3, 0xe }) rows.Add(BasicRow(s, g, n++));
-            rows.Add(ShieldRow(g, n++));
-            g++; n = 0;
-            foreach (var (basic, s) in new[] { (true, 0x1b), (true, 0x1d), (true, 0x17), (true, 0x18), (true, 0x1f), (false, 0x1a), (false, 0x1b),
-                (true, 0xf), (true, 0x11), (true, 0x12), (false, 0x18), (false, 0x19), (false, 0x13), (false, 0x12), (false, 0x17), (false, 0x16),
-                (false, 0x14), (false, 0x15), (false, 0xc), (false, 7), (false, 0x10), (false, 0xce), (true, 0xd), (false, 0x23), (false, 0x36) })
-                rows.Add(basic ? BasicRow(s, g, n++) : SpecialRow(s, g, n++));
-            g++; n = 0;
-            foreach (var (basic, s) in new[] { (true, 0x14), (true, 0x19), (true, 0x1a), (true, 0x10), (true, 0x13), (false, 0x25), (false, 0x26),
-                (false, 0x1d), (false, 0x1c), (false, 0x21), (false, 0x20), (false, 0x1e), (false, 0x1f), (true, 0x15), (false, 0xcc), (false, 0x22),
-                (false, 0x24), (true, 5), (false, 0x37) })
-                rows.Add(basic ? BasicRow(s, g, n++) : SpecialRow(s, g, n++));
+            var groups = Model.Tables.Locale == "NA" ? StatRowsGms2 : StatRows;
+            for (int g = 0; g < groups.Length; g++)
+            {
+                int n = 0;
+                foreach (var (basic, stat) in groups[g]) rows.Add(basic ? BasicRow(stat, g, n++) : SpecialRow(stat, g, n++));
+                if (g == 0 && groups == StatRows) rows.Add(ShieldRow(g, n));
+            }
             if (Native != null) Native.SetStats(rows);
             else
             {
@@ -804,7 +815,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     long? OffenseScoreLua()
     {
         var a = CombatScore.OffenseArgs(info.JobGroup, info.Stats0, AverageStat(), s => Basic(s)?.Total, (s, t) => Special(s, t)?.Total,
-            MainHandRarity());
+            MainHandRarity(), Model.Tables.Locale == "NA");
         return a == null ? null : CombatScore.Result(CombatScore.Offense(a, Model.Tables.Locale));
     }
 
