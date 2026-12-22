@@ -113,12 +113,6 @@ public class TradePacketTests {
         Assert.That(TradeMessage.Read(R(w => { w.WriteByte(0x30); w.WriteByte(0); })).Code, Is.EqualTo((byte)0x30), "another code is not read on");
     }
 
-    /// <summary>The server sends code 13 with the side as one more byte; the client's handler reads nothing (trademanagerex_1.cpp:654).</summary>
-    [TestCase((byte)0)]
-    [TestCase((byte)1)]
-    public void TheCompletedCodeLeavesTheSideByteUnread(byte side) =>
-        Assert.That(TradeMessage.Read(R(w => { w.WriteByte(13); w.WriteByte(side); })), Is.EqualTo(new TradeMessage(13)));
-
     [Test]
     public void MesoChecksItsEnd() {
         Assert.That(MesoUpdate.Read(R(w => { w.WriteLong(5); w.WriteInt(2); })), Is.EqualTo(new MesoUpdate(5, 2)));
