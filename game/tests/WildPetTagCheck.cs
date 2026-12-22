@@ -12,6 +12,7 @@ namespace Ms2Godot.Tests;
 /// - the hungry slime (61000002) has a tag with its pet table name behind the taming prefix, another prefix at the maximum point;
 /// - a plain npc without a name has none;
 /// - the pet's tag is drawn with the monster and npc name options off, a monster's and an npc's are not.
+/// - a pet's tag has the friendly colour, alive and dead, an owned one the text colour of its owner's pet item's grade.
 /// Run it with --options-file: it sets the name options of the options in use (they are not saved).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -70,6 +71,24 @@ public partial class WildPetTagCheck : Node3D
                 Check(Drawn(mob) == on && Drawn(npc) == on, $"name options {on}: monster {Drawn(mob)}, npc {Drawn(npc)} drawn");
             }
         }
+
+        // the colour: team 1, so friendly and never the dead or a class colour; an owned pet's by its owner's pet item
+        var friendly = tags.ColorOf(npc);
+        Check(tags.ColorOf(wild) == friendly && tags.ColorOf(owned) == friendly && tags.ColorOf(mob) != friendly,
+            $"colours: wild {tags.ColorOf(wild)}, owned {tags.ColorOf(owned)}, monster {tags.ColorOf(mob)}, npc {friendly}");
+        tags.Died(wild); tags.Died(mob);
+        Check(tags.ColorOf(wild) == friendly && tags.ColorOf(mob) != friendly, $"dead: wild {tags.ColorOf(wild)}, monster {tags.ColorOf(mob)}");
+        int? grade = 4;
+        tags.PetItemGrade = id => id == Owner ? grade : null;
+        Color Text(int g) { uint c = tables.Items.TextColor(g); return Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c); }
+        await Frames();
+        Check(tags.ColorOf(owned) == Text(4) && Text(4) != friendly, $"owned, grade 4: {tags.ColorOf(owned)}, want {Text(4)}");
+        grade = 1;
+        await Frames();
+        Check(tags.ColorOf(owned) == Text(1) && Text(1) != Text(4), $"owned, grade 1: {tags.ColorOf(owned)}, want {Text(1)}");
+        grade = null;
+        await Frames();
+        Check(tags.ColorOf(owned) == friendly && tags.ColorOf(wild) == friendly, $"no pet item: owned {tags.ColorOf(owned)}, wild {tags.ColorOf(wild)}");
 
         GD.Print($"wild pet tag: '{shown}'");
         GD.Print($"wild pet tag: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");

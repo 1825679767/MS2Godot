@@ -949,6 +949,8 @@ public sealed partial class RemoteLayer : Node3D
             ProxyTrophy = id => ProxyTrophy?.Invoke(id),
             BestEnchant = (worn, table) => LiveSession.Instance?.BestEnchant(worn, table),
             Hostile = PcHostileToOwn,
+            PetItemGrade = id => id == Tracker.SelfObjectId ? LiveSession.Instance?.Me?.Pet?.Rarity
+                : users.TryGetValue(id, out var u) ? u.PetItem?.Rarity : null,
             PcHidden = (id, buffHidden) => users.TryGetValue(id, out var u) && u.Pc is { } pc
                 ? Ms2.Ui.Hud.PcNameTagRules.Hidden(pc.States.Cur, pc.States.Dead, pc.BarCulled, buffHidden) : buffHidden,
         });

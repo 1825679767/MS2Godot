@@ -87,11 +87,13 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     /// <summary>
     /// The name tag colour (CNpc's per-frame update, NpcRow.TagColorKey) from the colour constants, black for the colour 0.
     /// CNpc::vfunc_122 (hostile to the local player) stands in as friendly 0: every row with friendly set gets
-    /// NameTagColorFriendly either way.
+    /// NameTagColorFriendly either way. A pet (<paramref name="pet"/>) is on team 1 whatever its row says (CPet::vfunc_116), the
+    /// team of every player outside the PvP modes, so it is friendly and stays so when it dies; a player on a PvP team, to whom
+    /// the client's pets are hostile, is not told apart here, as for the npcs.
     /// </summary>
-    internal static Color TagColor(ClientConstants constants, NpcRow row, bool dead)
+    internal static Color TagColor(ClientConstants constants, NpcRow row, bool dead, bool pet = false)
     {
-        var key = row.TagColorKey(hostile: row.Friendly == 0, dead);
+        var key = row.TagColorKey(hostile: Ms2.Ui.Items.PetActor.TeamOf(pet, row.Friendly) == 0, dead);
         if (key == null) return Colors.Black;
         var (r, g, b) = constants.Color(key, key switch
         {
