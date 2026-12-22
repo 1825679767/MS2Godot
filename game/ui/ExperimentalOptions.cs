@@ -30,6 +30,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public Action<bool> RememberUtilityPanelsChanged;
     /// <summary>Invoked when the player toggles <c>original_reward_toasts</c> so the toast queue switches at once.</summary>
     public Action<bool> OriginalRewardToastsChanged;
+    /// <summary>Invoked when the player toggles <c>original_inventory</c>, for the parts of the main display that are always shown.</summary>
+    public Action OriginalWindowsChanged;
     /// <summary>Invoked when the player toggles <c>world_map_zoom_glide</c> so an open world map follows at once.</summary>
     public Action<bool> WorldMapZoomGlideChanged;
     /// <summary>What the loaded data set shows under the game menu's buttons (feature MainMenuText), the value
@@ -285,7 +287,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.OriginalRewardToasts = on;
                 OriginalRewardToastsChanged?.Invoke(on);
                 break;
-            case "original_inventory": Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); break;   // the next open of the bag and the next tooltip read it
+            case "original_inventory":
+                Settings.OriginalInventory = on;
+                TooltipLayer.OriginalWindowsChanged();   // the next open of the bag and the next tooltip read it
+                OriginalWindowsChanged?.Invoke();
+                break;
             case "world_map_zoom_glide":
                 Settings.WorldMapZoomGlide = on;
                 WorldMapZoomGlideChanged?.Invoke(on);
