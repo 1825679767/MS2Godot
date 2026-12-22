@@ -22,7 +22,7 @@ public sealed class SwfReader
 
     void Need(int n)
     {
-        if (pos + n > End) throw new EndOfStreamException($"need {n} bytes at {pos}, end {End}");
+        if (n < 0 || n > End - pos) throw new EndOfStreamException($"need {n} bytes at {pos}, end {End}");
     }
 
     public void Align() { if (bitPos != 0) { bitPos = 0; pos++; } }
