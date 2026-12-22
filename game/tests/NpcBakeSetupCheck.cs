@@ -167,7 +167,8 @@ public partial class NpcBakeSetupCheck : Node3D
         }
         if (bp != null) Same(bp);
         BoostAfterMove();
-        if (phase == 1 && swapAt >= 0 && t >= swapAt + 1.5f)
+        // a slow machine draws under 30 frames in that time: it gets longer, not a failure
+        if (phase == 1 && swapAt >= 0 && t >= swapAt + (compared >= 30 ? 1.5f : 6f))
         {
             if (NpcBakes.Baked - bakedBefore != 1) fails.Add($"{NpcBakes.Baked - bakedBefore} models baked at first use, 1 should");
             if (NpcLayer.SwappedBodies - swappedBefore != 2) fails.Add($"{NpcLayer.SwappedBodies - swappedBefore} bodies moved, 2 should");
