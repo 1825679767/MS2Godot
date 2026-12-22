@@ -436,6 +436,73 @@ public sealed class AdPushDialogTests
         Assert.DoesNotThrow(() => held.Apply(bad));
     }
 
+    /// <summary>Each AdPushEntityLimitedBundle holds its own window (m_dlg, unit_140e3efd0_uiadpushdialog.cpp:983): three offers of
+    /// one push show three windows, and minimizing, buying out or expiring one leaves the others.</summary>
+    [Test]
+    public void EveryOfferOfAPushHasItsOwnWindow()
+    {
+        var push = new AdPushDialogController { ServerTime = () => 1000 };
+        var made = new List<int>();
+        var gone = new List<int>();
+        var windows = new AdPushLimitedWindows
+        {
+            Create = b =>
+            {
+                var w = new AdPushLimitedDialogController();
+                w.SetOwner(b);
+                made.Add(b.Product.Premium.Id);
+                return (w, () => gone.Add(b.Product.Premium.Id));
+            },
+        };
+        windows.Follow(push);
+        push.Refresh(AdPushDialogController.AllReadyFlags);
+        var a = push.AddBundle(MakeProduct(11), 0, 3);
+        var b = push.AddBundle(MakeProduct(12, limit: 5, sold: 2), 1, 3);
+        var c = push.AddBundle(MakeProduct(13), 2, 3);
+        Assert.That(made, Is.EqualTo(new[] { 11, 12, 13 }));
+        Assert.That(gone, Is.Empty, "an offer that opens leaves the earlier ones");
+        Assert.That(windows.Count, Is.EqualTo(3));
+        Assert.That(new[] { windows.Of(a).Owner, windows.Of(b).Owner, windows.Of(c).Owner }, Is.EqualTo(new[] { a, b, c }));
+
+        a.SetMinimized(true);
+        Assert.That(gone, Is.EqualTo(new[] { 11 }), "its own window only");
+        a.SetMinimized(false);
+        Assert.That(made, Is.EqualTo(new[] { 11, 12, 13, 11 }));
+        Assert.That(windows.Count, Is.EqualTo(3));
+
+        push.UpdateBundles(MakeProduct(12, limit: 5, sold: 5));   // sold out: the entity and its window go
+        Assert.That(gone, Is.EqualTo(new[] { 11, 12 }));
+        Assert.That(windows.Of(b), Is.Null);
+        Assert.That(windows.Of(c), Is.Not.Null);
+
+        push.CloseAll();
+        Assert.That(windows.Count, Is.Zero);
+        Assert.That(gone, Is.EquivalentTo(new[] { 11, 12, 11, 13 }));
+        a.SetMinimized(true); a.SetMinimized(false);
+        Assert.That(made, Has.Count.EqualTo(4), "a removed bundle opens nothing");
+    }
+
+    /// <summary>A bundle pushed minimized has a badge and no window; a window closed by the field unload is not closed again.</summary>
+    [Test]
+    public void AMinimizedOfferHasNoWindowAndAClosedOneIsForgotten()
+    {
+        var push = new AdPushDialogController { ServerTime = () => 1000 };
+        int unloads = 0;
+        var windows = new AdPushLimitedWindows { Create = b => (new AdPushLimitedDialogController(), () => unloads++) };
+        windows.Follow(push);
+        push.Refresh(AdPushDialogController.AllReadyFlags);
+        var mini = push.AddBundle(MakeProduct(21), minimized: true);
+        Assert.That(windows.Count, Is.Zero);
+        mini.SetMinimized(false);
+        var first = windows.Of(mini);
+        Assert.That(first, Is.Not.Null);
+        windows.Forget(mini, new AdPushLimitedDialogController());
+        Assert.That(windows.Of(mini), Is.SameAs(first), "another window's close");
+        windows.Forget(mini, first);
+        push.CloseAll();
+        Assert.That((windows.Count, unloads), Is.EqualTo((0, 0)));
+    }
+
     static MeratProduct MakeLimitedBundle(int id, long salePrice = 500, byte currency = 1, bool flag108 = false,
         int jobFlags = 0xfff, short minLevel = 1, short maxLevel = 99, byte pcCafe = 0,
         int achieveId = 0, int achieveRank = 0, int limitCount = 10, int soldCount = 0,

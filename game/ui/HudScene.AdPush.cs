@@ -17,8 +17,8 @@ public partial class HudScene
 {
     AdPushDialogController adPush;
     MovieDialog adPushMovie;
-    AdPushLimitedDialogController adPushLimited;
-    MovieDialog adPushLimitedMovie;
+    /// <summary>One offer window per bundle on screen (<see cref="AdPushLimitedWindows"/>).</summary>
+    AdPushLimitedWindows adPushOffers;
     BannerAdvertisingDialogController bannerAdvertising;
     MovieDialog bannerAdvertisingMovie;
     AdPushCoordinator adPushFlow;
@@ -129,16 +129,7 @@ public partial class HudScene
             LocalPlayerReady = () => live == null || live.SelfObjectId >= 0,
             CanPush = buyer != null ? p => MeratProductRules.IsPushable(p, buyer) : null,
         };
-        c.BundleActivated += bundle =>
-        {
-            bundle.MinimizedChanged += OnAdPushBundleMinimizedChanged;
-            if (!bundle.Minimized) OpenAdPushLimited(bundle);
-        };
-        c.BundleRemoved += bundle =>
-        {
-            bundle.MinimizedChanged -= OnAdPushBundleMinimizedChanged;
-            if (adPushLimited?.Owner == bundle) CloseAdPushLimited();
-        };
+        (adPushOffers ??= new AdPushLimitedWindows { Create = OpenAdPushLimited }).Follow(c);
         adPush = c;
         if (uiRoot != null)
         {
@@ -179,14 +170,13 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// Opens the maximized limited bundle window (UIAdPushLimitedDialog 0x4f35) for <paramref name="bundle"/>, wiring
+    /// Makes the maximized limited bundle window (UIAdPushLimitedDialog 0x4f35) of <paramref name="bundle"/>, wiring
     /// <see cref="AdPushLimitedDialogController.BuyClick"/> (UIAdPushLimitedDialog::OnClickBuy,
     /// uiadpushlimiteddialog.cpp:416-487) into <see cref="AdPushLimitedBuyFlow"/> when live (offline stays fail-safe).
     /// </summary>
-    internal void OpenAdPushLimited(AdPushEntityLimitedBundle bundle)
+    (AdPushLimitedDialogController Window, Action Unload)? OpenAdPushLimited(AdPushEntityLimitedBundle bundle)
     {
-        if (bundle == null || uiRoot == null) return;
-        CloseAdPushLimited();
+        if (bundle == null || uiRoot == null) return null;
         menuModel ??= NewModel();
         var live = Net.LiveSession.Instance;
         var c = new AdPushLimitedDialogController
@@ -196,41 +186,20 @@ public partial class HudScene
         };
         c.SetOwner(bundle, live?.AdBanners, Net.BannerImageService.Images, ClientLanguageIndex(),
             live?.ServerTime ?? System.DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        c.MinimizeToggled += (_, minimized) => { if (minimized) CloseAdPushLimited(); };
         if (live != null)
             c.BuyClick += (b, oid, priceType) => EnsureAdPushBuyFlow(live)?.OnClickBuy(b, oid, priceType);
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
-        c.Unloaded += () =>
+        bool gone = false;
+        void Unload()
         {
+            if (gone) return;
+            gone = true;
             m.Host.Unload();
             m.QueueFree();
-            if (adPushLimitedMovie == m) { adPushLimitedMovie = null; adPushLimited = null; }
-        };
-        adPushLimited = c;
-        adPushLimitedMovie = m;
+        }
+        c.Unloaded += () => { Unload(); adPushOffers?.Forget(bundle, c); };
         uiRoot.AddChild(m);
-    }
-
-    void OnAdPushBundleMinimizedChanged(AdPushEntityLimitedBundle bundle, bool minimized)
-    {
-        if (bundle == null || bundle.Removed) return;
-        if (minimized)
-        {
-            if (adPushLimited?.Owner == bundle) CloseAdPushLimited();
-        }
-        else OpenAdPushLimited(bundle);
-    }
-
-    void CloseAdPushLimited()
-    {
-        if (adPushLimited != null && !adPushLimited.IsClosed) adPushLimited.Close();
-        if (adPushLimitedMovie != null)
-        {
-            adPushLimitedMovie.Host.Unload();
-            adPushLimitedMovie.QueueFree();
-            adPushLimitedMovie = null;
-        }
-        adPushLimited = null;
+        return (c, Unload);
     }
 
     /// <summary>
@@ -282,7 +251,7 @@ public partial class HudScene
     {
         unwatchAdPush?.Invoke();
         adPushBuyFlow = null;
-        CloseAdPushLimited();
+        adPushOffers?.CloseAll();
         bannerAdvertising?.Close();
         CloseBannerAdvertisingMovie();
         if (adPush != null)
