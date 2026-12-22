@@ -27,6 +27,7 @@ public class GameTablesCacheTests
             CacheStore.Logged = outcomes.Add;
             Assert.That(GameTables.BuildCache(cachedPacks, "en", store), Is.True);
             Assert.That(GameTables.BuildCache(cachedPacks, "en", store), Is.False, "built once");
+            outcomes.Clear();   // the setup step reads tables of its own for the tooltip pieces
             var cached = new GameTables(cachedPacks, "en");
             Assert.That(outcomes.Select(o => (o.Piece, o.Source)), Is.EqualTo(new[] { ("gametables", "cache") }));
             Assert.That(GameTables.ReadDiff(parsed, cached), Is.Null);

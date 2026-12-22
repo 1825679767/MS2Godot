@@ -173,6 +173,9 @@ public static class DataCache
         progress?.Invoke(phase, 0.7);
         if (FieldMissions.BuildCacheEnabled(packs, quests.Languages, quests.Locale, quests.FeaturesOn, s)) built.Add("missions");
         progress?.Invoke(phase, 0.9);
+        // the item files' rows by id (CItemDataTable::LoadItemDataFile): an item window's first open reads the rows it shows
+        // (before the tables: the beauty coupons look their items up)
+        if (Ms2.Ui.Items.ItemDataTable.BuildCache(packs, s)) built.Add("item files");
         if (Ms2.Ui.GameTables.BuildCache(packs, quests.Language, s)) built.Add("gametables");
         if (PerFileTable.BuildCache(packs, s, "map/", "fieldData")) built.Add("map files");
         if (PerFileTable.BuildCache(packs, s, "npc/", "npc")) built.Add("npc files");
@@ -185,8 +188,6 @@ public static class DataCache
         if (Ms2.Ui.Guide.GuideTable.BuildCache(packs, s)) built.Add("guide events");
         progress?.Invoke(phase, 0.97);
         if (Ms2.Ui.Guide.GuideStrings.BuildCache(packs, quests.Language, s)) built.Add("guide strings");
-        // the item files' rows by id (CItemDataTable::LoadItemDataFile): an item window's first open reads the rows it shows
-        if (Ms2.Ui.Items.ItemDataTable.BuildCache(packs, s)) built.Add("item files");
         if (Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s)) built.Add("glide rows");
         progress?.Invoke(phase, 0.99);
         // a table built: the archive was read, so its bytes are hashed again; a folder named for other bytes than the ones

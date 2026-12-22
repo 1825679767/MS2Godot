@@ -1,3 +1,4 @@
+using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -5,7 +6,8 @@ namespace Ms2.Ui.Items;
 
 /// <summary>
 /// ItemGachaBoxTable (ms2/commonfiles/itemgachaboxtable.cpp), the parts a slot's season number reads: Load (:82) takes
-/// table/gacha_info.xml's &lt;randomBox&gt; rows by FUN_14028faa0 (one per randomBoxID), read on first use.
+/// table/gacha_info.xml's &lt;randomBox&gt; rows by FUN_14028faa0 (one per randomBoxID), read on first use from the
+/// install's cache (every item's first tooltip and slot asks for its box, so a session parsed the file on that frame).
 /// </summary>
 public sealed class GachaBoxTable
 {
@@ -18,13 +20,23 @@ public sealed class GachaBoxTable
 
     public GachaBoxTable(PackSet packs) { this.packs = packs; }
 
-    SortedDictionary<int, Box> Boxes() => boxes ??= LoadBoxes();
+    SortedDictionary<int, Box> Boxes() => boxes ??= packs == null ? new()
+        : CacheStore.Load(packs, CachePiece, CacheConfig(packs), CacheBuild, LoadBoxes, _ => { });
+
+    internal const string CachePiece = "gachaboxes";
+    // the rows are picked by the features and the locale, the season column by the locale
+    static string CacheConfig(PackSet packs) => $"{LobbyFeatures.Stamp(packs)}|{LobbyFeatures.LocaleOf(packs)}";
+    static string CacheBuild => CacheStore.Build(typeof(GachaBoxTable).Assembly, typeof(PackSet).Assembly);
+
+    /// <summary>Writes the boxes' cache file when it is missing (the setup step); true when written.</summary>
+    public static bool BuildCache(PackSet packs, CacheStore store) =>
+        store.Ensure(CachePiece, CacheConfig(packs), CacheBuild, new GachaBoxTable(packs).LoadBoxes);
 
     // built whole, then published by one write: a thread that finds it set reads every row (GameTables.Shared)
     SortedDictionary<int, Box> LoadBoxes()
     {
         var boxes = new SortedDictionary<int, Box>();
-        if (packs == null || !packs.Exists("Xml", "table/gacha_info.xml")) return boxes;
+        if (!packs.Exists("Xml", "table/gacha_info.xml")) return boxes;
         var root = GameStrings.Parse(packs.Read("Xml", "table/gacha_info.xml")).Root;
         foreach (var e in FeatureElements.Collect(packs, root, "randomBox", "randomBoxID"))
         {
