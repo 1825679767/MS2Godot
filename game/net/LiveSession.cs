@@ -4338,7 +4338,7 @@ public partial class LiveSession : Node
                 Party.Apply(m, CharacterId, PartyWindowOpen());
                 remote?.RefreshPartyOpacity();
                 if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
-                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Settings.StreamerMode) != null)
+                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)
                     TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
                 if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
             }

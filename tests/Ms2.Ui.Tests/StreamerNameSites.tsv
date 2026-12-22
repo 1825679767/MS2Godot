@@ -284,7 +284,7 @@ src/Ms2.Ui/Hud/QuestGuideController.cs	name	-	game data
 src/Ms2.Ui/Hud/RandomCouponController.cs	PickName	-	game data
 src/Ms2.Ui/Hud/RankPvPDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/RealEstateDialogController.cs	OwnerName	1	stays real: the report request needs the real name
-src/Ms2.Ui/Hud/RecallUserBox.cs	new RecallUserText(invite.Name, 4)	1	masked where it is drawn: the box has the unnumbered label
+src/Ms2.Ui/Hud/RecallUserBox.cs	new RecallUserText(invite.Name, 4)	1	a send: the server gets the name
 src/Ms2.Ui/Hud/ReportDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	CountedName(name, n)	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	name	-	game data

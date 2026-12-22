@@ -112,6 +112,17 @@ public class StreamerNameSiteTests
         Assert.That(bad, Is.Empty, "write name => hudModel.ShownName(name)");
     }
 
+    /// <summary>The invite boxes draw the plain name when they get no shown name, so the game has to give it.</summary>
+    [Test]
+    public void EveryInviteBoxOfTheGameIsGivenTheShownName()
+    {
+        string game = Path.Combine(StreamerModeModelTests.Tree(), "game");
+        var calls = new[] { "ui", "net" }.SelectMany(d => Directory.GetFiles(Path.Combine(game, d), "*.cs", SearchOption.AllDirectories)).SelectMany(File.ReadLines)
+            .Where(l => Regex.IsMatch(l, @"\b(Guild|Party|CoupleEmotion)InviteBox\.(Show|OnInvite)\(")).ToList();
+        Assert.That(calls, Has.Count.EqualTo(3));
+        Assert.That(calls.Where(l => !l.Contains("ShownName")), Is.Empty, "give the box StreamerView.ShownName");
+    }
+
     /// <summary>The classes with a hook for the shown name, and the file that sets it.</summary>
     static readonly Dictionary<string, string> Wired = new()
     {
@@ -119,7 +130,8 @@ public class StreamerNameSiteTests
         ["DungeonClosingPhotoWindow"] = "ui/HudScene.DungeonClosingPhoto.cs", ["GroupChatBook"] = "ui/HudScene.cs", ["GuildBook"] = "ui/HudScene.Guild.cs",
         ["HomeBlockBook"] = "ui/HudScene.Community.cs", ["HomeNotices"] = "ui/HudScene.HomeAccess.cs", ["MailBook"] = "net/LiveSession.cs",
         ["MentoringBook"] = "ui/HudScene.Mentoring.cs", ["PartyLinks"] = "ui/HudScene.Party.cs", ["PartyNotices"] = "ui/HudScene.Party.cs",
-        ["PartyVoteUi"] = "ui/HudScene.Party.cs", ["PvpTeamDialogs"] = "ui/HudScene.PvpTeam.cs", ["SurveyState"] = "ui/HudScene.Survey.cs",
+        ["PartyVoteUi"] = "ui/HudScene.Party.cs", ["PvpTeamDialogs"] = "ui/HudScene.PvpTeam.cs", ["RecallUserBox"] = "net/LiveSession.Recall.cs",
+        ["SurveyState"] = "ui/HudScene.Survey.cs",
         ["TradeBook"] = "ui/HudScene.Trade.cs", ["WeddingFlowController"] = "ui/HudScene.WeddingHallList.cs",
         ["WeddingReservationRequests"] = "ui/HudScene.WeddingReservation.cs",
     };

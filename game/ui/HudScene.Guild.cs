@@ -122,7 +122,7 @@ public partial class HudScene
         book.Sound += Sound;
         void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
         {
-            GuildInviteBox.Show(invite, Settings.StreamerMode);
+            GuildInviteBox.Show(invite, StreamerView.ShownName, Settings.StreamerMode);
             TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
         }
         void ChampionConfirm() => EnsureGuildDialog().ShowChampionGuildConfirm();   // FindGuildDialog (usercommandcli.cpp:2229) finds the dialog open or not

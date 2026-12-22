@@ -70,7 +70,7 @@ public class StreamerModeModelTests
     {
         (Passing, "AchieveNotices BuddyBook CashShopDialogController ClubBook DungeonClosingPhotoWindow FittingDollDialogController"),
         (Passing, "GroupChatBook GuildBook HomeBlockBook HomeNotices InventoryController InventoryEquip MailBook MentoringBook PartyLinks"),
-        (Passing, "PartyNotices PartyVoteUi PvPKillLogController PvpTeamDialogs RecallScrollNotifyController StoreDialogController"),
+        (Passing, "PartyNotices PartyVoteUi PvPKillLogController PvpTeamDialogs RecallScrollNotifyController RecallUserBox StoreDialogController"),
         (Passing, "SurveyState SurvivalKillLogDialogController TradeBook WeddingFlowController WeddingReservationRequests"),
         (Passing, "WhisperNotifyController"),
         (Hover, "ItemTooltip PopupMenuController"),
