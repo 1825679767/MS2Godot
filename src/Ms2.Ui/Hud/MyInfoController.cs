@@ -1234,6 +1234,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             && GemMembers(index, members);
     }
 
+    /// <summary>The item in an equipment or badge slot (its uid), 0 for none.</summary>
+    public long ItemIn(string name)
+    {
+        if (WornSlot(name) is { } worn) return worn.Item.Uid;
+        return name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index)
+            ? GemSlotItem(index)?.Uid ?? 0 : 0;
+    }
+
     void PushSlot(string name)
     {
         if (Native != null) Native.SlotChanged(name);
