@@ -2168,7 +2168,7 @@ public sealed partial class GameTables
         // CStringTable::Load @0x141810f70 runs the object words over every table at load (stringtable.cpp:640), the name
         // tables too (achievename's "$map:61000001$ Participant")
         if (n.Contains('$')) n = ObjectWords(n);
-        return n;
+        return n.Replace("\\n", "\n");   // FUN_141814310, LoadRaceNames: each text's written \n is a line break (stringtable.cpp:1066, :1104)
     }
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, string>> numberedTables = new(StringComparer.Ordinal);
 
