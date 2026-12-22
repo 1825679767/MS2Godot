@@ -78,6 +78,14 @@ public class GroupMessengerGapTests
             w.LoadTransform();
             Assert.That((w.Name, w.Alpha, w.UserListShown, w.Minimized), Is.EqualTo(("RaidChat", 65, true, true)));
 
+            // a settings import replaced the file under the open window: the movie gets its place, alpha and lists, not the name
+            File.WriteAllText(xmlPath, """<GroupMessenger offsetX="50" offsetY="60" alignType="5" scrollPosition="5" width="320" height="420" name="Other" alpha="40" userlist="0" minimize="0" />""");
+            w.ReloadAfterImport();
+            Assert.That((w.Name, w.Alpha, w.UserListShown, w.Minimized), Is.EqualTo(("RaidChat", 40, false, false)));
+            Assert.That((Ms2.Avm2.Rt.ToNumber(host.Get(host.Entity, "x")), Ms2.Avm2.Rt.ToNumber(host.Get(host.Entity, "y"))), Is.EqualTo((50d, 60d)));
+            File.WriteAllText(xmlPath, """<GroupMessenger offsetX="12" offsetY="34" alignType="1" scrollPosition="5" width="320" height="420" name="RaidChat" alpha="65" userlist="1" minimize="1" />""");
+            w.ReloadAfterImport();
+
             // Delete the seed file before SaveTransform so the test proves SaveTransform itself writes the XML from the loaded host
             File.Delete(xmlPath);
             Assert.That(File.Exists(xmlPath), Is.False);

@@ -375,6 +375,8 @@ public sealed class TalkCinematicController : UiController
     /// <summary>DAT_143af62d4 / DAT_143af62d8, the client size, and GFxManager::GetMovieScale(m_28) (vfunc_43 :231).</summary>
     public int ClientWidth = 1280, ClientHeight = 720;
     public double MovieScale = 1;
+    /// <summary>Reads the client size and the movie scale again at each layout, as vfunc_43 does; null keeps the three values above.</summary>
+    public Func<(int Width, int Height, double MovieScale)> ClientSize;
 
     // ---- UITalkCinematic ---------------------------------------------------------------------------------------------
 
@@ -405,6 +407,7 @@ public sealed class TalkCinematicController : UiController
     public override void Layout(double stageW, double stageH)
     {
         if (Host.Entity == null) return;
+        if (ClientSize != null) (ClientWidth, ClientHeight, MovieScale) = ClientSize();
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
         FitLetterbox(stageW);

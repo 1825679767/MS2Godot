@@ -3250,9 +3250,8 @@ public partial class LiveSession : Node
         };
         dropLayer.SelfObjectId = () => selfObject;
         dropLayer.PickedByMe = DropPickedByMe;
-        // the character's block, read once for the field (a new character is a new field; the item-get dialog edits this object)
-        var autoLoot = GameOptions.AutoLoot;
-        dropLayer.AutoLoot = () => autoLoot;
+        // the character's block, asked for each time: a settings import reads the character's file again into a new object
+        dropLayer.AutoLoot = static () => GameOptions.AutoLoot;
         dropLayer.ItemType = kinds.TypeOf;
         dropLayer.AutoRequested = d =>
         {
@@ -3763,6 +3762,8 @@ public partial class LiveSession : Node
         player.InteractAnimEnded += () => { reactState?.SequenceEnded(); InteractObjects?.EndOwnResult(); };   // StateInteraction::EndOfSequence (0x8b / 0x8c)
         player.StateSyncOut += records => SendSync(records, false);
         player.RideSyncOut += records => SendSync(records, true);   // StateRideeController::vfunc_0 (state.cpp:537-562)
+        player.EarlySync = () => game?.Session?.Extensions.Has(Ms2.Net.Wire.ServerExtension.RemoteMotion) == true;
+        player.EarlySyncOut += (record, tick, ride) => Send(new RemoteMotionOut(record, tick, syncNumber, ride));   // docs/server-extensions.md, RemoteMotion
         player.HeldStateEntered += st => HeldItem.EnterState(st, Send);
         // StateEmotion / StateEmotionIdle: CSkillSystem::IsEmotionLearned(id, 1) of the own pc, and the bore constants
         player.EmotionLearned = id => Emotions.IsLearned(id, 1, ServerTime);

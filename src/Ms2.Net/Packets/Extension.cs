@@ -11,6 +11,8 @@ public enum ExtensionCommand : byte {
     WebLogin = 2,
     /// <summary>Extension bit DesignLabScript: the stored script of the own project the room holds (server to client only).</summary>
     DesignLabScript = 3,
+    /// <summary>Extension bit RemoteMotion: the early copy of a movement record, from its player and on to the others.</summary>
+    RemoteMotion = 4,
 }
 
 /// <summary>
@@ -87,5 +89,49 @@ public sealed record DesignLabScriptMessage(long ProjectId, int Version, string 
         w.WriteInt(Version);
         w.WriteShort((short) (ushort) script.Length);
         w.WriteBytes(script);
+    }
+}
+
+/// <summary>
+/// Outbound Extension RemoteMotion: one own movement record as it was made, up to 100 ms before the UserSync or RideSync that carries
+/// it. Sent only on a connection that agreed on <see cref="ServerExtension.RemoteMotion"/>, beside the original packets, which stay as
+/// they are. bool ride, u8 sync number, the record in the connection's layout, i32 server tick.
+/// </summary>
+public sealed record RemoteMotionOut(StateSync Record, int Tick, byte SyncNumber, bool Ride) : IProfileOutPacket {
+    public Outbound Op => Outbound.Extension;
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
+        w.WriteByte((byte) ExtensionCommand.RemoteMotion);
+        w.WriteBool(Ride);
+        w.WriteByte(SyncNumber);
+        if (profile.IsGms2) Record.WriteGms2(w); else Record.Write(w);
+        w.WriteInt(Tick);
+    }
+
+    public static RemoteMotionOut Read(ByteReader r, ProtocolProfile profile) {
+        if (r.ReadByte() != (byte) ExtensionCommand.RemoteMotion) throw new InvalidDataException("not an extension RemoteMotion");
+        bool ride = r.ReadBool();
+        byte number = r.ReadByte();
+        var rec = profile.IsGms2 ? StateSync.ReadGms2(r) : StateSync.Read(r);
+        int tick = r.ReadInt();
+        r.ExpectEnd("Extension RemoteMotion (out)");
+        return new RemoteMotionOut(rec, tick, number, ride);
+    }
+}
+
+/// <summary>Inbound Extension RemoteMotion: another player's record as it was made. bool ride, i32 object id, the record.</summary>
+public sealed record RemoteMotionIn(int ObjectId, StateSync Record, bool Ride) {
+    /// <summary>The record an Extension packet carries: null for another command, and null unread when the connection did not agree
+    /// on RemoteMotion. Throws when an agreed one does not read.</summary>
+    public static RemoteMotionIn Accept(ExtensionSet agreed, RawPacket p, ProtocolProfile profile) =>
+        agreed.Has(ServerExtension.RemoteMotion) && ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.RemoteMotion ? Read(p.Reader(), profile) : null;
+
+    public static RemoteMotionIn Read(ByteReader r, ProtocolProfile profile) {
+        if (r.ReadByte() != (byte) ExtensionCommand.RemoteMotion) throw new InvalidDataException("not an extension RemoteMotion");
+        bool ride = r.ReadBool();
+        int id = r.ReadInt();
+        var rec = profile.IsGms2 ? StateSync.ReadGms2(r) : StateSync.Read(r);
+        r.ExpectEnd("Extension RemoteMotion");
+        return new RemoteMotionIn(id, rec, ride);
     }
 }

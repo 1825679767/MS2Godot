@@ -35,7 +35,13 @@ public partial class LoginScene : Control
     Vector2I? resizeTo;
     int frames;
 
-    public override void _EnterTree() => LobbyLayout.UseWindowPixels(this);
+    /// <summary>The scene runs at interface size 1, whatever the player's option (UISceneLogin::vfunc_48 @0x141acece0,
+    /// uiscenelogin.cpp:157: FUN_141adbe00(1.0f)); the game scene sets the player's again (HudScene.ApplyPlayerScale).</summary>
+    public override void _EnterTree()
+    {
+        LobbyLayout.UseWindowPixels(this);
+        UiScale.SetOptionScale(1f);
+    }
 
     public override void _Ready()
     {

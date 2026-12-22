@@ -36,8 +36,12 @@ public sealed class BannerImages
     public event Action<int, string, string> Ready;
 
     readonly Dictionary<(int Kind, string Url), string> inFlight = new();
+    readonly Queue<(int Kind, string Url)> waiting = new();   // asked for while MaxInFlight downloads ran, in order
+    bool starting;
 
     public int InFlightCount => inFlight.Count;
+    /// <summary>Requests that wait for a download to end.</summary>
+    public int WaitingCount => waiting.Count;
 
     /// <summary>
     /// Validates that <paramref name="url"/> is a public http/https web URL without userinfo,
@@ -144,7 +148,8 @@ public sealed class BannerImages
 
     /// <summary>
     /// Requests a banner image for <paramref name="kind"/> and <paramref name="url"/>.
-    /// Returns the movie path immediately if already cached, else starts a bounded download and returns "".
+    /// Returns the movie path immediately if already cached, else returns "" and starts the download, or with
+    /// <see cref="MaxInFlight"/> running keeps the request until one ends.
     /// </summary>
     public string Request(int kind, string url)
     {
@@ -153,13 +158,32 @@ public sealed class BannerImages
         string name = FileName(url);
         if (name.Length == 0) return "";
         var key = (kind, url);
-        if (inFlight.ContainsKey(key) || inFlight.Count >= MaxInFlight) return "";
-        inFlight[key] = name;
-        DownloadRequested?.Invoke(kind, url, name);
+        if (inFlight.ContainsKey(key) || waiting.Contains(key)) return "";
+        waiting.Enqueue(key);
+        StartWaiting();
         return "";
     }
 
-    /// <summary>Reports completion of a requested download; raises <see cref="Ready"/> on success only if still in-flight (not cleared by logout).</summary>
+    /// <summary>Starts waiting requests while there is room. A download that fails at once reports <see cref="Completed"/> from
+    /// inside the event; that call only frees its place, and this loop goes on.</summary>
+    void StartWaiting()
+    {
+        if (starting) return;
+        starting = true;
+        try
+        {
+            while (inFlight.Count < MaxInFlight && waiting.TryDequeue(out var key))
+            {
+                string name = FileName(key.Url);
+                inFlight[key] = name;
+                DownloadRequested?.Invoke(key.Kind, key.Url, name);
+            }
+        }
+        finally { starting = false; }
+    }
+
+    /// <summary>Reports completion of a requested download; raises <see cref="Ready"/> on success only if still in-flight (not cleared by logout),
+    /// then starts the next waiting request.</summary>
     public void Completed(int kind, string url, bool ok)
     {
         if (!inFlight.Remove((kind, url))) return;
@@ -168,10 +192,15 @@ public sealed class BannerImages
             string path = BannerPath(url);
             if (path.Length > 0) Ready?.Invoke(kind, url, path);
         }
+        StartWaiting();
     }
 
-    /// <summary>Releases all in-flight tracking on logout.</summary>
-    public void Clear() => inFlight.Clear();
+    /// <summary>Releases all in-flight tracking and the waiting requests on logout.</summary>
+    public void Clear()
+    {
+        waiting.Clear();
+        inFlight.Clear();
+    }
 }
 
 /// <summary>

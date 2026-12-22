@@ -111,6 +111,75 @@ public sealed class UtilityPanelPersistenceTests
         return book;
     }
 
+    /// <summary>A settings import replaces the files under open panels: the movie shows the imported state, and the next save
+    /// keeps it.</summary>
+    [Test, GameData]
+    public void ReplacedFilesShowOnTheOpenPanels()
+    {
+        var folder = new MemoryFolder();
+        var rec = new BattleRecordManager { Tick = () => 1000, CharacterIdOf = id => id, NpcClassOf = _ => 6 };
+        var ind = new IndividualDpsController(rec) { SelfCharacterId = () => 2, MeterOn = () => true, ClearMeterOption = () => { }, RememberState = true };
+        Open(ind, folder);
+        var party = new PartyDpsController(MakeParty(rec), rec) { SelfCharacterId = () => 2, RememberState = true };
+        var partyHost = Open(party, folder);
+        string indTitle = ind.Title;
+        UtilityPanelState.WriteOpen(folder, "IndividualDPSDialog", true, mode: 3);
+        UtilityPanelState.WriteOpen(folder, "PartyDPSDialog", true, mode: 6);
+        ind.ReloadAfterImport();
+        party.ReloadAfterImport();
+        Assert.That((ind.Mode, party.Mode), Is.EqualTo((3, 6)));
+        Assert.That(ind.Title, Is.Not.EqualTo(indTitle), "the title is the imported mode's");
+        ind.SaveTransform();
+        Assert.That(folder.Files["IndividualDPSDialog.xml"], Does.Contain("mode=\"3\""));
+
+        var (t, m, s) = QuestData();
+        var guide = new QuestGuideController { Table = t, State = s, Missions = m, FieldId = 100, RememberState = true };
+        var gh = Open(guide, folder);
+        guide.SaveTransform();
+        var file = DialogSettings.Parse("QuestGuideDialog", folder.Files["QuestGuideDialog.xml"]);
+        file.Set(UtilityPanelState.PanelElement, "collapsed", true);
+        file.Set(UtilityPanelState.PanelElement, "page", 1);
+        folder.Files["QuestGuideDialog.xml"] = file.ToString();
+        guide.ReloadAfterImport();
+        Assert.That((guide.Collapsed, guide.SavedPageIndex), Is.EqualTo((true, 1)));
+        Assert.That(Rt.ToInt32(gh.Get(gh.Entity, "m_pageIndex")), Is.EqualTo(1));
+        Assert.That(Rt.ToBoolean(gh.Get(gh.Get(gh.Entity, "m_dragContainer"), "visible")), Is.False);
+
+        var map = new MinimapController
+        {
+            ImageName = "map/minimap/02000001.dds",
+            LocalPlayer = () => (default, 0f, false),
+            Viewport = View,
+            RememberState = true,
+        };
+        var mh = Open(map, folder);
+        map.SaveTransform();
+        file = DialogSettings.Parse("MinimapDialog", folder.Files["MinimapDialog.xml"]);
+        file.Set("transform", "mapAlpha", 40);
+        file.Set("iconCheck", "shop", 0);
+        folder.Files["MinimapDialog.xml"] = file.ToString();
+        map.ReloadAfterImport();
+        Assert.That(map.IconFilterState("shop"), Is.Zero);
+        map.SaveTransform();        // reads the movie's own state
+        file = DialogSettings.Parse("MinimapDialog", folder.Files["MinimapDialog.xml"]);
+        int alpha = 0;
+        file.Get("transform", "mapAlpha", ref alpha);
+        Assert.That(alpha, Is.EqualTo(40), "the movie has the imported map alpha");
+    }
+
+    /// <summary>Without the option the panels keep what they show: an import resets no zoom, page or mode.</summary>
+    [Test, GameData]
+    public void ReplacedFilesLeaveThePanelsAloneWithTheOptionOff()
+    {
+        var folder = new MemoryFolder();
+        var (t, m, s) = QuestData();
+        var guide = new QuestGuideController { Table = t, State = s, Missions = m, FieldId = 100 };
+        var gh = Open(guide, folder);
+        gh.Set(gh.Entity, "m_pageIndex", 1);
+        guide.ReloadAfterImport();
+        Assert.That(Rt.ToInt32(gh.Get(gh.Entity, "m_pageIndex")), Is.EqualTo(1));
+    }
+
     [Test, GameData]
     public void DefaultOffLeavesUtilityPanelStateUnwrittenAndUnread()
     {
@@ -380,6 +449,13 @@ public sealed class UtilityPanelPersistenceTests
         Assert.That(exp, Does.Contain("\"remember_utility_panels\""));
         Assert.That(hud, Does.Contain("RememberState = Settings.RememberUtilityPanels"));
         Assert.That(hud, Does.Contain("ApplyRememberUtilityPanels"));
+        int reload = hud.IndexOf("public void ReloadLayoutAfterImport()", StringComparison.Ordinal);
+        string import = hud[reload..hud.IndexOf("void CollectMovies(", reload, StringComparison.Ordinal)];
+        foreach (var step in new[] { "SetRememberUtilityPanels(", "c.ReloadAfterImport()", "MetersAfterImport()", "learningQuest?.LoadSeen()" })
+            Assert.That(import, Does.Contain(step), "an import reads the panels, the meters and the learning quest marks again");
+        foreach (var shown in new[] { ind, chaos })
+            Assert.That(shown, Does.Match(@"SettingsBackupHost\.Applying\) return;.*\s+if \(Settings\.RememberUtilityPanels\)\s+UtilityPanelState\.WriteOpen"),
+                "the import's own apply does not write a meter's state into the imported file");
         Assert.That(ind, Does.Contain("UtilityPanelState.ReadOpen"));
         Assert.That(ind, Does.Contain("UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), \"IndividualDPSDialog\", on)"));
         Assert.That(party, Does.Contain("UtilityPanelState.ReadOpen"));

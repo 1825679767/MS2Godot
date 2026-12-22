@@ -161,6 +161,9 @@ public partial class CharacterListScene : LobbyFieldScene
     {
         base._EnterTree();
         LobbyLayout.UseWindowPixels(this);
+        // entering the lobby sets interface size 1 (UISceneLobby::vfunc_48 @0x141acdaf0, uiscenelobbyselect.cpp:209); a map
+        // change of the open lobby only loads the field again and keeps the size
+        if (!reselecting) UiScale.SetOptionScale(1f);
         FrontEndPadWatch.Attach(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
         if (Net.LiveSession.Instance is { } session)
@@ -295,8 +298,10 @@ public partial class CharacterListScene : LobbyFieldScene
     void Relayout()
     {
         relayoutQueued = false;
-        if (!IsInsideTree() || dialog == null) return;
-        dialog.Relayout(GetViewport().GetVisibleRect().Size);
+        if (!IsInsideTree()) return;
+        var window = GetViewport().GetVisibleRect().Size;
+        dialog?.Relayout(window);
+        if (loginNotice != null && IsInstanceValid(loginNotice)) loginNotice.Relayout(window);
     }
 
     /// <summary>
@@ -631,6 +636,7 @@ public partial class CharacterListScene : LobbyFieldScene
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);     // it follows the window's size
         top.AddChild(rect);
         AddChild(top);
         return rect;

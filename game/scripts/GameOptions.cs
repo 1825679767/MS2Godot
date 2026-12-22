@@ -257,6 +257,30 @@ public static class GameOptions
         if (prevPadUse != gamePad.Use) GamepadEnabledChanged?.Invoke(gamePad.Use);
     }
 
+    /// <summary>After an import wrote the options file, before <see cref="ReloadAfterImport"/>: the file's language becomes this
+    /// data set's pick, as a save of the Language tab does (<see cref="Save"/>). Without it the earlier pick would replace the
+    /// imported language and voice. A language this data does not offer leaves the pick alone.</summary>
+    public static void PickImportedLanguage()
+    {
+        EnsureLoaded();
+        if (askLanguage || languageFromArgument || ReadFile(FilePath) is not { } file || !GameOption.IsCurrent(file)) return;
+        var imported = new GameOption.Language(region);
+        imported.Load(file);
+        if (Array.IndexOf(offered, imported.LanguageIndex) >= 0) RecordPick(region, imported.LanguageIndex);
+    }
+
+    /// <summary>After <see cref="ReloadAfterImport"/>: the language and voice the session runs with stay in use, because the
+    /// string tables in memory are theirs (the client's language is read once, at its start). True with the reloaded ones when
+    /// they differ: the caller switches the language as the options dialog does; a voice waits for a restart.</summary>
+    public static bool KeepRunningLanguage(int runningLanguage, int runningVoice, out int savedLanguage, out int savedVoice)
+    {
+        EnsureLoaded();
+        (savedLanguage, savedVoice) = (language, Voice);
+        if (languageFromArgument || askLanguage) return false;
+        (language, Voice) = (runningLanguage, runningVoice);
+        return savedLanguage != runningLanguage || savedVoice != runningVoice;
+    }
+
     /// <summary>The options, loaded on first use.</summary>
     public static GameOption Current
     {

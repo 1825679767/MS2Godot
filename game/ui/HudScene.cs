@@ -132,6 +132,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged += OnPadPromptStyleChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
+        SettingsBackupHost.OptionHost = ImportOptionHost;
         StreamerModeBadge.Ensure(this);
         ChatLog.UserChatReceived += GameTts.SpeakChat;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
@@ -180,6 +181,7 @@ public partial class HudScene : Node, IUiStageHost
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
         WatchParty();
@@ -345,6 +347,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        if (SettingsBackupHost.OptionHost == ImportOptionHost) SettingsBackupHost.OptionHost = null;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
@@ -694,11 +697,12 @@ public partial class HudScene : Node, IUiStageHost
 
     readonly List<MovieDialog> resizing = new();
 
-    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, tooltip and cursor movies,
+    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, banner, tooltip and cursor movies,
     /// <see cref="MovieDialog.SceneResizes"/>) are restored with the HUD's own.</summary>
     public static void AddRootLayers(List<MovieDialog> into)
     {
         AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, MessageBoxLayer.BannerMovie);
         AddRootLayer(into, TooltipLayer.LayerMovie);
         AddRootLayer(into, MouseCursorLayer.LayerMovie);
     }
@@ -731,15 +735,20 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (!IsInsideTree() || assets == null || hudModel == null) return;
         if (rewardNotify != null) rewardNotify.OriginalToasts = Settings.OriginalRewardToasts;     // the imported option
+        SetRememberUtilityPanels(Settings.RememberUtilityPanels);       // before the files are read; nothing is saved over them
         resizing.Clear();
         CollectMovies(this, resizing);
         for (int i = 0; i < resizing.Count; i++)
         {
             var c = resizing[i].Host?.Controller;
             if (c != null && c is not Ms2.Ui.Hud.MessengerController)
-                c.LoadTransform();
+                c.ReloadAfterImport();
         }
         resizing.Clear();
+        MetersAfterImport();
+        learningQuest?.LoadSeen();
+        learningQuest?.MarkDirty();
+        gameMenu?.UpdateNotifyCount(0x4f18);
 
         if (messengers.Count > 0)
         {
@@ -782,6 +791,23 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>
+    /// The player's UI scale settings, set before any movie of the game scene is made: CUIService::FUN_141aec9c0
+    /// (uiservice.cpp:2932-2951) sets the option's scale ahead of LoadBackgroundMovie. The movies already up at the tree root
+    /// (the message box, tooltip and cursor) take a changed scale here, as they leave their own relayout to this scene
+    /// (<see cref="MovieDialog.SceneResizes"/>).
+    /// </summary>
+    void ApplyPlayerScale()
+    {
+        bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        changed |= UiScale.SetExtraScale(Settings.UiScale);
+        changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        if (!changed) return;
+        var root = new List<MovieDialog>();
+        AddRootLayers(root);
+        MovieDialog.Restore(root, ScreenMode.PixelSize(GetWindow()));
+    }
+
+    /// <summary>
     /// Lays the HUD out for the window. The client draws its movies into the whole back buffer: every movie's viewport is the
     /// active render target's size (GFxMovie::vfunc_6 / vfunc_7, GFxManager::ResizeMovies), one pixel larger on every side,
     /// with no letterbox and no fixed design size; the dialogs align themselves on the stage that gives (UiScale).
@@ -794,9 +820,6 @@ public partial class HudScene : Node, IUiStageHost
         uiRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
-        UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
-        UiScale.SetExtraScale(Settings.UiScale);
-        UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         FirstRunScaleBanner.Ensure(this);
         UiScale.Changed -= QueueRelayout;
         UiScale.Changed += QueueRelayout;
@@ -1251,13 +1274,46 @@ public partial class HudScene : Node, IUiStageHost
         optionDialog.AddOwnPages(ownOptions);
     }
 
+    GameOptionHost ImportOptionHost()
+    {
+        if (assets == null) return null;
+        EnsureOptionHost();
+        return optionHost;
+    }
+
     void ApplyRememberUtilityPanels(bool on)
     {
-        if (minimapSide != null) { minimapSide.RememberState = on; if (on) minimapSide.SaveTransform(); }
-        if (questGuideSide != null) { questGuideSide.RememberState = on; if (on) questGuideSide.SaveTransform(); }
-        if (individualDps != null) { individualDps.RememberState = on; if (on) individualDps.SaveTransform(); }
-        if (partyDps != null) { partyDps.RememberState = on; if (on) partyDps.SaveTransform(); }
-        if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
+        SetRememberUtilityPanels(on);
+        if (!on) return;
+        minimapSide?.SaveTransform();
+        questGuideSide?.SaveTransform();
+        individualDps?.SaveTransform();
+        partyDps?.SaveTransform();
+        chaosDps?.SaveTransform();
+    }
+
+    void SetRememberUtilityPanels(bool on)
+    {
+        if (minimapSide != null) minimapSide.RememberState = on;
+        if (questGuideSide != null) questGuideSide.RememberState = on;
+        if (individualDps != null) individualDps.RememberState = on;
+        if (partyDps != null) partyDps.RememberState = on;
+        if (chaosDps != null) chaosDps.RememberState = on;
+    }
+
+    /// <summary>The meters after a settings import, open or closed as at a field entry with the imported files. They skip the
+    /// options' apply of the import (<see cref="SettingsBackupHost.Applying"/>), which would write its own state into the files
+    /// first.</summary>
+    void MetersAfterImport()
+    {
+        static bool Open(string type, bool option) =>
+            (Settings.RememberUtilityPanels ? Ms2.Ui.Hud.UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), type) : null) ?? option;
+        if (IndividualDpsOpen && !Open("IndividualDPSDialog", IndividualMeterOn())) individualDps.CloseFromOptions();
+        else if (!IndividualDpsOpen) IndividualDpsOnEntry();
+        if (ChaosDpsOpen && !Open("ChaosDPSDialog", ChaosMeterOn())) chaosDps.CloseKeepingTheGroup();
+        else if (!ChaosDpsOpen) ChaosDpsOnEntry();
+        if (PartyDpsOpen && !Open("PartyDPSDialog", true)) partyDps.CloseKeepingTheGroup();     // no option of its own
+        else if (!PartyDpsOpen) { partyDpsRestored = false; PartyDpsOnEntry(); }
     }
 
     void ApplyMinimapOptions()

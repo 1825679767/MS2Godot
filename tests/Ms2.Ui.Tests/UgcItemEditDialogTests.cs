@@ -244,6 +244,23 @@ public class UgcItemEditDialogTests
     }
 
     [GameData]
+    [Test] public void InitializeTurnsTheModelAndTheCameraBack() {
+        var r = new Rig();
+        foreach (var (model, angle) in new[] { (0, 270f), (3, 135f), (4, 270f) })
+        {
+            r.C.OnCallback("onChangeModel", new object[] { model });
+            int cameras = 0;
+            r.C.Avatar.CameraReset += () => cameras++;
+            r.C.OnCallback("OnAvatarMouseDown", new object[] { 1 });
+            r.C.OnCallback("OnAvatarMouseMove", new object[] { 30, 0, 1 });
+            Assert.That(r.C.Avatar.Angle.Z, Is.Not.EqualTo(angle), "model " + model + " turned");
+            r.C.OnCallback("onClickInitialize", new object[0]);
+            Assert.That((r.C.Avatar.Angle, cameras), Is.EqualTo(((0f, 0f, angle), 1)), "model " + model);
+        }
+        r.C.Close();
+    }
+
+    [GameData]
     [Test] public void EveryDesignFacesTheModelBySlotOrKind() {
         var r = new Rig();
         var t = r.C.Model.Tables;

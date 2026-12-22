@@ -130,6 +130,13 @@ public partial class LiveSession
     void OnExtension(Ms2.Net.Wire.RawPacket p)
     {
         var agreed = game?.Session?.Extensions ?? Ms2.Net.Wire.ExtensionSet.Empty;
+        if (ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.RemoteMotion)
+        {
+            if (remote == null) return;
+            try { if (RemoteMotionIn.Accept(agreed, p, remote.Tracker.Profile) is { } motion) remote.Tracker.InboundEarly(motion); }
+            catch (Exception ex) { GD.PushWarning("live: extension remote motion does not read: " + ex.Message); }
+            return;
+        }
         ChannelLoadAnswer answer;
         DesignLabScriptMessage script;
         try { answer = ChannelLoadAnswer.Accept(agreed, p); script = DesignLabScriptMessage.Accept(agreed, p); }
