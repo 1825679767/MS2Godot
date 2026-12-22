@@ -201,8 +201,8 @@ public static class Interp
                         }
                         case 0x1C: scopes.Add((Pop(), true)); break;
                         case 0x1D: scopes.RemoveAt(scopes.Count - 1); break;
-                        case 0x1E: { int i = Rt.ToInt32(Pop()); var o = Pop(); Push(EnumName(rt, o, i)); break; }
-                        case 0x23: { int i = Rt.ToInt32(Pop()); var o = Pop(); Push(EnumValue(rt, o, i)); break; }
+                        case 0x1E: { int i = Rt.ToInt32(Pop()); var o = Pop(); Push(EnumName(o, i)); break; }
+                        case 0x23: { int i = Rt.ToInt32(Pop()); var o = Pop(); Push(EnumValue(o, i)); break; }
                         case 0x1F: { int i = Rt.ToInt32(Pop()); var o = Pop(); Push(Rt.Box(EnumNext(o, i))); break; }
                         case 0x32: // hasnext2
                         {
@@ -562,24 +562,7 @@ public static class Interp
 
     // ---- for-in --------------------------------------------------------------------------------------------
 
-    internal static int EnumNext(object o, int i)
-    {
-        if (o is not AsObject ao) return 0;
-        var keys = Runtime.EnumKeysOf(ao);
-        return i < keys.Count ? i + 1 : 0;
-    }
-
-    internal static object EnumName(Runtime rt, object o, int i)
-    {
-        if (o is not AsObject ao) return Rt.Undef;
-        var keys = Runtime.EnumKeysOf(ao);
-        return i >= 1 && i <= keys.Count ? keys[i - 1] : Rt.Undef;
-    }
-
-    internal static object EnumValue(Runtime rt, object o, int i)
-    {
-        var k = EnumName(rt, o, i);
-        if (Rt.IsUndef(k)) return k;
-        return rt.GetProperty(o, Name.Public(k switch { string s => s, int n => Rt.IntString(n), _ => Rt.ToString(k) }), k, true);
-    }
+    internal static int EnumNext(object o, int i) => o is AsObject ao ? ao.EnumNext(i) : 0;
+    internal static object EnumName(object o, int i) => o is AsObject ao ? ao.EnumKey(i) : Rt.Undef;
+    internal static object EnumValue(object o, int i) => o is AsObject ao ? ao.EnumValue(i) : Rt.Undef;
 }

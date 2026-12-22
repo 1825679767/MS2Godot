@@ -76,58 +76,19 @@ public class AsArray : AsObject
         done = false; return false;
     }
 
-    public override IList<object> EnumKeys()
+    /// <summary>The elements at places 1 to the length, then the dynamic properties; an element's name is its index as a
+    /// number (Array::GetNextDynPropIndex @0x142416100, GetDynPropName @0x142416200, sfr_as3_04.cpp:1039; Vector the same,
+    /// sfr_as3_21.cpp:868).
+    /// STILL-OPEN: the client gives an element set to undefined too and leaves out only a hole; a hole is an undefined
+    /// element here, so both are left out.</summary>
+    internal override int EnumNext(int i)
     {
-        var l = new List<object>(Items.Count + DynCount);
-        for (int i = 0; i < Items.Count; i++) if (!Rt.IsUndef(Items[i])) l.Add(Rt.IntString(i));
-        AddDynamicKeys(l);
-        return l;
+        for (int j = Math.Max(i, 0); j < Items.Count; j++) if (!Rt.IsUndef(Items[j])) return j + 1;
+        int d = NextDynamic(i - Items.Count);
+        return d == 0 ? 0 : d + Items.Count;
     }
-
-    // List<T> counts its own changes (every Add, Remove, Insert, Sort and item set): code changes Items directly, so that
-    // count is the items' version
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_version")]
-    static extern ref int ListVersion(List<object> list);
-    internal static bool NoListVersion;      // a runtime without the count: check the kept list against the items instead
-
-    internal override long EnumVersion
-    {
-        get
-        {
-            if (!NoListVersion)
-                try { return (long)ListVersion(Items) << 32 | (uint)base.EnumVersion; }
-                catch (MissingFieldException) { NoListVersion = true; }
-            return base.EnumVersion;
-        }
-    }
-
-    /// <summary>With the items' version: the version alone. Without it: the index keys are the indices of the items that are
-    /// not holes, in order, then the dynamic keys (unchanged with the version), checked by a walk with no allocation.</summary>
-    internal override bool EnumStill(IList<object> keys, long version)
-    {
-        if (version != EnumVersion) return false;
-        if (!NoListVersion) return true;
-        int j = 0;
-        for (int i = 0; i < Items.Count; i++)
-        {
-            if (Rt.IsUndef(Items[i])) continue;
-            if (j >= keys.Count || keys[j] is not string s || !IsIndex(s, i)) return false;
-            j++;
-        }
-        return keys.Count == j + DynCount;
-    }
-
-    // s is the decimal string of i (i >= 0)
-    static bool IsIndex(string s, int i)
-    {
-        int n = s.Length;
-        do
-        {
-            if (n == 0 || s[--n] != '0' + i % 10) return false;
-            i /= 10;
-        } while (i != 0);
-        return n == 0;
-    }
+    internal override object EnumKey(int i) => i < 1 ? Rt.Undef : i <= Items.Count ? Rt.Box(i - 1) : base.EnumKey(i - Items.Count);
+    internal override object EnumValue(int i) => i < 1 ? Rt.Undef : i <= Items.Count ? Items[i - 1] : base.EnumValue(i - Items.Count);
 
     public override object ToPrimitive(bool numberHint) => string.Join(",", Items.Select(x => Rt.IsNullish(x) ? "" : Rt.ToString(x)));
 }
@@ -148,23 +109,51 @@ public sealed class AsDictionary : AsObject
             _ => o,
         };
     }
-    readonly Dictionary<object, object> map = new(new KeyCmp());
-    readonly List<object> order = new();
-    int orderVersion;                        // bumped when a key is added or deleted
+    // a key's slot, the slots in the order the keys were added. A deleted key leaves its slot empty (a null key), so a for-in
+    // that deletes meets every other key (the client walks its table's slots, sfr_as3_14.cpp:795)
+    readonly Dictionary<object, int> map = new(new KeyCmp());
+    readonly List<(object Key, object Value)> slots = new();
     public override bool IsDynamic => true;
 
-    public override bool TryGetKey(object key, out object v) { v = map.TryGetValue(key ?? NullKey, out var x) ? x : Rt.Undef; return true; }
-    public override bool TrySetKey(object key, object v) { key ??= NullKey; if (!map.ContainsKey(key)) { order.Add(key); orderVersion++; } map[key] = v; return true; }
-    public override bool TryHasKey(object key, out bool has) { has = map.ContainsKey(key ?? NullKey); return true; }
-    public override bool TryDeleteKey(object key, out bool done) { key ??= NullKey; done = map.Remove(key); if (done) { RemoveOrder(key); orderVersion++; } return true; }
-    // the order holds a key as it was first set, and 1, 1.0 and "1" are one key: find it with the map's compare, not Equals
-    void RemoveOrder(object key)
+    public override bool TryGetKey(object key, out object v) { v = map.TryGetValue(key ?? NullKey, out int i) ? slots[i].Value : Rt.Undef; return true; }
+    public override bool TrySetKey(object key, object v)
     {
-        var c = map.Comparer;
-        for (int i = 0; i < order.Count; i++) if (c.Equals(order[i], key)) { order.RemoveAt(i); return; }
+        key ??= NullKey;
+        if (map.TryGetValue(key, out int i)) { slots[i] = (slots[i].Key, v); return true; }
+        if (slots.Count == slots.Capacity && (slots.Count - map.Count) * 2 >= slots.Count && slots.Count > 0) CloseGaps();
+        map[key] = slots.Count;
+        slots.Add((key, v));
+        return true;
     }
-    public override IList<object> EnumKeys() => order.ToList();
-    internal override long EnumVersion => orderVersion;
+    public override bool TryHasKey(object key, out bool has) { has = map.ContainsKey(key ?? NullKey); return true; }
+    public override bool TryDeleteKey(object key, out bool done)
+    {
+        done = map.Remove(key ?? NullKey, out int i);
+        if (done) slots[i] = default;
+        return true;
+    }
+
+    // a full list, half of it empty slots: the keys move together instead of the list growing
+    void CloseGaps()
+    {
+        int n = 0;
+        for (int j = 0; j < slots.Count; j++)
+        {
+            if (slots[j].Key == null) continue;
+            slots[n] = slots[j];
+            map[slots[n].Key] = n;
+            n++;
+        }
+        slots.RemoveRange(n, slots.Count - n);
+    }
+
+    internal override int EnumNext(int i)
+    {
+        for (int j = Math.Max(i, 0); j < slots.Count; j++) if (slots[j].Key != null) return j + 1;
+        return 0;
+    }
+    internal override object EnumKey(int i) => i >= 1 && i <= slots.Count ? slots[i - 1].Key ?? Rt.Undef : Rt.Undef;
+    internal override object EnumValue(int i) => i >= 1 && i <= slots.Count && slots[i - 1].Key != null ? slots[i - 1].Value : Rt.Undef;
     static readonly object NullKey = "null";
 }
 
