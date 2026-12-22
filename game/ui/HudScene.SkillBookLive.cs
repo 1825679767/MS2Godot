@@ -23,7 +23,10 @@ public partial class HudScene
     /// <summary>Whether the open window's tree is built (the tab packet came).</summary>
     public bool SkillBookTreeShown => SkillBookPreview != null && SkillBookSlotCount > 0;
 
-    int SkillBookSlotCount => skillBook?.Host?.Child("m_treeSkills") is { } tree ? (int)Rt.ToNumber(skillBook.Host.Get(tree, "numChildren")) : 0;
+    /// <summary>The window's own drawing, null while the movie shows it.</summary>
+    Ms2.Ui.Hud.SkillWindow NativeSkills => skillBook?.Native as Ms2.Ui.Hud.SkillWindow;
+
+    int SkillBookSlotCount => NativeSkills is { } own ? own.Skills.Count : skillBook?.Host?.Child("m_treeSkills") is { } tree ? (int)Rt.ToNumber(skillBook.Host.Get(tree, "numChildren")) : 0;
 
     object SkillBookSlot(uint id)
     {
@@ -40,9 +43,19 @@ public partial class HudScene
     public string SkillBookSlotState(uint id)
     {
         var sim = SkillBookPreview;
-        if (sim == null || SkillBookSlot(id) is not { } slot) return null;
-        var h = skillBook.Host;
-        bool disabled = Rt.ToBoolean(h.Get(h.Get(slot, "m_skillSlot"), "m_disabled"));
+        if (sim == null) return null;
+        bool disabled;
+        if (NativeSkills is { } own)
+        {
+            if (own.IndexOf(id) is not (>= 0 and var at)) return null;
+            disabled = own.Skills[at].Disable;
+        }
+        else
+        {
+            if (SkillBookSlot(id) is not { } slot) return null;
+            var h = skillBook.Host;
+            disabled = Rt.ToBoolean(h.Get(h.Get(slot, "m_skillSlot"), "m_disabled"));
+        }
         var e = sim.GetEditSkill(id);
         return $"disabled {disabled}, level {e?.Level ?? 0}, learnt {e?.Learned ?? false}, canLevelUp {sim.CanLevelUp(id)}, points {sim.GetRemainPoints(1)}";
     }
@@ -100,7 +113,7 @@ public partial class HudScene
         {
             uint id = c.BookSkillId(name);
             if (id == 0 || !c.Jobs.IsLearned(id) || hudModel.Tables.Skills.GetSkillData(id) is not { IsPassive: false }) continue;
-            if (SkillBookSlot(id) == null) continue;        // in the bag, not drawn in the shown tree
+            if (NativeSkills is { } own ? own.IndexOf(id) < 0 : SkillBookSlot(id) == null) continue;        // in the bag, not drawn in the shown tree
             if ((QuickSlotOfSkill(id) >= 0) == onQuickSlots) return id;
         }
         return 0;
@@ -109,6 +122,15 @@ public partial class HudScene
     /// <summary>The slot's right click: its SkillSlot (m_skillSlot) gets the "rightClick" mouse event its configUI listens to (onRegisterShortcutkey).</summary>
     public bool SkillBookRightClickScripted(uint id)
     {
+        if (NativeSkills is { } own)
+        {
+            if (own.IndexOf(id) is not (>= 0 and var at)) return false;
+            var (x, y) = Ms2.Ui.Hud.SkillWindow.SkillPlace(own.Skills[at]);
+            (x, y) = (x + Ms2.Ui.Hud.SkillWindow.SlotWidth / 2, y + Ms2.Ui.Hud.SkillWindow.SlotHeight / 2);
+            own.RightDown(x, y);
+            own.RightUp(x, y);
+            return true;
+        }
         if (SkillBookSlot(id) is not { } slot || skillBook.Host.Get(slot, "m_skillSlot") is not Ms2.Avm2.AsObject skillSlot) return false;
         var h = skillBook.Host;
         h.Player.Call(skillSlot, "dispatchEvent", new object[] { h.RT.GetClass("flash.events.MouseEvent").Construct("rightClick", true, false) });
@@ -161,9 +183,15 @@ public partial class HudScene
     /// skills of ranks 2").</summary>
     public string SkillBookRankScripted()
     {
-        if (skillBook is not { IsClosed: false } c || c.Host?.Child("m_treeSkills") is not { } tree) return null;
-        var h = c.Host;
+        if (skillBook is not { IsClosed: false } c) return null;
         var ranks = new System.Collections.Generic.SortedSet<int>();
+        if (NativeSkills is { } own)
+        {
+            foreach (var s in own.Skills) if (c.Jobs?.Job?.FindSkill(s.Id) is { } row) ranks.Add(row.JobLevel);
+            return $"rank {c.JobLevel}, tree {own.Skills.Count} skills of ranks {string.Join(",", ranks)}";
+        }
+        if (c.Host?.Child("m_treeSkills") is not { } tree) return null;
+        var h = c.Host;
         int n = (int)Rt.ToNumber(h.Get(tree, "numChildren"));
         for (int i = 0; i < n; i++)
             if (h.Invoke(tree, "getChildAt", i) is { } slot && c.Jobs?.Job?.FindSkill((uint)Rt.ToNumber(h.Get(slot, "m_skillID"))) is { } row)
