@@ -208,7 +208,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     // ---- pictures and texts
 
-    protected void DrawPicture(DrawLayer l, NativePicture p, Vector2 at) => p.Draw(l.Id, at, Colors.White);
+    /// <summary><paramref name="add"/>: the pieces that are added to what is under them, for a layer that adds; else the others.</summary>
+    protected static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
 
     /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
     /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
@@ -246,19 +247,24 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         }
     }
 
-    static readonly Transform2D EfcPlace = new(0, new Vector2(5, 12));
-    protected static void AskTitleLight(NativePictures pics) { for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace); }
+    /// <summary>Where most windows have the light; the others say how low theirs is.</summary>
+    protected const float TitleLightY = 12;
+    static Transform2D EfcPlace(float y) => new(0, new Vector2(5, y));
+    protected static void AskTitleLight(NativePictures pics, float y = TitleLightY)
+    {
+        for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace(y));
+    }
 
     /// <summary>The light that runs along the title bar. It is the rendering server's own flip book, so it costs no frame here.</summary>
-    protected void DrawTitleLight(DrawLayer still, DrawLayer sweep)
+    protected void DrawTitleLight(DrawLayer still, DrawLayer sweep, float y = TitleLightY)
     {
         int frames = pics.Timeline(Efc).Frames;
         Rect2? cut = null;
-        DrawPicture(still, pics.Get(Efc, 0, EfcPlace), Vector2.Zero);
+        DrawPicture(still, pics.Get(Efc, 0, EfcPlace(y)), Vector2.Zero);
         for (int f = 0; f < frames; f++)
         {
             RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
-            var pic = pics.Get(Efc, f, EfcPlace);
+            var pic = pics.Get(Efc, f, EfcPlace(y));
             pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
             if (pic.Cut is { } c) cut = c;
         }
