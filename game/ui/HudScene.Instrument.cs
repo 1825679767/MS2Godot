@@ -225,7 +225,6 @@ public partial class HudScene
             WasKeyPressed = InstrumentKeyPressed,
             WasKeyReleased = InstrumentKeyReleased,
             IsTextFieldFocused = () => UiFocus.IsTyping || Ms2.Ui.InputBlock.TextFieldFocused(),
-            SavedTab = instrumentTab,
             SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,
             InventoryClosed = () => !InventoryOpen,
             // OpenDialog(0x4e2d), then UIInventoryDialog::FUN_141999d40(tab): the bar's index, or m_194 (the bag's tab the load binds)
@@ -237,7 +236,6 @@ public partial class HudScene
         };
         c.Unloaded += () =>
         {
-            instrumentTab = c.SavedTab;
             instrumentMovie?.Host.Unload(); instrumentMovie?.QueueFree(); instrumentMovie = null;
         };
         if (instrumentMovie != null) { instrumentMovie.Host.Unload(); instrumentMovie.QueueFree(); instrumentMovie = null; }
@@ -248,7 +246,6 @@ public partial class HudScene
         uiRoot.AddChild(instrumentMovie);
     }
 
-    int instrumentTab;
     readonly bool[] instrumentKeyPressed = new bool[KeyIdEnd];
     readonly bool[] instrumentKeyReleased = new bool[KeyIdEnd];
     bool instrumentKeysDirty;

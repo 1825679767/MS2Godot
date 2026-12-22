@@ -51,6 +51,13 @@ public class PlayInstrumentDialogTests
         public int Now = 1000;
     }
 
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
     /// <summary>The movie's drag sends the bag slot's binding name; the rig's bag holds item uid u at "InventoryDialog.u".</summary>
     static string Slot(long uid) => "InventoryDialog." + uid;
 
@@ -63,7 +70,8 @@ public class PlayInstrumentDialogTests
         return it;
     }
 
-    static Rig Open(string set, int slotCount = 3, string defaultOctave = "o5", bool percussion = false, bool inventoryClosed = false)
+    static Rig Open(string set, int slotCount = 3, string defaultOctave = "o5", bool percussion = false, bool inventoryClosed = false,
+                    MemoryFolder folder = null)
     {
         var (packs, src) = Data(set);
         var r = new Rig();
@@ -97,10 +105,30 @@ public class PlayInstrumentDialogTests
         var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
         var (rt, p) = src.Open(r.C.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1600; p.StageH = 1200;
-        r.Host = new UiHost(p, r.C, model);
+        r.Host = new UiHost(p, r.C, model) { Folder = folder };
         Assert.That(r.Host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         return r;
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_page_it_was_closed_on_is_kept_in_the_characters_file(string set)
+    {
+        var folder = new MemoryFolder();
+        var r = Open(set, folder: folder);
+        Assert.That(r.C.SelectedTabIndex, Is.EqualTo(0), "no file: the keyboard");
+        r.Host.Set(r.Child("m_tab"), "selectedIndex", 1);
+        r.C.OnCallback("onSelectTab", new object[] { 1 });
+        r.C.SaveTransform();
+        Assert.That(folder.Files, Has.Count.EqualTo(1));
+        Assert.That(folder.Files.Values.Single(), Does.Contain("Histroy").And.Contain("lastRadioIndex=\"1\""));
+
+        var again = Open(set, folder: folder);
+        Assert.That((again.C.SelectedTabIndex, again.C.Mode), Is.EqualTo((1, 1)));
+        again.C.SaveTransform();
+        Assert.That(folder.Files.Values.Single(), Does.Contain("lastRadioIndex=\"1\""), "opening keeps it");
+        Assert.That(Open(set, folder: new MemoryFolder()).C.SelectedTabIndex, Is.EqualTo(0), "another character has their own");
     }
 
     [TestCaseSource(nameof(Sets))]
