@@ -115,16 +115,19 @@ public sealed partial class NativePictures
 
     /// <summary>Some of the symbol's own children only: those <paramref name="keep"/> takes by instance name and class
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
-    /// those of that child, drawn where the symbol has it and through the symbol's grid.</summary>
-    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null) =>
-        Get(symbol, frame, place, 0, part, keep, within);
+    /// those of that child, drawn where the symbol has it and through the symbol's grid. <paramref name="from"/> and
+    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.</summary>
+    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null,
+        int from = int.MinValue, int to = int.MaxValue) =>
+        Get(symbol, frame, place, 0, part, keep, within, from, to);
 
-    NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null)
+    NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null,
+        int from = int.MinValue, int to = int.MaxValue)
     {
         var key = (symbol, frame, place, nested, part, within);
         if (!cache.TryGetValue(key, out var p))
         {
-            p = Flatten(symbol, frame, place, nested, keep, within);
+            p = Flatten(symbol, frame, place, nested, keep, within, from, to);
             if (!preparing) Late.Add(symbol);
             else if (p.NeedsTexture) return p;      // the main thread flattens it when it is first drawn
             cache[key] = p;
@@ -178,11 +181,11 @@ public sealed partial class NativePictures
         return t;
     }
 
-    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within = null)
+    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, Frame = frame }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
+            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
@@ -246,7 +249,7 @@ public sealed partial class NativePictures
         {
             if (stretched.Count >= MaxStretched) stretched.Clear();
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
-            p = stretched[key] = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep);
+            p = stretched[key] = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
         if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
@@ -341,6 +344,8 @@ public sealed partial class NativePictures
         public Func<string, string, bool> Keep;
         /// <summary>The one child to draw, <see cref="Keep"/> and <see cref="Frame"/> are then its; null for the symbol itself.</summary>
         public string Within;
+        /// <summary>The depths <see cref="Keep"/> chooses from.</summary>
+        public int From, UpTo;
         public int Frame;
 
         /// <summary>Deeper than any symbol of the game's movies nests; a loop in broken data ends here.</summary>
@@ -377,7 +382,7 @@ public sealed partial class NativePictures
             {
                 if (c.First > frame || c.Last < frame) continue;
                 if (depth == 0 && Within != null && c.Name != Within) continue;
-                if (depth == (Within == null ? 0 : 1) && Keep != null && !Keep(c.Name, c.Class)) continue;
+                if (depth == (Within == null ? 0 : 1) && Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
                 var m = c.Xf;
                 var col = c.Color;
                 bool visible = c.Visible;
