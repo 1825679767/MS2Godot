@@ -158,7 +158,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public string SymbolIcon { get; private set; }
     public string PicturePath { get; private set; }
     public string Period { get; private set; } = "";
-    string symbolName = "", motto = "$s_myInfo_menu_input_memo", pictureLabel = "$s_myInfo_menu_select_profile_disable";
+    string symbolName = "", pictureLabel = "$s_myInfo_menu_select_profile_disable";
     readonly bool[] parts = new bool[(int)CharacterPart.Count];
     readonly bool[] enabled = NewEnabled();
     static bool[] NewEnabled() { var a = new bool[ButtonCount + 1]; Array.Fill(a, true); return a; }
@@ -203,9 +203,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     /// <summary>No insignia is worn: its icon is the gray one.</summary>
     public bool SymbolOff { get; private set; }
 
-    void ICharacterWindow.SetMotto(string text, bool own)
+    void ICharacterWindow.SetMotto(bool own)
     {
-        if (!string.IsNullOrEmpty(text)) motto = text;
         enabled[(int)CharacterSpot.Motto] = own;
         Mark(CharacterDirty.Buttons);
     }
@@ -237,7 +236,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public string TrophyText => Trophy.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     public string SymbolText => Translate(symbolName) ?? "";
     public string DetailText => Translate(Wide ? "$s_myInfo_detail_hide" : "$s_myInfo_detail_show") ?? "";
-    public string MottoText => Translate(motto) ?? "";
+    /// <summary>The motto button names what it does; the original shows the motto itself nowhere in this window.</summary>
+    public string MottoText => Translate("$s_myInfo_menu_input_memo") ?? "";
     public string PictureText => Translate(pictureLabel) ?? "";
     /// <summary>Where the trophy points' text begins; its icon stands <see cref="TrophyIconGap"/> left of it.</summary>
     public double TrophyX { get { Place(); return TrophyRight - trophyWidth; } }

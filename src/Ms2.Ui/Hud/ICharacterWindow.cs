@@ -50,8 +50,8 @@ public interface ICharacterWindow
     void SetSymbol(string name, string icon, bool disabled);
     /// <summary>The title list, the row that is shown (-1 none) and how many rows are open at once.</summary>
     void SetTitles(IReadOnlyList<CharacterTitle> titles, int selected, int rows, bool enabled);
-    /// <summary>The motto; an empty one keeps what the button says. Only the own one can be changed.</summary>
-    void SetMotto(string text, bool own);
+    /// <summary>Whether the motto can be changed, which only the own one can. The motto itself shows nowhere in the window.</summary>
+    void SetMotto(bool own);
     /// <summary>The profile picture and the button that changes it.</summary>
     void SetPicture(string path, bool own, string label);
 

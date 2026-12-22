@@ -224,6 +224,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
 
+    /// <summary><see cref="DrawText"/> for a field that breaks long lines: the words that find no room go to the next line, and only
+    /// the lines the field has the height for show.</summary>
+    protected void DrawWrapped(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        var style = StyleOf(t);
+        if (!style.Wrap || t.Scale != Vector2.One || TextWidth(t, s) <= t.Rect.Size.X - 4) { DrawText(l, t, s, at); return; }
+        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), t.Rect.Size.X, static _ => default);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var room = TextPainter.TextRect(field, t.Scale);
+        room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
+        text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
+    }
+
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
     /// <paramref name="middle"/>: halfway down its field.</summary>
     protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)

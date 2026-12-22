@@ -128,11 +128,14 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
 
     static PictureText Within(PictureText t, double x, double y, double width) => t with { Rect = new Rect2(At(x, y), new Vector2((float)width, t.Rect.Size.Y)) };
 
+    /// <summary>The insignia button's label stays at its normal size at every text size, as the original's: a field this low does not grow.</summary>
+    static PictureText Kept(PictureText t) => t with { Rect = new Rect2(t.Rect.Position, new Vector2(t.Rect.Size.X, Math.Min(t.Rect.Size.Y, 22))) };
+
     double WidthOf(CharacterText field, string s) => TextWidth(field switch
     {
         CharacterText.Name => Field("m_name"),
         CharacterText.Trophy => Field("m_trophyPoint"),
-        CharacterText.Symbol => Named(pics.Get(Insignia), "textField"),
+        CharacterText.Symbol => Kept(Named(pics.Get(Insignia), "textField")),
         CharacterText.Detail => Named(pics.Get(FaceOf(CharacterSpot.Detail).Symbol), "textField"),
         _ => Named(pics.Get(Title), "textField"),
     }, s);
@@ -258,7 +261,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         if (b == CharacterSpot.Symbol) DrawInsignia(p.Layer, at + At(113 * k, 7), k);
         if (string.IsNullOrEmpty(label)) return;
         var t = Named(pics.Get(face.Symbol, p.Frame), "textField") with { Scale = Vector2.One };
-        if (b == CharacterSpot.Symbol) DrawText(p.Layer, Within(t, 10, 9, w - 62), label, at, whole: true);
+        if (b == CharacterSpot.Symbol) DrawText(p.Layer, Within(Kept(t), 10, 9, w - 62), label, at, whole: true);
         else if (b == CharacterSpot.Detail) DrawText(p.Layer, Within(t, 1, 5, w - 20), label, at, whole: true);
         else DrawText(p.Layer, Within(t, 1, 5, w - 2), label, at);
     }
@@ -295,8 +298,8 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     {
         profile.Clear();
         DrawText(profile, Field("m_name"), win.Name, Vector2.Zero);
-        DrawText(profile, Named(pics.Get(GuildLabel, pics.FrameOf(GuildLabel, win.GuildOn ? "default" : "disabled")), "textField"), assets.Str(win.Guild), At(163, 163));
-        DrawText(profile, Named(pics.Get(HomeLabel, pics.FrameOf(HomeLabel, win.HomeOn ? "default" : "disabled")), "textField"), assets.Str(win.Home), At(163, 187));
+        DrawWrapped(profile, Named(pics.Get(GuildLabel, pics.FrameOf(GuildLabel, win.GuildOn ? "default" : "disabled")), "textField"), assets.Str(win.Guild), At(163, 163));
+        DrawWrapped(profile, Named(pics.Get(HomeLabel, pics.FrameOf(HomeLabel, win.HomeOn ? "default" : "disabled")), "textField"), assets.Str(win.Home), At(163, 187));
         // the number ends at a fixed place, its picture stands before it
         double x = win.TrophyX;
         DrawPicture(profile, Only(pics, Dialog, "m_trophyIcon"), At(x - CharacterWindow.TrophyIconGap - (pics.PlaceOf(Dialog, "m_trophyIcon")?.X ?? 0), 0));

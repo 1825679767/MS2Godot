@@ -38,7 +38,7 @@ public class CharacterWindowTests
             for (int i = 0; i < CharacterWindow.PointRows; i++) I.SetStatPoint(i, "stat" + i, "1", false, left > 0);
             I.SetStatPoints((uint)left, left > 0);
             I.SetPicture("p.png", true, "portrait");
-            I.SetMotto("motto", true);
+            I.SetMotto(true);
             I.ShowAvatar(true);
             I.SetCanDrag(true);
             Drawn();
@@ -107,6 +107,20 @@ public class CharacterWindowTests
                                   CharacterSpot.News, CharacterSpot.Wedding, CharacterSpot.Closet, CharacterSpot.Reset })
         { c.ClickOn(b); said.AddRange(c.Take()); }
         Assert.That(said, Is.EqualTo(new[] { "close", "guide", "onScreenshot()", "onChangeProfile()", "onChangeTodayMemo()", "onSymbolClick()", "OnClickMyNews()", "onWedding()", "closet", "onResetStatPoint()" }));
+    }
+
+    [Test]
+    public void TheMottoButtonKeepsItsLabelAndOnlyTheOwnMottoCanBeChanged()
+    {
+        var c = new Win();
+        string label = c.W.MottoText;
+        Assert.That(label, Does.EndWith("s_myInfo_menu_input_memo"));
+        c.I.SetMotto(false);
+        c.ClickOn(CharacterSpot.Motto);
+        Assert.That((c.W.MottoText, c.Take().Length), Is.EqualTo((label, 0)));
+        c.I.SetMotto(true);
+        c.ClickOn(CharacterSpot.Motto);
+        Assert.That((c.W.MottoText, c.Take().Length), Is.EqualTo((label, 1)));
     }
 
     [Test]

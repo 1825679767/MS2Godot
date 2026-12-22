@@ -594,7 +594,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         shownMotto = motto ?? "";
         string text = IsStreamerMode && shownMotto.Length > 0 ? "$s_myinfo_empty_todaymemo" : PlayerText.Escape(shownMotto);
-        if (Native != null) Native.SetMotto(text, info.IsLocal);
+        if (Native != null) Native.SetMotto(info.IsLocal);
         else Host.Invoke(Host.Entity, "setTodayMemo", text, info.IsLocal);
     }
 
