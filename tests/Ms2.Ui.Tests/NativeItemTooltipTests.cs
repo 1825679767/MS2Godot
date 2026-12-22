@@ -71,6 +71,13 @@ public class NativeItemTooltipTests
         }
     }
 
+    [TestCase(0, 60)]
+    [TestCase(538, 251)]
+    [TestCase(1256, 251)]
+    [TestCase(1794, 191)]
+    public void AWideCompareTooltipWithRoomOnNeitherSideEndsAtTheRightEdge(double x, double wantX)
+        => Assert.That(ItemTooltipSpot.Of(1603, 659.1, false, true, (x, 282, 60, 50), 6, 1854.5, 857), Is.EqualTo((wantX, 197.0)));
+
     [Test]
     public void EveryPlaceKeepsTheTooltipOnTheStage()
     {
