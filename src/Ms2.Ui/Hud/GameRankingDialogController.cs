@@ -309,12 +309,6 @@ public sealed class GameRankingDialogController : UiController
         return tip;
     }
 
-    /// <summary>FUN_140e2dec0, the web service's answers: 0x3ee showSearchResult(0) (no result), 0x457 the box BlockFormat(0x8b7).</summary>
-    public void OnWebMessage(int message)
-    {
-        if (message == 0x3ee) ShowSearchResult(0);
-    }
-
     // ---- categories --------------------------------------------------------------------------------------------------
 
     /// <summary>SelectCategory (@0x140e2dfc0): the first category of the type and sub; with sub categories its first sub (+10).</summary>
