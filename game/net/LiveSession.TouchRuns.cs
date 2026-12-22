@@ -29,6 +29,21 @@ public partial class LiveSession
     void FightDrag(int id, Vector2 at) =>
         Input.ParseInputEvent(new InputEventScreenDrag { Index = id, Position = GetViewport().GetFinalTransform() * at });
 
+    /// <summary>wearown:&lt;uid&gt;: the character's own bag item put on, by its uid: gives back what an equip step took off (two items can share an id).</summary>
+    async Task<bool> WearOwnStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string, bool> check)
+    {
+        long uid = long.Parse(step["wearown:".Length..]);
+        bool Worn() => Me.Equips?.Any(e => e.Uid == uid) == true;
+        if (!Worn())
+        {
+            GD.Print($"live: combat {step}: {(hud.EquipOwnScripted(uid) ? "sent" : "not in the bag")}");
+            await until(Worn, 60 * 10);
+            await frames(30);
+        }
+        check($"{step}: it is worn", Worn());
+        return true;
+    }
+
     async Task<bool> FightStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,
         Action<string> shot, Action<string, bool> check)
     {
@@ -71,7 +86,7 @@ public partial class LiveSession
         }
         int casts0 = CastsSent, fails0 = SkillUseFailures, dead = 0, presses = 0, next = 0, noKey = 0, filmed = 0, waves = 0, deaths = 0;
         var uses = new SortedDictionary<int, int>();
-        ulong t0 = 0, end = 0, filmAt = 0;
+        ulong t0 = 0, end = 0, filmAt = 0, frame0 = 0;
         async Task Step(int n)
         {
             for (int i = 0; i < n; i++)
@@ -111,7 +126,7 @@ public partial class LiveSession
             {
                 var to = at + (page == 1 ? away : -away) * 7f * hud.TouchMmScripted;
                 FightDrag(1, at.Lerp(to, 0.5f)); await Step(1);
-                FightDrag(1, to); await Step(2);
+                FightDrag(1, to); await Step(1);
                 at = to;
             }
             FightFinger(1, at, false);
@@ -129,7 +144,7 @@ public partial class LiveSession
                 for (int i = 0; i < count; i++) { hud.SubmitChatLine("/npc " + mob); await Step(10); }
                 await until(() => mine.Count >= count, 60 * 10);
                 if (mine.Count == 0) { check($"{step}: the monsters came", false); break; }
-                if (end == 0) { t0 = Time.GetTicksMsec(); end = t0 + (ulong)seconds * 1000; casts0 = CastsSent; fails0 = SkillUseFailures; }
+                if (end == 0) { t0 = Time.GetTicksMsec(); end = t0 + (ulong)seconds * 1000; casts0 = CastsSent; fails0 = SkillUseFailures; frame0 = Engine.GetProcessFrames(); }
                 continue;
             }
             var target = mine.Where(Alive).MinBy(n => n.Position.DistanceSquaredTo(player.GlobalPosition));
@@ -163,7 +178,7 @@ public partial class LiveSession
         NpcRemoved -= Gone;
         await frames(20);
         shot($"fight_{a[1]}_end.png");
-        GD.Print($"live: fight {a[1]}: job {hud.FightJobScripted}, npc {mob} x{count}: {min * 60:0} s, {presses} presses, {casts} casts ({(min > 0 ? casts / min : 0):0.0} a minute), "
+        GD.Print($"live: fight {a[1]}: job {hud.FightJobScripted}, npc {mob} x{count}: {min * 60:0} s, {(min > 0 ? (Engine.GetProcessFrames() - frame0) / (min * 60) : 0):0} frames a second, {presses} presses, {casts} casts ({(min > 0 ? casts / min : 0):0.0} a minute), "
             + $"{SkillUseFailures - fails0} refused by the server, {dead} down in {waves} waves, own deaths {deaths}, presses without a key {noKey}, uses by slot (0 = attack) {string.Join(' ', uses.Select(u => $"{u.Key}:{u.Value}"))}");
         check($"{step}: the fight casts ({casts})", casts > 0);
         if (touch) check($"{step}: nothing stays held after the fight", !hud.TouchReaderScripted.StickHeld && !hud.TouchKeysHeldScripted);
