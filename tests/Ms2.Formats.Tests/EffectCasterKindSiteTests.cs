@@ -29,8 +29,8 @@ public class EffectCasterKindSiteTests
             "1: an emotion's effect on the own pc, kept until the next face play clears it (FUN_1411a49c0 with the pc as the actor, object kind 1)"),
         new("net/LiveSession.cs", "deathEffect.Start(SpawnKeptEffect(path, player.Visual,", "CasterMyPc",
             "1: StateDead's revive-in-place effect started at the own PC (SetActor) and kept as m_nEffect (statedead.cpp:155-160)"),
-        new("net/LiveSession.cs", "int h = player.Visual != null ? SpawnKeptEffect(fx, player.Visual,", "CasterMyPc",
-            "1: the own emotion states' state effects (StateEffectMgr::GetEffects, FUN_1411a49c0 with SetActor), kept in State m_ids"),
+        new("net/LiveSession.cs", "int KeepOnBody(string fx) => player == found && found.Visual != null ? SpawnKeptEffect(fx, found.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
+            "1: the own emotion states' state effects (StateEffectMgr::GetEffects, FUN_1411a49c0 with SetActor), kept in State m_ids; also the seat effects on the own PC: StateUseFurniture firstEffectStart (stateusefurnituredata.cpp:196-198) and firstEffectEnd, InsertEffect (:329-331)"),
         new("net/LiveSession.SwimDash.cs", "swimDashEffect = SpawnKeptEffect(name, player.Visual,", "CasterMyPc",
             "1: StateSwimDash's dash effect started at the own PC (SetActor) and kept as m_nEffect (FUN_1417fbec0, stateswimdash.cpp:221-233)"),
         new("net/LiveSession.SetEffects.cs", "int id = SpawnKeptEffect(name, player.Visual,", "CasterMyPc",
@@ -285,10 +285,6 @@ public class EffectCasterKindSiteTests
             "0: CFunctionCubeObject::vfunc_11's kept state sound at the cube, FUN_1411a49c0 with kind 0 (functioncubeobject.cpp:656-670)"),
         // StateUseFurniture (state 0x29): the kept start effect (vfunc_4, stateusefurnituredata.cpp:194-198) and the end
         // effect inserted once (vfunc_5, :325-331), m_nObject 1 for the own PC and 3 for another (FUN_1417b8560)
-        new("net/LiveSession.cs", "player.StartFurnitureEffect = fx => player.Visual != null ? SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
-            "1: StateUseFurniture firstEffectStart on the own PC (stateusefurnituredata.cpp:196-198)"),
-        new("net/LiveSession.cs", "player.InsertFurnitureEffect = fx => { if (player.Visual != null) ReleaseKeptEffect(SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
-            "1: StateUseFurniture firstEffectEnd on the own PC, InsertEffect (stateusefurnituredata.cpp:329-331)"),
         new("net/RemoteLayer.Furniture.cs", "st.ActiveEffectHandle = SpawnKeptEffect(enter.StartEffect, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
             "3: StateUseFurniture firstEffectStart on another PC (stateusefurnituredata.cpp:196-198)"),
         new("net/RemoteLayer.Furniture.cs", "ReleaseKeptEffect(SpawnKeptEffect(exit.EndEffect, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
