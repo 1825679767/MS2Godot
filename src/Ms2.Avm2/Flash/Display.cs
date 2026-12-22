@@ -1588,7 +1588,8 @@ public class AsLoader : AsContainer
     AsLoaderInfo info;
     [As] public AsLoaderInfo contentLoaderInfo => info ??= NewInfo();
     AsLoaderInfo NewInfo() { var i = (AsLoaderInfo)RT.GetClass("flash.display.LoaderInfo").Construct(); i.loader = this; return i; }
-    [As] public AsDisplayObject content => Children.FirstOrDefault();
+    /// <summary>Loader::contentGet (@0x142448f50, sfr_as3_07.cpp:4130): the first child, null without one.</summary>
+    [As] public AsDisplayObject content => Children.Count > 0 ? Children[0] : null;
     [As] public void load(AsObject request, AsObject context = null) => P?.LoadInto(this, request?.GetPublic("url") is string u ? u : null);
     [As] public void loadBytes(params object[] a) { }
     internal AsLoaderInfo InfoIfAny => info;
@@ -1601,7 +1602,8 @@ public class AsLoader : AsContainer
     /// an image loader's unload stops no timer. See <see cref="Player.UnloadMovie"/> for what stays STILL-OPEN.
     /// </summary>
     [As] public void unloadAndStop(bool gc = true) { if (P is { } p) p.UnloadMovie(this, true); else unload(); }
-    [As] public void close() { }
+    /// <summary>Loader::close (@0x142448b80, sfr_as3_07.cpp) is UnloadMovie with dropAll false, the same as unload.</summary>
+    [As] public void close() => unload();
 }
 
 [AsClass("flash.display.BlendMode")]
