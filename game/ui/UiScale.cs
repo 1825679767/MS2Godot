@@ -92,6 +92,14 @@ public static class UiScale
     public static float MovieScale(Vector2 window) =>
         Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, EffectiveOption(window), extraScalePercent);
 
+    /// <summary>What a movie's setStageSize gets from vfunc_43: the client size (DAT_143af62d4 / DAT_143af62d8) and
+    /// GFxManager::GetMovieScale, both as they are at the call.</summary>
+    public static (int Width, int Height, double MovieScale) ClientSize(Window window)
+    {
+        var size = ScreenMode.PixelSize(window);
+        return (size.X, size.Y, MovieScale(size));
+    }
+
     /// <summary>Scale at which movies are drawn (using <see cref="OptionScale"/> and <see cref="ExtraScalePercent"/>).</summary>
     public static float For(Vector2 window) => For(window, EffectiveOption(window));
 
