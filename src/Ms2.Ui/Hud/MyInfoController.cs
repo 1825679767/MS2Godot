@@ -697,8 +697,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             else
             {
                 var array = Host.RT.Construct(Host.RT.GetClass("Array"), Array.Empty<object>());
-                foreach (var r in rows)
-                    Host.Invoke(array, "push", Host.Obj(("containerIndex", (uint)r.Group), ("labelIndex", (uint)r.Index), ("name", r.Name), ("value", r.Value), ("detail", r.Detail)));
+                foreach (var stat in rows)
+                    Host.Invoke(array, "push", Host.Obj(("containerIndex", (uint)stat.Group), ("labelIndex", (uint)stat.Index), ("name", stat.Name), ("value", stat.Value), ("detail", stat.Detail)));
                 Host.Invoke(labels, "setData", array);
             }
         }

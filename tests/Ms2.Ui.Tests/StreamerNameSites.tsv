@@ -240,6 +240,7 @@ src/Ms2.Ui/Hud/MinimapController.cs	Model.Field.Name	-	game data
 src/Ms2.Ui/Hud/MinimapController.cs	f.Name	-	game data
 src/Ms2.Ui/Hud/MyInfoController.cs	guildName	1	masked where it is drawn: the value is the shown guild name
 src/Ms2.Ui/Hud/MyInfoController.cs	name	-	game data
+src/Ms2.Ui/Hud/MyInfoController.cs	stat.Name	-	game data
 src/Ms2.Ui/Hud/NpcDuelHpBarController.cs	name	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	chName	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	m.Leader ? 1 : 0	1	not drawn: the leader mark
