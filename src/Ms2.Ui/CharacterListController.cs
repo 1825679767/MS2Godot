@@ -141,6 +141,10 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     public event Action CreateCharacter;
     /// <summary>OnCreatePC at the limit: message 9 with the limit (BlockFormat(9, DAT_1439f4a84)).</summary>
     public event Action<int> CharacterLimitReached;
+    /// <summary>The name the list draws for a character: its own, or its label in streamer mode. The rows keep the real name, which
+    /// the saved selection, the rename check and the delete box compare with.</summary>
+    public string ShownCharacterName(string name) => ShownName(name, false);
+
     /// <summary>OnDeletePC (vfunc_28 :2218-2244): the delete confirmation message box.</summary>
     public event Action DeleteCharacter;
     /// <summary>OnSceneLobbyServer / onClickRegionList (FUN_1418f11c0 :1432): the dialog pops down for the server list.</summary>
@@ -282,13 +286,13 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         var c = Characters[index];
         var e = Burning.PickPopupEvent(c.JobCode, UserValues);
         if (e == null) return null;
-        var box = MessageBoxQueue.Create(BurningLevelupEvents.BoxType, ClientFormat.Format(tables.Common(e.SetCharacterPopupKey) ?? "", c.CharName ?? ""), null, "");
+        var box = MessageBoxQueue.Create(BurningLevelupEvents.BoxType, ClientFormat.Format(tables.Common(e.SetCharacterPopupKey) ?? "", ShownName(c.CharName, false)), null, "");
         if (box == null) return null;
         box.SetButtonPreset(2);
         BurningLevelupEvents.FillBox(box, e, tables);
         box.Append(id);
         if (!string.IsNullOrEmpty(e.SetCharacterPopupBottomKey))
-            box.Title = ClientFormat.Format(tables.Common(e.SetCharacterPopupBottomKey) ?? "", c.CharName ?? "");
+            box.Title = ClientFormat.Format(tables.Common(e.SetCharacterPopupBottomKey) ?? "", ShownName(c.CharName, false));
         box.Callback = (result, b) =>
         {
             if (result == 0) BurningLevelupPick?.Invoke(b.ArgLong(0, 0));
@@ -357,7 +361,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     object Row(LobbyCharacterRow c)
     {
         var o = Host.Obj(
-            ("charname", c.CharName ?? ""), ("gender", c.Gender), ("jobcode", c.JobCode), ("levelJob", c.LevelJob ?? ""),
+            ("charname", ShownName(c.CharName, false)), ("gender", c.Gender), ("jobcode", c.JobCode), ("levelJob", c.LevelJob ?? ""),
             ("imgPath", c.ImgPath ?? ""), ("createddate", c.CreatedDate ?? ""), ("lastpos", c.LastPos ?? ""), ("charSN", c.CharSN ?? ""));
         var clock = Clock(c.CharSN);
         if (clock.DeleteTime > 0) Host.Set(o, "waitDelTime", (uint)SecondsLeft(clock));
@@ -447,7 +451,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
             if (args.Length > 0 && Find(Arg(args)) is { } found)
             {
                 bool revival = Is(name, "onClickRevivalChar");
-                ShowBox(ClientFormat.Format(MessageBoxData.Common(revival ? 8 : 6), found.CharName ?? ""), 1,
+                ShowBox(ClientFormat.Format(MessageBoxData.Common(revival ? 8 : 6), ShownName(found.CharName, false)), 1,
                     (revival ? "revivalChar," : "finalDelete,") + found.CharSN);
             }
             return true;
@@ -497,7 +501,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
             int index = Characters.FindIndex(c => c.CharSN == sn);
             if (index < 0) return;
             Characters[index] = Characters[index] with { CharName = name ?? "" };
-            Host.Invoke(Host.Entity, "updateCharacterName", index, name ?? "");
+            Host.Invoke(Host.Entity, "updateCharacterName", index, ShownName(name, false));
             return;
         }
         ShowRenameBox(MessageBoxQueue.Create(0, InvalidNameRename.AnswerText(code, name, MessageBoxData.Common), null, ""));   // no listener
@@ -903,7 +907,8 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     /// OnMessage (@0x1418eb540, :735-785) for the dialog's boxes: any answer closes the box (FUN_14151f200); an OK splits the
     /// tag at the first ',': "deletePC,&lt;typed&gt;" sends the delete when the typed name is MyPC's (CompareNoCase), else
     /// s_char_err_delete_name (FUN_140d73bc0(0x18)); "revivalChar,&lt;id&gt;" cancels the wait (CancelDelete);
-    /// "finalDelete,&lt;id&gt;" sends the final delete (CheckDelete). MyPC is the previewed character.
+    /// "finalDelete,&lt;id&gt;" sends the final delete (CheckDelete). MyPC is the previewed character. In streamer mode (ours) the
+    /// box asks with the row's label, so the label is taken as well as the name.
     /// </summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
@@ -915,7 +920,8 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         {
             case "deletePC":
                 if (parts[1].Length > 0 && Find(previewedSn) is { } pc
-                    && string.Equals(parts[1], pc.CharName ?? "", StringComparison.OrdinalIgnoreCase))
+                    && (string.Equals(parts[1], pc.CharName ?? "", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(parts[1], ShownName(pc.CharName, false), StringComparison.OrdinalIgnoreCase)))
                 {
                     SendDelete(pc.CharSN);
                     return true;

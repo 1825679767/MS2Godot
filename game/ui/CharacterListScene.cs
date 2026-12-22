@@ -472,14 +472,8 @@ public partial class CharacterListScene : LobbyFieldScene
         c.CheckName = name => (names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language)).CheckCharacterName(name, out _, true);
         int lang = Array.IndexOf(new[] { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" }, (assets.Language ?? "").ToUpperInvariant());
         c.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, Math.Max(0, lang));   // FUN_14083bdc0(CMsTime(t), true, "/", ":")
-        int idx = 0;
         foreach (var e in characters)
-        {
-            var row = data.Row(e);
-            if (sm) row = row with { CharName = Ms2.Formats.Options.StreamerMode.LobbyCharacterName(row.CharName, idx, true) };
-            c.Characters.Add(row);
-            idx++;
-        }
+            c.Characters.Add(data.Row(e));   // the real name also in streamer mode: the controller masks what it draws
         return c;
     }
 
@@ -487,7 +481,7 @@ public partial class CharacterListScene : LobbyFieldScene
     public static MovieDialog OpenList(UiAssets assets, CharacterListController controller, Vector2 window)
     {
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the character list runs interpreted");
-        return new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), window);
+        return new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)) { StreamerMode = static () => Settings.StreamerMode }, window);
     }
 
     /// <summary>The select preview's equipment applier. The preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439),
