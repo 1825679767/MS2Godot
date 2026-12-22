@@ -16,13 +16,30 @@ namespace Ms2Godot.Net;
 ///              Checks: the upload went out; the result box shows the made item with the captured icon
 ///              (UGC_ICON_CAPTURE_FILE_FULL_PATH, ShowRenameBox uiugcitemeditdialog.cpp:2001-2002); its button clears the icon
 ///              name (:2117).
+/// ugcdesign[:itemId]:leave  the same up to the terms box, then the step ends once the server accepted the upload, with the picture's
+///              post still running: the next step closes the window (esc) or leaves the field (portal:any).
+/// ugcmade      after ugcdesign:leave. Checks: the window is closed and the upload still runs; then the upload ends, one more item of
+///              the design is in the bag and the wallet paid its price once.
+/// ugcvia:&lt;port&gt;  the pictures are posted to 127.0.0.1:port from here on (a forwarder that delays a post, so a window can close in it).
 /// </summary>
 public partial class LiveSession
 {
+    /// <summary>What ugcdesign:leave saw before the make button: the design, its price, the bag's count of it and the wallet.</summary>
+    (int Item, long Price, int Had, long Meso, Ms2.Ui.Hud.UgcItemEditDialogController Dialog) ugcLeft;
+
     internal async Task<bool> UgcDesignStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
     {
+        if (step.StartsWith("ugcvia:", StringComparison.Ordinal))
+        {
+            ProfileImageService.Images.UploadBase = $"http://127.0.0.1:{int.Parse(step["ugcvia:".Length..])}/";
+            GD.Print($"live: {step}: pictures go to {ProfileImageService.Images.UploadUrl}");
+            return true;
+        }
+        if (step == "ugcmade") { await UgcMadeStep(step, hud, frames, until, shot, check); return true; }
         if (step != "ugcdesign" && !step.StartsWith("ugcdesign:", StringComparison.Ordinal)) return false;
-        int want = step.Length > "ugcdesign:".Length ? int.Parse(step["ugcdesign:".Length..]) : 0;
+        bool leave = step.EndsWith(":leave", StringComparison.Ordinal);
+        string id = (leave ? step[..^":leave".Length] : step)["ugcdesign".Length..].TrimStart(':');
+        int want = id.Length > 0 ? int.Parse(id) : 0;
         var c = hud.OpenUgcItemEdit();
         if (c == null) { check($"{step}: the item design dialog opens", false); return true; }
         await until(() => c.IsClosed || hud.UgcItemEditView != null, 60 * 15);
@@ -56,6 +73,7 @@ public partial class LiveSession
         check($"{step}: the preview saved the icon capture", System.IO.File.Exists(capture));
         shot("ugcdesign_dialog.png");
 
+        ugcLeft = (design.ItemId, design.SalePrice, Items.All.Count(e => e.Id == design.ItemId), hud.WalletMeso, c);
         bool asked = c.OnCallback("onClickMake", new object[] { image });
         await frames(30);
         var terms = hud.ShownBoxScripted();
@@ -63,6 +81,13 @@ public partial class LiveSession
         shot("ugcdesign_terms.png");
         if (terms != null) hud.BagBoxAnswerScripted(terms, 0, "terms");
         check($"{step}: the upload went out", c.Manager.Current?.Kind == 1);
+        if (leave)
+        {
+            await until(() => c.Manager.Current is not { UploadType: 0 }, 60 * 10);
+            GD.Print($"live: {step}: accepted as type {c.Manager.Current?.UploadType}, uid {c.Manager.Current?.Uid}, locked {c.Manager.Locked}, meso {ugcLeft.Meso} -> {hud.WalletMeso}");
+            check($"{step}: the server accepted the upload and its picture is being posted", c.Manager.Locked && c.Manager.Current is { UploadType: not 0 });
+            return true;
+        }
         await until(() => c.IsClosed || c.MadeItem != null, 60 * 60);
         await frames(30);
         var result = hud.ShownBoxScripted();
@@ -79,6 +104,24 @@ public partial class LiveSession
         await frames(120);
         shot("ugcdesign_after.png");
         return true;
+    }
+
+    async Task UgcMadeStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    {
+        var (item, price, had, meso, dialog) = ugcLeft;
+        if (dialog == null) { check($"{step}: an upload was left before", false); return; }
+        var m = dialog.Manager;
+        int Count() => Items.All.Count(e => e.Id == item);
+        GD.Print($"live: {step}: map {CurrentEntry?.MapId}, dialog {(dialog.IsClosed ? "closed" : "open")}, upload {(m.Locked ? "running" : "over")}, {item} in the bag {had} -> {Count()}");
+        check($"{step}: the design window is closed", dialog.IsClosed);
+        check($"{step}: the paid upload still runs", m.Locked && Count() == had);
+        await until(() => !m.Locked && Count() > had, 60 * 60);
+        await frames(120);
+        GD.Print($"live: {step}: upload {(m.Locked ? "running" : "over")}, {item} in the bag {had} -> {Count()}, meso {meso} -> {hud.WalletMeso} (price {price})");
+        check($"{step}: one item of the design arrived", Count() == had + 1);
+        check($"{step}: the price was paid once", hud.WalletMeso == meso - price);
+        check($"{step}: the upload is over", !m.Locked && m.Current == null);
+        shot($"ugcmade_{CurrentEntry?.MapId}_{had + 1}.png");
     }
 }
 #endif
