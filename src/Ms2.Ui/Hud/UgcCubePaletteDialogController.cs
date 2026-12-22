@@ -654,10 +654,13 @@ public sealed class UgcCubePaletteDialogController : UiController
     }
 
     /// <summary>OnDestroyCubeItem (@0x140eef140): the selected cube's bag / storage item in a box 0x11; the first button
-    /// (FUN_140eec330) sends FurnishingStorage 6 with its uid.</summary>
+    /// (FUN_140eec330 @0x140eec330) sends FurnishingStorage 6 with its uid. The client reads the selection again at the answer
+    /// (uiugccubepalettedialog.cpp:1287-1300), so a selection that changed under the box destroys an item the box never named;
+    /// ours destroys the named one, or nothing when it is gone.</summary>
     public void OnDestroyCubeItem()
     {
         if (Holder?.SelectedInfo is not { } sel || Holder.FindItemByInstanceId(sel.InstanceId) is not { } item) return;
+        long uid = sel.InstanceId;
         var box = new MessageBoxData(0x11)
         {
             Msg = ClientFormat.Format(CommonText(DestroyText), item.Count), EnterAllowed = false, ItemUid = item.Uid,
@@ -667,7 +670,7 @@ public sealed class UgcCubePaletteDialogController : UiController
         box.SetButtonLabelIds(0x475, 0x476, 0);
         box.Callback = (btn, _) =>
         {
-            if (btn == 0 && Holder.SelectedInfo is { } s) Send?.Invoke(new FurnishingDestroyRequest(s.InstanceId));
+            if (btn == 0 && Holder?.FindItemByInstanceId(uid) != null) Send?.Invoke(new FurnishingDestroyRequest(uid));
             return true;
         };
         ShowBox?.Invoke(box);
