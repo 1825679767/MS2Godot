@@ -137,6 +137,16 @@ public class TouchControlsTests
     }
 
     [Test]
+    public void AMonitorIsLaidOutAsATabletAndAPhoneByItsOwnDensity()
+    {
+        layout.Resolve(1920, 1080, 96, 100, false);
+        Assert.That(layout.PxPerMm, Is.EqualTo(1080 / TouchLayout.ShortSideMm).Within(1e-3));
+        Assert.That(layout.Radius(TouchButton.Slot2) * 2, Is.GreaterThan(60), "a button's width in pixels");
+        layout.Resolve(3120, 1440, 512, 100, false);
+        Assert.That(layout.PxPerMm, Is.EqualTo(512 / 25.4f).Within(1e-3));
+    }
+
+    [Test]
     public void HiddenButtonsTakeNoFinger()
     {
         var (x, y) = At(TouchButton.Interact);

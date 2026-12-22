@@ -82,6 +82,10 @@ public sealed class TouchLayout
         Version++;
     }
 
+    /// <summary>The largest short side the layout counts with, a 10 inch tablet's. A window on a monitor (or a screen that names too
+    /// low a density) is laid out as that tablet: by the monitor's own density the buttons were a small heap under the menu's icons.</summary>
+    public const float ShortSideMm = 150f;
+
     /// <summary>Places every button for a window of <paramref name="width"/> x <paramref name="height"/> pixels with the safe area's
     /// insets. A size that does not fit the window's height is lowered, never below the smallest sizes. The wider side inset
     /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.</summary>
@@ -89,7 +93,7 @@ public sealed class TouchLayout
         float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchPlace[] places = null)
     {
         places ??= Default;
-        PxPerMm = MathF.Max(1f, dpi / 25.4f);
+        PxPerMm = MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / ShortSideMm);
         float top = 0f, side = 0f;
         foreach (var p in places)
         {

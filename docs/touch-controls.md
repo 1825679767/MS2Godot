@@ -63,7 +63,8 @@ Set "On-screen controls" to On. The mouse then is one finger. A key press or a g
 next touch or click brings them back.
 
 `res://tests/touch_controls.tscn` plays scripted touches with several fingers through every page, each kind of aim and an
-opened window. `MS2_TOUCH_DPI` sets the screen density the layout is computed for.
+opened window. `MS2_TOUCH_DPI` sets the screen density the layout is computed for;
+without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
