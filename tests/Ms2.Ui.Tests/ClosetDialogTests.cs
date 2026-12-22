@@ -368,21 +368,6 @@ public class ClosetDialogTests
 
     [Test]
     [GameData]
-    public void TheKeyIdAppliesItsTab()
-    {
-        var (_, _, other) = Items();
-        if (other == 0) Assert.Ignore("no equipment item in this data");
-        var e = Open();
-        var t = new WardrobeTab(1, 0, ClosetDialogController.FirstKeyId + 2, "k", new[] { new WardrobeSlot(51, other, 8, 1) });
-        e.C.OnWardrobe(new WardrobeMessage(WardrobeMessage.TabType, t));
-        e.Sent.Clear();
-        Assert.That(e.C.RequestById(ClosetDialogController.FirstKeyId + 2), Is.True);
-        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { WardrobeRequest.ApplyTab(1, 0) }));
-        Assert.That(e.C.RequestById(ClosetDialogController.FirstKeyId + 5), Is.False);
-    }
-
-    [Test]
-    [GameData]
     public void AnItemEventRefreshesOnlyItsSlotsAfterTheInterval()
     {
         var (two, _, _) = Items();
@@ -419,7 +404,7 @@ public class ClosetDialogTests
         var e = Open();
         var keys = new KeyTable(packs, "en");
         keys.LoadDefaultKeys();
-        keys.ClosetTabName = e.C.TabNameForKeyId;
+        keys.ClosetTabName = e.C.Store.NameOf;
         e.Host.Model.Keys = keys;
         e.Sent.Clear();
 
@@ -484,5 +469,70 @@ public class ClosetDialogTests
             Assert.That(e.C.WaitingForKey, Is.False);
         }
         Assert.That(FocusOutCount(), Is.EqualTo(initial), "repeated OnInputKey clicks must not leak duplicate focusOut listeners");
+    }
+
+    /// <summary>EmptyTabIndex() == 0 in vfunc_65 (@0x140bd97c0): the default tab is made when tab 0 has no info, also with a
+    /// later tab there.</summary>
+    [Test]
+    [GameData]
+    public void TheDefaultTabIsMadeBesideALaterTab()
+    {
+        var e = Open(x => x.C.OnWardrobe(Tab(2, 0, "later")));
+        Assert.That(e.C.TabAt(0), Is.Not.Null);
+        Assert.That(e.C.TabAt(2).Name, Is.EqualTo("later"));
+        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { WardrobeRequest.RenameTab(0, e.C.TabAt(0).Name) }));
+    }
+
+    /// <summary>A received tab is selected by its row in the list, not by its index: with tabs 0 and 3 the second row is tab 3.</summary>
+    [Test]
+    [GameData]
+    public void AReceivedTabPastAGapIsSelected()
+    {
+        var e = Open(x => x.C.OnWardrobe(Tab(0, 0, "zero")));
+        e.C.OnWardrobe(Tab(3, 1, "three"));
+        Assert.That((e.C.Selected, e.C.Layer), Is.EqualTo((3, 1)));
+    }
+
+    /// <summary>OnAddConfirmed (@0x140bdf500) and OnRenameConfirmed (@0x140bdf9f0) return while m_30 (the movie) is 0.</summary>
+    [Test]
+    [GameData]
+    public void ANameAnsweredAfterTheMovieWentDownChangesNothing()
+    {
+        var e = Open(x => x.C.OnWardrobe(Tab(0, 0, "zero")));
+        e.C.OnTabMenu();
+        e.C.OnTabAdd();
+        Assert.That(e.Boxes, Has.Count.EqualTo(2));
+        e.Host.Unload();
+        e.Sent.Clear();
+        foreach (var box in e.Boxes)
+        {
+            box.ClickedTag = "late";
+            Assert.That(box.Callback(0, box), Is.True, "the box closes");
+        }
+        Assert.That(e.Sent, Is.Empty);
+        Assert.That(e.C.Tabs.Select(t => t.Name), Is.EqualTo(new[] { "zero" }));
+    }
+
+    /// <summary>The window's tabs are the session's (the client's dialog object, with its tabs, lives as long as the game scene):
+    /// a reopen shows the name, the shortcut and the added tab of the last open and sends no default name.</summary>
+    [Test]
+    [GameData]
+    public void AReopenKeepsTheEditsAndSendsNoDefaultName()
+    {
+        var session = new ClosetTabStore();
+        var first = Open(x => x.C.Store = session);
+        first.C.OnTabMenu();
+        first.Boxes[0].ClickedTag = "Mine";
+        first.Boxes[0].Callback(0, first.Boxes[0]);
+        first.C.OnTabAdd();
+        first.Boxes[1].ClickedTag = "Second";
+        first.Boxes[1].Callback(0, first.Boxes[1]);
+        session.At(1).KeyId = ClosetDialogController.FirstKeyId + 1;
+        first.Host.Unload();
+
+        var again = Open(x => x.C.Store = session);
+        Assert.That(again.Sent, Is.Empty, "the default name does not go over the saved one");
+        Assert.That(again.C.Tabs.Select(t => (t.Index, t.Name, t.KeyId)),
+            Is.EqualTo(new[] { (0, "Mine", 0), (1, "Second", ClosetDialogController.FirstKeyId + 1) }));
     }
 }

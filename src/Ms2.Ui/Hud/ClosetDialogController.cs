@@ -6,20 +6,6 @@ using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
-/// <summary>One closet tab (UIClosetDialog's CTab: the layer m_1c, the index, the key id m_20, the name and the saved slots).</summary>
-public sealed class ClosetTab
-{
-    public int Index, Layer, KeyId;
-    public string Name = "";
-    public List<WardrobeSlot> Slots = new();
-    /// <summary>CTab::IsEmpty: a tab the server never described (no info).</summary>
-    public bool HasInfo;
-    /// <summary>CTab::ItemsEmpty: no saved slot.</summary>
-    public bool ItemsEmpty => Slots.Count == 0;
-
-    public static ClosetTab From(WardrobeTab t) => new() { Index = t.Index, Layer = t.Layer, KeyId = t.KeyId, Name = t.Name ?? "", Slots = t.Slots.ToList(), HasInfo = true };
-}
-
 /// <summary>
 /// UIClosetDialog (client/ms2/uiclosetdialog.cpp, UI id 0x4f76, type name "ClosetDialog", movie uiclosetdialog): the wardrobe of
 /// saved looks. Each tab (MaxClosetMaxCount of them) stores up to 14 slots of one equipment layer (game 0, skin 1, costume 2
@@ -35,8 +21,8 @@ public sealed class ClosetTab
 /// </para>
 /// <para>
 /// The shortcut key input is ported below: OnInputKey (@0x140bdea60), OnInputEnd (@0x140bdee80), the key press handler
-/// (vfunc_13 @0x140bdb1e0), AssignKey with its swap box (OnKeyConfirmed @0x140bdfe00), the key's name on each tab, and
-/// <see cref="RequestById"/> applying the tab of a key id.
+/// (vfunc_13 @0x140bdb1e0), AssignKey with its swap box (OnKeyConfirmed @0x140bdfe00), and the key's name on each tab. The
+/// tabs are the session's <see cref="ClosetTabStore"/>, which also puts a key id's tab on (RequestById) without the window.
 /// </para>
 /// <para>
 /// Server difference (not a client gap): the upstream GMS2 server sends the equip slot itself (RH 5) where the client reads the
@@ -75,8 +61,9 @@ public sealed class ClosetDialogController : UiController
     /// <summary>The tab limit (Client::Constants MaxClosetMaxCount) and the name length (MaxClosetTabNameLength).</summary>
     public int MaxTabs = 5, MaxNameLength = 10;
 
-    public IReadOnlyList<ClosetTab> Tabs => tabs;
-    readonly List<ClosetTab> tabs = new();
+    /// <summary>m_tabs: the game session's tabs. The host gives them before the load; every edit is made on them.</summary>
+    public ClosetTabStore Store = new();
+    public IList<ClosetTab> Tabs => Store.All;
     public int Selected { get; private set; } = -1;
     /// <summary>The equipment layer the dropdown shows (0 game, 1 skin, 2 costume, 3 none).</summary>
     public int Layer { get; private set; }
@@ -106,7 +93,7 @@ public sealed class ClosetDialogController : UiController
     object save, clear, putOn, inputKey, tabBar, tabAdd, equipLayer, symbol;
 
     /// <summary>The tab at an index (null when none was received or created).</summary>
-    public ClosetTab TabAt(int index) => (uint)index < (uint)tabs.Count ? tabs[index] : null;
+    public ClosetTab TabAt(int index) => Store.At(index);
 
     /// <summary>The first index without a tab with info, -1 when all <see cref="MaxTabs"/> are used (EmptyTabIndex).</summary>
     public int EmptyTabIndex()
@@ -143,8 +130,8 @@ public sealed class ClosetDialogController : UiController
         Listen(equipLayer, "listIndexChange", _ => OnEquipLayer(Rt.ToInt32(Host.Get(equipLayer, "selectedIndex"))));
         MaxTabs = Math.Max(1, Model.Tables.MaxClosetMaxCount);
         MaxNameLength = Math.Max(1, Model.Tables.MaxClosetTabNameLength);
-        if (tabs.Count > MaxTabs) tabs.RemoveRange(MaxTabs, tabs.Count - MaxTabs);   // the tabs given before the load, at the real limit
-        if (tabs.Count == 0) EnsureDefaultTab();
+        Store.Limit = MaxTabs;   // the tabs given before the load, at the real limit
+        EnsureDefaultTab();
         Host.Invoke("initData", Host.Obj(("dpTab", TabRows()), ("dpEquipLayer", LayerRows()), ("maxTabCount", MaxTabs)));
         Host.Set(tabBar, "selectedIndex", 0);
         SelectTab(0);
@@ -158,25 +145,19 @@ public sealed class ClosetDialogController : UiController
         Host.Invoke(target, "addEventListener", ev, f, false, 0, false);
     }
 
-    /// <summary>vfunc_65: tab 0 empty, a default tab named s_closet_default_tab_name (arg 1) is made and sent as a rename.</summary>
+    /// <summary>vfunc_65 (@0x140bd97c0): tab 0 empty (EmptyTabIndex 0), a default tab named s_closet_default_tab_name (arg 1) is made and sent as a rename.</summary>
     void EnsureDefaultTab()
     {
         if (TabAt(0) is { HasInfo: true }) return;
         var t = new ClosetTab { Index = 0, Name = Fmt("s_closet_default_tab_name", 1), HasInfo = true };
-        PutTab(t);
+        Store.Put(t);
         Send(WardrobeRequest.RenameTab(0, t.Name));
-    }
-
-    void PutTab(ClosetTab t)
-    {
-        while (tabs.Count <= t.Index) tabs.Add(null);
-        tabs[t.Index] = t;
     }
 
     object TabRows()
     {
         var rows = new List<object>();
-        foreach (var t in tabs)
+        foreach (var t in Store.All)
             if (t is { HasInfo: true }) rows.Add(TabRow(t));
         return DataProvider(rows);
     }
@@ -219,20 +200,20 @@ public sealed class ClosetDialogController : UiController
     /// <summary>OnPacket type 5 (ReceiveTab): the tab replaces the one at its index; an open closet selects it.</summary>
     public void OnWardrobe(WardrobeMessage m)
     {
-        if (m.Tab == null) return;
-        var t = ClosetTab.From(m.Tab);
-        // ReceiveTab (:963) sizes m_tabs to MaxClosetMaxCount and drops an index past it; before the load the limit is not read
-        // yet, so the tab is kept and OnLoadComplete trims to the limit.
-        if (t.Index < 0 || (Host?.Entity != null && t.Index >= MaxTabs)) return;
-        PutTab(t);
-        if (Host?.Entity == null || IsClosed || tabBar == null) return;
+        if (m.Tab != null && Store.Receive(m.Tab)) OnTabReceived(m.Tab.Index);
+    }
+
+    /// <summary>The part of ReceiveTab after the store: an open closet shows the rows again and selects the tab.</summary>
+    public void OnTabReceived(int index)
+    {
+        if (Host?.Entity == null || IsClosed || tabBar == null || TabAt(index) == null) return;
         Host.Invoke("initData", Host.Obj(("dpTab", TabRows()), ("maxTabCount", MaxTabs)));
-        Host.Set(tabBar, "selectedIndex", RowOf(t.Index));
-        SelectTab(t.Index);
+        Host.Set(tabBar, "selectedIndex", RowOf(index));
+        SelectTab(RowOf(index));
     }
 
     /// <summary>The tab's row in the movie's list (the rows are the tabs with info, in index order).</summary>
-    int RowOf(int index) => tabs.Take(index).Count(t => t is { HasInfo: true });
+    int RowOf(int index) => Store.All.Count(t => t.Index < index && t.HasInfo);
 
     // ---- selection ----
 
@@ -240,7 +221,7 @@ public sealed class ClosetDialogController : UiController
     public void SelectTab(int row)
     {
         if (Host?.Entity == null) return;
-        var visible = tabs.Where(t => t is { HasInfo: true }).ToList();
+        var visible = Store.All.Where(t => t.HasInfo).ToList();
         var tab = (uint)row < (uint)visible.Count ? visible[row] : null;
         Selected = tab?.Index ?? -1;
         changed.Clear();
@@ -267,7 +248,7 @@ public sealed class ClosetDialogController : UiController
     {
         if (tab.KeyId != 0) return tab.KeyId;
         for (int i = 0; i < KeyIdCount; i++)
-            if (!tabs.Any(t => t is { } x && x.KeyId == FirstKeyId + i)) return FirstKeyId + i;
+            if (!Store.All.Any(t => t.KeyId == FirstKeyId + i)) return FirstKeyId + i;
         return 0;
     }
 
@@ -285,10 +266,6 @@ public sealed class ClosetDialogController : UiController
     /// <summary>Whether the closet shortcut input is waiting for a key press (m_pendingKey active and not awaiting a
     /// swap confirmation box).</summary>
     public bool WaitingForKey => pendingKeyTab != null && !pendingKeyBusy;
-
-    /// <summary>UIClosetDialog::TabName (stringtable.cpp:820): tab name for closet key id 0xdbba1..0xdbbaa.</summary>
-    public string TabNameForKeyId(long keyId) =>
-        tabs.FirstOrDefault(t => t is { HasInfo: true } x && x.KeyId == keyId)?.Name ?? "";
 
     /// <summary>UIClosetDialog::OnInputKey (@0x140bdea60, uiclosetdialog.cpp:1078-1109): clears the key input text,
     /// records the current tab and its existing key for rollback, and unassigns the old key while waiting for a press.</summary>
@@ -337,13 +314,13 @@ public sealed class ClosetDialogController : UiController
         int id = KeyOf(TabAt(index));
         if (keys.IsKeyUnassigned(key))
         {
-            if (AssignKey(key, id)) { SelectTab(index); ClearPendingKey(); }
+            if (AssignKey(key, id)) { SelectTab(RowOf(index)); ClearPendingKey(); }
             return true;
         }
         long existing = keys.GetKeyAction(key);
         if (keys.IsListedInCategory12(existing))
         {
-            if (AssignKey(key, id)) { SelectTab(index); ClearPendingKey(); }
+            if (AssignKey(key, id)) { SelectTab(RowOf(index)); ClearPendingKey(); }
             return true;
         }
         pendingKeyBusy = true;
@@ -367,12 +344,12 @@ public sealed class ClosetDialogController : UiController
         if (result == 0)
         {
             AssignKey(pendingKey, id);
-            SelectTab(index);
+            SelectTab(RowOf(index));
         }
         else if (pendingSwapKey != 0)
         {
             AssignKey(pendingSwapKey, id);
-            SelectTab(index);
+            SelectTab(RowOf(index));
         }
         ClearPendingKey();
         return true;
@@ -561,20 +538,8 @@ public sealed class ClosetDialogController : UiController
         Apply(tab);
     }
 
-    void Apply(ClosetTab tab)
-    {
-        if (InBattle()) { Notice(Str("s_closet_msg_cant_use_when_battle_state")); return; }
-        Send(WardrobeRequest.ApplyTab(tab.Index, tab.Layer));
-    }
-
-    /// <summary>RequestById: the tab bound to a shortcut key id is put on.</summary>
-    public bool RequestById(int keyId)
-    {
-        var tab = tabs.FirstOrDefault(t => t is { HasInfo: true, ItemsEmpty: false } && t.KeyId == keyId);
-        if (tab == null) return false;
-        Apply(tab);
-        return true;
-    }
+    void Apply(ClosetTab tab) =>
+        ClosetTabStore.Apply(tab, InBattle(), () => Notice(Str("s_closet_msg_cant_use_when_battle_state")), Send);
 
     /// <summary>OnTabAdd: a name box (default the closet's default name of the new index) for the first free tab.</summary>
     public void OnTabAdd()
@@ -586,13 +551,13 @@ public sealed class ClosetDialogController : UiController
         box.SetInput(2, Fmt("s_closet_default_tab_name", index + 1), MaxNameLength, 0, 0);
         box.Callback = (button, b) =>
         {
-            if (button != 0) return true;
+            if (Host?.Entity == null || button != 0) return true;   // m_30 == 0: the window went down before the answer
             string name = (b.ClickedTag ?? "").Trim(',');
             if (name.Length == 0) return false;
             int i = b.ArgInt(0, -1);
             if (i < 0 || i >= MaxTabs || TabAt(i) is { HasInfo: true }) return true;
             var t = new ClosetTab { Index = i, Name = name, HasInfo = true };
-            PutTab(t);
+            Store.Put(t);
             Send(WardrobeRequest.RenameTab(i, name));
             Host.Invoke("initData", Host.Obj(("dpTab", TabRows()), ("maxTabCount", MaxTabs)));
             Host.Invoke(tabBar, "set_selectedIndex", RowOf(i));
@@ -612,7 +577,7 @@ public sealed class ClosetDialogController : UiController
         box.SetInput(2, tab.Name, MaxNameLength, 0, 0);
         box.Callback = (button, b) =>
         {
-            if (button != 0) return true;
+            if (Host?.Entity == null || button != 0) return true;   // m_30 == 0: the window went down before the answer
             string name = (b.ClickedTag ?? "").Trim(',');
             if (name.Length == 0) return false;
             if (TabAt(b.ArgInt(0, -1)) is not { HasInfo: true } t) return true;
