@@ -43,9 +43,8 @@ public class FieldShaderFormsTests
         return null!;
     }
 
-    /// <summary>The lines left after the conditionals (#ifdef, #ifndef, #if/#elif with defined(X) and !defined(X) terms joined
-    /// by &amp;&amp;, #else, #endif), with
-    /// the given names defined (#define inside a live block adds one).</summary>
+    /// <summary>The lines left after the conditionals (#ifdef, #ifndef, #if/#elif with defined(X), !, &amp;&amp;, || and
+    /// brackets, #else, #endif), with the given names defined (#define inside a live block adds one).</summary>
     internal static List<string> Resolve(string src, IEnumerable<string> defines)
     {
         var defined = new HashSet<string>(defines);
@@ -57,17 +56,25 @@ public class FieldShaderFormsTests
         {
             if (line.StartsWith("#ifdef ")) return defined.Contains(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]);
             if (line.StartsWith("#ifndef ")) return !defined.Contains(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]);
-            // #if/#elif: defined(X) and !defined(X) terms joined by &&
+            // #if/#elif: defined(X) joined by !, &&, || and brackets, && before || as in C
             var m = System.Text.RegularExpressions.Regex.Match(line, @"^#(?:el)?if\s+(.+)$");
             Assert.That(m.Success, $"unsupported conditional: {line}");
-            bool all = true;
-            foreach (var term in m.Groups[1].Value.Split("&&"))
+            var tokens = System.Text.RegularExpressions.Regex.Matches(m.Groups[1].Value, @"defined\s*\(\s*\w+\s*\)|&&|\|\||[!()]|\S")
+                .Select(t => t.Value).ToList();
+            int at = 0;
+            bool Take(string token) { if (at >= tokens.Count || tokens[at] != token) return false; at++; return true; }
+            bool Any() { bool v = All(); while (Take("||")) v |= All(); return v; }
+            bool All() { bool v = One(); while (Take("&&")) v &= One(); return v; }
+            bool One()
             {
-                var t = System.Text.RegularExpressions.Regex.Match(term.Trim(), @"^(!?)\s*defined\s*\(\s*(\w+)\s*\)$");
-                Assert.That(t.Success, $"unsupported conditional: {line}");
-                all &= defined.Contains(t.Groups[2].Value) != (t.Groups[1].Value == "!");
+                if (Take("!")) return !One();
+                if (Take("(")) { bool v = Any(); Assert.That(Take(")"), $"unsupported conditional: {line}"); return v; }
+                Assert.That(at < tokens.Count && tokens[at].StartsWith("defined"), $"unsupported conditional: {line}");
+                return defined.Contains(tokens[at++][7..].Trim(' ', '\t', '(', ')'));
             }
-            return all;
+            bool result = Any();
+            Assert.That(at, Is.EqualTo(tokens.Count), $"unsupported conditional: {line}");
+            return result;
         }
         foreach (var raw in src.Split('\n'))
         {
