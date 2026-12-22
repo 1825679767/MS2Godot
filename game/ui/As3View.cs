@@ -629,7 +629,7 @@ public partial class As3View : Node2D
     /// STILL-OPEN: SetIndirectTransform refuses a mask that is an ancestor of the masked object (no mask then); the
     /// runtime's mask setter does not, so such an object is not drawn here.
     /// </summary>
-    static bool Drawn(AsDisplayObject o) => o.IsVisible && o.MaskOwner == null;
+    static bool Drawn(AsDisplayObject o) => o.IsVisible && !o.OffStage && o.MaskOwner == null;
 
     /// <summary>A timeline mask: an object with a clip depth on a timeline depth (SyncChildren clips the following depths to it).</summary>
     static bool IsClipMask(AsDisplayObject k) => k.ClipDepth is int && k.Depth != int.MinValue;
@@ -639,9 +639,10 @@ public partial class As3View : Node2D
     /// hidden and its subtree is deferred (<see cref="SyncObject"/>), as nothing under it is drawn: a node without
     /// NF_Visible adds nothing to its parent (TreeContainer::NodeData::PropagateUp @0x14261c910, sfr_render_03c.cpp:687) and
     /// its cache node takes the flag on Change_Visible (sfr_render_04p.cpp:248), and a hidden Godot CanvasItem hides its
-    /// children the same way.
+    /// children the same way. An object the host put off the stage (<see cref="AsDisplayObject.OffStage"/>) is deferred like
+    /// a hidden one: no part of it can be seen.
     /// </summary>
-    static bool Defers(AsDisplayObject o, bool clipMask) => !o.IsVisible && !clipMask;
+    static bool Defers(AsDisplayObject o, bool clipMask) => (!o.IsVisible || o.OffStage) && !clipMask;
 
     /// <summary>Whether the sync draws <paramref name="o"/> as the display list stands: it is a visible display object and no
     /// ancestor defers it (a dialog's entity: MovieDialog reads ahead what a shown one draws).</summary>

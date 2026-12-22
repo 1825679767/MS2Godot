@@ -72,6 +72,17 @@ public partial class As3ViewSyncCheck : Node
         Is(Holder("added") is { Visible: true } a && ChildCount(a) > 0, "a child added while hidden not drawn when shown");
         Is(Holder("gone") == null, "a child removed while hidden still in the view when shown");
 
+        // a subtree the host put off the stage: the same, and scripts still find it visible
+        h.OffStage = true;
+        view.Sync();
+        Is(Holder("h") is { Visible: false } && h.visible, "the holder of a sprite off the stage is drawn");
+        c.x = 60;
+        view.Sync();
+        Is(Holder("c")?.Position.X == 50, "a child under a sprite off the stage was synced");
+        h.OffStage = false;
+        view.Sync();
+        Is(Holder("h") is { Visible: true } && Holder("c")?.Position.X == 60, "a sprite back on the stage not drawn as it is now");
+
         // a hidden sprite made hidden: an empty holder, then all of it when shown
         var late = Box("late", null, 0, 60);
         late.visible = false;

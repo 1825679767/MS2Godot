@@ -70,6 +70,13 @@ public class AsDisplayObject : AsEventDispatcher
     internal bool Lent { get; private set; }
     internal void MarkLent() { for (var o = this; o != null && !o.Lent; o = o.DrawnParent) o.Lent = true; }
     public bool IsVisible { get => isVisible; set { if (isVisible != value) { isVisible = value; MarkChanged(); } } }
+    /// <summary>
+    /// The host placed this object, and all it can draw, outside the stage: the view and the mouse pass over it as over a
+    /// hidden one and its clips hold their moves (<see cref="AsMovieClip.MovesHeld"/>), but it plays on, and scripts find it
+    /// as visible as they left it. Whoever sets it clears it before the object can reach the stage again.
+    /// </summary>
+    public bool OffStage { get => offStage; set { if (offStage != value) { offStage = value; MarkChanged(); } } }
+    bool offStage;
     /// <summary>The symbol this object draws (shape, text, sprite timeline), with the scope its ids resolve in.</summary>
     public JsonObject Symbol { get => symbol; set { if (symbol != value) { symbol = value; MarkChanged(true); } } }
     public SymbolScope Scope { get => scope; set { if (scope != value) { scope = value; MarkChanged(); } } }

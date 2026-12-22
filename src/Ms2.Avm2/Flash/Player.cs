@@ -1229,10 +1229,10 @@ namespace Ms2.Avm2.Flash
             finally { advancing = false; advanceBuf.Clear(); }
         }
 
-        // unseen: an ancestor is hidden, so nothing draws or hits what is under it but a mask or a hit area of something else
+        // unseen: an ancestor is hidden or off the stage, so nothing draws or hits what is under it but a mask or a hit area of something else
         void Advance(AsDisplayObject o, bool unseen)
         {
-            if (!o.IsVisible && o.ClipDepth is not > 0) unseen = true;
+            if ((!o.IsVisible || o.OffStage) && o.ClipDepth is not > 0) unseen = true;
             if (unseen && o.Lent && (o.MaskOwner != null || o is AsSprite { IsHitAreaOf: not null })) unseen = false;
             if (o is AsMovieClip mc && mc.CanAdvance)
             {
@@ -1501,7 +1501,7 @@ namespace Ms2.Avm2.Flash
             AsDisplayObject HitIn(AsDisplayObject o, bool area = false)
             {
                 // a script mask takes no hit itself (IsUsedAsMask, sfr_gfx_06d.cpp:300)
-                if (!o.IsVisible && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
+                if ((!o.IsVisible || o.OffStage) && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
                 // the script mask by its shape (DisplayObjContainer::GetTopMostMouseEntity, sfr_gfx_06d.cpp:318: PointTestLocal
                 // with HitTest_TestShape), the hit area by its own shapes (:425)
                 if (o.MaskObject != null && !AreaHit(o.MaskObject, x, y)) return null;
@@ -1726,7 +1726,7 @@ namespace Ms2.Avm2.Flash
         {
             var holder = (c as AsSprite)?.IsHitAreaOf;
             // hidden containers take no mouse events unless they are a hit area; masks never do
-            if (c.HitTestDisabled || (!c.IsVisible && holder == null) || c.MaskOwner != null) return Nothing(d);
+            if (c.HitTestDisabled || ((!c.IsVisible || c.OffStage) && holder == null) || c.MaskOwner != null) return Nothing(d);
             if (d.IgnoreMC == c) return Nothing(d);
             if (!LocalAndCheckBounds(c, gx, gy, out var lx, out var ly)) return TopMostResult.FoundNothing;
             if (c.MaskObject is { } mask && mask.MaskOwner == c && !PointTest(mask, gx, gy, true, false)) return Nothing(d);
