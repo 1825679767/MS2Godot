@@ -244,7 +244,7 @@ public partial class MagicProjectileCheck : Node3D
         var target = new System.Numerics.Vector3(0, 400, 0);
         var objects = Objects(target);
         var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-        int effects = 0, withNif = 0, shown = 0, noMagic = 0, jobSkills = 0, pcOwned = 0, npcOwned = 0;
+        int effects = 0, withNif = 0, shown = 0, noMagic = 0, jobSkills = 0, pcOwned = 0, npcOwned = 0, refired = 0, noFile = 0;
         int t = 100000;
         foreach (var skill in tables.Skills.Skills.Rows)
         {
@@ -260,6 +260,7 @@ public partial class MagicProjectileCheck : Node3D
             if (pc) pcOwned++; else npcOwned++;
             bool nif = HasNif(file);
             if (nif) withNif++;
+            else if (NamesNif(file)) noFile++;
             var magics = Fire(skill, attack, target, t, objects);
             if (magics == null) { noMagic++; if (job || all) GD.Print($"magic projectile: skill {skill.Id} {tables.SkillName(skill.Id)} {file}: no magic (path {attack.MagicPathId})"); continue; }
             int frames = 0;
@@ -275,6 +276,7 @@ public partial class MagicProjectileCheck : Node3D
             if (!ok && nif && pc && !job && magics.Count == 0)
             {
                 pc = false;
+                refired++;
                 magics = Fire(skill, attack, target, t += 1000, objects);
                 for (int i = 0; i < 120 && !ok && magics.Count > 0; i++, t += 16)
                 {
@@ -290,10 +292,12 @@ public partial class MagicProjectileCheck : Node3D
             Step(magics, t, objects, pc);
             t += 1000;
         }
-        GD.Print($"magic projectile: whole list: {effects} arrow effects ({jobSkills} player job skills; {pcOwned} PC-owned / {npcOwned} npc-owned), {withNif} with a nif part, " +
-            $"{shown} shown on the holder, {noMagic} with no magic path row");
+        GD.Print($"magic projectile: whole list: {effects} arrow effects ({jobSkills} player job skills; {pcOwned} PC-owned / {npcOwned} npc-owned), {withNif} with a nif part ({noFile} more name only files the data lacks), " +
+            $"{shown} shown on the holder ({refired} only as an npc's), {noMagic} with no magic path row");
         Check(effects > 100, $"too few arrow effects in the data ({effects})");
     }
+
+    bool NamesNif(string file) => effectTable.Get(file) is { } parts && parts.Any(p => p.Type == "nif" && !string.IsNullOrEmpty(p.FilePath));
 
     readonly Dictionary<string, bool> nifOf = new(System.StringComparer.OrdinalIgnoreCase);
 
