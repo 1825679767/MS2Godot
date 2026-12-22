@@ -108,6 +108,25 @@ public sealed class GameOption
         });
     }
 
+    /// <summary>An option file from disk: null when there is none or it is no xml. <paramref name="unread"/>: the file is there but
+    /// could not be read (locked or refused, asked three times), so its content is unknown: the caller must neither delete nor
+    /// write over it.</summary>
+    public static XDocument ReadFile(string path, out bool unread)
+    {
+        unread = false;
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return System.IO.File.Exists(path) ? Ms2.Formats.Text.PackXml.Parse(System.IO.File.ReadAllBytes(path)) : null; }
+            catch (System.Xml.XmlException) { return null; }
+            catch (System.IO.FileNotFoundException) { return null; }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 2) { unread = true; return null; }
+                System.Threading.Thread.Sleep(20);
+            }
+        }
+    }
+
     static XElement Section(XDocument doc, string name) => doc.Root?.Element(name);
 
     /// <summary>The memcmp the option pages use for "changed" (vfunc_14): every public field of the two blocks is equal.</summary>
