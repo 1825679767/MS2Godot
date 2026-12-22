@@ -740,10 +740,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         }
     }
 
-    /// <summary>A confirm box; its yes does nothing once the dialog is closed.</summary>
+    /// <summary>A confirm box; its yes does nothing once the dialog is closed. Enter does not answer it (FUN_141a024a0(0),
+    /// uiitemenchantdialog.cpp:670, 801, 843, 1727 and uicommon.cpp:2020).</summary>
     void Confirm(string key, Action yes, params object[] args)
     {
         var box = MessageBoxQueue.CreateWithCallback(Fmt(key, args), 1, (b, _) => { if (b == 0 && !closing) yes(); return true; });
+        box.EnterAllowed = false;
         ShowData(box);
     }
 
@@ -768,21 +770,24 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     bool HasItemData(int itemId) => itemId != 0 && Model?.Tables.Items.Get(itemId) != null;
 
     /// <summary>A yes/no box whose yes (button 0) sends mode 4 with protector choice v (FUN_1419c5d20 -> FUN_1419c7a30); the
-    /// yes does nothing once the dialog is closed.</summary>
+    /// yes does nothing once the dialog is closed. Enter does not answer it (FUN_141a024a0(0), uiitemenchantdialog.cpp:1249,
+    /// 1273, 1317, 1329, 1360).</summary>
     void AskThenEnchant(string text, int v)
     {
         var box = MessageBoxQueue.CreateWithCallback(text, 1, (b, _) => { if (b == 0 && !closing) Step(Book.ConfirmProtector(v)); return true; });
+        box.EnterAllowed = false;
         ShowData(box);
     }
 
     /// <summary>A protector item box (type 0x1a: the item, button preset 1, checkbox Common 0x961) with the text; its yes gets
-    /// the checkbox state.</summary>
+    /// the checkbox state. Enter does not answer it (FUN_141a024a0(0), uiitemenchantdialog.cpp:693, 1235).</summary>
     MessageBoxData ProtectorBox(string text, Item protector, Action<bool> answered)
     {
         var box = MessageBoxQueue.Create(ProtectorBoxType, text, null, "");
         box.SetItemEntry(protector, Colored(protector.ItemId, protector.Rarity), 0, 1, -1, -1, 1, Model.Tables.Items.TextColor);
         box.SetButtonPreset(1);
         box.SetCheckbox0(Model.Tables.Common(0x961), false);
+        box.EnterAllowed = false;
         box.Callback = (b, bx) => { if (b == 0 && !closing) answered(bx.Check0Selected); return true; };
         return box;
     }
@@ -832,6 +837,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 var warn = MessageBoxQueue.CreateWithCallback(Fmt("s_itemenchant_protector_rank_warn", ColoredRank(rank), ColoredRank(need),
                     Colored(p.ItemId, p.Rarity)), 1, (b, _) => { if (b == 0 && !closing) AskUseWarn(); return true; });
                 warn.SetButtonPreset(1);
+                warn.EnterAllowed = false;   // FUN_141a024a0(0), uiitemenchantdialog.cpp:1306
                 ShowData(warn);
             }
             else AskThenEnchant(UseWarn(p, ProtectorCount(Book.ProtectorId0)), 1);

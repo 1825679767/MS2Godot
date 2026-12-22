@@ -44,6 +44,55 @@ public class MessageBoxTests
         public void OnTimerComplete(MessageBoxController sender, string extra) => Timed.Add(extra);
     }
 
+    static IEnumerable<TestCaseData> ClickOnlyBoxes()
+    {
+        yield return new TestCaseData("club create", (Func<Action<int>, MessageBoxData>)(a => ClubAnswerBox.Create("Create?", a)));
+        yield return new TestCaseData("club invite", (Func<Action<int>, MessageBoxData>)(a => ClubAnswerBox.Create("Join?", a)));
+        foreach (var tag in new[] { MicrogameManager.RpsRequestTag, MicrogameManager.DanceRequestTag })
+            yield return new TestCaseData(tag, (Func<Action<int>, MessageBoxData>)(a => new MicrogameBox(tag, "Play?", "p", 0, 9, 20, 0).Create(a, "")));
+        yield return new TestCaseData(MicrogameManager.BannerCloseTag,
+            (Func<Action<int>, MessageBoxData>)(a => new MicrogameBox(MicrogameManager.BannerCloseTag, "Close?", "", 0, 0, 0, 0).Create(a, "")));
+        foreach (int type in new[] { 1, 0x1a })   // the enchant, merge, gem and screenshot boxes' types
+            yield return new TestCaseData("type " + type, (Func<Action<int>, MessageBoxData>)(a =>
+            {
+                var b = MessageBoxQueue.Create(type, "Sure?", null, "");
+                b.Callback = (button, _) => { a(button); return true; };
+                b.EnterAllowed = false;
+                return b;
+            }));
+    }
+
+    /// <summary>vfunc_13 @0x1419f7560 (uimessagebox.cpp:435-480): with Enter off the enter key, and so the pad's confirm button, is used
+    /// up without an answer; the buttons (a mouse click, or the pad's cursor) and the cancel key still answer.</summary>
+    [TestCaseSource(nameof(ClickOnlyBoxes))]
+    [GameData]
+    public void ABoxWithEnterOffIsAnsweredByItsButtonsAndByCancelOnly(string name, Func<Action<int>, MessageBoxData> make)
+    {
+        var (h, c) = Load();
+        var got = new List<int>();
+        void Answer(int button) { got.Add(button); MessageBoxQueue.Next(); }
+        void Ticks(int n) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+
+        MessageBoxQueue.Show(make(Answer));
+        Ticks(3);
+        Assert.That(c.ProcessKey("enter"), Is.True, name);
+        Assert.That(c.ProcessAction(KeyTable.ConfirmAction), Is.True, name);
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, name);
+        Ticks(3);
+        Assert.That(got, Is.Empty, name + ": no confirm key answers");
+        Assert.That(c.IsIdle, Is.False);
+        Click(h, "m_button0");
+        Ticks(3);
+        Assert.That(got, Is.EqualTo(new[] { 0 }), name + ": the click on yes");
+
+        got.Clear();
+        MessageBoxQueue.Show(make(Answer));
+        Ticks(3);
+        Assert.That(c.ProcessAction(KeyTable.CancelAction), Is.True, name);
+        Ticks(5);
+        Assert.That(got, Is.EqualTo(new[] { 1 }), name + ": cancel is no");
+    }
+
     [Test]
     [GameData]
     public void ThePopupTimerCompleteGoesToATimerListenerWithTheExtraText()

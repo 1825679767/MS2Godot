@@ -1571,14 +1571,15 @@ public sealed partial class MeratMarketDialogController
         foreach (var kv in pay) if (!CanAfford(kv.Key, kv.Value)) return;
         if (!gift)
         {
+            // FUN_140ebcc20 (uimeratmarketcommon.cpp:426-455), with the extended dialect's instrument and score tabs (ItemBook.IsCategory)
             var need = new Dictionary<int, int>();
             foreach (var r in rows)
             {
                 if (r.ItemId == 0) continue;
                 int tab = ItemTab(r.ItemId);
-                if (tab >= 0 && tab < 15) need[tab] = need.GetValueOrDefault(tab) + 1;
+                if (Ms2.Net.Packets.ItemBook.IsCategory(tab)) need[tab] = need.GetValueOrDefault(tab) + 1;
             }
-            for (int tab = 0; tab < 15; tab++)
+            for (int tab = 0; tab < Ms2.Net.Packets.ItemBook.Tabs; tab++)
             {
                 if (!need.TryGetValue(tab, out int n) || n <= 0 || EmptySlotCount(tab) >= n) continue;
                 ShowData(MessageBoxQueue.Create(0, Common(0xa01, InventoryTabName(tab), n), null, ""));

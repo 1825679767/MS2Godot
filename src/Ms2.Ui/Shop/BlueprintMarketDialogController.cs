@@ -445,7 +445,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (!gift && row.ItemId != 0)
         {
             int tab = ItemTab(row.ItemId);
-            if (tab >= 0 && tab < 15 && EmptySlotCount(tab) < 1)
+            if (Ms2.Net.Packets.ItemBook.IsCategory(tab) && EmptySlotCount(tab) < 1)   // FUN_140ebcc20, with the instrument and score tabs
             {
                 ShowData(MessageBoxQueue.Create(0, ClientFormat.Format(Model?.Tables.Common(0xa01) ?? "", InventoryTabName(tab), 1), null, ""));
                 return;

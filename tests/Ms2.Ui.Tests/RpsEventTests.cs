@@ -203,6 +203,7 @@ public class RpsEventTests
         Assert.That(c.OnCallback("onCloseBanner", Array.Empty<object>()), Is.True);
         Assert.That(o.Boxes, Has.Count.EqualTo(1));
         Assert.That(o.Boxes[0].Extra, Is.EqualTo("bannerClose"));
+        Assert.That(o.Boxes[0].EnterAllowed, Is.False, "Enter does not close the banner");
         Assert.That(o.Rt.Errors, Is.Empty);
     }
 
@@ -221,6 +222,7 @@ public class RpsEventTests
         Assert.That(c.RequestClose(), Is.True);
         Assert.That(o.Boxes, Has.Count.EqualTo(1));
         Assert.That(o.Boxes[0].Extra, Is.EqualTo("askClose"));
+        Assert.That(o.Boxes[0].EnterAllowed, Is.True, "the client leaves Enter on for this one");
         Assert.That(c.IsClosed, Is.False);
         r.Banner = false;
         c.RefreshBannerButton();
