@@ -4905,10 +4905,15 @@ public partial class HudScene : Node, IUiStageHost
             OpenDungeonRoom = LinkOpenDungeonRoom,       // UIObject::vfunc_45 "dungeon" -> OpenRoom
             OpenPetCollectGroup = id => { if (PetSystemOpen) petSystem.OpenCollectTab(id); else OpenPetSystem(id); },   // "petCollectGroup" (uipetsystemdialog.cpp:226-240)
             BottomHudMargin = BottomHudSnapMargin,
+            StreamerMode = static () => Settings.StreamerMode,   // the party windows' models have no parent to take it from
+            StreamerNames = streamerNames,
         };
         model.ShowCommonNotice = key => SystemNoticeText(model.Tables.Common(key));
         return model;
     }
+
+    /// <summary>The player labels of streamer mode for every window of the scene.</summary>
+    readonly Ms2.Ui.StreamerNames streamerNames = new();
 
     float BottomHudSnapMargin() =>
         MovieDialog.IsViewShown(playerInfoMovie) || MovieDialog.IsViewShown(expBarMovie) ? 78f : 0f;
@@ -5017,7 +5022,6 @@ public partial class HudScene : Node, IUiStageHost
         };
         // UIAlignWidgetManager::LoadWidgets (uiservice.cpp:1941): table/alignwidget.xml, one manager for the scene
         hudModel.AlignWidgets = alignWidgets ??= AlignWidgetManager.Load(assets.Table("table/alignwidget.xml")?.Root);
-        hudModel.StreamerMode = static () => Settings.StreamerMode;
         hudModel.Keys = new KeyTable(assets.Packs, assets.Language)
         {
             // CKeyTable::GetKeySkillId (keytable.cpp:1418): type 2 keys list by korDynamicAction.xml, type 1 keys go quiet
