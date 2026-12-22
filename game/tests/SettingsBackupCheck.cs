@@ -383,14 +383,21 @@ public partial class SettingsBackupDriver : Node
         Shot("d_after_import.png");
 
         // 6) Import the same archive onto ANOTHER character (5555/9999) and verify remapping works.
-        var crossChar = SettingsBackupHost.ImportNow(exportZip, AcctB, CharB);
+        // A part that fails to apply is named as waiting for a restart: the files are the imported ones by then.
+        static void Broken() => throw new InvalidOperationException("a layout that fails (this check's own)");
+        SettingsBackupHost.LayoutImported += Broken;
+        SettingsImportResult crossChar = null;
+        try { crossChar = SettingsBackupHost.ImportNow(exportZip, AcctB, CharB); }
+        catch (InvalidOperationException ex) { Fail("an import whose files are written is reported as failed: " + ex.Message); }
+        SettingsBackupHost.LayoutImported -= Broken;
+        if (crossChar?.Waits.HasFlag(SettingsWait.Restart) != true) Fail("the part that failed to apply does not ask for a restart");
         string otherCharDir = Path.Combine(SettingsBackupHost.ConfigRootPath, AcctB.ToString(), CharB.ToString());
         if (!File.Exists(Path.Combine(otherCharDir, "InventoryDialog.xml")))
             Fail("cross-character import did not write 5555/9999/InventoryDialog.xml");
         if (!Directory.EnumerateFiles(otherCharDir, "*.xml").Any(f =>
                 Path.GetFileName(f).StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase)))
             Fail("cross-character import did not write 5555/9999/MessengerDialog*.xml");
-        GD.Print($"settings-backup-check: cross-char 5555/9999 files={crossChar.RestoredCharacterFiles.Count} backup2={crossChar.BackupPath}");
+        GD.Print($"settings-backup-check: cross-char 5555/9999 files={crossChar?.RestoredCharacterFiles.Count} backup2={crossChar?.BackupPath}");
 
         if (File.Exists(exportZip)) File.Delete(exportZip);
         hud.QueueFree();

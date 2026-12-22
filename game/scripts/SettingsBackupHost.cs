@@ -65,6 +65,7 @@ public static class SettingsBackupHost
     /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, puts the window, graphics
     /// and sound options in force, and notifies any open HUD. An open options dialog closes once the files are there: its pages
     /// are those of the replaced files. An import that fails throws and leaves the dialog and its unsaved changes as they are.
+    /// Once the files are written it does not throw: a part that cannot be put in force waits for a restart.
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
@@ -88,28 +89,53 @@ public static class SettingsBackupHost
 
         var result = SettingsArchive.Import(sourcePath, options);
 
-        // the dialog saves its place as it closes: the imported one
-        optionHost?.Movie?.ReloadAfterImport();
-        optionHost?.Dialog?.CloseForReload();
+        // The files are the imported ones from here on: a part that fails to apply does not keep the others from it.
+        var waits = SettingsWait.None;
+        void Apply(Action part)
+        {
+            try { part(); }
+            catch (Exception ex)
+            {
+                waits |= SettingsWait.Restart;
+                GD.PushError("settings-backup: an imported part is not in force before a restart: " + ex);
+            }
+        }
+
+        // the options dialog saves its place as it closes: the imported one
+        Apply(() => optionHost?.Movie?.ReloadAfterImport());
+        Apply(() =>
+        {
+            optionHost?.Dialog?.CloseForReload();
+        });
 
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
-        if (result.RestoredGameOptionXml) GameOptions.PickImportedLanguage();
-        Settings.ReloadFromDisk();
-        GameOptions.ReloadAfterImport();
-        var waits = SettingsWaits.OfOptions(laterBefore, own.Get, key => own.Shown(key) && own.Lock(key) == null)
-            | SwitchLanguage(optionHost, languageBefore, voiceBefore);
-        result = result with { Waits = waits };
-        Net.CameraShakes.SyncOption();
-        if (optionHost != null)
+        Apply(() =>
         {
+            if (result.RestoredGameOptionXml) GameOptions.PickImportedLanguage();
+        });
+        Apply(() =>
+        {
+            Settings.ReloadFromDisk();
+        });
+        Apply(() =>
+        {
+            GameOptions.ReloadAfterImport();
+        });
+        Apply(() => waits |= SettingsWaits.OfOptions(laterBefore, own.Get, key => own.Shown(key) && own.Lock(key) == null));
+        Apply(() => waits |= SwitchLanguage(optionHost, languageBefore, voiceBefore));
+        Apply(Net.CameraShakes.SyncOption);
+        Apply(() =>
+        {
+            if (optionHost == null) return;
             Applying = true;
             try { ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore); }
             finally { Applying = false; }
-        }
+        });
 
         // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
-        if (result.ImportedKeybinds.Count > 0)
+        Apply(() =>
         {
+            if (result.ImportedKeybinds.Count == 0) return;
             string xml = SettingsArchive.SerializeKeybindsXml(result.ImportedKeybinds);
             WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.KeybindsXmlEntry, xml);
             if (KeyTable.Game != null)
@@ -120,10 +146,10 @@ public static class SettingsBackupHost
             {
                 WriteKeybindsCopy(result.TargetAccountId, result.TargetCharacterId, SettingsArchive.PendingKeybindsFileName, xml);
             }
-        }
+        });
 
-        LayoutImported?.Invoke();
-        return result;
+        Apply(() => LayoutImported?.Invoke());
+        return result with { Waits = waits };
     }
 
     /// <summary>Puts the reloaded language to use as the options dialog's Language tab does (<see cref="GameOptionHost.SwitchLanguage"/>):
