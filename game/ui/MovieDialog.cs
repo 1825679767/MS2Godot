@@ -445,6 +445,9 @@ public partial class MovieDialog : Node2D
         set { depthLayer = value; if (IsInsideTree()) view.Visible = MovieLayerHost.Layers.IsVisible(value); }
     }
 
+    /// <summary>The layer for a finger's owner (<see cref="Ms2.Ui.Touch.TouchRoute.LayerOf"/>).</summary>
+    public int TouchLayer => Ms2.Ui.Touch.TouchRoute.LayerOf(depthLayer, stageController.AlwaysOn && stageController.ReopenedAtFieldEnter);
+
     void LayerChanged(int layer, bool on)
     {
         if (layer == depthLayer) view.Visible = on;

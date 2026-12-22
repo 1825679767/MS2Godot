@@ -129,6 +129,7 @@ public static class OwnPages
         new((int)OwnOptionTab.HdrMonitor, OwnOptionTab.HdrMonitor, "HDR Monitor", "HDR output and its brightness.", 1),
         new((int)OwnOptionTab.Lighting, OwnOptionTab.Lighting, "Lighting", "Day and night, ray traced shadows and path tracing.", 1),
         new(GamePadKey, OwnOptionTab.GamePad, "Gamepad Settings", "Sticks, camera, rumble and button prompts for a gamepad.", 3, ListFirst: true),
+        new((int)OwnOptionTab.Touch, OwnOptionTab.Touch, "Touch", "On-screen stick, skill buttons and camera for a touch screen.", 3),
     };
 
     /// <summary>A side-list entry's hover tooltip, in the form of the client's own entries: the label in the yellow

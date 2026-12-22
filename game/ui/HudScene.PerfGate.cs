@@ -203,6 +203,8 @@ public partial class HudScene
             // the field music's segment switches follow the audio clock (wall time), so they would land in whichever
             // window is running then: the gate holds the playing segment (FieldAudio.GateHoldMusic)
             FieldAudio.Instance?.GateHoldMusic();
+            // MS2_PERF_GATE_TOUCH=1 (off by default, not for baselines): the on-screen touch controls are on in every window
+            if (TestHooks.Env(Hook.PERF_GATE_TOUCH) == "1") Settings.TouchMode = Ms2.Formats.Options.TouchOptions.Mode.On;
             return;
         }
         // the NIF cache's sweep (its minute timer is off in a gate session): once, here in the settle, so its one-time
@@ -212,6 +214,7 @@ public partial class HudScene
         if (t == -GateQuiet) GateCollect();
         if (t < 0) return;
         if (t == 0) { GateIdleStart("idle"); if (TestHooks.Env(Hook.PERF_GATE_ATTRIB) == "1") WrapperAttrib.Install(GetTree().Root); }
+        if (t == 0) gateOut["touch"] = touchView is { Visible: true };
         if (t == GateIdle) GateIdleEnd();   // its collection is also the first open's (GateQuiet frames before it)
         t -= GateIdle + GateQuiet;
         if (t < 0) return;

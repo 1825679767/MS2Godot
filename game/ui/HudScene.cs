@@ -365,6 +365,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
         if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
+        ExitTouch();                     // the touch controls' held keys, stick and mouse emulation
         ExitPad();                       // the pad cursor's lock and a held pad click outlive the scene otherwise
         ResetSceneHotkeys();
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
@@ -3338,6 +3339,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (TouchInputEvent(e, vp)) return;   // a finger on the touch controls (HudScene.Touch)
         bool padActive = e is InputEventJoypadButton { Pressed: true }
             || (e is InputEventJoypadMotion jm && (jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
                 ? Ms2.Ui.GamePadKeys.AnalogDown(jm.AxisValue)
@@ -6495,7 +6497,7 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (wheelKeyDown != 0 && wheelKeyDown == id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || touchKeys.Down(id) || (wheelKeyDown != 0 && wheelKeyDown == id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
         : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
@@ -6988,6 +6990,7 @@ public partial class HudScene : Node, IUiStageHost
 
     Ms2.Ui.Skills.JobSystem slotJobs;
     object slotJobsBook;
+    int slotJobsSubJob;
     Ms2.Ui.Hud.MainPlayerInfoController playerInfo;
     Ms2.Ui.Skills.SlotWorld slotRefreshWorld;
     Ms2.Ui.Skills.SlotWorldStamp slotRefreshStamp;
@@ -7334,15 +7337,16 @@ public partial class HudScene : Node, IUiStageHost
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         var tables = hudModel.Tables.Skills;
-        object book = live != null ? live.SkillBook : (object)hudModel.Player.SubJob;
-        if (slotJobs == null || !Equals(slotJobsBook, book))
+        object book = live?.SkillBook;
+        int subJob = live != null ? 0 : hudModel.Player.SubJob;
+        if (slotJobs == null || !Equals(slotJobsBook, book) || slotJobsSubJob != subJob)
         {
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
-            slotJobsBook = book;
+            (slotJobsBook, slotJobsSubJob) = (book, subJob);
         }
         return slotJobs;
     }
@@ -7460,6 +7464,11 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Net.Packets.InventoryView OfflineInventory()
     {
         if (offlineInventory != null) return offlineInventory;
+        return MakeOfflineInventory();          // apart: its closures would be made on every call of this one
+    }
+
+    Ms2.Net.Packets.InventoryView MakeOfflineInventory()
+    {
         var kinds = new Ms2Godot.Net.ItemKinds(assets.Packs);
         var book = new Ms2.Net.Packets.ItemBook { TabOf = kinds.TabOf, BaseSlots = Ms2Godot.Net.BagSlotTable.Load(assets.Packs) };
         foreach (var g in UiFixture.InventoryItems().GroupBy(i => kinds.TabOf(i.Id)))
@@ -7816,6 +7825,7 @@ public partial class HudScene : Node, IUiStageHost
         gameMenu?.Update();                                   // UIGameMenuDialog::vfunc_15: a dirty menu refreshed
         TickClickedKeys();                                    // WorldService::OnTick's FUN_141bcd960: the clicked keys injected
         TickWheelKey();                                       // a wheel key held through a frame and a physics step goes up (HudScene.MouseKeys)
+        TickTouch(delta);                                     // the touch controls (HudScene.Touch), idle while they are off
         TickPad(delta);                                       // MS2InputService::OnTick + the pad keys' presses (HudScene.Pad)
         TickOwnQueued();                                      // StateSkill::FUN_1417f11d0: the queued press
         TickOwnPause();                                       // StateSkill::vfunc_3's UpdatePause (stateskill.cpp:624)
