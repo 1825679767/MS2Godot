@@ -73,6 +73,49 @@ public class FrontEndPadTests
         Assert.That(fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f).NavX, Is.EqualTo(-1));
     }
 
+    /// <summary>A direction still held after frames without a poll (the character list reloads its scene after a step) is no new
+    /// press; it repeats only after the full delay, and a new press steps at once.</summary>
+    [Test]
+    public void ADirectionHeldOverAPauseIsNotANewPress()
+    {
+        var pad = new PadInput();
+        var fe = new FrontEndPad();
+        int Frame(uint bits)
+        {
+            pad.Update(true, bits, 0, 0, 0, 0);
+            return fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f).NavY;
+        }
+        uint down = Bits(GamePadKeys.DpadDown);
+        Assert.That(Frame(down), Is.EqualTo(1));
+        fe.Pause();
+        int early = 0;
+        for (int i = 0; i < 15; i++) early += Frame(down);   // 0.25 s
+        Assert.That(early, Is.EqualTo(0));
+        int later = 0;
+        for (int i = 0; i < 6; i++) later += Frame(down);    // past 0.30 s
+        Assert.That(later, Is.EqualTo(1));
+        fe.Pause();
+        Assert.That(Frame(0), Is.EqualTo(0));
+        Assert.That(Frame(down), Is.EqualTo(1));
+    }
+
+    /// <summary>A tap whose release is only seen after long frames (a step on the character list builds a scene) is one step.</summary>
+    [Test]
+    public void ATapDuringLongFramesIsOneStep()
+    {
+        var pad = new PadInput();
+        var fe = new FrontEndPad();
+        int steps = 0;
+        foreach (float frames60 in new[] { 1f, 60f, 45f })   // the press, then two frames of 1 s and 0.75 s
+        {
+            pad.Update(true, Bits(GamePadKeys.DpadDown), 0, 0, 0, 0);
+            steps += fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, frames60).NavY;
+        }
+        pad.Update(true, 0, 0, 0, 0, 0);
+        steps += fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f).NavY;
+        Assert.That(steps, Is.EqualTo(1));
+    }
+
     [TestCase(PadKinds.XInput)]
     [TestCase(PadKinds.Dual)]
     public void CursorModeMovesScrollsClicksWithSouthAndReleasesOnExitOrPull(int kind)
