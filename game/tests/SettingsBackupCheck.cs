@@ -284,6 +284,9 @@ public partial class SettingsBackupDriver : Node
         if (learningId == 0) Fail("no learning quest to mark");
         else
         {
+            // the hud names them by the entered character (GameOptions.Folders), which this scene does not have
+            learning.CharacterFile ??= Path.Combine(SettingsBackupHost.ConfigRootPath, AcctA.ToString(), CharA.ToString(), "learningQuestCharacter.xml");
+            learning.AccountFile ??= Path.Combine(SettingsBackupHost.ConfigRootPath, AcctA.ToString(), "learningQuestAccount.xml");
             seenMarks[learningId] = 1;
             typeof(LearningQuestController).GetMethod("SaveSeen", Inner).Invoke(learning, null);
         }
