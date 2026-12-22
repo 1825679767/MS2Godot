@@ -27,6 +27,31 @@ public sealed class MinimapCallbacksAndTooltipsTests
         ImgLeft = 0, ImgRight = 1024, ImgTop = 0, ImgBottom = 1024,
     };
 
+    /// <summary>RefreshQuestIconChecks (@0x141a3add0, uiminimapentity.cpp:2100-2124): the quest log's display settings show and
+    /// hide the full map's three quest layers.</summary>
+    [Test]
+    [GameData]
+    public void TheQuestDisplaySettingsSwitchTheQuestLayers()
+    {
+        var c = new MinimapController();
+        var (host, _) = OpenMinimap(c);
+        for (int i = 0; i < 5; i++) host.Player.Tick();
+        object full = host.Child("m_maxPanel") ?? host.Child("m_maxpanel");
+        Assert.That(full, Is.Not.Null);
+        (bool, bool, bool) Layers()
+        {
+            bool On(string layer) => Rt.ToBoolean(host.Invoke(full, "getLayerVisibleState", layer));
+            return (On("quest_epic"), On("quest_world"), On("quest_repeat"));
+        }
+        foreach (var want in new[] { (false, true, false), (true, false, true), (false, false, false), (true, true, true) })
+        {
+            var etc = new Ms2.Formats.Options.GameOption.Etc();
+            (etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest) = want;
+            c.RefreshQuestIconChecks(etc);
+            Assert.That(Layers(), Is.EqualTo(want));
+        }
+    }
+
     static (UiHost Host, UiModel Model) OpenMinimap(MinimapController c)
     {
         if (packsBySet.Value == null)

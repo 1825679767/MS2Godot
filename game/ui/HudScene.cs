@@ -3670,8 +3670,16 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Guide = () => questGuideSide;
             questLogSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
             questLogSide.SendGiveUp += id => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.QuestAbandonRequest(id));
-            // onOkSetting: an open world map takes the new display options (OnDisplaySettingsChanged)
-            questLogSide.SettingsChanged += () => { if (WorldMapOpen) worldMapSide.DisplaySettingsChanged(); };
+            // onOkSetting (uiquestdialog.cpp:437-461): the flags go to the character's options, an open world map
+            // (OnDisplaySettingsChanged) and the minimap (RefreshQuestIconChecks) take them, and the character file is written.
+            // The portals' quest masks the client runs too (WorldService FUN_141bd3880) do not read the flags.
+            questLogSide.Options = static () => GameOptions.Etc;
+            questLogSide.SettingsChanged += () =>
+            {
+                if (WorldMapOpen) worldMapSide.DisplaySettingsChanged();
+                minimapSide?.RefreshQuestIconChecks(GameOptions.Etc);
+                GameOptions.SaveCharacterSettings();
+            };
             var logGoto = QuestGoto(() => log.State);
             questLogSide.Goto += (name, id) => logGoto.Handle(name, id);
         }
@@ -4080,7 +4088,7 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
-            worldMapSide.QuestDisplayOptions = () => questLogSide is { } q ? (q.DisplayEpic, q.DisplayWorld, q.DisplayRepeat) : (true, true, true);
+            worldMapSide.QuestDisplayOptions = () => (GameOptions.Etc.DisplayEpicQuest, GameOptions.Etc.DisplayWorldQuestV2, GameOptions.Etc.DisplayRepeatQuest);
             // the tiles the open queued, read on a worker while the movie takes five a frame; the ones no frame took go at the close
             worldMapSide.TilesQueued = images =>
             {

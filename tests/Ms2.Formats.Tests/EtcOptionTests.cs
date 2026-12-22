@@ -19,7 +19,7 @@ public class EtcOptionTests
     public void TheTrackedQuestResetsToNoneAndIsReadFromTracingQuestId()
     {
         Assert.That(Loaded("<ms2/>").TracingQuestId, Is.EqualTo(0u));
-        Assert.That(Loaded("<ms2><etc displayEpicQuest=\"true\"/></ms2>").TracingQuestId, Is.EqualTo(0u));
+        Assert.That(Loaded("<ms2><etc autoPlayInstrumentLastPackageIndex=\"4\"/></ms2>").TracingQuestId, Is.EqualTo(0u));
         Assert.That(Loaded("<ms2><etc tracingQuestID=\"60100045\"/></ms2>").TracingQuestId, Is.EqualTo(60100045u));
         Assert.That(Loaded("<ms2><etc tracingQuestID=\"junk\"/></ms2>").TracingQuestId, Is.EqualTo(0u), "no digits read as 0");
     }
@@ -27,11 +27,11 @@ public class EtcOptionTests
     [Test]
     public void SavingWritesTheQuestIdAndKeepsTheBlocksOtherKeys()
     {
-        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\" tracingQuestID=\"5\"/><status x=\"1\"/></ms2>");
+        var d = XDocument.Parse("<ms2><etc autoPlayInstrumentLastPackageIndex=\"3\" tracingQuestID=\"5\"/><status x=\"1\"/></ms2>");
         var e = new GameOption.Etc { TracingQuestId = 91000070 };
         e.Save(d);
         Assert.That((string)d.Root.Element("etc").Attribute("tracingQuestID"), Is.EqualTo("91000070"));
-        Assert.That((string)d.Root.Element("etc").Attribute("displayEpicQuest"), Is.EqualTo("false"));
+        Assert.That((string)d.Root.Element("etc").Attribute("autoPlayInstrumentLastPackageIndex"), Is.EqualTo("3"));
         Assert.That(d.Root.Elements("etc").Count(), Is.EqualTo(1));
         Assert.That(Loaded(d.ToString()).TracingQuestId, Is.EqualTo(91000070u));
 
@@ -51,7 +51,7 @@ public class EtcOptionTests
         Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"2\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(2));
         Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"0\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(0));
         Assert.That(Loaded("<ms2><etc autoFishingLastExtendMoneyType=\"-1\"/></ms2>").AutoFishingLastExtendMoneyType, Is.EqualTo(-1));
-        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\" autoFishingLastPackageIndex=\"1\"/></ms2>");
+        var d = XDocument.Parse("<ms2><etc autoPlayInstrumentLastPackageIndex=\"3\" autoFishingLastPackageIndex=\"1\"/></ms2>");
         new GameOption.Etc { AutoFishingLastExtendMoneyType = 2 }.Save(d);
         Assert.That((string)d.Root.Element("etc").Attribute("autoFishingLastExtendMoneyType"), Is.EqualTo("2"));
         Assert.That(Loaded(d.ToString()).AutoFishingLastExtendMoneyType, Is.EqualTo(2));
@@ -68,11 +68,11 @@ public class EtcOptionTests
         Assert.That(Loaded("<ms2/>").InformGuildArenaMatching, Is.True);
         Assert.That(Loaded("<ms2><etc informGuildArenaMatching=\"false\"/></ms2>").InformGuildArenaMatching, Is.False);
         Assert.That(Loaded("<ms2><etc informGuildArenaMatching=\"junk\"/></ms2>").InformGuildArenaMatching, Is.True, "neither word keeps the value");
-        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\"/></ms2>");
+        var d = XDocument.Parse("<ms2><etc autoPlayInstrumentLastPackageIndex=\"3\"/></ms2>");
         new GameOption.Etc { InformGuildArenaMatching = false }.Save(d);
         Assert.That((string)d.Root.Element("etc").Attribute("informGuildArenaMatching"), Is.EqualTo("false"));
         Assert.That(Loaded(d.ToString()).InformGuildArenaMatching, Is.False);
-        Assert.That((string)d.Root.Element("etc").Attribute("displayEpicQuest"), Is.EqualTo("false"));
+        Assert.That((string)d.Root.Element("etc").Attribute("autoPlayInstrumentLastPackageIndex"), Is.EqualTo("3"));
     }
 
     /// <summary>m_bInformRankDuelMatchingObserve: reset false (FUN_141261780), read and written as
@@ -82,13 +82,36 @@ public class EtcOptionTests
     {
         Assert.That(Loaded("<ms2/>").InformRankDuelMatchingObserve, Is.False);
         Assert.That(Loaded("<ms2><etc informRankDuelMatchingObserve=\"true\"/></ms2>").InformRankDuelMatchingObserve, Is.True);
-        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\"/></ms2>");
+        var d = XDocument.Parse("<ms2><etc autoPlayInstrumentLastPackageIndex=\"3\"/></ms2>");
         new GameOption.Etc { InformRankDuelMatchingObserve = true }.Save(d);
         Assert.That((string)d.Root.Element("etc").Attribute("informRankDuelMatchingObserve"), Is.EqualTo("true"));
         Assert.That(Loaded(d.ToString()).InformRankDuelMatchingObserve, Is.True);
-        Assert.That((string)d.Root.Element("etc").Attribute("displayEpicQuest"), Is.EqualTo("false"));
+        Assert.That((string)d.Root.Element("etc").Attribute("autoPlayInstrumentLastPackageIndex"), Is.EqualTo("3"));
         new GameOption.Etc().Save(d);
         Assert.That((string)d.Root.Element("etc").Attribute("informRankDuelMatchingObserve"), Is.EqualTo("false"));
+    }
+
+    /// <summary>m_bDisplayEpicQuest, m_bDisplayWorldQuestV2, m_bDisplayRepeatQuest: reset true (FUN_141261780), read and written
+    /// between the currency overflow time and the auto fishing keys (LoadGameOptionEtc :3275-3277, SaveGameOptionEtc :3294-3296).</summary>
+    [Test]
+    public void TheQuestDisplayFlagsResetOnAndRoundTripInTheClientsOrder()
+    {
+        static (bool, bool, bool) Flags(GameOption.Etc e) => (e.DisplayEpicQuest, e.DisplayWorldQuestV2, e.DisplayRepeatQuest);
+        Assert.That(Flags(Loaded("<ms2/>")), Is.EqualTo((true, true, true)));
+        Assert.That(Flags(Loaded("<ms2><etc displayEpicQuest=\"false\" displayRepeatQuest=\"junk\"/></ms2>")), Is.EqualTo((false, true, true)));
+        for (int bits = 0; bits < 8; bits++)
+        {
+            var want = ((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
+            var d = XDocument.Parse("<ms2/>");
+            var e = new GameOption.Etc();
+            (e.DisplayEpicQuest, e.DisplayWorldQuestV2, e.DisplayRepeatQuest) = want;
+            e.Save(d);
+            Assert.That(Flags(Loaded(d.ToString())), Is.EqualTo(want));
+            var names = d.Root.Element("etc").Attributes().Select(a => a.Name.LocalName).ToList();
+            int at = names.IndexOf("lastCheckDontAskCurrencyOverflow");
+            Assert.That(names.Skip(at + 1).Take(4), Is.EqualTo(new[]
+                { "displayEpicQuest", "displayWorldQuestV2", "displayRepeatQuest", "autoFishingLastExtendMoneyType" }));
+        }
     }
 
     [Test]
@@ -101,11 +124,11 @@ public class EtcOptionTests
         Assert.That(Loaded("<ms2><etc lastCheckDontAskCubeBuy=\"99999999999999999999\"/></ms2>").LastCheckDontAskCubeBuy, Is.EqualTo(long.MaxValue), "overflow saturates");
         Assert.That(Loaded("<ms2><etc lastCheckDontAskCubeBuy=\"-9223372036854775809\"/></ms2>").LastCheckDontAskCubeBuy, Is.EqualTo(long.MinValue));
 
-        var d = XDocument.Parse("<ms2><etc displayEpicQuest=\"false\"/></ms2>");
+        var d = XDocument.Parse("<ms2><etc autoPlayInstrumentLastPackageIndex=\"3\"/></ms2>");
         new GameOption.Etc { LastCheckDontAskCubeBuy = 1765000123L }.Save(d);
         var etc = d.Root.Element("etc");
         Assert.That((string)etc.Attribute("lastCheckDontAskCubeBuy"), Is.EqualTo("1765000123"));
-        Assert.That((string)etc.Attribute("displayEpicQuest"), Is.EqualTo("false"), "the other keys stay");
+        Assert.That((string)etc.Attribute("autoPlayInstrumentLastPackageIndex"), Is.EqualTo("3"), "the other keys stay");
         var names = new System.Collections.Generic.List<string>();
         foreach (var a in etc.Attributes()) names.Add(a.Name.LocalName);
         Assert.That(names.IndexOf("lastCheckDontAskCubeBuy"), Is.EqualTo(names.IndexOf("informRankDuelMatchingObserve") + 1),

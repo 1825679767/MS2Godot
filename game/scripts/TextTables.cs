@@ -24,7 +24,7 @@ public static class TextTables
 
     /// <summary>The npcs' quest lists over <see cref="Quests"/> (QuestDataTable m_430); it keeps that table.</summary>
     public static readonly LanguageTable<NpcQuestMarks> QuestMarks = new("quest marks",
-        static (packs, language) => new NpcQuestMarks(Quests.Get(packs, language)));
+        static (packs, language) => new NpcQuestMarks(Quests.Get(packs, language)) { Options = static () => GameOptions.Etc });
 
     /// <summary>The field missions: the quest and description tables (6,780 quest files), with the words of <see cref="Quests"/>.</summary>
     public static readonly LanguageTable<FieldMissions> Missions = new("field missions", static (packs, language) =>

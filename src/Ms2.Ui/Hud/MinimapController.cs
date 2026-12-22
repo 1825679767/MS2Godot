@@ -1187,6 +1187,24 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public void InvalidateEntities() => entitiesInvalid = namedInvalid = overlapInvalid = true;
 
     /// <summary>
+    /// RefreshQuestIconChecks (@0x141a3add0, uiminimapentity.cpp:2100-2124), from the quest log's onOkSetting with the minimap
+    /// open: m_maxpanel.checkIcons shows or hides the layers of the epic, world and repeatable quest marks by the display
+    /// options, and m_210 is set. The npcs keep the quest state they have until the next quest event.
+    /// </summary>
+    public void RefreshQuestIconChecks(Ms2.Formats.Options.GameOption.Etc options)
+    {
+        if (maxPanel == null || options == null || IsClosed) return;
+        static Dictionary<string, object> Check(string layer, bool on) => new() { ["layer"] = layer, ["check"] = on };
+        Host.Invoke(maxPanel, "checkIcons", (object)new object[]
+        {
+            Check("quest_epic", options.DisplayEpicQuest),
+            Check("quest_world", options.DisplayWorldQuestV2),
+            Check("quest_repeat", options.DisplayRepeatQuest),
+        });
+        entitiesInvalid = true;
+    }
+
+    /// <summary>
     /// UIQuestEventListener vfunc_o178_1 / _2 / _3 / _5 (@0x141a38cb0, @0x141a38de0, @0x141a38f10, @0x141a390c0,
     /// uiminimapentity.cpp:1737-1789): a quest taken, rewarded, updated or given up (types 3, 4, 5, 7 and 10 go to other
     /// slots for the first three): when the dialog is open and the quest has data, InvalidateEntities.
