@@ -61,12 +61,15 @@ public partial class As3View
         var part = new NativePart { Failed = failed };
         part.Make = () => { var node = make(); part.TextChanged = node.TextChanged; return node; };
         (nativeParts ??= new())[root] = part;
+        root.MarkChanged();     // it may stand still in the tree since an earlier sync
     }
 
-    /// <summary>The view draws the object itself again (its owner takes it out of the display tree).</summary>
+    /// <summary>The view draws the object itself again.</summary>
     public void RemoveNative(AsDisplayObject root)
     {
-        if (nativeParts != null && nativeParts.Remove(root) && nativeParts.Count == 0) nativeParts = null;
+        if (nativeParts == null || !nativeParts.Remove(root)) return;
+        if (nativeParts.Count == 0) nativeParts = null;
+        root.MarkChanged();
     }
 
     static Node2D MakeNative(NativePart part)

@@ -323,6 +323,39 @@ public partial class OwnBuffsLookDriver : Node
         part.Remove();
     }
 
+    /// <summary>A part given to the view, or taken back, while its object stands still in the movie is seen on the next frames.</summary>
+    async Task Swap()
+    {
+        if (!Asked("swap")) return;
+        await Fresh(false);
+        await At(3000);
+        await Frames(6);
+        var root = info.BuffStrip.Root;
+        Node Drawn(string name) => movie.View.FindChild(name, true, false);
+        var plain = new BareCanvas { Name = "BarePart" };
+        movie.View.RemoveNative(root);
+        await Frames(4);
+        if (Drawn("BuffStripCanvas") != null) Fail("the canvas stays after its part was taken back");
+        movie.View.AddNative(root, () => plain);
+        await Frames(4);
+        if (Drawn("BarePart") == null) Fail("a part given to a still object is not shown");
+        movie.View.RemoveNative(root);
+        await Frames(4);
+        if (Drawn("BarePart") != null) Fail("the second part stays after it was taken back");
+        if (IsInstanceValid(plain)) plain.Free();
+        Mode(true);
+        await Frames(4);
+        Mode(false);
+        await Frames(4);
+    }
+
+    sealed partial class BareCanvas : Node2D, INativeContent
+    {
+        public Node2D ContentOf(Ms2.Avm2.Flash.AsDisplayObject o) => null;
+        public bool ForMouseOnly(Ms2.Avm2.Flash.AsDisplayObject o) => false;
+        public void TextChanged() { }
+    }
+
     static int Tooltips => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
 
     async Task Run()
@@ -354,6 +387,7 @@ public partial class OwnBuffsLookDriver : Node
         await Case("leave", [1, 4, 9], 2000, 3000);
         await Live();
         await Broken();
+        await Swap();
         Settings.TextSize = 150;
         await Case("text150", null, 3000);
         Settings.TextSize = text;
