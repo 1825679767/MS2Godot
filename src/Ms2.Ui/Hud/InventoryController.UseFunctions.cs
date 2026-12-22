@@ -1,3 +1,4 @@
+using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Items;
 
@@ -347,13 +348,17 @@ public sealed partial class InventoryController
         ShowBox(box);
     }
 
-    /// <summary>CStringTable::GetInventoryTabName (stringtable.cpp:931): the tab's common string, "" past the 15 tabs.</summary>
+    /// <summary>CStringTable::GetInventoryTabName (stringtable.cpp:931): the tab's common string, "" past the 15 tabs. The
+    /// extended dialect's client names its instrument and score tabs too (its hook of this function @0x180016750 of its client DLL):
+    /// their common strings, or the plain labels of <see cref="TabLabel"/> on data without them.</summary>
     public static string InventoryTabName(GameTables t, int tab) => tab switch
     {
         0 => t.Common(0x259), 4 => t.Common(0x25a), 7 => t.Common(0x25b), 2 => t.Common(0x25c), 1 => t.Common(0x25d),
         6 => t.Common(0x25e), 5 => t.Common(0x25f), 3 => t.Common(0x260), 8 => t.Common(0x261), 9 => t.Common(0x262),
         10 => t.Common(0x263), 11 => t.Common(0x264), 12 => t.Common(0x265),
         13 => t.Common("s_inventory_tab_lapenshard"), 14 => t.Common("s_inventory_tab_piece"),
+        ItemBook.InstrumentTab => t.Common("s_inventory_tab_instrument") ?? PlainInstrumentLabel,
+        ItemBook.ScoreTab => t.Common("s_inventory_tab_score") ?? PlainScoreLabel,
         _ => t.Common(0),
     } ?? "";
 
@@ -364,18 +369,24 @@ public sealed partial class InventoryController
     /// ExpandInven @0x140d23870: FUN_140a5ce30 names the tabs already at their maximum (", " between); all 15 at it: box
     /// 0x2a3, nothing sent. Else the text is BlockFormat(0x29c), or FormatStringId(0x2a6, the names) when some tab is at its
     /// maximum and the item has exactly one argument; a <see cref="UseFunctionBox"/> with the item entry.
+    /// With the extended dialect's tabs (<see cref="HasExtendedTabs"/>) the instrument and score tabs count as well: they expand like
+    /// the others (its client DLL's hooks give them an expand maximum @0x180015fe0 and keep their extra slots @0x180017730), so
+    /// the box 0x2a3 needs them at their maximum too. No hook of this check was found in that DLL, so its own client
+    /// probably looks at the stock tabs only (not proven) and refuses the item while one of the two can still grow; counting them
+    /// here is on purpose.
     /// </summary>
     bool ExpandInven(Item item)
     {
         string names = "";
-        int maxed = 0;
-        for (int i = 0; i < 15; i++)
+        int maxed = 0, count = HasExtendedTabs ? 17 : 15;
+        for (int n = 0; n < count; n++)
         {
+            int i = n < 15 ? n : n == 15 ? ItemBook.InstrumentTab : ItemBook.ScoreTab;
             if (!TabMaxed(i)) continue;
             if (maxed++ > 0) names += ", ";
             names += InventoryTabName(Model.Tables, i);
         }
-        if (maxed >= 15) { ShowBox(MessageBoxQueue.Create(0, Model.Tables.Common(0x2a3), null, "")); return false; }
+        if (maxed >= count) { ShowBox(MessageBoxQueue.Create(0, Model.Tables.Common(0x2a3), null, "")); return false; }
         string text = ClientFormat.Format(Model.Tables.Common(0x29c) ?? "");
         if (names.Length != 0 && item.Data.FunctionArgs.Count == 1) text = ClientFormat.Format(Model.Tables.Common(0x2a6) ?? "", names);
         UseFunctionBox(item, text, noEnter: true);
