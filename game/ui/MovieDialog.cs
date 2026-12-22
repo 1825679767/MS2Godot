@@ -336,7 +336,7 @@ public partial class MovieDialog : Node2D
         Host?.DestroyOwnedTooltips();
     }
 
-    readonly INativeWindowHost native;
+    INativeWindowHost native;
 
     public override void _ExitTree()
     {
@@ -475,7 +475,7 @@ public partial class MovieDialog : Node2D
         // this dialog or its host holds only them (the client keeps the dialog object with no swf, uiswfentity.cpp:248). A
         // dialog freed while in the tree gets this before its exit (the script's predelete runs before the node leaves its
         // parent), so it leaves the registries here, while it still has its movie.
-        else if (what == NotificationPredelete) { Leave(); Host?.Release(); Player = null; view = null; }
+        else if (what == NotificationPredelete) { Leave(); Host?.Release(); native?.Release(); native = null; Player = null; view = null; }
     }
 
     /// <summary>

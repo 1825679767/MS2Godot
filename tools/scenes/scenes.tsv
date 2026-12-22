@@ -3,6 +3,8 @@
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
 #          live-script (needs a server and a script beside it that stops the server or types the keys: always skipped here),
 #          display>=WxH or display<WxH (the display's size; else skipped with the size),
+#          bare>=WxH (a display of that size with no window manager, which would take room from a window as large as the
+#          display: the runner starts an Xvnc of its own for the scene when $DISPLAY is not one),
 #          wm (a window manager on the display: X11 has no full screen without one; else skipped),
 #          headless (runs without the display: the check opens windows of sizes the display cannot hold)
 #   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
@@ -35,7 +37,7 @@ quality_shot	-	MS2_SCREEN_AA=smaa MS2_ANISOTROPIC=16	--options-file @OPTS@ --fie
 screen_mode	-		--options-file @OPTS@
 native_res_ui	wm		
 window_row	display<2560x1440		--options-file @OPTS@
-hud_resize	display>=1920x1080		
+hud_resize	bare>=1920x1080		
 # delete_character: no --steps, so the run is the login and the list (each step names one of the account's characters)
 delete_character	live		--options-file @OPTS@
 login_retry	live		--options-file @OPTS@ --case password
@@ -77,6 +79,7 @@ wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
 update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
 full_screen_layers	headless
+dropped_body_hooks	-	MS2_LIVE_CHECK_LOG=1	
 interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	

@@ -9,12 +9,14 @@ namespace Ms2Godot;
 /// <summary>
 /// Port extension, the crash report on the next launch (<see cref="CrashMarker"/>). The game's own start (the first autoload,
 /// <see cref="QuitFinalizers"/>) marks the run in <c>user://</c> and the clean quit (its exit) removes the mark. When the previous run left its mark, this start keeps that run's log as <c>last-crash.log</c> beside the normal
-/// one and the front end shows a box: "The game closed unexpectedly last time", with Log Folder and Dismiss. A test
+/// one and the front end shows a box: "The game closed unexpectedly last time", with Log Folder and Dismiss, or Dismiss
+/// alone when there is no log to keep (Android, where the engine writes no log file). A test
 /// scene started on its own (a .tscn on the command line) marks nothing, so a check that is stopped is not a crash.
 /// </summary>
 public static class CrashReport
 {
-    public const string Text = "The game closed unexpectedly last time. Its log is kept in the log folder as last-crash.log.", OpenLabel = "Log Folder", DismissLabel = "Dismiss";
+    public const string NoLogText = "The game closed unexpectedly last time.";
+    public const string Text = NoLogText + " Its log is kept in the log folder as last-crash.log.", OpenLabel = "Log Folder", DismissLabel = "Dismiss";
     public const string BoxTag = "crashReport";
 
     static string markerDir;
@@ -77,7 +79,7 @@ public static class CrashReport
             LastRunCrashed = false;
         }
         KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns) : null;
-        if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; its log kept as {KeptLog ?? "(none)"}");
+        if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; {(KeptLog == null ? "no log file of it was found" : "its log kept as " + KeptLog)}");
         return LastRunCrashed;
     }
 
@@ -122,15 +124,17 @@ public static class CrashReport
         return Show();
     }
 
-    /// <summary>The box: Log Folder opens <see cref="LogFolder"/>, Dismiss (and Escape) closes it.</summary>
+    /// <summary>The box: Log Folder opens <see cref="LogFolder"/>, Dismiss (and Escape) closes it. Without a kept log it has Dismiss alone.</summary>
     public static MessageBoxData Show()
     {
-        var box = MessageBoxQueue.Create(1, Text, null, BoxTag);
-        box.SetButtonLabels(OpenLabel, DismissLabel, "");
+        bool log = KeptLog != null;
+        var box = MessageBoxQueue.Create(1, log ? Text : NoLogText, null, BoxTag);
+        if (log) box.SetButtonLabels(OpenLabel, DismissLabel, "");
+        else box.SetButtonLabels(DismissLabel, "", "");
         box.EnterAllowed = false;   // Enter does not open a file manager; Escape is Dismiss
         box.Callback = (button, _) =>
         {
-            if (button == 0) OpenFolder(LogFolder);
+            if (log && button == 0) OpenFolder(LogFolder);
             return true;
         };
         MessageBoxQueue.Show(box);
