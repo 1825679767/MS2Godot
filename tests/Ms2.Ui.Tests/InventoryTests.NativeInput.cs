@@ -9,11 +9,12 @@ namespace Ms2.Ui.Tests;
 /// <summary>The native bag's input on its own stage: search field, tooltips, motion, resets, and what an idle one costs.</summary>
 public partial class InventoryTests
 {
-    static (BagWindowHost N, InventoryController C, UiModel M, List<string> Out) NativeDragBag(int slots, Func<UiModel, EquipItem[]> items)
+    static (BagWindowHost N, InventoryController C, UiModel M, List<string> Out) NativeDragBag(int slots, Func<UiModel, EquipItem[]> items, ItemBook book = null)
     {
         var model = NewModel();
         model.HasLocalPlayer = true;
-        var book = new ItemBook { TabOf = i => i / 10000000, BaseSlots = _ => slots };
+        book ??= new ItemBook();
+        (book.TabOf, book.BaseSlots) = (i => i / 10000000, _ => slots);
         book.Apply(new ItemMessage.LoadTab(2, items(model)));
         var (n, _, c) = LoadNative(model, book);
         Assert.That(c.ShowTab(2), Is.True);
@@ -239,6 +240,46 @@ public partial class InventoryTests
         MoveToSlot(n, 9);
         n.Player.MouseButton(false);
         Assert.That(sent, Is.EqualTo(new[] { "move" }));
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>An item is dragged and the bag changes before it is let go: the drop callbacks name the slot, so they would drop,
+    /// destroy, sell or move the item that lies there by then.</summary>
+    [Test, GameData]
+    public void ADragDropsOnlyTheItemItPickedUp([Values("same", "swapped", "gone", "tab")] string change, [Values] bool onAnotherSlot)
+    {
+        Packs();
+        var book = new ItemBook();
+        int[] ids = null;
+        var (n, c, _, _) = NativeDragBag(48, m => (ids = Named(m, 2)).Select((id, i) => Bag(id, 60 + i, (short)i, 1)).ToArray(), book);
+        if (ids.Length < 2) Assert.Ignore("too few named items in this data");
+        var stage = new UiStage();
+        stage.Add(c.Host, () => (n.Player.MouseX, n.Player.MouseY), () => 0);
+        stage.DragSlots.Add(c);
+        n.Join(stage);
+        var sent = new List<string>();
+        int ended = 0;
+        c.ItemDragEnded += () => ended++;
+        c.CursorOverUi = () => false;
+        c.ShowBox = b => sent.Add("box");
+        c.View.RequestMove = (uid, slot) => sent.Add("move " + uid);
+        c.View.RequestDrop = (uid, count) => sent.Add("drop " + uid);
+
+        MoveToSlot(n, 0);
+        n.Player.MouseButton(true);
+        MoveToSlot(n, 9);
+        Assert.That(n.DragSlot, Is.Zero);
+        switch (change)
+        {
+            case "swapped": book.Apply(new ItemMessage.Move(60, 1, 61, 0)); break;
+            case "gone": book.Apply(new ItemMessage.Remove(60)); break;
+            case "tab": c.ShowTab(3); break;
+        }
+        if (!onAnotherSlot) n.Player.MouseMove(1, 1);
+        n.Player.MouseButton(false);
+        if (change == "same") Assert.That(sent, onAnotherSlot ? Is.EqualTo(new[] { "move 60" }) : Has.Count.EqualTo(1).And.None.StartsWith("move"));
+        else Assert.That(sent, Is.Empty);
+        Assert.That((ended, n.DragSlot, n.Player.Dragging, n.Player.DrawnOnTop), Is.EqualTo((1, -1, false, (AsDisplayObject)null)), "the drag is over for its listeners too");
         Assert.That(n.Player.RT.Errors, Is.Empty);
     }
 

@@ -99,6 +99,9 @@ public sealed class BagWindow : IBagWindow
     public Action<string> SearchTextSet;
     /// <summary>A slot's members from the controller (InvenSlot::vfunc_8's); false = no item.</summary>
     public Func<int, List<(string, object)>, bool> SlotMembers;
+    /// <summary>Which item a slot holds now (its uid, 0 = none). A press, a double click and a drag are for the item they began on:
+    /// the bag can change in between, and another item in that slot is not to be used, moved or destroyed for it.</summary>
+    public Func<int, long> ItemAt = static _ => 0;
     /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
     public Func<UiHost, AsObject> Opening;
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
@@ -561,7 +564,7 @@ public sealed class BagWindow : IBagWindow
         {
             int slot = pressed.Index;
             SetPressed(BagHit.None);
-            if (LookOf(slot) is { Empty: false, NoDrag: false }) SlotDrag?.Invoke(slot);
+            if (ItemAt(slot) == pressedItem && LookOf(slot) is { Empty: false, NoDrag: false }) SlotDrag?.Invoke(slot);
         }
         SetHover(HitTest(x, y));
     }
@@ -583,6 +586,7 @@ public sealed class BagWindow : IBagWindow
         MouseMove(x, y);
         pressX = x; pressY = y;
         SetPressed(hover);
+        pressedItem = hover.Part == BagPart.Slot ? ItemAt(hover.Index) : 0;
         switch (hover.Part)
         {
             case BagPart.DragBar when CanDrag: barTaken = true; WindowDrag?.Invoke(); break;
@@ -606,8 +610,8 @@ public sealed class BagWindow : IBagWindow
             case BagPart.Close: CloseAsked?.Invoke(); break;
             case BagPart.Tab: Select(from.Index); break;
             case BagPart.Button when Buttons[from.Index].Enabled: Report?.Invoke(Buttons[from.Index].Callback, ButtonArgs(from.Index)); break;
-            case BagPart.Slot:
-                if (Second(ref lastClick, ref clickAt, from.Index)) Use(from.Index, 0);
+            case BagPart.Slot when ItemAt(from.Index) == pressedItem:
+                if (Second(ref lastClick, ref lastClickItem, ref clickAt, from.Index, pressedItem)) Use(from.Index, 0);
                 else if (shift) Report?.Invoke("notifySlotShiftClick", new object[] { InventoryController.SlotName(from.Index) });
                 break;
             case BagPart.SearchGo: GoSearch(SearchText); break;
@@ -641,28 +645,34 @@ public sealed class BagWindow : IBagWindow
     /// <summary>The clock of the clicks, in milliseconds.</summary>
     public Func<long> Clock = static () => Environment.TickCount64;
     int lastClick = -1, lastRight = -1, rightPressed = -1;
-    long clickAt, rightAt;
+    long clickAt, rightAt, pressedItem, rightPressedItem, lastClickItem, lastRightItem;
 
-    /// <summary>A click is the second of two on the same slot (the third one starts a new pair).</summary>
-    bool Second(ref int last, ref long at, int slot)
+    /// <summary>A click is the second of two on the same item in the same slot (the third one starts a new pair).</summary>
+    bool Second(ref int last, ref long lastItem, ref long at, int slot, long item)
     {
         long now = Clock();
-        bool second = last == slot && now - at <= DoubleClickMs;
+        bool second = last == slot && lastItem == item && now - at <= DoubleClickMs;
         last = second ? -1 : slot;
+        lastItem = item;
         at = now;
         return second;
     }
 
     void Use(int slot, int button) => Report?.Invoke("notifySlotUse", new object[] { InventoryController.SlotName(slot), button });
 
-    public void RightDown(double x, double y) => rightPressed = HitTest(x, y) is { Part: BagPart.Slot } h ? h.Index : -1;
+    public void RightDown(double x, double y)
+    {
+        rightPressed = HitTest(x, y) is { Part: BagPart.Slot } h ? h.Index : -1;
+        rightPressedItem = rightPressed >= 0 ? ItemAt(rightPressed) : 0;
+    }
 
     /// <summary>A right click uses the slot at once; the second one of a double click does nothing.</summary>
     public void RightUp(double x, double y)
     {
         int slot = rightPressed;
         rightPressed = -1;
-        if (slot >= 0 && HitTest(x, y) == new BagHit(BagPart.Slot, slot) && !Second(ref lastRight, ref rightAt, slot)) Use(slot, 1);
+        if (slot < 0 || HitTest(x, y) != new BagHit(BagPart.Slot, slot) || ItemAt(slot) != rightPressedItem) return;
+        if (!Second(ref lastRight, ref lastRightItem, ref rightAt, slot, rightPressedItem)) Use(slot, 1);
     }
 
     /// <summary>The wheel over the slots or the bar: a row for each notch, times the scroll speed option.</summary>

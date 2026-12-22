@@ -57,6 +57,15 @@ public sealed partial class UiStage
         if (slot != null) ForwardCrossMovieDragEnd(owner, slot, fromBind);
     }
 
+    /// <summary>Such a drag ends without a drop: the source slot hears that it is over (vfunc_21), and nothing else happens.</summary>
+    public void CancelNativeDrag(Player player)
+    {
+        player.DrawnOnTop = null;
+        string fromBind = dragBindId;
+        dragBindId = "";
+        if (!string.IsNullOrEmpty(fromBind)) DragSlots.Find(fromBind)?.SlotDragDone(fromBind);
+    }
+
     /// <summary>The slot at the mouse over all windows, front to back; the first window with anything there decides
     /// (<see cref="DropTarget"/>'s rule). A slot of a window without a movie has a binding and no object.</summary>
     (Player Owner, AsDisplayObject Slot, string Binding) SlotUnderMouse(Player source, AsDisplayObject dragged)

@@ -162,6 +162,42 @@ public class BagWindowTests
         Assert.That(b.Take(), Is.Empty, "the window was left in between");
     }
 
+    /// <summary>The bag changes while the mouse is busy on a slot (a packet, a sort, another tab): what now lies there is not the
+    /// item the player clicked, so it is neither used nor picked up.</summary>
+    [Test]
+    public void AnItemThatTookTheSlotDuringAClickIsNotUsed()
+    {
+        var b = new Bag();
+        long item = 10;
+        b.W.ItemAt = slot => slot == 2 ? item : 0;
+        b.Items.Add(2);
+        b.I.SlotChanged(2);
+        var (x, y) = b.Mid(2);
+
+        b.ClickSlot(2); item = 11; b.Now += 100; b.ClickSlot(2);
+        Assert.That(b.Take(), Is.Empty, "between the two clicks of a double click");
+        b.Now += 100; b.ClickSlot(2);
+        Assert.That(b.Take(), Is.EqualTo(new[] { "notifySlotUse(InventoryDialog.2,0)" }), "two clicks on the new item are for it");
+
+        b.Now += 1000; b.ClickSlot(2); b.Now += 100;
+        b.W.MouseDown(x, y); item = 12; b.W.MouseUp(x, y, false);
+        Assert.That(b.Take(), Is.Empty, "between the press and the release of the second click");
+        b.Now += 1000; b.W.MouseDown(x, y); item = 13; b.W.MouseUp(x, y, true);
+        Assert.That(b.Take(), Is.Empty, "a click with shift");
+
+        b.W.RightDown(x, y); item = 14; b.W.RightUp(x, y);
+        Assert.That(b.Take(), Is.Empty, "a right click");
+        b.W.RightDown(x, y); b.W.RightUp(x, y);
+        Assert.That(b.Take(), Is.EqualTo(new[] { "notifySlotUse(InventoryDialog.2,1)" }));
+        item = 15; b.Now += 100; b.W.RightDown(x, y); item = 0; b.W.RightUp(x, y);
+        Assert.That(b.Take(), Is.Empty, "a stack that is used up");
+
+        item = 16; b.Now += 1000; b.W.MouseDown(x, y); item = 17; b.W.MouseMove(x + 10, y); b.W.MouseUp(x + 10, y, false);
+        Assert.That(b.Take(), Is.Empty, "between the press and the start of a drag");
+        b.W.MouseDown(x, y); b.W.MouseMove(x + 10, y);
+        Assert.That(b.Take(), Is.EqualTo(new[] { "drag 2" }));
+    }
+
     [Test]
     public void AnItemIsPickedUpAfterFourPixelsAndAnEmptySlotNever()
     {

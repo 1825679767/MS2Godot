@@ -737,6 +737,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return uid == 0 ? null : View.FindByUid(uid);
     }
 
+    /// <summary>The uid of the item cell <paramref name="i"/> of the shown tab draws, 0 when it is empty.</summary>
+    public long ShownUidAt(int i) => ShownItemAt(i)?.Uid ?? 0;
+
     /// <summary>The moves sent <see cref="BagMovePrediction.TimeoutMs"/> ago without an answer are dropped; their cells
     /// show the bag again.</summary>
     public void ExpireMoves() { if (moves is { Pending: > 0 }) moves.Expire(NowMs()); }

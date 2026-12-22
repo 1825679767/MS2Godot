@@ -49,6 +49,7 @@ public sealed class BagWindowHost
         Window.Report = (name, args) => Send(name, args);
         Window.TabSelected = controller.SelectTabButton;
         Window.SlotMembers = (slot, list) => controller.BuildSlotMembers(slot, true, list);
+        Window.ItemAt = controller.ShownUidAt;
         Window.Hovered = OnHover;
         Window.Translate = key => Player.Translate?.Invoke(key) ?? key;
         Window.SlotDrag = StartSlotDrag;
@@ -189,6 +190,8 @@ public sealed class BagWindowHost
         return Window.HitTest(lx, ly) is { Part: BagPart.Slot } h ? InventoryController.SlotName(h.Index) : null;
     }
 
+    long dragUid;   // the item picked up
+
     void StartSlotDrag(int slot)
     {
         if (Stage == null || DragSlot >= 0) return;
@@ -200,6 +203,7 @@ public sealed class BagWindowHost
         s.mouseEnabled = false;
         DragSprite = s;
         DragSlot = slot;
+        dragUid = controller.ShownUidAt(slot);
         s.startDrag();
         Stage.StartNativeDrag(Player, s, InventoryController.SlotName(slot));
         Window.SetDragged(slot);
@@ -209,8 +213,11 @@ public sealed class BagWindowHost
     void EndSlotDrag()
     {
         var s = DragSprite;
+        bool same = controller.ShownUidAt(DragSlot) == dragUid;
         ClearDrag();
-        Stage?.EndNativeDrag(Player, s);
+        // the callbacks name the slot: one that holds another item by now (the bag was sorted, its tab changed, the stack was
+        // used up) must not drop that one
+        if (same) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
         var (x, y) = At();
         if (Player.MouseTarget(Player.MouseX, Player.MouseY) != null) Window.MouseMove(x, y);
     }
