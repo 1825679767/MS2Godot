@@ -1443,6 +1443,16 @@ public sealed class UgcManager
     public void CancelAll() => Unlock();
 
     /// <summary>
+    /// The connection to this game server is gone (GameToGame): the upload it took (Mode 1) is that server's, and the next one
+    /// knows nothing of it, so neither its confirm nor its answer can come any more. The upload ends, else its lock would
+    /// stay on the next server. A direct upload (<see cref="ServerFirst"/> false) goes on.
+    /// </summary>
+    public void OnServerLeft()
+    {
+        if (Locked && Current is { } ctrl && ServerFirst(ctrl.Kind)) Unlock();
+    }
+
+    /// <summary>
     /// OnUgc mode 4: CheckUploadResponse (@0x14188e0d0): no upload 0xd, another kind 0x5b, another uid 0x5c, shown by
     /// ShowUploadResult; else FUN_141883860(path): with a local player, the viewers' downloads (the guild mark viewer's
     /// vfunc_8 is the base's 0, so none), then unlock and clear. Returns the check's result.

@@ -42,9 +42,12 @@ public partial class GameToGameTeardownCheck : Node
         session.Fishing.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 5, 42, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, 0, null), 42, out _);
         Set(session, "dungeonRoomId", 99);
 
+        int left = 0;
+        session.ServerLeft += () => { left++; if (!session.Migrating) fails.Add("ServerLeft came before the move began"); };
         try { S.GetMethod("OnGameToGame", Any)!.Invoke(session, new object[] { new GameToGame(0, 1, 2, new byte[] { 127, 0, 0, 1 }, 1, 2000062, 0) }); }
         catch (Exception e) { fails.Add($"OnGameToGame threw {e.InnerException?.Message ?? e.Message}"); }
 
+        if (left != 1) fails.Add($"ServerLeft was raised {left} times, not once");   // the HUD ends an upload the old server took
         if (((Dictionary<int, (int Skill, short Level)>)Get(session, "regionSkills")).Count != 0) fails.Add("a region skill of the old field is left");
         if (((List<byte[]>)Get(session, "pendingTriggers")).Count != 0) fails.Add("a trigger packet waiting for the old field is left");
         if (Get(session, "triggerField") != null) fails.Add("the trigger field is still the old field");

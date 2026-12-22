@@ -34,6 +34,9 @@ public partial class LiveSession
     /// <summary>UISystemMenuDialog::vfunc_79 (@0x141b13570, uisystemmenudialog.cpp:282) and UIMinimapDialog::vfunc_79 (@0x141a37080, uiminimapentity.cpp:1385): raised when GameToGame returned an error so the channel dropdowns restore the current channel.</summary>
     public event Action<byte> GameToGameFailed;
 
+    /// <summary>A GameToGame let the old server's connection go: what that server was asked is not answered any more.</summary>
+    public event Action ServerLeft;
+
     /// <summary>
     /// CNetworkService::OnGameToGame @0x14153be30 (networkservice.cpp:942). An error shows GetFieldMoveErrorMessage's box and
     /// resets any open channel dropdowns. On 0: the address, port, tokens, field (DAT_143ab2890) and kind (DAT_143ab284a) are kept;
@@ -71,6 +74,7 @@ public partial class LiveSession
         gameGeneration++;   // the old transport's late events are not this move's
         old?.Dispose();
         Migrating = true;
+        ServerLeft?.Invoke();
         int ticket = NextMove(out var moveCt);
         Ms2Godot.World.FieldContents.ServerMove(GetTree(), m.FieldId, () => !Migrating, () => ticket != moveTicket);
         _ = MigrateAsync(m, ticket, moveCt);

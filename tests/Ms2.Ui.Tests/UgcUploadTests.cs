@@ -798,6 +798,45 @@ public class UgcUploadTests
         Assert.That(p.Money, Is.EqualTo((500, 1)));
     }
 
+    [TestCase(false), TestCase(true)]
+    public void AServerChangeEndsTheUploadTheOldServerTook(bool accepted)
+    {
+        // the staged item is the old session's: a confirm on the next server would name nothing, and the lock must not stay
+        var p = new PaidUploads();
+        p.Make();
+        if (accepted) p.Accept();
+        p.M.OnServerLeft();
+        Assert.That((p.M.Locked, p.M.Current), Is.EqualTo((false, (UgcUploadCtrl)null)));
+        p.CloseWindow();
+        p.AnswerPosts();
+        Assert.That(p.Items, Is.EqualTo(0));
+        Assert.That(p.M.OpenEquipUpload(), Is.True);
+    }
+
+    [Test]
+    public void AServerChangeLeavesADirectUploadAndAnUnsentDesign()
+    {
+        var p = new PaidUploads();
+        p.M.OnServerLeft();
+        Assert.That(p.M.Current, Is.Not.Null);
+
+        var (m, files) = Manager();
+        files.Add("a.png", 1, (64, 64));
+        m.OpenProfileUpload();
+        m.RefreshLocalFiles(UgcManager.ProfileKind);
+        m.Current.File = m.GetFile(0);
+        files.Data[m.GetFile(0).ThumbnailDir.Replace('/', '\\')] = new byte[] { 1, 2, 3 };
+        Action<string> answer = null;
+        var keys = new List<string>();
+        m.Post = (_, done) => { answer = done; return true; };
+        m.SendProfileKey = keys.Add;
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+        m.OnServerLeft();
+        Assert.That(m.Locked, Is.True);
+        answer("data/profiles/avatar/200/x.png");
+        Assert.That(keys, Has.Count.EqualTo(1));
+    }
+
     [Test]
     public void ALogoutDropsTheRunningUploadAndItsLateAnswer()
     {
