@@ -19,9 +19,8 @@ public class CutSceneMovieSwfTests
 
     internal static (PackSet packs, MovieSource src) Open()
     {
-        var d = DataSets.Dir();
-        var packs = new PackSet(d);
-        return (packs, TestData.Movies(packs));
+        var packs = TestData.Packs(DataSets.Dir());
+        return (packs, TestData.SweepSource(packs, "uicutscenemovie"));   // the caller's: the scene movies it plays go with it
     }
 
     internal static SortedSet<string> SwfPaths(PackSet packs)
@@ -87,7 +86,7 @@ public class CutSceneMovieSwfTests
             var gfx = Path.ChangeExtension(Path.GetFileName(path), ".gfx").ToLowerInvariant();
             var shipped = packs.FindByFileName("Resource/Gfx", gfx) != null;
             if (!shipped && !NotShipped.Contains(path, StringComparer.OrdinalIgnoreCase)) bad.Add($"{path}: not shipped and not in the known list");
-            var (c, state, rt, p, sent) = Pane(src, packs);
+            var (c, state, rt, p, sent) = Pane(TestData.SweepSource(packs, path), packs);
             state.Start(path, 9);
             c.Play(path);
             int ticks = 0;
@@ -124,7 +123,7 @@ public class CutSceneMovieSwfTests
             // the drive's precondition: only the main timeline moves (a sprite of more frames would stay at the pane's rate)
             foreach (var ch in swf.Characters.Values)
                 if (ch.Kind == Ms2.Swf.CharKind.Sprite && (ch.Timeline?.FrameCount ?? 0) > 1) bad.Add($"{path}: sprite {ch.Id} has {ch.Timeline.FrameCount} frames");
-            var (c, state, rt, p, sent) = Pane(src, packs);
+            var (c, state, rt, p, sent) = Pane(TestData.SweepSource(packs, path), packs);
             state.Start(path, 9);
             c.Play(path);
             c.SwfFrameRate = swf.FrameRate;
