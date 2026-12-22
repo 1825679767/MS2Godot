@@ -183,6 +183,8 @@ public sealed class LabScripts
         }
         if (save?.Script is { } script)
         {
+            // the player went back to the text before this save while it was on its way: that text is the unsaved one now
+            if (save.FromEditor && e.Typed == null && (Lines(e.Stored) ?? "") is var back && back != Lines(script)) e.Typed = back;
             Store(e, script, save.FromEditor);
         }
         else if (e.Stored == null || e.Version != r.Version)   // else the server sent the script it stored before this answer

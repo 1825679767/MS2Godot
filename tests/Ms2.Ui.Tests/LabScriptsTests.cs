@@ -104,6 +104,21 @@ public class LabScriptsTests
         Assert.That(s.Unsaved, Is.False);
     }
 
+    /// <summary>Undone back to the saved script between a Save and its answer: the box keeps that text, now unsaved, and does not jump
+    /// to the script that was sent.</summary>
+    [Test]
+    public void TextTakenBackBeforeTheSavesAnswerStaysInTheBox()
+    {
+        var s = Two();
+        s.Type("a2()");
+        s.SaveSent(7, "Hall", B("a2()"), fromEditor: true);
+        s.Type("a()");
+        s.OnReply(Ok(UgdSub.Save, 7, 2));
+        Assert.That((s.Text, s.Unsaved, s.Unknown, s.Foreign), Is.EqualTo(("a()", true, false, false)));
+        s.Type("a2()");
+        Assert.That(s.Unsaved, Is.False, "the stored script is the sent one");
+    }
+
     [Test]
     public void ARefusedSaveChangesNothing()
     {
