@@ -93,7 +93,8 @@ public sealed class SkillCooltimes
 
     public SkillCooltime Get(ulong key) => cooltimes.TryGetValue(key, out var c) ? c : null;
 
-    /// <summary>FUN_141765de0 @0x141765de0 (:1877): every cooldown's end cleared (no event), then every charge use dropped.</summary>
+    /// <summary>FUN_141765de0 @0x141765de0 (:1877): every cooldown's end cleared (no event), then every charge use dropped.
+    /// The charge timers (m_mapRechargeTick) stay: the client writes them in FUN_141768d40 (:2772) only and clears them nowhere.</summary>
     public void ResetAll()
     {
         foreach (var c in cooltimes.Values) c.End = 0;
