@@ -27,7 +27,6 @@ public partial class HudScene
         var sounds = questSounds;
         sounds.Data = l.Data;
         sounds.Record = live.Quests.Get;
-        Action<int> startSound = sounds.Started, progressSound = sounds.Progress, rewardSound = sounds.Rewarded;
         Action<int, int> result = l.Result;
         // OnQuest mode 0x1a: the open world map's exploration panel (questmanager_2.cpp:1109-1111)
         // and the round's item toast (:1112-1123)
@@ -53,9 +52,7 @@ public partial class HudScene
             live.Quests.ProgressDecoded += noticeProgress; live.Quests.ErrorReceived += noticeError;
         }
         // each sound follows the quest object's texts of the same packet (the banner, then PlayRewardSound)
-        live.Quests.Started += startSound;
-        live.Quests.ProgressUpdated += progressSound;
-        live.Quests.Rewarded += rewardSound;
+        var unwatchSounds = sounds.Watch(live.Quests);
         live.Quests.Started += started;
         live.Quests.ProgressUpdated += progress;
         live.Quests.Rewarded += rewarded;
@@ -67,9 +64,7 @@ public partial class HudScene
         unwatchQuestEvents = () =>
         {
             unwatchRecount();
-            live.Quests.Started -= startSound;
-            live.Quests.ProgressUpdated -= progressSound;
-            live.Quests.Rewarded -= rewardSound;
+            unwatchSounds();
             live.Quests.Started -= started;
             live.Quests.ProgressUpdated -= progress;
             live.Quests.Rewarded -= rewarded;

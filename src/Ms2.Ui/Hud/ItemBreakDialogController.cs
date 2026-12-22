@@ -152,7 +152,6 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         Mgr.RefreshActive += RefreshActive;
         Mgr.RefreshDialog += RefreshDialog;
         Mgr.ResetBreak += ResetBreak;
-        Mgr.Sound += OnManagerSound;
         BindItemBag();
         RefreshActive();
         if (!donation) { FillDropdowns(); FillTexts(); }
@@ -175,7 +174,6 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             Mgr.RefreshActive -= RefreshActive;
             Mgr.RefreshDialog -= RefreshDialog;
             Mgr.ResetBreak -= ResetBreak;
-            Mgr.Sound -= OnManagerSound;
             ReleaseBindings();
             Mgr.DialogOpen = false;
             Mgr.BreakInProgress = false;
@@ -194,7 +192,6 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         ScrollBag(false, i);
     }
     void OnInventoryRefresh(long uid) => InventorySlotRefresh?.Invoke(uid);
-    void OnManagerSound(string s) { if (!closing) Sound?.Invoke(s); }
 
     void UpdateCanSend() { Mgr.CanSendOptions = Mgr.DialogOpen && !InProgress; }
 

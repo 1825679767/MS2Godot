@@ -16,14 +16,13 @@ public class QuestSoundsTests
     static List<string> Run(QuestBook book, QuestSounds sounds, params QuestMessage[] messages)
     {
         var got = new List<string>();
-        Action<int> started = sounds.Started, progress = sounds.Progress, rewarded = sounds.Rewarded;
-        book.Started += started; book.ProgressUpdated += progress; book.Rewarded += rewarded;
+        var unwatch = sounds.Watch(book);
         UiSound.Requested = (n, _) => got.Add(n);
         try { foreach (var m in messages) book.Apply(m); }
         finally
         {
             UiSound.Requested = null;
-            book.Started -= started; book.ProgressUpdated -= progress; book.Rewarded -= rewarded;
+            unwatch();
         }
         return got;
     }
@@ -67,6 +66,21 @@ public class QuestSoundsTests
         // a field mission (type 4) is a CFieldMission, which keeps CQuest's sounds
         Assert.That(Run(book, sounds, new QuestMessage.Start(5, 0, true, new long[] { 0 }), new QuestMessage.Update(5, new long[] { 1 })),
             Is.EqualTo(new[] { "quest_accept", "quest_complete" }));
+    }
+
+    /// <summary>A quest whose conditions the server counts sounds on every count packet, also one that changes no count
+    /// (DecodeProgress ends with PlayProgressSound either way).</summary>
+    [Test]
+    public void ACountPacketWithoutAChangeStillSoundsForServerCountedQuests()
+    {
+        var d = Goal(0, 3);
+        var book = new QuestBook();
+        var sounds = new QuestSounds { Data = _ => d, Record = book.Get };
+        Assert.That(Run(book, sounds,
+            new QuestMessage.Start(1, 0, true, new long[] { 0 }),
+            new QuestMessage.Update(1, new long[] { 1 }),
+            new QuestMessage.Update(1, new long[] { 1 })),
+            Is.EqualTo(new[] { "quest_accept", "quest_progress", "quest_progress" }));
     }
 
     static QuestTable quests { get => questsBySet.Value; set => questsBySet.Value = value; }

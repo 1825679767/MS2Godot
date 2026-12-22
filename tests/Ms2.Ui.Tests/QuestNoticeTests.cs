@@ -60,9 +60,7 @@ public class QuestNoticeTests
             Book.ErrorReceived += c => Notices.Error(c);
             var sounds = new QuestSounds { Data = id => table.Quest(id), Record = Book.Get };
             UiSound.Requested = (n, _) => Log.Add("sound " + n);   // parallel-ok: the enclosing fixture is [NonParallelizable] and the TearDown clears it
-            Book.Started += sounds.Started;
-            Book.ProgressUpdated += sounds.Progress;
-            Book.Rewarded += sounds.Rewarded;
+            sounds.Watch(Book);
         }
         public void Start(int id, params long[] progress) => Book.Apply(new QuestMessage.Start(id, 1, false, progress));
         public void Update(int id, params long[] progress) => Book.Apply(new QuestMessage.Update(id, progress));
@@ -155,14 +153,16 @@ public class QuestNoticeTests
             for (int i = 0; i < counts.Length; i++)
                 if (QuestBook.IsConditionTypeCounted(d.Conditions[i].Type)) { counts[i] = 1; counted++; }
             r.Update(d.Id, counts);
-            if (r.Log.Count(l => l.StartsWith("sound ")) != (silentType ? 0 : 1)) problems.Add($"{d.Id} progress sounds: {string.Join("|", r.Log)}");
+            // a packet that changes no count of a quest with a client-counted condition is that condition's: the client's own count sounds instead
+            bool own = d.Conditions.Any(c => !QuestBook.IsConditionTypeCounted(c.Type));
+            if (r.Log.Count(l => l.StartsWith("sound ")) != (silentType || own && counted == 0 ? 0 : 1)) problems.Add($"{d.Id} progress sounds: {string.Join("|", r.Log)}");
             int feeds = r.Log.Count(l => l.StartsWith("feed "));
             if (feeds > counted) problems.Add($"{d.Id} progress feeds {feeds} of {counted}");
             progressLines += feeds;
             r.Log.Clear();
             r.Update(d.Id, counts);                                         // the same counts again: no condition changed
             if (r.Log.Any(l => l.StartsWith("feed "))) problems.Add($"{d.Id} unchanged counts fed");
-            if (!silentType && !r.Log.Contains(r.Notices.IsComplete(d.Id) ? "sound quest_complete" : "sound quest_progress")) problems.Add($"{d.Id} progress sound: {string.Join("|", r.Log)}");
+            if (own ? r.Log.Any(l => l.StartsWith("sound ")) : !silentType && !r.Log.Contains(r.Notices.IsComplete(d.Id) ? "sound quest_complete" : "sound quest_progress")) problems.Add($"{d.Id} progress sound: {string.Join("|", r.Log)}");
 
             // complete
             r.Log.Clear();
