@@ -11,6 +11,9 @@ public enum BagPart { None, Body, DragBar, Close, Tab, Button, Slot, ScrollUp, S
 public readonly record struct BagHit(BagPart Part, int Index = 0)
 {
     public static readonly BagHit None = new(BagPart.None);
+    // the generated comparison goes through a comparer per type, which a release build compiles at the first open
+    public bool Equals(BagHit o) => Part == o.Part && Index == o.Index;
+    public override int GetHashCode() => (int)Part << 16 ^ Index;
 }
 
 /// <summary>The parts of the window whose picture changed since it was last drawn.</summary>
@@ -113,7 +116,9 @@ public sealed class BagWindow : IBagWindow
     ulong slotDirty = ulong.MaxValue >> (64 - ShownSlots);
     readonly BagSlotLook[] looks = new BagSlotLook[ShownSlots];
     readonly List<(string, object)> members = new(48);
-    readonly Dictionary<int, (float Remain, float Total)> cooldowns = new();
+    readonly Dictionary<int, Cooling> cooldowns = new();
+    /// <summary>One running cooldown. A class, so the dictionary is one the runtime already has compiled at the first open.</summary>
+    sealed class Cooling(float remain, float total) { public float Remain = remain; public readonly float Total = total; }
     readonly List<int> ended = new();
 
     public BagWindow() { for (int i = 0; i < looks.Length; i++) looks[i] = new BagSlotLook(); }
@@ -210,7 +215,7 @@ public sealed class BagWindow : IBagWindow
         members.Clear();
         int slot = SlotAt(shown);
         look.Read(slot >= 0 && SlotMembers != null && SlotMembers(slot, members) ? members : null);
-        if (slot >= 0 && look.Total > 0 && look.Remain > 0) cooldowns[slot] = (look.Remain, look.Total);
+        if (slot >= 0 && look.Total > 0 && look.Remain > 0) cooldowns[slot] = new(look.Remain, look.Total);
         return look;
     }
 
@@ -301,14 +306,14 @@ public sealed class BagWindow : IBagWindow
 
     void IBagWindow.CooldownStart(int slot, float remain, float total)
     {
-        if (remain > 0 && total > 0) cooldowns[slot] = (remain, total); else cooldowns.Remove(slot);
+        if (remain > 0 && total > 0) cooldowns[slot] = new(remain, total); else cooldowns.Remove(slot);
         MarkShown(ShownOf(slot));
     }
 
     void IBagWindow.CooldownEnd(int slot) { if (cooldowns.Remove(slot)) MarkShown(ShownOf(slot)); }
 
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
-    public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? c : default;
+    public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || repeatIn < double.PositiveInfinity;
 
@@ -325,11 +330,10 @@ public sealed class BagWindow : IBagWindow
         ended.Clear();
         foreach (var (slot, c) in cooldowns)
         {
-            float remain = c.Remain - (float)dt;
-            if (remain <= 0) ended.Add(slot);
-            else System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(cooldowns, slot).Remain = remain;
-            if (remain <= 0) MarkShown(ShownOf(slot));
-            else if (CooldownStep(remain, c.Total) != CooldownStep(c.Remain, c.Total) || TextStep(remain) != TextStep(c.Remain)) MarkClock(ShownOf(slot));
+            float before = c.Remain, remain = before - (float)dt;
+            if (remain <= 0) { ended.Add(slot); MarkShown(ShownOf(slot)); continue; }
+            c.Remain = remain;
+            if (CooldownStep(remain, c.Total) != CooldownStep(before, c.Total) || TextStep(remain) != TextStep(before)) MarkClock(ShownOf(slot));
         }
         foreach (int slot in ended) cooldowns.Remove(slot);
     }

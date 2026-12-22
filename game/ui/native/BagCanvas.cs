@@ -20,13 +20,12 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     const int PulseFrames = 80;
 
     /// <summary>The button names of the window's symbols that are not called like the button.</summary>
-    static string ButtonSymbol(string name) => name switch
+    static readonly Dictionary<string, string> ButtonSymbols = new()
     {
-        "m_itemEnchant" => "inven_btn_enchant", "m_itemRemakeOption" => "inven_btn_itemremakeoption", "m_itemSocketAndGem" => "inven_btn_itemsocket",
-        "m_itemMerge" => "inven_btn_transcend", "m_itemBreak" => "inven_btn_itembreak", "m_itemLock" => "inven_btn_itemlock",
-        "m_openBank" => "inven_btn_openbank", "m_itemEnchantTransform" => "inven_btn_enchanttransform", "m_slotExpand" => "inven_btn_slotexpand",
-        "m_range" => "inven_btn_range", "m_itemOption" => "inven_btn_itemreoption", "m_unlimitedEnchant" => "inven_btn_unlimited_enchant",
-        _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
+        ["m_itemEnchant"] = "inven_btn_enchant", ["m_itemRemakeOption"] = "inven_btn_itemremakeoption", ["m_itemSocketAndGem"] = "inven_btn_itemsocket",
+        ["m_itemMerge"] = "inven_btn_transcend", ["m_itemBreak"] = "inven_btn_itembreak", ["m_itemLock"] = "inven_btn_itemlock",
+        ["m_openBank"] = "inven_btn_openbank", ["m_itemEnchantTransform"] = "inven_btn_enchanttransform", ["m_slotExpand"] = "inven_btn_slotexpand",
+        ["m_range"] = "inven_btn_range", ["m_itemOption"] = "inven_btn_itemreoption", ["m_unlimitedEnchant"] = "inven_btn_unlimited_enchant",
     };
 
     /// <summary>A canvas item, and what its commands draw with (the server keeps textures by id only).</summary>
@@ -58,9 +57,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     readonly Func<string, Texture2D> image;
     readonly List<Layer> layers = new();
     readonly List<Part> running = new();
-    readonly Dictionary<(string Symbol, string State), (int First, int End)> states;
-    readonly Dictionary<JsonKey, PaintStyle> styles = new();
-    readonly record struct JsonKey(System.Text.Json.Nodes.JsonNode Def, System.Text.Json.Nodes.JsonNode Filters);
+    readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
 
     Layer back, sweep, front, grounds, clocks, glow, glowAdd, texts, expand, expandAdd, search, searchAdd, candidates;
     readonly Layer[] slots = new Layer[BagWindow.ShownSlots];
@@ -78,7 +75,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     {
         (this.host, win, this.assets, this.image) = (host, host.Window, assets, image);
         this.art = art;
-        (pics, text, states) = (art.Pictures, art.Text, art.States);
+        (pics, text) = (art.Pictures, art.Text);
         Name = NodeName;
         art.Script ??= GetScript().AsGodotObject();
     }
@@ -91,7 +88,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         add = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         back = NewLayer(); sweep = NewLayer(true); front = NewLayer();
         buttons = new Part[win.Buttons.Length];
-        for (int i = 0; i < buttons.Length; i++) buttons[i] = NewPart(ButtonSymbol(win.Buttons[i].Name), i, DrawButton);
+        for (int i = 0; i < buttons.Length; i++) buttons[i] = NewPart(ButtonSymbols[win.Buttons[i].Name], i, DrawButton);
         tabLayerAt = layers.Count;
         for (int i = 0; i < TabLayers; i++) NewLayer();
         grounds = NewLayer();
@@ -153,7 +150,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
             if (fontRevision != Settings.UiFontRevision || textPercent != Settings.TextSize)
             {
                 (fontRevision, textPercent) = (Settings.UiFontRevision, Settings.TextSize);
-                text.Clear(); styles.Clear();
+                text.Clear(); grown.Clear();
                 win.MarkAll();
             }
             Flush();
@@ -183,15 +180,6 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     // ---- states
 
-    (int First, int End) StateFrames(string symbol, string state)
-    {
-        if (states.TryGetValue((symbol, state), out var f)) return f;
-        var (labels, frames) = pics.Timeline(symbol);
-        if (labels == null || !labels.TryGetValue(state, out int first)) f = state.StartsWith("selected_") ? StateFrames(symbol, state[9..]) : (0, 0);
-        else f = (first, Math.Max(first, NativeArt.RestFrame(labels, frames, state)));
-        return states[(symbol, state)] = f;
-    }
-
     /// <summary>Shows a part in a state: the state's animation from its start when the state is new (from its end when the window
     /// is filled the first time), and the part drawn again in any case.</summary>
     void Show(Part p, string state)
@@ -200,7 +188,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         {
             bool first = p.State == null || !filled;
             p.State = state;
-            (p.First, p.Rest) = StateFrames(p.Symbol, state);
+            (p.First, p.Rest) = pics.State(p.Symbol, state);
             p.Frame = first ? p.Rest : p.First;
             p.Time = 0;
             if (p.Frame < p.Rest && !p.Runs) { p.Runs = true; running.Add(p); }
@@ -284,17 +272,13 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     PaintStyle StyleOf(PictureText t)
     {
-        var key = new JsonKey(t.Def, t.Filters);
-        if (styles.TryGetValue(key, out var s)) return s;
-        s = new PaintStyle(t.Def, t.Filters);
-        if (textPercent > TextSizePolicy.DefaultPercent)
-        {
-            var size = t.Rect.Size / t.Scale;
-            float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, false, false, false, false,
-                t.Name, "uiinventorydialog", 1);
-            if (k > 1.001f) s = s.Sized(s.Size * k);
-        }
-        return styles[key] = s;
+        if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
+        if (grown.TryGetValue(t.Style, out var s)) return s;
+        s = t.Style;
+        var size = t.Rect.Size / t.Scale;
+        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, false, false, false, false,
+            t.Name, "uiinventorydialog", 1);
+        return grown[t.Style] = k > 1.001f ? s.Sized(s.Size * k) : s;
     }
 
     static readonly HashSet<string> Moving = new()
@@ -305,28 +289,64 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     };
     static bool IsSlotName(string n) => n.StartsWith("m_item") && n.Length > 6 && char.IsAsciiDigit(n[6]);
 
+    static readonly Transform2D EfcPlace = new(0, new Vector2(5, 12));
+    static readonly Transform2D SearchPlace = new(new Vector2((float)BagWindow.SearchWidth / 90, 0), new Vector2(0, 1), Vector2.Zero);
+
+    static NativePicture Back(NativePictures pics) =>
+        pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !Moving.Contains(n) && !IsSlotName(n)), 0, Transform2D.Identity);
+    static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
+    static NativePicture TabFace(NativePictures pics, int frame, Transform2D place) => pics.Part(Tab, "tab", static (n, _) => n != "m_new", frame, place);
+
+    /// <summary>Asks for the pictures the window shows when it opens, and the ones its parts show under the mouse. Any thread
+    /// (<see cref="NativeWindowArt.Start"/>); what is left out here is flattened when it is first drawn.</summary>
+    public static void Ask(NativePictures pics)
+    {
+        Back(pics);
+        for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace);
+        foreach (var child in new[] { "m_emblem", "m_title", "m_meso" }) Only(pics, Dialog, child);
+        Only(pics, "export_slot", "m_defaultSlotBg");
+        pics.Get("inven_label_count");
+        foreach (var symbol in ButtonSymbols.Values) Rests(symbol, null);
+        Rests(Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); });
+        foreach (var symbol in new[] { Up, Down, Thumb, "export_btn_exit", "export_btn_search" }) Rests(symbol, null);
+        Rests(Field, frame => pics.Get(Field, frame, SearchPlace));
+        pics.Get(Field, 0);
+        foreach (var symbol in BagSlotLook.Symbols) pics.Get(symbol, 0);
+
+        // the frame each state of a part rests at
+        void Rests(string symbol, Action<int> get)
+        {
+            var labels = pics.Timeline(symbol).Labels;
+            if (labels.Count == 0) { if (get != null) get(0); else pics.Get(symbol, 0); return; }
+            foreach (var label in labels.Keys)
+            {
+                int frame = pics.State(symbol, label).End;
+                if (get != null) get(frame); else pics.Get(symbol, frame);
+            }
+        }
+    }
+
     /// <summary>What never changes: the panels, the lines and icons of the window's own symbol, its title and the light that
     /// runs along the title. The light is the rendering server's own flip book, so it costs no frame here.</summary>
     void DrawBack()
     {
         back.Clear(); sweep.Clear(); front.Clear();
-        DrawPicture(back, pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !Moving.Contains(n) && !IsSlotName(n)), 0, Transform2D.Identity), Vector2.Zero);
-        var efc = new Transform2D(0, new Vector2(5, 12));
+        DrawPicture(back, Back(pics), Vector2.Zero);
         int frames = pics.Timeline(Efc).Frames;
         Rect2? cut = null;
-        DrawPicture(back, pics.Get(Efc, 0, efc), Vector2.Zero);
+        DrawPicture(back, pics.Get(Efc, 0, EfcPlace), Vector2.Zero);
         for (int f = 0; f < frames; f++)
         {
             RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
-            var pic = pics.Get(Efc, f, efc);
+            var pic = pics.Get(Efc, f, EfcPlace);
             pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
             if (pic.Cut is { } c) cut = c;
         }
         // the light is a turned strip under a mask, which only the canvas item itself can cut
         RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
         RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
-        DrawPicture(front, pics.Part(Dialog, "emblem", static (n, _) => n == "m_emblem", 0, Transform2D.Identity), Vector2.Zero);
-        var title = pics.Part(Dialog, "title", static (n, _) => n == "m_title", 0, Transform2D.Identity);
+        DrawPicture(front, Only(pics, Dialog, "m_emblem"), Vector2.Zero);
+        var title = Only(pics, Dialog, "m_title");
         DrawPicture(front, title, Vector2.Zero);
         if (title.Texts.Count > 0) DrawText(front, title.Texts[0], assets.Str("$s_inventory_title"), Vector2.Zero);
     }
@@ -358,10 +378,10 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     void DrawTab(Part p)
     {
         var at = new Vector2((float)BagWindow.TabX, (float)(BagWindow.TabY + p.Index * BagWindow.TabStep));
-        var pic = pics.Part(Tab, "tab", static (n, _) => n != "m_new", p.Frame, TabPlace);
+        var pic = TabFace(pics, p.Frame, TabPlace);
         DrawPicture(p.Layer, pic, at);
         // the tab is stretched, its text is not
-        var own = pics.Part(Tab, "tab", static (n, _) => n != "m_new", p.Frame, Transform2D.Identity).Texts;
+        var own = TabFace(pics, p.Frame, Transform2D.Identity).Texts;
         if (own.Count > 0) DrawText(p.Layer, own[0], assets.Str(win.Tabs[p.Index].Label), at);
         if (win.TabNew(p.Index)) DrawPicture(p.Layer, pics.Part(Tab, "new", static (n, _) => n == "m_new", p.Frame, TabPlace), at);
     }
@@ -383,7 +403,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
             }
         (groundsShown, groundsPlace) = (shown, place);
         grounds.Clear();
-        var ground = pics.Part("export_slot", "ground", static (n, _) => n == "m_defaultSlotBg", 0, Transform2D.Identity);
+        var ground = Only(pics, "export_slot", "m_defaultSlotBg");
         for (int i = 0; i < shown; i++) { var (x, y) = win.SlotPlace(i); DrawPicture(grounds, ground, new Vector2((float)x, (float)y)); }
     }
 
@@ -570,7 +590,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     void DrawTexts()
     {
         texts.Clear();
-        var meso = pics.Part(Dialog, "meso", static (n, _) => n == "m_meso", 0, Transform2D.Identity);
+        var meso = Only(pics, Dialog, "m_meso");
         DrawPicture(texts, meso, Vector2.Zero);
         if (meso.Texts.Count > 0) DrawText(texts, meso.Texts[0], win.Mesos, Vector2.Zero);
         var count = pics.Get("inven_label_count");
@@ -585,13 +605,12 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     {
         search.Clear(); searchAdd.Clear();
         var at = new Vector2((float)BagWindow.SearchX, (float)BagWindow.SearchY);
-        var place = new Transform2D(new Vector2((float)BagWindow.SearchWidth / 90, 0), new Vector2(0, 1), Vector2.Zero);
         if (win.SearchFocused)
         {
-            int frame = StateFrames(Field, "focused").End;
+            int frame = pics.State(Field, "focused").End;
             for (int f = 0; f < PulseFrames; f++)
             {
-                var pic = pics.Get(Field, frame, place, f);
+                var pic = pics.Get(Field, frame, SearchPlace, f);
                 RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
                 pic.Draw(search.Id, at, Colors.White);
                 if (!pic.HasAdd) continue;
@@ -602,7 +621,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         else
         {
             bool over = win.Hover.Part == BagPart.Search;
-            var pic = pics.Get(Field, StateFrames(Field, over ? "over" : "default").End, place);
+            var pic = pics.Get(Field, pics.State(Field, over ? "over" : "default").End, SearchPlace);
             DrawPicture(search, pic, at);
             if (string.IsNullOrEmpty(win.SearchText))
             {
@@ -659,21 +678,47 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     public IEnumerable<string> Missing => pics.Missing;
 }
 
-/// <summary>What a native window draws with, kept over its opens: the movie's pictures, the text's glyph runs and the frames of the states.</summary>
+/// <summary>
+/// What a native window draws with, kept over its opens: the movie's pictures and the text's glyph runs.
+/// The pictures are flattened on a worker once the first field has loaded (<see cref="Start"/>); the window's first open makes
+/// their textures and draws. An open before that, or a failed worker, does the whole work on the main thread.
+/// </summary>
 public sealed class NativeWindowArt
 {
     public readonly NativePictures Pictures;
     public readonly TextPainter Text;
-    public readonly Dictionary<(string Symbol, string State), (int First, int End)> States = new();
     /// <summary>The canvas's script. Without a holder the engine drops it with the last window and describes the class (every
     /// method, in dictionaries) again at each open.</summary>
     public GodotObject Script;
-    public NativeWindowArt(UiAssets assets, string movie)
+
+    readonly UiAssets assets;
+    readonly string movie;
+    readonly List<string> files;
+
+    NativeWindowArt(UiAssets assets, string movie, Action<NativePictures> ask)
     {
+        (this.assets, this.movie) = (assets, movie);
         var layouts = new NativeArt(assets);
         Pictures = new NativePictures(layouts, movie);
         Text = new TextPainter(assets);
-        reads = assets.ReadAtlases(layouts.AtlasFiles(movie), movie);
+        files = layouts.AtlasFiles(movie);
+        if (ask != null) Pictures.Prepare(ask);
+    }
+
+    /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>
+    public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask) =>
+        Task.Run(() => new NativeWindowArt(assets, movie, ask));
+
+    /// <summary>The art for the window that opens now: the worker's (waited for, or run here when no worker took it yet), else made here.</summary>
+    public static NativeWindowArt Take(Task<NativeWindowArt> started, UiAssets assets, string movie)
+    {
+        NativeWindowArt art = null;
+        if (started != null)
+            try { art = started.GetAwaiter().GetResult(); }
+            catch (Exception e) { GD.PushWarning($"{movie}: its art was not prepared: {e.GetType().Name}: {e.Message}"); }
+        art ??= new NativeWindowArt(assets, movie, null);
+        art.reads = assets.ReadAtlases(art.files, movie);
+        return art;
     }
 
     // the movie's atlases, read on the shared readers between the key press and the first frame that draws them

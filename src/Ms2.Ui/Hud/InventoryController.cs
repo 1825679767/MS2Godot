@@ -358,7 +358,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (Native != null)
         {
             BuildTabList();
-            Native.SetTabs(tabs.Select(t => new BagTab(TabLabel(t.Name, Localize), "$s_tooltip_inven_" + t.Name, t.Tab)).ToArray());
+            var made = new BagTab[tabs.Count];
+            for (int i = 0; i < made.Length; i++) made[i] = new BagTab(TabLabel(tabs[i].Name, Localize), "$s_tooltip_inven_" + tabs[i].Name, tabs[i].Tab);
+            Native.SetTabs(made);
             return;
         }
         var bar = Host.Child("m_tab");

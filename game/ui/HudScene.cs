@@ -6639,7 +6639,17 @@ public partial class HudScene : Node, IUiStageHost
         return itemUseInventory;
     }
 
-    Native.NativeWindowArt bagArt;      // the native bag's pictures and glyphs, made at its first open and kept for the next ones
+    Native.NativeWindowArt bagArt;      // the native bag's pictures and glyphs, kept from its first open for the next ones
+    System.Threading.Tasks.Task<Native.NativeWindowArt> bagArtStarted;
+
+    /// <summary>The native bag's pictures are laid out on a worker once the first field is up (or once the option is
+    /// set back to it), not at the key press.</summary>
+    void PrepareBagArt()
+    {
+        if (!Settings.OriginalInventory && assets != null)
+            bagArtStarted = Native.NativeWindowArt.Start(assets, BagMovie, Native.BagCanvas.Ask);
+    }
+    const string BagMovie = "uiinventorydialog";
 
     void OpenInventory()
     {
@@ -6653,7 +6663,12 @@ public partial class HudScene : Node, IUiStageHost
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
         var native = Settings.OriginalInventory ? null : new Ms2.Ui.Hud.BagWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
-        if (native != null) m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt ??= new Native.NativeWindowArt(assets, "uiinventorydialog"), m.View.ResolveImage));
+        if (native != null)
+        {
+            bagArt ??= Native.NativeWindowArt.Take(bagArtStarted, assets, BagMovie);
+            bagArtStarted = null;
+            m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt, m.View.ResolveImage));
+        }
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -7770,6 +7785,7 @@ public partial class HudScene : Node, IUiStageHost
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
+        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

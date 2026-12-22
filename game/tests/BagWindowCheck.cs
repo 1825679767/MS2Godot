@@ -185,6 +185,30 @@ public partial class BagWindowDriver : Node
         return book;
     }
 
+    /// <summary>The window's pictures were flattened on the worker before its first open (only a plate stretched to its number is
+    /// made when it is drawn), and they are the pictures the main thread makes from the same movie.</summary>
+    void CheckPreparedArt()
+    {
+        var pics = Field<Ms2Godot.Ui.Native.NativeWindowArt>("bagArt").Pictures;
+        string[] plates = { "export_icon_enchant", "export_icon_unlimited", "export_slot_itemcount", "export_icon_item_season" };
+        var late = pics.Late.Except(plates).ToList();
+        Check(late.Count == 0, "pictures flattened at the open: " + string.Join(", ", late.Take(8)));
+        var fresh = Ms2Godot.Ui.Native.NativeWindowArt.Take(null, Field<UiAssets>("assets"), "uiinventorydialog");
+        Ms2Godot.Ui.Native.BagCanvas.Ask(fresh.Pictures);
+        fresh.EndReads();
+        var made = pics.Made.ToDictionary(p => p.Name, p => p.Picture);
+        int compared = 0, quads = 0;
+        foreach (var (name, want) in fresh.Pictures.Made)
+        {
+            if (!made.TryGetValue(name, out var got)) { Check(false, "not prepared: " + name); continue; }
+            if (!got.Ready) continue;       // not drawn yet: it has no textures
+            compared++; quads += want.Quads.Count;
+            Check(got.Quads.SequenceEqual(want.Quads) && got.Texts.Count == want.Texts.Count && got.Left.SequenceEqual(want.Left) && got.Cut == want.Cut, "prepared picture differs: " + name);
+        }
+        GD.Print($"bag window: {compared} prepared pictures ({quads} pieces) equal the main thread's, {pics.Late.Count} made at the open");
+        Check(compared > 100 && quads > 100, $"few pictures compared: {compared}");
+    }
+
     async Task Run()
     {
         await Frames(3);
@@ -209,6 +233,9 @@ public partial class BagWindowDriver : Node
             RequestSort = (tab, stack) => asked.Add($"sort {tab}"),
         });
         var open = typeof(HudScene).GetMethod("OpenInventory", Private)!;
+        // the worker's preparation starts with the first finished field load; without a field it is started here
+        if (!Settings.OriginalInventory && Field<Task>("bagArtStarted") == null) typeof(HudScene).GetMethod("PrepareBagArt", Private)!.Invoke(hud, null);
+        for (int i = 0; i < 1200 && Field<Task>("bagArtStarted") is { IsCompleted: false }; i++) await Frames(1);
         // three opens: the first of the session, then two repeats
         for (int i = 0; i < 3; i++)
         {
@@ -219,6 +246,7 @@ public partial class BagWindowDriver : Node
         }
         var movie = Field<MovieDialog>("inventoryMovie");
         Check(movie != null, "the window is open");
+        if (!Settings.OriginalInventory) CheckPreparedArt();
         GD.Print($"bag window: entity at {Entity.x:F4},{Entity.y:F4}");
         Move(new Vector2(5, 5));
         await Seconds(0.3);

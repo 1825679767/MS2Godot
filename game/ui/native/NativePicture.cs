@@ -9,6 +9,8 @@ namespace Ms2Godot.Ui.Native;
 public struct PictureQuad
 {
     public Texture2D Tex;
+    /// <summary>The atlas page the piece lies in, for a piece found before its texture is asked for.</summary>
+    public string File;
     public Rect2 Src, Dst;
     public Transform2D Xf;
     public bool Turned, Add;
@@ -16,7 +18,7 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, JsonNode Def, JsonNode Filters);
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style);
 
 /// <summary>
 /// One frame of a movie symbol as a flat list of atlas rectangles, for a window that draws itself. Nothing is baked into a
@@ -35,6 +37,24 @@ public sealed class NativePicture
     /// <summary>The box a mask cuts turned pieces to, in the picture's place: a rectangle cannot be cut there, so the canvas item
     /// that draws the picture has to.</summary>
     public Rect2? Cut;
+
+    /// <summary>Its pieces have their textures (they are made on the main thread only).</summary>
+    internal bool Ready;
+    /// <summary>It has a whole image as a piece, whose size only the texture tells.</summary>
+    internal bool NeedsTexture;
+
+    internal void TakeTextures(Func<string, Texture2D> page)
+    {
+        Ready = true;
+        int kept = 0;
+        for (int i = 0; i < Quads.Count; i++)
+        {
+            var q = Quads[i];
+            if (q.Tex == null && q.File != null && (q.Tex = page(q.File)) == null) { Left.Add("no bitmap"); continue; }
+            Quads[kept++] = q;
+        }
+        if (kept < Quads.Count) Quads.RemoveRange(kept, Quads.Count - kept);
+    }
 
     public bool HasAdd
     {
@@ -60,8 +80,9 @@ public sealed class NativePicture
     /// <summary>Issues the quads of one blend mode into <paramref name="ci"/>, moved by <paramref name="at"/>.</summary>
     public void Draw(Rid ci, Vector2 at, Color modulate, bool add = false)
     {
-        foreach (var q in Quads)
+        for (int i = 0; i < Quads.Count; i++)
         {
+            var q = Quads[i];
             if (q.Add != add) continue;
             var color = q.Mul * modulate;
             if (color.A <= 0) continue;
@@ -77,7 +98,8 @@ public sealed class NativePicture
     public void Draw(Rid ci, Vector2 at) => Draw(ci, at, Colors.White);
 }
 
-/// <summary>Makes <see cref="NativePicture"/>s from the layouts <see cref="NativeArt"/> finds symbols in, and keeps them.</summary>
+/// <summary>Makes <see cref="NativePicture"/>s from the layouts <see cref="NativeArt"/> finds symbols in, and keeps them. One thread at a
+/// time: a window's pictures can be flattened on a worker (<see cref="Prepare"/>) before the main thread has any use for them.</summary>
 public sealed class NativePictures
 {
     readonly NativeArt art;
@@ -98,12 +120,53 @@ public sealed class NativePictures
     NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep)
     {
         var key = (symbol, frame, place, nested, part);
-        if (cache.TryGetValue(key, out var p)) return p;
-        p = new NativePicture();
+        if (!cache.TryGetValue(key, out var p))
+        {
+            p = Flatten(symbol, frame, place, nested, keep);
+            if (!preparing) Late.Add(symbol);
+            else if (p.NeedsTexture) return p;      // the main thread flattens it when it is first drawn
+            cache[key] = p;
+        }
+        if (!p.Ready && !preparing) p.TakeTextures(Page);
+        return p;
+    }
+
+    bool preparing;
+    /// <summary>The symbols flattened when they were drawn, not by <see cref="Prepare"/>.</summary>
+    public readonly List<string> Late = new();
+    /// <summary>The pictures made so far (for the scene test).</summary>
+    internal IEnumerable<(string Name, NativePicture Picture)> Made =>
+        cache.Select(p => ($"{p.Key.Symbol} {p.Key.Frame} {p.Key.Place} {p.Key.Nested} {p.Key.Part}", p.Value));
+
+    /// <summary>Runs <paramref name="ask"/>, which asks for the pictures a window will draw, without making a texture.</summary>
+    public void Prepare(Action<NativePictures> ask)
+    {
+        preparing = true;
+        try
+        {
+            ask(this);
+            ask(this);      // finds every picture made: a release build compiles the finding here too, not at the first open
+        }
+        finally { preparing = false; }
+    }
+
+    // the pages the pictures lie in; a picture keeps its page's texture as long as this one does
+    readonly Dictionary<string, Texture2D> pages = new();
+    Texture2D Page(string file)
+    {
+        if (pages.TryGetValue(file, out var t)) return t;
+        t = art.Assets.Atlas(file);
+        if (t != null) pages[file] = t;
+        return t;
+    }
+
+    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep)
+    {
+        var p = new NativePicture();
         if (Found(symbol) is { } f)
             new Walker { Owner = this, To = p, Nested = nested, Keep = keep }.Symbol(f.Scope, f.Id, frame, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
-        return cache[key] = p;
+        return p;
     }
 
     readonly Dictionary<string, (UiScope Scope, int Id)?> found = new();
@@ -112,13 +175,6 @@ public sealed class NativePictures
     (UiScope Scope, int Id)? FoundClass(string cls) => cls == null ? null : classes.TryGetValue(cls, out var f) ? f : classes[cls] = art.FindClass(movie, cls);
 
     public NativePicture Get(string symbol, int frame = 0) => Get(symbol, frame, Transform2D.Identity);
-
-    /// <summary>The frame a state label of the symbol rests on, or its first frame when it has no such label.</summary>
-    public NativePicture State(string symbol, string label, Transform2D place)
-    {
-        var (labels, frames) = Timeline(symbol);
-        return Get(symbol, Math.Max(0, NativeArt.RestFrame(labels, frames, label)), place);
-    }
 
     /// <summary>Where the symbol's first frame has a child, null when it has none of that name.</summary>
     public Vector2? PlaceOf(string symbol, string child)
@@ -131,6 +187,21 @@ public sealed class NativePictures
     readonly Dictionary<string, (Dictionary<string, int> Labels, int Frames)> timelines = new();
     /// <summary>What of the pictures made so far could not be drawn.</summary>
     public IEnumerable<string> Missing => cache.SelectMany(p => p.Value.Left.Select(l => p.Key.Symbol + ": " + l)).Distinct();
+
+    /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
+    public sealed record StateSpan(int First, int End);
+    readonly Dictionary<string, Dictionary<string, StateSpan>> states = new();
+
+    /// <summary>The frames of a state of the symbol; a "selected_" state the symbol does not have is the plain one, any other its first frame.</summary>
+    public StateSpan State(string symbol, string state)
+    {
+        if (!states.TryGetValue(symbol, out var spans)) states[symbol] = spans = new();
+        if (spans.TryGetValue(state, out var span)) return span;
+        var (labels, frames) = Timeline(symbol);
+        if (labels.TryGetValue(state, out int first)) span = new(first, Math.Max(first, NativeArt.RestFrame(labels, frames, state)));
+        else span = state.StartsWith("selected_") ? State(symbol, state["selected_".Length..]) : new(0, 0);
+        return spans[state] = span;
+    }
 
     public (Dictionary<string, int> Labels, int Frames) Timeline(string symbol)
     {
@@ -271,7 +342,7 @@ public sealed class NativePictures
                 if ((string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), cs["text"], c.Filters));
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters)));
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
@@ -298,26 +369,32 @@ public sealed class NativePictures
                     {
                         var gr = (grid.Inner * r).Abs();
                         Vector2 p0 = grid.Point(gr.Position.X, gr.Position.Y), p1 = grid.Point(gr.End.X, gr.End.Y);
-                        Put(null, default, new Rect2(p0, p1 - p0), grid.Outer, color, add, clip);
+                        Put(null, null, default, new Rect2(p0, p1 - p0), grid.Outer, color, add, clip);
                     }
-                    else Put(null, default, r, xf, color, add, clip);
+                    else Put(null, null, default, r, xf, color, add, clip);
                 }
             if (sym["bitmaps"] is not JsonArray fills) return;
             foreach (var f in fills)
             {
-                if (scope.Bitmap((int)f["id"]) is not { } bm) { To.Left.Add("no bitmap"); continue; }
+                Texture2D tex = null;
+                string file = null;
+                Rect2 region;
+                if (scope.AtlasPiece((int)f["id"]) is { } piece) (file, region) = piece;
+                else if (Owner.preparing) { To.NeedsTexture = true; continue; }
+                else if (scope.Bitmap((int)f["id"]) is { } whole) (tex, region) = whole;
+                else { To.Left.Add("no bitmap"); continue; }
                 var fm = ShapeNode.FillMatrix(f["matrix"]);
-                var size = bm.Region.Size;
-                if (grid == null) { Put(bm.Tex, bm.Region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); continue; }
+                var size = region.Size;
+                if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); continue; }
                 var inGrid = grid.Inner * fm;
                 // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
                 if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); continue; }
-                Cells(bm.Tex, bm.Region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
+                Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
             }
         }
 
         /// <summary>A grid shape's bitmap cut at the grid's lines, each cell at its stretched place.</summary>
-        void Cells(Texture2D tex, Rect2 src, Rect2 dest, Grid grid, Color mul, bool add, Rect2? clip)
+        void Cells(Texture2D tex, string file, Rect2 src, Rect2 dest, Grid grid, Color mul, bool add, Rect2? clip)
         {
             var g = grid.Nine.Grid;
             Span<float> xs = stackalloc float[] { float.NegativeInfinity, g.Position.X, g.End.X, float.PositiveInfinity };
@@ -337,14 +414,14 @@ public sealed class NativePictures
                     var size = p1 - p0;
                     // a mirrored bitmap: the cell drawn through a mirror about its own far edge
                     var turn = new Transform2D(new Vector2(mx ? -1 : 1, 0), new Vector2(0, my ? -1 : 1), new Vector2(mx ? p1.X : p0.X, my ? p1.Y : p0.Y));
-                    Put(tex, s, new Rect2(Vector2.Zero, size), grid.Outer * turn, mul, add, clip);
+                    Put(tex, file, s, new Rect2(Vector2.Zero, size), grid.Outer * turn, mul, add, clip);
                 }
         }
 
-        void Put(Texture2D tex, Rect2 src, Rect2 local, Transform2D xf, Color mul, bool add, Rect2? clip)
+        void Put(Texture2D tex, string file, Rect2 src, Rect2 local, Transform2D xf, Color mul, bool add, Rect2? clip)
         {
             bool plain = Straight(xf) && xf.X.X > 0 && xf.Y.Y > 0;
-            var q = new PictureQuad { Tex = tex, Src = src, Mul = mul, Add = add, Turned = !plain, Xf = xf, Dst = local };
+            var q = new PictureQuad { Tex = tex, File = file, Src = src, Mul = mul, Add = add, Turned = !plain, Xf = xf, Dst = local };
             if (plain) q.Dst = new Rect2(xf.Origin + local.Position * new Vector2(xf.X.X, xf.Y.Y), local.Size * new Vector2(xf.X.X, xf.Y.Y));
             if (clip is { } c)
             {

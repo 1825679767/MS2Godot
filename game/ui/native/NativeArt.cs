@@ -79,10 +79,7 @@ public sealed class NativeArt
             list.Add(new UiScope(layout, assets));
             if (layout["library"] is JsonObject lib)
                 foreach (var (_, v) in lib)
-                    list.Add(new UiScope(new JsonObject
-                    {
-                        ["symbols"] = Ms2.Swf.LayoutCodec.Clone(v["symbols"]), ["images"] = v["images"]?.DeepClone(), ["subImages"] = v["subImages"]?.DeepClone(),
-                    }, assets));
+                    list.Add(new UiScope((JsonObject)v, assets));   // the layout is this reader's own copy already
         }
         scopes[movie] = list;
         return list;
@@ -254,7 +251,13 @@ public sealed class NativeArt
     }
 
     /// <summary>A JSON number (int or double) as float.</summary>
-    internal static float Num(JsonNode n, float def) => n == null ? def : float.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+    internal static float Num(JsonNode n, float def) => n switch
+    {
+        null => def,
+        JsonValue v when v.TryGetValue(out double d) => (float)d,
+        JsonValue v when v.TryGetValue(out int i) => i,
+        _ => float.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     internal static Transform2D Matrix(JsonNode m)
     {

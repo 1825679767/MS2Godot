@@ -101,7 +101,12 @@ public sealed class InventoryView {
     public EquipItem FindByUid(long uid) => book.Get(uid);
 
     /// <summary>GetItemCount(tab) 0x140a5cf30: the non-empty cells.</summary>
-    public int Used(int tab) => Cells(tab).Count(c => !c.Empty);
+    public int Used(int tab) {
+        var cells = Cells(tab);
+        int n = 0;
+        for (int i = 0; i < cells.Count; i++) if (!cells[i].Empty) n++;
+        return n;
+    }
 
     /// <summary>UpdateExpandLabel 0x14199c0d0: StringFormat("{0}/{1}", GetItemCount, GetSlotCount).</summary>
     public string ExpandLabel(int tab) => $"{Used(tab)}/{Capacity(tab)}";

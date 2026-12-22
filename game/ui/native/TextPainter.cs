@@ -60,8 +60,6 @@ public sealed class TextPainter
     /// <summary>Shaped lines kept: a bag's texts, counts and cooldown seconds fit several times over.</summary>
     const int MaxRuns = 512;
 
-    readonly record struct RunKey(string Text, string FontClass, int Ramp);
-
     sealed class Run
     {
         public ShapedGlyphs.Glyph[] Glyphs;
@@ -70,7 +68,15 @@ public sealed class TextPainter
     }
 
     readonly UiAssets assets;
-    readonly Dictionary<RunKey, Run> runs = new();
+    // the lines of one font at one raster size; a window has a handful of these
+    sealed class Lines
+    {
+        public string FontClass;
+        public int Ramp;
+        public readonly Dictionary<string, Run> Runs = new();
+    }
+    readonly List<Lines> fonts = new();
+    int kept;
 
     public TextPainter(UiAssets assets) { this.assets = assets; }
 
@@ -85,13 +91,16 @@ public sealed class TextPainter
     }
 
     /// <summary>Forgets the shaped lines (another font was chosen).</summary>
-    public void Clear() => runs.Clear();
+    public void Clear() { fonts.Clear(); kept = 0; }
 
     Run Shape(string text, string fontClass, int ramp, Font font)
     {
-        var key = new RunKey(text, fontClass, ramp);
-        if (runs.TryGetValue(key, out var run)) return run;
-        if (runs.Count >= MaxRuns) runs.Clear();
+        Run run;
+        Lines lines = null;
+        foreach (var l in fonts) if (l.Ramp == ramp && l.FontClass == fontClass) lines = l;
+        if (lines != null && lines.Runs.TryGetValue(text, out run)) return run;
+        if (kept >= MaxRuns) { Clear(); lines = null; }
+        if (lines == null) fonts.Add(lines = new Lines { FontClass = fontClass, Ramp = ramp });
         run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
         using (var line = new TextLine())
         {
@@ -99,7 +108,8 @@ public sealed class TextPainter
             run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
-        return runs[key] = run;
+        kept++;
+        return lines.Runs[text] = run;
     }
 
     /// <summary>

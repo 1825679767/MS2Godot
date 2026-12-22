@@ -3,7 +3,7 @@ using Ms2.Net.Packets;
 namespace Ms2.Ui.Hud;
 
 /// <summary>One button of the bag's tab bar: its label and tooltip text (string table keys or plain texts) and the inventory tab.</summary>
-public readonly record struct BagTab(string Label, string Tooltip, int Tab);
+public sealed record BagTab(string Label, string Tooltip, int Tab);
 
 /// <summary>
 /// The window <see cref="InventoryController"/> drives when the bag is not its movie (<see cref="BagUiMode.Native"/>): what the
