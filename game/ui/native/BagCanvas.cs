@@ -48,9 +48,11 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         public bool Runs;
     }
 
+    static readonly StringName NodeName = "BagCanvas";
     readonly BagWindowHost host;
     readonly BagWindow win;
     readonly UiAssets assets;
+    readonly NativeWindowArt art;
     readonly NativePictures pics;
     readonly TextPainter text;
     readonly Func<string, Texture2D> image;
@@ -75,8 +77,10 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     public BagCanvas(BagWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image)
     {
         (this.host, win, this.assets, this.image) = (host, host.Window, assets, image);
+        this.art = art;
         (pics, text, states) = (art.Pictures, art.Text, art.States);
-        Name = "BagCanvas";
+        Name = NodeName;
+        art.Script ??= GetScript().AsGodotObject();
     }
 
     // ---- life
@@ -112,6 +116,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         win.MarkAll();
         Flush();
         filled = true;
+        art.EndReads();
     }
 
     public override void _Notification(int what)
@@ -124,6 +129,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     void Free_()
     {
         if (win != null && win.Changed == Wake) win.Changed = null;
+        art?.EndReads();
         foreach (var l in layers) RenderingServer.FreeRid(l.Id);
         layers.Clear();
         running.Clear();
@@ -646,6 +652,9 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         return null;
     }
 
+    /// <summary>The window's panel and title bar: their pictures are this canvas's.</summary>
+    public bool ForMouseOnly(AsDisplayObject o) => o is AsSprite && !ReferenceEquals(o, host.Entity) && !ReferenceEquals(o, host.DragSprite);
+
     /// <summary>What of the window's pictures could not be drawn as the movie draws it (for the picture check).</summary>
     public IEnumerable<string> Missing => pics.Missing;
 }
@@ -656,9 +665,24 @@ public sealed class NativeWindowArt
     public readonly NativePictures Pictures;
     public readonly TextPainter Text;
     public readonly Dictionary<(string Symbol, string State), (int First, int End)> States = new();
+    /// <summary>The canvas's script. Without a holder the engine drops it with the last window and describes the class (every
+    /// method, in dictionaries) again at each open.</summary>
+    public GodotObject Script;
     public NativeWindowArt(UiAssets assets, string movie)
     {
-        Pictures = new NativePictures(new NativeArt(assets), movie);
+        var layouts = new NativeArt(assets);
+        Pictures = new NativePictures(layouts, movie);
         Text = new TextPainter(assets);
+        reads = assets.ReadAtlases(layouts.AtlasFiles(movie), movie);
+    }
+
+    // the movie's atlases, read on the shared readers between the key press and the first frame that draws them
+    UiAssets.AtlasReads reads;
+
+    /// <summary>The first window is drawn: an atlas no picture took is let go.</summary>
+    public void EndReads()
+    {
+        UiAssets.DropAtlasReads(reads);
+        reads = null;
     }
 }
