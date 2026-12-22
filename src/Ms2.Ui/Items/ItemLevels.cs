@@ -118,12 +118,29 @@ public static class ItemLevels
     /// (Data/lua/Precompiled.m2d luapack64.o, the pack CLua loads, luautil.cpp:351). With no low level and a high one, half of
     /// each high value; with low &lt; high and a gap (high - low) / high over 0.3, low + low * gap * 0.5 and low * gap * 0.5
     /// (the second from the totals too, as the script has it); with a smaller gap, the two means; else the high values.
+    /// The GMS2 chunk (<paramref name="locale"/> NA) takes from each high value instead: gap * (high - low) for a gap over 0.1,
+    /// at most half of the high level (then half of the high additional too).
     /// The results are read by lua_tointeger (CLuaContext::Integer, luautil.cpp:169), truncated toward zero.
     /// </summary>
-    public static (int Min, int Max) OneHandedAdditionalLevel(uint low, uint high, uint lowMax, uint highMax)
+    public static (int Min, int Max) OneHandedAdditionalLevel(uint low, uint high, uint lowMax, uint highMax, string locale)
     {
         double a = low, b = high, c = lowMax, d = highMax;
         static int Int(double v) => (int)(long)v;
+        if (locale == "NA")
+        {
+            double x = 0, y = 0;
+            if (a < b && (b - a) / b is var part && 0.1 < part)
+            {
+                x = (b - a) * part;
+                y = (d - c) * part;
+            }
+            if (b / 2 < x)
+            {
+                x = b / 2;
+                y = d / 2;
+            }
+            return (Int(b - x), Int(d - y));
+        }
         if (a == 0 && 0 < b) return (Int(b / 2), Int(d / 2));
         if (a < b)
         {
@@ -142,10 +159,10 @@ public static class ItemLevels
     /// others add up. Then by that count: none, the slot 5 levels are added; one (or more than two), they are added divided
     /// by <paramref name="divisor"/> (BothHandGearScorePenaltyDiv), in float as the exe adds them to the unsigned sums; two,
     /// Lua CalcOHItemAdditionalLevel(low, high, low max, high max) of the two hands' levels is added, here
-    /// <paramref name="oneHanded"/>, by default <see cref="OneHandedAdditionalLevel"/>. Null when an item level is not known
+    /// <paramref name="oneHanded"/>, by default <see cref="OneHandedAdditionalLevel"/> with the data's <paramref name="locale"/>. Null when an item level is not known
     /// or a given <paramref name="oneHanded"/> returns null.
     /// </summary>
-    public static (uint Total, uint Additional)? Worn(IReadOnlyDictionary<int, Item> layer0, float divisor, Func<Item, bool> canUse,
+    public static (uint Total, uint Additional)? Worn(IReadOnlyDictionary<int, Item> layer0, float divisor, string locale, Func<Item, bool> canUse,
         Func<int, int, int, int> unlimitedEnchant = null, Func<uint, uint, uint, uint, (int Min, int Max)?> oneHanded = null)
     {
         uint min = 0, max = 0, slot4Min = 0, slot5Min = 0, slot4Max = 0, slot5Max = 0;
@@ -178,7 +195,7 @@ public static class ItemLevels
                 max += slot5Max;
                 break;
             case 2:
-                if ((oneHanded ?? ((lo, hi, loMax, hiMax) => OneHandedAdditionalLevel(lo, hi, loMax, hiMax)))(Math.Min(slot4Min, slot5Min), Math.Max(slot4Min, slot5Min), Math.Min(slot4Max, slot5Max),
+                if ((oneHanded ?? ((lo, hi, loMax, hiMax) => OneHandedAdditionalLevel(lo, hi, loMax, hiMax, locale)))(Math.Min(slot4Min, slot5Min), Math.Max(slot4Min, slot5Min), Math.Min(slot4Max, slot5Max),
                         Math.Max(slot4Max, slot5Max)) is not var (addMin, addMax))
                     return null;
                 min += (uint)addMin;

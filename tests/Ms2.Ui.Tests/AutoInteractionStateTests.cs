@@ -499,8 +499,8 @@ public sealed class AutoInteractionStateTests
     public void LuaGatheringMaxCountMatchesClientLuaFormula()
     {
         Assert.That(MasteryRecipeTable.LuaGatheringMaxCount(10, 100), Is.EqualTo(60));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(60, 10, 100), Is.EqualTo(0));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(59, 10, 100), Is.GreaterThan(0));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(60, 10, 100, "KR"), Is.EqualTo(0));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(59, 10, 100, "KR"), Is.GreaterThan(0));
     }
 
     [Test]

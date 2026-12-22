@@ -81,16 +81,31 @@ public class QuestRewardsTests
     public void TheLuaFunctionsAsTheClientChunkAnswers()
     {
         // run with the client's own precompiled chunk: alliances up to 5 and the others, ranks S .. D and none
-        Assert.That(QuestRewards.LuaFamePoint(0, 3, 2, 0), Is.EqualTo(4000));
-        Assert.That(QuestRewards.LuaFamePoint(3, 3, 1, 5), Is.EqualTo(800));
-        Assert.That(QuestRewards.LuaFamePoint(4, 3, 2, 6), Is.EqualTo(900));
-        Assert.That(QuestRewards.LuaFamePoint(0, 3, 2, 9), Is.EqualTo(2300));
-        Assert.That(QuestRewards.LuaFamePoint(5, 3, 2, 0), Is.EqualTo(0));
-        Assert.That(QuestRewards.LuaExpFactorRateByRank(8, 2, 1, 6), Is.EqualTo(0.32f));
-        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 0, 1, 0), Is.EqualTo(5f));
-        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 1, 1, 0), Is.EqualTo(4f));
-        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 0, 1, 6), Is.EqualTo(1.4f));
-        Assert.That(QuestRewards.LuaExpFactorRateByRank(0, 0, 1, 0), Is.EqualTo(0f));   // the Lua call fails
+        Assert.That(QuestRewards.LuaFamePoint(0, 3, 2, 0, "KR"), Is.EqualTo(4000));
+        Assert.That(QuestRewards.LuaFamePoint(3, 3, 1, 5, "KR"), Is.EqualTo(800));
+        Assert.That(QuestRewards.LuaFamePoint(4, 3, 2, 6, "KR"), Is.EqualTo(900));
+        Assert.That(QuestRewards.LuaFamePoint(0, 3, 2, 9, "KR"), Is.EqualTo(2300));
+        Assert.That(QuestRewards.LuaFamePoint(5, 3, 2, 0, "KR"), Is.EqualTo(0));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(8, 2, 1, 6, "KR"), Is.EqualTo(0.32f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 0, 1, 0, "KR"), Is.EqualTo(5f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 1, 1, 0, "KR"), Is.EqualTo(4f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 0, 1, 6, "KR"), Is.EqualTo(1.4f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(0, 0, 1, 0, "KR"), Is.EqualTo(0f));   // the Lua call fails
+    }
+
+    [Test]
+    public void TheLuaFunctionsAsTheGms2ChunkAnswersUnderNa()
+    {
+        // run with the GMS2 client's own precompiled chunk after set_locale("NA"): the alliances up to 5 have no numbers of
+        // their own there
+        Assert.That(QuestRewards.LuaFamePoint(0, 3, 2, 0, "NA"), Is.EqualTo(2300));
+        Assert.That(QuestRewards.LuaFamePoint(3, 3, 1, 5, "NA"), Is.EqualTo(100));
+        Assert.That(QuestRewards.LuaFamePoint(4, 3, 2, 6, "NA"), Is.EqualTo(900));
+        Assert.That(QuestRewards.LuaFamePoint(5, 3, 2, 0, "NA"), Is.EqualTo(0));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(8, 2, 1, 0, "NA"), Is.EqualTo(0.32f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 0, 1, 0, "NA"), Is.EqualTo(1.4f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(9, 4, 1, 5, "NA"), Is.EqualTo(1f));
+        Assert.That(QuestRewards.LuaExpFactorRateByRank(0, 0, 1, 0, "NA"), Is.EqualTo(0f));
     }
 
     [Test]
@@ -148,6 +163,15 @@ public class QuestRewardsTests
     public void FamePointsOnlyForMainFameQuests()
     {
         Assert.That(new QuestRewards().FamePoint(Quest(@"rank=""S"" alliance=""greenhood""", @"useMainFamePoint=""2""")), Is.EqualTo(4000));
+        Assert.That(new QuestRewards("NA").FamePoint(Quest(@"rank=""S"" alliance=""greenhood""", @"useMainFamePoint=""2""")), Is.EqualTo(2300));
         Assert.That(new QuestRewards().FamePoint(Quest(@"rank=""S""", "")), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void TheRankRateOfTheExpFollowsTheLocale()
+    {
+        var quest = Quest(@"questType=""9"" rank=""S"" alliance=""greenhood""", @"exp=""1000""");
+        Assert.That(new QuestRewards("KR").Exp(quest, new(50, 0)), Is.EqualTo(5000));
+        Assert.That(new QuestRewards("NA").Exp(quest, new(50, 0)), Is.EqualTo(1399));   // ScaleValue truncates 1000 * 1.4f
     }
 }

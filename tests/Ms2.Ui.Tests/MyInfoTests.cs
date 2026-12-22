@@ -1400,11 +1400,29 @@ public partial class MyInfoTests
         Assert.That((MasteryRecipeTable.MakeID(3, 2), MasteryRecipeTable.TypeFromID(3002), MasteryRecipeTable.GradeFromID(3002)),
             Is.EqualTo((3002, 3, 2)));
         // the Lua success odds (high 10, normal 100: the last count is 60)
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(5, 10, 100), Is.EqualTo(100));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(10, 10, 100), Is.EqualTo(100));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(20, 10, 100), Is.EqualTo(96.98179412008142).Within(1e-9));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(59, 10, 100), Is.EqualTo(27.53287682315494).Within(1e-9));
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(60, 10, 100), Is.EqualTo(0));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(5, 10, 100, "KR"), Is.EqualTo(100));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(10, 10, 100, "KR"), Is.EqualTo(100));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(20, 10, 100, "KR"), Is.EqualTo(96.98179412008142).Within(1e-9));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(59, 10, 100, "KR"), Is.EqualTo(27.53287682315494).Within(1e-9));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(60, 10, 100, "KR"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void TheGatheringOddsFollowTheLoadedDatasScript()
+    {
+        // the GMS2 client's own chunk on the same inputs: a narrower curve, without a count at which it is cut to 0
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(5, 10, 100, "NA"), Is.EqualTo(100));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(10, 10, 100, "NA"), Is.EqualTo(100));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(20, 10, 100, "NA"), Is.EqualTo(95.873992682827293).Within(1e-9));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(59, 10, 100, "NA"), Is.EqualTo(0.93456431468319501).Within(1e-9));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp(60, 10, 100, "NA"), Is.EqualTo(0).Within(1e-9));
+
+        // LimitState with it: at 9 of 17 the KMS curve still has 3.5 percent and the GMS2 curve is at 0
+        var doc = System.Xml.Linq.XDocument.Parse(
+            "<ms2><receipe id='1' masteryType='3' highPropLimitCount='0' normalPropLimitCount='17'/></ms2>");
+        var held = new Dictionary<int, int> { [1] = 9 };
+        Assert.That(new MasteryRecipeTable(doc).LimitState(1, held), Is.EqualTo(1));
+        Assert.That(new MasteryRecipeTable(doc, locale: "NA").LimitState(1, held), Is.EqualTo(3));
     }
 
     [Test]

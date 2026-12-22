@@ -522,4 +522,22 @@ public class ItemBreakManagerDataTests
         TestContext.Out.WriteLine($"{DataSets.Name}: item rows {rows}, enableBreak 0 {refused}, wrong {wrong} [{string.Join(",", bad)}]");
         Assert.That((rows > 1000, refused > 0, wrong), Is.EqualTo((true, true, 0)));
     }
+
+    /// <summary>FUN_140530c90: the open sockets of a skin give back the percent of their cost the data's own script returns: 75 on
+    /// KMS data (690 of tag 0x58: 517 a socket), nothing on GMS2 data.</summary>
+    [Test]
+    [GameData]
+    public void OpenSkinSocketsRefundWhatTheDatasScriptGives()
+    {
+        using var packs = new Ms2.Formats.Pack.PackSet(DataSets.Dir());
+        var items = new ItemDataTable(packs);
+        bool na = Ms2.Ui.LobbyFeatures.LocaleOf(packs) == "NA";
+        int tagItem = items.TagItemId(0x58);
+        Assert.That(tagItem, Is.Not.Zero);
+        var skin = new ItemData { SkinType = 6 };                    // no base reward in either script
+        var refund = ItemBreakIngredientTable.CalcSkinIngredients(skin, 3, 2, true, na, items);
+        if (na) Assert.That(refund, Is.Null);
+        else Assert.That(refund, Is.EqualTo(new[] { (tagItem, 1034) }));
+        Assert.That(ItemBreakIngredientTable.CalcSkinIngredients(skin, 3, 0, true, na, items), Is.Null, "no open socket");
+    }
 }

@@ -742,7 +742,7 @@ public class GatherRateSyncTests
         var gathered = new Dictionary<int, int>();
         int otherLast = -1;
         for (int n = 0; n <= (int)rice.HighPropLimit; n++)
-            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, myHome: 0) == 0.0) { otherLast = n; break; }
+            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, "KR", myHome: 0) == 0.0) { otherLast = n; break; }
         Assert.That(otherLast, Is.GreaterThan(0).And.LessThan((int)rice.HighPropLimit), "other-house Rice Paddy hits 0% below the own-house high limit");
         for (int n = 0; n <= otherLast; n++)
         {
@@ -752,7 +752,7 @@ public class GatherRateSyncTests
             if (n == 0) Assert.That(other, Is.EqualTo(0), "other home starts High");
             if (n == otherLast) Assert.That(other, Is.EqualTo(3), "other home Impossible at the scaled last count");
         }
-        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp((uint)otherLast, rice.HighPropLimit, rice.NormalPropLimit, myHome: 1), Is.EqualTo(100.0));
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp((uint)otherLast, rice.HighPropLimit, rice.NormalPropLimit, "KR", myHome: 1), Is.EqualTo(100.0));
 
         // Higher-limit recipe also passes through Low (state 2) before Impossible (state 3) when myHome == false
         var hiRecipe = t.MasteryRecipes.Recipes(6).FirstOrDefault(r => r.HighPropLimit is >= 15 and < 10000);
@@ -806,7 +806,7 @@ public class GatherRateSyncTests
         var mining = t.MasteryRecipes.Recipes(3).First(r => r.HighPropLimit is >= 10 and < 10000);
         mastery.Exp[mining.Type] = mining.RequireMastery;
         int miningLast = Enumerable.Range(0, (int)mining.HighPropLimit + 1)
-            .First(n => MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, mining.HighPropLimit, mining.NormalPropLimit, myHome: 0) == 0.0);
+            .First(n => MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, mining.HighPropLimit, mining.NormalPropLimit, "KR", myHome: 0) == 0.0);
         mastery.AddGathering(mining.Id, miningLast);
         bool homeField = true, mine = true, rateMine = true;
         var dlg = new MasteryController
@@ -849,7 +849,7 @@ public class GatherRateSyncTests
         var rice = t.MasteryRecipes.Find(60000011)!;
         int last = -1;
         for (int n = 0; n <= (int)rice.HighPropLimit; n++)
-            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, myHome: 0) == 0.0) { last = n; break; }
+            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, "KR", myHome: 0) == 0.0) { last = n; break; }
         Assert.That(last, Is.GreaterThan(0));
         const long own = 5001;
         bool canChange = HomeOptionRows.CanChange(true, f330IsOne: true, own, own);
