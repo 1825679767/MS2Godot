@@ -77,6 +77,7 @@ wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
 update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
 full_screen_layers	headless
+dropped_body_hooks	-	MS2_LIVE_CHECK_LOG=1	
 interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
