@@ -1980,14 +1980,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The sell boxes' tags (invenslot.cpp:348, uimessagebox.cpp:84-85), answered by UIMessageBox::HandlePlainTag / HandleArgTag.</summary>
     public const string SellBox = "sell", SellConfirmBox = "sellconfirm";
 
-    /// <summary>CItem::GetSellPrice (item.cpp:1235 -> ItemProperty::GetSellPrice * equipmentSellPrice factor when equip).</summary>
-    public long SellPriceOf(Item item)
-    {
-        if (item?.Data == null || Model == null) return 0;
-        long price = item.Data.PropertySellPrice(item.Rarity);
-        if (item.Data.Type == 1) price = (long)(price * Model.Tables.EquipmentSellRate(item.Rarity));
-        return price;
-    }
+    /// <summary>CItem::GetSellPrice (item.cpp:1235), <see cref="GameTables.SellPrice"/> at the item's rarity.</summary>
+    public long SellPriceOf(Item item) => Model == null ? 0 : Model.Tables.SellPrice(item?.Data, item?.Rarity ?? 0);
 
     /// <summary>Resolves an inventory slot binding name ("InventoryDialog.&lt;i&gt;") to its item, or null.</summary>
     public Item FindSlotItem(string slotKey)
