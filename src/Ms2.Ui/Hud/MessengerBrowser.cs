@@ -1168,7 +1168,7 @@ public sealed class MessengerBrowser
         string html = RenderLine(sm);
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind, RenderLine);
-        ReportLine(name, html, kind);
+        ReportLine(name, sm ? RenderLine(false) : html, kind);      // a report carries what was said, whatever the screen shows
         // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
         bool isOwn = (charId != 0 && LocalCharacterId() == charId)
             || (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.Ordinal));
