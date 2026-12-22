@@ -1,5 +1,5 @@
 # Per-scene setup for run-all.sh. A scene not listed runs as it is: no arguments, no extra environment, any display.
-# Columns (tab separated): scene, needs, env, args, limit
+# Columns (tab separated): scene, needs, env, args, limit, engine
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
 #          live-script (needs a server and a script beside it that stops the server or types the keys: always skipped here),
 #          display>=WxH or display<WxH (the display's size; else skipped with the size),
@@ -10,6 +10,8 @@
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
 #          never write the shared user file); ;; separates runs of one scene in order that share @OPTS@ and @TMP@
 #   limit: seconds the scene may run when it needs more than the default (SCENES_TIMEOUT); never less than the default
+#   engine: the engine's own arguments, before the scene (e.g. --fixed-fps 60: each frame is a 60th of a second to the game,
+#          whatever time it took, so a check that waits by frames need not wait for a screen)
 as3view_sync	-	MS2_PERF_SYNCCHECK=1	
 color_map	-	MS2_PERF_SYNCCHECK=1	
 gc_recorder_finalize	-	MS2_GCLOG=@TMP@/gc.tsv	
@@ -81,4 +83,4 @@ tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log
 move_camera_relative	-		--field 2000393 --no-npcs
 actor_pick	-			1800
 avatar_instrument	-			1800
-dialog_close_all	-			4800
+dialog_close_all	headless			1500	--fixed-fps 60

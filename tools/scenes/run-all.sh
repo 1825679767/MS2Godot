@@ -29,15 +29,16 @@ dw=${size%x*}; dh=${size#*x}; [ -n "$size" ] || { dw=0; dh=0; size=unknown; }
 echo "run-all: display $DISPLAY $size, data $MS2_DATA, out $out"
 : > "$out/results.tsv"
 
-# the scenes.tsv row of a scene: sets need, env, args, limit (empty when the scene has no row)
+# the scenes.tsv row of a scene: sets need, env, args, limit, engine (empty when the scene has no row)
 row() {
-  need=-; env=; args=; limit=
+  need=-; env=; args=; limit=; engine=
   local line; line=$(awk -F'\t' -v s="$1" '$1==s' "$tree/tools/scenes/scenes.tsv" | head -1)
   [ -n "$line" ] || return 0
   need=$(printf '%s' "$line" | awk -F'\t' '{print $2}')
   env=$(printf '%s' "$line" | awk -F'\t' '{print $3}')
   args=$(printf '%s' "$line" | awk -F'\t' '{print $4}')
   limit=$(printf '%s' "$line" | awk -F'\t' '{print $5}')
+  engine=$(printf '%s' "$line" | awk -F'\t' '{print $6}')
 }
 # why a scene is not run here (prints the reason), or nothing
 skip_reason() {
@@ -83,7 +84,7 @@ for s in "${scenes[@]}"; do
     # the wrapper goes outside the limit: a wait for a heavy slot is not the scene's run time
     # shellcheck disable=SC2086
     ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
-        DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono $drv --audio-driver Dummy --resolution 1280x720 \
+        DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono $drv $engine --audio-driver Dummy --resolution 1280x720 \
         --position 0,0 --log-file "$tmp/godot-$run.log" --path . "res://tests/$s.tscn" ${a:+-- $a} > "$tmp/run-$run.out" 2>&1 )
     rc=$?
     # NO_LOAD_ERRORS=1 in a scene's env: an engine "Failed loading resource" line in its log fails the scene, even when the
@@ -100,8 +101,9 @@ for s in "${scenes[@]}"; do
     [ $rc = 0 ] || break
   done
   secs=$(( $(date +%s) - start ))
-  # rc 2 with a "<check>: SKIP <reason>" line: the scene cannot run in this setup (e.g. path tracing is off in the engine settings)
-  why=; [ $rc != 2 ] || why=$(grep -a -m1 -o -E ': SKIP .*' "$tmp/run-$run.out" | cut -c8-200)
+  # rc 2 with a "<check>: SKIP <reason>" line: the scene cannot run in this setup (e.g. path tracing is off in the engine settings),
+  # unless it printed a failure as well
+  why=; [ $rc != 2 ] || grep -a -q -E ': FAIL' "$tmp/run-$run.out" || why=$(grep -a -m1 -o -E ': SKIP .*' "$tmp/run-$run.out" | cut -c8-200)
   if [ -n "$why" ]; then
     printf 'SKIP\t%s\trc=2\t%s s\t%s\n' "$s" "$secs" "$why" | tee -a "$out/results.tsv"; continue
   fi
