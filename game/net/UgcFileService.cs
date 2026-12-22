@@ -91,8 +91,16 @@ public sealed class UgcFileService : IUgcFiles
         if (img.IsCompressed() && img.Decompress() != Error.Ok) return 0x3f;
         img.Convert(Image.Format.Rgba8);
         img.Resize(size, size, Image.Interpolation.Trilinear);
-        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
-        return img.SavePng(to) == Error.Ok ? 0 : 0x49;
+        return SavePng(img, to);
+    }
+
+    /// <summary>The image as a PNG at <paramref name="to"/>, whole or not at all: 0, or Save's 0x49.</summary>
+    static int SavePng(Image img, string to)
+    {
+        var png = img.SavePngToBuffer();
+        if (png == null || png.Length == 0) return 0x49;
+        try { Ms2.Formats.Options.AtomicFile.Write(to, png, flush: false); return 0; }
+        catch (Exception) { return 0x49; }
     }
 
     /// <summary>
@@ -112,8 +120,7 @@ public sealed class UgcFileService : IUgcFiles
         img.Convert(Image.Format.Rgba8);
         if (size > 0 && (img.GetWidth() != size || img.GetHeight() != size))
             img.Resize(size, size, Image.Interpolation.Trilinear);
-        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
-        if (png) return img.SavePng(to) == Error.Ok ? 0 : 0x49;
+        if (png) return SavePng(img, to);
         int w = img.GetWidth(), h = img.GetHeight();
         int topBytes = w * h * 4;
         var raw = img.GetData();
@@ -123,7 +130,7 @@ public sealed class UgcFileService : IUgcFiles
         // Non-multiple-of-4 dimensions return 0x40 (CUgcImageConverter::Convert, ugcmanager_1.cpp:716-718).
         int err = UgcUploadFormat.EncodeDxt5Dds(raw.AsSpan(0, topBytes), w, h, out var dds);
         if (err != 0) return err;
-        try { System.IO.File.WriteAllBytes(to, dds); return 0; }
+        try { Ms2.Formats.Options.AtomicFile.Write(to, dds, flush: false); return 0; }
         catch (Exception) { return 0x49; }
     }
 
@@ -146,8 +153,7 @@ public sealed class UgcFileService : IUgcFiles
         if (w <= 0 || h <= 0) return 0x3d;
         if (img.GetWidth() != w || img.GetHeight() != h)
             img.Resize(w, h, Image.Interpolation.Trilinear);
-        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
-        return img.SavePng(to) == Error.Ok ? 0 : 0x49;
+        return SavePng(img, to);
     }
 
     /// <summary>CUgcImageConverter::ConvertIcon (@0x14186a7a0, ugcmanager_1.cpp:483) and SaveIconImage (@0x14186cc30, :1013):
@@ -163,10 +169,9 @@ public sealed class UgcFileService : IUgcFiles
         try
         {
             if (System.IO.File.Exists(to)) System.IO.File.Delete(to);
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
             var raw = System.IO.File.ReadAllBytes(from);
             var m2u = UgcUploadFormat.CompressZlib(raw);
-            System.IO.File.WriteAllBytes(to, m2u);
+            Ms2.Formats.Options.AtomicFile.Write(to, m2u, flush: false);
             return 0;
         }
         catch (Exception) { return 0x55; }
@@ -181,14 +186,15 @@ public sealed class UgcFileService : IUgcFiles
         foreach (var f in dir.EnumerateFiles()) f.Delete();
     }
 
+    /// <summary>CopyFile without overwriting: the copy is there whole or not at all (a cut-off one would block every later copy).</summary>
     public bool Copy(string src, string dst)
     {
         string from = Global(src), to = GlobalUnderRoot(dst);
         if (from.Length == 0 || to.Length == 0 || System.IO.File.Exists(to)) return false;
         try
         {
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
-            System.IO.File.Copy(from, to, false);
+            using var source = System.IO.File.OpenRead(from);
+            Ms2.Formats.Options.AtomicFile.Write(to, source.CopyTo);
             return true;
         }
         catch (Exception) { return false; }

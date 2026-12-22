@@ -161,6 +161,22 @@ public sealed class ProfileImages
     /// longer answer is not a picture and is cut off (no file written).</summary>
     public const int MaxDownloadSize = MaxUploadSize;
 
+    /// <summary>A downloaded file's bytes, or null. <paramref name="refused"/>: the file was looked at and cannot be a picture
+    /// (empty, or longer than <paramref name="max"/>), so it may be deleted and asked for again. A file that is
+    /// missing or cannot be read now (another program holds it, a disk error) says nothing about its content and is kept.</summary>
+    public static byte[] ReadPicture(string path, out bool refused, int max = MaxDownloadSize)
+    {
+        refused = false;
+        try
+        {
+            var f = new System.IO.FileInfo(path);
+            if (!f.Exists) return null;
+            refused = f.Length == 0 || f.Length > max;
+            return refused ? null : System.IO.File.ReadAllBytes(path);
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>The largest picture decoded, each way: the upload folder's UGCImgUploadSizeLimit (its Define default 1024,
     /// <see cref="GameTables.UGCImgUploadSizeLimit"/>). A downloaded file whose header claims more is not decoded.</summary>
     public const int MaxPictureSide = 1024;

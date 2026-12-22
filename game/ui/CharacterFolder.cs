@@ -46,9 +46,11 @@ public sealed class CharacterFolder : ICharacterFolder
 
     public void Write(string file, string text)
     {
-        DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(dir));
-        using var f = Godot.FileAccess.Open(dir + "/" + file, Godot.FileAccess.ModeFlags.Write);
-        f?.StoreString(text);
+        try { Ms2.Formats.Options.AtomicFile.Write(ProjectSettings.GlobalizePath(dir + "/" + file), text ?? "", flush: false); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"{file} not saved: {e.Message}");
+        }
     }
 
     public void Delete(string file)

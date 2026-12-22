@@ -31,6 +31,8 @@ public sealed class BlindList
     public bool RegionKr;
     /// <summary>The file Save writes (Load's); null writes nothing.</summary>
     public string Path { get; private set; }
+    /// <summary>Load found the file damaged (Save keeps a copy of it), or there and not readable (Save leaves it alone).</summary>
+    bool damaged, unread;
 
     static Dictionary<string, long>[] NewLists()
     {
@@ -45,12 +47,14 @@ public sealed class BlindList
     public void Load(string path)
     {
         Path = path;
+        damaged = unread = false;
         foreach (var l in lists) l.Clear();
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
         XDocument doc;
         try { doc = XDocument.Load(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException) { return; }
-        if (doc.Root is not { Name.LocalName: "ms2" } root) return;
+        catch (System.Xml.XmlException) { damaged = true; return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unread = true; return; }
+        if (doc.Root is not { Name.LocalName: "ms2" } root) { damaged = true; return; }
         long now = LocalNow();
         foreach (var e in root.Elements("blind"))
         {
@@ -69,10 +73,12 @@ public sealed class BlindList
     static long Int64(XElement e, string name) =>
         long.TryParse((string)e.Attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    /// <summary>Save (@0x140a25400): the declaration, the client's comment and one &lt;blind&gt; per entry, type by type.</summary>
+    /// <summary>Save (@0x140a25400): the declaration, the client's comment and one &lt;blind&gt; per entry, type by type.
+    /// Whole or not at all, and never over a list that could not be read: every block writes the file, and a block after a
+    /// failed load would leave only itself in it.</summary>
     public void Save()
     {
-        if (string.IsNullOrEmpty(Path)) return;
+        if (string.IsNullOrEmpty(Path) || unread) return;
         // " data the game reads in; do not edit it by hand " (the client's comment, Korean)
         const string Comment = " \ud30c\uc2f1\ud574\uc11c \uc0ac\uc6a9\ud558\ub294 \ub370\uc774\ud130\uc774\ub2c8 \uc9c1\uc811 \uc218\uc815\ud558\uc9c0 \ub9c8\uc138\uc694 ";
         var root = new XElement("ms2");
@@ -85,8 +91,9 @@ public sealed class BlindList
         var doc = new XDocument(new XDeclaration("1.0", "utf-8", ""), new XComment(Comment), root);
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            doc.Save(Path);
+            if (damaged && File.Exists(Path)) Ms2.Formats.Options.AtomicFile.KeepDamaged(Path);
+            Ms2.Formats.Options.AtomicFile.Write(Path, doc.Save);
+            damaged = false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

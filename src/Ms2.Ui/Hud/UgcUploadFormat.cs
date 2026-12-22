@@ -110,9 +110,7 @@ public static class UgcUploadFormat
             try
             {
                 if (File.Exists(dstPath)) File.Delete(dstPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
-                using var fs = File.Create(dstPath);
-                fs.Write(data);
+                Ms2.Formats.Options.AtomicFile.Write(dstPath, data.ToArray(), flush: false);   // read again at once for the post
                 return 0;
             }
             catch (Exception) { return failCode; }

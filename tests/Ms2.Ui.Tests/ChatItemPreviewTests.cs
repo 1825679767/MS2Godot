@@ -142,6 +142,32 @@ public class ChatItemPreviewTests
         return null;
     }
 
+    /// <summary>The window's settings file is replaced whole: a reader of the old one still reads all of it.</summary>
+    static void SavesItsPlaceWhole(GroupMessengerController w, GroupMessengerBrowserController b)
+    {
+        string dir = Path.Combine(TestContext.CurrentContext.WorkDirectory, "group-place-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            b.SettingsDir = () => dir;
+            w.SaveTransform();
+            string path = Directory.GetFiles(dir).Single(), old = new('x', 5000);
+            File.WriteAllText(path, old);
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                w.SaveTransform();
+                Assert.That(new StreamReader(reader).ReadToEnd(), Is.EqualTo(old));
+            }
+            Assert.That(Directory.GetFiles(dir), Is.EqualTo(new[] { path }));
+            Assert.That(System.Xml.Linq.XDocument.Load(path).Root!.Attribute("width"), Is.Not.Null);
+        }
+        finally
+        {
+            b.SettingsDir = null;
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Test]
     [GameData]
     public void AGroupMessengerItemPreviewOpensTheLinkedItemOnlyWhileTheHudIsOn()
@@ -164,6 +190,7 @@ public class ChatItemPreviewTests
         b.Book.AddChat(new GroupChat { Oid = 1 }.With(PartyFixture.SelfCharacterId));
         b.OpenJoinedChatWindows();
         Assert.That(w, Is.Not.Null);
+        SavesItsPlaceWhole(w, b);
         b.ReadItemLinks(1, "Al", Links());                         // ReadItemLinks (:241), the chat's m_items
 
         bool hud = true;

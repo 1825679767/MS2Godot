@@ -463,11 +463,13 @@ public sealed class LearningQuestController : UiController
         if (path == null) return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var settings = new XmlWriterSettings { Indent = true, IndentChars = "    ", OmitXmlDeclaration = doc.Declaration == null,
                                                    Encoding = new System.Text.UTF8Encoding(false) };
-            using var w = XmlWriter.Create(path, settings);
-            doc.Save(w);
+            Ms2.Formats.Options.AtomicFile.Write(path, stream =>
+            {
+                using var w = XmlWriter.Create(stream, settings);
+                doc.Save(w);
+            }, flush: false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

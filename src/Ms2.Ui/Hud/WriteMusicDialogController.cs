@@ -588,7 +588,9 @@ public sealed class WriteMusicDialogController : UiController
         });
     }
 
-    /// <summary>SaveMmlFile: &lt;ms2&gt; with the melody (tab 0) and the chords (&lt;chord index&gt;), each text in a CDATA between line breaks.</summary>
+    /// <summary>SaveMmlFile: &lt;ms2&gt; with the melody (tab 0) and the chords (&lt;chord index&gt;), each text in a CDATA between line breaks.
+    /// The client ignores a failed SaveFile and drops the unsaved mark; here the player is told and the score stays unsaved, and
+    /// the file is written whole or not at all.</summary>
     public bool SaveMmlFile(string path)
     {
         var tabs = TabTexts(tabMusic == null ? null : Host.Get(tabMusic, "dataProvider"));
@@ -602,8 +604,12 @@ public sealed class WriteMusicDialogController : UiController
             if (i > 0) e.SetAttributeValue("index", i);
             root.Add(e);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-        new XDocument(root).Save(path);
+        try { Ms2.Formats.Options.AtomicFile.Write(path, new XDocument(root).Save); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowError("s_writemusic_error_savefile");
+            return false;
+        }
         SetDirty(false);
         return true;
     }

@@ -101,6 +101,11 @@ public sealed class ServerList
     public IReadOnlyList<ServerEntry> Entries => entries;
     public int Count => entries.Count;
 
+    /// <summary>The file the list came from did not read whole: <see cref="Save"/> keeps a copy of it.</summary>
+    string damagedPath;
+    /// <summary>The file is there and could not be read: <see cref="Save"/> does not write over it.</summary>
+    string unreadPath;
+
     /// <summary>Reads the list at <paramref name="path"/>; every failure gives an empty list.</summary>
     public static ServerList Load(string path)
     {
@@ -109,37 +114,47 @@ public sealed class ServerList
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return list;
             var file = JsonSerializer.Deserialize<FileFormat>(File.ReadAllText(path));
-            if (file?.Servers == null) return list;
+            if (file?.Servers == null) { list.damagedPath = path; return list; }
             foreach (var row in file.Servers)
             {
-                if (row == null) continue;
-                if (!ServerAddress.TryParse(row.Address, out var host, out int port, out _)) continue;
-                string name = (row.Name ?? "").Trim();
-                if (name.Length == 0) continue;
+                string name = (row?.Name ?? "").Trim();
+                if (row == null || name.Length == 0 || !ServerAddress.TryParse(row.Address, out var host, out int port, out _))
+                {
+                    list.damagedPath = path;   // the row is not shown, and the next save writes only the rows that are
+                    continue;
+                }
                 list.entries.Add(new ServerEntry(name, host, port));
             }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { list.unreadPath = path; }
         catch (Exception)
         {
             // a truncated or hand-edited file starts the list empty, as a missing one does
             list.entries.Clear();
+            list.damagedPath = path;
         }
         return list;
     }
 
-    /// <summary>Writes the list. False with a message when the file cannot be written (the caller shows it).</summary>
+    /// <summary>Writes the list, whole or not at all; a file that did not read whole is copied beside it first. False with a
+    /// message when the file cannot be written, or was there and could not be read (the caller shows it).</summary>
     public bool Save(string path, out string problem)
     {
         problem = null;
         try
         {
-            string dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (path == unreadPath)
+            {
+                problem = "Could not save the server list: the saved one could not be read, and saving would replace it.";
+                return false;
+            }
             var file = new FileFormat
             {
                 Servers = entries.Select(e => new FileEntry { Name = e.Name, Address = e.Address }).ToList(),
             };
-            File.WriteAllText(path, JsonSerializer.Serialize(file, WriteOptions));
+            if (path == damagedPath && File.Exists(path)) Ms2.Formats.Options.AtomicFile.KeepDamaged(path);
+            Ms2.Formats.Options.AtomicFile.Write(path, JsonSerializer.Serialize(file, WriteOptions));
+            damagedPath = null;
             return true;
         }
         catch (Exception e)

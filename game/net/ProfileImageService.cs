@@ -323,7 +323,12 @@ public sealed partial class ProfileImageService : Node
     bool dropped;
 
     /// <summary>A worker's decoded image, handed over under <see cref="EngineCalls.Gate"/>.</summary>
-    sealed class Decoded { public Image Image; }
+    sealed class Decoded
+    {
+        public Image Image;
+        /// <summary>The file was read and is not such a picture: it may be deleted. Unset when it could not be read.</summary>
+        public bool Refused;
+    }
 
     /// <summary>Downloaded files a worker decodes (<see cref="DecodeOffThread"/>), each with what takes its image on the main thread.</summary>
     readonly List<(System.Threading.Tasks.Task Work, Decoded Into, Action<Image> Then)> decoding = new();
@@ -608,7 +613,7 @@ public sealed partial class ProfileImageService : Node
     /// <summary><see cref="Load"/> off the main thread: a file already in the download folder is decoded on a worker (as
     /// <see cref="Fetch"/> decodes a download) and cached on the main thread, then <paramref name="done"/> says whether the
     /// picture is cached now (a <see cref="FieldBannerDir"/> file is decoded as a look). A file that is not such a picture is
-    /// deleted, as Load does.</summary>
+    /// deleted, as Load does; one that cannot be read now stays.</summary>
     public static void Warm(string dir, string name, Action<bool> done)
     {
         var s = instance;
@@ -627,7 +632,7 @@ public sealed partial class ProfileImageService : Node
             if (fieldBanner && gen != s.fieldBannerGroup.Gen) { img?.Dispose(); return; }
             bool ok = img != null;
             if (ok) cache.Set(name, ImageTexture.CreateFromImage(img));
-            else if (FileAccess.FileExists(dir + name)) DirAccess.RemoveAbsolute(dir + name);
+            else if (into.Refused && FileAccess.FileExists(dir + name)) DirAccess.RemoveAbsolute(dir + name);
             img?.Dispose();
             done(ok);
         }));
@@ -651,7 +656,7 @@ public sealed partial class ProfileImageService : Node
         Ms2.Ui.UgcPaths.SafeFileName(name) && lookTextures.TryGetValue(name, out var t) ? t : null;
 
     /// <summary>CUgcDownloadLoad for a look already in the folder (DownloadCubeLook's bLocal): decoded on a worker, its texture
-    /// cached on the main thread; a file that is not a look is deleted, so the next ask downloads it again.</summary>
+    /// cached on the main thread; a file that is not a look is deleted, so the next ask downloads it again (one that cannot be read now stays).</summary>
     void LoadLook(string key, string name)
     {
         string g = Ms2.Ui.UgcPaths.SafeFileName(name) ? UnderUgc(ItemDir + name) : null;
@@ -663,7 +668,7 @@ public sealed partial class ProfileImageService : Node
             if (gen != lookGroup.Gen) { img?.Dispose(); return; }
             bool ok = img != null;
             if (ok) lookTextures.Set(name, ImageTexture.CreateFromImage(img));
-            else if (FileAccess.FileExists(ItemDir + name)) DirAccess.RemoveAbsolute(ItemDir + name);
+            else if (into.Refused && FileAccess.FileExists(ItemDir + name)) DirAccess.RemoveAbsolute(ItemDir + name);
             img?.Dispose();
             GD.Print($"ugc images: {(ok ? "loaded" : "not a look")} {key}");
             Looks.Downloaded(key, ok);
@@ -674,7 +679,7 @@ public sealed partial class ProfileImageService : Node
     /// <summary>A file already in the folder (a download of this run or an earlier one): read and decoded here, at most
     /// <see cref="ProfileImages.MaxDownloadSize"/> bytes and <see cref="ProfileImages.MaxPictureSide"/> pixels each way (a
     /// fresh download is decoded off the main thread by <see cref="Fetch"/> and is in the cache already). A file that is not
-    /// such a picture is deleted, so the next ask downloads it again.</summary>
+    /// such a picture is deleted, so the next ask downloads it again; one that cannot be read now stays.</summary>
     static Texture2D Load(string dir, string name, LruCache<string, ImageTexture> cache)
     {
         if (!Ms2.Ui.UgcPaths.SafeFileName(name)) return null;
@@ -682,8 +687,13 @@ public sealed partial class ProfileImageService : Node
         if (!FileAccess.FileExists(dir + name)) return null;
         string g = UnderUgc(dir + name);
         if (g == null) return null;
-        using var img = Decode(ReadCapped(g));
-        if (img == null) { DirAccess.RemoveAbsolute(dir + name); return null; }
+        var bytes = ProfileImages.ReadPicture(g, out bool refused);
+        using var img = bytes == null ? null : Decode(bytes);
+        if (img == null)
+        {
+            if (refused || bytes != null) DirAccess.RemoveAbsolute(dir + name);
+            return null;
+        }
         var tex = ImageTexture.CreateFromImage(img);
         cache.Set(name, tex);
         return tex;
@@ -694,17 +704,6 @@ public sealed partial class ProfileImageService : Node
     static string UnderUgc(string userPath) =>
         Ms2.Ui.UgcPaths.ResolveUnder(ProjectSettings.GlobalizePath(Ms2.Ui.UgcPaths.Root), ProjectSettings.GlobalizePath(userPath));
 
-    /// <summary>The file's bytes, null when it does not read or is longer than a picture can be.</summary>
-    static byte[] ReadCapped(string path)
-    {
-        try
-        {
-            var f = new System.IO.FileInfo(path);
-            return f.Exists && f.Length > 0 && f.Length <= ProfileImages.MaxDownloadSize ? System.IO.File.ReadAllBytes(path) : null;
-        }
-        catch (Exception) { return null; }
-    }
-
     /// <summary>CSoapClient::UploadPendingUgc (soapclient.cpp:124-130): preserves 0-byte / &gt;= 1 MiB as empty array (0xd2)
     /// distinct from missing/unopenable file (null).</summary>
     static byte[] ReadUploadFile(string path) => ProfileImages.ReadUploadFile(path);
@@ -714,14 +713,15 @@ public sealed partial class ProfileImageService : Node
     /// the quit has not closed it and the service has not left (none after).</summary>
     void DecodeOffThread(string path, Decoded into)
     {
-        var bytes = ReadCapped(path);
+        var bytes = ProfileImages.ReadPicture(path, out into.Refused);
         if (bytes == null) return;
         var kind = PictureKind(bytes);
-        if (kind == UgcImageInfo.Kind.None) return;
+        if (kind == UgcImageInfo.Kind.None) { into.Refused = true; return; }
         lock (EngineCalls.Gate)
         {
             if (dropped || EngineCalls.Closed) return;
             into.Image = Decode(bytes, kind);
+            into.Refused = into.Image == null;
         }
     }
 
@@ -735,16 +735,16 @@ public sealed partial class ProfileImageService : Node
     /// not left (none after).</summary>
     void DecodeLookOffThread(string path, Decoded into)
     {
-        var bytes = ReadCapped(path);
+        var bytes = ProfileImages.ReadPicture(path, out into.Refused);
         if (bytes == null) return;
         var dds = CubeLooks.LookDds(bytes);
-        if (dds == null) return;
+        if (dds == null) { into.Refused = true; return; }
         lock (EngineCalls.Gate)
         {
             if (dropped || EngineCalls.Closed) return;
             var img = new Image();
             if (img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(dds)) == Error.Ok && !img.IsEmpty()) into.Image = img;
-            else img.Dispose();
+            else { img.Dispose(); into.Refused = true; }
         }
     }
 

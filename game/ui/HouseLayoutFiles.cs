@@ -59,7 +59,7 @@ public static class HouseLayoutFiles
         try
         {
             if (!path.EndsWith("." + HouseBlueprint.Extension, StringComparison.OrdinalIgnoreCase)) path += "." + HouseBlueprint.Extension;
-            File.WriteAllBytes(path, bp.ToBytes());
+            Ms2.Formats.Options.AtomicFile.Write(path, bp.ToBytes());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
