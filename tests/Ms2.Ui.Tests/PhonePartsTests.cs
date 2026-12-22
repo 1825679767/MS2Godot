@@ -1,0 +1,424 @@
+using Ms2.Ui.Phone;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The parts of the windows drawn for fingers: sizes, lists that swipe, and what a tap, a swipe and a long press do.</summary>
+public class PhonePartsTests
+{
+    /// <summary>Letters of 0.6 of the text's size with ink 0.05 inside them, capitals of 0.7, square pictures.</summary>
+    public sealed class Letters : IPhoneInk
+    {
+        public double Cap(int size) => size * 0.7;
+        public (double Left, double Right) Ink(string text, int size) => text.Length == 0 ? (0, 0) : (size * 0.05, text.Length * size * 0.6 - size * 0.05);
+        public double Shape(string icon) => icon == "none" ? 0 : 1;
+    }
+
+    public static readonly PhoneScreen Phone = new(3120, 1440, 512, Left: 145);
+    const int Width = 2826;
+
+    static PhoneKit Kit(PhoneScreen s, double text = 1) => new(new PhoneMetrics(s, Width, text), new Letters());
+
+    sealed class Window : PhoneWindow
+    {
+        public readonly PhoneArea Grid, Side;
+        public int Taps, Holds, Slots = 60, Chosen = -1;
+        public string Why;
+        public double Now;
+        public readonly PhoneSheet Sheet = new();
+
+        public Window(PhoneKit kit) : base(kit)
+        {
+            Clock = () => Now;
+            Grid = AddArea("grid", Inside.X + M.S(1200), M.S(832), list: true);
+            Side = AddArea("side", Inside.X, M.S(904), list: true);
+            MoneyEdges = Grid.Box;
+            CloseEdges = new PhoneRect(Inside.Right - M.S(248), 0, M.S(248), 1);
+            SetTitle("Title", "title");
+            Sheet.Nothing = true;
+            Settle();
+        }
+
+        protected override void Build(PhoneArea a)
+        {
+            if (a == Side) { BuildSheet(a, Sheet); return; }
+            Kit.Slots(a.List, ContentOf(a), 4, M.S(188), Slots, i => "slot " + i, i => { Chosen = i; Taps++; });
+            foreach (var p in a.List.Parts) p.Hold = () => Holds++;
+            a.Parts.Add(Kit.Button("sort", FootOf(a), "Sort", () => Taps++, why: Why));
+        }
+
+        public void Tap(double x, double y) { MouseDown(x, y); MouseUp(x, y, false); }
+        public void Tap(PhonePart p, PhoneArea a = null)
+        {
+            var b = p.Box;
+            if (a != null) b = b.Moved(a.List.View.X, a.List.View.Y - a.List.Scroll.Offset);
+            Tap(b.X + b.W / 2.0, b.Y + b.H / 2.0);
+        }
+        public PhonePart Slot(int i) => Grid.Find("slot " + i);
+        public void Rest1() => Rest();
+        public void Menu(params PhoneKit.Cell[] cells) => ShowMenu("menu", Grid, cells);
+        public void Number(PhoneNumberAsk ask) => AskNumber(ask);
+        public void Question(PhoneQuestion q) => AskQuestion(q);
+        public void Place(Func<PhoneArea, PhonePart, bool> can, Action<PhoneArea, PhonePart> put) => StartPlacing(null, can, put);
+        public void Run(double seconds) { for (double t = 0; t < seconds; t += 0.01) { Now += 0.01; Advance(0.01); } }
+    }
+
+    static Window Open(PhoneScreen? s = null, double text = 1) => new(Kit(s ?? Phone, text));
+
+    [Test]
+    public void SizesAreTheReferenceOnThePhoneItWasDrawnFor()
+    {
+        var w = Open();
+        var m = w.M;
+        Assert.Multiple(() =>
+        {
+            Assert.That(m.K, Is.EqualTo(1));
+            Assert.That((m.SafeLeft, m.SafeRight), Is.EqualTo((145, 2975)));
+            Assert.That((m.Gap, m.Button, m.Foot, m.Tap), Is.EqualTo((16, 144, 154, 142)));
+            Assert.That(w.Window, Is.EqualTo(new PhoneRect(125, 4, 2870, 1433)));
+            Assert.That(w.TitleBar, Is.EqualTo(new PhoneRect(129, 19, 2862, 176)));
+            Assert.That((w.Inside.Y, w.Inside.H), Is.EqualTo((215, 1206)));
+            Assert.That((w.ContentTop, w.ContentHeight, w.FootTop), Is.EqualTo((231, 1004, 1251)));
+        });
+    }
+
+    [TestCase(2560, 1600, 276), TestCase(1280, 720, 210), TestCase(2400, 1080, 400), TestCase(1920, 1080, 96)]
+    public void TheWindowFitsEveryScreenAndKeepsItsProportions(int width, int height, double dpi)
+    {
+        var m = new PhoneMetrics(new PhoneScreen(width, height, dpi), Width);
+        Assert.Multiple(() =>
+        {
+            Assert.That(m.SafeRight - m.SafeLeft, Is.GreaterThanOrEqualTo((int)(Width * m.K) - 1));
+            Assert.That(m.K * PhoneMetrics.ReferenceHeight, Is.LessThanOrEqualTo(height + 0.01));
+            Assert.That(m.SafeLeft, Is.EqualTo(width - m.SafeRight));
+        });
+    }
+
+    [Test]
+    public void AListFollowsTheFingerByThePixel()
+    {
+        var s = new PhoneScroll();
+        s.Size(3000, 1000, 204);
+        Assert.That(s.Press(500, 0), Is.False);
+        s.Take(460, 0.01);
+        Assert.That(s.Offset, Is.EqualTo(0));   // the way that made it a swipe is no jump
+        s.Drag(433, 0.02);
+        Assert.That(s.Offset, Is.EqualTo(27));
+        s.Drag(900, 0.03);
+        Assert.That(s.Offset, Is.EqualTo(0));
+        s.Drag(-9000, 0.04);
+        Assert.That(s.Offset, Is.EqualTo(2000));
+    }
+
+    [TestCase(60), TestCase(120), TestCase(30)]
+    public void ASwipeRunsOnAndRestsOnARow(int rate)
+    {
+        var s = new PhoneScroll();
+        s.Size(204 * 40, 1004, 204);
+        s.Press(1000, 0);
+        for (int i = 1; i <= rate / 5; i++) s.Drag(1000 - 2000.0 * i / rate, (double)i / rate);   // 2000 px/s for 0.2 s
+        int let = s.Offset;
+        s.Release(0.2);
+        Assert.That(s.Running);
+        for (int i = 0; i < 3 * rate; i++) s.Advance(1.0 / rate);
+        Assert.That(s.Running, Is.False);
+        Assert.That(s.Offset % 204, Is.Zero);
+        Assert.That(s.Offset - let, Is.InRange(250, 550));   // 2000 px/s glides 400 px, to the nearest row
+    }
+
+    [Test]
+    public void AFingerThatRestsBeforeItLeavesGivesNoSpeed()
+    {
+        var s = new PhoneScroll();
+        s.Size(204 * 40, 1004, 204);
+        s.Press(1000, 0);
+        for (int i = 1; i <= 12; i++) s.Drag(1000 - 50 * i, i / 60.0);
+        s.Release(1);
+        s.Advance(5);
+        Assert.That(s.Offset, Is.EqualTo(612));
+    }
+
+    [Test]
+    public void ManyMovesKeepTheSpeedRight()
+    {
+        var s = new PhoneScroll();
+        s.Size(1_000_000, 1000);
+        s.Press(0, 0);
+        double t = 0;
+        for (int i = 1; i <= 40_000; i++) { t += 0.01; s.Drag(-i, t); }   // 100 px/s
+        int at = s.Offset;
+        s.Release(t);
+        for (int i = 0; i < 1000; i++) s.Advance(0.01);
+        Assert.That(s.Offset - at, Is.InRange(15, 25));
+    }
+
+    [Test]
+    public void SwipingAllocatesNothing()
+    {
+        var w = Open();
+        w.MouseDown(1600, 900);
+        w.MouseMove(1600, 800); w.MouseMove(1600, 790); w.Advance(0.01);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) { w.Now += 0.01; w.MouseMove(1600, 790 - i); w.Advance(0.01); }
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
+    public void TheGridMovesInTheMoveItselfAndIsNotLaidOutAgain()
+    {
+        var w = Open();
+        foreach (var a in w.Areas) a.Dirty = false;
+        int moved = 0;
+        w.ListMoved = a => { Assert.That(a, Is.SameAs(w.Grid)); moved++; };
+        w.MouseDown(1600, 900);
+        w.MouseMove(1600, 850);
+        w.MouseMove(1600, 840);
+        Assert.That((moved, w.Grid.List.Scroll.Offset, w.Dirty), Is.EqualTo((1, 10, false)));
+        w.MouseUp(1600, 840, false);
+        Assert.That(w.Taps, Is.Zero);
+    }
+
+    [Test]
+    public void ATapChoosesWhenTheFingerLeavesNearWhereItCame()
+    {
+        var w = Open();
+        w.MouseDown(1500, 300);
+        Assert.That(w.Taps, Is.Zero);
+        w.MouseMove(1520, 320);   // less than two millimetres
+        w.MouseUp(1520, 320, false);
+        Assert.That((w.Taps, w.Chosen), Is.EqualTo((1, 0)));
+    }
+
+    [Test]
+    public void ATapOnAMovingListOnlyStopsIt()
+    {
+        var w = Open();
+        w.Grid.List.Scroll.MoveTo(1000);
+        w.Run(0.05);
+        w.Tap(1500, 600);
+        Assert.That(w.Taps, Is.Zero);
+        w.Run(2);
+        Assert.That(w.Grid.List.Scroll.Offset % w.Grid.List.Row, Is.Zero);
+        w.Tap(1500, 600);
+        Assert.That(w.Taps, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnUnusableButtonSaysWhy()
+    {
+        var w = Open();
+        w.Why = "Not now";
+        w.Mark(w.Grid);
+        w.Settle();
+        w.Tap(w.Grid.Find("sort"));
+        w.Settle();
+        Assert.That(w.Taps, Is.Zero);
+        Assert.That(w.Note.Hidden, Is.False);
+        Assert.That(w.Note.Parts[0].Label, Is.EqualTo("Not now"));
+        w.Run(3.1);
+        Assert.That(w.Note.Hidden);
+        Assert.That(w.Counting, Is.False);
+    }
+
+    [Test]
+    public void ALongPressActsOnceAndIsNoTap()
+    {
+        var w = Open();
+        w.MouseDown(1500, 300);
+        w.Run(1);
+        w.MouseUp(1500, 300, false);
+        Assert.That((w.Holds, w.Taps), Is.EqualTo((1, 0)));
+    }
+
+    [Test]
+    public void AMenuTakesEveryTapUntilItCloses()
+    {
+        var w = Open();
+        int hit = 0;
+        w.Menu(new("a", "A", () => hit = 1), new("b", "B", () => hit = 2, Why: "Never"));
+        w.Settle();
+        Assert.That(w.Popup.Box.Bottom, Is.EqualTo(w.FootTop - 16));
+        w.Tap(1500, 300);
+        Assert.That((w.Popup.Hidden, w.Taps), Is.EqualTo((true, 0)));
+        w.Menu(new("a", "A", () => hit = 1), new("b", "B", () => hit = 2, Why: "Never"));
+        w.Settle();
+        w.Tap(w.Popup.Find("b"));
+        Assert.That((hit, w.Popup.Hidden), Is.EqualTo((0, false)));
+        w.Tap(w.Popup.Find("a"));
+        Assert.That((hit, w.Popup.Hidden), Is.EqualTo((1, true)));
+    }
+
+    [Test]
+    public void ALongMenuSwipes()
+    {
+        var w = Open();
+        var cells = Enumerable.Range(0, 12).Select(i => new PhoneKit.Cell("c" + i, "C" + i, () => { })).ToArray();
+        w.Menu(cells);
+        w.Settle();
+        Assert.That(w.Popup.List.Parts, Has.Count.EqualTo(12));
+        Assert.That(w.Popup.List.Scroll.Max, Is.GreaterThan(0));
+        Assert.That(w.Inside.Has(w.Popup.Box));
+    }
+
+    [Test]
+    public void ANumberComesFromStepsDigitsAndTheSlider()
+    {
+        var w = Open();
+        long got = -1;
+        void Press(string n) { w.Settle(); w.Tap(w.Popup.Find(n)); }
+        void Ask() => w.Number(new("How many", 1, 250, 1, "OK", "Cancel", v => got = v));
+        Ask();
+        Press("+10"); Press("+1"); Press("+1"); Press("-1");
+        w.Settle();
+        Assert.That(w.Popup.Find("value").Label, Is.EqualTo("12"));
+        Press("4"); Press("2");
+        Press("yes");
+        Assert.That((got, w.Popup.Hidden), Is.EqualTo((42L, true)));
+        Ask();
+        Press("9"); Press("9"); Press("9"); Press("yes");
+        Assert.That(got, Is.EqualTo(250));
+        Ask();
+        w.Settle();
+        var s = w.Popup.Find("slider").Box;
+        w.MouseDown(s.X, s.Y + 10);
+        w.MouseMove(s.Right + 40, s.Y + 10);
+        w.MouseUp(s.Right + 40, s.Y + 10, false);
+        w.Settle();
+        Assert.That(w.Popup.Find("value").Label, Is.EqualTo("250"));
+        Ask();
+        Press("back"); Press("yes");   // nothing typed is below the least
+        Assert.That((got, w.Popup.Hidden), Is.EqualTo((250L, false)));
+    }
+
+    [Test]
+    public void ADangerousAnswerIsNeverUnderTheLastTap([Values] bool danger)
+    {
+        var w = Open();
+        w.Question(new("T", "text", "Yes", "No", null));
+        w.Settle();
+        var yes = w.Popup.Find("yes").Box;
+        w.Tap(w.Popup.Find("yes"));
+        int done = 0;
+        w.Question(new("T", "text", "Yes", "No", () => done++, danger));
+        w.Settle();
+        Assert.That(w.Popup.Find("yes").Box == yes, Is.EqualTo(!danger));
+        Assert.That(Math.Abs(w.Popup.Find("yes").Box.X - w.Popup.Find("no").Box.X), Is.GreaterThan(yes.W + 100));
+        w.Tap(w.Popup.Find("yes"));
+        Assert.That(done, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void APlaceIsChosenByATapAndAnotherTapGivesUp()
+    {
+        var w = Open();
+        int put = -1;
+        w.Place((_, p) => p.Slot is 3 or 4, (_, p) => put = p.Slot);
+        Assert.That((w.Slot(3).Lit, w.Slot(5).Lit), Is.EqualTo((true, false)));
+        w.Mark(w.Grid);   // laid out again, still waiting
+        w.Settle();
+        Assert.That(w.Slot(3).Lit);
+        w.Tap(w.Slot(4), w.Grid);
+        Assert.That((put, w.IsPlacing, w.Slot(3).Lit, w.Taps), Is.EqualTo((4, false, false, 0)));
+        w.Place((_, p) => p.Slot is 3 or 4, (_, p) => put = p.Slot);
+        w.Tap(w.Slot(5), w.Grid);
+        Assert.That((put, w.IsPlacing, w.Taps), Is.EqualTo((4, false, 0)));
+    }
+
+    [Test]
+    public void BackClosesOneThingAfterTheOther()
+    {
+        var w = Open();
+        int closed = 0;
+        w.CloseAsked = () => closed++;
+        w.Menu(new PhoneKit.Cell("a", "A", null));
+        w.Back();
+        Assert.That((w.Popup.Hidden, closed), Is.EqualTo((true, 0)));
+        w.Place((_, _) => true, (_, _) => { });
+        w.Back();
+        Assert.That((w.IsPlacing, closed), Is.EqualTo((false, 0)));
+        w.Back();
+        Assert.That(closed, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnythingOfTheMomentIsGoneAfterARest()
+    {
+        var w = Open();
+        w.Place((_, _) => true, (_, _) => { });
+        w.Say("x");
+        w.MouseDown(1600, 900);
+        w.MouseMove(1600, 700);
+        w.MouseMove(1600, 690);
+        w.Rest1();
+        w.Run(2);
+        Assert.That((w.Pressing, w.IsPlacing, w.Popup.Hidden, w.Note.Hidden, w.Counting), Is.EqualTo((false, false, true, true, false)));
+    }
+
+    [TestCase("Sort", 1), TestCase("Change Attributes", 2), TestCase("Donaudampfschifffahrtsgesellschaftskapit\u00e4n", 1)]
+    public void ALabelStaysInsideItsButton(string label, int lines)
+    {
+        var kit = Kit(Phone);
+        var p = kit.Button("b", new PhoneRect(100, 200, 260, 144), label, null);
+        Assert.That(p.Texts, Has.Count.EqualTo(lines));
+        foreach (var t in p.Texts) Assert.That(kit.Width(t.Text, t.Size), Is.LessThanOrEqualTo(260 - 40));
+        Assert.That((p.Texts[0].Y + p.Texts[^1].Y) / 2.0, Is.EqualTo(272).Within(1));
+        Assert.That(p.Texts[0].X, Is.EqualTo(230));
+    }
+
+    [Test]
+    public void LabelsOfARowAreEquallyLarge()
+    {
+        var kit = Kit(Phone);
+        var row = new List<PhonePart>();
+        kit.ButtonRow(row, "r", new PhoneRect(0, 0, 700, 144), new PhoneKit.Cell[] { new("a", "Ok", null), new("b", "Unbreakablewordhere", null), new("c", "Go on", null) }, 48);
+        Assert.That(row.Select(p => p.LabelSize).Distinct().Count(), Is.EqualTo(1));
+        Assert.That((row[0].Box.X, row[^1].Box.Right), Is.EqualTo((0, 700)));
+        Assert.That(row[1].Box.X - row[0].Box.Right, Is.EqualTo(16));
+    }
+
+    [Test]
+    public void WrappedTextKeepsItsLettersAndColoursAndFits()
+    {
+        var kit = Kit(Phone);
+        var lines = kit.Wrap(new PhoneRun[] { new("One two ", 1), new("three four five", 2), new(" \u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341", 3) }, 40, 200);
+        Assert.That(lines, Has.Count.GreaterThan(3));
+        foreach (var l in lines) Assert.That(l.Sum(r => kit.Advance(r.Text, 40)), Is.LessThanOrEqualTo(200.5));
+        Assert.That(string.Concat(lines.SelectMany(l => l).Select(r => r.Text)).Replace(" ", ""), Is.EqualTo("Onetwothreefourfive\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341"));
+        Assert.That(lines.SelectMany(l => l).Select(r => r.Color).Distinct(), Is.EquivalentTo(new uint[] { 1, 2, 3 }));
+    }
+
+    [Test]
+    public void ASheetHoldsWholeLinesBetweenItsHeadAndButtons([Values(1, 1.5, 2)] double text)
+    {
+        var w = Open(text: text);
+        w.Sheet.Nothing = false;
+        w.Sheet.Name = "A very long name of a thing that needs two lines at least";
+        w.Sheet.Under = "Kind";
+        for (int i = 0; i < 20; i++) w.Sheet.Lines.Add(new PhoneLine(i % 5 == 0 ? PhoneLineKind.Head : PhoneLineKind.Main, "Line " + i, 0xffffff, "+" + i));
+        w.Sheet.Row.Add(new("r", "Change", null));
+        w.Sheet.Small.Add(new("s", "Lock", null, Icon: "lock"));
+        w.Sheet.Main = new("m", "Equip", null);
+        w.Mark(w.Side);
+        w.Settle();
+        var list = w.Side.List;
+        Assert.That(list.View.H % list.Row, Is.Zero);
+        Assert.That(list.Content, Is.EqualTo(20 * list.Row));
+        Assert.That(list.View.Bottom, Is.LessThanOrEqualTo(w.Side.Find("r").Box.Y));
+        Assert.That(w.Side.Find("m").Box.Right, Is.EqualTo(w.Side.Box.Right - 16));
+        foreach (var p in w.Side.Parts) Assert.That(w.Side.Box.Has(p.Box), p.Name);
+    }
+
+    [Test]
+    public void ALongNumberInTheMoneyFieldStaysInside()
+    {
+        var w = Open();
+        typeof(PhoneWindow).GetMethod("SetMoney", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(w, new object[] { new PhoneMoney[] { new("a", "a", "9,999,999,999"), new("b", "b", "9,999,999,999", () => { }) } });
+        w.Settle();
+        var f = w.Bar.Find("money");
+        double left = f.Icons[0].Box.X - f.Box.X, right = f.Box.Right - (f.Texts[1].X + w.Kit.Width(f.Texts[1].Text, f.Texts[1].Size));
+        Assert.That(left, Is.EqualTo(right).Within(1.5));
+        Assert.That(left, Is.GreaterThanOrEqualTo(16));
+        Assert.That(w.Bar.Find("b").Box.Right, Is.EqualTo(f.Box.Right));
+    }
+}

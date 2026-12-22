@@ -1,0 +1,507 @@
+using System.Diagnostics;
+using Ms2.Ui.Hud;
+
+namespace Ms2.Ui.Phone;
+
+/// <summary>An amount of the money field: its picture, the number, and what a tap on it does.</summary>
+public readonly record struct PhoneMoney(string Name, string Icon, string Amount, Action Tap = null);
+
+/// <summary>
+/// The base of the windows drawn for fingers: a frame over the whole height with a title bar, areas with parts, lists that swipe,
+/// one popup over them, a note, and the mode that waits for a place. A tap acts when the finger leaves, a finger that moved more
+/// than <see cref="PhoneMetrics.Swipe"/> only swipes. All coordinates are screen pixels.
+/// </summary>
+public abstract partial class PhoneWindow : IDrawnWindow
+{
+    const double HoldTime = 0.45, PressShown = 0.08, NoteTime = 3;
+
+    public PhoneKit Kit { get; }
+    public PhoneMetrics M => Kit.M;
+
+    readonly List<PhoneArea> areas = new();
+    /// <summary>The areas as they lie over each other, the popup and the note last.</summary>
+    public IReadOnlyList<PhoneArea> Areas => areas;
+    public PhoneArea Frame { get; } = new("frame") { Look = PhoneLook.None };
+    public PhoneArea Bar { get; } = new("title bar") { Look = PhoneLook.None };
+    public PhoneArea Popup { get; } = new("popup", list: true) { Hidden = true, Popup = true };
+    public PhoneArea Note { get; } = new("note") { Hidden = true };
+
+    public Action Changed { get; set; }
+    /// <summary>A list moved: only its place changed.</summary>
+    public Action<PhoneArea> ListMoved { get; set; }
+    /// <summary>Another part is pressed, or none.</summary>
+    public Action PressChanged { get; set; }
+    public Action CloseAsked { get; set; }
+    /// <summary>The seconds the presses are measured with.</summary>
+    public Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    protected PhoneWindow(PhoneKit kit)
+    {
+        Kit = kit;
+        int side = M.S(20);
+        int top = M.SafeTop + M.S(4), bottom = M.SafeBottom - M.S(3);
+        Window = new PhoneRect(M.SafeLeft - side, top, M.SafeRight - M.SafeLeft + 2 * side, bottom - top);
+        TitleBar = new PhoneRect(Window.X + M.S(4), top + M.S(15), Window.W - 2 * M.S(4), 2 * M.Gap + M.Button);
+        int first = TitleBar.Bottom + M.S(4) + M.Gap;
+        Inside = new PhoneRect(M.SafeLeft, first, M.SafeRight - M.SafeLeft, bottom - M.Gap - first);
+        FootTop = Inside.Bottom - M.Gap - M.Foot;
+        ContentTop = Inside.Y + M.Gap;
+        ContentHeight = FootTop - M.Gap - ContentTop;
+        areas.Add(Frame);
+        areas.Add(Bar);
+        areas.Add(Popup);
+        areas.Add(Note);
+    }
+
+    // ---- layout
+
+    /// <summary>The window's frame, its title bar, and the room for the areas between the safe edges.</summary>
+    public PhoneRect Window { get; }
+    public PhoneRect TitleBar { get; }
+    public PhoneRect Inside { get; }
+    /// <summary>In an area: the top and height of its content, and the top of its last row of buttons.</summary>
+    public int ContentTop { get; }
+    public int ContentHeight { get; }
+    public int FootTop { get; }
+
+    /// <summary>Adds an area over the room's whole height, below the popup.</summary>
+    protected PhoneArea AddArea(string name, int x, int width, bool list = false)
+    {
+        var a = new PhoneArea(name, list) { Box = new PhoneRect(x, Inside.Y, width, Inside.H) };
+        areas.Insert(areas.Count - 2, a);
+        return a;
+    }
+
+    /// <summary>A row of an area: its box less the gap at both sides.</summary>
+    protected PhoneRect FootOf(PhoneArea a) => new(a.Box.X + M.Gap, FootTop, a.Box.W - 2 * M.Gap, M.Foot);
+    protected PhoneRect ContentOf(PhoneArea a) => new(a.Box.X + M.Gap, ContentTop, a.Box.W - 2 * M.Gap, ContentHeight);
+
+    /// <summary>Lays out an area's parts from the window's state.</summary>
+    protected abstract void Build(PhoneArea area);
+
+    /// <summary>What an area shows changed.</summary>
+    public void Mark(PhoneArea area)
+    {
+        if (area.Stale) return;
+        area.Stale = area.Dirty = true;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Only the frames of an area's slots changed.</summary>
+    protected void Reframe(PhoneArea area)
+    {
+        if (area.Reframed) return;
+        area.Reframed = true;
+        Changed?.Invoke();
+    }
+
+    protected void MarkSlot(PhoneArea area, int slot)
+    {
+        if (area.Stale || area.ChangedSlots.Contains(slot)) return;
+        area.ChangedSlots.Add(slot);
+        Changed?.Invoke();
+    }
+
+    public void MarkAll()
+    {
+        foreach (var a in areas) a.Stale = a.Dirty = true;
+        Changed?.Invoke();
+    }
+
+    public bool Dirty
+    {
+        get
+        {
+            foreach (var a in areas) if (a.Stale || a.Dirty || a.Reframed || a.ChangedSlots.Count > 0) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Lays out what changed since the last time. The canvas calls it before it draws, a press before it looks for a part.</summary>
+    public void Settle()
+    {
+        for (int i = 0; i < areas.Count; i++)
+        {
+            var a = areas[i];
+            if (!a.Stale) continue;
+            a.Stale = false;
+            a.Dirty = true;
+            a.Parts.Clear();
+            if (a == Frame) BuildFrame();
+            else if (a == Bar) BuildBar();
+            else if (a == Popup) BuildPopup();
+            else if (a == Note) BuildNote();
+            else Build(a);
+            if (placing != null) Light(a);
+        }
+    }
+
+    void BuildFrame()
+    {
+        Frame.Box = new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height);
+        Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
+        Frame.Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Window });
+        foreach (var a in areas)
+            if (a.Look == PhoneLook.Panel && a != Popup && a != Note)
+                Frame.Parts.Add(new PhonePart { Name = a.Name, Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = a.Box });
+    }
+
+    // ---- title bar
+
+    public string Title { get; private set; } = "";
+    public string TitleIcon { get; private set; }
+    protected void SetTitle(string title, string icon) { (Title, TitleIcon) = (title, icon); Mark(Bar); }
+
+    readonly List<PhoneMoney> money = new();
+    /// <summary>Where the money field and the search field stand: the left and right edge of the area below; no width = none.</summary>
+    protected PhoneRect MoneyEdges, SearchEdges, CloseEdges;
+
+    protected void SetMoney(IEnumerable<PhoneMoney> amounts) { money.Clear(); money.AddRange(amounts); Mark(Bar); }
+
+    public PhoneRect SearchBox => SearchEdges.Empty ? default : new PhoneRect(SearchEdges.X, TitleBar.Y + M.Gap, SearchEdges.W, M.Button);
+    /// <summary>Where the search text is written: right of the magnifier.</summary>
+    public PhoneRect SearchTextBox
+    {
+        get
+        {
+            var b = SearchBox;
+            int left = 2 * M.Gap + M.S(64) + M.S(20);
+            return new PhoneRect(b.X + left, b.Y, b.W - left - 2 * M.Gap, b.H);
+        }
+    }
+    string searchText = "", searchHint = "";
+    bool searchFocused;
+    protected string SearchHint { set { searchHint = value ?? ""; Mark(Bar); } }
+    protected void ShowSearch(string text, bool focused)
+    {
+        if (text == searchText && focused == searchFocused) return;
+        (searchText, searchFocused) = (text, focused);
+        Mark(Bar);
+    }
+    public bool SearchFocused => searchFocused;
+    protected virtual void SearchTapped() { }
+
+    void BuildBar()
+    {
+        Bar.Box = TitleBar;
+        int y = TitleBar.Y + M.Gap, h = M.Button, middle = y + h / 2;
+        int x = M.SafeLeft + M.Gap, icon = M.S(112);
+        double shape = TitleIcon == null ? 0 : Kit.Font.Shape(TitleIcon);
+        if (shape > 0)
+        {
+            int w = (int)Math.Round(icon * shape);
+            var box = new PhoneRect(x, middle - icon / 2, w, icon);
+            var p = new PhonePart { Name = "title picture", Kind = PhoneKind.Picture, Box = box };
+            p.Icons.Add(new PhoneIcon(TitleIcon, box));
+            Bar.Parts.Add(p);
+            x += w + M.Gap;
+        }
+        int end = !MoneyEdges.Empty ? MoneyEdges.X : !SearchEdges.Empty ? SearchEdges.X : CloseEdges.Empty ? M.SafeRight - h : CloseEdges.X;
+        Bar.Parts.Add(Kit.Text("title", Title, M.S(56), PhoneKit.White, x, middle, width: end - x - M.Gap));
+        if (!MoneyEdges.Empty) BuildMoney(new PhoneRect(MoneyEdges.X, y, MoneyEdges.W, h), middle);
+        if (!SearchEdges.Empty) BuildSearch(middle);
+        var close = CloseEdges.Empty ? new PhoneRect(M.SafeRight - h, y, h, h) : new PhoneRect(CloseEdges.X, y, CloseEdges.W, h);
+        Bar.Parts.Add(Kit.Button("close", close, null, AskClose, icon: "close", iconHeight: M.S(60), row: "title bar"));
+    }
+
+    void BuildSearch(int middle)
+    {
+        var b = SearchBox;
+        var field = new PhonePart { Name = "search", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = b, Tap = SearchTapped, Row = "title bar" };
+        int s = M.S(64);
+        double shape = Kit.Font.Shape("search");
+        int w = Math.Max(1, (int)Math.Round(s * (shape > 0 ? shape : 1)));
+        field.Icons.Add(new PhoneIcon("search", new PhoneRect(b.X + 2 * M.Gap, middle - s / 2, w, s), PhoneKit.InField));
+        var t = SearchTextBox;
+        // a text being written is drawn by its field
+        if (!searchFocused)
+        {
+            string text = searchText.Length > 0 ? searchText : searchHint;
+            field.Label = Kit.Cut(text, M.S(44), t.W);
+            field.LabelSize = M.S(44);
+            field.Texts.Add(new PhoneText(field.Label, field.LabelSize, searchText.Length > 0 ? PhoneKit.White : PhoneKit.InField, t.X, middle));
+        }
+        Bar.Parts.Add(field);
+    }
+
+    /// <summary>The amounts stand as one group in the middle of their field. Numbers that are too long are all made smaller alike.</summary>
+    void BuildMoney(PhoneRect box, int middle)
+    {
+        var field = new PhonePart { Name = "money", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = box, Row = "title bar" };
+        Bar.Parts.Add(field);
+        if (money.Count == 0) return;
+        int icon = M.S(76), gap = M.Gap, between = M.S(56), size = M.Big;
+        double Group(int s)
+        {
+            double sum = (money.Count - 1) * between;
+            foreach (var m in money) sum += icon * Shape(m.Icon) + gap + Kit.Width(m.Amount, s);
+            return sum;
+        }
+        double Shape(string name) { double v = Kit.Font.Shape(name); return v > 0 ? v : 1; }
+        while (size > 8 && Group(size) > box.W - 2 * M.Gap - M.Gap) size--;
+        double x = box.X + (box.W - Group(size)) / 2;
+        for (int i = 0; i < money.Count; i++)
+        {
+            var m = money[i];
+            int w = (int)Math.Round(icon * Shape(m.Icon)), left = (int)Math.Round(x);
+            field.Icons.Add(new PhoneIcon(m.Icon, new PhoneRect(left, middle - icon / 2, w, icon)));
+            field.Texts.Add(new PhoneText(m.Amount, size, PhoneKit.White, left + w + gap, middle));
+            double next = x + icon * Shape(m.Icon) + gap + Kit.Width(m.Amount, size) + between;
+            if (m.Tap != null)
+            {
+                // the finger may hit anywhere in the amount's share of the field
+                int a = i == 0 ? box.X : (int)(x - between / 2.0), b = i == money.Count - 1 ? box.Right : (int)(next - between / 2.0);
+                Bar.Parts.Add(new PhonePart { Name = m.Name, Kind = PhoneKind.Field, Look = PhoneLook.None, Box = new PhoneRect(a, box.Y, b - a, box.H), Tap = m.Tap });
+            }
+            x = next;
+        }
+    }
+
+    protected virtual void AskClose() => CloseAsked?.Invoke();
+
+    /// <summary>The back gesture: first what lies over the window goes, then the window.</summary>
+    public void Back()
+    {
+        if (placing != null) StopPlacing();
+        else if (!Popup.Hidden) ClosePopup();
+        else AskClose();
+    }
+
+    // ---- the finger
+
+    PhoneArea pressedArea;
+    string pressedName;
+    PhoneRect pressedBox;
+    double downX, downY, downAt;
+    bool down, swiped, stopped, acted, shown;
+
+    /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
+    public (PhoneArea Area, PhonePart Part) Pressed => shown && pressedArea != null && pressedArea.Find(pressedName) is { } p ? (pressedArea, p) : default;
+    public bool Pressing => down;
+    /// <summary>The box of the last tap.</summary>
+    protected (double X, double Y) LastTap { get; private set; } = (-1, -1);
+
+    PhoneArea AreaAt(double x, double y)
+    {
+        for (int i = areas.Count - 1; i >= 0; i--)
+        {
+            var a = areas[i];
+            if (a.Hidden || a == Frame || a == Note) continue;
+            if (a.Box.Has(x, y)) return a;
+            if (a.Popup) return null;
+        }
+        return null;
+    }
+
+    public void MouseDown(double x, double y)
+    {
+        Settle();
+        if (down) Lose();
+        (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
+        (downX, downY, downAt) = (x, y, Clock());
+        pressedArea = AreaAt(x, y);
+        pressedName = null;
+        if (pressedArea == null) return;
+        var list = pressedArea.List;
+        bool inList = list != null && list.View.Has(x, y);
+        if (inList) stopped = list.Scroll.Press(y, downAt);
+        var p = pressedArea.At(x, y);
+        if (p == null || stopped) return;
+        (pressedName, pressedBox) = (p.Name, p.Box);
+        if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
+        if (!inList) Show(true);
+    }
+
+    static double Along(PhoneRect box, double x) => Math.Clamp((x - box.X) / Math.Max(1, box.W), 0, 1);
+
+    void Show(bool on)
+    {
+        if (shown == on) return;
+        shown = on;
+        PressChanged?.Invoke();
+    }
+
+    public void MouseMove(double x, double y)
+    {
+        if (!down || pressedArea == null) return;
+        if (pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
+        var list = pressedArea.List;
+        if (!swiped)
+        {
+            double dx = x - downX, dy = y - downY;
+            if (dx * dx + dy * dy < M.Swipe * M.Swipe) return;
+            swiped = true;
+            Show(false);
+            if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            return;
+        }
+        if (list != null && list.Scroll.Drag(y, Clock())) ListMoved?.Invoke(pressedArea);
+    }
+
+    public void MouseUp(double x, double y, bool shift)
+    {
+        if (!down) return;
+        down = false;
+        var area = pressedArea;
+        string name = pressedName;
+        bool tap = !swiped && !stopped && !acted;
+        Show(false);
+        (pressedArea, pressedName) = (null, null);
+        if (area?.List is { } list && list.Scroll.Held) { list.Scroll.Release(Clock()); if (list.Scroll.Running) Wake(); }
+        if (!tap) return;
+        Settle();
+        if (area == null)
+        {
+            if (placing != null) StopPlacing();
+            else if (!Popup.Hidden && !Popup.Box.Has(x, y)) ClosePopup();
+            return;
+        }
+        var p = name == null ? null : area.Find(name);
+        LastTap = (x, y);
+        if (placing != null && !area.Popup) { Placed(area, p); return; }
+        if (p == null || p.Slide != null) return;
+        if (p.Why is { Length: > 0 } why) { Say(why); return; }
+        p.Tap?.Invoke();
+    }
+
+    /// <summary>The press is gone without a tap: the window lost the finger.</summary>
+    public void Lose()
+    {
+        if (!down) return;
+        down = false;
+        Show(false);
+        if (pressedArea?.List is { } list) { list.Scroll.Cancel(); if (list.Scroll.Running) Wake(); }
+        (pressedArea, pressedName) = (null, null);
+    }
+
+    public void MouseGone() { }
+    public void RightDown(double x, double y) { }
+    public void RightUp(double x, double y) { }
+    public void PressedOutside() { }
+
+    public bool Wheel(double x, double y, int notches)
+    {
+        Settle();
+        if (AreaAt(x, y)?.List is not { } list || !list.View.Has(x, y) || list.Scroll.Max <= 0) return false;
+        int step = list.Row > 0 ? list.Row : M.S(60);
+        list.Scroll.MoveTo(Math.Round((double)list.Scroll.Offset / step - notches) * step);
+        Wake();
+        return true;
+    }
+
+    // ---- time
+
+    public bool Counting
+    {
+        get
+        {
+            if (down || noteLeft > 0) return true;
+            for (int i = 0; i < areas.Count; i++) if (areas[i].List is { } l && l.Scroll.Running) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Asks the canvas for frames.</summary>
+    public void Wake() => Changed?.Invoke();
+
+    public virtual void Advance(double dt)
+    {
+        for (int i = 0; i < areas.Count; i++)
+            if (areas[i].List is { } l && l.Scroll.Advance(dt)) ListMoved?.Invoke(areas[i]);
+        if (down && !swiped && !stopped && !acted && pressedName != null)
+        {
+            double held = Clock() - downAt;
+            if (held >= PressShown) Show(true);
+            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
+        }
+        if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
+    }
+
+    // ---- a place for what was chosen
+
+    sealed record Placing(Func<PhoneArea, PhonePart, bool> Can, Action<PhoneArea, PhonePart> Put);
+    Placing placing;
+    /// <summary>The next tap says where to.</summary>
+    public bool IsPlacing => placing != null;
+
+    /// <summary>The parts that can take it glow; a tap on one puts it there, a tap anywhere else gives up.</summary>
+    protected void StartPlacing(string say, Func<PhoneArea, PhonePart, bool> can, Action<PhoneArea, PhonePart> put)
+    {
+        ClosePopup();
+        placing = new Placing(can, put);
+        Settle();
+        foreach (var a in areas) Light(a);
+        if (!string.IsNullOrEmpty(say)) Say(say);
+    }
+
+    protected void StopPlacing()
+    {
+        if (placing == null) return;
+        placing = null;
+        foreach (var a in areas) Light(a);
+    }
+
+    void Light(PhoneArea a)
+    {
+        bool any = false;
+        void Look(List<PhonePart> parts)
+        {
+            foreach (var p in parts)
+            {
+                bool lit = placing != null && !a.Popup && p.Tap != null && placing.Can(a, p);
+                any |= lit != p.Lit;
+                p.Lit = lit;
+            }
+        }
+        Look(a.Parts);
+        if (a.List != null) Look(a.List.Parts);
+        if (any) Reframe(a);
+    }
+
+    void Placed(PhoneArea area, PhonePart p)
+    {
+        var was = placing;
+        StopPlacing();
+        if (p != null && was.Can(area, p)) was.Put(area, p);
+    }
+
+    // ---- the note
+
+    string note = "";
+    double noteLeft;
+
+    /// <summary>Says something for a moment, over the window's lower part.</summary>
+    public void Say(string text)
+    {
+        (note, noteLeft, Note.Hidden) = (text ?? "", NoteTime, false);
+        Mark(Note);
+        Wake();
+    }
+
+    void BuildNote()
+    {
+        if (Note.Hidden || note.Length == 0) return;
+        int size = M.Text(44), side = 2 * M.Gap;
+        var lines = Kit.Wrap(new[] { new PhoneRun(note, PhoneKit.White) }, size, Inside.W * 0.6);
+        double widest = 0;
+        foreach (var l in lines) widest = Math.Max(widest, Kit.Width(l[0].Text, size));
+        int pitch = PhoneKit.LinePitch(size), w = (int)Math.Ceiling(widest) + 2 * side;
+        int h = Math.Max(M.Button, (lines.Count - 1) * pitch + (int)Math.Ceiling(Kit.Font.Cap(size)) + 2 * side);
+        Note.Box = new PhoneRect(M.Screen.Width / 2 - w / 2, FootTop - M.Gap - h, w, h);
+        var p = new PhonePart { Name = "note", Kind = PhoneKind.Panel, Look = PhoneLook.Clear, Box = Note.Box, Label = note, LabelSize = size };
+        double first = Note.Box.Y + (h - (lines.Count - 1) * pitch) / 2.0;
+        for (int i = 0; i < lines.Count; i++)
+            p.Texts.Add(new PhoneText(lines[i][0].Text, size, PhoneKit.White, Note.Box.X + w / 2, (int)Math.Round(first + i * pitch), PhoneAlign.Middle));
+        Note.Parts.Add(p);
+    }
+
+    /// <summary>Everything that belongs to the moment goes: the window closes or its field does.</summary>
+    protected void Rest()
+    {
+        Lose();
+        StopPlacing();
+        ClosePopup();
+        noteLeft = 0;
+        if (!Note.Hidden) { Note.Hidden = true; Mark(Note); }
+    }
+}
