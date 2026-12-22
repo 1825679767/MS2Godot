@@ -220,6 +220,15 @@ public sealed partial class NativePictures
         return null;
     }
 
+    /// <summary>The colour the symbol gives its first child that is a <paramref name="cls"/>, null when it has none.</summary>
+    public Color? ColorOf(string symbol, string cls)
+    {
+        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
+            foreach (var k in Kids(sym))
+                if ((k.Class ?? (k.Id < 0 ? null : (string)f.Scope.Symbol(k.Id)?["class"])) == cls) return k.Color.Mul;
+        return null;
+    }
+
     /// <summary>The box a child of the symbol's first frame takes, null when it has none of that name.</summary>
     public Rect2? BoundsOf(string symbol, string child)
     {
