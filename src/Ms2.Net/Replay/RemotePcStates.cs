@@ -1810,15 +1810,17 @@ public sealed class RemotePcStates
         bool hard = MathF.Abs(dz) > limit || (s == StateGlide && Cur != StateGlide);
         if (hard) snap = true;
         // the playout's departure: a moving record's step under SmoothOffset.Max, for a PC in a moving state, is drawn
-        // away (its ground-plane drift is corrected too, the height stays the PC's own); a larger one (a warp), any other
-        // state's record (a seat, a hold, a knockback, a revive, a dash) and the client's own hard cases snap as in the client
+        // away (its ground-plane drift is corrected too, the height stays the PC's own but for a glide's); a larger one (a
+        // warp), any other state's record (a seat, a hold, a knockback, a revive, a dash) and the client's own hard cases
+        // snap as in the client
         if (Playout != null && Playout.Delay > 0 && !hard && Continuous(s) && Blends(Cur))
         {
             var drawn = pc.Position + smooth.Offset;
             var to = snap ? r.Position : new Vector3(r.Position.X, r.Position.Y, pc.Position.Z);
             if (to == pc.Position) return;
-            if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; return; }
+            if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; if (s == StateGlide) GlideHeight(r); return; }
         }
+        else if (Playout != null && !snap && s == StateGlide) { GlideHeight(r); return; }
         if (snap && (d.X != 0 || d.Y != 0 || dz != 0))
         {
             Snaps++;
@@ -1826,6 +1828,26 @@ public sealed class RemotePcStates
         }
         if (snap) { pc.Position = r.Position; smooth.Clear(); }
     }
+
+    /// <summary>
+    /// A glide's height from its record (a departure from the client, which leaves a height up to 400 off alone). Both sides
+    /// run the climb and the sway on their own clock from the enter (<see cref="GlideEnter"/>). When the first records come
+    /// late, as after a pause of the server, the watcher's clock stays that much behind and the glider is drawn up to a few
+    /// hundred units off until it lands. A glide has a record every frame, so the height follows them; the step is drawn
+    /// away, a large one over a few records.
+    /// </summary>
+    void GlideHeight(SyncRecord r)
+    {
+        var at = pc.Position;
+        var drawn = at + smooth.Offset;
+        float z = Math.Clamp(r.Position.Z, drawn.Z - GlideHeightStep, drawn.Z + GlideHeightStep);
+        if (z == at.Z) return;
+        var to = new Vector3(at.X, at.Y, z);
+        if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; }
+    }
+
+    /// <summary>The farthest a glide's record puts the height from the drawn one: under <see cref="SmoothOffset.Max"/>.</summary>
+    const float GlideHeightStep = 100f;
 
     /// <summary>How many records moved the PC by putting it on the record's position (<see cref="Correct"/>), and how far
     /// the last one moved it: the live log's measure of a remote PC that jumps instead of walking.</summary>

@@ -278,6 +278,46 @@ public class RemoteGlideStateTests
         Assert.That(glide.Motion.HeightErr, Is.True);
     }
 
+    /// <summary>The first records of a glide come in one burst (the server paused): the glide's clock starts late here, and
+    /// the climb and the sway stay apart from the sender's. The height follows the records, without a jump in what is drawn.</summary>
+    [TestCase(1.6f, 0.0)]
+    [TestCase(1.6f, 0.05)]
+    public void AGlideWhoseFirstRecordsCameLateIsDrawnNearTheSendersHeight(float held, double lateness)
+    {
+        const float dt = 1 / 30f;
+        var row = Row("heightLimit=\"2600\" verticalVelocity=\"2.5\" verticalVibrateAmplitude=\"2.1\" verticalVibrateFrequency=\"3\"");
+        var rig = new Rig(row);
+        var clock = new PlayoutClock();
+        for (int i = 0; i < PlayoutClock.Window; i++) clock.Sample(lateness);
+        for (int i = 0; i < 60; i++) clock.Tick(dt);
+        rig.States.Playout = clock;
+        rig.States.SetStandCell(0);
+        var own = new GlideMotion();
+        own.Start(row, 0f, false, 100f, 1e6f);
+        float z = 100f, worst = 0f, jump = 0f, drawnBefore = float.NaN;
+        rig.Body.Position = new Vector3(0, 0, z);
+        var waiting = new List<SyncRecord>();
+        for (int n = 0; n < 300; n++)
+        {
+            float t = n * dt;
+            var r = SyncRecord.From(Sync(RemotePcStates.StateGlide, 99));
+            r.Position = new Vector3(0, 0, (short)z);
+            r.Time = dt;
+            waiting.Add(r);
+            z += own.Step(dt, Vector3.Zero, z, 1e6f, out _, out _).Z;
+            if (t >= held) { foreach (var w in waiting) rig.States.Receive(w); waiting.Clear(); }
+            rig.States.Update(dt);
+            if (rig.States.Cur != RemotePcStates.StateGlide) continue;
+            float drawn = rig.Body.Position.Z + rig.States.DrawOffset.Z;
+            if (t > held + 1f) worst = System.Math.Max(worst, System.Math.Abs(drawn - z));
+            if (!float.IsNaN(drawnBefore)) jump = System.Math.Max(jump, System.Math.Abs(drawn - drawnBefore));
+            drawnBefore = drawn;
+        }
+        TestContext.Out.WriteLine($"worst {worst:0.0} units off, largest step {jump:0.0}");
+        Assert.That(worst, Is.LessThan(100f), "near the sender's height a second after the burst");
+        Assert.That(jump, Is.LessThan(60f), "no jump in the drawn height");
+    }
+
     [Test]
     public void TheGlideRecordsSkillLevelAndGlideIdAreRead()
     {
