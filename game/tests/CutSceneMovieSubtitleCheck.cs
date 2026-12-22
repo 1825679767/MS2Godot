@@ -13,7 +13,8 @@ namespace Ms2Godot.Tests;
 /// offline and plays common\KiliansTruth.usm (or <c>-- --movie=&lt;path&gt;</c>) on the HUD's own movie state, then watches the first
 /// cues (<c>-- --all-cues</c>: every cue until the movie ends). The field must span the stage (the client's setStageSize gets the
 /// stage size). A cue whose key the loaded string tables lack shows nothing, not its key (CutSceneMovieController.Subtitle: the GMS2
-/// tables have no KiliansTruth_caption keys); scenes.tsv plays a second movie, whose captions both data sets have.
+/// tables have no KiliansTruth_caption keys); scenes.tsv plays a second movie, whose captions both
+/// data sets have, with <c>-- --captions</c>: there a cue without a caption fails.
 /// Quits with 0 when every cue seen shows its caption, or nothing for a key without one, else 1.
 /// </summary>
 public partial class CutSceneMovieSubtitleCheck : Node
@@ -30,6 +31,7 @@ public partial class CutSceneMovieSubtitleCheck : Node
 public partial class CutSceneMovieSubtitleDriver : Node
 {
     static readonly bool AllCues = OS.GetCmdlineUserArgs().Contains("--all-cues");
+    static readonly bool NeedCaptions = OS.GetCmdlineUserArgs().Contains("--captions");
     static readonly string Path = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--movie="))?["--movie=".Length..] ?? "common\\KiliansTruth.usm";
     HudScene hud;
     CutSceneMovie movie;
@@ -67,6 +69,7 @@ public partial class CutSceneMovieSubtitleDriver : Node
         if (s.Drawn.Contains(s.Cue) || s.Text.Contains(s.Cue)) { Finish(false, $"cue {s.Cue} shows its key \"{s.Drawn}\""); return; }
         bool caption = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)).Str(s.Cue) != s.Cue;
         if (!caption) blank++;
+        if (!caption && NeedCaptions) { Finish(false, $"the string tables have no caption for cue {s.Cue}"); return; }
         if (caption != (s.Text.Length > 0)) { Finish(false, caption ? $"cue {s.Cue} shows nothing" : $"cue {s.Cue} has no caption and shows \"{s.Text}\""); return; }
         if (!s.Spans) { Finish(false, $"cue {s.Cue}: the field at {s.Bounds} does not span the stage"); return; }
         if (seen >= 3 && !AllCues) Finish(true, $"{Path}: {seen - blank} cues show their captions, {blank} without one show nothing");
