@@ -216,6 +216,19 @@ public class NativeItemTooltipTests
     }
 
     [Test]
+    public void ACompareTooltipWithTwoSecondColumnsIsFourColumnsWide()
+    {
+        var many = Item(("itemStatusSet", Enumerable.Range(0, 30).Select(i => (object)("Row " + i)).ToList()));
+        var made = ItemTooltipLayout.Make(new Dictionary<string, object> { ["tooltip"] = ItemTooltipLayout.Compare, ["rhsTooltip"] = many, ["lhsTooltip"] = many },
+            new Parts(), StageH);
+        Assert.That(made.Pieces.Where(p => p.Child == "m_background").Select(p => p.X).Distinct(), Is.EqualTo(new[] { 402.0, 0, 804, 1206 }));
+        Assert.That(made.Width, Is.EqualTo(799 + 2 * 402));
+        double x = ItemTooltipSpot.Of(made, (1500, 300, 40, 40), 3, 1854, StageH).X;
+        Assert.That(x, Is.GreaterThanOrEqualTo(0));
+        Assert.That(x + made.Width, Is.LessThanOrEqualTo(1854), "all four columns on a wide stage");
+    }
+
+    [Test]
     public void OnlyTheItemTooltipsAreTakenFromTheMovie()
     {
         foreach (var cls in new[] { ItemTooltipLayout.KindsItem, ItemTooltipLayout.KindsPackage, ItemTooltipLayout.Compare, ItemTooltipLayout.Package, ItemTooltipLayout.NamedPackage })
