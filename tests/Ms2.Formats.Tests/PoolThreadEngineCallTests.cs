@@ -72,10 +72,6 @@ public class PoolThreadEngineCallTests
             "its own lock); no engine call"),
         new("scripts/Field.cs", ".ContinueWith(static t => _ = t.Exception", null,
             "observes exceptions on an abandoned off-thread FieldMap load if the field exits the tree before awaiting loadTask; no engine call"),
-        new("scripts/world/NpcTalk.cs", "Task.Run(() => NewScripts(packs, language))", null,
-            "PrefetchScripts, the npc script table read ahead of the first talk check: NpcScriptTable, GameStrings and " +
-            "FeatureElements (Ms2.Formats, PackSet reads: no engine); the string language (an options read) is taken on the " +
-            "main thread first, and a failed read is built again on the main thread at the first use"),
         new("net/WebApiGet.cs", "client.GetAsync(url)", null,
             "WebApiGet.Get, the guild dialog's marks request (RequestHistoryGuildMarkToWeb): HttpClient and the callback only; the " +
             "callback (GuildDialogController.OnGuildMarksAnswer) parses the body (XDocument) into its own set under marksLock, " +
@@ -109,8 +105,6 @@ public class PoolThreadEngineCallTests
             "textures and sound are made there (StartLoaded)"),
         new("video/VideoPlayerNode.cs", ".ContinueWith(static t => _ = t.Exception", null,
             "reads the exception of a movie read the player let go (Stop while it ran), nothing else"),
-        new("ui/HudScene.Achieve.cs", "AchieveTexts.Load(packs, config.Languages", null,
-            "ReadAchieveTextsAhead, CAchieveUIData's read: the shared quest tables (DataCache.Quests, under its lock; its log goes through EngineCalls) and AchieveTexts.Load are Ms2.Quest/Ms2.Ui (no engine); the settings and the table cache's folder (UiCode.RootPath, a ProjectSettings call) are read on the main thread before the task starts"),
         new("ui/HudScene.CutSceneSwf.cs", "cutSceneSwfSoundReady.Enqueue(() => FinishCutSceneSwfSound(", null,
             "the swf cut scene's stream sound: SwfMovie parse and the PCM decode (no engine); the player is built on the main thread"),
         new("ui/HudScene.SceneHotkeys.cs", "Task.Run(() => SaveScreenshotOffThread(shot, img, done))", null,
@@ -355,6 +349,22 @@ public class PoolThreadEngineCallTests
 
         Assert.That(found, Has.Count.EqualTo(Reviewed.Length), string.Join("\n", problems));
         Assert.That(problems, Is.Empty, string.Join("\n", problems));
+    }
+
+    /// <summary>The tables that follow the string language are read on a worker (LanguageTable, whose Task.Run stands in src): their
+    /// loads make no engine call and read no option (the language is their argument).</summary>
+    [Test]
+    public void TheLanguageTablesLoadsMakeNoDirectEngineCall()
+    {
+        var text = File.ReadAllText(Path.Combine(GameDir(), "scripts", "TextTables.cs")).Replace("\r\n", "\n");
+        var loads = Regex.Matches(text, @"readonly LanguageTable<\w+> (\w+) = new\(").Select(m => (Name: m.Groups[1].Value, Body: Statement(text, m.Index + m.Length - 1))).ToList();
+        Assert.That(loads, Is.Not.Empty);
+        Assert.That(loads, Has.Count.EqualTo(Regex.Count(text, @"static readonly LanguageTable<")));
+        foreach (var (name, body) in loads)
+        {
+            Assert.That(EngineCall.Match(body).Value, Is.Empty, name);
+            Assert.That(Regex.Match(body, @"\bGameOptions\.\w+|UiCode\.RootPath").Value, Is.Empty, name);
+        }
     }
 
     /// <summary>The statement from the entry to the close of its argument list (comments and string contents skipped for the count).</summary>
