@@ -15,6 +15,7 @@ namespace Ms2Godot.Tests;
 /// the cast. The client's vfunc_59 leaves StateSkill with its vfunc_5 (stateskill.cpp:502-571), whatever the next state is:
 /// - the hold (0x20), the trigger emotion (0x35), the npc follow (0x46), the wedding emotion (0x47) and the portal warp
 ///   (vfunc_59(5), mypc.cpp:2747-2748) leave no cast sequence, held key or attached actor behind, and the state id is theirs;
+/// - so do the climb skill (vfunc_59(0x1d), stateskill.cpp:2055-2059) and the climb after a ride-off (mypc.cpp:3522-3528);
 /// - a dead pc refuses each of them, and the same state again without force is refused: the cast then stays as it was.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -22,6 +23,9 @@ public partial class PlayerCastLeaveCheck : Node3D
 {
     const string CastSequence = "Thief_Hold_Attack_01_A";
     const int Target = 4711;
+    // the climb wall: a column of cubes whose face is 75 before the pc's place, out of the other ways' reach
+    static readonly Vector3 WallAt = new(900, 0, -150);
+    const int WallCubes = 4;
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     Player pc;
@@ -35,6 +39,12 @@ public partial class PlayerCastLeaveCheck : Node3D
         var ground = new StaticBody3D { Position = new Vector3(0, -50, 0) };
         ground.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4000, 100, 4000) } });
         AddChild(ground);
+        for (int i = 0; i < WallCubes; i++)
+        {
+            var cube = new StaticBody3D { Position = WallAt + new Vector3(0, (i + 0.5f) * MoveConfig.CubeSize, 0) };
+            cube.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = Vector3.One * MoveConfig.CubeSize } });
+            AddChild(cube);
+        }
         var (visual, anim, md, bodyDir) = Ms2Godot.Look.PlayerLook.Build(builder, packs);
         pc = Player.Create(visual, anim, faceGrids);
         pc.Anims = ActionAnims.Load(packs, builder, md, anim, bodyDir);
@@ -115,6 +125,32 @@ public partial class PlayerCastLeaveCheck : Node3D
         Expect(pc.SkillSequence == null && pc.ClientStateId != 0x10, $"portal warp: the cast still runs ({pc.SkillSequence}), state {pc.ClientStateId:x}");
         Steps(60);
         Expect(pc.ClientStateId == 1, $"portal warp: state {pc.ClientStateId:x} a second later, want idle");
+
+        var climbs = new (string Name, Func<bool> Enter)[]
+        {
+            ("climb skill", () => pc.StartClimbSkill()),
+            ("climb after a ride-off", pc.TryAutoClimbAfterRideOff),
+        };
+        foreach (var (name, enter) in climbs)
+        {
+            pc.Cubes = new CubeGrid();
+            Reset();
+            for (int i = 0; i < WallCubes; i++)
+            {
+                var ms2 = CubeGrid.Ms2(WallAt + new Vector3(0, i * MoveConfig.CubeSize, 0));
+                pc.Cubes.Cells.AddMapCube(CubeGrid.Key(ms2), new System.Numerics.Vector3(ms2.X, ms2.Y, ms2.Z));
+            }
+            pc.GlobalPosition = WallAt + new Vector3(0, 5, 110);
+            pc.SetRotZ(180);
+            Cast(name);
+            pc.DeadFlag = true;
+            Expect(!enter() && pc.SkillSequence != null, $"{name}: refused for a dead pc, yet the cast ended");
+            pc.DeadFlag = false;
+            Expect(enter(), $"{name}: no wall to climb");
+            Expect(pc.SkillSequence == null && pc.ClientStateId == 0x1d, $"{name}: the cast still runs ({pc.SkillSequence}), state {pc.ClientStateId:x}");
+            Steps(2);
+            Expect(pc.SkillSequence == null && pc.ClientStateId == 0x1d, $"{name}: two frames later state {pc.ClientStateId:x}, cast {pc.SkillSequence}");
+        }
     }
 
     /// <summary>Back to idle on the ground, out of the way's state.</summary>
