@@ -196,7 +196,18 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
         string mode = Mode;
         if (mode == null || NoMovie) return;
         string extra = kind == 4 ? item : kind == 6 ? pet : "";
-        Host.Invoke(Host.Entity, "SetMode", mode, target, extra);
+        Host.Invoke(Host.Entity, "SetMode", mode, ShownName(target, false), extra);     // the send takes m_strTarget, never the drawn name
+    }
+
+    /// <summary>Streamer mode turned on or off: the open form's page shows the target the new way; SetMode would clear the typed text.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        string page = kind switch
+        {
+            1 => "m_characterPage", 2 => "m_chattingPage", 3 => "m_bannerPage", 4 => "m_itemPage", 5 => "m_realstatePage", 6 => "m_petPage", _ => null,
+        };
+        if (page == null || IsClosed || NoMovie) return;
+        if (Host.Get(Host.Entity, page) is { } p) Host.Invoke(p, "SetCharName", ShownName(target, false));
     }
 
     /// <summary>vfunc_28 (@0x141ab9350): onReport(method, mode, text, five flags) and OnCancel.</summary>

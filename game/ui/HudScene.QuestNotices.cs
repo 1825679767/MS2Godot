@@ -22,13 +22,7 @@ public partial class HudScene
         if (table == null) return null;
         bool live = Ms2Godot.Net.LiveSession.LiveCheck;
         Ms2Godot.Net.LiveQuestState countState = null;     // the count suffix of a progress line reads the character's records
-        var n = new QuestNotices(table, book, () => countState ??= new Ms2Godot.Net.LiveQuestState(book, table, session.GameSession,
-            session.CharacterId, hudModel.Player.Level, session.FieldId, _ => null)
-        {
-            LevelSource = () => session.Me.User?.Level ?? hudModel.Player.Level,
-            JobSource = () => session.Me.User?.JobCode,
-            StampSource = session.HasStamp,
-        })
+        var n = new QuestNotices(table, book, () => countState ??= session.QuestStartState(assets.Packs, table))
         {
             Banner = (type, text, ms) =>
             {

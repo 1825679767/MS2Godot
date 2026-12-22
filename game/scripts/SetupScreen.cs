@@ -272,7 +272,10 @@ public partial class SetupScreen : Control
             Ms2.Formats.Cache.CacheStore.CheckBodies = setup || !UiCode.Built(data);
             try
             {
-            var r = UiCode.Built(data) ? null : UiCode.Build(data, progress);
+            Ms2.UiGen.UiGenerator.Result r = null;
+            // a build that fails (a full disk, a file another running game holds) leaves the rest of the setup to run
+            try { r = UiCode.Built(data) ? null : UiCode.Build(data, progress); }
+            catch (System.Exception e) { EngineCalls.Warn("UI code build failed: " + e.GetBaseException().Message); }
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
             {
@@ -387,8 +390,7 @@ public partial class SetupScreen : Control
                      FallbackText(r));
             foreach (var e in r.Errors) GD.PushWarning("UI code: " + e);
         }
-        try { UiCode.Load(Settings.DataDir); }
-        catch (System.Exception e) { GD.PushWarning("UI code load failed: " + e.Message); }
+        UiCode.Load(Settings.DataDir);
         if (!PipelineWarmup.Start(GetTree(), NextScene)) Continue();   // the pipelines of the first field, once per install
     }
 

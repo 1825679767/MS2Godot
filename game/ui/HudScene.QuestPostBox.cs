@@ -22,17 +22,11 @@ public partial class HudScene
     IReadOnlyList<int> PostboxQuests()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.Me.User == null || live.FieldId is not int field) return System.Array.Empty<int>();
+        if (live?.Me.User == null || live.FieldId == null) return System.Array.Empty<int>();
         try
         {
             var table = World.NpcTalk.ClientQuests(assets.Packs);
-            var meta = fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs);
-            var state = new Ms2Godot.Net.LiveQuestState(live.Quests, table, live.GameSession, live.CharacterId, live.Me.User.Level, field,
-                                                        f => meta.ParentFields.TryGetValue(f, out int p) ? p : null)
-            { JobGroup = live.Me.User.JobCode, SubJobSource = () => live.Me.User?.Job, FameGradeSource = FameGradeNow, MasteryGradeSource = t => live.MasteryGradeOf(t), HelperRewardSource = live.DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = live.QuestDungeonEnterState,
-              AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3, AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-              StampSource = live.HasStamp, EquipmentSource = live.WearsAny };
-            return new QuestRules(table, state).PostboxQuests();
+            return new QuestRules(table, live.QuestStartState(assets.Packs, table)).PostboxQuests();
         }
         catch (System.Exception e) { GD.PushWarning($"quest postbox: list skipped ({e.Message})"); return System.Array.Empty<int>(); }
     }

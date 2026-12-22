@@ -2260,13 +2260,21 @@ public static class Settings
         : ChatTimestampSeconds ? Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
         : Ms2.Formats.Options.ChatTimestampMode.HourMinute;
 
-    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy, chatLogFile;
+    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy, chatLogFile, chatWebLinks;
 
     /// <summary>Whether right-clicking a chat line or player name offers a Copy entry ([chat] copy; off by default).</summary>
     public static bool ChatCopy
     {
         get => chatCopy ??= CfgBool("chat", "copy", false);
         set => chatCopy = value;
+    }
+
+    /// <summary>Whether http and https addresses in players' chat lines are links that ask before opening the system
+    /// browser (Ms2.Ui.Hud.ChatWebLinks; [chat] web_links; on by default, off draws them as the client does: plain text).</summary>
+    public static bool ChatWebLinks
+    {
+        get => chatWebLinks ??= CfgBool("chat", "web_links", true);
+        set => chatWebLinks = value;
     }
 
     /// <summary>Whether shown chat lines are logged as plain text under user://chatlogs/ ([chat] log_to_file; off by default).</summary>
@@ -2305,6 +2313,7 @@ public static class Settings
         chatTimestampSeconds = null;
         chatCopy = null;
         chatLogFile = null;
+        chatWebLinks = null;
     }
 
     /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -2319,6 +2328,7 @@ public static class Settings
                 ? Source.LocalCfg : Source.Player,
             "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
+            "chat_web_links" => local.HasSectionKey("chat", "web_links") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }

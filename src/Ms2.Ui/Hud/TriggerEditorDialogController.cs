@@ -167,16 +167,15 @@ public sealed class TriggerScript
         }
     }
 
+    /// <summary>TriggerConditionCli::Create (@0x140de5690, triggeractioncli.cpp:266-285): a leading '!' of a longer name is the negation.</summary>
+    internal static TriggerScriptCondition ConditionNamed(string name) =>
+        name.Length > 1 && name[0] == '!'
+            ? new TriggerScriptCondition { Name = name[1..], Negated = true }
+            : new TriggerScriptCondition { Name = name };
+
     static void LoadTransition(XElement condEl, TriggerScriptState state)
     {
-        string condName = (string)condEl.Attribute("name") ?? "";
-        bool negated = false;
-        if (condName.Length > 1 && condName[0] == '!')
-        {
-            negated = true;
-            condName = condName[1..];
-        }
-        var cond = new TriggerScriptCondition { Name = condName, Negated = negated };
+        var cond = ConditionNamed((string)condEl.Attribute("name") ?? "");
         ReadArgs(condEl, cond.Args);
         var tr = new TriggerScriptTransition { Condition = cond, TargetState = state.Name };
         LoadActions(condEl, tr.Actions);
@@ -718,7 +717,10 @@ public sealed class TriggerEditorDialogController : UiController
                 var actNames = NewArray();
                 var actArgs1 = NewArray();
                 var actArgs2 = NewArray();
-                Host.Invoke(cond, "push", tr.Condition.Name ?? "");
+                // the movie carries the name through unchanged, so the '!' of a negated condition goes with it and comes back at the save.
+                // Better than the original on purpose: RefreshStates (@0x141b2dd80) pushes the bare name and the read-back
+                // (@0x141b2be80) never sets the negation, so there a save turns "!OnSwitchCube" into "OnSwitchCube".
+                Host.Invoke(cond, "push", tr.Condition.Negated ? "!" + tr.Condition.Name : tr.Condition.Name ?? "");
                 if (tr.Condition.Args.Count >= 2)
                 {
                     Host.Invoke(condArgs1, "push", tr.Condition.Args[0] ?? "0");
@@ -941,7 +943,7 @@ public sealed class TriggerEditorDialogController : UiController
             string condName = AsStrOrFirst(Host.Get(stateObj, pfx + "Condition"));
             string condArg1 = AsStrOrFirst(Host.Get(stateObj, pfx + "ConditionArg1"));
             string condArg2 = AsStrOrFirst(Host.Get(stateObj, pfx + "ConditionArg2"));
-            var cond = new TriggerScriptCondition { Name = condName };
+            var cond = TriggerScript.ConditionNamed(condName);
             cond.Args.Add(condArg1);
             cond.Args.Add(condArg2);
 

@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:20:16 -0600
+Subject: [PATCH] ShaderRD: do not read a version's mutex from its freed slot
+
+ShaderRD::version_free() locked version->mutex, freed the version's slot in
+version_owner, and then unlocked and deleted version->mutex, read from the
+slot it had just freed.
+
+Under the separate render thread model the frees run on the render thread,
+while the main thread makes shaders itself
+(RenderingServerDefault::shader_create_from_code does not queue when
+resources can be created on any thread). The owner's free list hands out the
+last freed slot first, so a version_create() on the main thread could take
+the slot in between and store its own mutex there. The render thread then
+unlocked and deleted the new version's mutex, and the old one stayed locked
+and leaked. The next lock of the deleted mutex threw std::system_error
+("Invalid argument"), failed an assertion in glibc or waited forever, or the
+double delete damaged the heap.
+
+Copy the mutex pointer before the slot is freed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ servers/rendering/renderer_rd/shader_rd.cpp | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/servers/rendering/renderer_rd/shader_rd.cpp b/servers/rendering/renderer_rd/shader_rd.cpp
+index 24a6be07..d0422c15 100644
+--- a/servers/rendering/renderer_rd/shader_rd.cpp
++++ b/servers/rendering/renderer_rd/shader_rd.cpp
+@@ -948,11 +948,13 @@ bool ShaderRD::version_free(RID p_version) {
+ 			shader_versions_embedded_set.erase({ this, p_version });
+ 		}
+ 
+-		version->mutex->lock();
++		// Keep the mutex pointer: once the slot is freed, a version_create() on another thread can reuse it.
++		Mutex *mutex = version->mutex;
++		mutex->lock();
+ 		_clear_version(version);
+ 		version_owner.free(p_version);
+-		version->mutex->unlock();
+-		memdelete(version->mutex);
++		mutex->unlock();
++		memdelete(mutex);
+ 	} else {
+ 		return false;
+ 	}
+-- 
+2.56.1
+

@@ -13,7 +13,7 @@ namespace Ms2.Formats.Tests;
 [DataFixture]
 public class PluralNameTests
 {
-    static readonly (string Plural, string Singular)[] Tables = { ("itemnameplural", "itemname"), ("npcnameplural", "npcname") };
+    static readonly (string Plural, string Singular)[] Tables = { ("itemnameplural", "itemname"), ("npcnameplural", "npcname"), ("stringmasteryreceipenameplural", "stringmasteryreceipename") };
 
     [TestCase("Box", "Boxes"), TestCase("Gem", "Gems"), TestCase("Berry", "Berries"), TestCase("Key", "Keys"), TestCase("Dish", "Dishes")]
     [TestCase("Torch", "Torches"), TestCase("Buzz", "Buzzes"), TestCase("Moss", "Mosses"), TestCase("Scroll (Top)", "Scrolls (Top)"), TestCase("", "")]

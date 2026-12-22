@@ -154,10 +154,25 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         {
             var r = list[i];
             if (r == null) continue;
-            rows.Add(Host.Obj(("title", r.Title ?? ""), ("memberCount", $"{r.MemberCount}/{r.MaxMembers}"), ("chiefName", r.LeaderName ?? ""),
+            rows.Add(Host.Obj(("title", r.Title ?? ""), ("memberCount", $"{r.MemberCount}/{r.MaxMembers}"), ("chiefName", ShownName(r.LeaderName, me == r.LeaderCharacterId)),
                 ("allowAutoJoin", r.AutoJoin ? 1 : 0), ("mine", me == r.LeaderCharacterId), ("sn", r.Id.ToString())));
         }
         return total;
+    }
+
+    /// <summary>The leaders' names of the rows the list holds, drawn again; the page and the search stay.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null || Host.Child("m_itemList") is not { } list || Host.Get(list, "dataProvider") is not { } rows) return;
+        long me = PlayerCharId();
+        int count = Rt.ToInt32(Host.Get(rows, "length"));
+        for (int i = 0; i < count; i++)
+        {
+            if (Host.Invoke(rows, "requestItemAt", i) is not AsObject row) continue;
+            if (book.FindRecruit(ParseId(Host.Get(row, "sn"))) is { } r) Host.Set(row, "chiefName", ShownName(r.LeaderName, me == r.LeaderCharacterId));
+        }
+        Host.Invoke(rows, "invalidate");
+        Host.Invoke(list, "validateNow");
     }
 
     /// <summary>FUN_140f8ed40 (@0x140f8ed40), the manager's results notify: the queued search dropped, then FUN_140f8def0 with
@@ -269,11 +284,11 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
             if (ValidateSearchText(Rt.ToString(Arg(0)))) QueueSearch(1);
             return true;
         }
-        if (Is(name, "onClickPartyInvite")) { OnInvite(Rt.ToString(Arg(0))); return true; }
+        if (Is(name, "onClickPartyInvite")) { OnInvite(RealName(Rt.ToString(Arg(0)))); return true; }
         if (Is(name, "onClickPartyJoin")) { OnJoin(ParseId(Arg(0))); return true; }
         if (Is(name, "onClickWhisper"))
         {
-            var who = Rt.ToString(Arg(0));
+            var who = RealName(Rt.ToString(Arg(0)));
             if (string.IsNullOrEmpty(who) || PlayerName() is not { } me) return true;
             if (me == who) Notice(0xb34);
             else Whisper(who);
@@ -317,7 +332,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         if (string.IsNullOrEmpty(who) || PlayerName() is not { } me) return;
         if (who == me) { Notice(0xb38); return; }
         if (book.IsInParty && !book.IsLeader(PlayerCharId())) { Notice(0xb39); return; }
-        book.Send(new PartyInviteRequest(who));
+        PartyBook.SendInvite(who, book.Send, book.PlaySound);
     }
 
     /// <summary>

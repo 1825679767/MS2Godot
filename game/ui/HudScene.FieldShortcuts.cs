@@ -50,7 +50,13 @@ public partial class HudScene
             bool restricted = Ms2.Ui.Guide.GuideManager.Current?.IsRestricted(Ms2.Ui.Guide.GuideLimit.CubeKeyAll) == true;
             var live = Net.LiveSession.Instance;
             var install = FieldShortcuts.ResolveInstallKey(hudModel.Keys, key, restricted, hudModel.HasLocalPlayer && live != null, live?.CubeCraft.InCubeMode == true);
-            if (install == FieldShortcuts.InstallKeyAction.None) return false;
+            if (install == FieldShortcuts.InstallKeyAction.None)
+            {
+                long closetTab = FieldShortcuts.ClosetTabOfKey(hudModel.Keys, key, hudModel.IsFeatureEnabled);
+                if (closetTab == 0) return false;
+                ClosetShortcut(closetTab);
+                return true;
+            }
             if (install == FieldShortcuts.InstallKeyAction.Enter) live.SendCraftModeEnter();
             else if (install == FieldShortcuts.InstallKeyAction.Exit) live.SendCraftModeOff();
             return true;

@@ -3413,6 +3413,7 @@ public class GameOptionDialogTests
             ["chat_timestamp_seconds"] = OwnOptionTab.Chat,
             ["chat_copy"] = OwnOptionTab.Chat,
             ["chat_log_file"] = OwnOptionTab.Chat,
+            ["chat_web_links"] = OwnOptionTab.Chat,
             // Game > Notifications
             ["alert_flash"] = OwnOptionTab.Notifications,
             ["alert_desktop"] = OwnOptionTab.Notifications,

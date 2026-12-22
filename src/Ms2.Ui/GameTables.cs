@@ -285,6 +285,7 @@ public sealed partial class GameTables
         PetTrapAreaEffectNormal = k.String("PetTrapAreaEffectNormal", PetTrapAreaEffectNormal);
         PetTrapAreaEffectHard = k.String("PetTrapAreaEffectHard", PetTrapAreaEffectHard);
         PetTrapAreaEffectOtherUser = k.String("PetTrapAreaEffectOtherUser", PetTrapAreaEffectOtherUser);
+        PetTamingMaxPointEffect = k.String("PetTamingMaxPointEffect", PetTamingMaxPointEffect);
         PartyVoteReadyTagExpireSeconds = k.Int("PartyVoteReadyTagExpireSeconds", PartyVoteReadyTagExpireSeconds);
         PCBangItemDefaultPeriod = k.UInt("PCBangItemDefaultPeriod", PCBangItemDefaultPeriod);
         MeratConsumeWorldChat = k.UInt("MeratConsumeWorldChat", MeratConsumeWorldChat);
@@ -812,11 +813,15 @@ public sealed partial class GameTables
     /// SkillUse with the pet flag plays on the PC's pet. Both data sets write it with a doubled backslash
     /// (Pet\\Eff_Pet_Skill.xml), which is taken as one separator (the file is effect/pet/eff_pet_skill.xml).</summary>
     public string PetEffectSkill = "Pet/Eff_Pet_Skill.xml";
-    /// <summary>PetTrapAreaEffectEasy / Normal / Hard (the Pet/Eff_Pet_TrapInstallArea_* files) and PetTrapAreaEffectOtherUser (empty).</summary>
+    /// <summary>PetTrapAreaEffectEasy / Normal / Hard (the Pet/Eff_Pet_TrapInstallArea_* files; clientconstants.h:507-510, +0x8170 /
+    /// +0x81d0 / +0x8230, FUN_140291c10's grade 1 / 2 / 3) and PetTrapAreaEffectOtherUser (+0x8290, empty).</summary>
     public string PetTrapAreaEffectEasy = "Pet/Eff_Pet_TrapInstallArea_easy.xml",
         PetTrapAreaEffectNormal = "Pet/Eff_Pet_TrapInstallArea_normal.xml",
         PetTrapAreaEffectHard = "Pet/Eff_Pet_TrapInstallArea_hard.xml",
         PetTrapAreaEffectOtherUser = "";
+    /// <summary>PetTamingMaxPointEffect (clientconstants.h:511, +0x82f0; define unit_1402ab440_constantsblocks.cpp:1105): the
+    /// effect CPet::UpdateTamingEffects keeps on a pet the local player has tamed to TamingPetMaxPoint.</summary>
+    public string PetTamingMaxPointEffect = "Item/PetTaming/Eff_Item_PetTamingCandy_Max_01.xml";
     Dictionary<int, uint[]> petEvolution;
     /// <summary>CExpTable::GetPetEvolution (exptable.cpp:480): the evolution points a pet of an item level and grade needs; 0
     /// for none. LoadPetEvolution (:333) reads Table/petEvolution.xml's available &lt;petEvolution&gt; rows by

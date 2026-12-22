@@ -608,6 +608,7 @@ public partial class WorldMapTests
         Assert.That(sky, Is.Not.Null, "a sky fortress tile");
         var home = table.WorldTiles(sky.World).First(t => t.TileType == 0 && t.FieldId != 0);
         var (h, c, rt) = Load(fieldId: home.FieldId, setup: k => k.QuestRewarded = _ => true);
+        rt.Random = new AsRandom(12345);      // the fortress draws its route: some routes hardly move in 40 frames
         var p = h.Player;
         var z = c.Zoom;
         var e = (AsDisplayObject)h.Entity;

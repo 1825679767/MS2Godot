@@ -35,6 +35,58 @@ public class PetActorTests
         Assert.That(withIt, Is.GreaterThan(0), "no pet model has the sequence: the name is wrong");
     }
 
+    /// <summary>Every pet a map can bring (table/petspawninfo.xml) and every other taming pet of the pet table: a wild one, whose
+    /// packet carries no name, has a tag wherever its npc row asks for one. The npc name table has none of them, so the row's name
+    /// alone would give no tag. The spawn list also names pets that were never released: they have no row in the pet table (and no
+    /// name), so there is nothing to spawn.</summary>
+    [Test]
+    [GameData]
+    public void EveryWildPetHasATagWithItsPetTableName()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var npcs = new NpcTable(packs, "en");
+        var spawned = GameStrings.Parse(packs.Read("Xml", "table/petspawninfo.xml")).Root.Elements("SpawnInfo")
+            .Select(e => (int)e.Attribute("petID")).ToHashSet();
+        int unreleased = spawned.RemoveWhere(id => tables.Pets.Find((uint)id) == null);
+        Assert.That(spawned, Does.Contain(61000002).And.Count.GreaterThan(20));
+        var wild = spawned.Concat(tables.Pets.Ids.Where(id => tables.Pets.Find(id).TamingGroupId != 0).Select(id => (int)id)).Distinct().Order().ToList();
+        string prefix = tables.Common("s_pet_tamingnpc_default_perfix_name"), full = tables.Common("s_pet_tamingnpc_max_perfix_name");
+        int tagged = 0, rowNamed = 0, withoutTag = 0;
+        var untagged = new List<string>();
+        foreach (int id in wild)
+        {
+            var row = npcs.Find((int)tables.Pets.Find((uint)id).NpcId);
+            if (row == null) { untagged.Add($"{id}: no npc row"); continue; }
+            if (!row.Nametag) { withoutTag++; continue; }
+            if (!string.IsNullOrEmpty(row.Name)) rowNamed++;
+            string petName = tables.StringTableText(PetActor.PetNameTable, id);
+            string name = PetActor.TagName(row.Name, row.Nametag, true, "", petName, 0, false, tables.Common);
+            string max = PetActor.TagName(row.Name, row.Nametag, true, "", petName, 0, true, tables.Common);
+            if (petName.Length == 0 || name == null || !name.Contains(petName) || !name.Contains(prefix) || !max.Contains(petName) || !max.Contains(full))
+                untagged.Add($"{id}: '{petName}' '{name}' '{max}'");
+            else tagged++;
+        }
+        TestContext.Out.WriteLine($"{DataSets.Var}: {wild.Count} wild pets ({spawned.Count} in the spawn list, {unreleased} more of it without a pet row), {tagged} tagged, {rowNamed} named by their npc row, {withoutTag} with a row without a tag; missing: {string.Join("; ", untagged)}");
+        Assert.That(untagged, Is.Empty);
+        Assert.That(withoutTag, Is.Zero);
+    }
+
+    [Test]
+    public void ATagIsRuledOutOnlyWhenThePetsAndTheRowsNamesAreBothEmpty()
+    {
+        string Common(string key) => key == "s_pet_tamingnpc_name" ? "{0} {1}" : key == "s_pet_tamingnpc_max_perfix_name" ? "Docile" : "Hungry";
+        Assert.That(PetActor.TagName(null, true, true, "", "Slime", 0, false, Common), Is.EqualTo("Hungry Slime"));
+        Assert.That(PetActor.TagName(null, true, true, "", "Slime", 0, true, Common), Is.EqualTo("Docile Slime"));
+        Assert.That(PetActor.TagName(null, true, true, "", "Slime", 9, false, Common), Is.EqualTo("Slime"), "an owned pet");
+        Assert.That(PetActor.TagName(null, true, true, "Bibi", "Slime", 9, false, Common), Is.EqualTo("Bibi"), "a named one");
+        Assert.That(PetActor.TagName("Row", true, true, "", "", 0, false, Common), Is.EqualTo("Row"));
+        Assert.That(PetActor.TagName(null, true, true, "", "", 0, false, Common), Is.Null);
+        Assert.That(PetActor.TagName("Row", false, true, "", "Slime", 0, false, Common), Is.Null, "a row without a name tag");
+        Assert.That(PetActor.TagName("Row", true, false, null, null, 0, false, Common), Is.EqualTo("Row"), "a plain npc");
+        Assert.That(PetActor.TagName("", true, false, null, null, 0, false, Common), Is.Null);
+    }
+
     [Test]
     public void ThePetTombSoundNeedsTheFlagThePetItsShowingAndTheOwner()
     {

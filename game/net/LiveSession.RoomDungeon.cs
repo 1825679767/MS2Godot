@@ -99,7 +99,9 @@ public partial class LiveSession
             case RoomDungeonKind.Rewards:
             case RoomDungeonKind.AddReward:
             case RoomDungeonKind.BoostState:
+                bool known = DungeonRecords.RecordsKnown;
                 if (DungeonRecords.Apply(m)) DungeonRecordsChanged?.Invoke();
+                if (!known && DungeonRecords.RecordsKnown) MarkQuestAvailableDirty();   // quests held back while the records were not known
                 break;
             case RoomDungeonKind.RewardNotice:
             {

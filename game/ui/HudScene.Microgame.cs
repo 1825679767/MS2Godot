@@ -204,7 +204,7 @@ public partial class HudScene
     /// to the manager.</summary>
     void ShowMicrogameBox(MicrogameBox b)
     {
-        var box = MessageBoxQueue.CreateWithCallback(b.Text, 1, (button, _) =>
+        var box = b.Create(button =>
         {
             microgameBoxes.Remove(b.Tag);
             switch (b.Tag)
@@ -215,14 +215,7 @@ public partial class HudScene
                 case MicrogameManager.DanceWaitingTag: microgame?.WaitingBoxResult(button); break;
                 case MicrogameManager.BannerCloseTag: if (button == 0) microgame?.ToIdle(); break;
             }
-            return true;
-        });
-        box.SetButtonPreset(1);
-        box.Extra = b.Tag;
-        if (b.CancelLabelId != 0) box.Btn0 = hudModel.Tables?.Common(b.CancelLabelId) ?? "";
-        if (b.Seconds > 0) box.SetTimer(b.Seconds, 1, MessageBoxData.Common(0x2b8));
-        box.NoInputBlock = true;
-        box.Modaless = true;
+        }, b.CancelLabelId != 0 ? hudModel.Tables?.Common(b.CancelLabelId) : "");
         if (microgameBoxes.TryGetValue(b.Tag, out var old)) MessageBoxQueue.Remove(old);
         microgameBoxes[b.Tag] = box;
         MessageBoxQueue.Show(box);

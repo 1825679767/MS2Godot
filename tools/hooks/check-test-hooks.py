@@ -166,12 +166,12 @@ def check_repo(repo):
         for n, v in off.items():
             if v.strip() != "null":
                 finds.append(("game/scripts/TestHooks.cs", 0, f"{cls}.{n} is not null in the #else list (the release export would keep its name)"))
-    presets = os.path.join(game, "export_presets.cfg")
-    text = open(presets, encoding="utf-8").read()
-    ef = re.findall(r'(?m)^exclude_filter="([^"]*)"', text)
-    nump = len(re.findall(r"(?m)^\[preset\.\d+\]$", text))
-    if nump == 0 or len(ef) != nump or any("tests/*" not in [x.strip() for x in e.split(",")] for e in ef):
-        finds.append(("game/export_presets.cfg", 0, "every export preset must list tests/* in its exclude_filter"))
+    for name in ("game/export_presets.cfg", "tools/release/android-preset.cfg"):
+        text = open(os.path.join(os.path.dirname(os.path.abspath(game)), name), encoding="utf-8").read()
+        ef = re.findall(r'(?m)^exclude_filter="([^"]*)"', text)
+        nump = len(re.findall(r"(?m)^\[preset\.\d+\]$", text))
+        if nump == 0 or len(ef) != nump or any("tests/*" not in [x.strip() for x in e.split(",")] for e in ef):
+            finds.append((name, 0, "every export preset must list tests/* in its exclude_filter"))
     proj = open(os.path.join(game, "MS2Godot.csproj"), encoding="utf-8").read()
     if not re.search(r"""Condition="'\$\(Configuration\)' == 'ExportRelease'[^"]*"\s*>\s*<Compile Remove="tests/\*\*"\s*/>""", proj):
         finds.append(("game/MS2Godot.csproj", 0, 'ExportRelease must drop game/tests: <Compile Remove="tests/**" />'))

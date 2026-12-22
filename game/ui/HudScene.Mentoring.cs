@@ -42,7 +42,7 @@ public partial class HudScene
                 IsShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true,
                 Notice = SystemNoticeText,                                   // FUN_141275260(text, 1, 1)
                 ToggleShopTab = ToggleShopTab,
-                PartyInvite = name => PartySend(new Ms2.Net.Packets.PartyInviteRequest(name)),   // CPartyManager::SendPartyMode1
+                PartyInvite = name => Ms2.Net.Packets.PartyBook.SendInvite(name, PartySend, PartySound),   // CPartyManager::SendPartyMode1
                 ProfilePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
                 PopupMenu = (x, y, name, id) => EnsurePopupMenu().OpenForMentoring(x, y, id, name, hudModel.Player),
                 OpenInvite = OpenInviteMentoring,

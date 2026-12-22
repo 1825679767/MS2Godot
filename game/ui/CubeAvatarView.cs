@@ -113,7 +113,7 @@ public sealed partial class CubeAvatarView : Node
             {
                 Fov = Mathf.RadToDeg(fov), Near = Near, Far = Far, KeepAspect = Camera3D.KeepAspectEnum.Height,
                 Current = true, Compositor = Ms2Bloom.GammaOut(),
-                CullMask = ~Field.ShimmerLayer & 0xFFFFF,
+                CullMask = AvatarView.ModelViewMask,
             };
             v.view.AddChild(v.camera);
             v.TurnModel();

@@ -260,19 +260,7 @@ public sealed partial class NpcTalk : Node
 
     // The level and the job are read at each question: this state lives as long as the field, and a quest's reward can raise the
     // level that the next quest's require reads (the mark of its start npc would stay off until the next field).
-    LiveQuestState LiveQuests => liveQuests ??= new LiveQuestState(live.Quests, ClientQuests(packs), live.GameSession, live.CharacterId,
-        StubHudData.Instance.Player.Level, live.FieldId, f => QuestMapGraph.SharedMeta(packs).ParentFields.TryGetValue(f, out int p) ? p : null)
-    {
-        LevelSource = () => live.Me.User?.Level ?? StubHudData.Instance.Player.Level,
-        JobSource = () => live.Me.User?.JobCode,
-        SubJobSource = () => live.Me.User?.Job,
-        FameGradeSource = a => GameTables.Shared(packs, GameOptions.StringLanguage).Fame.GetGradeByPoint(a, live.Fame.GetFamePoints(a)),
-        MasteryGradeSource = t => live.MasteryGradeOf(t),
-        HelperRewardSource = live.DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = live.QuestDungeonEnterState,
-        AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
-        AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-        StampSource = live.HasStamp, EquipmentSource = live.WearsAny,
-    };
+    LiveQuestState LiveQuests => liveQuests ??= live.QuestStartState(packs, ClientQuests(packs));
 
     /// <summary>The record's state: 0 none, 1 started, 2 rewarded.</summary>
     int QuestState(int id) => QuestContext.Get(id)?.State ?? 0;

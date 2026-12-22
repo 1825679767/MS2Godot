@@ -32,7 +32,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public float Extra;                           // a pc's m_f170 (the emotion states' offsetNameTag)
         public NpcRow Row; public bool Dead;          // npcs
         public long MaidUid; public bool TitleDirty;  // npcs with a maid: CNpc m_nE48 and the entity's dirty flag (m_48) until its next drawn frame
-        public int PetId, PetOwner;                   // pets: the pet id (CPet::SetPetId) and the owner's object id
+        public bool Pet; public int PetId, PetOwner;  // pets: a CPet, the pet id (CPet::SetPetId) and the owner's object id
+        public int? PetGrade;                         // pets: the grade of the owner's pet item the colour was last taken from
         public Node3D Model; public string Dummy;     // npcs: the model the tag hangs from and its dummy (UINameTag::Entity m_28)
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
@@ -73,6 +74,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// <see cref="Ms2.Ui.Hud.PcNameTagRules.Hidden"/> of the player's state, death and culling takes it away. One lookup per tag
     /// per frame; without it the buff flag alone hides the tag.</summary>
     public Func<int, bool, bool> PcHidden;
+    /// <summary>The rarity of the pet item of the player with this object id (PC::GetPetItem), null without the player or the item.</summary>
+    public Func<int, int?> PetItemGrade;
     /// <summary>A player's proxy trophy tally by object id, null without its proxy (GetIcon's trophy step,
     /// <see cref="Ms2.Ui.NametagSymbols.Icon"/>); without it a trophy symbol shows its bare icon.</summary>
     public Func<int, int?> ProxyTrophy;
@@ -177,11 +180,11 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         long maidUid = 0)
     {
         Remove(root);
-        if (movie == null || row == null || !row.Nametag || string.IsNullOrEmpty(row.Name)) return;
-        string name = row.Name;
-        if (pet != null && Ms2.Ui.Items.PetActor.TagText(pet.Name, tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId), row.Nametag,
-                pet.OwnerId, tamingPointMax, tables.Common) is { } petName) name = petName;
-        var color = NpcPresence.TagColor(constants, row, false);
+        if (movie == null || row == null) return;
+        string tableName = pet != null ? tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId) : null;
+        if (Ms2.Ui.Items.PetActor.TagName(row.Name, row.Nametag, pet != null, pet?.Name, tableName, pet?.OwnerId ?? 0, tamingPointMax,
+                tables.Common) is not { } name) return;
+        var color = NpcPresence.TagColor(constants, row, false, pet != null);
         string guild = maidUid > 0 && MaidTitle != null ? MaidTitle(maidUid, row.NameTagGuild) : row.NameTagGuild;   // CNpc::GetTitle
         var node = NpcPresence.BuildTag(movie, u, name, guild, color);
         if (node == null) return;
@@ -190,7 +193,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         {
             Root = root, Node = node, Offset = npcOffset, Row = row, Color = color, Model = model, Dummy = UiDummy,
             MaidUid = maidUid, TitleDirty = maidUid > 0,
-            PetId = pet?.NpcId ?? 0, PetOwner = pet?.OwnerId ?? 0,
+            Pet = pet != null, PetId = pet?.NpcId ?? 0, PetOwner = pet?.OwnerId ?? 0,
             Anchor = () => DummyAnchor.Point(row.EffectDummies, UiDummy, model, "Scene Root") ?? root.GlobalPosition,
         });
     }
@@ -281,7 +284,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             t.Dummy = BodyDummy;
             t.Anchor = () => DummyAnchor.Point(row.EffectDummies, BodyDummy, model, "Scene Root") ?? root.GlobalPosition;
         }
-        t.Color = NpcPresence.TagColor(constants, t.Row, true);
+        t.Color = NpcPresence.TagColor(constants, t.Row, true, t.Pet);
         NpcPresence.Recolor(t.Node, t.Color);
     }
 
@@ -564,7 +567,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// or DisplayPlayerSymbol is on (<see cref="Ms2.Ui.Hud.PcNameTagRules.TagShown"/>).</summary>
     static bool Shown(Tag t)
     {
-        if (t.Row != null) return NpcPresence.NameShown(t.Row);
+        if (t.Row != null) return NpcPresence.NameShown(t.Row, t.Pet);
         var status = GameOptions.Current?.StatusOption;
         if (status == null) { ApplyName(t, true); return true; }
         ApplyName(t, Ms2.Ui.Hud.PcNameTagRules.NameShown(t.Self, t.Foe, status));
@@ -602,6 +605,15 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
                     _ => pcColor,
                 };
                 if (c != t.Color) { t.Color = c; NpcPresence.Recolor(t.Node, c); }
+            }
+            else if (t.PetOwner != 0 && PetItemGrade?.Invoke(t.PetOwner) is var grade && grade != t.PetGrade)
+            {
+                // the CNpc per-frame update for a CPet with an owner: the text colour of the owner's pet item's grade
+                // (CItemDataTable::GetTextColor), the friendly colour while the owner has none
+                t.PetGrade = grade;
+                t.Color = grade is { } g ? Color.Color8((byte)(tables.Items.TextColor(g) >> 16), (byte)(tables.Items.TextColor(g) >> 8), (byte)tables.Items.TextColor(g))
+                    : NpcPresence.TagColor(constants, t.Row, false, true);
+                NpcPresence.Recolor(t.Node, t.Color);
             }
             var head = t.Anchor();
             float d = eye.DistanceTo(t.Root.GlobalPosition);

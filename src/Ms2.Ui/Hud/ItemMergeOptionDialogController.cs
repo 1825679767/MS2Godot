@@ -412,6 +412,7 @@ public sealed class ItemMergeOptionDialogController : UiController
         {
             var box = MessageBoxQueue.Create(WarnBoxType, T("s_item_merge_option_warn"), null, "");
             box.Callback = ConfirmMerge;
+            box.EnterAllowed = false;   // FUN_141a024a0(0), uiitemmergeoptiondialog.cpp:548
             ShowData(box);
             SetPhase(4);
             return;

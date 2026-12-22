@@ -158,7 +158,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         if (name == "OnCreateDefaultGroupMessenger") { Book.Create(""); return true; }
         if (name == "OnToggleDialog")
         {
-            ToggleWindow(args is { Length: > 0 } ? Ms2.Avm2.Rt.ToString(args[0]) : "");
+            ToggleWindow(RealGroup(args is { Length: > 0 } ? Ms2.Avm2.Rt.ToString(args[0]) : ""));
             return true;
         }
         return false;
@@ -210,7 +210,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, true);
         PlaySound?.Invoke("system_GroupChat");
-        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), inviter), 3, true);
+        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), ShownName(inviter, false)), 3, true);
         if (FindWindowByGroupId(oid) is not { } w) return;
         w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), inviter, second));
         if (w.Minimized) RefreshWindowList();
@@ -296,10 +296,16 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     {
         if (!Loaded) return;
         var list = windows.Values.Select(w => (object)Host.Obj(("number", (uint)GetReadLineCount(w.GroupId)),
-            ("name", w.Name), ("minimize", w.Minimized ? 1 : 0))).ToArray();
+            ("name", ShownGroup(w.Name)), ("minimize", w.Minimized ? 1 : 0))).ToArray();
         Host.Invoke("setData", (object)list);
         ListedWindowCount = list.Length;
     }
+
+    string ShownGroup(string name) => NameModel is { } m ? m.StreamerNames.GroupLabel(name, m.IsStreamerMode) : name ?? "";
+    string RealGroup(string shown) => NameModel is { } m ? m.StreamerNames.RealGroup(shown, m.IsStreamerMode) : shown ?? "";
+    UiModel NameModel => Host?.Model ?? Names.Model;
+
+    public override void OnStreamerModeChanged() => RefreshWindowList();
 
     /// <summary>The windows in the last list sent to the movie.</summary>
     public int ListedWindowCount { get; private set; }
@@ -381,7 +387,12 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         if (Book.ChatCount == 0) { Book.Create(name); return; }
         var box = MessageBoxQueue.Create(0x16, Common(0x81a), this, GroupListTag);
         var choices = new List<string> { Common(0x5d1) };
-        foreach (var w in windows.Values) choices.Add(w.Name);
+        box.ChoiceNames.Add(null);
+        foreach (var w in windows.Values)
+        {
+            choices.Add(ShownGroup(w.Name));
+            box.ChoiceNames.Add(w.Name);
+        }
         box.SetChoices(name, choices);
         MessageBoxQueue.Show(box);
     }
@@ -402,7 +413,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         {
             string name = box.DefaultChoice;
             MessageBoxQueue.Next();
-            if (FindWindowByName(label) is { } w) Book.Invite(w.GroupId, name);
+            if (FindWindowByName(box.ChoiceName(label)) is { } w) Book.Invite(w.GroupId, name);
             else Book.Create(name);
             return;
         }

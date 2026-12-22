@@ -5,7 +5,8 @@
 
 The archive is <out dir>/MS2Godot-<short sha>-<platform>-x86_64.tar.xz (Linux, keeps the executable bits) or .zip
 (Windows). It holds a single folder of the same name: the export (tools/release/export.sh), LICENSE.txt,
-THIRD-PARTY-NOTICES.txt, README.txt (which names the GC: Satori, or stock when MS2_GC=stock), and nifxml/
+THIRD-PARTY-NOTICES.txt, README.txt (which names the GC: Satori, or stock when MS2_GC=stock; and webview/ only when
+it is in the package), and nifxml/
 (niftools nif.xml and its GPL-3.0 LICENSE from external/nifxml). It also holds the
 denoiser-setup/ folder: our scripts that fetch NVIDIA's DLSS SDK on the player's machine and build the optional Ray
 Reconstruction plugin (docs/dlss-ray-reconstruction.md), with the plugin source. No NVIDIA file goes in. A Linux
@@ -25,6 +26,13 @@ to the stock .NET GC. No stock-GC build is published; to get one, build the clie
 (docs/satori-gc.md)."""
 GC_STOCK = """This build runs on the stock .NET garbage collector: the Satori GC files could not be fetched when it was made
 (docs/satori-gc.md)."""
+# the web pages paragraph of README.txt: the setup script is named only in a package that holds webview/
+WEB_PAGES = """The game's web pages (the web browser, notice and visitors book windows) open in your system browser."""
+WEB_PAGES_SETUP = """Optional: the game's web pages (the web browser, notice and visitors book windows) open in your system browser. To
+show them inside the game, run webview/setup-webview.sh: it downloads the Chromium Embedded Framework (about 330 MB,
+checked against a pinned SHA-256) into the game's user folder. It needs a system that lets programs make user
+namespaces (Chromium's sandbox); the pages never run without the sandbox. webview/setup-webview.sh --uninstall removes
+it again."""
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 # denoiser-setup/: engine/denoiser files, same relative layout so build.sh runs unchanged. The list is the allow-list of
@@ -50,6 +58,8 @@ def main():
     with open(os.path.join(HERE, "package-readme.txt"), encoding="utf-8") as f:
         readme = f.read().replace("@SHA@", sha).replace("@PLATFORM@", platform.capitalize()).replace("@EXE@", exe)
     readme = readme.replace("@GC@", GC_STOCK if os.environ.get("MS2_GC") == "stock" else GC_SATORI)
+    host = os.environ.get("MS2_WEBHOST", "") if platform == "linux" else ""
+    readme = readme.replace("@WEBVIEW@", WEB_PAGES_SETUP if host else WEB_PAGES)
     texts = {"LICENSE.txt": open(os.path.join(REPO, "LICENSE"), "rb").read(),
              "THIRD-PARTY-NOTICES.txt": open(os.path.join(HERE, "THIRD-PARTY-NOTICES.txt"), "rb").read(),
              "README.txt": readme.encode("utf-8")}
@@ -77,8 +87,7 @@ def main():
             print(f"package.py: {full}: missing", file=sys.stderr)
             return 1
         setup.append((full, f"denoiser-setup/{rel}"))
-    host = os.environ.get("MS2_WEBHOST", "")
-    if host and platform == "linux":
+    if host:
         for full, rel in [(host, "ms2-webhost")] + [(os.path.join(REPO, "engine", "webhost", r), r) for r in WEBVIEW_SETUP]:
             if not os.path.isfile(full):
                 print(f"package.py: {full}: missing", file=sys.stderr)

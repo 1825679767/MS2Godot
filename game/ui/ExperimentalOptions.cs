@@ -144,6 +144,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
+        "chat_web_links" => Settings.ChatWebLinks,
         "original_hit_shake" => Settings.OriginalHitShake,
         Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey => Settings.OppositeKeysLastWins,
         Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey => Settings.CrispDiagonalRelease,
@@ -300,6 +301,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "chat_web_links": Settings.ChatWebLinks = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey: Settings.OppositeKeysLastWins = on; break;
             case Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey: Settings.CrispDiagonalRelease = on; break;
@@ -413,7 +415,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
     }
 
-    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
+    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "chat_web_links";
     static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
     /// <summary>The headphone row's note on an engine without our patch 0039 (stock Godot, or an older build).</summary>
@@ -844,6 +846,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 }
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
+                else if (key == "chat_web_links") cfg.SetValue("chat", "web_links", on);
             }
             else if (Settings.IsCombatOption(key))
             {

@@ -1,9 +1,10 @@
 # Builds the client for Linux and Windows and publishes them as a GitHub pre-release (docs/client-builds.md).
 #
 # Runs by hand (Actions > Client > Run workflow), where "publish" is off by default: the archives then stay workflow
-# artifacts (14 days) to be checked before anything goes public. After CI passed on a push to main it builds and
-# publishes on its own only while the repository variable CLIENT_AUTO_PUBLISH is "true" (Settings > Secrets and
-# variables > Actions > Variables); unset, a CI run starts nothing here.
+# artifacts (14 days) to be checked before anything goes public. With "publish" on, the release needs a passed CI run of
+# the same commit (tools/release/ci-passed.sh). After CI passed on a push to main it builds and publishes on its own
+# only while the repository variable CLIENT_AUTO_PUBLISH is "true" (Settings > Secrets and variables > Actions >
+# Variables); unset, a CI run starts nothing here.
 #
 # Each platform exports on its own system: a Windows export made on Linux would ship the Linux ReadyToRun compiler,
 # and the Windows build could not compile its per-install UI code. The editor and the release template come from the
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the pre-release (off: the archives stay workflow artifacts)"
+        description: "Publish the pre-release, if CI passed for the commit (off: the archives stay workflow artifacts)"
         type: boolean
         default: false
 
@@ -174,6 +175,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read    # ci-passed.sh lists the CI runs
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -182,6 +184,10 @@ jobs:
           ref: ${{ env.SHA }}
           fetch-depth: 0
           persist-credentials: false
+      # a run after CI has this from its condition above; a run by hand can start on any commit of main
+      - name: CI passed
+        if: github.event_name == 'workflow_dispatch'
+        run: tools/release/ci-passed.sh
       - uses: actions/download-artifact@v4
         with:
           pattern: client-*

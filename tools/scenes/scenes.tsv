@@ -48,6 +48,7 @@ sun_shadow_contrast	-		--options-file @OPTS@ --field 02000001 --spawn -900,-900,
 day_night	-		--options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --label tria ;; --options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --label tria --off
 field_fog	-		--field 02000001_tw_tria --want 5276,20000,0 ;; --field 02000012_in --want 1000,10000,1
 cap_census	-			3000
+worn_glow_census	-			3000
 field_lights_shot	-		--dir @TMP@
 multisample_shot	-		--dir @TMP@
 sun_shadow_footprint	-		--options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 400 --dir @TMP@ --label tria

@@ -235,15 +235,16 @@ public class PadInputTests
         p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
         p.Update(true, 0, 80, -40, 0, -100);
         p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
-        for (int i = 0; i < 1000; i++)
+        long bytes = Alloc.Least(() =>
         {
-            p.Update(true, 0, 80, -40, 0, -100);
-            var s = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
-            sum += s.Dx + s.Dy + s.Wheel;
-        }
-        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 1000; i++)
+            {
+                p.Update(true, 0, 80, -40, 0, -100);
+                var s = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+                sum += s.Dx + s.Dy + s.Wheel;
+            }
+        });
         Assert.That(sum, Is.Not.EqualTo(0));
         Assert.That(bytes, Is.EqualTo(0), "TickCursor + right-stick wheel must allocate 0 B/frame");
     }

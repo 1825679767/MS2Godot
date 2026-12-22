@@ -37,7 +37,9 @@ public static class GeneratedCode
 
     public static int Count { get { lock (byHash) return byHash.Count; } }
 
-    /// <summary>Loads a generated assembly and runs its registration (a static <c>Ms2UiGen.Init()</c>).</summary>
+    /// <summary>Loads a generated assembly and runs its registration (a static <c>Ms2UiGen.Init()</c>); returns the blocks it
+    /// added. One that has none, or whose registration fails part way, throws and leaves the table as it was: its movies
+    /// then run in the interpreter, all of them.</summary>
     public static int LoadAssembly(string path)
     {
         // into the load context that holds this runtime (a host such as Godot runs its game assemblies in their own),
@@ -45,8 +47,21 @@ public static class GeneratedCode
         var ctx = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(GeneratedCode).Assembly)
                   ?? System.Runtime.Loader.AssemblyLoadContext.Default;
         var asm = ctx.LoadFromAssemblyPath(Path.GetFullPath(path));
-        int before = Count;
-        asm.GetType("Ms2UiGen")?.GetMethod("Init", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null);
+        var init = asm.GetType("Ms2UiGen")?.GetMethod("Init", BindingFlags.Public | BindingFlags.Static)
+                   ?? throw new BadImageFormatException("no Ms2UiGen.Init in " + Path.GetFileName(path));
+        KeyValuePair<string, CompiledBody[]>[] had;
+        lock (byHash) had = byHash.ToArray();
+        int before = had.Length;
+        try { init.Invoke(null, null); }
+        catch (TargetInvocationException e)
+        {
+            lock (byHash)
+            {
+                byHash.Clear();
+                foreach (var (hash, bodies) in had) byHash[hash] = bodies;
+            }
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException ?? e);
+        }
         return Count - before;
     }
 }

@@ -951,6 +951,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         return new Skills.SkillSlotState(World(), (uint)e.SkillId, e.ItemId, e.ItemUid).Item()?.Uid ?? 0;
     }
 
+    /// <summary><see cref="SlotItemUid(int)"/> over a world the caller keeps, for the held key's check each frame. 0 B.</summary>
+    public long SlotItemUid(int i, Skills.SlotWorld w)
+    {
+        if (i < 0 || i >= SlotCount) return 0;
+        var e = Shown(i);
+        return Skills.SkillSlotState.ItemOf(w, (uint)e.SkillId, e.ItemId, e.ItemUid)?.Uid ?? 0;
+    }
+
     /// <summary>
     /// The skill, item id and item uid each slot shows (SkillSlot m_nSkillId, m_nItemId, m_nItemUid): the slot's own copy, which
     /// SkillSlotBag::vfunc_16 (skillslot.cpp:1635) builds from the current page (GetQuickSlotEntry) and

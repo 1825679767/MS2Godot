@@ -265,7 +265,7 @@ public static class QuickSlotEdit
     public static int KeyItemSkill(SlotWorld w, long itemUid, out bool refused)
     {
         refused = false;
-        var item = itemUid != 0 ? FindItem(w, i => i.Uid == itemUid) : null;
+        var item = SkillSlotState.FindByUid(w, itemUid);   // no closure: the held key asks this each frame
         if (item == null) return 0;
         var d = w.ItemData(item.Id);
         if (!w.CanUse(item) || d == null || d.HasFunction)

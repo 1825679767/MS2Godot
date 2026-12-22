@@ -588,6 +588,7 @@ public class UgcItemEditDialogTests
         r.Terms[0].InvokeCallback(0, null);
         Assert.That(r.Sent, Is.Empty, "the screenshot box comes first");
         Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That(r.Boxes[0].EnterAllowed, Is.False, "Enter does not answer it");
         r.Boxes[0].InvokeCallback(0, null);
         Assert.That(r.Sent, Has.Count.EqualTo(1));
         Assert.That(saved, Is.EqualTo(1));

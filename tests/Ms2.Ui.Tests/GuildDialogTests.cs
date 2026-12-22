@@ -1801,7 +1801,7 @@ public class GuildDialogTests
 
     /// <summary>ConfirmLeave, the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992): the box 0x3e0 with the guild dialog as its
     /// listener and the tag "leaveGuild", answered by the dialog (SendGuildMode7) with its movie never opened, as the dialog's own
-    /// onLeaveGuild box is when it is open; another tag still waits for an open dialog.</summary>
+    /// onLeaveGuild box is when it is open.</summary>
     [Test]
     [GameData]
     public void TheChatCommandsLeaveQuestionIsTheDialogsBoxAndLeavesWithTheDialogClosed()
@@ -1818,8 +1818,6 @@ public class GuildDialogTests
             Is.EqualTo((1, "c3e0", (IMessageBoxListener)closed, "leaveGuild")));
         closed.OnMessageBox(null, 1, "leaveGuild");
         Assert.That(sent, Is.Empty, "button 1 is no");
-        closed.OnMessageBox(null, 0, "unregistPvP");                   // SendPvp(2) sends whenever it runs
-        Assert.That(sent, Is.Empty, "a page answer waits for an open dialog");
         closed.OnMessageBox(null, 0, "leaveGuild");
         Assert.That(sent.Single(), Is.EqualTo(new GuildLeaveRequest()));
 
@@ -1829,6 +1827,61 @@ public class GuildDialogTests
         open.OnCallback("onLeaveGuild", System.Array.Empty<object>());
         Assert.That((openBoxes.Single().Type, openBoxes.Single().Msg, openBoxes.Single().Listener, openBoxes.Single().Extra),
             Is.EqualTo((1, tables.Common(0x3e0), (IMessageBoxListener)open, "leaveGuild")), "the dialog's own button asks the same box");
+    }
+
+    /// <summary>UIGuildDialog::OnMessage (uiguilddialog.cpp:560) has no closed check and the dialog stays registered when it closes
+    /// (uiservice.cpp:2474), so every guild box is answered with the window closed or never opened; the guild mail alone needs the movie
+    /// its text is read from.</summary>
+    [Test]
+    [GameData]
+    public void AGuildBoxIsAnsweredWithTheWindowClosedOrNeverOpened()
+    {
+        foreach (bool opened in new[] { false, true })
+        {
+            var b = InGuild();
+            b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
+            GuildDialogController c;
+            if (opened) { c = Load(b); c.Close(); c.DialogCallback("onEndClose"); }
+            else c = new GuildDialogController(b) { Common = id => $"c{id:x}", ShowBox = _ => { } };
+            var sent = new List<IOutPacket>();
+            b.Send = sent.Add;
+            Assert.That(c.IsClosed, Is.True);
+            c.OnMessageBox(null, 1, "checkChampionGuild,checkbox0:1");
+            c.OnMessageBox(null, 0, "sendMail");
+            Assert.That(sent, Is.Empty, $"opened {opened}: no, and the mail without its page");
+            c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1");
+            c.OnMessageBox(null, 0, "unregistPvP");
+            c.OnMessageBox(null, 0, "addMember,Zed");
+            Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(4), new PvpRequest(2), new GuildInviteRequest("Zed") }), $"opened {opened}");
+        }
+    }
+
+    /// <summary>A question asked in one guild and answered yes in another does nothing there but close its box; in the guild it was asked
+    /// in (again after a new question) the answer counts. The client keeps no guild with the box.</summary>
+    [Test]
+    public void AYesToAnotherGuildsQuestionSendsNothing()
+    {
+        var b = InGuild();
+        var boxes = new List<MessageBoxData>();
+        var c = new GuildDialogController(b) { Common = id => $"c{id:x}", CommonByKey = k => k, ShowBox = boxes.Add };
+        var sent = new List<IOutPacket>();
+        c.ConfirmLeave();
+        c.ShowChampionGuildConfirm();
+        Assert.That(boxes.Select(x => x.Extra), Is.EqualTo(new[] { "leaveGuild", "checkChampionGuild" }));
+
+        var other = new GuildInfo { Id = 8, Name = "Ot", MaxMembers = 50, MasterCharId = 13 };
+        other.Members.Add(new GuildMember { Mode = 3, Grade = 0, Name = "Ma", CharId = 12, Level = 40, Triple = (0, 0, 0) });
+        other.Grades.Add(new GuildGrade(0, "Master", 4095));
+        b.Apply(new GuildMessage((byte)0) { GuildId = 8, Info = other });
+        Assert.That(b.GuildId, Is.EqualTo(8));
+        b.Send = sent.Add;
+        Assert.That(c.OnMessageBox(null, 0, "leaveGuild"), Is.True);
+        Assert.That(c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1"), Is.True);
+        Assert.That(sent, Is.Empty, "asked in guild 7, answered in guild 8");
+
+        c.ShowChampionGuildConfirm();
+        c.OnMessageBox(null, 0, "checkChampionGuild,checkbox0:1");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(4) }), "asked again in guild 8");
     }
 
     /// <summary>onClickCreateGuild while action 7 is blocked (kind 3): FindBlockedAction(7) -> ShowBlockNotice with listener 0

@@ -87,6 +87,13 @@ public static class MessageBoxQueue
     /// <summary>FUN_14151f820: the box shown now.</summary>
     public static MessageBoxData Current() => Layer?.CurrentBox;
 
+    /// <summary><paramref name="data"/> is the box shown now or waits in the queue (our own addition; false for null).</summary>
+    public static bool Contains(MessageBoxData data)
+    {
+        if (data == null) return false;
+        lock (Lock) return Current() == data || Queue.Contains(data);
+    }
+
     /// <summary>FUN_14151f8b0 (messageboxqueue.cpp:157): every queued box passes FUN_141a03050 (m_20c, <see cref="MessageBoxData.NoInputBlock"/>).</summary>
     public static bool AllNoInputBlock()
     {

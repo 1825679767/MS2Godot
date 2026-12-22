@@ -245,7 +245,7 @@ public class PartyDpsController : UiController
     /// <summary>FillMeterRow (@0x141a7b1a0): the row object, rank, level, job, name, meter value and text.</summary>
     AsObject Row(PartyMember m, int rank) => Host.Obj(
         ("rank", (uint)rank), ("level", (int)m.User.Level), ("job", m.User.Job),
-        ("name", Ms2.Formats.Options.StreamerMode.PlayerName(m.User.Name, m.CharacterId == SelfCharacterId(), IsStreamerMode)),
+        ("name", ShownName(m.User.Name, m.CharacterId == SelfCharacterId())),
         ("meterValue", MeterValue(m.CharacterId, Mode)), ("meterText", MeterText(records, GroupId, m.CharacterId, Mode)));
 
     public override void OnStreamerModeChanged() => RebuildRanking();

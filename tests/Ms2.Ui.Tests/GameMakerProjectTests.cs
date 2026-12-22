@@ -669,4 +669,189 @@ public class GameMakerProjectTests
         rig.C.OnReply(new UgdReply(UgdSub.Publish, 0, Array.Empty<UgdProjectInfo>(), 0, false, 0, 0) { Malformed = true });
         Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.Unreadable }));
     }
+
+    // ---- a picked file belongs to one save of one project ----
+
+    static byte[] LastScript(Rig rig) => rig.Sent.OfType<UgdSaveRequest>().Last().Script;
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void APickedFileGoesWithOneSaveOnly(string set)
+    {
+        var rig = new Rig(file: "a()"u8.ToArray());
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.EqualTo("a()"u8.ToArray()));
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.Null, "the project keeps the script it has");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AScriptSavedInTheEditorIsNotReplacedByTheOlderFile(string set)
+    {
+        var rig = new Rig(file: "a()"u8.ToArray());
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());
+        Assert.That(rig.C.SaveScript("b()"u8.ToArray()), Is.True);
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.Null);
+    }
+
+    /// <summary>Every way another project (or the saved one again) comes into the room forgets the picked file.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void APickedFileIsForgottenOnEveryWayOut(string set)
+    {
+        var ways = new (string Name, Action<Rig> Go)[]
+        {
+            ("load", r => r.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 8))),
+            ("load of the same project", r => r.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 7))),
+            ("delete", r => { r.C.OnReply(Answer(UgdSub.Delete, UgdCode.Ok, 7)); r.SetName("New"); }),
+            ("another held project", r => r.C.OnReply(List(8, false, Info(7, "Hall"), Info(8, "Cave")))),
+            ("a published project's play", r => { r.C.OnPlayed("Maze Run"); r.SetName("New"); }),
+            ("a play of several lines", r => r.C.RunScript("x=1\ny=2"u8.ToArray())),
+        };
+        foreach (var (name, go) in ways)
+        {
+            var rig = new Rig(file: "a()"u8.ToArray());
+            rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave")));
+            rig.C.OnCallback("OnOpen", Array.Empty<object>());
+            go(rig);
+            rig.Sent.Clear();
+            rig.Click(rig.Button("Save"));
+            Assert.That(rig.Sent.OfType<UgdSaveRequest>().Count(), Is.EqualTo(1), name);
+            Assert.That(LastScript(rig), Is.Null, name);
+        }
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ASaveAsANewProjectForgetsTheFileButNotOnePickedSince(string set)
+    {
+        var rig = new Rig(file: "a()"u8.ToArray());
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());
+        rig.SetName("Hall");
+        rig.Click(rig.Button("Save"));
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.Null);
+
+        rig = new Rig(file: "a()"u8.ToArray());
+        rig.SetName("Hall");
+        rig.Click(rig.Button("Save"));
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());   // picked before the answer
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.EqualTo("a()"u8.ToArray()));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ARefusedSaveKeepsItsFileForTheNextOne(string set)
+    {
+        var rig = new Rig(file: "a()"u8.ToArray());
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());
+        rig.Click(rig.Button("Save"));
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.TooOften));
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.EqualTo("a()"u8.ToArray()));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnEmptyFileAsksBeforeItRemovesTheStoredScript(string set)
+    {
+        var rig = new Rig(file: Array.Empty<byte>()) { Answer = false };
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.OnCallback("OnOpen", Array.Empty<object>());
+        rig.Click(rig.Button("Save"));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { GameMakerText.EraseAsk }));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty);
+        rig.Answer = true;
+        rig.Click(rig.Button("Save"));
+        Assert.That(LastScript(rig), Is.Empty.And.Not.Null);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void LoadingTheHeldProjectAgainAsksOverUnsavedScriptText(string set)
+    {
+        var rig = new Rig { Answer = false };
+        rig.C.OnReply(List(7, false, Info(7, "Hall") with { ScriptBytes = 0 }));
+        rig.C.Scripts.Type("a()");
+        rig.Click(rig.Button("Load"));
+        rig.C.OnReply(List(7, false, Info(7, "Hall") with { ScriptBytes = 0 }));
+        rig.Click(rig.Button("Load", 1));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { GameMakerText.LoadDropsText }));
+        Assert.That(rig.Sent.OfType<UgdLoadRequest>(), Is.Empty);
+        rig.C.CubesUnsaved = true;
+        rig.Answer = true;
+        rig.Click(rig.Button("Load", 1));
+        Assert.That(rig.Asked.Last(), Is.EqualTo(GameMakerText.LoadDropsBoth));
+        Assert.That(rig.Sent.OfType<UgdLoadRequest>().Single().Id, Is.EqualTo(7));
+        rig.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 7));
+        Assert.That(rig.C.Scripts.Text, Is.Empty);
+    }
+
+    /// <summary>The server may hold the other project already while the box still names this one: a save then would put it into this one.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void NoSaveGoesOutBetweenALoadAndItsAnswer(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave")));
+        rig.Click(rig.Button("Load"));
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave")));
+        rig.Click(rig.Button("Load", 2));
+        Assert.That(rig.Sent.OfType<UgdLoadRequest>().Single().Id, Is.EqualTo(8));
+        rig.Click(rig.Button("Save"));
+        Assert.That(rig.C.SaveScript(System.Text.Encoding.UTF8.GetBytes("a()")), Is.False);
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty);
+        Assert.That(rig.Chat.TakeLast(2), Is.All.EqualTo(GameMakerText.StillLoading));
+        rig.C.OnReply(Answer(UgdSub.Load, UgdCode.NotFound, 8));
+        rig.Click(rig.Button("Save"));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>().Single().Id, Is.EqualTo(7), "a refused load gives the save back");
+    }
+
+    /// <summary>The chat command loads a project and the server sends no project answer: the console asks for the list, so the next
+    /// save names the project the room holds. A line of ordinary chat asks nothing.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AProjectLoadedByChatCommandIsTheOneTheNextSaveNames(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(9, "Cave")));
+        rig.Sent.Clear();
+        rig.C.ChatSent("hello /designlab load 9");
+        rig.C.ChatSent("/designlabs");
+        Assert.That(rig.Sent, Is.Empty);
+        rig.C.ChatSent("/designlab load 9");
+        Assert.That(rig.Sent.OfType<UgdListRequest>().Count(), Is.EqualTo(1));
+        rig.C.OnReply(List(9, false, Info(7, "Hall"), Info(9, "Cave")));
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Save"));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>().Single().Id, Is.EqualTo(9));
+        Assert.That(rig.Chat, Is.Empty);
+    }
+
+    /// <summary>The server answers a field's cube edits and saves in the order they came, and the host marks the cubes unsaved at the
+    /// cube's own answer: one placed between a Save and its answer is answered after it and stays unsaved.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ACubeAnsweredAfterTheSavesAnswerIsUnsaved(string set)
+    {
+        var rig = new Rig { Answer = false };
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.Click(rig.Button("Save"));
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        rig.C.CubesUnsaved = true;
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));   // the console's own list after the save
+        rig.Click(rig.Button("Start"));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { GameMakerText.StartDropsCubes }));
+    }
 }

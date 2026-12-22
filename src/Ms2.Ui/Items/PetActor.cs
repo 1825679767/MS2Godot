@@ -83,6 +83,20 @@ public static class PetActor
         return ClientFormat.Format(common("s_pet_tamingnpc_name"), prefix, name);
     }
 
+    /// <summary>
+    /// The name on an npc's tag, null for no tag. A plain npc's is its row's (string table npcname); a pet's is
+    /// <see cref="TagText"/>, and the row's only where that is null. The wild pets' rows have no npcname entry, their names are in
+    /// the pet name table alone, so a tag is ruled out only once both are empty (CPet::vfunc_124 @0x140b0f930 makes the row's name,
+    /// then FUN_140b10c80 puts the pet's over it).
+    /// </summary>
+    public static string TagName(string rowName, bool rowNametag, bool pet, string packetName, string tableName, int ownerId, bool tamingPointMax,
+        Func<string, string> common)
+    {
+        if (!rowNametag) return null;
+        string name = (pet ? TagText(packetName, tableName, true, ownerId, tamingPointMax, common) : null) ?? rowName;
+        return string.IsNullOrEmpty(name) ? null : name;
+    }
+
     /// <summary>GEM_PETSKIN (itemgem.h): the pet skin gem, the type PC::GetPetSkinGem (@0x14165df00) asks the PC's gems for.</summary>
     public const int PetSkinGemType = 11;
     /// <summary>The feature PC::GetPetSkinGem tests before it looks at the gems (IsFeatureEnabled(0x6c)).</summary>

@@ -857,6 +857,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var shot = MessageBoxQueue.CreateWithCallback(ByKey("s_msg_ugc_item_upload_screenshot"), 1, OnScreenshotBox);
         shot.Append(price);
         shot.Append(meret);
+        shot.EnterAllowed = false;   // FUN_141a024a0(0), uiugcitemeditdialog.cpp:2056, :2087
         ShowData(shot);
     }
 

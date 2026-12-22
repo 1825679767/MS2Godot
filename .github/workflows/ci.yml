@@ -33,6 +33,12 @@ jobs:
           python3 -I tools/hooks/check-test-hooks.py
       - name: Client package check self-test
         run: python3 -I tools/release/test_package_check.py
+      # the export script with a stand-in editor: a failed import stops it
+      - name: Client export script self-test
+        run: python3 -I tools/release/test_export.py
+      # which runs stop an engine release, and what a client release by hand needs: worked out from the workflow files
+      - name: Release workflow self-test
+        run: python3 -I tools/release/test_workflows.py
       # the pack the release export would make from the tracked game/ files, against the pack allow-list (no engine, no export):
       # a new project file the list does not allow fails here, not only in the client workflow's export
       - name: Client pack allow-list (predicted pack)

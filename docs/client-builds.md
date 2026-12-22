@@ -28,7 +28,10 @@ get one.
 ## When builds are made
 
 - By hand: Actions > Client > Run workflow. `publish` is off by default. The archives then stay workflow artifacts
-  (`client-linux`, `client-windows`, 14 days) and nothing goes public. With `publish` on, a run from `main` publishes.
+  (`client-linux`, `client-windows`, 14 days) and nothing goes public. With `publish` on, a run from `main`
+  publishes, but only when CI passed on a push of the same commit (`tools/release/ci-passed.sh`). If CI failed or had
+  not finished, the release job fails and nothing is published; after CI passed on that commit, "Re-run failed jobs"
+  publishes the archives already made.
 - After CI passes on a push to `main`, only while the repository variable `CLIENT_AUTO_PUBLISH` is `true`
   (Settings > Secrets and variables > Actions > Variables): the workflow then exports both platforms, checks them and
   publishes the release. The variable is not set at first, so a CI run starts no build; set it once the hand-made
@@ -45,6 +48,8 @@ One build runs at a time. A newer push replaces an older one that is still waiti
    the job fails. If the release cannot be downloaded, the job warns and builds with the stock GC; the README in
    the archive and the release notes then say so.
 3. `tools/release/export.sh <platform> <engine dir> <out dir>` imports the project and exports the release build.
+   If the import fails it stops there with the end of the import log: the export would go through without the files that
+   were not imported.
    Each platform exports on its own system. The export ships the ReadyToRun compiler of the machine that exports
    (`crossgen2/`), and the game uses it to compile the per-install UI code. A Windows build exported on Linux would
    ship the Linux compiler and could not run that step. The machine code of `MS2Godot.dll`, `GodotSharp.dll` and
@@ -54,7 +59,8 @@ One build runs at a time. A newer push replaces an older one that is still waiti
    JIT at their first call.
 4. `tools/release/package.py <platform> <export dir> <dist dir> <short commit>` makes the archive. It adds
    `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `README.txt`, `nifxml/` (niftools `nif.xml` and its GPL-3.0 `LICENSE`),
-   `denoiser-setup/`, and on Linux `webview/` when built.
+   `denoiser-setup/`, and on Linux `webview/` when built. `README.txt` names the web pages setup script only when
+   `webview/` is in the archive.
 5. `tools/release/package-check.py` checks the export folder and the archive (below). If the check fails, nothing
    is published.
 6. `tools/release/publish.sh <dist dir>` creates the pre-release and writes the notes, which list the commits since
@@ -87,6 +93,11 @@ on anything that comes from the game data:
 It reads the file list of `MS2Godot.pck` too. With `--repo .`, every entry outside `.godot/` must be a file tracked
 in `game/`. Script entries must not be generated code. Programs and libraries must have the right format for the
 platform (PE or ELF). With `--package`, the licence files must be there.
+
+A file that is missing fails the check too (`<file>: missing`): the program, the pack, our assemblies and their
+composite image, the per-install UI code compiler with the two libraries it loads, and every file that
+`MS2Godot.deps.json` names. With `--repo .`, the pack must hold every entry that the predicted pack (below) has. The
+commit checked out must be the one the build was made from.
 
 `python3 tools/release/package-check.py --platform linux --predict --repo .` needs no engine and no export. It works out
 from the files tracked in `game/` which entries the release export puts in `MS2Godot.pck` (the preset's include and

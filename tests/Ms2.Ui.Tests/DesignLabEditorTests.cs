@@ -2,6 +2,7 @@ using System.Text;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -32,28 +33,40 @@ public class DesignLabEditorTests
         yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
+    static UgdReply List(long held, params UgdProjectInfo[] ps) => new(UgdSub.List, 0, ps, held, false, 0, 0);
+    static UgdReply Ok(short sub, long id, int version) => new(sub, 0, Array.Empty<UgdProjectInfo>(), 0, false, id, version);
+    static UgdProjectInfo Info(long id, string name, int bytes, int version = 1) => new(id, name, 3, bytes, version, 0);
+
     sealed class Rig
     {
         public readonly List<byte[]> Saved = new(), Ran = new();
         public readonly List<string> Chat = new();
-        public string Project, Kept;
+        public readonly List<string> Asked = new();
+        public bool Answer = true;
+        public LabScripts Scripts;
         public byte[] File;
         public DesignLabEditorController C;
         public UiHost H;
 
-        public Rig(string project = "Hall", string initial = "")
+        /// <summary>The room holds project 7 (<paramref name="project"/>, none when empty) with <paramref name="stored"/> as its script,
+        /// unless <paramref name="scripts"/> says otherwise.</summary>
+        public Rig(string project = "Hall", string stored = "", LabScripts scripts = null)
         {
-            Project = project;
+            Scripts = scripts ?? new LabScripts();
+            if (scripts == null && project.Length > 0)
+            {
+                Scripts.OnStored(7, 1, stored);
+                Scripts.OnReply(List(7, new UgdProjectInfo(7, project, 3, Encoding.UTF8.GetByteCount(stored), 1, 0)));
+            }
             C = new DesignLabEditorController
             {
-                Project = () => Project,
+                Scripts = Scripts,
+                Confirm = (q, answer) => { Asked.Add(q); answer(Answer); },
                 SaveScript = b => { Saved.Add(b); return true; },
                 RunScript = b => { Ran.Add(b); return true; },
                 ChooseFile = done => done(("/x/a.lua", "a.lua")),
                 ReadFile = _ => File,
                 SystemMessage = Chat.Add,
-                Initial = initial,
-                Keep = t => Kept = t,
             };
             var (packs, src) = Data();
             var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -122,14 +135,14 @@ public class DesignLabEditorTests
         rig.Type("a\rbé\r\n一");   // a, \n, b, e-acute (2), \n, a CJK sign (3)
         Assert.That(rig.C.Bytes, Is.EqualTo(9));
         Assert.That(rig.Limit, Is.EqualTo(GameMakerText.Bytes(9, 65535)));
-        Assert.That(rig.Kept, Is.EqualTo("a\nbé\n一"));
+        Assert.That(rig.Scripts.Text, Is.EqualTo("a\nbé\n一"));
     }
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
-    public void TheOpeningTextIsTheKeptOne(string set)
+    public void TheOpeningTextIsTheProjectsScript(string set)
     {
-        var rig = new Rig(initial: "x = 1");
+        var rig = new Rig(stored: "x = 1");
         Assert.That(rig.Box, Is.EqualTo("x = 1"));
         Assert.That(rig.Limit, Is.EqualTo(GameMakerText.Bytes(5, 65535)));
     }
@@ -222,13 +235,126 @@ public class DesignLabEditorTests
         Assert.That(rig.C.Errors, Is.EqualTo(new[] { "script stopped: too many steps" }));
     }
 
+    // ---- each project has its own script ----
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnotherProjectsScriptIsNeitherShownNorSaved(string set)
+    {
+        var scripts = new LabScripts();
+        scripts.OnReply(List(7, Info(7, "Hall", 0), Info(8, "Cave", 12)));
+        var rig = new Rig(scripts: scripts);
+        rig.Type("hall()");
+        rig.C.OnNotice("[lab] line 1: bad");
+        scripts.OnReply(Ok(UgdSub.Load, 8, 1));   // the console loads the other one while the editor is open
+        Assert.That(rig.Box, Is.Empty);
+        Assert.That(rig.Kids().Any(k => k.Class.Name == "flash.text.TextField" && rig.Text(k) == GameMakerText.EditorTitle("Cave")), "title");
+        Assert.That(rig.C.Errors, Is.Empty, "the errors were the other script's");
+        Assert.That(rig.ErrorBox, Is.EqualTo(GameMakerText.EditorUnknown(12)));
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved, Is.Empty, "nothing typed: nothing sent");
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.EditorNothingChanged }));
+        scripts.OnReply(Ok(UgdSub.Load, 7, 1));
+        Assert.That(rig.Box, Is.EqualTo("hall()"), "the unsaved text waited for its project");
+        Assert.That(rig.Limit, Is.EqualTo(GameMakerText.Bytes(6, 65535)));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AScriptTheClientDoesNotHoldIsReplacedOnlyAfterAQuestion(string set)
+    {
+        var scripts = new LabScripts();
+        scripts.OnReply(List(7, Info(7, "Hall", 12)));
+        var rig = new Rig(scripts: scripts) { Answer = false };
+        Assert.That(rig.ErrorBox, Is.EqualTo(GameMakerText.EditorUnknown(12)));
+        rig.Type("x");
+        rig.Type("");
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved, Is.Empty, "an empty box never goes over it");
+        Assert.That(rig.Asked, Is.Empty);
+        rig.Type("new()");
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { GameMakerText.ReplaceUnknownAsk(12) }));
+        Assert.That(rig.Saved, Is.Empty);
+        rig.Answer = true;
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved.Single(), Is.EqualTo("new()"u8.ToArray()));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheAnswerToTheQuestionCountsForItsProjectOnly(string set)
+    {
+        var scripts = new LabScripts();
+        scripts.OnReply(List(7, Info(7, "Hall", 12), Info(8, "Cave", 12)));
+        var rig = new Rig(scripts: scripts);
+        Action<bool> late = null;
+        rig.C.Confirm = (_, a) => late = a;
+        rig.Type("new()");
+        rig.Click(rig.H.Child("m_send"));
+        scripts.OnReply(Ok(UgdSub.Load, 8, 1));
+        late(true);
+        Assert.That(rig.Saved, Is.Empty);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheServersScriptFillsTheBoxAndAnEmptySaveOverItAsks(string set)
+    {
+        var scripts = new LabScripts();
+        scripts.OnReply(List(7, Info(7, "Hall", 5)));
+        var rig = new Rig(scripts: scripts) { Answer = false };
+        scripts.OnStored(7, 1, "a\r\nb");
+        Assert.That(rig.Box.Replace('\r', '\n'), Is.EqualTo("a\nb"));
+        Assert.That(rig.ErrorBox, Is.EqualTo(GameMakerText.NoErrors));
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved, Is.Empty, "unchanged");
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.EditorNothingChanged }));
+        rig.Type("");
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { GameMakerText.EraseAsk }));
+        Assert.That(rig.Saved, Is.Empty);
+        rig.Answer = true;
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved.Single(), Is.Empty);
+    }
+
+    /// <summary>A sign the text field may read back differently is not a change: saving nothing sends nothing, and a run sends the script itself.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AScriptIsNotChangedByBeingShown(string set)
+    {
+        string text = "a\tb\n\u0001\u00a0c\n\nd  \n";
+        var rig = new Rig(stored: text);
+        rig.Click(rig.H.Child("m_send"));
+        Assert.That(rig.Saved, Is.Empty);
+        Assert.That(rig.Scripts.Unsaved, Is.False);
+        rig.Click(rig.Button(GameMakerText.Run));
+        Assert.That(rig.Ran.Single(), Is.EqualTo(Encoding.UTF8.GetBytes(text)));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AClosedEditorNoLongerFollowsTheStore(string set)
+    {
+        var scripts = new LabScripts();
+        scripts.OnReply(List(7, Info(7, "Hall", 0), Info(8, "Cave", 0)));
+        var rig = new Rig(scripts: scripts);
+        rig.Type("hall()");
+        rig.H.Unload();
+        scripts.OnReply(Ok(UgdSub.Load, 8, 1));
+        Assert.That(scripts.Text, Is.Empty);
+        scripts.OnReply(Ok(UgdSub.Load, 7, 1));
+        Assert.That(scripts.Text, Is.EqualTo("hall()"), "it waits for the next open");
+    }
+
     /// <summary>Steady frames with the dialog open: the controller has no frame work of its own (it acts on clicks, typing and
     /// answers), so a frame allocates only what the movie's own frame does; the CLIK tween ticker's 72 bytes are the most.</summary>
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void AnOpenDialogsSteadyFrameAllocatesNothingOfOurs(string set)
     {
-        var rig = new Rig(initial: "x = 1\ny = 2");
+        var rig = new Rig(stored: "x = 1\ny = 2");
         rig.C.OnNotice("[lab] line 1: bad");
         var p = rig.H.Player;
         for (int i = 0; i < 60; i++) p.Tick();

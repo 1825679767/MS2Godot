@@ -669,8 +669,7 @@ public sealed class ModelBuilder
             }
             // the traced sun leaves out a character's own light (its camera-locked key, in character_lit's traced emission)
             if (PathTracer.Active && LightForm(m) == 0) mi.Layers |= Field.KeyLitLayer;
-            AddGlowTwin(mi, m, skin);
-            Attached(mi, m, skel, b => b, this);
+            Attached(mi, m, skel, b => b, this, AddGlowTwin(mi, m, skin));
         }
 
         var player = new AnimationPlayer { Name = "AnimationPlayer" };
@@ -1096,34 +1095,69 @@ public sealed class ModelBuilder
         return new Aabb(c - new Vector3(e, e, e), new Vector3(2 * e, 2 * e, 2 * e));
     }
 
-    /// <summary>A mesh with a glow map also joins the glow pass: a twin on the glow layer sharing its mesh, parent and skin.</summary>
-    public void AddGlowTwin(MeshInstance3D mi, ModelMesh m, Skin skin, float frozenAt = -1f)
+    /// <summary>The glow material of each worn item mesh (<see cref="AddGlowTwin"/>, a child twin), one for every wearer and
+    /// put-on: read only, a writer puts its own copy on the twin (Net.ChaosLayers, NodeFade). It goes with the mesh, as
+    /// <see cref="casterMaterials"/>.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, ShaderMaterial> wornGlowMaterials = new();
+
+    /// <summary>
+    /// A mesh with a glow map also joins the glow pass: a twin on the glow layer sharing its mesh, parent and skin; null when
+    /// the glow pass leaves the mesh out. With <paramref name="child"/> the twin is a child of the mesh at identity, so it moves,
+    /// hides and frees with it (a worn item's mesh, which the wearer's look moves, hides and swaps one by one; as
+    /// Net.ChaosGlowSource's twin). <see cref="GlowTwinOf"/> finds either.
+    /// </summary>
+    public MeshInstance3D AddGlowTwin(MeshInstance3D mi, ModelMesh m, Skin skin, float frozenAt = -1f, bool child = false)
     {
-        if (!GlowPass.Wanted) return;
+        if (!GlowPass.Wanted) return null;
         Material gm;
-        if (buildGlowMats != null && frozenAt < 0f)
-        {
-            if (!buildGlowMats.TryGetValue(m, out gm))
-            {
-                bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
-                bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-                buildGlowMats[m] = gm = GlowMaterial(m, uv2, frozenAt, field);
-            }
-        }
-        else
+        Material Made()
         {
             bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
             bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-            gm = GlowMaterial(m, uv2, frozenAt, field);
+            return GlowMaterial(m, uv2, frozenAt, field);
         }
-        if (gm == null) return;
-        var g = new MeshInstance3D { Name = mi.Name + GlowSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm, Transform = mi.Transform, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        mi.GetParent().AddChild(g);
-        if (skin != null) { g.Skin = skin; g.Skeleton = ".."; }
+        if (frozenAt >= 0f) gm = Made();
+        else if (child && mi.Mesh is { } drawn && HasGlowTwin(m))
+        {
+            if (!wornGlowMaterials.TryGetValue(drawn, out var worn) && Made() is ShaderMaterial made) wornGlowMaterials.Add(drawn, worn = made);
+            gm = worn;
+        }
+        else if (buildGlowMats == null) gm = Made();
+        else if (!buildGlowMats.TryGetValue(m, out gm)) buildGlowMats[m] = gm = Made();
+        if (gm == null) return null;
+        var g = new MeshInstance3D { Name = mi.Name + GlowSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm,
+            Transform = child ? Transform3D.Identity : mi.Transform, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        if (child) mi.AddChild(g);
+        else mi.GetParent().AddChild(g);
+        if (skin != null) { g.Skin = skin; g.Skeleton = child ? "../.." : ".."; }
+        return g;
     }
 
-    /// <summary>The name suffix of a mesh's glow pass twin, a sibling of the mesh.</summary>
+    /// <summary>The name suffix of a mesh's glow pass twin, a sibling of the mesh (a worn item's: a child, AddGlowTwin).</summary>
     internal const string GlowSuffix = "_glow";
+    /// <summary>The name suffix of a blended mesh's shadow caster twin, a child of the mesh (<see cref="Attached"/>).</summary>
+    internal const string ShadowSuffix = "_shadow";
+
+    /// <summary>The glow pass twin <see cref="AddGlowTwin"/> made for <paramref name="mi"/>, its sibling or its child; null
+    /// when it has none. Only a node of the glow layer is one: a file may name a colour mesh as the twin. Its name and path wrappers are disposed here (a caller may run per layer change).</summary>
+    public static MeshInstance3D GlowTwinOf(MeshInstance3D mi)
+    {
+        using var name = mi.Name;
+        using var path = new NodePath(name + GlowSuffix);
+        return Twin(mi.GetParent()) ?? Twin(mi);
+        MeshInstance3D Twin(Node at) => at?.GetNodeOrNull<MeshInstance3D>(path) is { } t && t.Layers == GlowPass.Bit ? t : null;
+    }
+
+    /// <summary>Draws <paramref name="mi"/> with <paramref name="mesh"/> (a morph's drawn copy), and its twins with it: the glow
+    /// pass twin (<see cref="GlowTwinOf"/>) and the shadow caster child (<see cref="Attached"/>) share the mesh.</summary>
+    public static void SetDrawnMesh(MeshInstance3D mi, Mesh mesh)
+    {
+        mi.Mesh = mesh;
+        if (GlowTwinOf(mi) is { } glow) glow.Mesh = mesh;
+        using var name = mi.Name;
+        using var path = new NodePath(name + ShadowSuffix);
+        if (mi.GetNodeOrNull<MeshInstance3D>(path) is { } caster) caster.Mesh = mesh;
+    }
 
     static string glowCode;
     static readonly Dictionary<string, Shader> glowShaders = new();
@@ -2182,7 +2216,8 @@ public sealed class ModelBuilder
     /// </summary>
     /// <param name="skelBone">the skeleton's bone index for a bone index of the mesh's model</param>
     /// <param name="builder">makes a chaos light layer's glow pass twin (none: the mesh gets none)</param>
-    public static void Attached(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, System.Func<int, int> skelBone, ModelBuilder builder = null)
+    /// <param name="glow">the mesh's glow pass twin (<see cref="AddGlowTwin"/>), null when it has none</param>
+    public static void Attached(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, System.Func<int, int> skelBone, ModelBuilder builder = null, MeshInstance3D glow = null)
     {
         if (m.Blend != BlendForm.Opaque && !ShadowCullingKeeps(m)) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         else if (m.Blend != BlendForm.Opaque && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off
@@ -2202,7 +2237,7 @@ public sealed class ModelBuilder
                 casterMaterials.Add(mesh, caster);
             }
             mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            var t = new MeshInstance3D { Name = mi.Name + "_shadow", Mesh = mesh, MaterialOverride = caster, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly };
+            var t = new MeshInstance3D { Name = mi.Name + ShadowSuffix, Mesh = mesh, MaterialOverride = caster, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly };
             mi.AddChild(t);
             if (mi.Skin != null) { t.Skin = mi.Skin; t.Skeleton = "../.."; }
         }
@@ -2214,7 +2249,7 @@ public sealed class ModelBuilder
             if (m.HasSeqUv)
             {
                 WantSeqUvForm(drawn.Shader);
-                if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix)?.MaterialOverride is ShaderMaterial gm)
+                if (glow?.MaterialOverride is ShaderMaterial gm)
                     WantSeqUvForm(gm.Shader);
             }
         }
@@ -2233,10 +2268,10 @@ public sealed class ModelBuilder
             if (m.Diffuse == null) mi.SetMeta(NodeFade.Inherit, true);
             // its glow twin: the glow pass reads the same NiMaterialProperty (MS2GlowMaterial, ms2glowmaterial.cpp:30-108),
             // so it fades with the mesh in its blended form
-            if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix) is { } twin && twin.MaterialOverride is ShaderMaterial gm
+            if (glow?.MaterialOverride is ShaderMaterial gm
                 && GlowFadeForm(gm.Shader, m.ZWrite) is { } glowFade)
             {
-                NodeFade.LinkGlow(mi, twin, m.ZWrite);
+                NodeFade.LinkGlow(mi, glow, m.ZWrite);
                 WantGlowFadeForm(glowFade);
                 // a KF texture transform's SEQ_UV form (ActorSeqEffects) fades in the SEQ_UV fade form
                 if (m.HasSeqUv) WantGlowFadeForm(GlowFadeForm(SeqUvForm(gm.Shader), m.ZWrite));
@@ -2251,7 +2286,7 @@ public sealed class ModelBuilder
         if (Net.ChaosLightEffect.TakesLayer(m) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial chaos && IsCharacterShader(chaos.Shader))
         {
             mi.SetMeta(Net.ChaosLayers.Meta, true);
-            if (builder != null && GlowPass.Wanted && mi.GetParent()?.GetNodeOrNull(mi.Name + "_glow") == null)
+            if (builder != null && GlowPass.Wanted && glow == null)
             {
                 mi.SetMeta(Net.ChaosLayers.GlowSource, new Net.ChaosGlowSource(builder, m));
                 // the twin it makes fades with the mesh (NodeFade.LinkGlow): the fade form of its chaos glow material's shader

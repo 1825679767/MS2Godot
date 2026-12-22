@@ -341,6 +341,39 @@ public class UgcCubePaletteDialogTests
         Assert.That(r.Sent.Single(), Is.EqualTo(new FurnishingDestroyRequest(0x55)));
     }
 
+    /// <summary>The box names one stack: a selection that changes under it, or a list that loses the stack, never destroys another.
+    /// (The client reads the selection again at the answer, FUN_140eec330; ours deliberately does not.)</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheDestroyBoxDestroysTheStackItNamedAndNoOther(string set)
+    {
+        var r = Open();
+        var c = r.C;
+        c.Tick();
+        var ids = c.Holder.Cubes.Select(x => x.ItemId).Distinct().Take(2).ToArray();
+        foreach (var (id, uid) in new[] { (ids[0], 0x55L), (ids[1], 0x56L) })
+            r.Ctx.Stock.Apply(new FurnishingStorage(3, 1, id, uid, 1, 0, new EquipItem { Id = id, Uid = uid, Rarity = 1, Amount = 2 }, 0));
+        c.Refresh(7);
+        c.Tick();
+        Assert.That(c.Holder.FindByInstanceId(0x55), Is.Not.Null);
+        Assert.That(c.Holder.FindByInstanceId(0x56), Is.Not.Null);
+        c.Holder.SelectByInstanceId(0x55);
+        c.OnDestroyCubeItem();
+        c.Holder.SelectByInstanceId(0x56);
+        Assert.That(c.Holder.SelectedInfo?.InstanceId, Is.EqualTo(0x56L));
+        r.Sent.Clear();
+        r.Boxes[0].Callback(0, r.Boxes[0]);
+        Assert.That(r.Sent.Single(), Is.EqualTo(new FurnishingDestroyRequest(0x55)), "the named stack");
+
+        c.Holder.SelectByInstanceId(0x55);
+        c.OnDestroyCubeItem();
+        r.Ctx.Stock.Apply(new FurnishingStorage(4, 1, ids[0], 0x55, 1, 0, null, 0));   // the stack went while the box was open
+        c.Holder.SelectByInstanceId(0x56);
+        r.Sent.Clear();
+        r.Boxes[1].Callback(0, r.Boxes[1]);
+        Assert.That(r.Sent, Is.Empty, "the named stack is gone");
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheHotKeysToggleTheConstructHelpStepTheSelectionAndPickAPageRow(string set)

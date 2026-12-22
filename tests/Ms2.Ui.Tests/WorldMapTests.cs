@@ -294,6 +294,51 @@ public partial class WorldMapTests
         Assert.That(StringsOf(c.TileObject(tria), "partyChannel"), Is.Empty);
     }
 
+    /// <summary>Streamer mode: the tiles carry labels for the player, the party members and the friends, and no channel of theirs; a
+    /// toggle with the map open gives the same entries under the other names.</summary>
+    [Test]
+    [GameData]
+    public void StreamerModeHidesTheNamesAndChannelsOnTheTiles()
+    {
+        bool on = true;
+        var model = NewModel();
+        model.StreamerMode = () => on;
+        var (_, c, rt) = Load(model);
+        var tria = table.FindTile(Tria);
+        var book = new BuddyBook();
+        book.Add(new BuddyInfo { Id = 1, CharacterId = 51, Name = "Bravo", MapId = (int)Tria, Channel = 5, Online = true });
+        c.HasPlayer = () => true;
+        c.SelfCharacterId = () => 1;
+        c.CurrentChannel = () => 3;
+        c.Party = PartyBookOf((Member(1, "Tester", (int)Tria, 3), false), (Member(2, "Alpha", (int)Tria, 3), false));
+        c.Buddies = book;
+        c.OnIconPacket();
+        var tools = Common();
+        string[] All()
+        {
+            var o = c.TileObject(tria);
+            return new[] { "party", "partyChannel", "buddy", "buddyChannel" }.SelectMany(k => StringsOf(o, k)).Append((string)o["mypc"]).ToArray();
+        }
+        var hidden = All();
+        string noChannel = Fill(tools("s_worldmap_tooltip_channel_disabled"), "?");
+        Assert.That(hidden, Has.Length.EqualTo(5));
+        Assert.That(hidden.Where(t => t.Contains("Alpha") || t.Contains("Bravo") || t.Contains("Tester")), Is.Empty);
+        Assert.That((hidden[1], hidden[3]), Is.EqualTo((noChannel, noChannel)));
+        Assert.That(hidden[4], Is.EqualTo(Fill(tools("s_worldmap_tooltip_myname"), Ms2.Formats.Options.StreamerMode.NeutralSelfLabel)));
+        on = false;
+        c.OnStreamerModeChanged();
+        Assert.That(All(), Is.EqualTo(new[]
+        {
+            Fill(tools("s_worldmap_tooltip_party"), "Alpha"), Fill(tools("s_worldmap_tooltip_channel_enabled"), 3),
+            Fill(tools("s_worldmap_tooltip_friend"), "Bravo"), Fill(tools("s_worldmap_tooltip_channel_disabled"), 5),
+            Fill(tools("s_worldmap_tooltip_myname"), "Tester"),
+        }));
+        on = true;
+        c.OnStreamerModeChanged();
+        Assert.That(All(), Is.EqualTo(hidden));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void OnlineFriendsOutsideTheDungeonAndPartyShowOnTheirTilesWithTheirChannel()

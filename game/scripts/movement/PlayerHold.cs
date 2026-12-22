@@ -59,6 +59,7 @@ public partial class Player
     {
         if (DeadFlag) return;                               // PC::vfunc_124 (pc.cpp:1199): only Dead / Revival
         if (RideeRefuses(0x20)) return;                     // riding: the ridee has no StateHold (pcbase.cpp:1107-1110)
+        CancelSkillSequence();                              // the vfunc_59 leaves StateSkill (State::vfunc_5): the own cast ends
         holdTargetId = targetId;
         holdNode = node ?? "";
         Enter(MoveState.Hold);

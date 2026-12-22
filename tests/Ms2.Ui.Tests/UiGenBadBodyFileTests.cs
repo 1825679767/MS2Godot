@@ -41,4 +41,25 @@ public class UiGenBadBodyFileTests
         }
         finally { UiGenerator.BodyFileEdit = null; }
     }
+
+    /// <summary>A build stopped by an exception (a full disk, no memory) leaves nothing in the player's folder.</summary>
+    [Test]
+    [GameData]
+    public void ABuildThatThrowsLeavesNoFile()
+    {
+        var dir = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"uigen-{Guid.NewGuid():N}");
+        try
+        {
+            bool open = false;
+            Assert.Throws<IOException>(() => UiGenerator.Build(DataSets.Dir(), Path.Combine(dir, UiGenerator.DllName), progress: (phase, _) =>
+            {
+                if (!phase.StartsWith("Translating", StringComparison.Ordinal)) return;
+                open = Directory.GetFiles(dir).Length == 1;
+                throw new IOException("the disk is full");
+            }));
+            Assert.That(open, Is.True, "the build was writing its file");
+            Assert.That(Directory.GetFileSystemEntries(dir), Is.Empty);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
 }

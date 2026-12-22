@@ -452,6 +452,11 @@ public partial class ExperimentalOptionsDriver : Node
 
     async System.Threading.Tasks.Task Close(string where, FrontEndOptions o)
     {
+        if (MessageBoxLayer.Instance?.Shown == true)   // the notice OK raises for a row that waits for a restart or the next map
+        {
+            Key(Godot.Key.Escape);
+            if (!await Until(() => MessageBoxLayer.Instance?.Shown != true, 60)) Fail($"{where}: Escape did not close the notice");
+        }
         Key(Godot.Key.Escape);
         await Frames(10);
         if (o.IsOpen && MessageBoxLayer.Instance?.Shown == true) Key(Godot.Key.Escape);   // the modified box: cancel
@@ -771,11 +776,12 @@ public partial class ExperimentalOptionsDriver : Node
                 {
                     ("tooltip_delay", "m_tooltipDelay", "tab_interface_tooltip_delay.png"),
                     ("pad_dead_zone", "m_padDeadZone", "tab_camera_controller.png"),
+                    ("chat_web_links", "m_chatWebLinks", "tab_chat_web_links.png"),
                 })
                 {
                     if (shotDir == null || nav.Tab != ExperimentalOptionPage.TabOf(key) || !slice.Has(key)) continue;
                     double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", control, -1), "y"));
-                    double at = bottom * System.Math.Clamp((rowY - 300) / (tabH - 524), 0, 1);
+                    double at = bottom * System.Math.Clamp((rowY - 300) / System.Math.Max(1, tabH - 524), 0, 1);
                     GD.Print($"experimental options: {key} row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
                     h.Set(sb, "position", at);
                     await Frames(5);

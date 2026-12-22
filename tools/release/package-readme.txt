@@ -22,10 +22,6 @@ denoiser for path tracing on your own machine. NVIDIA's SDK is not part of this 
 licence and downloads the SDK only after you accept it. Run denoiser-setup/setup-denoiser.sh (Linux) or
 denoiser-setup\setup-denoiser.ps1 (Windows PowerShell). More: docs/dlss-ray-reconstruction.md in the source.
 
-Optional, Linux only: the game's web pages (the web browser, notice and visitors book windows) open in your system
-browser. To show them inside the game, run webview/setup-webview.sh: it downloads the Chromium Embedded Framework
-(about 330 MB, checked against a pinned SHA-256) into the game's user folder. It needs a system that lets programs
-make user namespaces (Chromium's sandbox); the pages never run without the sandbox. webview/setup-webview.sh
---uninstall removes it again.
+@WEBVIEW@
 
 Licences: LICENSE.txt (MS2Godot, AGPL-3.0) and THIRD-PARTY-NOTICES.txt.

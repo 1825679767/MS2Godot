@@ -6,15 +6,15 @@
 # <engine dir> is what engine/fetch.sh unpacked (editor, release template, GodotSharp, ._sc_). The export preset of the
 # platform gets the release template for the run (game/export_presets.cfg is put back afterwards), the editor imports
 # the project and exports the release build into <out dir>, which must be empty or missing. The logs (Godot's, and the
-# MSBuild log of the C# publish) go to <log dir> (default: <out dir>.logs). Fails when the C# build failed, when the
-# executable is missing, or when the publish did not name the GC asked for (Satori unless MS2_GC=stock; docs/satori-gc.md).
+# MSBuild log of the C# publish) go to <log dir> (default: <out dir>.logs). Fails when the import or the C# build failed, when
+# the executable is missing, or when the publish did not name the GC asked for (Satori unless MS2_GC=stock; docs/satori-gc.md).
 # Run the Windows export on Windows (Git Bash): the per-install UI code compiler the export ships (crossgen2/) is the
 # one of the machine that exports.
 #
 # Android (a pilot, not a release): <engine dir> holds the Linux editor and the Android .NET templates built from the patched
 # engine (android_debug.apk, android_release.apk: scons platform=android module_mono_enabled=yes for arm64 and x86_64, then
 # gradle generateGodotMonoTemplates); its editor_data/editor_settings-4.8.tres names the Android SDK, the JDK 17 and the debug
-# keystore. MS2_ANDROID_MODE=debug (default) signs with the debug keystore and keeps the test hooks; release needs the
+# keystore. The preset is tools/release/android-preset.cfg, added for the run. MS2_ANDROID_MODE=debug (default) signs with the debug keystore and keeps the test hooks; release needs the
 # GODOT_ANDROID_KEYSTORE_RELEASE_* variables. The game data is never in the APK (Settings.cs: the app's external files folder).
 #
 # Environment: MS2_GC, MS2_SATORI_DIR (the Satori files, engine/satori/fetch.sh), passed on to the publish; MS2_ANDROID_MODE.
@@ -53,6 +53,8 @@ restore() {
 trap restore EXIT
 # Python: python3, or python where only that answers (the Windows runner)
 py=python3; "$py" -c '' 2> /dev/null || py=python
+# the Android preset is not in the shared list: there it turns off the editor's Export All for everyone without the Android SDK
+[ "$platform" != android ] || { echo; grep -v '^;' "$root/tools/release/android-preset.cfg"; } >> "$presets" || exit 2
 "$py" -I - "$presets" "[$section.options]" "$(native "$eng/$template")" <<'PY' || exit 2
 import re, sys
 path, head, tp = sys.argv[1:4]
@@ -68,7 +70,10 @@ PY
 godot=("$eng/$editor" --headless --path "$(native "$root/game")")
 echo "export.sh: importing the project"
 "${godot[@]}" --log-file "$(native "$logs/import.log")" --import > "$logs/import.out" 2>&1
-echo "export.sh: import rc $?"
+rc=$?
+echo "export.sh: import rc $rc"
+# an export after a failed import leaves out what was not imported, and can still exit 0
+[ "$rc" = 0 ] || { echo "export.sh: import failed (rc $rc; $logs/import.out)" >&2; tail -n 30 "$logs/import.out" >&2; exit 1; }
 echo "export.sh: exporting $preset ($mode) to $out"
 "${godot[@]}" --log-file "$(native "$logs/export.log")" --export-$mode "$preset" "$(native "$out/$exe")" > "$logs/export.out" 2>&1
 rc=$?

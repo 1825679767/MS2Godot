@@ -26,7 +26,13 @@ public static class UpdateCheck
     public const string CacheFileName = "update_check.json";
     public const long CacheTtlSeconds = 24 * 60 * 60;
     public const long CommitTimestampSlackSeconds = 60;
+    /// <summary>The cap of one page of the feed (<see cref="ReleasesPerPage"/> releases with their notes).</summary>
     public const int MaxResponseBytes = 256 * 1024;
+    /// <summary>The releases asked for per request (a page can hold fewer; the feed ends at an empty one).</summary>
+    public const int ReleasesPerPage = 10;
+    /// <summary>The most pages one check reads. The first page has a client release unless the engine and runtime releases
+    /// after it fill the page, so a check is one request but for those.</summary>
+    public const int MaxPages = 10;
 
     static readonly Regex ReadmeReleasesRegex = new(
         @"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases\b",
@@ -55,7 +61,11 @@ public static class UpdateCheck
 
     /// <summary>GitHub REST API releases endpoint for <paramref name="repoSlug"/> (<c>owner/repo</c>).</summary>
     public static string ReleasesApiUrl(string repoSlug) =>
-        IsValidRepoSlug(repoSlug) ? $"https://api.github.com/repos/{repoSlug}/releases?per_page=10" : null;
+        IsValidRepoSlug(repoSlug) ? $"https://api.github.com/repos/{repoSlug}/releases?per_page={ReleasesPerPage}" : null;
+
+    /// <summary>Page <paramref name="page"/> (from 1) of <paramref name="feedUrl"/>; the first is the URL as it is.</summary>
+    static string PageUrl(string feedUrl, int page) =>
+        page <= 1 ? feedUrl : feedUrl + (feedUrl.Contains('?') ? "&" : "?") + "page=" + page.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Returns true when no fresh cache entry exists within the 24-hour window.</summary>
     public static bool ShouldFetch(UpdateCache? cache, long nowUnix)
@@ -69,8 +79,13 @@ public static class UpdateCheck
     /// Parses a GitHub releases API JSON array (or single release object) and selects the newest non-draft client
     /// release (ignoring <c>engine-*</c> and <c>satori-*</c> tags). Returns null on malformed JSON or no matching release.
     /// </summary>
-    public static UpdateNotice? ParseLatestClientRelease(string json, string repoSlug = null)
+    public static UpdateNotice? ParseLatestClientRelease(string json, string repoSlug = null) => ParsePage(json, repoSlug, out _);
+
+    /// <summary><see cref="ParseLatestClientRelease"/> of one page of the feed, with how many releases of any kind it lists
+    /// (0 for anything but a JSON array).</summary>
+    static UpdateNotice? ParsePage(string json, string repoSlug, out int releases)
     {
+        releases = 0;
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
@@ -81,6 +96,7 @@ public static class UpdateCheck
 
             if (root.ValueKind == JsonValueKind.Array)
             {
+                releases = root.GetArrayLength();
                 foreach (var el in root.EnumerateArray())
                     Consider(el, repoSlug, ref best, ref bestTime);
             }
@@ -290,9 +306,11 @@ public static class UpdateCheck
     }
 
     /// <summary>
-    /// Performs a single plain GET request to <paramref name="feedUrl"/> with generic <see cref="UserAgent"/> and no
-    /// telemetry or user data. Enforces <see cref="IsSafeFeedUrl"/> and caps response reads at <see cref="MaxResponseBytes"/>.
-    /// Returns null silently on offline, timeout, rate limit (403/429), oversized body, or invalid JSON.
+    /// Reads <paramref name="feedUrl"/> with plain GET requests, generic <see cref="UserAgent"/> and no telemetry or user
+    /// data, page after page (newest first) until one lists a client release, the feed ends or <see cref="MaxPages"/> were
+    /// read: engine and runtime releases share the feed and can fill its first page. Enforces <see cref="IsSafeFeedUrl"/>
+    /// and caps each page at <see cref="MaxResponseBytes"/>. Returns null silently on offline, timeout, rate limit
+    /// (403/429), oversized body, or invalid JSON.
     /// </summary>
     public static async Task<(UpdateNotice? Latest, bool RateLimitedOrOk)> FetchAsync(
         string feedUrl,
@@ -304,17 +322,22 @@ public static class UpdateCheck
         if (!IsSafeFeedUrl(feedUrl, repoSlug, allowLoopbackTestOverride) || client == null) return (null, false);
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, feedUrl);
-            req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-            req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
-            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            int code = (int)resp.StatusCode;
-            if (code == 403 || code == 429) return (null, true);   // rate-limited: silent, do not retry today
-            if (!resp.IsSuccessStatusCode) return (null, false);
-            if (resp.Content.Headers.ContentLength is long cl && cl > MaxResponseBytes) return (null, false);
-            string body = await ReadBoundedStringAsync(resp.Content, MaxResponseBytes, ct).ConfigureAwait(false);
-            if (body == null) return (null, false);
-            return (ParseLatestClientRelease(body, repoSlug), true);
+            for (int page = 1; page <= MaxPages; page++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, PageUrl(feedUrl, page));
+                req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                int code = (int)resp.StatusCode;
+                if (code == 403 || code == 429) return (null, true);   // rate-limited: silent, do not retry today
+                if (!resp.IsSuccessStatusCode) return (null, false);
+                if (resp.Content.Headers.ContentLength is long cl && cl > MaxResponseBytes) return (null, false);
+                string body = await ReadBoundedStringAsync(resp.Content, MaxResponseBytes, ct).ConfigureAwait(false);
+                if (body == null) return (null, false);
+                if (ParsePage(body, repoSlug, out int releases) is { } found) return (found, true);
+                if (releases == 0) break;   // past the feed's last page
+            }
+            return (null, true);
         }
         catch
         {
