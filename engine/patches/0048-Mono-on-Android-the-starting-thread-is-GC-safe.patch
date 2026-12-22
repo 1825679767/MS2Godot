@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 10:45:00 -0600
+Subject: [PATCH] Mono on Android: the thread that starts .NET is not left in managed state
+
+A garbage collection of Mono waits until every thread marked as running managed
+code has stopped at a safe point. Mono leaves the thread that starts the runtime
+marked so, also after the call that started it has returned to the engine. That
+is the engine's main thread. When it slept in engine code until the render thread
+was done, and the render thread started or met a collection meanwhile, each waited
+for the other and the game stood still for good.
+
+The main thread now enters the GC safe region when the start of .NET is over, as
+Mono does by itself for every thread that attaches later. Calls into C# leave and
+enter the region on their own. Only the Android build has the call; .NET on the
+desktop is CoreCLR and has neither the function nor the problem.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ modules/mono/mono_gd/gd_mono.cpp         | 16 ++++++++++++++++
+ modules/mono/thirdparty/mono_delegates.h |  2 ++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/modules/mono/mono_gd/gd_mono.cpp b/modules/mono/mono_gd/gd_mono.cpp
+index 1c83e89..442c80a 100644
+--- a/modules/mono/mono_gd/gd_mono.cpp
++++ b/modules/mono/mono_gd/gd_mono.cpp
+@@ -84,6 +84,7 @@ mono_assembly_name_get_name_fn mono_assembly_name_get_name = nullptr;
+ mono_assembly_name_get_culture_fn mono_assembly_name_get_culture = nullptr;
+ mono_image_open_from_data_with_name_fn mono_image_open_from_data_with_name = nullptr;
+ mono_assembly_load_from_full_fn mono_assembly_load_from_full = nullptr;
++mono_threads_enter_gc_safe_region_unbalanced_fn mono_threads_enter_gc_safe_region_unbalanced = nullptr;
+ #endif
+ #endif
+ 
+@@ -354,6 +355,10 @@ bool load_coreclr(void *&r_coreclr_dll_handle) {
+ 	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_assembly_load_from_full", symbol);
+ 	ERR_FAIL_COND_V(err != OK, false);
+ 	mono_assembly_load_from_full = (mono_assembly_load_from_full_fn)symbol;
++
++	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_threads_enter_gc_safe_region_unbalanced", symbol);
++	ERR_FAIL_COND_V(err != OK, false);
++	mono_threads_enter_gc_safe_region_unbalanced = (mono_threads_enter_gc_safe_region_unbalanced_fn)symbol;
+ #endif
+ 
+ 	return (coreclr_initialize &&
+@@ -604,6 +609,17 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
+ 			(void **)&godot_plugins_initialize);
+ 	ERR_FAIL_NULL_V_MSG(godot_plugins_initialize, nullptr, ".NET: Failed to get GodotPlugins initialization function pointer");
+ 
++#ifdef ANDROID_ENABLED
++	// Mono leaves the thread that starts it marked as running managed code. A garbage collection waits for every such
++	// thread, also while this one sleeps in engine code: when it sleeps until the render thread is done, and the render
++	// thread collects or waits for a collection, neither goes on. From here on this thread runs engine code, and each call
++	// into C# marks and unmarks it by itself, as for every other thread.
++	if (mono_threads_enter_gc_safe_region_unbalanced != nullptr) {
++		void *stackdata = nullptr;
++		mono_threads_enter_gc_safe_region_unbalanced(&stackdata);
++	}
++#endif
++
+ 	return godot_plugins_initialize;
+ }
+ #endif
+diff --git a/modules/mono/thirdparty/mono_delegates.h b/modules/mono/thirdparty/mono_delegates.h
+index 034a6f2..078bbc6 100644
+--- a/modules/mono/thirdparty/mono_delegates.h
++++ b/modules/mono/thirdparty/mono_delegates.h
+@@ -35,4 +35,6 @@ typedef MonoAssembly *(*mono_assembly_load_from_full_fn)(
+ 		/*out*/ MonoImageOpenStatus *status,
+ 		mono_bool refonly);
+ 
++typedef void *(*mono_threads_enter_gc_safe_region_unbalanced_fn)(void **stackdata);
++
+ #endif // _MONO_DELEGATES_H_

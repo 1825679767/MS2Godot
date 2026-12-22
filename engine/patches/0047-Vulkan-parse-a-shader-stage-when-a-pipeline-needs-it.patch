@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 08:47:04 -0600
+Subject: [PATCH] Vulkan: parse a shader stage when a pipeline needs it
+
+The driver parsed every stage of every shader with specialization constants with
+re-spirv when the shader was loaded, and kept the result until the shader's
+modules went. The parsed form is about ten times the size of the SPIR-V, and
+only render_pipeline_create() reads it. A game that loads some 900 shader
+variants and makes 200 pipelines held about 770 MB for them.
+
+The shader now keeps its container, whose code is compressed, and a stage is
+decoded and parsed when a pipeline with specialization constants is made. The
+last parsed stages are kept for the next pipelines: up to 64 MB, 16 MB on
+Android and iOS. The optimized code and the pipelines are the same as before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../vulkan/rendering_device_driver_vulkan.cpp | 180 ++++++++++++++----
+ .../vulkan/rendering_device_driver_vulkan.h   |  22 ++-
+ 2 files changed, 161 insertions(+), 41 deletions(-)
+
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index a7e83de..ff6be2c 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -4435,6 +4435,127 @@ static VkShaderStageFlagBits RD_STAGE_TO_VK_SHADER_STAGE_BITS[RDD::SHADER_STAGE_
+ 	VK_SHADER_STAGE_INTERSECTION_BIT_KHR,
+ };
+ 
++// What the parsed stages kept for the next pipelines may use.
++#if defined(ANDROID_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
++static constexpr uint64_t RESPV_CACHE_MAX_SIZE = 16 * 1024 * 1024;
++#else
++static constexpr uint64_t RESPV_CACHE_MAX_SIZE = 64 * 1024 * 1024;
++#endif
++
++template <typename T>
++static uint64_t _vector_size_bytes(const std::vector<T> &p_vector) {
++	return p_vector.capacity() * sizeof(T);
++}
++
++static uint64_t _respv_shader_size(const respv::Shader &p_shader) {
++	return _vector_size_bytes(p_shader.inlinedSpirvWords) + _vector_size_bytes(p_shader.instructions) + _vector_size_bytes(p_shader.instructionAdjacentListIndices) +
++			_vector_size_bytes(p_shader.instructionInDegrees) + _vector_size_bytes(p_shader.instructionOutDegrees) + _vector_size_bytes(p_shader.instructionOrder) +
++			_vector_size_bytes(p_shader.blocks) + _vector_size_bytes(p_shader.blockPreOrderIndices) + _vector_size_bytes(p_shader.blockPostOrderIndices) +
++			_vector_size_bytes(p_shader.functions) + _vector_size_bytes(p_shader.variableOrder) + _vector_size_bytes(p_shader.results) +
++			_vector_size_bytes(p_shader.specializations) + _vector_size_bytes(p_shader.decorations) + _vector_size_bytes(p_shader.phis) +
++			_vector_size_bytes(p_shader.loopHeaders) + _vector_size_bytes(p_shader.listNodes);
++}
++
++bool RenderingDeviceDriverVulkan::_shader_stage_decode(const RenderingShaderContainer *p_shader_container, uint32_t p_stage, PackedByteArray &r_decompressed_code, PackedByteArray &r_spirv, String &r_error) {
++	const RenderingShaderContainer::Shader &shader = p_shader_container->shaders[p_stage];
++	bool requires_decompression = (shader.code_decompressed_size > 0);
++	if (requires_decompression) {
++		r_decompressed_code.resize(shader.code_decompressed_size);
++		bool decompressed = p_shader_container->decompress_code(shader.code_compressed_bytes.ptr(), shader.code_compressed_bytes.size(), shader.code_compression_flags, r_decompressed_code.ptrw(), r_decompressed_code.size());
++		if (!decompressed) {
++			r_error = vformat("Failed to decompress code on shader stage %s.", String(SHADER_STAGE_NAMES[shader.shader_stage]));
++			return false;
++		}
++	}
++
++	const uint8_t *smolv_input = requires_decompression ? r_decompressed_code.ptr() : shader.code_compressed_bytes.ptr();
++	uint32_t smolv_input_size = requires_decompression ? r_decompressed_code.size() : shader.code_compressed_bytes.size();
++	if (shader.code_compression_flags & RenderingShaderContainerVulkan::COMPRESSION_FLAG_SMOLV) {
++		r_spirv.resize(smolv::GetDecodedBufferSize(smolv_input, smolv_input_size));
++		if (r_spirv.is_empty() || !smolv::Decode(smolv_input, smolv_input_size, r_spirv.ptrw(), r_spirv.size())) {
++			r_error = vformat("Malformed smolv input on shader stage %s.", String(SHADER_STAGE_NAMES[shader.shader_stage]));
++			return false;
++		}
++	} else {
++		r_spirv.resize(smolv_input_size);
++		memcpy(r_spirv.ptrw(), smolv_input, r_spirv.size());
++	}
++
++	return true;
++}
++
++// The parsed form of a stage, empty when re-spirv can't read it.
++std::shared_ptr<const respv::Shader> RenderingDeviceDriverVulkan::_respv_shader_get(const ShaderInfo *p_shader_info, uint32_t p_stage) {
++	{
++		MutexLock lock(respv_cache_mutex);
++		for (RespvCacheEntry &entry : respv_cache) {
++			if (entry.shader_info == p_shader_info && entry.stage == p_stage) {
++				entry.last_use = ++respv_cache_use;
++				return entry.shader;
++			}
++		}
++	}
++
++	std::shared_ptr<respv::Shader> parsed = std::make_shared<respv::Shader>();
++	{
++		PackedByteArray decompressed_code;
++		PackedByteArray spirv;
++		String error_text;
++		if (_shader_stage_decode(p_shader_info->respv_container.ptr(), p_stage, decompressed_code, spirv, error_text)) {
++			parsed->parse(spirv.ptr(), spirv.size(), true);
++			// The words are copied by the inlining pass; the source goes away here.
++			parsed->extSpirvWords = nullptr;
++			parsed->extSpirvWordCount = 0;
++		} else {
++			ERR_PRINT(error_text);
++		}
++	}
++#if RESPV_VERBOSE
++	if (parsed->empty()) {
++		print_line("re-spirv failed to parse the shader, skipping optimization.");
++	}
++#endif
++
++	MutexLock lock(respv_cache_mutex);
++	for (RespvCacheEntry &entry : respv_cache) {
++		if (entry.shader_info == p_shader_info && entry.stage == p_stage) {
++			entry.last_use = ++respv_cache_use;
++			return entry.shader; // Another thread was first.
++		}
++	}
++
++	RespvCacheEntry added;
++	added.shader_info = p_shader_info;
++	added.stage = p_stage;
++	added.size = _respv_shader_size(*parsed);
++	added.last_use = ++respv_cache_use;
++	added.shader = parsed;
++	respv_cache_size += added.size;
++	respv_cache.push_back(added);
++	while (respv_cache_size > RESPV_CACHE_MAX_SIZE && respv_cache.size() > 1) {
++		uint32_t oldest = 0;
++		for (uint32_t i = 1; i < respv_cache.size(); i++) {
++			if (respv_cache[i].last_use < respv_cache[oldest].last_use) {
++				oldest = i;
++			}
++		}
++		respv_cache_size -= respv_cache[oldest].size;
++		respv_cache.remove_at_unordered(oldest);
++	}
++
++	return parsed;
++}
++
++void RenderingDeviceDriverVulkan::_respv_cache_remove(const ShaderInfo *p_shader_info) {
++	MutexLock lock(respv_cache_mutex);
++	for (uint32_t i = respv_cache.size(); i > 0; i--) {
++		if (respv_cache[i - 1].shader_info == p_shader_info) {
++			respv_cache_size -= respv_cache[i - 1].size;
++			respv_cache.remove_at_unordered(i - 1);
++		}
++	}
++}
++
+ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
+ 	ShaderReflection shader_refl = p_shader_container->get_shader_reflection();
+ 	ShaderInfo shader_info;
+@@ -4530,7 +4651,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(const Re
+ 	// Modules.
+ 	VkResult res;
+ 	String error_text;
+-	Vector<uint8_t> decompressed_code;
++	PackedByteArray decompressed_code;
+ 	VkShaderModule vk_module;
+ 	PackedByteArray decoded_spirv;
+ 
+@@ -4559,53 +4680,22 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(const Re
+ #endif
+ 
+ 	if (store_respv) {
+-		shader_info.respv_stage_shaders.reserve(stage_count);
++		shader_info.respv_container = p_shader_container;
+ 	}
+ 
+ 	for (int i = 0; i < stage_count; i++) {
+-		const RenderingShaderContainer::Shader &shader = p_shader_container->shaders[i];
+-		bool requires_decompression = (shader.code_decompressed_size > 0);
+-		if (requires_decompression) {
+-			decompressed_code.resize(shader.code_decompressed_size);
+-			bool decompressed = p_shader_container->decompress_code(shader.code_compressed_bytes.ptr(), shader.code_compressed_bytes.size(), shader.code_compression_flags, decompressed_code.ptrw(), decompressed_code.size());
+-			if (!decompressed) {
+-				error_text = vformat("Failed to decompress code on shader stage %s.", String(SHADER_STAGE_NAMES[shader_refl.stages_vector[i]]));
+-				break;
+-			}
+-		}
+-
+-		const uint8_t *smolv_input = requires_decompression ? decompressed_code.ptr() : shader.code_compressed_bytes.ptr();
+-		uint32_t smolv_input_size = requires_decompression ? decompressed_code.size() : shader.code_compressed_bytes.size();
+-		if (shader.code_compression_flags & RenderingShaderContainerVulkan::COMPRESSION_FLAG_SMOLV) {
+-			decoded_spirv.resize(smolv::GetDecodedBufferSize(smolv_input, smolv_input_size));
+-			if (decoded_spirv.is_empty()) {
+-				error_text = vformat("Malformed smolv input on shader stage %s.", String(SHADER_STAGE_NAMES[shader_refl.stages_vector[i]]));
+-				break;
+-			}
+-
+-			if (!smolv::Decode(smolv_input, smolv_input_size, decoded_spirv.ptrw(), decoded_spirv.size())) {
+-				error_text = vformat("Malformed smolv input on shader stage %s.", String(SHADER_STAGE_NAMES[shader_refl.stages_vector[i]]));
+-				break;
+-			}
+-		} else {
+-			decoded_spirv.resize(smolv_input_size);
+-			memcpy(decoded_spirv.ptrw(), smolv_input, decoded_spirv.size());
++		if (!_shader_stage_decode(p_shader_container.ptr(), i, decompressed_code, decoded_spirv, error_text)) {
++			break;
+ 		}
+ 
+ 		shader_info.original_stage_size.push_back(decoded_spirv.size());
+ 
+-		if (use_respv) {
+-			const bool inline_data = store_respv || (RESPV_ONLY_INLINE_SHADERS_WITH_SPEC_CONSTANTS == 0);
+-			respv::Shader respv_shader(decoded_spirv.ptr(), decoded_spirv.size(), inline_data);
++		if (use_respv && !store_respv) {
++			respv::Shader respv_shader(decoded_spirv.ptr(), decoded_spirv.size(), RESPV_ONLY_INLINE_SHADERS_WITH_SPEC_CONSTANTS == 0);
+ 			if (respv_shader.empty()) {
+ #if RESPV_VERBOSE
+ 				print_line("re-spirv failed to parse the shader, skipping optimization.");
+ #endif
+-				if (store_respv) {
+-					shader_info.respv_stage_shaders.push_back(respv::Shader());
+-				}
+-			} else if (store_respv) {
+-				shader_info.respv_stage_shaders.push_back(respv_shader);
+ 			} else {
+ 				std::vector<uint8_t> respv_optimized_data;
+ 				if (respv::Optimizer::run(respv_shader, nullptr, 0, respv_optimized_data)) {
+@@ -4776,6 +4866,12 @@ void RenderingDeviceDriverVulkan::shader_destroy_modules(ShaderID p_shader) {
+ 		}
+ 	}
+ 	si->vk_stages_create_info.clear();
++
++	// No pipeline is made from here on.
++	if (si->respv_container.is_valid()) {
++		_respv_cache_remove(si);
++		si->respv_container.unref();
++	}
+ }
+ 
+ /*********************/
+@@ -6395,7 +6491,11 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+ 
+ 		if (p_specialization_constants.size()) {
+ 			bool use_pipeline_spec_constants = true;
+-			if ((i < shader_info->respv_stage_shaders.size()) && !shader_info->respv_stage_shaders[i].empty()) {
++			std::shared_ptr<const respv::Shader> respv_shader;
++			if (shader_info->respv_container.is_valid()) {
++				respv_shader = _respv_shader_get(shader_info, i);
++			}
++			if (respv_shader && !respv_shader->empty()) {
+ #if RECORD_PIPELINE_STATISTICS
+ 				uint64_t respv_start_time = OS::get_singleton()->get_ticks_usec();
+ #endif
+@@ -6411,7 +6511,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+ #if RESPV_DONT_REMOVE_DEAD_CODE
+ 				respv_options.removeDeadCode = false;
+ #endif
+-				if (respv::Optimizer::run(shader_info->respv_stage_shaders[i], respv_spec_constants.ptr(), respv_spec_constants.size(), respv_optimized_data, respv_options)) {
++				if (respv::Optimizer::run(*respv_shader, respv_spec_constants.ptr(), respv_spec_constants.size(), respv_optimized_data, respv_options)) {
+ #if RESPV_VERBOSE
+ 					String spec_constants;
+ 					for (uint32_t j = 0; j < p_specialization_constants.size(); j++) {
+@@ -6421,7 +6521,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+ 						}
+ 					}
+ 
+-					print_line(vformat("re-spirv transformed the shader from %d bytes to %d bytes with constants %s (%d).", shader_info->respv_stage_shaders[i].inlinedSpirvWords.size() * sizeof(uint32_t), respv_optimized_data.size(), spec_constants, p_shader.id));
++					print_line(vformat("re-spirv transformed the shader from %d bytes to %d bytes with constants %s (%d).", respv_shader->inlinedSpirvWords.size() * sizeof(uint32_t), respv_optimized_data.size(), spec_constants, p_shader.id));
+ #endif
+ 
+ 					// Create the shader module with the optimized output.
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
+index b3acc1b..bfcc162 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.h
++++ b/drivers/vulkan/rendering_device_driver_vulkan.h
+@@ -505,12 +505,32 @@ private:
+ 		VkShaderStageFlags vk_push_constant_stages = 0;
+ 		TightLocalVector<VkPipelineShaderStageCreateInfo> vk_stages_create_info;
+ 		TightLocalVector<VkDescriptorSetLayout> vk_descriptor_set_layouts;
+-		TightLocalVector<respv::Shader> respv_stage_shaders;
++		// The compressed code of the stages, only for a shader with specialization constants: re-spirv parses a stage again
++		// when a pipeline is made (see _respv_shader_get). Its parsed form is many times the size of the code.
++		Ref<RenderingShaderContainer> respv_container;
+ 		TightLocalVector<Vector<uint8_t>> spirv_stage_bytes;
+ 		TightLocalVector<uint64_t> original_stage_size;
+ 		VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;
+ 	};
+ 
++	// The stages re-spirv parsed last, for the next pipelines of the same shader. Pipelines are created on several threads.
++	struct RespvCacheEntry {
++		const ShaderInfo *shader_info = nullptr;
++		uint32_t stage = 0;
++		uint64_t size = 0;
++		uint64_t last_use = 0;
++		std::shared_ptr<const respv::Shader> shader;
++	};
++
++	Mutex respv_cache_mutex;
++	LocalVector<RespvCacheEntry> respv_cache;
++	uint64_t respv_cache_size = 0;
++	uint64_t respv_cache_use = 0;
++
++	static bool _shader_stage_decode(const RenderingShaderContainer *p_shader_container, uint32_t p_stage, PackedByteArray &r_decompressed_code, PackedByteArray &r_spirv, String &r_error);
++	std::shared_ptr<const respv::Shader> _respv_shader_get(const ShaderInfo *p_shader_info, uint32_t p_stage);
++	void _respv_cache_remove(const ShaderInfo *p_shader_info);
++
+ public:
+ 	virtual ShaderID shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) override final;
+ 	virtual void shader_free(ShaderID p_shader) override final;
