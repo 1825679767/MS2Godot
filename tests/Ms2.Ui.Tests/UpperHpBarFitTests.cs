@@ -141,29 +141,30 @@ public class UpperHpBarFitTests
     }
 
     /// <summary>Loose ceilings on the fallbacks over the whole npc list, so a change that silently shortens many more bars
-    /// shows up. Ceilings are shares of the bars, about 1.25x the larger of the two sets. Measured (KMS / GMS2 of 3737 / 3162)
-    /// when written: Compact+% dropped 854 / 666; Commas+% dropped 1743 / 1499, compact 1230 / 884; narrowed 305 / 306
-    /// (Raw 857 / 675); race cut 305 / 54 in every format.</summary>
+    /// shows up. The counts follow the length of the npc names and race texts, so they differ by text language: ceilings are
+    /// shares of the bars, about 1.25x the largest of the three text sets. Measured when written (KMS Korean / KMS with English
+    /// texts / GMS2, of 3737 / 3737 / 3162 bars): Compact+% dropped 854 / 945 / 666; Commas+% dropped 1743 / 1744 / 1499,
+    /// compact 1230 / 1272 / 884; narrowed 305 / 561 / 306 (Raw 857 / 954 / 675); race cut 305 / 315 / 54 in every format.</summary>
     static void LooseFallbackBounds(BossHpFormat fmt, Fallbacks fb)
     {
         Assert.That(fb.Bars, Is.GreaterThan(0));
         double share(int n) => (double)n / fb.Bars;
-        Assert.That(share(fb.RaceCut), Is.LessThanOrEqualTo(0.10), $"race cut: {fb}");
+        Assert.That(share(fb.RaceCut), Is.LessThanOrEqualTo(0.11), $"race cut: {fb}");
         switch (fmt)
         {
             case BossHpFormat.Raw:
                 Assert.That(fb.PercentDropped + fb.Compact, Is.Zero, $"raw text never changes: {fb}");
-                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.29), $"narrowed: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.32), $"narrowed: {fb}");
                 break;
             case BossHpFormat.CompactPercent:
                 Assert.That(fb.Compact, Is.Zero, $"already compact: {fb}");
-                Assert.That(share(fb.PercentDropped), Is.LessThanOrEqualTo(0.29), $"percent dropped: {fb}");
-                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.12), $"narrowed: {fb}");
+                Assert.That(share(fb.PercentDropped), Is.LessThanOrEqualTo(0.32), $"percent dropped: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.19), $"narrowed: {fb}");
                 break;
             default:
                 Assert.That(share(fb.PercentDropped), Is.LessThanOrEqualTo(0.59), $"percent dropped: {fb}");
-                Assert.That(share(fb.Compact), Is.LessThanOrEqualTo(0.41), $"compact: {fb}");
-                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.12), $"narrowed: {fb}");
+                Assert.That(share(fb.Compact), Is.LessThanOrEqualTo(0.43), $"compact: {fb}");
+                Assert.That(share(fb.Narrowed), Is.LessThanOrEqualTo(0.19), $"narrowed: {fb}");
                 break;
         }
     }
@@ -207,6 +208,7 @@ public class UpperHpBarFitTests
         foreach (var r in new Ms2.Formats.World.NpcTable(packs).Rows)
             if (r.Friendly == 0 && !string.IsNullOrEmpty(r.Name)) rows.Add(r);
         Assert.That(rows.Count, Is.GreaterThan(1000));
+        var counts = new List<(BossHpFormat Fmt, Fallbacks Fb)>();
         int hits = 0, overlaps = 0;
         var fails = new List<string>();
         foreach (var fmt in new[] { BossHpFormat.CompactPercent, BossHpFormat.CommasPercent, BossHpFormat.Raw })
@@ -235,10 +237,11 @@ public class UpperHpBarFitTests
                 }
             }
             TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit npc list {fmt}: {fb}");
-            LooseFallbackBounds(fmt, fb);
+            counts.Add((fmt, fb));
             Assert.That(h.RT.Errors, Is.Empty);
         }
         TestContext.Progress.WriteLine($"{DataSets.Name} upper hp fit npc list: npcs={rows.Count} hits={hits} overlaps={overlaps}");
         Assert.That(fails, Is.Empty, string.Join("\n", fails));
+        foreach (var (fmt, fb) in counts) LooseFallbackBounds(fmt, fb);   // last, so every format's counts are printed
     }
 }
