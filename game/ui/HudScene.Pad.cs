@@ -48,7 +48,7 @@ public partial class HudScene
         bool cursor = pad.Present && pad.CursorMode && !photoBlocked;
         if (cursor != padCursorShown) ShowPadCursor(cursor);
         TickPadRadial(pad, delta);   // before the pressed keys go out: the menu's keys reach nothing else
-        if (pad.Present && !FieldMoveCover.Up && hudModel?.Keys != null)
+        if (pad.Present && !Ms2.Ui.InputBlock.SceneHeld && hudModel?.Keys != null)
         {
             pad.PressedKeys(padPressed);
             for (int i = 0; i < padPressed.Count; i++) PadKeyPressed(padPressed[i]);
@@ -144,7 +144,7 @@ public partial class HudScene
     /// the live state lost (the field's leave clears the pickup) is put back, as the client's level read of the button would.</summary>
     void PadHeldActions(PadInput pad)
     {
-        bool blocked = Ms2.Ui.InputBlock.PhotoModeActive || PadKeyCaptured;
+        bool blocked = Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld() || PadKeyCaptured;
         // While in cursor mode, R1 serves as the fast-cursor modifier so pickup is suppressed until cursor mode ends.
         bool pick = !blocked && pad.Present && !pad.CursorMode && pad.IsActionKeyDown(PickupAction);
         bool attack = !blocked && pad.Present && pad.IsActionKeyDown(AttackAction);

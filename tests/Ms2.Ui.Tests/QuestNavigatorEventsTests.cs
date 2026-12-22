@@ -151,4 +151,89 @@ public class QuestNavigatorEventsTests
         book.Apply(new QuestMessage.Abandon(7));
         Assert.That(nav.Result.QuestId, Is.EqualTo(7));
     }
+
+    /// <summary>The time from the field change to the field's contents: the game option, and the navigator that stands in.</summary>
+    sealed class Waiting
+    {
+        public readonly QuestBook Book = new();
+        public readonly BookState State;
+        public readonly QuestTable Table = new("", null);
+        public QuestNavigator Nav;
+        public int Saved, Field = 20;
+        public Action Unwatch;
+
+        public Waiting(int saved, params Ms2.Net.Packets.QuestRecord[] held)
+        {
+            Saved = saved;
+            State = new BookState { Book = Book };
+            Table.AddQuests(XDocument.Parse(@"<ms2>
+  <quest id=""100""><basic useNavi=""1""/><condition type=""npc"" code=""12"" value=""1""/></quest>
+  <quest id=""101""><basic useNavi=""1""/><condition type=""npc"" code=""12"" value=""1""/></quest>
+  <quest id=""104""><basic questType=""4"" useNavi=""1""/><condition type=""npc"" code=""12"" value=""1""/></quest>
+  <quest id=""108""><basic questType=""8"" useNavi=""1""/><progressMap progressMap=""10""/><condition type=""npc"" code=""12"" value=""1""/></quest>
+</ms2>"));
+            Table.BuildIndexes();
+            if (held.Length > 0) Book.Apply(new QuestMessage.Load(held));
+            Nav = Make();
+            Unwatch = QuestNavigatorEvents.WatchUntilFieldIsUp(Book, Nav, State.Get);
+        }
+
+        QuestNavigator Make() => new(Table, State) { FieldId = () => Field, LoadTracked = () => Saved, SaveTracked = id => Saved = id };
+
+        /// <summary>The field is up: its own navigator restores the option.</summary>
+        public int FieldUp()
+        {
+            Unwatch();
+            var nav = Make();
+            nav.OnCreateMyPc();
+            return nav.Result.QuestId;
+        }
+    }
+
+    static Ms2.Net.Packets.QuestRecord Held(int id, bool tracked = true) => new() { Id = id, State = 1, Tracked = tracked, Progress = new long[] { 0 } };
+
+    [Test]
+    public void AQuestStartedBeforeTheFieldIsUpIsSelected()
+    {
+        var w = new Waiting(0);
+        w.Book.Apply(new QuestMessage.Start(Mission, 0, true, new long[] { 0 }));
+        Assert.That(w.Saved, Is.EqualTo(0), "a mission is never selected by its start");
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        w.Book.Apply(new QuestMessage.Start(101, 0, true, new long[] { 0 }));
+        Assert.That(w.Nav.IsSelected(General), Is.True, "the first one stays");
+        Assert.That(w.FieldUp(), Is.EqualTo(General));
+    }
+
+    [Test]
+    public void TheSelectionBeforeTheFieldIsUpKeepsAndDropsAsInTheField()
+    {
+        var w = new Waiting(101, Held(101));
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        Assert.That(w.FieldUp(), Is.EqualTo(101), "a restored quest is not replaced by a start");
+
+        w = new Waiting(101, Held(101));
+        w.Book.Apply(new QuestMessage.Complete(101, 1, 0));
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        Assert.That(w.FieldUp(), Is.EqualTo(General), "a reward drops it, the next start is selected");
+
+        w = new Waiting(108, Held(108));
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        Assert.That(w.FieldUp(), Is.EqualTo(General), "another field's field quest is not restored here");
+
+        w = new Waiting(101);
+        w.Book.Apply(new QuestMessage.Load(new[] { Held(101) }));
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        Assert.That(w.FieldUp(), Is.EqualTo(101), "a book that comes after the field entry restores it");
+    }
+
+    [Test]
+    public void TheNavigatorBeforeTheFieldHearsNothingOnceTheFieldIsUp()
+    {
+        var w = new Waiting(0);
+        w.Unwatch();
+        w.Book.Apply(new QuestMessage.Start(General, 0, true, new long[] { 0 }));
+        w.Book.Apply(new QuestMessage.Load(new[] { Held(General) }));
+        Assert.That(w.Saved, Is.EqualTo(0));
+        Assert.That(w.Nav.IsSelected(0), Is.True);
+    }
 }

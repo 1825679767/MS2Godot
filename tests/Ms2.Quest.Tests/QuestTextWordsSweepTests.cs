@@ -99,6 +99,30 @@ public class QuestTextWordsSweepTests
         Assert.That(left, Is.Empty, string.Join("\n", left));
     }
 
+    /// <summary>The two tracker lines a tester saw with the plural tables' marker and no English name (riyukuro/MS2Godot#248).</summary>
+    [Test]
+    [GameData]
+    [TestCase(92000540, "Hunt Jellybees")]
+    [TestCase(91000032, "Gather Cornelian Cherries")]
+    public void TheTrackerLinesReadThePluralNames(int id, string expected)
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var t = QuestTable.Load(packs, new[] { "en", "kr" }, "KR", _ => true);
+        if (t.Quest(id) == null) Assert.Ignore($"no quest {id} in this data");
+        var state = new OneQuest(new QuestRecord(id, 1, 0, 0, 1, false, false, new long[] { 11 }));
+        Assert.That(t.ConditionText(id, 0, state).Replace((char)0xa0, ' '), Is.EqualTo($"{expected} (11/{t.Quest(id).Conditions[0].Goal})"));
+    }
+
+    sealed class OneQuest(QuestRecord record) : IQuestState
+    {
+        public IReadOnlyList<QuestRecord> Records => new[] { record };
+        public QuestRecord Get(int questId) => questId == record.Id ? record : null;
+        public bool CanStart(int questId) => false;
+        public int PlayerLevel => 60;
+        public long CharacterId => 0;
+        public bool NpcFieldOpen(int npcId, int fieldId) => false;
+    }
+
     /// <summary>
     /// The quest tracker, log, guide and progress notice read the quest table's word tables (ReservedWords, which the field
     /// missions share). On an English client no shown text keeps the plural tables' marker (the "Gather &lt;Korean name&gt;:s

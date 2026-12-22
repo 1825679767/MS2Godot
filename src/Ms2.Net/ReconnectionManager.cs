@@ -1,4 +1,5 @@
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 
 namespace Ms2.Net;
 
@@ -70,6 +71,15 @@ public sealed class ReconnectionManager {
     /// <summary>The ids SendReconnectRequest writes: the account (DAT_143ab2820), the second id (DAT_143ab2828) and the machine id text.</summary>
     public void SetIdentity(long accountId, long secondSessionId, string machine) { account = accountId; secondId = secondSessionId; machineId = machine; }
 
+    /// <summary>What this client proves itself with on a server that has the SessionResume extension; null on one without it. It lasts for the
+    /// session: each request makes its own code with it.</summary>
+    public ResumeSecret Secret { get => Volatile.Read(ref secret); set => Volatile.Write(ref secret, value); }
+    ResumeSecret secret;
+
+    /// <summary>The server holds this character when the connection breaks: it exchanged the keys, and the ids the request names are known. The
+    /// reconnect then also runs outside the game scene (during a map change), where the original client gives up.</summary>
+    public bool Resumable => Secret != null && account != 0;
+
     /// <summary>IsReconnecting (@0x140aad1e0): a reconnect has begun and not finished.</summary>
     public bool IsReconnecting => startTick != 0;
 
@@ -102,6 +112,7 @@ public sealed class ReconnectionManager {
         context = new(0, "", 0);
         attempt = maxAttempts = postParam = session = lastError = port = 0; pending = disabled = false;
         startTick = lastAttemptTick = deadline = 0; savedHost = "";
+        Secret = null;
     }
 
     /// <summary>BeginReconnect (@0x140aad340): starts the clock, remembers the socket sequence, posts the attempt message and shows the progress dialog.</summary>
@@ -145,8 +156,11 @@ public sealed class ReconnectionManager {
         } else pending = true;
     }
 
-    /// <summary>SendReconnectRequest (@0x140aad7f0), the answer to RequestKey while reconnecting.</summary>
-    public void SendRequest() => host.SendReconnectRequest(new ReconnectRequest(account, secondId, attempt, session, machineId, context));
+    /// <summary>SendReconnectRequest (@0x140aad7f0), the answer to RequestKey while reconnecting. <paramref name="agreed"/>: the
+    /// hello of this connection when it agreed on the SessionResume extension, so the code made for it goes at the end.</summary>
+    public void SendRequest(Handshake? agreed = null) =>
+        host.SendReconnectRequest(new ReconnectRequest(account, secondId, attempt, session, machineId, context,
+            agreed is { } hello ? Secret?.Code(hello, account, secondId, session) : null));
 
     public void Disable() => disabled = true;
 
@@ -184,8 +198,9 @@ public sealed class ReconnectionManager {
                 else OnFailed(n.Result);
                 break;
             case ReconnectNotice.KindEnded:
+                bool inGame = host.InGame;   // before the reset takes the secret a map change's reconnect counts as in game with
                 Reset();
-                if (host.InGame) host.EndSession();
+                if (inGame) host.EndSession();
                 break;
         }
     }

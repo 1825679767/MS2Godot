@@ -149,6 +149,41 @@ public partial class LiveSession
         EndTalk();
     }
 
+    int ownTalkEffect;            // StateTalk m_n44
+    int ownTalkEffectPhase;       // StateTalk m_n40, 0 outside StateTalk
+    object ownTalkEffectScope;    // the field's region skill node the id is of
+    internal int OwnTalkEffectId => ownTalkEffect;
+    /// <summary>The live run's last talk result effect's name.</summary>
+    internal string LastOwnTalkEffect;
+
+    /// <summary>UIItemEnchantDialog::UpdateTalkState (uiitemenchantdialog.cpp:857-866): the enchant dialog's result to the own
+    /// pc's StateTalk, when it is the current state.</summary>
+    internal void SelectOwnTalkBranch(int result)
+    {
+        if (ownStateExit.Runs(Me.State)) ownStateExit.SelectTalkBranch(result);
+    }
+
+    /// <summary>StateTalk::vfunc_9's effect (statetalk.cpp:179-197) for the own pc: a new phase stops the kept one and starts
+    /// CommonResource enchant_Success in 0x4a or enchant_Fail in 0x4b at the own pc (SetActor); the state's leave stops it
+    /// (vfunc_5, 142-150).</summary>
+    void SyncOwnTalkEffect()
+    {
+        int phase = ownStateExit.TalkPhase;
+        if (phase == ownTalkEffectPhase) return;
+        ownTalkEffectPhase = phase;
+        if (ownTalkEffect != 0 && ReferenceEquals(ownTalkEffectScope, remote?.KeptEffectScope)) StopKeptEffect(ownTalkEffect);
+        ownTalkEffect = 0;
+        ownTalkEffectScope = null;
+        string key = phase == OwnStateExit.TalkPhaseSuccess ? "enchant_Success" : phase == OwnStateExit.TalkPhaseFail ? "enchant_Fail" : null;
+        if (key == null || player.Visual == null) return;
+        string name = GameTables.Shared(PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).CommonResource(key);
+        if (string.IsNullOrEmpty(name)) return;
+        ownTalkEffect = SpawnKeptEffect(name, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterSystem);
+        ownTalkEffectScope = remote?.KeptEffectScope;
+        LastOwnTalkEffect = name;
+        if (LiveCheck) GD.Print($"live: talk result effect {name}{(ownTalkEffect == 0 ? " did not spawn" : "")}");
+    }
+
     /// <summary>A live check's view of an npc's StateStun (<see cref="RemoteLayer.NpcStunView"/>); null when it is not here.</summary>
     internal (byte State, string Playing, int Sub, Godot.Vector3 At)? NpcStunView(int objectId) => remote?.NpcStunView(objectId);
     /// <summary>A live check's view of the stun an npc's buff list keeps (<see cref="RemoteLayer.NpcBuffStunned"/>).</summary>

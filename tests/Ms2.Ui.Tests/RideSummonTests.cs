@@ -211,6 +211,22 @@ public class RideSummonTests
     }
 
     [Test]
+    public void ASkillMidCastSendsNoRideRequest()
+    {
+        // StateSummon::vfunc_8 (statesummon.cpp:371) starts the queued skill: the state's vfunc_5 cancels the bar
+        var h = new Host();
+        var s = new SummonCast(h);
+        InteractKey.LeaveForSkill(null, null, null, s, null);
+        Assert.That(h.Cancels, Is.Zero);
+        s.Start(0x1234, false, null);
+        InteractKey.LeaveForSkill(null, null, null, s, null);
+        Assert.That((s.IsCasting, h.Cancels), Is.EqualTo((false, 1)));
+        h.Listener.OnCastingFinished();
+        Assert.That(s.Tick(false), Is.False);
+        Assert.That(h.Sent, Is.Empty);
+    }
+
+    [Test]
     public void AServerSummonStateKeepsTheCast()
     {
         // StateSummon keeps State::vfunc_25 (true): the same state again does not leave it

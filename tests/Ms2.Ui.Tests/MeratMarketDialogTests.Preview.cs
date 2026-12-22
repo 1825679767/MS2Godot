@@ -33,7 +33,6 @@ public partial class MeratMarketDialogTests
     {
         var p = Blueprint(7);
         p.Ugc.Blueprint = p.Ugc.Blueprint with { Uid = uid };
-        p.Ugc.ItemId = Equip(r.Model.Tables, r.Model.Player.Gender);
         p.Ugc.Look = new UgcLook { Url = url };
         return p;
     }

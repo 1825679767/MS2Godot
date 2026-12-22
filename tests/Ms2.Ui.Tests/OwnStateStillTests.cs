@@ -88,6 +88,32 @@ public class OwnStateStillTests
         Assert.That((exit3.TalkPhase, exit3.Played, exit3.Plays), Is.EqualTo((OwnStateExit.TalkPhaseNone, OwnStateExit.TalkAction, 1)));
     }
 
+    [Test] public void TheEnchantResultSelectsTheTalkPhaseFromEveryPhase()
+    {
+        // SelectDialogueBranch (statetalk.cpp:233-247): 1 -> 0x4a, 2 and 3 -> 0x4b, else 0x48; vfunc_9 plays the talk or listen
+        // idle in all three
+        foreach (bool up in new[] { true, false })
+            foreach (var (result, phase) in new[] { (1, 0x4a), (2, 0x4b), (3, 0x4b), (0, 0x48), (7, 0x48) })
+            {
+                var (me, exit) = Pc(() => up);
+                exit.ActionLength = n => n == OwnStateExit.TalkUpAction ? 1.0 : null;
+                me.ApplyUserState(Self, 0x16);
+                exit.SelectTalkBranch(result);
+                Assert.That(exit.TalkPhase, Is.EqualTo(phase), $"{up} {result}");
+                exit.Advance(2, me.State);
+                Assert.That((exit.TalkPhase, exit.Played, exit.Plays, me.State), Is.EqualTo((phase, OwnStateExit.ListenIdleAction, 2, 0x16)), $"{up} {result}");
+                exit.Advance(2, me.State);
+                Assert.That(exit.Plays, Is.EqualTo(2), "the one playing is kept");
+                Assert.That(OwnIdleRecord.Of(null, null, null, null, null, null, exit.State, exit.TalkPhase, 0).Sub, Is.EqualTo(phase), "the record's sub");
+                me.ApplyUserState(Self, 1);
+                exit.Advance(0.016, me.State);
+                Assert.That(exit.TalkPhase, Is.Zero, "left");
+            }
+        var (_, idle) = Pc();
+        idle.SelectTalkBranch(1);
+        Assert.That(idle.TalkPhase, Is.Zero, "outside StateTalk");
+    }
+
     [Test] public void TalkHoldsTheBodyAndItsLeaveOrHitEndsTheTalk()
     {
         // vfunc_8 is empty (statetalk.cpp:209-211); vfunc_5 and vfunc_6 SendNpcTalkMode0 with a talk open (142-150, 202-206)

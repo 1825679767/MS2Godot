@@ -1942,9 +1942,10 @@ public partial class LiveSession
         return outcome is RideOff.Outcome.Sent or RideOff.Outcome.NotRiding;
     }
 
-    /// <summary>StateInteraction::vfunc_5 (@0x1417d1780, stateinteractdata.cpp:330-350): cancels active interaction cast,
-    /// result, or Auto-Gathering Badge respawn wait when a skill cast enters StateSkill (0x10).</summary>
-    public void CancelInteractForCast() => InteractObjects?.CancelCast();
+    /// <summary>The casting state a skill leaves as it enters StateSkill (0x10): the interaction with an object (its cast,
+    /// result or Auto-Gathering Badge respawn wait) or an npc, the reactor, the summon and the recall
+    /// (<see cref="InteractKey.LeaveForSkill"/>).</summary>
+    public void CancelInteractForCast() => InteractKey.LeaveForSkill(InteractObjects, InteractNpcs, reactState, summonCast, recallCast);
 
     /// <summary>Per-frame tick for gathering respawns and active StateInteraction cast (0 B/frame).</summary>
     public void TickInteract(Vec3 at, bool playerMoved)
@@ -2148,8 +2149,11 @@ public partial class LiveSession
 
         public bool IsInteractObjectShutdown(int fieldId, int rowId) => s.InteractShutdowns.IsShutdown(fieldId, rowId);
 
-        // STILL-OPEN: MyPC::FUN_14152e0c0's state controller update has no counterpart; the move sync runs on its own
-        public void FlushPlayerState() { }
+        // MyPC::FUN_14152e0c0 (mypc.cpp:3641), before an instant interaction's request (actionkeyobject.cpp:1597)
+        public void FlushPlayerState()
+        {
+            if (s.player != null && IsInstanceValid(s.player)) s.player.FlushStateSync();
+        }
 
         public float MasteryInteractionDistance
         {

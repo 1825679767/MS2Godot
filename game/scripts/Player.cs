@@ -553,7 +553,8 @@ public partial class Player : CharacterBody3D
             if (battleTimer <= 0) SetBattleStance(false);
         }
         // under a field move's loading screen the client's MyPC is gone (Ms2.Ui.FieldMoveCover): no key, click or script moves it
-        if (Ms2.Ui.FieldMoveCover.Up) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
+        // nor while a lost connection is taken up again (InputBlock.ConnectionHeld)
+        if (Ms2.Ui.InputBlock.SceneHeld) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
         // the guide's PlayerControl / PlayerMove limit: Unk_PCMove::GetMoveDirection returns before the click move too (MoveInput.GuideHoldsMove)
         if (!ScriptDriven && MoveInput.GuideHoldsMove()) MouseInput = Vector2.Zero;
         // Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:495-518): the move, jump and walk keys read nothing through MoveInput

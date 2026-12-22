@@ -27,7 +27,10 @@ public sealed partial class MeratMarketDialogController
 
     Func<object[], object> rowCalculate, rowModelHouse;
 
-    static bool HasBlueprint(MeratProduct p) => p is { Kind: 1, Ugc.Blueprint: not null };
+    /// <summary>CUgcMarketProduct FUN_140896350 (ugcdef.cpp:2203): the product's item is a blueprint (item type 0x16). Every design
+    /// product carries the blueprint block on the wire, so the block alone does not tell.</summary>
+    bool HasBlueprint(MeratProduct p) =>
+        p is { Kind: 1, Ugc.Blueprint: not null } && Model?.Tables.Items.Get(p.Ugc.ItemId) is { IsUgcType: true };
 
     /// <summary>FillProductRow (:1620-1643): the calculate and model house functions of a non-music UGC product with a blueprint.</summary>
     void ApplyBlueprintFunctions(MeratProduct p, Dictionary<string, object> row)

@@ -57,7 +57,7 @@ public partial class HudScene
     /// then handled too).</summary>
     bool MouseKeyInput(InputEvent e)
     {
-        if (Ms2.Ui.FieldMoveCover.Up || e is not InputEventMouseButton b) return false;   // no hotkey runs under the loading cover
+        if (Ms2.Ui.InputBlock.SceneHeld || e is not InputEventMouseButton b) return false;   // no hotkey runs under the loading cover
         if (b.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return false;
         if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown) return WheelKeyInput(b);
         using var k = MouseKeyEvent(b);

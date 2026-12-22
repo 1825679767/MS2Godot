@@ -119,7 +119,11 @@ public partial class MessageBoxLayer : CanvasLayer
         // and the typed characters (WM_CHAR, gfxmovieeventhandler.cpp:257) go to the focused field of the scene's dialog: the
         // idle layer, the root's last child, lets every key by
         view = movie.View;
-        if (view != null) view.TakesKeys = () => Drawn;
+        if (view != null)
+        {
+            view.TakesKeys = () => Drawn;
+            view.LiveWhileHeld = () => !controller.HeldByConnection;
+        }
         controller.CloseFade = Settings.MsgBoxCloseFade;
         controller.KeyHints = Settings.MsgBoxKeyHints;
         controller.FadingChanged += OnFadingChanged;
@@ -303,7 +307,7 @@ public partial class MessageBoxLayer : CanvasLayer
         if (ConsumedInteract && e is InputEventKey { Pressed: false }
             && !Movement.MoveInput.ActionDown(KeyTable.InteractAction))
             ConsumedInteract = false;
-        if (controller == null || controller.IsIdle) return;
+        if (controller == null || controller.IsIdle || controller.HeldByConnection) return;
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
         if (!ViewShown) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
@@ -330,7 +334,7 @@ public partial class MessageBoxLayer : CanvasLayer
     /// <summary>Gamepad press of a key-table action while a box is shown (UIMessageBox::vfunc_13 @0x1419f7560).</summary>
     public bool PadAction(long action)
     {
-        if (controller == null || controller.IsIdle || action == 0) return false;
+        if (controller == null || controller.IsIdle || controller.HeldByConnection || action == 0) return false;
         if (!ViewShown) return false;
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return false;
         var box = controller.CurrentBox;

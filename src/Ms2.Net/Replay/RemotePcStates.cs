@@ -1163,6 +1163,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void Receive(SyncRecord r)
     {
+        ReadRideWalk(r);
         if (early != null)
         {
             var copy = early;
@@ -1185,8 +1186,19 @@ public sealed class RemotePcStates
     /// </summary>
     public void ReceiveEarly(SyncRecord r)
     {
+        ReadRideWalk(r);
         early = r;
         Take(r);
+    }
+
+    /// <summary>
+    /// Not in the original: a server may write a mount's walk record (2) as the rider's own state (0x21) before it passes it
+    /// on; the published Maple2 server does. A mount's manager takes no 0x21 (<see cref="RideeStates"/>), so the mount would
+    /// stand and jump from record to record. Everything else in the record is still the walk's, so it is read as the walk.
+    /// </summary>
+    void ReadRideWalk(SyncRecord r)
+    {
+        if (isRidee && r.State == StateRide) r.State = StateWalk;
     }
 
     SyncRecord early;                             // the last early copy whose record has not come yet
