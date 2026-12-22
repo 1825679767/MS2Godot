@@ -197,6 +197,10 @@ public partial class TouchControlsDriver : Node
         model.ServerKeys = keys;
     }
 
+    /// <summary>No slot of the original bar shows, nor its page arrows and minimise buttons.</summary>
+    static bool BarHidden(MainPlayerInfoController bar) => bar.VisibleSlotMask() == 0
+        && bar.SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false };
+
     bool CastOver() => (string)hud.OwnCastScripted() == "none";
 
     IEnumerator<int> Run()
@@ -216,7 +220,7 @@ public partial class TouchControlsDriver : Node
         for (int i = 0; i < TouchLayout.Slots; i++) GD.Print($"touch controls: slot {i + 1}: {slots[i].SkillId}/{slots[i].ItemId} {slots[i].Skill.Aim} {reader.Uses[i]} {slots[i].Reason} key {SlotKey(i)} icon {(slots[i].Icon != null)}");
         Check(slots.All(s => s.Empty || s.Icon != null), "a slot has no icon");
         var bar = (MainPlayerInfoController)Get("playerInfo");
-        Check(bar.SlotObject(0) is Ms2.Avm2.Flash.AsDisplayObject { IsVisible: false }, "the original bar's first slot still shows");
+        Check(BarHidden(bar), "the original bar still shows");
         Shot("page1");
         yield return 1;
 
@@ -358,7 +362,7 @@ public partial class TouchControlsDriver : Node
         Call("ToggleInventory");
         yield return 6;
         Check(!KeyIdDown(attack) && !reader.StickHeld, "the bag opened and the attack or the stick is still held");
-        Check(bar.SlotObject(0) is Ms2.Avm2.Flash.AsDisplayObject { IsVisible: true }, "the original slots do not come back with the bag");
+        Check(!BarHidden(bar), "the original slots do not come back with the bag");
         Shot("bag");
         Finger(0, stick, false);
         Finger(1, At(TouchButton.Attack), false);
@@ -385,7 +389,7 @@ public partial class TouchControlsDriver : Node
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return 6;
         Check(Get("touchView") == null && !(bool)Get("touchUp"), "off, the controls stay");
-        Check(bar.SlotObject(0) is Ms2.Avm2.Flash.AsDisplayObject { IsVisible: true }, "off, the original slots stay hidden");
+        Check(!BarHidden(bar), "off, the original slots stay hidden");
         Check(Input.EmulateMouseFromTouch, "off, the engine's mouse from touch stays off");
     }
 

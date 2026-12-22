@@ -33,7 +33,6 @@ public partial class HudScene
     readonly ulong[] touchPressFrame = new ulong[TouchKeys.Sources], touchPressStep = new ulong[TouchKeys.Sources];
     readonly TouchOwner[] touchOwner = new TouchOwner[TouchFingers];
     readonly Vector2[] touchFrom = new Vector2[TouchFingers];
-    readonly AsDisplayObject[] touchHidSlot = new AsDisplayObject[MainPlayerInfoController.SlotCount];
     readonly int[] touchChain = new int[TouchOptions.ChainSteps];
     readonly List<HitCandidate> touchEnemies = new();
     TouchReader touchReader;
@@ -44,7 +43,9 @@ public partial class HudScene
     bool touchOn, touchUp, touchHidden;     // the option wants them; they are up; a key or the pad hid them
     bool touchMouseMode;                    // the option is "on": the mouse is a finger too
     bool touchMouseOff;                     // the engine's own mouse from touch is off while they are up
-    bool touchSynth, touchMouseSeen, touchSlotsHidden;
+    bool touchSynth, touchMouseSeen;
+    AsDisplayObject touchHidBar;            // the original bar while it is hidden
+    object touchBarSlot;                    // its first slot then
     uint touchDown;                         // the fingers on the screen
     int touchUiFinger = -1;                 // the finger that is the mouse now
     Vector2 touchClickAt;
@@ -283,7 +284,7 @@ public partial class HudScene
         int notches = (int)(touchPinch / TouchPinchMm);
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
-        HideSlotsForTouch(skillBookMovie == null && !InventoryOpen);
+        HideBarForTouch(skillBookMovie == null && !InventoryOpen);
         SyncTouchView();
     }
 
@@ -354,7 +355,7 @@ public partial class HudScene
         TouchInput.Reset();
         touchAimRecord = null;
         touchTarget = 0;
-        HideSlotsForTouch(false);
+        HideBarForTouch(false);
         if (touchView != null) touchView.Visible = false;
     }
 
@@ -590,18 +591,25 @@ public partial class HudScene
         return best;
     }
 
-    /// <summary>The original bar's slots go while the round ones show, and come back with the skill window or the bag, which
-    /// drag onto them.</summary>
-    void HideSlotsForTouch(bool hide)
+    /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
+    /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option
+    /// changes, so only the bar in use comes back.</summary>
+    void HideBarForTouch(bool hide)
     {
-        if (!hide && !touchSlotsHidden) return;
-        touchSlotsHidden = hide;
-        for (int i = 0; i < touchHidSlot.Length; i++)
+        if (!hide && touchHidBar == null) return;
+        // the bar's slots tell a new movie or a change of bar
+        if (hide && touchHidBar is { IsVisible: false } && touchBarSlot == playerInfo?.SlotObject(0)) return;
+        var now = playerInfo?.SkillBar as AsDisplayObject;
+        if (hide)
         {
-            var now = playerInfo?.SlotObject(i) as AsDisplayObject;
-            if (touchHidSlot[i] is { } was && (!hide || was != now)) { was.IsVisible = true; touchHidSlot[i] = null; }
-            if (hide && now is { IsVisible: true }) { now.IsVisible = false; touchHidSlot[i] = now; }
+            touchBarSlot = playerInfo?.SlotObject(0);
+            if (now != null) now.IsVisible = false;
+            touchHidBar = now;
+            return;
         }
+        if (now != null && now == touchHidBar) now.IsVisible = true;
+        touchHidBar = null;
+        touchBarSlot = null;
     }
 
     // ---- what the fingers did ----

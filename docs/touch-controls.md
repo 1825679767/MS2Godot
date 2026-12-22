@@ -19,6 +19,8 @@ original's own, no automatic cast, and no added reach or speed.
 | outside the arc | attack, jump, dash, interact or pick up (only when there is something), next target |
 | outermost | two small buttons for items from the quick slots |
 
+The original's quick bar, with its page arrows and minimise buttons, is hidden while the buttons show.
+
 The page goes back to the first one after a cast or 3 seconds. An option keeps it.
 
 ## Using a skill
