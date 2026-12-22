@@ -49,6 +49,15 @@ public sealed class NativeTargetBar : NativeHudPart
     public sealed record Form(int Kind, double Top, double Half, RectD Room, double Full)
     {
         public bool High => Kind < 2;
+        /// <summary>Where the pictures of the gauge stand, no two over each other; the step icon of the accumulated-damage form is
+        /// higher than its bar.</summary>
+        public RectD[] Hits { get; } = Kind switch
+        {
+            0 => new[] { new RectD(0, 0, 82, 103), new RectD(82, 10, 685, 77) },
+            1 => new[] { Room with { X = -4 } },
+            2 => new[] { Room with { X = -10 } },
+            _ => new[] { Room },
+        };
     }
 
     /// <summary>The room the bar's root takes without a bar: its place in the middle of the stage goes by it.</summary>
@@ -285,7 +294,11 @@ public sealed class NativeTargetBar : NativeHudPart
 
     // ---- the mouse: the bar has nothing to press and no tooltip of its own
 
-    protected override void AddHits(AsGraphics g) { }
+    /// <summary>The mouse meets the bar where the movie's pictures are, so a click there does not reach the field.</summary>
+    protected override void AddHits(AsGraphics g)
+    {
+        foreach (var r in Is.Hits) g.drawRect(r.X, r.Y, r.W, r.H);
+    }
     public override object At(double x, double y) => null;
     public override AsTooltip TooltipOf(object hit) => null;
     public override RectD PlaceOf(object hit) => default;

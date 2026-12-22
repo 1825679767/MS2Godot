@@ -185,4 +185,32 @@ public partial class HudTests
         }
         return true;
     }
+
+    /// <summary>Over the bar the mouse is kept from the field where the movie's bar keeps it, beside it and once it has gone it is not
+    /// (Player.HitTestShapes, what the field asks). Points within a unit of an edge are left out.</summary>
+    [Test, GameData]
+    public void TheNativeBarKeepsTheMouseWhereTheMoviesDoes([Values(1, 3, 4, StagedBoss)] int form)
+    {
+        var seen = new List<HashSet<(int, int)>>();
+        foreach (bool native in new[] { false, true })
+        {
+            var rig = new BarRig(native);
+            var a = TrackedNpc(rig.C, 30, form == StagedBoss ? 4 : form, boss: form != 1, tag5: form == StagedBoss);
+            rig.C.Damaged(30, TrailRig.Self, TrailRig.Self);
+            for (int i = 0; i < 40; i++) { rig.Tick += 17; rig.Frame(); }
+            HashSet<(int, int)> Kept()
+            {
+                var at = new HashSet<(int, int)>();
+                for (int x = 480; x < 1440; x += 7) for (int y = 1; y < 200; y += 3) if (rig.H.Player.HitTestShapes(x + .5, y + .5)) at.Add((x, y));
+                return at;
+            }
+            seen.Add(Kept());
+            Assert.That(seen[^1], Is.Not.Empty, $"native {native}");
+            rig.C.Untrack(a.ObjectId);
+            for (int i = 0; i < 400; i++) { rig.Tick += 17; rig.Frame(); }
+            Assert.That(Kept(), Is.Empty, $"native {native}, the bar has gone");
+        }
+        var apart = seen[0].Except(seen[1]).Select(p => ("movie", p)).Concat(seen[1].Except(seen[0]).Select(p => ("ours", p))).ToList();
+        Assert.That(apart, Is.Empty, "kept by one of the two only");
+    }
 }
