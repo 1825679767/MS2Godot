@@ -49,6 +49,17 @@ public sealed class TcpTransport : IDisposable {
     /// <summary>Received packets in arrival order; TryDequeue from the consumer thread.</summary>
     public ConcurrentQueue<RawPacket> Incoming { get; } = new();
 
+    /// <summary>The warnings of the packets dropped before the owner saw them (<see cref="ClientSession.PacketFault"/>, the entry's own
+    /// reads), for the owner to print; no more than <see cref="MaxFaults"/> wait, <see cref="LastFault"/> is always the newest.</summary>
+    public ConcurrentQueue<string> Faults { get; } = new();
+    public const int MaxFaults = 32;
+    public string LastFault { get; private set; }
+
+    internal void NoteFault(RawPacket p, Exception e) {
+        LastFault = InboundFault.Describe(p, Profile, e);
+        if (Faults.Count < MaxFaults) Faults.Enqueue(LastFault);
+    }
+
     /// <summary>The read loop's error when it ended on its own (stream closed by the peer, socket error, bad frame); null while open, after a
     /// clean Dispose, and when Dispose raced the error (the loop then ends by cancellation or a disposed socket, which is not a failure).
     /// <see cref="IsClosed"/> is true after either, and as soon as Dispose is called.</summary>
@@ -85,6 +96,7 @@ public sealed class TcpTransport : IDisposable {
         connected = true;
         Loss.Reset();   // a new socket: its counters start from zero
         session.PacketReceived += Incoming.Enqueue;
+        session.PacketFault += NoteFault;
         var mine = session;
         run = Task.Run(() => RunAsync(mine));
     }
