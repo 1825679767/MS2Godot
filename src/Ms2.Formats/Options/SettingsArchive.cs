@@ -43,7 +43,11 @@ public sealed record SettingsExportResult(
     int FileCount,
     int KeybindCount,
     int AccountFileCount,
-    int CharacterFileCount);
+    int CharacterFileCount)
+{
+    /// <summary>Names of the install's files that do not read and stayed out: an archive with one of them could not be imported.</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>Inputs for importing a settings archive (zip or folder) after backing up the current set.</summary>
 public sealed record SettingsImportOptions(
@@ -82,7 +86,8 @@ public sealed record SettingsImportResult(
 public static class SettingsArchive
 {
     public const int CurrentFormatVersion = 1;
-    public const int MaxEntries = 256;
+    /// <summary>Every window that was ever moved has a file, so an own archive can hold some hundred.</summary>
+    public const int MaxEntries = 1024;
     public const int MaxSingleFileBytes = 2 * 1024 * 1024;
     public const int MaxTotalBytes = 16 * 1024 * 1024;
 
@@ -225,6 +230,7 @@ public static class SettingsArchive
         int keybindCount = 0;
         var accountFiles = new List<string>();
         var characterFiles = new List<string>();
+        var skipped = new List<string>();
 
         if (!string.IsNullOrWhiteSpace(options.SettingsCfgPath) && File.Exists(options.SettingsCfgPath))
         {
@@ -240,9 +246,12 @@ public static class SettingsArchive
         if (!string.IsNullOrWhiteSpace(options.GameOptionXmlPath) && File.Exists(options.GameOptionXmlPath))
         {
             byte[] rawXml = File.ReadAllBytes(options.GameOptionXmlPath);
-            byte[] sanitizedXml = SanitizeGameOptionXml(rawXml);
-            entries.Add((GameOptionXmlEntry, sanitizedXml));
-            hasGameOptionXml = true;
+            if (IsImportableXml(rawXml, "ms2"))
+            {
+                entries.Add((GameOptionXmlEntry, SanitizeGameOptionXml(rawXml)));
+                hasGameOptionXml = true;
+            }
+            else skipped.Add(GameOptionXmlEntry);
         }
 
         // Keybinds: prefer live KeyTable snapshot; otherwise fall back to any stored keybinds.xml for this character or config root.
@@ -273,7 +282,13 @@ public static class SettingsArchive
                 {
                     string name = Path.GetFileName(f);
                     if (!IsSafeLeafXmlName(name) || IsInternalHelperFile(name)) continue;
-                    entries.Add((AccountPrefix + name, File.ReadAllBytes(f)));
+                    byte[] bytes = File.ReadAllBytes(f);
+                    if (!IsImportableXml(bytes))
+                    {
+                        skipped.Add(name);
+                        continue;
+                    }
+                    entries.Add((AccountPrefix + name, bytes));
                     accountFiles.Add(name);
                 }
             }
@@ -287,7 +302,13 @@ public static class SettingsArchive
                 {
                     string name = Path.GetFileName(f);
                     if (!IsSafeLeafXmlName(name) || IsInternalHelperFile(name)) continue;
-                    entries.Add((CharacterPrefix + name, File.ReadAllBytes(f)));
+                    byte[] bytes = File.ReadAllBytes(f);
+                    if (!IsImportableXml(bytes))
+                    {
+                        skipped.Add(name);
+                        continue;
+                    }
+                    entries.Add((CharacterPrefix + name, bytes));
                     characterFiles.Add(name);
                 }
             }
@@ -332,7 +353,22 @@ public static class SettingsArchive
             }
         }
 
-        return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count);
+        return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count)
+        {
+            Skipped = skipped,
+        };
+    }
+
+    /// <summary>True for a file the import takes: within the size limit, UTF-8, XML without a DTD, with the root it must have.</summary>
+    static bool IsImportableXml(byte[] bytes, string root = null)
+    {
+        if (bytes.Length > MaxSingleFileBytes) return false;
+        try
+        {
+            return TryParseSecureXml(DecodeText(bytes), out var doc, out _)
+                && (root == null || string.Equals(doc.Root.Name.LocalName, root, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (DecoderFallbackException) { return false; }
     }
 
     /// <summary>Inspects and strictly validates a zip archive or folder without modifying any local settings.</summary>
@@ -386,6 +422,7 @@ public static class SettingsArchive
         var plannedDeletes = new List<string>();
         bool restoredCfg = false;
         bool restoredGameOpt = false;
+        string gameOptionPath = null;
         var restoredAccount = new List<string>();
         var restoredCharacter = new List<string>();
 
@@ -402,7 +439,8 @@ public static class SettingsArchive
         {
             byte[] existingGameOpt = File.Exists(options.GameOptionXmlPath) ? File.ReadAllBytes(options.GameOptionXmlPath) : null;
             byte[] mergedGameOpt = MergeGameOptionXmlPreservingConnect(existingGameOpt, gameOptBytes);
-            plannedWrites.Add((Path.GetFullPath(options.GameOptionXmlPath), mergedGameOpt));
+            gameOptionPath = Path.GetFullPath(options.GameOptionXmlPath);
+            plannedWrites.Add((gameOptionPath, mergedGameOpt));
             restoredGameOpt = true;
         }
 
@@ -459,6 +497,12 @@ public static class SettingsArchive
             ReadableSections(File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8), out bool damaged);
             if (damaged) AtomicFile.KeepDamaged(options.SettingsCfgPath);
         }
+
+        // The backup leaves out an xml file that does not read: keep the ones that are written over or deleted beside them.
+        foreach (var path in plannedDeletes.Concat(plannedWrites.Select(static w => w.Path)))
+            if (path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && File.Exists(path)
+                && !IsImportableXml(File.ReadAllBytes(path), path == gameOptionPath ? "ms2" : null))
+                AtomicFile.KeepDamaged(path);
 
         // Phase 4: Snapshot exact pre-import bytes of every touched path for atomic rollback on failure.
         var rollback = new Dictionary<string, byte[]>(StringComparer.Ordinal);

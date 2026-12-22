@@ -302,7 +302,8 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
                 string dest = formatOption.Selected == 0 && !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                     ? path + ".zip" : path;
                 var res = SettingsBackupHost.ExportNow(dest, acct, chr);
-                SetStatus($"Exported {res.FileCount} items ({res.KeybindCount} keybinds, {res.CharacterFileCount} character files) to:\n{res.DestinationPath}", false);
+                SetStatus($"Exported {res.FileCount} items ({res.KeybindCount} keybinds, {res.CharacterFileCount} character files) to:\n{res.DestinationPath}"
+                    + (res.Skipped.Count > 0 ? $"\nLeft out, damaged: {string.Join(", ", res.Skipped)}" : ""), res.Skipped.Count > 0);
             }
             catch (Exception ex)
             {

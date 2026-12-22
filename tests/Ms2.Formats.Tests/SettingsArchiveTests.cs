@@ -589,4 +589,31 @@ public sealed class SettingsArchiveTests
         Assert.That(summary.Valid, Is.False);
         Assert.That(summary.Error, Does.Contain("Duplicate"));
     }
+
+    /// <summary>The options of a damaged install can be brought back with an import: its broken files neither stop the backup
+    /// nor make it an archive that cannot be read again, and they are kept beside the new ones.</summary>
+    [TestCase("GameOption.xml")]
+    [TestCase("1/AccountOption.xml")]
+    [TestCase("1/2/InventoryDialog.xml")]
+    [TestCase("1/2/MessengerDialog.xml")]
+    public void ADamagedOwnFileDoesNotStopTheImport(string file)
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config");
+        string cfg = Path.Combine(userRoot, "settings.cfg"), gameOpt = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1, 2);
+        string archive = Path.Combine(workDir, "a.zip");
+        Assert.That(SettingsArchive.Export(archive, new SettingsExportOptions(cfg, gameOpt, configRoot, 1, 2)).Skipped, Is.Empty);
+
+        string own = Path.Combine(configRoot, file), whole = File.ReadAllText(own), damaged = whole[..(whole.Length / 2)];
+        File.WriteAllText(own, damaged);
+        var result = SettingsArchive.Import(archive, new SettingsImportOptions(
+            cfg, gameOpt, configRoot, Path.Combine(userRoot, "backups"), 1, 2));
+
+        Assert.DoesNotThrow(() => XDocument.Parse(File.ReadAllText(own)));
+        Assert.That(File.ReadAllText(own + AtomicFile.DamagedMark), Is.EqualTo(damaged));
+        Assert.That(SettingsArchive.Inspect(result.BackupPath).Valid, Is.True);
+        File.WriteAllText(own, damaged);
+        var export = SettingsArchive.Export(Path.Combine(workDir, "b.zip"), new SettingsExportOptions(cfg, gameOpt, configRoot, 1, 2));
+        Assert.That(export.Skipped, Is.EqualTo(new[] { Path.GetFileName(file) }));
+    }
 }
