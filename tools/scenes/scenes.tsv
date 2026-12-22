@@ -78,3 +78,4 @@ full_screen_layers	headless
 interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
+move_camera_relative	-		--field 2000393 --no-npcs
