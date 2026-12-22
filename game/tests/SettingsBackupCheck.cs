@@ -318,7 +318,26 @@ public partial class SettingsBackupDriver : Node
         if (Settings.PathTracingNextStart != runPathTracing) Fail("path tracing for the next start stayed on after wipe");
         KeyTable.Game.ClearAllBindings();
         MoveTo(inv, 40f, 40f);
-        hud.ReloadLayoutAfterImport();
+        // The guide looks for a new learning quest on a completed quest, a level and a server change only (@0x140ea3910), not after
+        // an import: with a local player and a seen mark, where a MarkDirty would take, the reload leaves it unmarked.
+        if (learning != null)
+        {
+            var (hasPlayer, inField) = (learning.HasLocalPlayer, learning.InFieldScene);
+            var dirtyField = typeof(LearningQuestController).GetField("dirty", Inner);
+            learning.HasLocalPlayer = () => true;
+            learning.InFieldScene = () => true;
+            learning.LoadSeen();
+            seenMarks[learningId] = 1;
+            learning.MarkDirty();
+            if (!(bool)dirtyField.GetValue(learning)) Fail("the learning quest mark does not take in this check");
+            dirtyField.SetValue(learning, false);
+            hud.ReloadLayoutAfterImport();
+            GD.Print($"settings-backup-check: learning quest marked by the import: {dirtyField.GetValue(learning)}, {seenMarks.Count} seen marks");
+            if ((bool)dirtyField.GetValue(learning)) Fail("the import made the guide look for a new learning quest");
+            dirtyField.SetValue(learning, false);
+            (learning.HasLocalPlayer, learning.InFieldScene) = (hasPlayer, inField);
+        }
+        else hud.ReloadLayoutAfterImport();
         await Frames(25);
 
         string wipedTab = HudScene.ChatLog.Windows[0].Tabs[0].Name;
