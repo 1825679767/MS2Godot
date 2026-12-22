@@ -205,10 +205,12 @@ public class Gms2CharacterListLayoutTests {
     }
 
     [Test]
-    public void UnknownSlotNameIsRejected() {
+    public void UnknownSlotNameIsNoSlot() {
+        // an item in no slot, not a packet that is lost: in a field add or a character list it would take the player with it
         var w = new ByteWriter();
         WriteEquip(w, 1, 2, "ZZ", 1);
-        Assert.Throws<InvalidDataException>(() => ItemReader.ReadEquip(R(w), Gms));
+        var it = ItemReader.ReadEquip(R(w), Gms);
+        Assert.That((it.Id, it.Uid, it.Slot, it.Rarity), Is.EqualTo((1, 2L, EquipSlot.Unknown, 1)));
     }
 
     [Test]
