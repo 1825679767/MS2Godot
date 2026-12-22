@@ -390,20 +390,35 @@ public partial class TouchControlsDriver : Node
         Call("ShowReconnectNotify", 1, 3);
         yield return 20;
         // a finger the system takes away (a call, a system gesture) or one down when the focus goes lets go and clicks nothing
+        foreach (bool own in new[] { true, false })
+        {
+            // the finger is the controls' own mouse while another one is still down, else the engine's
+            foreach (var at in NoticeButtons().ToArray())
+            {
+                if (!own) { Put("touchMouseOff", false); Input.EmulateMouseFromTouch = true; }
+                Check((bool)Get("touchMouseOff") == own, $"the notice's finger is not {(own ? "the controls'" : "the engine's")} mouse");
+                Finger(2, at, true);
+                yield return 6;
+                Finger(2, at, false, lost: true);
+                yield return 8;
+            }
+            Check(Get("reconnectNotify") != null, $"a lost finger clicked the reconnect notice's Cancel ({(own ? "own" : "engine")} mouse)");
+        }
         foreach (var at in NoticeButtons().ToArray())
         {
+            Put("touchMouseOff", true);
+            Input.EmulateMouseFromTouch = false;
+            Put("touchDown", 1u << 3);      // another finger is down, so the controls stay the mouse
             Finger(2, at, true);
             yield return 6;
-            Finger(2, at, false, lost: true);
-            yield return 8;
-            Finger(2, at, true);
-            yield return 6;
+            Check((int)Get("touchUiFinger") == 2, "the notice's finger is not the controls' mouse");
+            Check(Input.IsMouseButtonPressed(MouseButton.Left), "the notice's finger does not press");
             Call("ForgetTouchFingers", GetViewport());
             yield return 8;
             Finger(2, at, false);
             yield return 2;
         }
-        Check(Get("reconnectNotify") != null, "a lost finger clicked the reconnect notice's Cancel");
+        Check(Get("reconnectNotify") != null, "a finger down when the focus went clicked the reconnect notice's Cancel");
         Check(!Input.IsMouseButtonPressed(MouseButton.Left), "a lost finger leaves the mouse button down");
         foreach (var at in NoticeButtons())
         {
