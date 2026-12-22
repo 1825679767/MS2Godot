@@ -341,7 +341,9 @@ public partial class HudScene
             CostTable = () => live?.MeratHeld.CostTable,
             BanDescription = BanMarketDescOrNull,
             BanName = BanMarketNameOrNull,
-            HasFunds = fee => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= fee,
+            // UIMeratMarketRegisterDialog::FUN_14131ae60 (@0x14131ae60, uimeratmarketregisterdialog.cpp:848-867) returns
+            // FUN_1418ff110(3, nFee, true): a shortfall also asks to charge merets (ShowLackMeratAsk)
+            HasFunds = fee => UgcCanPay(3, fee),
             Mode = mode,
             ResaleKey = resaleKey,
             PlayerGender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : 2,

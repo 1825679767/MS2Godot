@@ -68,6 +68,16 @@ public class MeratMarketHudSiteTests
         Assert.That(market, Does.Contain("gameMenu?.SetEventMark(on)"), "ShowHelper's menu mark");
     }
 
+    /// <summary>UIMeratMarketRegisterDialog::FUN_14131ae60 (@0x14131ae60) pays through FUN_1418ff110(3, nFee, true), whose
+    /// shortfall opens the ask to charge merets; a plain balance test refuses the registration without a word.</summary>
+    [Test]
+    public void TheRegisterFeeGoesThroughTheCheckThatOffersToChargeMerets()
+    {
+        string init = Body(Text("ui/HudScene.MeratMarkets.cs"), "new MeratMarketRegisterDialogController");
+        Assert.That(init, Does.Match(@"HasFunds\s*=\s*fee\s*=>\s*UgcCanPay\(3,\s*fee\)"));
+        Assert.That(Body(Text("ui/HudScene.cs"), "bool UgcCanPay(int payType, long amount)"), Does.Contain("ShowLackMeratAsk()"));
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
