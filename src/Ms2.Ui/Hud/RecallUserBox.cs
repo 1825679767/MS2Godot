@@ -22,6 +22,8 @@ public sealed class RecallUserBox
     public Action<string> Notice;
     /// <summary>The sends: SendRecallUserText (the second invite) and SendRecallUserReply (the box's answer).</summary>
     public Action<Ms2.Net.Wire.IOutPacket> Send;
+    /// <summary>Streamer mode: the box and the chat lines draw no player name; the sends keep it.</summary>
+    public Func<bool> StreamerMode;
 
     /// <summary>OnRecallUser's body for one read packet; returns the confirm box a mode 4 opened, else null.</summary>
     public MessageBoxData Apply(RecallUserPacket packet)
@@ -35,7 +37,7 @@ public sealed class RecallUserBox
                     return null;
                 }
                 Pending = invite.InviteId;
-                var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x902), invite.Name ?? ""), null, Tag);
+                var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x902), Shown(invite.Name)), null, Tag);
                 box.SetTimer(0x14, 1, MessageBoxData.Common(0x2b8));    // 20 s, the countdown line s_msg_popup_time
                 box.NoInputBlock = true;
                 box.Modaless = true;
@@ -44,10 +46,12 @@ public sealed class RecallUserBox
                 return box;
             default:
                 if (packet.NoticeStringId is var id and not 0)
-                    Notice?.Invoke(ClientFormat.Format(Common(id), packet.Who ?? ""));
+                    Notice?.Invoke(ClientFormat.Format(Common(id), Shown(packet.Who)));
                 return null;
         }
     }
+
+    string Shown(string name) => Ms2.Formats.Options.StreamerMode.PlayerName(name, false, StreamerMode?.Invoke() == true);
 
     /// <summary>SendRecallUserReply: nothing when no invite is pending; else the pending id is cleared and sent with the answer
     /// (button 0, yes, accepts).</summary>

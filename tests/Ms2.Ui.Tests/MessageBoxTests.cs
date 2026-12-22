@@ -1197,6 +1197,27 @@ public class MessageBoxTests
 
     [Test]
     [GameData]
+    public void InStreamerModeTheRecallAndCoupleEmotionBoxesDrawNoNameAndSendIt()
+    {
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        var notices = new List<string>();
+        var recall = new RecallUserBox { Send = sent.Add, Notice = notices.Add, StreamerMode = () => true };
+        Load();
+        var box = recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Caller", 77));
+        Assert.That(box.Msg, Does.Not.Contain("Caller").And.Contain("Player"));
+        recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Other", 78));
+        Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new Ms2.Net.Packets.RecallUserText("Other", 4) }), "the refusal goes to the name");
+        recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Recalled("Caller"));
+        Assert.That(notices, Has.Count.EqualTo(1));
+        Assert.That(notices[0], Does.Not.Contain("Caller").And.Contain("Player"));
+
+        var couple = CoupleEmotionInviteBox.Show(90220001, 4002, "Asker", "Hug", 20, streamerMode: true);
+        Assert.That(couple.Msg, Does.Not.Contain("Asker").And.Contain("Player"));
+        Assert.That(couple.Args, Does.Contain("Asker"), "the answer's argument stays the name");
+    }
+
+    [Test]
+    [GameData]
     public void TheStickerPackItemBoxYesUsesItsItem()
     {
         // ChatEmoticonAdd @0x140d1fba0: box 0x11 (itemNotify) with the item entry, tag use_function_item, yes / no 0x477 / 0x478;

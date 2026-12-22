@@ -17,6 +17,7 @@ public partial class LiveSession
     public RecallUserBox Recall => recall ??= new RecallUserBox
     {
         Send = Send,
+        StreamerMode = () => Settings.StreamerMode,
         Notice = text => { if (!string.IsNullOrEmpty(text)) Ms2Godot.Ui.HudScene.ChatLog.AddSystemLine(text, TalkKind.SystemNotice); },
     };
 
