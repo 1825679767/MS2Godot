@@ -152,7 +152,7 @@ public class LearningQuestGateTests
         c.OnCallback("onOk", Array.Empty<object>());
         Assert.That((modelHouse, started.Count), Is.EqualTo((1, 0)));
 
-        // Home owned (HomeId != 0) -> HasNoHome false -> sends Quest 0x10, does not open model house
+        // Home owned (HomeExpiry != 0) -> HasNoHome false -> sends Quest 0x10, does not open model house
         home.Apply(new Ms2.Net.Packets.ResponseCubeHomeInfo(1, 1, 2000001, 1, "", 12345, 0, 0, 0), 1, out _);
         Assert.That(home.HasNoHome, Is.False);
         c.OnCallback("onOk", Array.Empty<object>());

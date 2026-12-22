@@ -417,8 +417,8 @@ public partial class LiveSession
         /// <summary>CGuideConditionAchieveExistTrophy::vfunc_3 (unit_1413a9df0.cpp:233): CAchieveManager::HasCompletedOfType.</summary>
         public override bool HasTrophyOfType(int? type) => s.Achieves.HasCompletedOfType(type);
         /// <summary>CGuideConditionRealEstateExpireDays::vfunc_3 (unit_1413a9df0_2.cpp:313): MyPC::GetUGCMapInfo's i64 at +0x30
-        /// (Unk_G9Rec m_nExpire, a CMsTime), the field ResponseCube 0x14 reads as HomeId; null without the info.</summary>
-        public override long? UgcMapExpire => s.Home.Info is { } info ? info.HomeId : null;
+        /// (Unk_G9Rec m_nExpire, a CMsTime), the field ResponseCube 0x14 reads as HomeExpiry; null without the info.</summary>
+        public override long? UgcMapExpire => s.Home.Info is { } info ? info.HomeExpiry : null;
         public override int FieldId => s.FieldId ?? 0;
         public override int JobGroup => s.Me.User?.JobCode ?? 0;
         /// <summary>PC::GetSubJob (pc.cpp:1275, the job system m_spJobFB8): the user block's job, which the own Job packets write.</summary>

@@ -75,12 +75,12 @@ public sealed class ShopUgcPlotIndoorSizeTests
         // GetUGCMapInfo() == 0 -> returns 0 (no agreement needed)
         Assert.That(shop.NeedsUgcAgreement(MakePackageItem("pkg_small")), Is.False);
 
-        // Has a home (HomeId != 0) but PlotId == 0 -> agreement required (uicommon.cpp:1205)
+        // Has a home (HomeExpiry != 0) but PlotId == 0 -> agreement required (uicommon.cpp:1205)
         home.Apply(MakeHomeInfo(plotId: 0, homeId: 42), localObjectId: 1, out _);
         Assert.That(shop.UgcHome().PlotIndoorSize, Is.Null);
         Assert.That(shop.NeedsUgcAgreement(MakePackageItem("pkg_small")), Is.True);
 
-        // HasNoHome (HomeId == 0) and PlotId == 0 -> no agreement required
+        // HasNoHome (HomeExpiry == 0) and PlotId == 0 -> no agreement required
         home.Apply(MakeHomeInfo(plotId: 0, homeId: 0), localObjectId: 1, out _);
         Assert.That(shop.NeedsUgcAgreement(MakePackageItem("pkg_small")), Is.False);
     }
