@@ -103,7 +103,7 @@ public partial class HudScene
         if (!hudModel.Keys.IsKeyBoundToAction(IdOfKey(k), FieldShortcuts.MinimapExtendViewAction)) return;
         bool typing = UiFocus.IsTyping || InputBlock.TextFieldFocused();
         bool inField = MovieLayerHost.Layers.InFieldScene;
-        minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField && ViewShown(minimap), !k.Pressed, typing, Ms2Godot.Movement.MoveInput.IsAppActive);
+        minimapSide.TabKeyPoll(k.Pressed && !InputBlock.SceneHeld && inField && ViewShown(minimap), !k.Pressed, typing, Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 
     /// <summary>
@@ -114,7 +114,7 @@ public partial class HudScene
     void MinimapPad(PadInput pad)
     {
         if (minimapSide == null) return;
-        bool canShow = !FieldMoveCover.Up && MovieLayerHost.Layers.InFieldScene && ViewShown(minimap) && !GamePadMenuShown && !PadKeyCaptured;
+        bool canShow = !InputBlock.SceneHeld && MovieLayerHost.Layers.InFieldScene && ViewShown(minimap) && !GamePadMenuShown && !PadKeyCaptured;
         minimapSide.PadPoll(pad, canShow, padTyping ??= () => UiFocus.IsTyping || InputBlock.TextFieldFocused(), Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 

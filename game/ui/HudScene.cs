@@ -3390,9 +3390,9 @@ public partial class HudScene : Node, IUiStageHost
             return;
         }
 #endif
-        // under a field move's loading screen no hotkey opens a dialog (Ms2.Ui.FieldMoveCover); the message box's keys are
+        // under a field move's loading screen (Ms2.Ui.FieldMoveCover) or without a connection no hotkey opens a dialog; the message box's keys are
         // its own layer's (MessageBoxLayer), which saw them first
-        if (Ms2.Ui.FieldMoveCover.Up)
+        if (Ms2.Ui.InputBlock.SceneHeld)
         {
             if (e is InputEventKey) vp.SetInputAsHandled();
             return;
@@ -7831,6 +7831,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickReconnectNotify();                                // over the loading cover while that is up
         TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
         if (CommunityPopup is { IsOpen: true }) CommunityPopup.Tick(delta);   // UICommunityPopup::vfunc_15

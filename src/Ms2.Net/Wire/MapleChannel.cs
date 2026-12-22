@@ -40,6 +40,25 @@ public sealed class MapleChannel {
 
     public MapleChannel(Stream stream, OutPacketBuffer carry = null) { this.stream = stream; if (carry != null) Out = carry; }
 
+    /// <summary>True while the packets held during a resume must wait (<see cref="OutPacketBuffer.PushPending"/>): the server drops everything
+    /// before it has taken the session back, so they go with the first packet after its answer. Null: the original client's order, with
+    /// the next packet whatever it is.</summary>
+    public Func<bool> KeepPending { get; set; }
+
+    volatile bool retired;
+
+    /// <summary>
+    /// Ends the sends of a connection a resume replaces, before the next channel takes <see cref="Out"/>: a send already in its round
+    /// finishes it (its numbers are taken and its copies kept, so the resume sends them again), a later one fails without a number.
+    /// Without this a late one would take a number the server never sees. False when the round did not end in <paramref name="waitMs"/>.
+    /// </summary>
+    public bool Retire(int waitMs) {
+        retired = true;
+        if (!sendLock.Wait(waitMs)) return false;
+        sendLock.Release();
+        return true;
+    }
+
     /// <summary>CGameSocket::m_out: numbers what is sent and keeps the copies a reconnect resends (OutPacketBuffer).</summary>
     public OutPacketBuffer Out { get; } = new();   // a reconnect's new socket carries the old one (CGameSocket keeps m_out across ConnectTo)
     /// <summary>The server's ReconnectionOptions (the reconnection manager's GetOptions) as the next ResponseKey's reset reads them.</summary>
@@ -140,7 +159,8 @@ public sealed class MapleChannel {
         await sendLock.WaitAsync(ct);
         System.Runtime.ExceptionServices.ExceptionDispatchInfo lost = null;
         try {
-            foreach (var (pt, pb) in Out.TakePending()) {   // FUN_140208960: the packets held while the socket was down go first, each numbered and copied as it is sent
+            if (retired) throw new IOException("the connection was replaced");
+            if (KeepPending?.Invoke() != true) foreach (var (pt, pb) in Out.TakePending()) {   // FUN_140208960: the packets held while the socket was down go first, each numbered and copied as it is sent
                 var pw = new ByteWriter();
                 pw.WriteShort((short) pt);
                 pw.WriteBytes(pb);

@@ -1235,7 +1235,7 @@ public partial class As3View : Node2D
         // Fast pure-C# check for loading cover, photo mode, or modal block so open tooltips roll out on the first frame
         // without waiting for the 50 ms cadence or adding Godot interop calls on normal gameplay frames.
         bool fastSuppressed = windowUnfocused || Blocked?.Invoke() == true
-            || ((Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && SceneInputSuppressed());
+            || SceneInputSuppressed();
         if (fastSuppressed)
         {
             MouseOverUi = false; hitResult = false; hitMarks = -1;
@@ -1540,10 +1540,22 @@ public partial class As3View : Node2D
     /// is visible. The layer test is a cheap early-out; IsVisibleInTree() already follows a hidden CanvasLayer.</summary>
     bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
-    /// <summary>Whether this view sits under the current scene while a field-move loading screen or Photo Mode suppresses scene input.</summary>
-    bool SceneInputSuppressed() =>
-        (Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode))
-        && IsInsideTree() && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this);
+    /// <summary>Whether this view sits under the current scene while a field-move loading screen (not for a view
+    /// <see cref="OverLoadingCover"/>), Photo Mode or a lost connection (<see cref="LiveWhileHeld"/> decides there when set)
+    /// suppresses scene input. No scene lookup in normal play.</summary>
+    bool SceneInputSuppressed()
+    {
+        bool held = Ms2.Ui.InputBlock.ConnectionHeld();
+        if (held && LiveWhileHeld is { } live)
+        {
+            if (!live()) return true;
+            held = false;
+        }
+        return (held || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
+    }
+
+    bool UnderCurrentScene() =>
+        IsInsideTree() && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this);
 
     /// <summary>Whether the view takes the mouse: in the tree, shown, its input on, and not scene-suppressed.</summary>
     bool TakesMouse => Player != null && ViewShown() && IsProcessingUnhandledInput() && !SceneInputSuppressed();
@@ -1733,6 +1745,15 @@ public partial class As3View : Node2D
     /// menu 0x4f8f and Free Camera Help 0x4f3e); every other scene movie ignores input while Photo Mode is active.</summary>
     public bool AllowInPhotoMode;
 
+    /// <summary>While the connection is being taken up again (<see cref="Ms2.Ui.InputBlock.ConnectionHeld"/>): whether this movie
+    /// takes input. Null is the common rule, off under the current scene and on elsewhere; the reconnect notice stays on for its
+    /// Cancel, the message box waits unless it is the window's close box.</summary>
+    public Func<bool> LiveWhileHeld;
+
+    /// <summary>When set, this movie is drawn over the loading cover (<see cref="UiCanvasOrder.OverLoadingCover"/>) and takes
+    /// input while it is up: the reconnect notice.</summary>
+    public bool OverLoadingCover;
+
     public override void _UnhandledInput(InputEvent ev)
     {
         if (Blocked?.Invoke() == true)
@@ -1741,7 +1762,7 @@ public partial class As3View : Node2D
             if (ev is InputEventMouse && GetViewport() is { } bv) bv.SetInputAsHandled();
             return;
         }
-        // under a field move's loading screen or client-only Photo Mode the scene's movies take no mouse or key input
+        // under a field move's loading screen, client-only Photo Mode or a lost connection the scene's movies take no mouse or key input
         // (except the retail Photo Studio menu / Free Camera Help overlay); root layers (message box, tooltip) still do
         if (SceneInputSuppressed())
         {
