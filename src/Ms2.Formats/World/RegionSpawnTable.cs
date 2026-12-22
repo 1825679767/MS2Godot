@@ -75,7 +75,7 @@ public sealed class RegionSpawnTable
     public bool HasRegions(int fieldId) => regions.ContainsKey(fieldId);
 
     /// <summary>CLua::CalcNpcSpawnWeight (the script, cut to an int as the client does).</summary>
-    static int Weight(int main, int sub, int rareDegree, int difficultyDiff)
+    internal static int Weight(int main, int sub, int rareDegree, int difficultyDiff)
     {
         float mainWeight = main == 0 ? 1 : (main + 1) * 20;
         float subWeight = sub == 0 ? 1 : (sub + 1);
