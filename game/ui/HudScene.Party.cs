@@ -94,6 +94,8 @@ public partial class HudScene
         clubsWatched = true;
         var book = live.Clubs;
         book.Common = id => hudModel.Tables.Common(id) ?? "";
+        book.ShownName = hudModel.ShownName;
+        book.ShownGroup = hudModel.ShownGroup;
         book.LocalName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
         book.BuffKnown = (id, level) => hudModel.Tables.ClubBuffs.FindByEffect(id, level) != null;   // clubcli.cpp:511 FindBuffByEffect
         book.InviteNameCheck = name => ClubBook.CheckInviteName(name, book.LocalName(), CommunityChecker());   // CheckName @0x141276c80

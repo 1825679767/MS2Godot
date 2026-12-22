@@ -30,6 +30,7 @@ public partial class HudScene
         {
             Common = id => hudModel?.Tables.Common(id),
             Chat = (text, kind) => ChatLog.AddSystemLine(text ?? "", kind),
+            ShownName = hudModel.ShownName,
             OwnCharacterId = () => live.CharacterId,
             IsOpen = () => SurveyOpen,
             Open = OpenSurvey,

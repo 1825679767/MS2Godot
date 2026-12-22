@@ -17,6 +17,9 @@ public sealed class HomeNotices
 
     /// <summary>GetStringCommon(id).</summary>
     public Func<int, string> Common = MessageBoxData.Common;
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>GetStringCommonByKey(key).</summary>
     public Func<string, string> CommonByKey = MessageBoxData.CommonByKey;
     /// <summary>CStringTable::FUN_141811980(1, id): the item name ("" for none).</summary>
@@ -53,7 +56,7 @@ public sealed class HomeNotices
                 if (RefuseInvite()) { Send(new HomeInviteAnswer(q.Name, HomeInviteAnswer.Refused)); return null; }
                 long id = q.AccountId;
                 string name = q.Name ?? "";
-                var box = MessageBoxQueue.CreateWithCallback(F(0x87f, name), 1, (button, data) => Answer(button, data, id, name));
+                var box = MessageBoxQueue.CreateWithCallback(F(0x87f, ShownName(name)), 1, (button, data) => Answer(button, data, id, name));
                 box.SetTimer(0x14, 1, Common(0x2b8) ?? "");   // 20 s and the countdown line
                 box.NoInputBlock = true;                       // FUN_141a02460(1)
                 box.Modaless = true;
@@ -65,7 +68,7 @@ public sealed class HomeNotices
             case HomeInvitePacket.Result r:
                 // OnHomeInviteResult (:6637-6668).
                 var (text, withName) = HomeInvitePacket.ResultNotice(r.Code);
-                if (text != 0) Notice(withName ? F(text, r.Name ?? "") : Common(text) ?? "", 1);
+                if (text != 0) Notice(withName ? F(text, ShownName(r.Name ?? "")) : Common(text) ?? "", 1);
                 return null;
         }
         return null;
@@ -94,20 +97,20 @@ public sealed class HomeNotices
         {
             case PlayerHostPacket.EnvelopeOpened o:
             {
-                ChatLine(K("s_special_item_hongbao_create", o.Name ?? "", ItemName(o.ItemId), ItemName(o.RewardId), o.Count), EtcKind);
+                ChatLine(K("s_special_item_hongbao_create", ShownName(o.Name ?? ""), ItemName(o.ItemId), ItemName(o.RewardId), o.Count), EtcKind);
                 string link = "'event:itemSelect,HongBao," + o.EnvelopeId.ToString(CultureInfo.InvariantCulture) + "'";
                 string href = MessengerBrowser.LinkMarkup(link, "#ff8c37", ItemName(o.ItemId));
                 // "speical" is the client's spelling of the key.
-                ChatLine(K("s_speical_item_hongbao_announce", o.Name ?? "", href, o.Total, ItemName(o.RewardId)), EtcKind);
+                ChatLine(K("s_speical_item_hongbao_announce", ShownName(o.Name ?? ""), href, o.Total, ItemName(o.RewardId)), EtcKind);
                 break;
             }
             case PlayerHostPacket.EnvelopeShare s:
                 ChatLine(s.Got
-                    ? K("s_special_item_hongbao_getitem", s.Name ?? "", ItemName(s.ItemId), s.Owner ?? "", ItemName(s.RewardId), s.Count)
+                    ? K("s_special_item_hongbao_getitem", ShownName(s.Name ?? ""), ItemName(s.ItemId), ShownName(s.Owner ?? ""), ItemName(s.RewardId), s.Count)
                     : CommonByKey("s_special_item_hongbao_cantget") ?? "", EtcKind);
                 break;
             case PlayerHostPacket.MassiveOpen m:
-                ChatLine(K("s_msg_item_open_massive_open_message", m.Name ?? "", MapName(m.MapId)), EtcKind);
+                ChatLine(K("s_msg_item_open_massive_open_message", ShownName(m.Name ?? ""), MapName(m.MapId)), EtcKind);
                 break;
             case PlayerHostPacket.ExtraReward e:
                 if (e.Start > e.End) break;

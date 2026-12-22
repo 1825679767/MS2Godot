@@ -40,6 +40,8 @@ public partial class HudScene
         var book = Ms2Godot.Net.LiveSession.Instance is { } live ? live.Guilds : (offlineGuild ??= new GuildBook { Send = SendGuild });
         var t = hudModel.Tables;
         book.Common = t.Common;
+        book.ShownName = hudModel.ShownName;
+        book.ShownGuild = hudModel.ShownGuild;
         book.CommonByKey = key => t.Common(key) ?? "";
         book.NameLengthMin = t.GuildNameLengthMin;
         book.CreateMinLevel = t.GuildCreateMinLevel;

@@ -44,6 +44,7 @@ public partial class HudScene
             CommonByKey = key => tables.Common(key) ?? "",
             ItemName = id => tables.ItemName(id) ?? "",
             MapName = id => tables.MapName(id) ?? "",
+            ShownName = hudModel.ShownName,
             StringIdText = t => Notices?.Text(t) ?? t.Text ?? "",
             Notice = SystemNoticeTyped,
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),

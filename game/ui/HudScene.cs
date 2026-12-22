@@ -3139,6 +3139,7 @@ public partial class HudScene : Node, IUiStageHost
         var book = live?.GroupChats ?? new GroupChatBook();
         Func<string> localName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
         book.Common = hudModel.Tables.Common;
+        book.ShownName = hudModel.ShownName;
         book.LocalName = localName;
         book.Send = live != null ? live.SendGroupChat : packet => GD.Print($"groupchat: offline, not sent: {packet}");
         book.ChatLimited = () => live?.FieldHasLimitContent(0x100) ?? false;    // groupchatmanager.cpp:566
