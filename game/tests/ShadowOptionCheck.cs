@@ -19,7 +19,7 @@ public partial class ShadowOptionCheck : Node
     const int LoadFrames = 60 * 300;
     int frames, fails, stage;
     Field first;
-    int liveCastersAt3, livePropCastersAt3, livePlayerCastMeshesAt3, liveNpcCastersAt3;
+    int liveCastersAt3, liveCopiesAt3, livePropCastersAt3, livePlayerCastMeshesAt3, liveNpcCastersAt3;
 
     public override void _Ready()
     {
@@ -198,6 +198,7 @@ public partial class ShadowOptionCheck : Node
         page.Save();
         double ms2to3 = sw.Elapsed.TotalMilliseconds;
         liveCastersAt3 = field.VisibleStaticShadowCasters;
+        liveCopiesAt3 = field.VisibleStaticShadowCopies;
         livePropCastersAt3 = CountActiveCasters(propsRoot);
         livePlayerCastMeshesAt3 = CountActiveCasters(player.Visual);
         liveNpcCastersAt3 = CountNpcCasters(npcsRoot);
@@ -299,7 +300,11 @@ public partial class ShadowOptionCheck : Node
         int reloadPlayerCasters = CountActiveCasters(player.Visual);
         int reloadNpcCasters = CountNpcCasters(npcsRoot);
         Check(FieldShadows.Level == 3 && field.SunShadowEnabled, $"reload at 3: Level={FieldShadows.Level}, SunShadowEnabled={field.SunShadowEnabled}");
-        Check(reloadCasters == liveCastersAt3, $"reload parity: static casters={reloadCasters} vs live={liveCastersAt3}");
+        // the copies, not the cells: a load without shadows puts the copies a mesh draws at runtime and its other ones in
+        // cells of their own (FieldBuilder.DeferShadowCells), so a place with both has one cell more than after this load
+        int reloadCopies = field.VisibleStaticShadowCopies;
+        Check(reloadCopies == liveCopiesAt3 && reloadCopies > 0,
+              $"reload parity: static copies cast={reloadCopies} vs live={liveCopiesAt3} (cells {reloadCasters} vs {liveCastersAt3})");
         Check(reloadPropCasters == livePropCastersAt3, $"reload parity: prop casters={reloadPropCasters} vs live={livePropCastersAt3}");
         Check(!player.HasSimpleShadow, $"reload parity: player HasSimpleShadow={player.HasSimpleShadow}");
         Check(reloadPlayerCasters == livePlayerCastMeshesAt3, $"reload parity: player casters={reloadPlayerCasters} vs live={livePlayerCastMeshesAt3}");
