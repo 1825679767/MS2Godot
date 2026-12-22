@@ -334,7 +334,20 @@ public partial class FullScreenLayersDriver : Node
             }
             GD.Print($"full screen layers: {what}: {moved} of {movies.Count} movies changed");
             if (moved == 0) Fail($"{what}: no movie changed", "");
+            Cursor(what);
         }
+        // the drawn cursor stays under a mouse at rest, whatever the change does to the movie's scale
+        var cursor = MouseCursorLayer.Instance;
+        var rest = new Vector2(700, 500);
+        cursor?._Input(new InputEventMouseMotion { Position = rest, GlobalPosition = rest });
+        void Cursor(string what)
+        {
+            checks++;
+            if (cursor?.Movie is not { } m) { Fail($"{what}: no mouse cursor movie", ""); return; }
+            var at = m.View.GetGlobalTransformWithCanvas() * new Vector2((float)m.Player.MouseX, (float)m.Player.MouseY);
+            if (at.DistanceTo(rest) > 0.5f) Fail($"{what}: the drawn cursor left the mouse at rest", $"{at}, the mouse {rest}");
+        }
+        Cursor("before a change");
         await Step("widest shape 16:9", () => UiScale.SetHudMaxAspect(16));
         await Step("widest shape off", () => UiScale.SetHudMaxAspect(0));
         await Step("interface size", () => UiScale.SetOptionScale(1.2f));
