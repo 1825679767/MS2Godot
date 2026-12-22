@@ -123,8 +123,8 @@ public sealed class BagWindowHost
         Listen(stage, "mouseDown", Down);
         Listen(stage, "mouseUp", Up);
         Listen(stage, "mouseWheel", ev => { if (Over(ev)) { var (x, y) = At(); Window.Wheel(x, y, Math.Sign(ev.delta)); } });
-        Listen(stage, "rightMouseDown", ev => { if (Over(ev)) { var (x, y) = At(); Window.RightDown(x, y); } });
-        Listen(stage, "rightMouseUp", ev => { if (Over(ev)) { var (x, y) = At(); Window.RightUp(x, y); } });
+        Listen(stage, "rightMouseDown", ev => { if (DragSlot < 0 && Over(ev)) { var (x, y) = At(); Window.RightDown(x, y); } });
+        Listen(stage, "rightMouseUp", ev => { if (DragSlot < 0 && Over(ev)) { var (x, y) = At(); Window.RightUp(x, y); } });
         Listen(e, "rollOut", _ => { if (Window.Pressed.Part == BagPart.None) Window.MouseGone(); });
         return e;
     }
@@ -142,9 +142,11 @@ public sealed class BagWindowHost
 
     (double X, double Y) At() => Entity.GlobalToLocal(Player.MouseX, Player.MouseY);
 
-    /// <summary>The event is on the window: an event of the free stage, or under another window, has the stage as its target.</summary>
+    /// <summary>The event is on the window: an event of the free stage, or under another window, has the stage as its target.
+    /// A window that is closing takes none.</summary>
     bool Over(AsMouseEvent ev)
     {
+        if (motion == Motion.Close) return false;
         for (var o = ev?.target as AsDisplayObject; o != null; o = o.Parent) if (o == Entity) return true;
         return false;
     }
@@ -169,6 +171,7 @@ public sealed class BagWindowHost
     void Up(AsMouseEvent ev)
     {
         if (DragSlot >= 0) { EndSlotDrag(); return; }
+        if (!Over(ev)) { Window.MouseGone(); return; }   // let go beside the window, or over one that covers this part of it
         var (x, y) = At();
         Window.MouseUp(x, y, Player.ShiftKeyDown);
     }
@@ -355,8 +358,13 @@ public sealed class BagWindowHost
     /// <summary>The window is hidden, its field changes or the player lost it: no drag, press or tooltip outlives that.</summary>
     public void Reset()
     {
-        if (DragSprite != null) { Player.DrawnOnTop = null; Player.CancelDrag(); }
-        ClearDrag();
+        if (DragSprite != null)
+        {
+            Player.DrawnOnTop = null;
+            Player.CancelDrag();
+            ClearDrag();
+            Stage?.CancelNativeDrag(Player);   // the windows that light up for a dragged item hear that it is over
+        }
         Window.MouseGone();
         HideTooltip();
     }

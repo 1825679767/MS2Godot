@@ -227,7 +227,10 @@ public partial class InventoryTests
         var (x, y) = n.Window.SlotPlace(0);
         MoveTo(n, x + 40, y + 30);
         Assert.That(n.DragSlot, Is.Zero);
+        int ended = 0;
+        c.ItemDragEnded += () => ended++;
         n.Reset();
+        Assert.That(ended, Is.EqualTo(1), "who shows where the dragged item fits hears that it is over");
         Assert.That((n.DragSlot, n.DragSprite, n.Window.Dragged, n.Player.Dragging, n.Player.DrawnOnTop), Is.EqualTo((-1, (AsSprite)null, -1, false, (AsDisplayObject)null)));
         MoveToSlot(n, 9);
         n.Player.MouseButton(false);
@@ -240,6 +243,34 @@ public partial class InventoryTests
         MoveToSlot(n, 9);
         n.Player.MouseButton(false);
         Assert.That(sent, Is.EqualTo(new[] { "move" }));
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>What uses an item needs the whole click on the bag itself: a button let go over a window that covers the slot, the other
+    /// button during a drag and a click on a bag that fades out use nothing.</summary>
+    [Test, GameData]
+    public void OnlyAWholeClickOnTheOpenBagUsesAnItem([Values("open", "covered", "dragged", "closing")] string how)
+    {
+        Packs();
+        var (n, c, _, o) = NativeDragBag(48, m => Named(m, 1).SelectMany(i => new[] { Bag(i, 60, 0, 1), Bag(i, 61, 1, 1) }).ToArray());
+        var stage = new UiStage();
+        stage.Add(c.Host, () => (n.Player.MouseX, n.Player.MouseY), () => 0);
+        n.Join(stage);
+        if (how == "dragged")
+        {
+            MoveToSlot(n, 0);
+            n.Player.MouseButton(true);
+            MoveToSlot(n, 1);
+            Assert.That(n.DragSlot, Is.Zero);
+        }
+        else MoveToSlot(n, 1);
+        if (how == "closing") { c.Host.Invoke("startClose"); Assert.That(n.Running, Is.True); }
+        n.Player.MouseButton(true, Player.RightButton);
+        n.Player.MouseButton(false, Player.RightButton, covered: how == "covered");
+        Assert.That(o.Count(s => s == "notifySlotUse"), Is.EqualTo(how == "open" ? 1 : 0), "the right button");
+        if (how == "dragged") return;
+        for (int i = 0; i < 2; i++) { n.Player.MouseButton(true); n.Player.MouseButton(false, covered: how == "covered"); }
+        Assert.That(o.Count(s => s == "notifySlotUse"), Is.EqualTo(how == "open" ? 2 : 0), "the double click");
         Assert.That(n.Player.RT.Errors, Is.Empty);
     }
 
