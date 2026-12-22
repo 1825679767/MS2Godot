@@ -79,7 +79,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     {
         if (Host?.Entity == null) return;
         foreach (var e in entities)
-            if (e.NameField != null && FindActor(e.Id) is { IsPc: true } a) Host.Set(e.NameField, "text", DrawnName(a));
+            if (e.Bar != null) { if (FindActor(e.Id) is { IsPc: true } pc) e.Bar.Rename(DrawnName(pc)); }
+            else if (e.NameField != null && FindActor(e.Id) is { IsPc: true } a) Host.Set(e.NameField, "text", DrawnName(a));
     }
 
     /// <summary>A player's name as streamer mode draws it; an npc's and a mount's stay.</summary>
@@ -183,6 +184,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         public string Name; public int Kind;
         public int Id; public long Hp;
         public bool Visible;
+        /// <summary>The slot's bar when the engine draws it (<see cref="Drawn"/>), null for the movie's.</summary>
+        public NativeTargetBar Bar;
         public object Clip, Gauge, HpField, NameField, TypeField, TagField;
         public double HpBaseX, HpBaseW, HpCurW, TypeBaseW, TypeCurW;
         /// <summary>The numbers the last HP text was made from (<see cref="Values"/>), so <see cref="FitHpField"/> can make
@@ -198,6 +201,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         public BuffEffectManager Manager;
         public object Clip;
         public int LastIcons;
+        /// <summary>Taken out of the gauge (<see cref="RemoveBuffDisplays"/>): the actor's icons are not shown any more.</summary>
+        public bool Out;
     }
 
     // the constructor (:203): FUN_141b4c4c0 per slot, by kind
@@ -211,7 +216,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>OnLoadComplete (:209): initData({displayHpValue}), no current entity, then FUN_141b4ceb0 with the buff option.</summary>
     public override void OnLoadComplete()
     {
-        Host.Invoke("initData", Host.Obj(("displayHpValue", DisplayHpValue)));
+        if (!Drawn) Host.Invoke("initData", Host.Obj(("displayHpValue", DisplayHpValue)));
         current = null;
         SetBuffFilter(BuffFilter);
     }
@@ -323,8 +328,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (e.Clip == null || e.Id == 0 || !e.Visible) continue;
             if (FindActor(e.Id) is not { } a) continue;
             var (stage, cur, _, hp, shield) = Values(e, a);
-            Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
-            FitHpField(e);
+            ShowUpdate(e, a, cur, hp, stage, shield);
             e.Hp = cur;
         }
     }
@@ -467,7 +471,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         var e = EntityOf(a);
         if (!(attackerId == LocalTargetId || (e.Visible && e.Id == a.ObjectId))) return;     // FUN_141b4d630
         if (!TryShowEntity(e)) return;
-        if (e.Clip == null)
+        if (e.Clip == null && Drawn) MakeBar(e);
+        else if (e.Clip == null)
         {
             e.Clip = Host.Invoke(Host.Entity, "createHpBar", (object)e.Name);
             if (e.Clip is Ms2.Avm2.AsObject clip)
@@ -495,13 +500,22 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         }
         var (stage, cur, max, hp, shield) = Values(e, a);
         bool timer = !(a.IsNpc && a.Tag4);
-        var args = Host.Obj(("id", IdText(a.ObjectId)), ("prev", (double)max), ("cur", (double)cur), ("max", (double)a.MaxHp),
-            ("strName", DrawnName(a)), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
-            ("tagName", shield), ("jobCode", (uint)(a.IsPc ? a.SubJob : 0)), ("step", stage), ("hpText", hp));
         e.Id = a.ObjectId;
         e.Hp = cur;
-        if (e.Clip != null)
+        if (e.Bar != null)
         {
+            e.Bar.Hit(new TargetBarValues
+            {
+                Id = a.ObjectId, Share = Share(cur, a.MaxHp), Before = Share(max, a.MaxHp), Empty = cur == 0, Name = DrawnName(a), Type = TypeText(a), Level = a.Level,
+                Timer = timer, Mark = a.IsNpc, Title = shield, Job = a.IsPc ? a.SubJob : 0, Stage = stage, Hp = hp,
+            });
+            ShowStripOf(e);
+        }
+        else if (e.Clip != null)
+        {
+            var args = Host.Obj(("id", IdText(a.ObjectId)), ("prev", (double)max), ("cur", (double)cur), ("max", (double)a.MaxHp),
+                ("strName", DrawnName(a)), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
+                ("tagName", shield), ("jobCode", (uint)(a.IsPc ? a.SubJob : 0)), ("step", stage), ("hpText", hp));
             Host.Invoke(e.Clip, "setHP", args);
             FitHpField(e);
             ShowStripOf(e);
@@ -582,7 +596,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         var e = EntityOf(a);
         if (e.Id != a.ObjectId) return;                            // DestroyEntity (:101)
         e.Id = 0; e.Hp = 0;
-        if (e.Clip != null) Host.Invoke(e.Clip, "destroyEntity", IdText(a.ObjectId));
+        if (e.Bar != null) e.Bar.Destroy(a.ObjectId);
+        else if (e.Clip != null) Host.Invoke(e.Clip, "destroyEntity", IdText(a.ObjectId));
         current = null;
         BossLayoutVersion++;
     }
@@ -598,7 +613,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (a == null) { e.Id = 0; e.Hp = 0; continue; }
             if (e.Buffs.TryGetValue(e.Id, out var strip))
             {
-                strip.Manager.Update();
+                // a strip taken out of its gauge has no place for icons when the engine draws them
+                if (e.Bar == null || strip.Manager.Strip != null) strip.Manager.Update();
                 int icons = IconCount(strip.Manager);
                 if (icons != strip.LastIcons)
                 {
@@ -609,14 +625,82 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             long now = CurOf(a, e.Kind == 0);
             if (e.Hp == now)
             {
-                if (a.IsNpc && now > 0 && a.DelayHide) SetDelayHide(e.Clip);
+                if (a.IsNpc && now > 0 && a.DelayHide)
+                    if (e.Bar != null) e.Bar.Delayed = true; else SetDelayHide(e.Clip);
                 continue;
             }
             var (stage, cur, _, hp, shield) = Values(e, a);
-            Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
-            FitHpField(e);
+            ShowUpdate(e, a, cur, hp, stage, shield);
             e.Hp = cur;
         }
+        StepBars();
+    }
+
+    /// <summary>update(cur, hpText, stage, tag) of the slot's bar.</summary>
+    void ShowUpdate(Entity e, Actor a, long cur, string hp, int stage, string shield)
+    {
+        if (e.Bar != null) { e.Bar.Update(Share(cur, a.MaxHp), cur == 0, hp, stage, shield); return; }
+        Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
+        FitHpField(e);
+    }
+
+    // ---- the bars drawn by the engine (ours) -----------------------------------------------------------------------------
+
+    /// <summary>The engine draws the bar: there is no movie.</summary>
+    bool Drawn => PartHost != null;
+
+    /// <summary>A bar was made for the first target of its kind; the view adds its canvas.</summary>
+    public Action<NativeTargetBar> BarMade;
+
+    static double Share(long cur, long max) => max <= 0 ? 0 : (double)cur / max;
+
+    /// <summary>What createHpBar is for the movie: the slot's bar, made for its first target.</summary>
+    void MakeBar(Entity e)
+    {
+        var bar = NativeTargetBar.Make(Host, Host.Entity, e.Kind);
+        (e.Bar, e.Clip, e.Gauge) = (bar, bar.Clip, bar.Gauge);
+        bar.Showing = on => { e.Visible = on; BossLayoutVersion++; };
+        bar.ShorterHp = i => ShorterHp(e, i);
+        bar.ShowHp(DisplayHpValue);
+        e.Visible = false;
+        BarMade?.Invoke(bar);
+        foreach (var b in e.Pending.Values.ToList()) AddBuff(e, b);
+        e.Pending.Clear();
+    }
+
+    /// <summary>The bars made so far, by kind.</summary>
+    public IEnumerable<NativeTargetBar> Bars
+    {
+        get { foreach (var e in entities) if (e.Bar != null) yield return e.Bar; }
+    }
+
+    /// <summary>The shorter forms <see cref="FitHpField"/> tries, in its order.</summary>
+    string ShorterHp(Entity e, int form)
+    {
+        if (HpFormat == BossHpFormat.Raw) return null;
+        if (!e.TextPercent) form++;
+        if (form == 1) return FormatHp(e.TextCur, e.TextMax, showPercent: false);
+        return form == 2 && HpFormat == BossHpFormat.CommasPercent
+            ? CombatNumberOptions.FormatCompactHp(e.TextCur, NumberText.ThousandsSeparator(NumberLanguage), NumberText.DecimalSeparator(NumberLanguage))
+            : null;
+    }
+
+    uint barTick;
+    bool barTicks;
+
+    /// <summary>The time since the last frame passes for every bar, also one hidden by another target: its timer runs on.</summary>
+    void StepBars()
+    {
+        if (!Drawn) return;
+        uint t = TickMs();
+        double ms = barTicks ? t - barTick : 0;
+        (barTick, barTicks) = (t, true);
+        if (ms > 0) StepBars(ms);
+    }
+
+    internal void StepBars(double ms)
+    {
+        foreach (var e in entities) e.Bar?.Step(ms);
     }
 
     // ---- the buff strips (UIUpperHpBar::AddBuff / UpdateBuff / RemoveBuff, uiupperhpbar.cpp:363-365) ---------------------
@@ -716,6 +800,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             }
             if (e.Gauge != null) Host.Invoke(e.Gauge, "addChild", clip);
             e.Buffs[ownerId] = s = new Strip { Manager = m, Clip = clip };
+            if (e.Bar != null && ownerId == e.Id) m.SetStrip(e.Bar.Strip);
         }
         s.Manager.AddEffect(buff);
         BossLayoutVersion++;
@@ -726,13 +811,21 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     void ShowStripOf(Entity e)
     {
         foreach (var (id, s) in e.Buffs) Host.SetDisplayVisible(s.Clip, id == e.Id);
+        if (e.Bar == null) return;
+        // one strip for the slot: the last actor's icons leave it before the shown one's come
+        foreach (var (id, s) in e.Buffs) if (id != e.Id) s.Manager.SetStrip(null);
+        if (e.Buffs.TryGetValue(e.Id, out var shown) && !shown.Out) shown.Manager.SetStrip(e.Bar.Strip);
     }
 
     /// <summary>UpperHpBarEntity::RemoveBuffDisplays (:137): every strip taken out of m_gauge; the strips stay in m_buffs.</summary>
     void RemoveBuffDisplays(Entity e)
     {
         if (e.Gauge == null) return;
-        foreach (var s in e.Buffs.Values) Host.Invoke(e.Gauge, "removeChild", s.Clip);
+        foreach (var s in e.Buffs.Values)
+        {
+            if (e.Bar != null) { s.Out = true; s.Manager.SetStrip(null); }
+            Host.Invoke(e.Gauge, "removeChild", s.Clip);
+        }
         BossLayoutVersion++;
     }
 
@@ -756,7 +849,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public void SetHpTextVisible(bool show)
     {
         foreach (var e in entities)
-            if (e.Clip != null && Host.Child("m_gauge", e.Clip) is { } g && Host.Child("m_hp", g) is { } hp) Host.SetVisible(hp, show);
+            if (e.Bar != null) e.Bar.ShowHp(show);
+            else if (e.Clip != null && Host.Child("m_gauge", e.Clip) is { } g && Host.Child("m_hp", g) is { } hp) Host.SetVisible(hp, show);
     }
 
     /// <summary>The object id of the target the bar shows (m_current), or 0.</summary>
@@ -773,7 +867,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
 
     static int IconCount(BuffEffectManager m)
     {
-        int n = 0;
+        int n = m.Strip is { } drawn ? drawn.Buffs.Count + drawn.Debuffs.Count : 0;
         if (m.ContainerA is AsContainer ca) n += ca.Children.Count;
         if (m.ContainerB is AsContainer cb) n += cb.Children.Count;
         return n;
