@@ -6703,10 +6703,9 @@ public partial class HudScene : Node, IUiStageHost
     void PrepareBagArt()
     {
         if (!Settings.OriginalInventory && !bagArtBroken && assets != null)
-            bagArtStarted = Native.NativeWindowArt.Start(assets, BagMovie, Native.BagCanvas.Ask);
+            bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
     }
 
-    const string BagMovie = "uiinventorydialog";
     bool bagArtBroken;      // the player's UI packs lack a part of the native bag
 
     /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
@@ -6714,7 +6713,7 @@ public partial class HudScene : Node, IUiStageHost
     Native.NativeWindowArt BagArt()
     {
         if (Settings.OriginalInventory || bagArtBroken) return null;
-        try { bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, BagMovie, Native.BagCanvas.Ask); }
+        try { bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, InventoryController.MovieName, Native.BagCanvas.Ask); }
         catch (Exception e) { RefuseBagArt(e.Message); }
         bagArtStarted = null;
         if (bagArt?.Pictures.Broken is { } what) RefuseBagArt(what);

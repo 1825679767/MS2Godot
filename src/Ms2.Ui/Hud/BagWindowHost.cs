@@ -12,7 +12,7 @@ namespace Ms2.Ui.Hud;
 /// <see cref="BagWindow"/>, and what the window reports reaches <see cref="InventoryController"/> as the movie's callbacks do,
 /// so the bag's rules and its packets are the same ones.
 /// </summary>
-public sealed class BagWindowHost
+public sealed class BagWindowHost : INativeWindowHost
 {
     public const double StageWidth = 1680, StageHeight = 768;
     /// <summary>Movie frames a second of the player (its text caret and drags).</summary>
@@ -22,7 +22,7 @@ public sealed class BagWindowHost
     const uint TextColor = 0xffffff;
 
     public readonly BagWindow Window = new();
-    public readonly Player Player;
+    public Player Player { get; }
     public AsMovieClip Entity { get; private set; }
     public AsTextField Search { get; private set; }
     /// <summary>The dragged item's picture (its content is drawn by the canvas), null when nothing is dragged.</summary>

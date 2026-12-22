@@ -3,6 +3,18 @@ using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui;
 
+/// <summary>What stands behind a dialog whose window has no movie: the player that takes the movie's place, and what the dialog
+/// tells the window.</summary>
+public interface INativeWindowHost
+{
+    /// <summary>The player the dialog's controller, focus and stage work with, as they do with a movie's.</summary>
+    Player Player { get; }
+    /// <summary>The dialog entered the tree: the stage it shares with the other dialogs.</summary>
+    void Join(UiStage stage);
+    /// <summary>The dialog is hidden or leaves the tree: no drag, press or tooltip of the window outlives that.</summary>
+    void Reset();
+}
+
 /// <summary>
 /// Windows without a movie on the stage every dialog shares: their slots take part in the drag and drop between windows. Such a
 /// window has no slot objects, so it says which of its slots is under the mouse; dragging out of it goes through the same

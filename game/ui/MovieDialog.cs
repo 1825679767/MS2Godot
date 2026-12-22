@@ -66,7 +66,7 @@ public partial class MovieDialog : Node2D
     public bool OwnMovie { get; init; }
 
     public MovieDialog(UiAssets assets, UiController controller, UiModel model, Vector2 window, ICharacterFolder folder = null,
-        Ms2.Ui.Hud.BagWindowHost native = null)
+        INativeWindowHost native = null)
     {
         var perf = PerfLog.On ? new PerfLog.Steps("open " + controller.Movie) : null;
         // the movies are parsed, and their code and layouts read, once per pack set and shared by every open (the client's
@@ -336,7 +336,7 @@ public partial class MovieDialog : Node2D
         Host?.DestroyOwnedTooltips();
     }
 
-    readonly Ms2.Ui.Hud.BagWindowHost native;
+    readonly INativeWindowHost native;
 
     public override void _ExitTree()
     {

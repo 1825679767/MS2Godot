@@ -67,7 +67,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 {
     /// <summary>The dialog's UI id (eUIClassID 0x4e2d).</summary>
     public const int UiId = 0x4e2d;
-    public override string Movie => "uiinventorydialog";
+    /// <summary>The movie of the bag, whose pictures and layout the native window takes too.</summary>
+    public const string MovieName = "uiinventorydialog";
+    public override string Movie => MovieName;
     protected override bool TweenEnabled => true;   // UIInventoryDialog ctor: SetTweenEnabled(1) (uiinventorydialog.cpp:490)
     protected override string EntityMethod => "changeMoney";
     public override string TypeName => "InventoryDialog";      // GetTypeName @0x141997190
