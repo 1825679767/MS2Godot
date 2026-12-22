@@ -37,6 +37,8 @@ public sealed class SkillWindowHost : NativeWindowHost
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes =>
         (SkillWindow.Width, SkillWindow.Height, SkillWindow.BarWidth, SkillWindow.BarHeight);
 
+    protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == SkillPart.DragBar;
+
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: SkillPart.Skill } h ? SkillBookTreeController.SlotName(Window.Skills[h.Index].Index) : null;
 

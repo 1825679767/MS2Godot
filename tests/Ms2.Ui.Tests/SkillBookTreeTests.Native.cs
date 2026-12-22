@@ -10,9 +10,9 @@ namespace Ms2.Ui.Tests;
 /// <summary>The skill window drawn by the client itself: the same controller, without the movie.</summary>
 public partial class SkillBookTreeTests
 {
-    const uint First = 10500001, Locked = 10500041;
+    internal const uint First = 10500001, Locked = 10500041;
 
-    static (SkillWindowHost N, SkillBookTreeController C, UiHost H, List<Ms2.Net.Wire.IOutPacket> Sent, List<string> Out) LoadNativeBook(int level = 1)
+    internal static (SkillWindowHost N, SkillBookTreeController C, UiHost H, List<Ms2.Net.Wire.IOutPacket> Sent, List<string> Out) LoadNativeBook(int level = 1)
     {
         var model = new UiModel(Tables()) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
         model.Player.Level = (short)level;
@@ -42,7 +42,7 @@ public partial class SkillBookTreeTests
     static void ClickOn(SkillWindowHost n, double lx, double ly) { MoveOn(n, lx, ly); n.Player.MouseButton(true); n.Player.MouseButton(false); }
 
     /// <summary>A place on a skill's part, in the window.</summary>
-    static (double X, double Y) On(SkillWindowHost n, uint skill, SkillPart part = SkillPart.Skill)
+    internal static (double X, double Y) On(SkillWindowHost n, uint skill, SkillPart part = SkillPart.Skill)
     {
         var (x, y) = SkillWindow.SkillPlace(n.Window.Skills[n.Window.IndexOf(skill)]);
         return part switch

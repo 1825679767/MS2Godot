@@ -74,7 +74,7 @@ public partial class SkillBookTreeTests
         return (p, src);
     }
 
-    static (UiHost, SkillBookTreeController, int Requests) Load() => Load(Packs(), src);
+    internal static (UiHost, SkillBookTreeController, int Requests) Load() => Load(Packs(), src);
 
     static (UiHost, SkillBookTreeController, int Requests) Load(PackSet packs, MovieSource src, bool? jobChange01 = null)
     {
@@ -114,7 +114,7 @@ public partial class SkillBookTreeTests
         return (h, bar, sent, t);
     }
 
-    static SkillBookTreePacket NoTabs() => SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(1, 0, Array.Empty<SkillTreeTab>())));
+    internal static SkillBookTreePacket NoTabs() => SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(1, 0, Array.Empty<SkillTreeTab>())));
 
     [Test]
     [GameData]
