@@ -22,8 +22,9 @@ on:
 permissions:
   contents: read
 
-# A newer push to main stops an older build that only makes artifacts. A run that publishes (a release tag given by hand, or a pushed
-# engine-* tag) has a group of its own and is never stopped: neither by a push to main nor by a second start.
+# A newer push to main stops an older build that only makes artifacts. A run that publishes (a release tag given by
+# hand, or a pushed engine-* tag) has a group of its own and is never stopped: neither by a push to main nor by a
+# second start.
 concurrency:
   group: engine-${{ inputs.release_tag && format('release-{0}', inputs.release_tag) || github.ref }}
   cancel-in-progress: ${{ !inputs.release_tag && github.ref_type != 'tag' }}

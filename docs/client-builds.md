@@ -28,7 +28,10 @@ get one.
 ## When builds are made
 
 - By hand: Actions > Client > Run workflow. `publish` is off by default. The archives then stay workflow artifacts
-  (`client-linux`, `client-windows`, 14 days) and nothing goes public. With `publish` on, a run from `main` publishes.
+  (`client-linux`, `client-windows`, 14 days) and nothing goes public. With `publish` on, a run from `main`
+  publishes, but only when CI passed on a push of the same commit (`tools/release/ci-passed.sh`). If CI failed or had
+  not finished, the release job fails and nothing is published; after CI passed on that commit, "Re-run failed jobs"
+  publishes the archives already made.
 - After CI passes on a push to `main`, only while the repository variable `CLIENT_AUTO_PUBLISH` is `true`
   (Settings > Secrets and variables > Actions > Variables): the workflow then exports both platforms, checks them and
   publishes the release. The variable is not set at first, so a CI run starts no build; set it once the hand-made

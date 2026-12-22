@@ -5,7 +5,9 @@ The conditions are read from the workflow files and worked out here for the runs
 functions these files use). Standard library only, so CI runs it on the plain runner."""
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -89,6 +91,65 @@ class EngineWorkflow(unittest.TestCase):
 
     def test_a_newer_push_stops_the_older_build(self):
         self.assertTrue(self.stops(self.PUSH, self.PUSH))
+
+
+class ClientWorkflow(unittest.TestCase):
+    """A client release by hand needs a passed CI run of its commit."""
+    SHA = "0123456789abcdef0123456789abcdef01234567"
+    # answers like GitHub: how many runs of FAKE_SHA passed on a push to main, or an error
+    GH = """#!/bin/bash
+[ "$FAKE" != down ] || { echo "HTTP 502" >&2; exit 1; }
+[ "$1 $3 $4" = "api --jq .total_count" ] || { echo "unexpected: $*" >&2; exit 2; }
+case "$2" in
+  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$FAKE_SHA&event=push&branch=main&status=success") echo "$FAKE" ;;
+  *) echo 0 ;;
+esac
+"""
+
+    def setUp(self):
+        self.release = block(block(workflow("client.yml"), "jobs"), "release", 2)
+
+    def steps(self):
+        return re.split(r"^      - ", block(self.release, "steps", 4), flags=re.M)[1:]
+
+    def release_step(self, **env):
+        """Runs the shell of the release job's CI step with a stand-in gh; the exit code and the output."""
+        step = [s for s in self.steps() if s.startswith("name: CI passed\n")]
+        self.assertEqual(1, len(step), "the release job checks CI")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "gh"), "w", encoding="utf-8") as f:
+                f.write(self.GH)
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            r = subprocess.run(["bash", "-e", "-c", value(step[0], "run")], cwd=REPO, capture_output=True, text=True, env={
+                "PATH": d + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", "SHA": self.SHA, "FAKE_SHA": self.SHA, **env})
+        return r.returncode, r.stdout + r.stderr
+
+    def test_a_release_by_hand_checks_ci_before_it_publishes(self):
+        steps = self.steps()
+        check = [i for i, s in enumerate(steps) if "tools/release/ci-passed.sh" in s]
+        publish = [i for i, s in enumerate(steps) if "tools/release/publish.sh" in s]
+        self.assertEqual((1, 1), (len(check), len(publish)))
+        self.assertLess(check[0], publish[0])
+        self.assertTrue(evaluate("${{" + value(steps[check[0]], "if") + "}}", {"github.event_name": "workflow_dispatch"}))
+        self.assertNotIn("continue-on-error", steps[check[0]])
+        self.assertNotIn("if:", steps[publish[0]])    # an if: with always() would publish after a failed check
+
+    def test_the_release_job_may_read_the_ci_runs(self):
+        self.assertIn("actions: read", block(self.release, "permissions", 4))
+
+    def test_the_named_workflow_exists_and_runs_on_main(self):
+        self.assertIn("branches: [main]", block(block(workflow("ci.yml"), "on"), "push", 2))
+
+    def test_passed_ci_lets_the_release_go_on(self):
+        rc, out = self.release_step(FAKE="1")
+        self.assertEqual((0, f"CI passed on {self.SHA}\n"), (rc, out))
+
+    def test_no_passed_ci_run_stops_the_release(self):
+        for env in ({"FAKE": "0"}, {"FAKE": ""}, {"FAKE": "null"}, {"FAKE": "down"}, {"FAKE": "1", "FAKE_SHA": "f" * 40},
+                    {"FAKE": "1", "SHA": self.SHA[:9]}):
+            with self.subTest(env=env):
+                rc, out = self.release_step(**env)
+                self.assertEqual(1, rc, out)
 
 
 if __name__ == "__main__":
