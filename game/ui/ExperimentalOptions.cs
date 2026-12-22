@@ -126,6 +126,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "window_edge_snap" => Settings.WindowEdgeSnap,
         "headphone_spatial_audio" => Settings.HeadphoneSpatialAudio,
         "original_reward_toasts" => Settings.OriginalRewardToasts,
+        "original_inventory" => Settings.OriginalInventory,
         "world_map_zoom_glide" => Settings.WorldMapZoomGlide,
         "msgbox_close_fade" => Settings.MsgBoxCloseFade,
         "msgbox_key_hints" => Settings.MsgBoxKeyHints,
@@ -284,6 +285,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.OriginalRewardToasts = on;
                 OriginalRewardToastsChanged?.Invoke(on);
                 break;
+            case "original_inventory": Settings.OriginalInventory = on; break;   // the next open of the bag reads it
             case "world_map_zoom_glide":
                 Settings.WorldMapZoomGlide = on;
                 WorldMapZoomGlideChanged?.Invoke(on);
@@ -471,6 +473,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfOriginalRewardToasts() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_ORIGINAL_REWARD_TOASTS).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "original_inventory")
+        {
+            return Settings.SourceOfOriginalInventory() switch
+            {
+                Settings.Source.Environment => "Set by the launch option (--bag-ui).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -864,6 +875,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("discord", discordKey, on);
                 discordChanged = true;
             }
+            else if (key == "original_inventory")
+                cfg.SetValue(Ms2.Ui.BagUi.Section, Ms2.Ui.BagUi.Key, Ms2.Ui.BagUi.Text(on ? Ms2.Ui.BagUiMode.Classic : Ms2.Ui.BagUiMode.Native));
             else if (key == "menu_button_labels")
             {
                 // the data set's own value is not stored: the key goes, and another data set shows its own

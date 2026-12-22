@@ -294,5 +294,19 @@ public partial class BagWindowDriver : Node
         await Seconds(0.6); await Shot("closed");
         Check(Field<MovieDialog>("inventoryMovie") == null, "the close button closes the window");
         GD.Print("bag window: asked " + string.Join(", ", asked));
+
+        // the option row "Original inventory window" counts from the next open, either way round
+        bool original = Settings.OriginalInventory;
+        foreach (bool on in new[] { !original, original })
+        {
+            Settings.OriginalInventory = on;
+            typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+            await Seconds(0.6); await Shot(on ? "original" : "own");
+            Check(Field<Ms2.Ui.Hud.InventoryController>("inventory")?.Native == null == on, $"original window {on}: the next open builds it");
+            Settings.OriginalInventory = !on; await Frames(2);
+            Check(Field<Ms2.Ui.Hud.InventoryController>("inventory")?.Native == null == on, $"original window {on}: the open window stays as it is");
+            Settings.OriginalInventory = on;
+            Field<Ms2.Ui.Hud.InventoryController>("inventory").CloseAtOnce(); await Frames(3);
+        }
     }
 }

@@ -24,6 +24,7 @@ public partial class PadUiFlowCheck : Node
 {
     public override void _Ready()
     {
+        Settings.OriginalInventory = true;   // the steps below read the bag movie's own parts
         bool optionsFile = false;
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--options-file") optionsFile = true;

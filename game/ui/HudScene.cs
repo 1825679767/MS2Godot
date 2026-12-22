@@ -6651,7 +6651,7 @@ public partial class HudScene : Node, IUiStageHost
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
-        var native = Settings.BagUiMode == Ms2.Ui.BagUiMode.Native ? new Ms2.Ui.Hud.BagWindowHost(c) : null;
+        var native = Settings.OriginalInventory ? null : new Ms2.Ui.Hud.BagWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null) m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt ??= new Native.NativeWindowArt(assets, "uiinventorydialog"), m.View.ResolveImage));
         c.Unloaded += () =>
