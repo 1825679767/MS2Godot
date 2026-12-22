@@ -56,7 +56,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
-| 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
+| 7 | Seamless channel switch (see below) | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
 | 10 | Design Lab scripts: the server sends the owner a project's stored script | Fork sends it; client shows it in the script editor | The editor says it does not show the stored script and asks before a save replaces it |
@@ -158,6 +158,46 @@ happen twice. A request sent just before the cut and not acknowledged goes out a
 hold time is over today's disconnect notice comes up; when the server refuses, the login screen says the session ended.
 
 **Without the bit** nothing of this is on the wire and a lost connection reads as today.
+
+## Seamless channel switch (bit 7)
+
+A player who changes the channel on an open field keeps the world on screen: no loading screen, and the camera, the map, the own
+character and the open windows stay. The other players, npcs, drops and objects of the old channel go, those of the new one come,
+and what the map's triggers, objects and lights had become goes back to what the new channel says. It is the retail channel
+change with three small packets added; every one of its rules and packets stays.
+
+**Wire** (extension command 7, game connections only):
+
+- Client to server: `i16 channel, i32 map id`, the map the client has loaded, right before its Channel request. It counts for the
+  next Channel request only, whatever becomes of it, and only when that names the same channel. Any other length is ignored.
+- The server the player leaves to the client: `i32 map id`, right before GameToGame: this move keeps the field.
+- The server the player comes to: `i32 map id`, right before RequestFieldEnter: the entry is that map, on the same spot.
+
+The client keeps its field only with both words, and both name the map it has loaded.
+
+**Rules of the server:**
+
+- An open field only: field type 0, no instance, no home, no dungeon, no room.
+- The spot and the facing are the server's own, never the client's. The new channel puts the character there and nowhere else.
+- At the earliest 5 seconds after the character came into the field. The loading screen is what slows a player who goes from
+  channel to channel for a boss or a chest; without one this does.
+- The character is saved and handed over exactly as in every channel change, and the checks of the change (combat, death, full or
+  unknown channel) are the retail ones. A "no" to the ask is a retail channel change, never a refusal.
+
+**Rules of the client.** It asks, and later keeps, only when the field is loaded and nothing on it is in a state that cannot be put
+back: no placed cubes or plots, no lift that was taken away, no cut scene, talk, beauty shop, photo or observer view. Anything
+unclear is a loading screen.
+
+**What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs, trigger
+states and effects, field properties, interact objects, a ride, an instrument, fishing, furniture in use, a carried thing, an open
+trade, shop or npc window. The server sends the new channel's state as in every entry. The windows that belong to the player (bag,
+character, skills, map, chat, party, guild) stay open.
+
+**Failures.** While the new server is not there yet the old picture stays and takes no input. If the new server does not say the
+word, names another map, or cannot be reached at once, the loading screen comes up and the change goes on as the retail one, with
+its retries and messages.
+
+**Without the bit** nothing of this is on the wire and the channel change is the retail one with its loading screen.
 
 ## Design Lab scripts (bit 10)
 
