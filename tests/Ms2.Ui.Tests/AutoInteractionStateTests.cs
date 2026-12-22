@@ -367,7 +367,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_DisconnectCancelsAutoInteraction()
     {
         string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
-        string block = BraceBlock(live, "if (game.IsClosed)");
+        string block = BraceBlock(live, "if (game.IsDrained)");
         Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
     }
 
