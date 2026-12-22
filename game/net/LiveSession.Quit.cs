@@ -207,6 +207,11 @@ public partial class LiveSession
     /// uiservice.cpp:1142 → CloseClosableDialogs, :1496), and each dialog's close drops what its manager holds for it: the trade
     /// partner (UITradeDialogEx::vfunc_67, uitradedialogex.cpp:150-165), the item lock, break, enchant and scroll dialogs' items and
     /// the guild search. Our dialogs go with the HUD without their close, so <see cref="DropDialogState"/> does that here.
+    /// It resets the closet dialog's tabs (UISceneGame::vfunc_49 @0x141ac74f0, uiscenegame.cpp:230-231 → UIClosetDialog::ResetTabs
+    /// @0x140be18a0, uiclosetdialog.cpp:1608-1613): the server sends only the tabs a character has, so another's would stay. The skin
+    /// items go with the PCs that wear them. The summoned pet's uid is the own PC's: the next own PC's FieldAddUser sets it again, to
+    /// 0 without a pet (CSceneStateGame, scenestategame.cpp:11295 → SetSummonUid). Until that one the client reads the old uid;
+    /// ours is dropped with the PC. STILL-OPEN: the uid in our own FieldAddUser is not read, the summon's own packet sets it.
     /// The client keeps the rest
     /// (the item, quest, key table, trophy and other managers): the next entry's load packets replace them.
     /// </summary>
@@ -229,6 +234,9 @@ public partial class LiveSession
         Party.ClearPartyAndRecruitment();
         Guilds.LeaveGame();
         DropDialogState();
+        ClosetTabs.Clear();
+        SkinItems.Clear();
+        Pets.Reset();
         GroupChats.Clear();
         clubs?.Clear();
         gameRanking?.ClearPersonal();

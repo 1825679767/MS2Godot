@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Godot;
 using Ms2.Net.Packets;
+using Ms2.Ui;
 using Ms2Godot.Net;
 
 namespace Ms2Godot.Tests;
@@ -42,8 +43,10 @@ public partial class LeaveCharacterCheck : Node
             typeof(LiveSession).GetProperty("Instance")!.SetValue(null, session);
             int sent = 0;
             OpenDialogs(session, () => sent++);
+            WearAndSummon(session);
             typeof(LiveSession).GetMethod(method, Any, Type.EmptyTypes)!.Invoke(session, null);
             Dialogs(session, tag);
+            ClosetAndPet(session, tag);
             Check(sent == 0, $"{tag}: {sent} packet(s) sent by the leave");
         }
         finally
@@ -77,5 +80,22 @@ public partial class LeaveCharacterCheck : Node
         Check(!s.BreakManager.BreakInProgress && !s.BreakManager.CanSendOptions, $"{tag}: an item break counts as running");
         Check(!s.EnchantBook.IsOpen, $"{tag}: the enchant dialog counts as open");
         Check(!s.ScrollBook.IsOpen, $"{tag}: the enchant scroll dialog counts as open");
+    }
+
+    /// <summary>A closet tab the next character may not have, a skin item on a PC of the field, a summoned pet with its options.</summary>
+    static void WearAndSummon(LiveSession s)
+    {
+        s.ClosetTabs[3] = null;
+        s.SkinItems[1] = new();
+        typeof(PetManager).GetProperty(nameof(PetManager.SummonUid))!.SetValue(s.Pets, 77L);
+        typeof(PetManager).GetProperty(nameof(PetManager.Options))!.SetValue(s.Pets, new[] { new PetOption(1, 10f, 1) });
+    }
+
+    void ClosetAndPet(LiveSession s, string tag)
+    {
+        Check(s.ClosetTabs.Count == 0, $"{tag}: {s.ClosetTabs.Count} closet tab(s) are kept");
+        Check(s.SkinItems.Count == 0, $"{tag}: the skin items of {s.SkinItems.Count} pc(s) are kept");
+        Check(s.Pets.SummonUid == 0, $"{tag}: the pet {s.Pets.SummonUid} counts as summoned");
+        Check(s.Pets.Options.Count == 0, $"{tag}: the pet's auto-use options are kept");
     }
 }
