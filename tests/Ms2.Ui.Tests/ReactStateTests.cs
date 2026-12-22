@@ -44,7 +44,7 @@ public class ReactStateTests
             <reactor id='40' reactorStateList='1' reactDistance='150' reactTimeMSec='3000' reactAnimation='R_A,R_B' createAnimation='C_A'/>
         </ms2>"));
 
-    static (FieldReactors, FieldReactors.Reactor) Field(Vector3 pos)
+    internal static (FieldReactors, FieldReactors.Reactor) Field(Vector3 pos)
     {
         var f = new FieldReactors(Table());
         var r = f.Add(new ReactorAdd(7, "box", 40, pos, Vector3.Zero, new ReactorState(0, 0, new long[0], 0)), out _);

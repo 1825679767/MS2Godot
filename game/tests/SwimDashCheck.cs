@@ -32,6 +32,7 @@ public partial class SwimDashCheck : Node3D
     readonly List<string> fails = new();
     readonly List<string> events = new();
     readonly List<int> idleSubs = new();
+    readonly System.Collections.Generic.List<Ms2.Net.Packets.StateSync> dashRecords = new();
     Player pc;
     MethodInfo step;
     readonly object[] stepArgs = { (double)Dt };
@@ -70,7 +71,14 @@ public partial class SwimDashCheck : Node3D
         pc.SwimDashEffectStart += () => events.Add("effect start");
         pc.SwimDashEffectStop += () => events.Add("effect stop");
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
-        pc.StateSyncOut += list => { foreach (var (r, _) in list) if (r.State == 1) idleSubs.Add(r.SubState); };
+        pc.StateSyncOut += list =>
+        {
+            foreach (var (r, _) in list)
+            {
+                if (r.State == 1) idleSubs.Add(r.SubState);
+                if (r.State == 0x1c) dashRecords.Add(r);
+            }
+        };
     }
 
     // a floor 12000 x 12000, its top at y 150
@@ -196,6 +204,17 @@ public partial class SwimDashCheck : Node3D
         Steps(1.5f);
         pc.Live = false;
         Expect(idleSubs.Count > 0 && idleSubs.All(n => n == 7), $"water idle record subs [{string.Join(", ", idleSubs)}]");
+
+        // the dash's records carry its skill and level (StateSkillData::vfunc_1, state.cpp:2058-2063), the swim's after it none
+        Swim();
+        attackHeld = true;
+        pc.Live = true;
+        pc.StartSwimDash(SwimDashSkill, 20, 3);
+        Steps(0.6f);
+        pc.Live = false;
+        Expect(dashRecords.Count > 0 && dashRecords.All(r => r.Flags == (Ms2.Net.Packets.StateSync.Flag.Flag1 | Ms2.Net.Packets.StateSync.Flag.Flag3)
+                && r.Flag1Value == SwimDashSkill && r.Flag3Value == 3),
+            $"swim dash records [{string.Join(", ", dashRecords.Select(r => $"{r.Flags} {r.Flag1Value} {r.Flag3Value}"))}], want skill {SwimDashSkill} level 3");
 
         // the EP under the level's at the one second check
         Swim();

@@ -719,6 +719,10 @@ public partial class PlayerLadderCheck : Node3D
         float feetY = pc.GlobalPosition.Y;
         var g = new Ms2.Ui.Skills.StateSkillGate { CurState = 1, FieldCheckClimb = true, ClimbTarget = () => pc.ClimbSkillTarget };
         Expect(Ms2.Ui.Skills.SkillCast.StateSkillAllowed(0x1d, g), "climb cast wall: the gate refuses");
+        var climbRecords = new List<Ms2.Net.Packets.StateSync>();
+        System.Action<List<(Ms2.Net.Packets.StateSync Record, int Tick)>> grab = list => { foreach (var (r, _) in list) if (r.State == 0x1d) climbRecords.Add(r); };
+        pc.StateSyncOut += grab;
+        pc.Live = true;   // the records go out only live
         bool started = CastClimb();
         // the face is at godot z -75: the feet 28 off it, at the same height
         var want = new Vector3(WallAt.X, feetY, WallAt.Z - 75 + 28);
@@ -733,6 +737,12 @@ public partial class PlayerLadderCheck : Node3D
         for (i = 0; i < 600 && pc.State == Player.MoveState.Climb; i++) Steps(1);
         pc.Input2 = Vector2.Zero;
         Steps(5);
+        pc.Live = false;
+        pc.StateSyncOut -= grab;
+        // StateSkillData::vfunc_1 (state.cpp:2058-2063): every climb record carries the climb skill and its level
+        Expect(climbRecords.Count > 0 && climbRecords.TrueForAll(r => r.Flags == (Ms2.Net.Packets.StateSync.Flag.Flag1 | Ms2.Net.Packets.StateSync.Flag.Flag3)
+                && r.Flag1Value == Player.ClimbSkillId && r.Flag3Value == 1),
+            $"climb cast wall: records [{string.Join(", ", climbRecords.ConvertAll(r => $"{r.Flags} {r.Flag1Value} {r.Flag3Value}"))}], want skill {Player.ClimbSkillId} level 1");
         Expect(pc.State == Player.MoveState.Idle && pc.GlobalPosition.Y < 5f, $"climb cast wall: climbed down: {pc.State} at y {pc.GlobalPosition.Y:0.#}");
     }
 

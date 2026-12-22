@@ -60,6 +60,8 @@ public sealed class ReactState : ICastingEventListener
     public string Target => target;
     /// <summary>StateReactData::m_strAnim: the animation played (the data's, else the pick).</summary>
     public string Anim { get; private set; } = "";
+    /// <summary>StateReactData's reactor id, which its vfunc_1 writes as the record's m_n64.</summary>
+    public int ReactorId { get; private set; }
     /// <summary>MyPC::GetCurStateId: 0x3d while the state runs, else <paramref name="other"/>.</summary>
     public int CurStateId(int other) => kind != 0 ? StateId : other;
 
@@ -75,6 +77,7 @@ public sealed class ReactState : ICastingEventListener
         if (kind != 0) Leave();
         if (data == null) return false;     // FUN_140b8e030: GetReactorData fails (MS2_ASSERT_AT 0x6e)
         kind = stateKind;
+        ReactorId = data.Id;
         target = name ?? "";
         finished = false;
         string pick = anim ?? "";

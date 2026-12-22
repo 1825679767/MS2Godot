@@ -1395,7 +1395,7 @@ public partial class HudScene
             me.SkillRefused = castRefusal ??= ShowCastRefusal;      // its vfunc_3's FUN_141769440(7)
             me.OwnSkillUse = ownSkillUse ??= id => MoveSkillCheck.OwnUse(OwnHoldWorld(), (uint)id);   // FUN_1417df6a0's FUN_141765b80
             ownHoldWorld = null;                                    // the state's own world, taken on its first check
-            me.StartSwimDash((int)r.Skill.Id, r.Level.Ep);
+            me.StartSwimDash((int)r.Skill.Id, r.Level.Ep, (short)r.Level.Level);
         }
         else if (kind == SkillCast.GlideState)
         {
@@ -1414,7 +1414,7 @@ public partial class HudScene
         {
             me.OwnSkillUse = ownSkillUse ??= id => MoveSkillCheck.OwnUse(OwnHoldWorld(), (uint)id);   // StateClimb::vfunc_3's FUN_1417df6a0
             ownHoldWorld = null;
-            me.StartClimbSkill((int)r.Skill.Id, r.Level.Ep);   // the gate's snap, then StateClimb TakeUp / TakeDown
+            me.StartClimbSkill((int)r.Skill.Id, r.Level.Ep, (short)r.Level.Level);   // the gate's snap, then StateClimb TakeUp / TakeDown
         }
         bool sent = !waterHeld && !stateRefused && !glideHeld && (live?.SendCast(r, hudModel.IsFeatureEnabled(174)) ?? false);
         // FUN_1417ebc00 after the send (stateskill.cpp:2114-2119): the held item's main type 4 skill clears m_n1050
