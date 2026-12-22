@@ -105,6 +105,15 @@ public partial class HudTests
         c.OnBuddyEvent(BuddyEventKind.Moved, 2, indoor);
         Assert.That(c.HomeList(indoor), Is.Empty);
         Assert.That(c.HomeIconFor(indoor), Is.Null, "no home left under it");
+        // a friend who moves from this field to another one: its mark goes, its home is listed there; and back again
+        book.FindById(3).HomeMapId = indoor;
+        c.OnBuddyEvent(BuddyEventKind.Moved, 3, PortalField);
+        Assert.That(c.BuddyMarks.Select(Tip), Is.EqualTo(new[] { Key("s_worldmap_tooltip_friendhome", "addr1") }), "the home left has no mark here any more");
+        Assert.That(c.HomeList(indoor), Is.EqualTo(new long[] { 3 }));
+        book.FindById(3).HomeMapId = PortalField;
+        c.OnBuddyEvent(BuddyEventKind.Moved, 3, indoor);
+        Assert.That(c.BuddyMarks.Count, Is.EqualTo(2));
+        Assert.That(c.HomeList(indoor), Is.Empty);
         // vfunc_buddy_5 and vfunc_buddy_4: the mark goes, only with n set for a block
         var one = c.BuddyMarks.First(m => Tip(m) == Key("s_worldmap_tooltip_friendhome", "addr1"));
         c.OnBuddyEvent(BuddyEventKind.Blocked, 1, 0);
