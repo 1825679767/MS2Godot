@@ -231,6 +231,7 @@ public partial class HudTests
         c.FieldId = PortalField;
         c.MapNameOf = id => icons.MapName(id);
         c.NpcQuest = id => id == 11000002 ? Quest("quest_seasonal", 4) : NpcQuestMarks.Minimap.None;
+        c.NpcWindowStamp = () => open ? 1 : 0;
         var portals = new LivePortals(PortalField, null, null, null);
         portals.Attach(new[] { PortalXblock(1, indoor, new Vec3(10, 20, 0)) });
         portals.Apply(PortalAdd(1));
@@ -241,6 +242,13 @@ public partial class HudTests
         Assert.That(icons.GroupNpcs(PortalField, indoor), Is.EqualTo(new[] { 11000001 }));
         open = true;
         Assert.That(icons.GroupNpcs(PortalField, indoor), Is.EqualTo(new[] { 11000001, 11000002 }));
+        c.InvalidateEntities();      // RefreshPortal reads a portal only then; no quest event came
+        for (int i = 0; i < 8; i++) c.Process((ulong)(i * 100));
+        Assert.That((portal.Entity.Icon, portal.Entity.Frame), Is.EqualTo(("quest", "quest_seasonal")), "the window opened without a quest event");
+        open = false;
+        c.InvalidateEntities();
+        for (int i = 8; i < 16; i++) c.Process((ulong)(i * 100));
+        Assert.That(portal.Entity.Icon, Is.Not.EqualTo("quest"), "and closed again");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

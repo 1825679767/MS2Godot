@@ -64,8 +64,10 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     public Func<uint, int?> HelperRewardSource { get; init; }
     public int PlayerLevel => LevelSource?.Invoke() ?? playerLevel;
     public long CharacterId { get; }
-    /// <summary>The term tag windows are not in the session yet: no npc's timed field is open.</summary>
-    public bool NpcFieldOpen(int npcId, int fieldId) => false;
+    /// <summary>The field meta table (CFieldMetaTable), read when a timed npc is asked for.</summary>
+    public Func<FieldMeta> MetaSource { get; init; }
+    /// <summary>FUN_1406fbb50 at the server's time (<see cref="FieldMeta.NpcFieldOpen"/>); shut when no table is given.</summary>
+    public bool NpcFieldOpen(int npcId, int fieldId) => MetaSource?.Invoke()?.NpcFieldOpen(npcId, fieldId, ServerTime, ZoneOffset) ?? false;
 
     // ---- IQuestContext ----------------------------------------------------------------------------------------------
     public long ServerTime => session?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();

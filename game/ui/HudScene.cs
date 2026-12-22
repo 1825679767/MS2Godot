@@ -2376,6 +2376,11 @@ public partial class HudScene : Node, IUiStageHost
         // the field meta table the quest table already read (QuestTable.Load), not a second parse of fieldmetadata.xml
         // (none without the table: no portal npcs and no taxi, the other marks still placed)
         var meta = FieldMeta.EntryOf(assets.Packs) != null ? QuestMapGraph.SharedMeta(assets.Packs) : null;
+        if (meta != null)
+        {
+            c.NpcFieldOpen = NpcFieldOpen;
+            c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+        }
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
@@ -4023,6 +4028,13 @@ public partial class HudScene : Node, IUiStageHost
         Ms2.Ui.WorldMap.VisitedFieldList.Fold(d.VisitedFields, d.LoadedFields, ParentFieldOf, TileLoaded);
     }
 
+    /// <summary>GetServerTime for the npcs' time windows; the machine's clock offline.</summary>
+    static long NpcWindowTime => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>FUN_1406fbb50 (<see cref="FieldMeta.NpcFieldOpen"/>) for the minimap, the world map, the dictionary and the level-up guide.</summary>
+    bool NpcFieldOpen(int npc, int field) =>
+        (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).NpcFieldOpen(npc, field, NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
+
     int? ParentFieldOf(int id) => (fieldMeta ??= QuestMapGraph.SharedMeta(assets.Packs)).ParentFields.TryGetValue(id, out int p) ? p : null;
 
     /// <summary>FUN_141bd7c60's check: the field's world map tile is loaded (m_21, "public").</summary>
@@ -4065,6 +4077,7 @@ public partial class HudScene : Node, IUiStageHost
             {
                 Table = worldMapTable,
                 Meta = meta,
+                NpcFieldOpen = NpcFieldOpen,
                 FieldId = fieldId,
                 PlayerName = Ms2Godot.Net.LiveSession.Active ? hudModel.Player.Name : data.Player.Name,
                 PlayerLevel = PlayerLevel,
@@ -4244,6 +4257,7 @@ public partial class HudScene : Node, IUiStageHost
                 Rows = recommendContents,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
             };
             levelUpGuide.SendGuideReward += SendGuideReward;
             levelUpGuide.OpenWorldMap += (field, search) =>
@@ -4309,6 +4323,7 @@ public partial class HudScene : Node, IUiStageHost
                 Words = questTable.Words,
                 Npcs = World.FieldContents.Npcs(assets.Packs),
                 Meta = fieldMeta,
+                NpcFieldOpen = NpcFieldOpen,
                 SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc),   // LegionBattle's rows
             };
             gameDictionary.Owner = () =>

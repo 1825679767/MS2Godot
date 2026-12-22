@@ -1518,7 +1518,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public DungeonRoomTable Rooms;
     /// <summary>
     /// CFieldMetaTable::FUN_1406fbb50 for an (npc, field) pair with a time window (FieldMeta.TimedNpcFields): the server
-    /// time is inside it. Offline it is shut, as the quest log's state has it (NoQuestState).
+    /// time is inside it (FieldMeta.NpcFieldOpen, which the host gives).
     /// </summary>
     public Func<int, int, bool> NpcFieldOpen = (_, _) => false;
 
