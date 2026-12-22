@@ -295,8 +295,10 @@ public partial class CharacterListScene : LobbyFieldScene
     void Relayout()
     {
         relayoutQueued = false;
-        if (!IsInsideTree() || dialog == null) return;
-        dialog.Relayout(GetViewport().GetVisibleRect().Size);
+        if (!IsInsideTree()) return;
+        var window = GetViewport().GetVisibleRect().Size;
+        dialog?.Relayout(window);
+        if (loginNotice != null && IsInstanceValid(loginNotice)) loginNotice.Relayout(window);
     }
 
     /// <summary>

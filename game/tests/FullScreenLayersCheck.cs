@@ -25,7 +25,7 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>a loading screen: built before the player's size is set, changed while it is up, moved to another parent;</item>
 /// <item>the HUD's own load with an interface size of 1.15: the cover is looked at in each frame until the field is in;</item>
-/// <item>login, character select and character creation;</item>
+/// <item>login, character select (with the login notice over it) and character creation;</item>
 /// <item>the HUD with, in turn, the world map, the revive window, a cut scene (fade and black bars), a talk (its black bars),
 /// a cut scene movie, the fall fade, a message box and the reconnect notice.</item>
 /// </list>
@@ -117,6 +117,10 @@ public partial class FullScreenLayersDriver : Node
                 if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 300)) { Fail("no character select", ""); return; }
                 await Frames(40);
                 await Sweep("select");
+                Call(GetTree().CurrentScene, "OpenLoginNotice");
+                await Frames(40);
+                if (!Dialogs().Any(m => m.Host.Controller is LoginNoticeController)) Fail("no login notice", "");
+                await Sweep("login notice");
             }
         }
         if (Wants("create"))
