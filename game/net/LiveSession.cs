@@ -3250,9 +3250,8 @@ public partial class LiveSession : Node
         };
         dropLayer.SelfObjectId = () => selfObject;
         dropLayer.PickedByMe = DropPickedByMe;
-        // the character's block, read once for the field (a new character is a new field; the item-get dialog edits this object)
-        var autoLoot = GameOptions.AutoLoot;
-        dropLayer.AutoLoot = () => autoLoot;
+        // the character's block, asked for each time: a settings import reads the character's file again into a new object
+        dropLayer.AutoLoot = static () => GameOptions.AutoLoot;
         dropLayer.ItemType = kinds.TypeOf;
         dropLayer.AutoRequested = d =>
         {
