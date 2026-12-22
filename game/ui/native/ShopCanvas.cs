@@ -137,7 +137,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         Back(pics, form, BackFrame(pics, dialog, true));
         foreach (var child in new[] { "m_title", "m_notice", "m_resetNotice", "m_resetText", "m_resetAniEnd", "m_money" })
             if (pics.ClassOf(dialog, child) != null || pics.TransformOf(dialog, child) != null) ChildAt(pics, dialog, child, BackFrame(pics, dialog, true));
-        foreach (var child in new[] { "m_close", "m_webGuideButton", "m_checkEnableItems", "m_unequipAll", "m_showMyEquip", "m_showMainItems", "m_coinInfo" })
+        foreach (var child in new[] { "m_close", "m_webGuideButton", "m_checkEnableItems", "m_unequipAll", "m_showMyEquip", "m_showMainItems" })
             if (pics.ClassOf(dialog, child) is { } button) Rests(pics, button, f => pics.Get(button, f));
         if (pics.ClassOf(dialog, "m_resetListButton") is { } reset) Rests(pics, reset, f => BuyFace(pics, reset, f, Id));
 
@@ -185,6 +185,12 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (pics.ClassOf(dialog, "m_panel") is { } coin)
             for (int i = 1; i <= CoinPanels; i++)
                 for (int f = 0; f < ShineFrames; f++) pics.Get(coin, pics.State(coin, "_" + i).End, PlaceIn(pics, dialog, "m_panel"), f);
+        if (pics.ClassOf(dialog, "m_coinInfo") is { } line)
+        {
+            Rests(pics, line, f => CoinLine(pics, line, f));
+            if (pics.ClassOf(line, "m_icon") is { } icon)
+                for (int i = 1; i <= CoinPanels; i++) pics.Get(icon, pics.State(icon, "_" + i).End, PlaceIn(pics, line, "m_icon"));
+        }
         if (pics.ClassOf(dialog, "m_actionList") is { } actions)
         {
             pics.Part(actions, "back", static (n, _) => n == null, 0, PlaceIn(pics, dialog, "m_actionList"));
@@ -250,7 +256,10 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
             mainItems = NewPart(pics.ClassOf(skin.Dialog, "m_showMainItems"), 0, p => DrawLabelled(p, "m_showMainItems", "$s_shop_gacha_btn_show_mainitems"));
             string actions = pics.ClassOf(skin.Dialog, "m_actionList");
             for (int i = 0; i < poses.Length; i++) poses[i] = NewPart(pics.ClassOf(actions, "m_pose0" + (i + 1)), i, DrawPose);
-            coins = NewPart(pics.ClassOf(skin.Dialog, "m_coinInfo"), 0, p => DrawChild(p, "m_coinInfo"));
+            coins = NewPart(pics.ClassOf(skin.Dialog, "m_coinInfo"), 0, p =>
+            {
+                DrawPicture(p.Layer, CoinLine(pics, p.Symbol, p.Frame), pics.PlaceOf(skin.Dialog, "m_coinInfo") ?? Vector2.Zero);
+            });
         }
         coinText = NewLayer();
         close = NewPart(pics.ClassOf(skin.Dialog, "m_close"), 0, p => DrawChild(p, "m_close"));
@@ -445,7 +454,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     {
         var pic = pics.Get(p.Symbol, p.Frame);
         string label = assets.Str("$s_shop_check_enable_item");
-        float width = pic.Texts.Count > 0 ? TextWidth(pic.Texts[0], label) : 0;
+        float width = pic.Texts.Count > 0 ? DrawnWidth(pic.Texts[0], label) : 0;
         win.UsableWidth = 27 + width + 6;
         var place = new Vector2((float)win.UsableBox.X, pics.PlaceOf(skin.Dialog, "m_checkEnableItems")?.Y ?? (float)at.Usable.Y);
         DrawPicture(p.Layer, pic, place);
@@ -476,7 +485,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
             DrawPicture(search, pics.Get(Field, pics.State(Field, win.Hover.Part == ShopPart.Search ? "over" : "default").End, place), corner);
             var t = pics.Get(Field, 0).Texts;
             if (string.IsNullOrEmpty(win.SearchText) && t.Count > 0)
-                DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)at.Search.Width - 20, t[0].Rect.Size.Y)) },
+                DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)at.Search.Width - 20, t[0].Rect.Size.Y)), Style = t[0].Style.AsInput() },
                     assets.Str("$s_shop_notice_search"), corner, HintColor);
         }
         Show(go, StateOf(new ShopHit(ShopPart.SearchGo)));
@@ -595,7 +604,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (Find(face, "m_salePrice") is { } now) DrawRich(l, now, price, place);
         if (string.IsNullOrEmpty(before) || Find(face, "m_originalPrice") is not { } old) return;
         DrawRich(l, old, before, place);
-        float width = TextWidth(old, before) + 4, end = old.Rect.End.X + 2;
+        float width = DrawnWidth(old, before) + 4, end = old.Rect.End.X + 2;
         DrawPicture(l, pics.Get(Strike, 0, Wide(width / 49)), place + new Vector2(end - width, old.Rect.Position.Y + 9));
     }
 
@@ -738,8 +747,15 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (coins != null) Show(coins, StateOf(new ShopHit(ShopPart.Coins)));
         var pic = ChildAt(pics, skin.Dialog, child, 0);
         if (coins == null) DrawPicture(coinText, pic, Vector2.Zero);
-        if (pic.Texts.Count > 0) DrawRich(coinText, pic.Texts[0], win.Coins, Vector2.Zero);
+        if (pic.Texts.Count > 0) DrawRich(coinText, pic.Texts[0].Inside, win.Coins, Vector2.Zero);
+        // the line's own coin, one picture for each kind of capsule
+        if (coins != null && win.Opened != null && pics.ClassOf(coins.Symbol, "m_icon") is { } icon)
+            DrawPicture(coinText, pics.Get(icon, pics.State(icon, "_" + win.Opened.GachaUi).End, PlaceIn(pics, coins.Symbol, "m_icon")),
+                pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero);
     }
+
+    static NativePicture CoinLine(NativePictures pics, string line, int frame) =>
+        pics.Part(line, "line", static (n, _) => n != "m_icon", frame, Id);
 
     void DrawFigure()
     {
