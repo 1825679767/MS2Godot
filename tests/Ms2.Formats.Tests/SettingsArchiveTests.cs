@@ -342,6 +342,56 @@ public sealed class SettingsArchiveTests
         Assert.That(mergedGameOpt, Does.Not.Contain("alice_secret_login"));
     }
 
+    /// <summary>A second export into the same folder leaves none of the first one's files that it does not write itself, so the
+    /// import brings back the second character's settings only; a file no export wrote stays.</summary>
+    [Test]
+    public void ASecondExportIntoAFolderReplacesTheFirst()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config"), folder = Path.Combine(workDir, "export");
+        SeedUserDir(userRoot, 1001, 2002);
+        SeedUserDir(userRoot, 1001, 3003);
+        string second = Path.Combine(configRoot, "1001", "3003");
+        File.Delete(Path.Combine(second, "InventoryDialog.xml"));
+        SettingsExportOptions Of(ulong chr, List<KeyBindEntry> keys) =>
+            new(Path.Combine(userRoot, "settings.cfg"), Path.Combine(configRoot, "GameOption.xml"), configRoot, 1001, chr) { Keybinds = keys };
+        string[] Files() => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+
+        SettingsArchive.Export(folder, Of(2002, SampleKeybinds()));
+        Assert.That(Files(), Does.Contain("character/InventoryDialog.xml").And.Contain("keybinds.xml").And.Contain("settings.cfg"));
+        File.WriteAllText(Path.Combine(folder, "character", "notes.txt"), "mine");
+        File.WriteAllText(Path.Combine(folder, "character", "Own.xml"), "<ms2/>");
+        File.Delete(Path.Combine(userRoot, "settings.cfg"));
+        SettingsArchive.Export(folder, Of(3003, null));
+        Assert.That(Files(), Is.EqualTo(new[]
+        {
+            "GameOption.xml", "account/AccountOption.xml", "character/CharacterOption.xml", "character/MessengerDialog.xml", "character/Own.xml",
+            "character/keySetting_0.xml", "character/notes.txt", "manifest.json",
+        }));
+        File.Delete(Path.Combine(folder, "character", "notes.txt"));
+        File.Delete(Path.Combine(folder, "character", "Own.xml"));
+        var seen = SettingsArchive.Inspect(folder);
+        Assert.That((seen.Valid, seen.Error), Is.EqualTo((true, (string)null)));
+    }
+
+    /// <summary>A manifest that names files outside the folder, or cannot be read, deletes nothing.</summary>
+    [Test]
+    public void TheManifestInTheFolderNamesOnlyFilesOfAnExport()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config"), folder = Path.Combine(workDir, "export");
+        SeedUserDir(userRoot, 1001, 2002);
+        var options = new SettingsExportOptions(Path.Combine(userRoot, "settings.cfg"), Path.Combine(configRoot, "GameOption.xml"), configRoot, 1001, 2002);
+        Directory.CreateDirectory(folder);
+        string outside = Path.Combine(workDir, "outside.xml"), other = Path.Combine(folder, "other.xml");
+        File.WriteAllText(outside, "<ms2/>");
+        File.WriteAllText(other, "<ms2/>");
+        foreach (string manifest in new[] { "{\"CharacterFiles\":[\"../../outside.xml\",\"../other.xml\",null,\"\"]}", "not json", "null" })
+        {
+            File.WriteAllText(Path.Combine(folder, "manifest.json"), manifest);
+            SettingsArchive.Export(folder, options);
+            Assert.That((File.Exists(outside), File.Exists(other)), Is.EqualTo((true, true)), manifest);
+        }
+    }
+
     [Test]
     public void RejectsMissingManifestInvalidVersionCorruptPayloadsAndUnexpectedFolderFiles()
     {

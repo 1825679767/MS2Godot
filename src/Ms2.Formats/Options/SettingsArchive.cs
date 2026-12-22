@@ -132,6 +132,29 @@ public static class SettingsArchive
         public List<string> CharacterFiles { get; set; }
     }
 
+    /// <summary>The files the manifest in an export folder lists, by their entry names: what an earlier export wrote there. A
+    /// folder without a readable manifest has none, and a name an export never writes is left out.</summary>
+    static List<string> ListedFiles(string folder)
+    {
+        var names = new List<string>();
+        ManifestDto m;
+        try
+        {
+            string path = Path.Combine(folder, ManifestFileName);
+            if (!File.Exists(path)) return names;
+            m = JsonSerializer.Deserialize<ManifestDto>(File.ReadAllBytes(path), JsonOptions);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return names; }
+        if (m == null) return names;
+        if (m.HasSettingsCfg) names.Add(SettingsCfgEntry);
+        if (m.HasGameOptionXml) names.Add(GameOptionXmlEntry);
+        if (m.KeybindCount > 0) names.Add(KeybindsXmlEntry);
+        foreach (var (prefix, files) in new[] { (AccountPrefix, m.AccountFiles), (CharacterPrefix, m.CharacterFiles) })
+            foreach (string f in files ?? new List<string>())
+                if (TryNormalizeArchiveEntry(prefix + f, out string name)) names.Add(name);
+        return names;
+    }
+
     /// <summary>Discovers existing character folders under <c>&lt;configRoot&gt;/&lt;accountId&gt;/&lt;characterId&gt;</c>.</summary>
     public static List<CharacterSlot> DiscoverCharacters(string configRootPath)
     {
@@ -359,11 +382,16 @@ public static class SettingsArchive
         {
             string full = Path.GetFullPath(destinationPath);
             Directory.CreateDirectory(full);
+            var old = ListedFiles(full);
             foreach (var (entryPath, bytes) in entries)
             {
-                string outPath = Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
-                AtomicFile.Write(outPath, bytes);
+                // the manifest is the last: the files of the export before go while its own still lists them
+                if (entryPath == ManifestFileName)
+                    foreach (string stale in old.Where(o => !entries.Any(e => string.Equals(e.EntryPath, o, StringComparison.OrdinalIgnoreCase))))
+                        File.Delete(OutPath(stale));
+                AtomicFile.Write(OutPath(entryPath), bytes);
             }
+            string OutPath(string entryPath) => Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
         }
 
         return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count)
