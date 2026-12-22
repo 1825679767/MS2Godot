@@ -100,10 +100,16 @@ public class OwnMoveSpeedTests {
             var f = MsbFile.Read(path);
             if (set == "kms2" && f.Build < 2520) continue;
             files++;
-            long stat = -1; int last = -1; (Vector3S Pos, int Tick)? prev = null;
+            // the Stat packets of the other players and the npcs have a shorter list form: only those of the object ServerEnter names
+            // are the own pc's
+            long stat = -1; int last = -1, self = 0; (Vector3S Pos, int Tick)? prev = null;
             foreach (var p in f.Packets) {
                 if (p.ServerToClient) {
-                    if (p.Opcode != statOp) continue;
+                    if (p.Opcode == 0x15) {
+                        try { self = ServerEnter.Read(new ByteReader(p.Data), profile).ObjectId; stat = -1; }
+                        catch (Exception e) { unread.Add($"{Path.GetFileName(path)} server enter", e); }
+                    }
+                    if (p.Opcode != statOp || self == 0 || BitConverter.ToInt32(p.Data, 0) != self) continue;
                     try {
                         var st = PlayerStat.Read(new ByteReader(p.Data));
                         if (st.Values.TryGetValue(PcStat.MovementSpeed, out var v)) stat = v[2];
