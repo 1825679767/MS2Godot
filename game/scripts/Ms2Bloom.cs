@@ -13,7 +13,7 @@ namespace Ms2Godot;
 ///     mad x, 1 / (x + gfBrightPassOffset), r0), so a glow-mapped object blooms in its own colour;
 ///  3. two 15-tap Gaussian blurs (deviation 3, every weight doubled), horizontal then vertical, point sampled, 8-bit targets; both
 ///     step by 1 / quarter width, so the vertical step is a fraction of a texel on a wide screen;
-///  4. final: scene + bloomscale * bloom; on a path traced frame (<see cref="Traced"/>) the sum is taken before the camera's
+///  4. final: scene + bloomscale * bloom; on a path traced frame (<see cref="TracedBy"/>) the sum is taken before the camera's
 ///     curve (<see cref="PtTone.AddBeforeCurve"/>, <see cref="PtTone.AddGlsl"/>): the bright pass still reads the curved
 ///     frame, so the threshold works on display values as the client's does, and the bloom goes under the curve where it
 ///     is added.
@@ -69,9 +69,11 @@ public partial class Ms2Bloom : CompositorEffect
     /// the render thread; the option dialog's HDR switch (Field.ApplyHdr) changes it while the field runs.</summary>
     public volatile bool ConvertOnly;
     /// <summary>The frame is path traced (PtEncode ran the camera's curve on it): the final pass adds the bloom before that
-    /// curve (PtTone.AddBeforeCurve) instead of to the 8-bit scene. Set by the path tracing driver (Field.Pt.cs) on the
-    /// main thread, read on the render thread.</summary>
-    public volatile bool Traced;
+    /// curve (PtTone.AddBeforeCurve) instead of to the 8-bit scene. The encode pass, which runs earlier in the same frame,
+    /// answers it; set by the path tracing driver (Field.Pt.cs) on the main thread, read on the render thread.</summary>
+    public volatile PtEncode TracedBy;
+    /// <summary>Every frame counts as path traced (a check without a tracer).</summary>
+    public bool Traced;
     /// <summary>The depth of field step (advancedEffect); set by the field when it sets up, read on the render thread.</summary>
     public volatile bool Dof;
     /// <summary>The camera's effect state: its DofNear / DofFar are the range the step reads (gfRange, gfNearZ).</summary>
@@ -712,7 +714,7 @@ void main() {
         var set = UniformSet(new SetKey(mode, a, b, c, d, e, f, g));
         var pc = pcValues;   // render thread only: reused, no array a pass
         pc[0] = step.X; pc[1] = step.Y; pc[2] = Threshold; pc[3] = Offset; pc[4] = BloomScale; pc[5] = GlowScale;
-        pc[6] = dofNear; pc[7] = dofFar; pc[8] = zNear; pc[9] = zFar; pc[10] = ortho; pc[11] = Traced ? 1f : 0f;
+        pc[6] = dofNear; pc[7] = dofFar; pc[8] = zNear; pc[9] = zFar; pc[10] = ortho; pc[11] = TracedBy?.Traced ?? Traced ? 1f : 0f;
         float ov = HdrMaxLinearOverride;
         float hdrMax = ov > 0f ? ov : HdrOutput.MaxLinear;
         pc[12] = hdrMax;

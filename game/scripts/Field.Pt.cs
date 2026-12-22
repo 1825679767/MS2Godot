@@ -198,7 +198,7 @@ void sky() {
                 vp.Scaling3DScale = ScreenMode.ContentRatio;
             }
             env.FogEnabled = false;
-            encode = new PtEncode();
+            encode = new PtEncode(vp.GetViewportRid());
             rasterEffects = f.camera.Compositor?.CompositorEffects ?? new Godot.Collections.Array<CompositorEffect>(); // perf-ok: once per turn on, kept to restore
             var effects = new Godot.Collections.Array<CompositorEffect> { encode.Before }; // perf-ok: once per turn on, held by the compositor
             foreach (var e in rasterEffects) { if (e == f.bloom) effects.Add(encode); effects.Add(e); }
@@ -220,12 +220,10 @@ void sky() {
             // turned off this frame (PtSet(false) ran before this node's turn): the node leaves at the frame's end, and setting
             // the flags again here would leave the raster frames on the traced bloom (Restore runs once)
             if (restored) return;
-            // the engine rasterizes a frame while a traced pipeline is still compiling; the encode runs on traced frames only
-            int notReady = PathTracer.NotReady();
-            bool traced = (notReady & (PathTracer.RtShaderCompilation | PathTracer.PipelineCompilation)) == 0;
-            encode.Active = traced;
+            // the engine rasterizes a frame when too much of it waits for a traced pipeline; the encode and the bloom ask per frame
+            bool traced = encode.Traced;
             var f = field;
-            if (f.bloom != null) f.bloom.Traced = traced;
+            if (f.bloom != null) f.bloom.TracedBy = encode;
             if (traced && !lit) Light();
             if (lit && f.sunLight != null)
             {
@@ -379,8 +377,7 @@ void sky() {
             var f = field;
             var env = f.environment;
             PathTracer.Enable(env, false);
-            encode.Active = false;
-            if (f.bloom != null) f.bloom.Traced = false;
+            if (f.bloom != null) f.bloom.TracedBy = null;
             encode.Release();
             f.camera.Compositor = new Compositor { CompositorEffects = rasterEffects };
             ProjectSettings.SetSetting(TransparencyLayers, oldLayers);

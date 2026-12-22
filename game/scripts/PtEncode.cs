@@ -14,8 +14,9 @@ namespace Ms2Godot;
 /// the client's threshold. A pixel no camera ray hit (depth at the far plane) gets the background back: the clear colour,
 /// or in canvas mode (the field backdrop, FieldBackdrop) the colour buffer as it stood before the trace, copied pre opaque.
 /// The blended meshes, effects and particles then draw rasterized over it in gamma, and the bloom, glow, outline and
-/// shimmer passes run as without tracing. Made only while path tracing is on (Field.Pt.cs); <see cref="Active"/> is set
-/// once the traced hit shaders are built (the engine rasterizes the frames before that).
+/// shimmer passes run as without tracing. Made only while path tracing is on (Field.Pt.cs). The engine rasterizes
+/// a frame when too many of its surfaces wait for their traced pipeline or none can be built; the pass runs on the traced
+/// frames only (<see cref="Traced"/>).
 /// </summary>
 public partial class PtEncode : CompositorEffect
 {
@@ -118,8 +119,12 @@ void main() {
 }
 ";
 
-    /// <summary>Set while the frames are traced (the engine rasterizes the frames while a traced pipeline compiles).</summary>
-    public volatile bool Active;
+    /// <summary>Whether the engine traced the last drawn frame: its own per-viewport counter
+    /// (<see cref="PathTracer.Counter.Traced"/>, set by the trace, cleared when the viewport's draw starts), read on the render
+    /// thread between the trace and this pass, so it is this frame's there. Read from the main thread it costs no wait.</summary>
+    public bool Traced => traced;
+    volatile bool traced;
+    readonly Rid viewport;
 
     /// <summary>The most frames the running average of a still surface point holds (1 spp, no denoiser), and the brightest
     /// linear value a new sample counts with (a lone bright path, a firefly, would stay in the average for many frames).
@@ -129,9 +134,9 @@ void main() {
     /// in the history shader is the general fix.</summary>
     const float MaxFrames = 16, Brightest = 16;
 
-    /// <summary>Encode passes holding their GPU resources (the render thread's Init adds one, Free takes it off) and the
-    /// frames the history started again on: counts for the field check (tests/PtFieldCheck.cs), changed off the frame path.</summary>
-    public static int Live, Restarts;
+    /// <summary>Encode passes holding their GPU resources (the render thread's Init adds one, Free takes it off), the
+    /// frames the history started again on and the frames encoded: counts for the field check (tests/PtFieldCheck.cs).</summary>
+    public static int Live, Restarts, Encoded;
 
     /// <summary>The most frames a moving surface point (the tracer's motion vector differs from the camera's) averages.</summary>
     const float MovingFrames = 4;
@@ -161,8 +166,12 @@ void main() {
     /// <summary>The pre opaque half (an effect has one callback point): the canvas copy, into this pass's texture.</summary>
     public readonly CompositorEffect Before;
 
-    public PtEncode()
+    public PtEncode() { }
+
+    /// <summary>The pass of the camera drawn in <paramref name="viewport"/>.</summary>
+    public PtEncode(Rid viewport)
     {
+        this.viewport = viewport;
         EffectCallbackType = EffectCallbackTypeEnum.PostOpaque;
         Before = new Copy(this);
         RenderingServer.CallOnRenderThread(Callable.From(Init));
@@ -329,8 +338,10 @@ void main() {
     /// <summary>Both callback points (the caller owns <paramref name="renderData"/>).</summary>
     void Render(int effectCallbackType, RenderData renderData)
     {
-        bool active = Active;
-        if (setup != 1 || !active) { wasActive = false; return; }
+        bool post = effectCallbackType == (int)EffectCallbackTypeEnum.PostOpaque;
+        if (post) traced = PathTracer.Read(viewport, PathTracer.Counter.Traced) == 1;
+        // pre opaque the frame's answer is not known yet: the canvas is copied either way
+        if (setup != 1 || post && !traced) { wasActive = false; return; }
         using var sceneBuffers = renderData.GetRenderSceneBuffers();
         if (sceneBuffers is not RenderSceneBuffersRD buffers) return;
         var size = buffers.GetInternalSize();
@@ -349,7 +360,7 @@ void main() {
             if (canvas) Run(0, size, UniformSet(0, color, default));
             return;
         }
-        if (effectCallbackType != (int)EffectCallbackTypeEnum.PostOpaque) return;
+        if (!post) return;
         using var sd = renderData.GetRenderSceneData();
         if (sd == null) return;
         var proj = sd.GetCamProjection();
@@ -383,5 +394,6 @@ void main() {
         havePrev = true;
         wasActive = true;
         ping ^= 1;
+        System.Threading.Interlocked.Increment(ref Encoded);
     }
 }
