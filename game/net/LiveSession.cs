@@ -683,6 +683,7 @@ public partial class LiveSession : Node
         player.SetSpawnHidden(ownStateExit.Hidden);
         player.SetAnimationPaused(ownStateExit.Paused);
         if (ownStateExit.TakeEffect() is { } fx) PlayOwnEffect(fx);
+        SyncOwnTalkEffect();
         EndTalkOfOwnState();
     }
 

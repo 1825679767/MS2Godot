@@ -748,8 +748,9 @@ public partial class HudScene : Node, IUiStageHost
         }
         resizing.Clear();
         MetersAfterImport();
+        // the seen marks only: the client looks for a new learning quest on a completed quest, a level and a server change
+        // (@0x140ea1da0, @0x140ea1c00), so an import opens no guide
         learningQuest?.LoadSeen();
-        learningQuest?.MarkDirty();
         gameMenu?.UpdateNotifyCount(0x4f18);
 
         if (messengers.Count > 0)

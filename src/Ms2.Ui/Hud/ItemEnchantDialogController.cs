@@ -68,7 +68,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     public Func<float> SaleRate = () => 0f;
     /// <summary>CGameRule::FUN_14047e370(enchantLevel + 1) (uiitemenchantdialog.cpp:1918): the active EnchantRate event bonus percent for the target level.</summary>
     public Func<int, uint> EventRateBonus = _ => 0u;
-    /// <summary>The NPC talk branch a finished result reports (state 1 success, 2 failure).</summary>
+    /// <summary>UpdateTalkState (@0x1419c19d0, uiitemenchantdialog.cpp:857-866): the dialog's result (1 success, 2 failure, 0
+    /// none) for the own pc's StateTalk, after an ophelia enchant was asked and after its result was taken.</summary>
     public event Action<int> TalkBranch;
     /// <summary>PlaySystemSound(key, ""): Enchant_ItemChoice, Enchant_Progress, Enchant_SuccessEffect, Enchant_FailEffect.</summary>
     public event Action<string> PlaySystemSound;
@@ -691,8 +692,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 Step(Book.Select(Uid(args[0])));
                 return true;
             case "onenchant":
-                Step(Book.Enchant());
+            {
+                // OnEnchant (@0x1419c0440, uiitemenchantdialog.cpp:648-705): the talk state last, also behind the protector's
+                // and the payback's box; not in the peachy mode, without the item or with a refund to ask
+                var step = Book.Enchant();
+                Step(step);
+                if (Book.ExpMode != ItemEnchantBook.ExpPeachy && step is not (EnchantStep.NoItem or EnchantStep.AskRefund)) TalkBranch?.Invoke(Book.State);
                 return true;
+            }
             case "onretry":
                 Book.Retry();
                 ClearFill();

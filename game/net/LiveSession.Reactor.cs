@@ -197,7 +197,8 @@ public partial class LiveSession
                     SystemNoticeSink?.Invoke(MessageBoxData.Common(RideOff.CantRideNoticeId));
                 break;
             case FieldReactors.UseOutcome.Send:
-                // FUN_14152e0c0 (STILL-OPEN), then CReactor::SendStateReact
+                // the move sync's update now (MyPC::FUN_14152e0c0), then CReactor::SendStateReact (actionkeyobject.cpp:2932)
+                if (player != null && IsInstanceValid(player)) player.FlushStateSync();
                 Send(new StateReactRequest(r.ObjectId));
                 break;
         }

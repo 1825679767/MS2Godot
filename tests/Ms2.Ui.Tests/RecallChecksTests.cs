@@ -192,6 +192,22 @@ public class RecallChecksTests
     }
 
     [Test]
+    public void ASkillMidRecallUsesNoScroll()
+    {
+        // StateRecall::vfunc_8 (statesummon.cpp:573) starts the queued skill: the state's vfunc_5 cancels the bar
+        var h = new Host();
+        var s = new RecallCast(h);
+        InteractKey.LeaveForSkill(null, null, null, null, s);
+        Assert.That(h.Cancels, Is.Zero);
+        s.Start(0x77, 5000, "Recalling");
+        InteractKey.LeaveForSkill(null, null, null, null, s);
+        Assert.That((s.IsCasting, h.Cancels), Is.EqualTo((false, 1)));
+        h.Listener.OnCastingFinished();
+        Assert.That(s.Tick(false), Is.False);
+        Assert.That((h.Used.Count, h.Sent.Count), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
     public void AFinishedRecallCastUsesTheScrollOrSendsTheMeratRecall()
     {
         var h = new Host();

@@ -71,6 +71,8 @@ public class EffectCasterKindSiteTests
         // requests that set no kind: 0 whoever the actor is
         new("net/LiveSession.Glide.cs", "int id = SpawnKeptEffect(name, player.Visual,", "CasterSystem",
             "0: StateGlide's idle or run effect of the glide row, started with the own PC as the actor (SetActor, bFlag31) and no kind, kept as m_nEffect (stateglide.cpp:144-149, :237-258)"),
+        new("net/LiveSession.SwimDash.cs", "ownTalkEffect = SpawnKeptEffect(name, player.Visual,", "CasterSystem",
+            "0: StateTalk's enchant result effect, started with the own PC as the actor (SetActor) and kind 0, kept as m_n44 (statetalk.cpp:179-197)"),
         new("net/RemoteLayer.cs", "int glideFx = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterSystem)", "CasterSystem",
             "0: another PC's StateGlide idle or run effect, the same request with no kind and that PC as the actor (stateglide.cpp:142-148, :236-258)"),
         new("net/PcTails.cs", "h = fx.SpawnOn(effect, node, Kind)", "Kind",

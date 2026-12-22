@@ -237,6 +237,33 @@ public sealed class SettingsArchiveTests
         Assert.That(ok, Is.EqualTo("character/InventoryDialog.xml"));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnOriginalConfigFolderIsNamedAsNotOurs(bool zipped)
+    {
+        // the files and the account folder of an original client's Config
+        string config = Path.Combine(workDir, "OriginalConfig");
+        Directory.CreateDirectory(Path.Combine(config, "1001", "2002"));
+        File.WriteAllText(Path.Combine(config, "ShaderVer.xml"), "<ms2 />");
+        File.WriteAllText(Path.Combine(config, "GameOption.xml"), "<ms2 />");
+        File.WriteAllText(Path.Combine(config, "1001", "2002", "InventoryDialog.xml"), "<ms2 />");
+        string source = config;
+        if (zipped) ZipFile.CreateFromDirectory(config, source = Path.Combine(workDir, "OriginalConfig.zip"));
+
+        var summary = SettingsArchive.Inspect(source);
+        Assert.That(summary.Valid, Is.False);
+        Assert.That(summary.ErrorKey, Is.EqualTo(SettingsArchive.NotOursKey), "the dialog shows it in the player's language");
+        string text = Ms2.Formats.World.GameStrings.OwnFlashText[SettingsArchive.NotOursKey];
+        Assert.That(summary.Error, Is.EqualTo(text));
+        Assert.That(text, Does.Contain("Only an archive or folder made with Export settings"));
+
+        string cfg = Path.Combine(workDir, "not-ours.cfg"), backups = Path.Combine(workDir, "not-ours-backups");
+        var refused = Assert.Throws<InvalidDataException>(() => SettingsArchive.Import(source, new SettingsImportOptions(
+            cfg, Path.Combine(workDir, "NotOurs", "GameOption.xml"), Path.Combine(workDir, "NotOurs"), backups)));
+        Assert.That(refused.Message, Is.EqualTo(text));
+        Assert.That(File.Exists(cfg) || Directory.Exists(backups) || Directory.Exists(Path.Combine(workDir, "NotOurs")), Is.False, "nothing is written");
+    }
+
     sealed class ActionStore : IExperimentalStore
     {
         public readonly List<string> Invoked = new();
