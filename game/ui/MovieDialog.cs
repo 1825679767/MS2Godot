@@ -94,7 +94,7 @@ public partial class MovieDialog : Node2D
         Player = p;
         stageController = controller;
         Resize(window);
-        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie) };
+        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie), KeepAtlases = controller.KeepsAtlases };
         AddChild(view);
         Place(window);
         perf?.Step("view");

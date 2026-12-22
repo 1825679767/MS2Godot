@@ -30,6 +30,13 @@ public sealed class KillCountController : UiController
     /// </summary>
     public override IEnumerable<string> Libraries => new[] { "commonimage" };
 
+    /// <summary>
+    /// The images a grade clip places from the 15th frame after a kill, and removes again, are the only ones it draws from
+    /// CommonImage's second atlas (4.2 MB, past what the shared keep holds): with a garbage collection since the last kill,
+    /// that frame read the atlas again (2-5 ms).
+    /// </summary>
+    public override bool KeepsAtlases => true;
+
     /// <summary>The ctor's default of ShowKillCountMin (Client::Constants m_c1e0, constantsblocks Define(.., 3)).</summary>
     public const int DefaultMinShow = 3;
 

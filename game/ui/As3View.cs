@@ -18,6 +18,10 @@ public partial class As3View : Node2D
     public FlashPlayer Player { get; private set; }
     readonly UiAssets assets;
     readonly Dictionary<SymbolScope, UiScope> scopes = new();
+    readonly HashSet<Texture2D> heldAtlases = new();
+    /// <summary>The view holds every atlas it has drawn from until it is freed (<see cref="Ms2.Ui.UiController.KeepsAtlases"/>).
+    /// Set where the view is made.</summary>
+    public bool KeepAtlases { get; init; }
     readonly HashSet<Entry> entries = new();
     readonly Dictionary<Node, Entry> byNode = new();          // each entry's holder and mask node
     readonly List<Node> detached = new();                     // nodes the sync took out of their parents (Sweep)
@@ -103,6 +107,7 @@ public partial class As3View : Node2D
             selField = null;
             selContent = null;
             scopes.Clear();
+            heldAtlases.Clear();
         }
         else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
         else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { rsFilterDirty = true; canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
@@ -1152,7 +1157,7 @@ public partial class As3View : Node2D
 
     UiScope Scope(SymbolScope s)
     {
-        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key };
+        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key, Held = KeepAtlases ? heldAtlases : null };
         return u;
     }
 
