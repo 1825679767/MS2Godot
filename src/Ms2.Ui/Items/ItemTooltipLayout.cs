@@ -148,7 +148,7 @@ public sealed class ItemTooltipLayout
     // ---- the columns ----
 
     /// <summary>A box under the panel: how tall it is, when it gets its place (<see cref="Keeps"/> the first) and what draws it at a height.</summary>
-    readonly record struct Section(double H, int Turn, Action<double> Draw);
+    sealed record Section(double H, int Turn, Action<double> Draw);
     readonly List<Section> sections = new();
     double left;
     bool twoColumns;
