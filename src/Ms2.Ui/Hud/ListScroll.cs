@@ -52,8 +52,11 @@ public sealed class ListScroll
 
     // ---- the thumb
 
+    /// <summary>The thumb never gets longer than this.</summary>
+    public double MaxThumb = double.PositiveInfinity;
+
     /// <summary>0 when nothing is to scroll.</summary>
-    public double ThumbHeight => Last == 0 ? 0 : Track * ShownRows / Rows;
+    public double ThumbHeight => Last == 0 ? 0 : Math.Min(MaxThumb, Track * ShownRows / Rows);
 
     /// <summary>On whole pixels, but at the end of the track exactly.</summary>
     public double ThumbY
