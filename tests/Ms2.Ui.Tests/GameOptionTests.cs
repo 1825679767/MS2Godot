@@ -905,6 +905,25 @@ public class GameOptionTests
         Assert.That(battle.Has(CombatOptions.CooldownReadyAlertKey), Is.True);
     }
 
+    /// <summary>At login and character select the options open on the Graphics page with its rows on screen, before any
+    /// click: the movie's setLobbyTab keeps the first category of the list selected.</summary>
+    [TestCase(0x6200009, true)]
+    [TestCase(0x620000d, true)]
+    [TestCase(0x6200085, true)]
+    [TestCase(0x6200009, false)]
+    [GameData]
+    public void TheLobbyOpensOnTheGraphicsPage(int scene, bool ownPages)
+    {
+        var store = new Store();
+        var (h, host) = Load(0, setup: x => { if (ownPages) x.Dialog.AddOwnPages(store); }, scene: scene);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(host.Dialog.MovieIndex(6)));
+        Assert.That(Rt.ToInt32(h.Get(h.Get(h.Entity, "m_option"), "selectedIndex")), Is.EqualTo(1), "the Graphics list");
+        Assert.That(Rt.ToInt32(h.Get(h.Get(h.Entity, "m_category"), "selectedIndex")), Is.EqualTo(0), "its first entry");
+        Assert.That(Rt.ToInt32(h.Get(h.Get(h.Entity, "m_container"), "numChildren")), Is.EqualTo(1), "a page is on screen");
+        Assert.That(host.Dialog.PageOf(OwnOptionTab.Graphics).Active, Is.True, "the page is filled");
+        Assert.That(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1), ownPages ? Is.Not.Null : Is.Null, "the settings backup rows");
+    }
+
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2
     /// and 4 usable; our Accessibility page (text size, vision aids) stays usable and opens its tab, and the Graphics
     /// list keeps our entries.</summary>
