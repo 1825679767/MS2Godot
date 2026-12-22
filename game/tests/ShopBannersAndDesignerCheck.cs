@@ -93,12 +93,12 @@ public partial class ShopBannersAndDesignerDriver : Node
         {
             this.pictures = pictures;
             listener.Start();
-            _ = Accept();
+            _ = Task.Run(Accept);
         }
 
         async Task Accept()
         {
-            try { while (true) { var c = await listener.AcceptTcpClientAsync().ConfigureAwait(false); _ = Task.Run(() => Answer(c)); } }
+            try { while (true) { _ = Answer(await listener.AcceptTcpClientAsync()); } }
             catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
         }
 
