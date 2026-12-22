@@ -520,12 +520,44 @@ public static class SettingsArchive
             error = "settings.cfg contains NUL bytes.";
             return false;
         }
-        if (!TryParseIniSections(text, out _, out error))
+        if (!TryParseIniSections(text, out var sections, out error))
         {
             error = "settings.cfg has invalid syntax: " + error;
             return false;
         }
+        foreach (var (section, lines) in sections)
+        {
+            if (!ConfigSalvage.IsPlainSection(section))
+            {
+                error = $"settings.cfg has an unsupported section name: [{Shorten(section)}].";
+                return false;
+            }
+            foreach (var line in lines)
+            {
+                if (ConfigSalvage.TryPlainEntry(line, out _)) continue;
+                error = $"settings.cfg has an unsupported value in [{section}]: {Shorten(line)}";
+                return false;
+            }
+        }
         return true;
+    }
+
+    static string Shorten(string text) => text.Length <= 60 ? text : text[..60] + "...";
+
+    /// <summary>The entries of an own settings.cfg that go into an archive: those the import takes. No setting is saved as anything
+    /// else, so what stays out was typed into the file by hand.</summary>
+    static List<(string Section, List<string> Lines)> PlainSections(List<(string Section, List<string> Lines)> sections)
+    {
+        var plain = new List<(string Section, List<string> Lines)>();
+        foreach (var (section, lines) in sections)
+        {
+            if (!ConfigSalvage.IsPlainSection(section)) continue;
+            var kept = new List<string>();
+            foreach (var line in lines)
+                if (ConfigSalvage.TryPlainEntry(line, out string entry)) kept.Add(entry);
+            plain.Add((section, kept));
+        }
+        return plain;
     }
 
     static bool TryParseIniSections(string text, out List<(string Section, List<string> Lines)> sections, out string error)
@@ -578,7 +610,7 @@ public static class SettingsArchive
 
     static string StripPathsSection(string rawCfg)
     {
-        return FormatIniSections(ReadableSections(rawCfg, out _), includePaths: false);
+        return FormatIniSections(PlainSections(ReadableSections(rawCfg, out _)), includePaths: false);
     }
 
     /// <summary>The sections of the install's own settings.cfg: all of them, or (<paramref name="damaged"/>) the entries that
@@ -609,7 +641,7 @@ public static class SettingsArchive
                 merged.Add((sec, new List<string>(lines)));
         if (TryParseIniSections(importedCfg, out var importedSections, out _))
         {
-            foreach (var (sec, lines) in importedSections)
+            foreach (var (sec, lines) in PlainSections(importedSections))
                 if (!string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
                     merged.Add((sec, new List<string>(lines)));
         }

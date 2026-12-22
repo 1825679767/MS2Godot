@@ -128,16 +128,16 @@ public sealed class SettingsArchiveTests
         string cfgPath = Path.Combine(userRoot, "settings.cfg");
         string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
         SeedUserDir(userRoot, 1001, 2002);
-        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=playstation\n[paths]\ndata=/somewhere\n");
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=\"playstation\"\n[paths]\ndata=\"/somewhere\"\n");
 
         string target = Path.Combine(workDir, "export", "style.zip");
         SettingsArchive.Export(target, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, AccountId: 1001, CharacterId: 2002, Keybinds: SampleKeybinds()));
-        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=xbox\n");
+        File.WriteAllText(cfgPath, "[ui]\n" + PadPromptOptions.Key + "=\"xbox\"\n");
         SettingsArchive.Import(target, new SettingsImportOptions(
             cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002, CurrentKeybinds: null));
 
         string back = File.ReadAllText(cfgPath);
-        Assert.That(back, Does.Contain(PadPromptOptions.Key + "=playstation"));
+        Assert.That(back, Does.Contain(PadPromptOptions.Key + "=\"playstation\""));
         Assert.That(PadPromptOptions.Parse("playstation", out _), Is.EqualTo(PadPromptStyle.PlayStation));
     }
 
@@ -500,5 +500,71 @@ public sealed class SettingsArchiveTests
         Assert.That(now, Does.Contain("[paths]\ndata=\"/games/data\"\n").And.Contain("streamer_mode=true").And.Not.Contain("/games/ni"));
         Assert.That(File.ReadAllText(cfgPath + AtomicFile.DamagedMark), Is.EqualTo(damaged), "the damaged file is kept");
         Assert.That(SettingsArchive.Inspect(result.BackupPath).HasSettingsCfg, Is.True, "the backup has what could be read");
+    }
+
+    string Archive(string name, params (string Entry, string Text)[] files)
+    {
+        string path = Path.Combine(workDir, name);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (entry, text) in files.Prepend(("manifest.json", "{\"FormatVersion\":1}")))
+        {
+            using var w = new StreamWriter(zip.CreateEntry(entry).Open());
+            w.Write(text);
+        }
+        return path;
+    }
+
+    /// <summary>The engine builds an object, script included, while it reads such a value: the script runs on the load.</summary>
+    [TestCase("[ui]\nx=Object(RefCounted,\"script\":Object(GDScript,\"script/source\":\"extends RefCounted\\nfunc _init():\\n\\tpass\\n\"))\n")]
+    [TestCase("[ui]\nx=Resource(\"res://a.tres\")\n")]
+    [TestCase("[ui]\nx=ExtResource(\"1\")\n")]
+    [TestCase("[ui]\nx=[Object(Node)]\n")]
+    [TestCase("[ui]\nx={\"a\":Object(Node)}\n")]
+    [TestCase("[ui]\nx=1 y=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"a\" y=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"open\ny=Object(Node)\n")]
+    [TestCase("[ui]\nx=\"a\\\"\ny=1\n")]
+    [TestCase("[ui]\n\"k\"=1\n")]
+    [TestCase("[ui]\nx=\n")]
+    [TestCase("[a\"b]\nx=1\n")]
+    public void ASettingsFileWithAnythingButPlainValuesIsRefused(string cfg)
+    {
+        string path = Archive("hostile.zip", ("settings.cfg", cfg));
+        var summary = SettingsArchive.Inspect(path);
+        Assert.That(summary.Valid, Is.False);
+        Assert.That(summary.Error, Does.Contain("settings.cfg"));
+        string own = Path.Combine(workDir, "settings.cfg");
+        File.WriteAllText(own, "[ui]\nx=5\n");
+        Assert.Throws<InvalidDataException>(() => SettingsArchive.Import(path, new SettingsImportOptions(
+            own, Path.Combine(workDir, "Config", "GameOption.xml"), Path.Combine(workDir, "Config"), Path.Combine(workDir, "backups"))));
+        Assert.That(File.ReadAllText(own), Is.EqualTo("[ui]\nx=5\n"));
+    }
+
+    [TestCase("x=true", "x=true")]
+    [TestCase("x = -1.5 ; comment", "x=-1.5")]
+    [TestCase("x=1e-05", "x=1e-05")]
+    [TestCase("x=\"C:\\\\a; \\\"b\\\" [c\" ; comment", "x=\"C:\\\\a; \\\"b\\\" [c\"")]
+    [TestCase("x=\"\uC74C\uC131\"", "x=\"\uC74C\uC131\"")]
+    [TestCase("x=1.2.3", null)]
+    [TestCase("x=playstation", null)]
+    [TestCase("x=Vector2(1, 2)", null)]
+    public void PlainEntriesAreNumbersSwitchesAndOneText(string entry, string expected)
+    {
+        Assert.That(ConfigSalvage.TryPlainEntry(entry, out string plain), Is.EqualTo(expected != null));
+        Assert.That(plain, Is.EqualTo(expected));
+    }
+
+    /// <summary>What a player typed into the file in another form stays out of the export, so its own archive is never refused.</summary>
+    [Test]
+    public void AnExportHoldsOnlyWhatTheImportTakes()
+    {
+        string own = Path.Combine(workDir, "settings.cfg");
+        File.WriteAllText(own, "[ui]\nx=5 ; mine\ny=Vector2(1, 2)\nz=\"a\"\n[odd name]\nx=1\n");
+        string path = Path.Combine(workDir, "own.zip");
+        SettingsArchive.Export(path, new SettingsExportOptions(own, null, null));
+        Assert.That(SettingsArchive.Inspect(path).Valid, Is.True);
+        using var zip = ZipFile.OpenRead(path);
+        using var r = new StreamReader(zip.GetEntry("settings.cfg")!.Open());
+        Assert.That(r.ReadToEnd(), Is.EqualTo("[ui]\nx=5\nz=\"a\"\n"));
     }
 }
