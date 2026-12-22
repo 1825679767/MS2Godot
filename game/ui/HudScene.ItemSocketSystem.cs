@@ -58,7 +58,7 @@ public partial class HudScene
             Me = () => (live.CharacterId, live.Me.User?.Name ?? ""),
             PcBang = () => (live.Me.User?.PcBangGrade ?? 0) > 0,                    // FUN_141658f30
             Vip = () => live.Me.PremiumTime > live.ServerTime,                       // PC::IsVip
-            RestoreInventory = RefreshOwnWorn,                                        // FUN_1411e7660
+            RestoreInventory = () => { RefreshOwnWorn(); myInfo?.MarkDirty((long)Time.GetTicksMsec()); },   // FUN_1411e7660 + MarkDirty (0x2711)
             GemStoneUpgradeSaleRate = () => live.GameRuleSales.GemStoneUpgradeRate,   // CGameRule::GetSaleGemStoneUpgradeRate
             AbilityRate = type => live.OwnAbilityRate(type),                          // CEquipment::GetAbilityRate (0xac)
         };
