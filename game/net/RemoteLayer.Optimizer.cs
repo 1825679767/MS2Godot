@@ -49,6 +49,7 @@ public sealed partial class RemoteLayer : PlayerOptimizer.IWorld
     {
         if (!users.TryGetValue(id, out var r)) return;
         r.Pc?.ApplyOptimal(hidden, model);
+        r.Ridee?.ApplyOptimal(hidden, model);   // ApplyFlagsToPlayer's ridee (optimizer.cpp:820-824): Ridee::vfunc_24, the rider's hide
         if (LiveSession.LiveCheck)
             GD.Print($"live: optimizer pc {id} hidden {hidden} model {model} flags {playerHide?.Flags} shown {r.Pc?.Visual.Visible}");
     }

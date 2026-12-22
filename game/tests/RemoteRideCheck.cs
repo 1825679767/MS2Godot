@@ -418,6 +418,27 @@ public partial class RemoteRideCheck : Node3D
         layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(RemoteLayer.UnRideSkillType, 0), 0, 0, 0, 0, false));
         if (played.Count != 1 || played[0] != $"{User}:{on}") fails.Add($"optimal-hidden UnRideSkill ride off effects: {string.Join(", ", played)}");
         pc?.ApplyOptimal(false, false);
+        // COptimizer::ApplyFlagsToPlayer (optimizer.cpp:818-824) and Ridee::vfunc_10 / vfunc_24 (ridee.cpp:485, :549-573): the
+        // mount of a hidden player goes with it in mode 0, also one mounted while hidden, and stays in the other mode
+        var hide = (Ms2.Ui.Hud.PlayerOptimizer.IWorld)layer;
+        bool MountShown() => pc.Ridee?.Visual.Visible == true;
+        layer.OnRide(Mount());
+        bool start = MountShown();
+        hide.Applied(User, true, false);
+        bool effectsOnly = MountShown();
+        hide.Applied(User, true, true);
+        bool hiddenRiding = MountShown();
+        hide.Applied(User, false, true);
+        bool back = MountShown();
+        layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        hide.Applied(User, true, true);
+        layer.OnRide(Mount());
+        bool mountedHidden = MountShown();
+        hide.Applied(User, false, true);
+        bool backAgain = MountShown();
+        layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        if ((start, effectsOnly, hiddenRiding, back, mountedHidden, backAgain) != (true, true, false, true, false, true))
+            fails.Add($"optimal-hidden rider's mount shown: riding {start}, effects only {effectsOnly}, hidden {hiddenRiding}, back {back}, mounted hidden {mountedHidden}, back {backAgain}");
         layer.RideEffectsPlayed = null;
         GD.Print($"remote ride: ride effects on '{on}', off '{off}', UnRideSkill adds the row's effect ({played.Count} played)");
     }
