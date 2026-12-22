@@ -45,6 +45,8 @@ One build runs at a time. A newer push replaces an older one that is still waiti
    the job fails. If the release cannot be downloaded, the job warns and builds with the stock GC; the README in
    the archive and the release notes then say so.
 3. `tools/release/export.sh <platform> <engine dir> <out dir>` imports the project and exports the release build.
+   If the import fails it stops there with the end of the import log: the export would go through without the files that
+   were not imported.
    Each platform exports on its own system. The export ships the ReadyToRun compiler of the machine that exports
    (`crossgen2/`), and the game uses it to compile the per-install UI code. A Windows build exported on Linux would
    ship the Linux compiler and could not run that step. The machine code of `MS2Godot.dll`, `GodotSharp.dll` and
