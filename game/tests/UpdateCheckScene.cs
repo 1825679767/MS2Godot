@@ -118,6 +118,9 @@ public partial class UpdateCheckDriver : Node
         await Frames(5);
 
         // 2) Login screen shows the same notice from session/cache
+        // Started without the flow: data with no loginbgbgm.xml needs the backdrop picked, or the scene opens no dialog.
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        if (!packs.Exists("Xml", "table/loginbgbgm.xml")) GameFlow.SelectLoginBackdrop(packs, null, _ => 0);
         var login = GD.Load<PackedScene>(GameFlow.LoginScene).Instantiate<LoginScene>();
         GetTree().Root.AddChild(login);
         var loginBanner = login.GetNodeOrNull<UpdateNoticeBanner>("UpdateNoticeBanner");
