@@ -1814,9 +1814,10 @@ public partial class HudScene : Node, IUiStageHost
                 d?.HasCubeTextureMesh ?? false, it is { HasUgc: true, Ugc.Uid: not 0 },
                 !(it.ExpiryTime > 0 && it.ExpiryTime <= now)));      // FUN_140528980: not expired
         }
+        guideInventory.Items = guideItems;
+        if (NativeBag is { } bag) { guideInventory.ScrollPage = bag.FirstRow; return guideInventory; }
         var host = inventoryMovie.Host;
         var list = host.Child("m_itemBagEx");
-        guideInventory.Items = guideItems;
         guideInventory.ScrollPage = list == null ? 0 : (int)Rt.ToNumber(host.Get(list, "scrollPosition"));
         return guideInventory;
     }
@@ -1839,6 +1840,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inv.Tabs.Count; i++)
             if (string.Equals(inv.Tabs[i].Name, name, StringComparison.Ordinal)) { index = i; break; }
         if (index < 0) return null;
+        if (NativeBag != null) return (Ms2.Ui.Hud.BagWindow.TabX, Ms2.Ui.Hud.BagWindow.TabY, 0, index * Ms2.Ui.Hud.BagWindow.TabStep);
         var host = inventoryMovie.Host;
         var bar = host.Child("m_tab");
         if (bar == null) return null;
@@ -6313,7 +6315,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < inventory.Tabs.Count; i++)
             if (view.Used(inventory.Tabs[i].Tab) > 0)
             {
-                inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", i);
+                inventory.ShowTab(inventory.Tabs[i].Tab);
                 return true;
             }
         return false;
@@ -6720,16 +6722,64 @@ public partial class HudScene : Node, IUiStageHost
         return itemUseInventory;
     }
 
+    Native.NativeWindowArt bagArt;      // the native bag's pictures and glyphs, kept from its first open for the next ones
+    System.Threading.Tasks.Task<Native.NativeWindowArt> bagArtStarted;
+
+    /// <summary>The native bag's pictures are laid out on a worker once the first field is up (or once the option is
+    /// set back to it), not at the key press.</summary>
+    void PrepareBagArt()
+    {
+        if (!Settings.OriginalInventory && !bagArtBroken && assets != null)
+            bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
+    }
+
+    bool bagArtBroken;      // the player's UI packs lack a part of the native bag
+
+    /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
+    /// packs (own or damaged ones) lack something the native window draws.</summary>
+    Native.NativeWindowArt BagArt()
+    {
+        if (Settings.OriginalInventory || bagArtBroken) return null;
+        try { bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, InventoryController.MovieName, Native.BagCanvas.Ask); }
+        catch (Exception e) { RefuseBagArt(e.Message); }
+        bagArtStarted = null;
+        if (bagArt?.Pictures.Broken is { } what) RefuseBagArt(what);
+        return bagArt;
+    }
+
+    void RefuseBagArt(string what)
+    {
+        GD.PushWarning($"inventory: the original window opens, the UI packs lack a part of the new one ({what})");
+        bagArt?.EndReads();
+        bagArt = null;
+        bagArtBroken = true;
+    }
+
     void OpenInventory()
     {
-        if (GuideRefusesOpen("InventoryDialog")) return;
+        if (!GuideRefusesOpen("InventoryDialog")) ShowInventory();
+    }
+
+    void ShowInventory()
+    {
         if (inventoryMovie != null) { inventoryMovie.Host.Unload(); inventoryMovie.QueueFree(); inventoryMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
+        var art = BagArt();
+        var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
+        if (native != null)
+        {
+            m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
+            {
+                RefuseBagArt(what);
+                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+            }));
+        }
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -7846,6 +7896,7 @@ public partial class HudScene : Node, IUiStageHost
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
+        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

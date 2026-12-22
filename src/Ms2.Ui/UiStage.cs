@@ -11,7 +11,7 @@ namespace Ms2.Ui;
 /// does the search over all of them, front to back, and hands a target from another movie to the dragging movie as a
 /// <see cref="SlotProxyClass"/> object, which passes that movie's own <c>is IDragSlot</c>.
 /// </summary>
-public sealed class UiStage : IDropStage
+public sealed partial class UiStage : IDropStage
 {
     /// <summary>The IDragSlot interface of every dialog movie (scaleform.clik.interfaces).</summary>
     public const string DragSlotInterface = "scaleform.clik.interfaces.IDragSlot";
@@ -281,6 +281,7 @@ public sealed class UiStage : IDropStage
             var hit = m.Player.GetTopMostEntity(x, y, true, m.Player == source ? dragged : null);
             if (hit == null) continue;
             if (m.Player == source) return hit;
+            if (nativeSlots.TryGetValue(m.Player, out var slotAt)) return slotAt(x, y) is { } at ? NativeSlotProxy(source, at) : null;
             var slotType = m.Player.RT.GetClass(DragSlotInterface);
             AsDisplayObject slot = hit;
             while (slot != null && (slotType == null || !m.Player.RT.IsType(slot, slotType))) slot = slot.Parent;
@@ -323,6 +324,7 @@ public sealed class UiStage : IDropStage
         cls.Interfaces.Add(iface);
         Runtime.Method(cls.InstanceTraits, "handleDropEvent", (self, a) =>
         {
+            if (self is AsObject native && Rt.ToBoolean(native.GetDynamic(NativeSlotKey))) return true;
             if (self is not AsObject o || o.GetDynamic(TargetKey) is not OtherMovieSlot t) return false;
             var ev = t.Owner.RT.GetClass(DragEventClass)?.Construct("drop", null, null, t.Slot, null);
             return Rt.ToBoolean(t.Owner.Call(t.Slot, "handleDropEvent", new object[] { ev }));

@@ -171,7 +171,7 @@ public partial class HudScene
                     continue;
                 }
                 if (n-- > 0) continue;
-                inventory.Host.Set(inventory.Host.Child("m_tab"), "selectedIndex", t);
+                inventory.ShowTab(inventory.Tabs[t].Tab);
                 GD.Print($"live: trade: right-click item {cells[i].ItemId} x{cells[i].Amount} (tab {inventory.Tabs[t].Tab} slot {i})");
                 inventory.OnCallback("notifySlotUse", new object[] { Ms2.Ui.Hud.InventoryController.SlotName(i), 1 });
                 return cells[i].Uid;

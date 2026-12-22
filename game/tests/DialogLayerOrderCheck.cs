@@ -227,9 +227,20 @@ public partial class DialogLayerOrderDriver : Node
                 NavigationUnderWindows("opened", inv.GetParent(), inv, mail, enchant);
                 OverLowerHudMovies("opened", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
                 OverLowerHudMovies("opened", inv.GetParent(), ById(inv.GetParent(), "uimessengerdialog", "uieventwidgetdialog", "uiwhispernotifydialog"), "uimessengerdialog");
-                var w = FindWindow(inv.Player);
-                if (w == null) { Fail("the inventory has no window"); Finish("no window"); return; }
-                inv.Player.Call(w, "dispatchEvent", new object[] { inv.Player.RT.GetClass("flash.events.MouseEvent").Construct("mouseDown", true, false) });
+                if (inv.Host.Controller is Ms2.Ui.Hud.InventoryController { Native: not null })
+                {
+                    // the title bar's left end, through the player's own mouse
+                    var (x, y) = ((AsDisplayObject)inv.Host.Entity).LocalToGlobal(30, 30);
+                    inv.Player.MouseMove(x, y);
+                    inv.Player.MouseButton(true);
+                    inv.Player.MouseButton(false);
+                }
+                else
+                {
+                    var w = FindWindow(inv.Player);
+                    if (w == null) { Fail("the inventory has no window"); Finish("no window"); return; }
+                    inv.Player.Call(w, "dispatchEvent", new object[] { inv.Player.RT.GetClass("flash.events.MouseEvent").Construct("mouseDown", true, false) });
+                }
                 Order("after a click on the inventory", mail, inv, enchant);
                 if (DrawOrder(inv) >= DrawOrder(enchant)) Fail($"the inventory's hit order {DrawOrder(inv)} is not under the enchant dialog's {DrawOrder(enchant)}");
                 if (DrawOrder(inv) <= DrawOrder(mail)) Fail($"the inventory's hit order {DrawOrder(inv)} is not over the mail send dialog's {DrawOrder(mail)}");

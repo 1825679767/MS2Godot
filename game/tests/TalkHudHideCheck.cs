@@ -98,6 +98,8 @@ public partial class TalkHudHideDriver : Node
         if (!await Until(() => !IsInstanceValid(d) || d.Released, 600)) { Fail($"{step}: the window was not released"); return; }
         for (int f = 0; f < 2; f++)
         {
+            // a window drawn without a movie has few nodes: the queue may have freed all of it by the next frame
+            if (f > 0 && !IsInstanceValid(d)) return;
             if (!IsInstanceValid(d) || !d.IsInsideTree()) { Fail($"{step}: the released window left the tree at frame {f}, nothing checked"); return; }
             bool viewInTree = d.View is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
             if (Drawn(d) || DrawnNow().Contains(d)) Fail($"{step}: the released window counts as drawn at frame {f}");

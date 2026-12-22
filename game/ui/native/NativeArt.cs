@@ -79,10 +79,7 @@ public sealed class NativeArt
             list.Add(new UiScope(layout, assets));
             if (layout["library"] is JsonObject lib)
                 foreach (var (_, v) in lib)
-                    list.Add(new UiScope(new JsonObject
-                    {
-                        ["symbols"] = Ms2.Swf.LayoutCodec.Clone(v["symbols"]), ["images"] = v["images"]?.DeepClone(), ["subImages"] = v["subImages"]?.DeepClone(),
-                    }, assets));
+                    list.Add(new UiScope((JsonObject)v, assets));   // the layout is this reader's own copy already
         }
         scopes[movie] = list;
         return list;
@@ -114,7 +111,7 @@ public sealed class NativeArt
         return FindClass(movie, head);
     }
 
-    (UiScope, int)? FindClass(string movie, string cls)
+    internal (UiScope, int)? FindClass(string movie, string cls)
     {
         if (cls == null) return null;
         foreach (var m in new[] { movie }.Concat(SharedMovies))
@@ -226,7 +223,7 @@ public sealed class NativeArt
         return skin;
     }
 
-    struct ColorXf
+    internal struct ColorXf
     {
         public Color Mul, Add;
         public ColorXf() { Mul = Colors.White; Add = new Color(0, 0, 0, 0); }
@@ -244,9 +241,15 @@ public sealed class NativeArt
     }
 
     /// <summary>A JSON number (int or double) as float.</summary>
-    internal static float Num(JsonNode n, float def) => n == null ? def : float.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+    internal static float Num(JsonNode n, float def) => n switch
+    {
+        null => def,
+        JsonValue v when v.TryGetValue(out double d) => (float)d,
+        JsonValue v when v.TryGetValue(out int i) => i,
+        _ => float.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture),
+    };
 
-    static Transform2D Matrix(JsonNode m)
+    internal static Transform2D Matrix(JsonNode m)
     {
         if (m == null) return Transform2D.Identity;
         float a = Num(m["a"], 1), d = Num(m["d"], 1), bb = Num(m["b"], 0), c = Num(m["c"], 0);
