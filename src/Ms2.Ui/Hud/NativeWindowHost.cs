@@ -143,7 +143,13 @@ public abstract class NativeWindowHost : INativeWindowHost
         Listen(stage, "mouseUp", Up);
         Listen(stage, "mouseWheel", ev => { if (Over(ev)) { var (x, y) = At(); window.Wheel(x, y, Math.Sign(ev.delta)); } });
         Listen(stage, "rightMouseDown", ev => { if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightDown(x, y); } });
-        Listen(stage, "rightMouseUp", ev => { if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightUp(x, y); } });
+        Listen(stage, "rightMouseUp", ev =>
+        {
+            if (DragBinding != null) return;
+            // let go beside the window: the press ends there, at no place of the window
+            var (x, y) = Over(ev) ? At() : (-1, -1);
+            window.RightUp(x, y);
+        });
         Listen(e, "rollOut", _ => { if (!window.Pressing) window.MouseGone(); });
         return e;
     }
