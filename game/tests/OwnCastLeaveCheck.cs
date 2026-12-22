@@ -14,6 +14,8 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/own_cast_leave.tscn, game data) of the own pc's casting states through LiveSession:
 /// - A skill that starts leaves the summon (0x26), the recall (0x2c) and the reactor state (0x3d), as State::FUN_1417b9460
 ///   (state.cpp:984) and CStateManager::ChangeState do: a cast left this way must not finish later.
+/// - An instant interaction and an instant reactor flush the own movement records before their request
+///   (MyPC::FUN_14152e0c0, mypc.cpp:3641; actionkeyobject.cpp:1597, 2932), so the server checks the place the pc is at.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OwnCastLeaveCheck : Node3D
@@ -52,6 +54,7 @@ public partial class OwnCastLeaveCheck : Node3D
     {
         if (++frame != 10) return;
         SkillLeavesTheCasts();
+        InstantUseFlushesTheMovement();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "own cast leave: ok" : $"own cast leave: {fails.Count} FAILED");
         session.Free();
@@ -75,6 +78,34 @@ public partial class OwnCastLeaveCheck : Node3D
         session.CancelInteractForCast();
         Check(!session.React.Active, "a skill leaves the reactor state running");
     }
+
+    void InstantUseFlushesTheMovement()
+    {
+        int sent = 0;
+        pc.Live = true;
+        pc.StateSyncOut += list => sent += list.Count;
+
+        Record();
+        var host = (IInteractHost)System.Activator.CreateInstance(typeof(LiveSession).GetNestedType("InteractHost", BindingFlags.NonPublic),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { session, 0 }, null);
+        Check(sent == 0, "the record went out by itself");
+        host.FlushPlayerState();
+        Check(sent == 1, $"an instant interaction sent {sent} movement records first, not 1");
+
+        Record();
+        sent = 0;
+        var reactors = new FieldReactors(new ReactorTable(
+            System.Xml.Linq.XDocument.Parse("<ms2><reactorState id='1'/></ms2>"),
+            System.Xml.Linq.XDocument.Parse("<ms2><reactor id='40' reactorStateList='1' reactDistance='150' reactTimeMSec='0'/></ms2>")));
+        reactors.Add(new Ms2.Net.Packets.ReactorAdd(7, "reactor", 40, default, default, new Ms2.Net.Packets.ReactorState(0, 0, new long[0], 0)), out _);
+        Set("reactors", reactors);
+        Set("polledReactor", 7);
+        session.UseReactor();
+        Check(sent == 1, $"an instant reactor sent {sent} movement records first, not 1");
+    }
+
+    /// <summary>One movement record made and not sent yet.</summary>
+    void Record() => typeof(Player).GetMethod("StateSync", Private).Invoke(pc, new object[] { 0.001f, true });
 
     void Set(string field, object value) => typeof(LiveSession).GetField(field, Private).SetValue(session, value);
 }

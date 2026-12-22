@@ -2149,8 +2149,11 @@ public partial class LiveSession
 
         public bool IsInteractObjectShutdown(int fieldId, int rowId) => s.InteractShutdowns.IsShutdown(fieldId, rowId);
 
-        // STILL-OPEN: MyPC::FUN_14152e0c0's state controller update has no counterpart; the move sync runs on its own
-        public void FlushPlayerState() { }
+        // MyPC::FUN_14152e0c0 (mypc.cpp:3641), before an instant interaction's request (actionkeyobject.cpp:1597)
+        public void FlushPlayerState()
+        {
+            if (s.player != null && IsInstanceValid(s.player)) s.player.FlushStateSync();
+        }
 
         public float MasteryInteractionDistance
         {
