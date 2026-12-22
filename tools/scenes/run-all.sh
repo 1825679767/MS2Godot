@@ -17,6 +17,9 @@ game=$tree/game
 [ -n "${MS2_DATA:-}" ] || { echo "run-all: set MS2_DATA" >&2; exit 2; }
 [ -n "${DISPLAY:-}" ] || { echo "run-all: set DISPLAY to your own Xvnc" >&2; exit 2; }
 export MS2_NIFXML=${MS2_NIFXML:-$tree/external/nifxml/nif.xml}
+# each scene gets a session bus of its own: without one libdbus falls back to the user's bus, and a native file dialog
+# opens on the user's desktop
+command -v dbus-run-session >/dev/null || { echo "run-all: dbus-run-session is needed (package dbus)" >&2; exit 2; }
 out=${SCENES_OUT:-$(dirname "$tree")/tmp/scenes-$(date +%H%M%S)}
 tmo=${SCENES_TIMEOUT:-600}
 mkdir -p "$out"
@@ -75,7 +78,7 @@ for s in "${scenes[@]}"; do
     if [ "$need" = live ]; then a="$a --ip=${MS2_SCENES_SERVER%:*} --port=${MS2_SCENES_SERVER#*:}"; e="MS2_LIVE_ACCOUNT=$MS2_RETRY_ACCOUNT $e"; fi
     # the wrapper goes outside the limit: a wait for a heavy slot is not the scene's run time
     # shellcheck disable=SC2086
-    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=x11 \
+    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
         DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono --display-driver x11 --audio-driver Dummy --resolution 1280x720 \
         --position 0,0 --log-file "$tmp/godot-$run.log" --path . "res://tests/$s.tscn" ${a:+-- $a} > "$tmp/run-$run.out" 2>&1 )
     rc=$?
