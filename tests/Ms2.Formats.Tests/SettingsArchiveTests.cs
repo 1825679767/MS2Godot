@@ -567,4 +567,26 @@ public sealed class SettingsArchiveTests
         using var r = new StreamReader(zip.GetEntry("settings.cfg")!.Open());
         Assert.That(r.ReadToEnd(), Is.EqualTo("[ui]\nx=5\nz=\"a\"\n"));
     }
+
+    [TestCase("character/CON.xml")]
+    [TestCase("character/nul.a.xml")]
+    [TestCase("account/com1.xml")]
+    [TestCase("character/a<b.xml")]
+    [TestCase("character/a?.xml")]
+    [TestCase("character/ a.xml")]
+    [TestCase("character/a .xml")]
+    [TestCase("character/.xml")]
+    public void NamesThatAreNoFileOnEverySystemAreRefused(string entry)
+    {
+        Assert.That(SettingsArchive.TryNormalizeArchiveEntry(entry, out _), Is.False);
+        Assert.That(SettingsArchive.TryNormalizeArchiveEntry("character/Console.xml", out _), Is.True);
+    }
+
+    [Test]
+    public void TwoEntriesThatDifferInCaseOnlyAreRefused()
+    {
+        var summary = SettingsArchive.Inspect(Archive("case.zip", ("account/A.xml", "<a/>"), ("account/a.xml", "<b/>")));
+        Assert.That(summary.Valid, Is.False);
+        Assert.That(summary.Error, Does.Contain("Duplicate"));
+    }
 }

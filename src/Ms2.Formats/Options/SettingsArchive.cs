@@ -791,7 +791,8 @@ public static class SettingsArchive
     static Dictionary<string, byte[]> ReadSource(string sourcePath, out string error)
     {
         error = null;
-        var map = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        // the names of two entries that differ in case only are one file on Windows
+        var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         long totalBytes = 0;
 
         if (Directory.Exists(sourcePath))
@@ -882,6 +883,11 @@ public static class SettingsArchive
             if (!TryNormalizeArchiveEntry(candidate, out string normalized))
             {
                 error = $"Unsafe or unsupported archive entry: {candidate}";
+                return;
+            }
+            if (map.ContainsKey(normalized))
+            {
+                error = $"Duplicate archive entry: {normalized}";
                 return;
             }
             using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -1083,7 +1089,16 @@ public static class SettingsArchive
         if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || name.Contains("..", StringComparison.Ordinal)) return false;
         if (!name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) return false;
         for (int i = 0; i < name.Length; i++)
-            if (char.IsControl(name[i])) return false;
-        return true;
+            if (char.IsControl(name[i]) || "<>:\"|?*".Contains(name[i])) return false;
+        // Windows drops spaces and dots at a name's end, and takes a device's name with any extension as the device
+        string stem = name[..^4];
+        if (stem.Length == 0 || stem[0] is ' ' or '.' || stem[^1] is ' ' or '.') return false;
+        int dot = stem.IndexOf('.');
+        return !IsDeviceName((dot < 0 ? stem : stem[..dot]).TrimEnd());
     }
+
+    static bool IsDeviceName(string stem) =>
+        stem.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+        || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+            && stem[3] is (>= '0' and <= '9') or '\u00B9' or '\u00B2' or '\u00B3';
 }
