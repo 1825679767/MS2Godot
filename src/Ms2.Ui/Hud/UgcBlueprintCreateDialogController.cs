@@ -174,8 +174,9 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         addIcon = addImage = create = input = null;
         Type = 0;
         // The client's vfunc_26 (:5297) clears the current upload whatever it is; here only this dialog's own upload is cleared, so
-        // an upload another dialog started meanwhile is kept (a deliberate deviation). Cancel any in-flight upload belonging to it.
-        if (Upload != null && Manager.Current == Upload) Manager.CancelAll();
+        // an upload another dialog started meanwhile is kept (a deliberate deviation). A locked upload is left alone: its image
+        // goes on to the server without the window.
+        if (Upload != null && Manager.Current == Upload) Manager.SetCurrentUpload(null);
         Upload = null; Viewer = null; MadeItem = null; Icon = Image = null;
         Fee = default; ItemId = 0; Ready = 0; Dirty = 0;
         CloseImageUploadDialog();
@@ -300,6 +301,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         if (result == 1) return true;
         if (Upload == null || Viewer == null) return true;
         if (Image != null) Upload.File = Image;   // ensure kind 9 posts the picked banner image even if icon was picked second
+        if (!Manager.SetCurrentUpload(Upload)) return true;   // locked: nothing is asked, so nothing is paid
         Viewer.Name = Name();
         var item = Upload.ItemUid > 0 ? FindItem(Upload.ItemUid) : null;
         if (item != null)
@@ -307,14 +309,9 @@ public sealed class UgcBlueprintCreateDialogController : UiController
             Viewer.BlueprintUid = item.BlueprintUid;   // FUN_140528540 (uiitemblueprintcreatedialog.cpp:5434)
             Viewer.ItemUid = item.Uid;
             Viewer.ItemId = item.Data?.Id ?? 0;
-            Manager.SetCurrentUpload(Upload);
             SendItemUpload(Viewer);
         }
-        else
-        {
-            Manager.SetCurrentUpload(Upload);
-            Send(new BlueprintUploadRequest());
-        }
+        else Send(new BlueprintUploadRequest());
         return true;
     }
 

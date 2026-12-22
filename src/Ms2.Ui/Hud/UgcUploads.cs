@@ -502,6 +502,13 @@ public sealed class UgcManager
     /// <summary>The upload lock (LockForUpload / UnlockUpload).</summary>
     public bool Locked { get; private set; }
 
+    /// <summary>How long a locked upload whose window is closed waits for the server's next answer (Mode 2 or Mode 4).</summary>
+    public const long AnswerWaitMs = 10_000;
+    /// <summary>A running clock in ms (never set back).</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+    /// <summary><see cref="Clock"/> when the last request that the server answers went out (Mode 1, Mode 3).</summary>
+    long askedAt;
+
     /// <summary>A post is out (<see cref="Post"/> has not answered yet).</summary>
     bool posting;
     /// <summary>Incremented whenever an upload is unlocked, cancelled, or closed so stale async callbacks are dropped.</summary>
@@ -766,15 +773,13 @@ public sealed class UgcManager
         }
         int dialog = banner.Ad == 1 ? BannerDialogId : banner.Ad == 0 ? UploadDialogId : 0;
         if (dialog == 0) return false;
-        if (DialogOpen(dialog)) return false;
+        if (Locked || DialogOpen(dialog)) return false;   // SetCurrentUpload
         if (dialog != UploadDialogId) CloseDialog?.Invoke(UploadDialogId);
         if (dialog != EquipDialogId) CloseDialog?.Invoke(EquipDialogId);
         if (dialog != BannerDialogId) CloseDialog?.Invoke(BannerDialogId);
         var ctrl = new UgcUploadCtrl { Kind = BannerKind, User = User(), Dialog = dialog };
         ctrl.Viewer = new BannerUploadViewer(this, bannerId);
-        // SetCurrentUpload (ugcmanager_4.cpp:1263-1267) asserts while m_bLocked: the open stops before the toggle
-        if (Locked) return false;
-        Current = ctrl;
+        if (!SetCurrentUpload(ctrl)) return false;
         ToggleDialog?.Invoke(dialog);
         return true;
     }
@@ -873,14 +878,13 @@ public sealed class UgcManager
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(UploadAction)) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(0x4e69);
         CloseDialog?.Invoke(0x4e70);
         var user = User();
         var ctrl = new UgcUploadCtrl { Kind = ProfileKind, User = user, Dialog = UploadDialogId };
         ctrl.Viewer = new ProfileUploadViewer(this, user);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -893,14 +897,13 @@ public sealed class UgcManager
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(UploadAction)) return;
         if (!WeddingEnabled()) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         var user = User();
         var ctrl = new UgcUploadCtrl { Kind = WeddingProfileKind, User = user, Dialog = UploadDialogId };
         ctrl.Viewer = new WeddingProfileUploadViewer(this, user);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -913,15 +916,14 @@ public sealed class UgcManager
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(GuildMarkAction)) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         long guildId = GuildId();
         if (guildId == 0) return;
         var ctrl = new UgcUploadCtrl { Kind = GuildMarkKind, User = User(), Dialog = UploadDialogId };
         ctrl.Viewer = new GuildMarkUploadViewer(this, guildId);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -932,15 +934,14 @@ public sealed class UgcManager
     public void OpenGuildPosterUpload(string name, int index)
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         long guildId = GuildId();
         if (guildId == 0) return;
         var ctrl = new UgcUploadCtrl { Kind = GuildPosterKind, User = User(), Dialog = UploadDialogId };
         ctrl.Viewer = new GuildPosterUploadViewer(this, guildId, name, index);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>FUN_14088db30 / FUN_14088db90 (ugccubecategorytable.cpp:477): the kinds the game server takes first (1, 2,
@@ -953,7 +954,7 @@ public sealed class UgcManager
     /// </summary>
     public bool OpenEquipUpload()
     {
-        if (DialogOpen(EquipDialogId)) return false;
+        if (Locked || DialogOpen(EquipDialogId)) return false;   // SetCurrentUpload
         CloseDialog?.Invoke(UploadDialogId);
         CloseDialog?.Invoke(0x4e70);
         return BeginUpload();
@@ -967,12 +968,20 @@ public sealed class UgcManager
     {
         if (BlockedWithBox(UploadAction)) return false;
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return false; }
-        Current = new UgcUploadCtrl { Kind = 0, Dialog = EquipDialogId, User = User() };
-        return true;
+        return SetCurrentUpload(new UgcUploadCtrl { Kind = 0, Dialog = EquipDialogId, User = User() });
     }
 
-    /// <summary>SetCurrentUpload (the blueprint dialog's own upload becomes the current one, or null clears it).</summary>
-    public void SetCurrentUpload(UgcUploadCtrl ctrl) => Current = ctrl;
+    /// <summary>
+    /// SetCurrentUpload (@0x141882450, ugcmanager_4.cpp:1263-1267): asserts "UgcManager is locked" while m_bLocked, so an
+    /// upload that is out (its price may be paid) is never replaced. The opens ask for the lock before they close another
+    /// dialog; the client's assert comes after. False: refused.
+    /// </summary>
+    public bool SetCurrentUpload(UgcUploadCtrl ctrl)
+    {
+        if (Locked) return false;
+        Current = ctrl;
+        return true;
+    }
 
     /// <summary>
     /// ShowUploadInDialog (@0x141880490): no upload gives false; mode 1 notice 0x2e7 and false; the feature 0xe9 off false;
@@ -984,11 +993,12 @@ public sealed class UgcManager
         if (ctrl == null) return false;
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return false; }
         if (!BlueprintFeatureOn()) return false;
+        if (Locked) return false;   // SetCurrentUpload
         CloseDialog?.Invoke(UploadDialogId);
         if (DialogOpen(UploadDialogId)) return false;
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
-        Current = ctrl;
+        if (!SetCurrentUpload(ctrl)) return false;
         ctrl.Dialog = UploadDialogId;
         ToggleDialog?.Invoke(UploadDialogId);
         return true;
@@ -1228,7 +1238,7 @@ public sealed class UgcManager
             if (ServerFirst(ctrl.Kind) && ctrl.Viewer is GuildMarkUploadViewer or GuildPosterUploadViewer or UgcItemViewer or UgcBlueprintImageViewer or BannerUploadViewer)
             {
                 if (UploadBlocked()) r = 0x7a;
-                else { SendUpload?.Invoke(ctrl); return 0; }
+                else { askedAt = Clock(); SendUpload?.Invoke(ctrl); return 0; }
                 ShowUploadResult(r);
                 return r;
             }
@@ -1361,10 +1371,12 @@ public sealed class UgcManager
     /// <summary>
     /// CUgcManager::FUN_14188f450 (@0x14188f450, ugcmanager_4.cpp:3805-3870; OnUgc mode 0): shows the error box/notice,
     /// clears the item name on 0x7c, closes upload dialogs on 0x8b or default, and unlocks the upload (UnlockUpload,
-    /// :1236-1247: m_bLocked only), so the open dialog keeps its upload for a retry.
+    /// :1236-1247: m_bLocked only), so the open dialog keeps its upload for a retry. The unlock comes first here: a dialog
+    /// closed below then drops its upload as the client's does (<see cref="OnUploadResult"/> keeps a locked one).
     /// </summary>
     public void OnUploadError(byte kind, byte error)
     {
+        UnlockOnly();
         switch (error)
         {
             case 0x13: Box?.Invoke(0x34, null, ""); break;
@@ -1400,7 +1412,6 @@ public sealed class UgcManager
                 break;
         }
         BannerDialog()?.ReserveAnswered();
-        UnlockOnly();
     }
 
     /// <summary>
@@ -1432,6 +1443,16 @@ public sealed class UgcManager
     public void CancelAll() => Unlock();
 
     /// <summary>
+    /// The connection to this game server is gone (GameToGame): the upload it took (Mode 1) is that server's, and the next one
+    /// knows nothing of it, so neither its confirm nor its answer can come any more. The upload ends, else its lock would
+    /// stay on the next server. A direct upload (<see cref="ServerFirst"/> false) goes on.
+    /// </summary>
+    public void OnServerLeft()
+    {
+        if (Locked && Current is { } ctrl && ServerFirst(ctrl.Kind)) Unlock();
+    }
+
+    /// <summary>
     /// OnUgc mode 4: CheckUploadResponse (@0x14188e0d0): no upload 0xd, another kind 0x5b, another uid 0x5c, shown by
     /// ShowUploadResult; else FUN_141883860(path): with a local player, the viewers' downloads (the guild mark viewer's
     /// vfunc_8 is the base's 0, so none), then unlock and clear. Returns the check's result.
@@ -1458,7 +1479,7 @@ public sealed class UgcManager
         ctrl.Path = text;
         ShowUploadResult(n);
         if (n != 0) { SendUploadFailed?.Invoke(); return; }
-        if (ServerFirst(ctrl.Kind)) { SendConfirm?.Invoke(ctrl); return; }
+        if (ServerFirst(ctrl.Kind)) { askedAt = Clock(); SendConfirm?.Invoke(ctrl); return; }
         if (ctrl.Kind == WeddingProfileKind)
         {
             // FUN_141882d80 (ugcmanager_4.cpp:1421-1426): SendUGCMode12(strPath), UnlockUpload, ClearCurrentUpload
@@ -1500,15 +1521,27 @@ public sealed class UgcManager
 
     /// <summary>
     /// OnUploadResult(dialog) @0x141880ec0 (:960), as the upload dialog closes: FUN_1418a3af0 restores the viewer when the
-    /// upload is of that dialog and not of type 3; with no prepared upload out (type 0) or an in-flight post belonging to
-    /// the closing dialog, it cancels posts, unlocks and clears.
+    /// upload is of that dialog and not of type 3; with no prepared upload out (type 0) it unlocks and clears. A running
+    /// post goes on without its dialog and sends its confirm (Mode 3): the server took the price at Mode 1.
+    /// Deviation: the client drops a type 0 upload also while it is locked, between Mode 1 and the server's Mode 2, and so
+    /// loses the item it just paid. Here a locked upload is kept for the answer; <see cref="ReleaseUnanswered"/> ends the wait.
     /// </summary>
     public void OnUploadResult(int dialog)
     {
         var ctrl = Current;
         if (ctrl == null) return;
         if (ctrl.Dialog == dialog && ctrl.Viewer != null && ctrl.UploadType != 3) ctrl.Viewer.Restore();
-        if (ctrl.UploadType == 0 || (ctrl.Dialog == dialog && posting)) Unlock();
+        if (ctrl.UploadType == 0 && !Locked) Unlock();
+    }
+
+    /// <summary>
+    /// Ends the wait of a locked upload with its dialog closed and no post running, <see cref="AnswerWaitMs"/> after the last
+    /// request. No client counterpart (its close drops the lock, see <see cref="OnUploadResult"/>): some servers refuse Mode 1
+    /// with a notice only, and the lock would then keep every upload window shut.
+    /// </summary>
+    void ReleaseUnanswered(UgcUploadCtrl ctrl)
+    {
+        if (Locked && !posting && ServerFirst(ctrl.Kind) && Clock() - askedAt >= AnswerWaitMs) Unlock();
     }
 
     /// <summary>GetUploadResultMessage (:594): "" for 0 and 0x7a, else BlockFormat(0x461, n).</summary>
@@ -1528,7 +1561,8 @@ public sealed class UgcManager
     {
         initialized = false;
         var ctrl = Current;
-        if (ctrl == null || !DialogOpen(ctrl.Dialog)) return;
+        if (ctrl == null) return;
+        if (!DialogOpen(ctrl.Dialog)) { ReleaseUnanswered(ctrl); return; }
         if (ctrl.Viewer != null)
         {
             ctrl.Viewer.MarkRefreshed();

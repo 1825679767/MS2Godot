@@ -602,32 +602,252 @@ public class UgcUploadTests
         Assert.That(notices, Is.EqualTo(new[] { "error add blueprint", "error add blueprint" }));
     }
 
-    [Test]
-    public void DialogCloseAndLogoutCancelInFlightUploadAndDropLateCallback()
+    /// <summary>The server's side of a paid item design: the price goes at Mode 1, the item comes with the confirm (Mode 3),
+    /// a failed post (Mode 0) gives the price back. Posts are answered by the test.</summary>
+    sealed class PaidUploads
     {
+        public readonly UgcManager M;
+        public readonly FakeFiles Files;
+        public int Price, Items, Refunds, Cancelled;
+        public Action<string> Answer;
+        public bool Open = true;
+
+        public PaidUploads()
+        {
+            (M, Files, _) = ItemUpload();
+            M.DialogOpen = id => Open && id == UgcManager.EquipDialogId;
+            M.SendUpload = _ => Price += 500;
+            M.SendConfirm = _ => Items++;
+            M.SendUploadFailed = () => { Refunds++; Price -= 500; };
+            M.CancelPosts = () => Cancelled++;
+            M.Post = (_, done) => { Answer = done; return true; };
+        }
+
+        public void Make() => Assert.That(M.SendItemUpload(1, 1, "A", 500, 0), Is.EqualTo(1));
+        public void Accept() => Assert.That(M.OnUploadAccepted(1, 10, "10"), Is.EqualTo(0));
+        /// <summary>The design window's Close (vfunc_67 @0x141b3cea0): closed, then OnUploadResult(0x4e69).</summary>
+        public void CloseWindow() { Open = false; M.OnUploadResult(UgcManager.EquipDialogId); }
+        public void AnswerPosts(string text = "item/ms2/01/11300001/10.m2u")
+        {
+            for (int i = 0; i < 3 && Answer != null; i++) { var a = Answer; Answer = null; a(text); }
+        }
+        public (int, int) Money => (Price, Items);
+    }
+
+    [Test]
+    public void ClosingTheDesignWindowWhileThePaidImagePostsStillConfirms()
+    {
+        // CUgcManager::OnUploadResult (@0x141880ec0, ugcmanager_4.cpp:960-985) drops the upload only when m_nType == 0
+        var p = new PaidUploads();
+        p.Make();
+        p.Accept();
+        p.CloseWindow();
+        Assert.That((p.Cancelled, p.M.Locked), Is.EqualTo((0, true)));
+        p.AnswerPosts();
+        Assert.That((p.Money, p.Cancelled), Is.EqualTo(((500, 1), 0)));
+        p.M.OnUploadPath(1, 10, "item/ms2/01/11300001/10.m2u");
+        Assert.That((p.M.Locked, p.M.Current), Is.EqualTo((false, (UgcUploadCtrl)null)));
+    }
+
+    [Test]
+    public void ClosingTheDesignWindowWhileThePaidImageIsPreparedStillConfirms()
+    {
+        var p = new PaidUploads();
+        Action<UgcPrepareOutcome> prepared = null;
+        p.M.PrepareUploadAsync = (_, _, _, done) => prepared = done;
+        p.Make();
+        p.Accept();
+        p.CloseWindow();
+        prepared(new UgcPrepareOutcome(0, UgcManager.UploadM2uPath, null));
+        p.AnswerPosts();
+        Assert.That(p.Money, Is.EqualTo((500, 1)));
+    }
+
+    [Test]
+    public void AFailedPostAfterTheWindowClosedTellsTheServerOnce()
+    {
+        var p = new PaidUploads();
+        p.Make();
+        p.Accept();
+        p.CloseWindow();
+        p.M.OnUploaded(p.M.Current, 1, "");
+        Assert.That((p.Money, p.Refunds, p.M.Locked), Is.EqualTo(((0, 0), 1, false)));
+    }
+
+    [Test]
+    public void ClosingTheDesignWindowBeforeTheServersAnswerKeepsThePaidUpload()
+    {
+        // a deviation: the client drops an upload of type 0 here, which loses the price Mode 1 took
+        var p = new PaidUploads();
+        p.Make();
+        p.CloseWindow();
+        Assert.That((p.M.Locked, p.M.Current != null), Is.EqualTo((true, true)));
+        p.Accept();
+        p.AnswerPosts();
+        Assert.That((p.Money, p.Cancelled), Is.EqualTo(((500, 1), 0)));
+    }
+
+    [Test]
+    public void ClosingTheDesignWindowBeforeMakeDropsTheUpload()
+    {
+        var p = new PaidUploads();
+        p.CloseWindow();
+        Assert.That((p.M.Locked, p.M.Current, p.Money), Is.EqualTo((false, (UgcUploadCtrl)null, (0, 0))));
+    }
+
+    [Test]
+    public void AFailedPostOfAnUploadClosedBeforeTheServersAnswerTellsTheServerOnce()
+    {
+        var p = new PaidUploads();
+        p.Make();
+        p.CloseWindow();
+        p.M.Post = (_, _) => false;
+        p.Accept();
+        Assert.That((p.Money, p.Refunds, p.M.Locked), Is.EqualTo(((0, 0), 1, false)));
+    }
+
+    [Test]
+    public void ARefusalThatClosesTheWindowDropsTheUpload()
+    {
+        // FUN_14188f450's 0x8b closes the design window; nothing was taken, so the upload goes as in the client
+        var p = new PaidUploads();
+        p.M.CloseDialog = id => { if (id == UgcManager.EquipDialogId && p.Open) p.CloseWindow(); };
+        p.M.SendUpload = _ => { };
+        p.Make();
+        p.M.OnUploadError(1, 0x8b);
+        Assert.That((p.M.Locked, p.M.Current, p.Money), Is.EqualTo((false, (UgcUploadCtrl)null, (0, 0))));
+    }
+
+    [TestCase(false), TestCase(true)]
+    public void AnUploadTheServerNeverAnswersIsReleasedOnceItsWindowIsClosed(bool confirmed)
+    {
+        // some servers refuse Mode 1 with a notice only; an open window keeps its upload, a running post is never dropped
+        var p = new PaidUploads();
+        long now = 5;
+        p.M.Clock = () => now;
+        p.Make();
+        if (confirmed)
+        {
+            p.Accept();
+            now += 60_000;      // a slow post
+            p.CloseWindow();
+            p.M.Update();
+            Assert.That(p.M.Locked, Is.True, "a post runs");
+            p.AnswerPosts();
+            Assert.That(p.Money, Is.EqualTo((500, 1)));
+        }
+        now += UgcManager.AnswerWaitMs - 1;
+        if (!confirmed) { p.M.Update(); p.CloseWindow(); }
+        p.M.Update();
+        Assert.That(p.M.Locked, Is.True, "still waiting");
+        now++;
+        p.M.Update();
+        Assert.That((p.M.Locked, p.M.Current), Is.EqualTo((false, (UgcUploadCtrl)null)));
+        Assert.That(p.M.OpenEquipUpload(), Is.True);
+    }
+
+    [Test]
+    public void NoOpenReplacesALockedUpload()
+    {
+        // SetCurrentUpload (@0x141882450, ugcmanager_4.cpp:1263-1267) asserts while m_bLocked: every open keeps the paid upload
+        var opens = new (string Name, Action<UgcManager> Run)[]
+        {
+            ("profile", m => m.OpenProfileUpload()), ("wedding", m => m.OpenWeddingProfileUpload()),
+            ("guild mark", m => m.OpenGuildMarkUpload()), ("guild poster", m => m.OpenGuildPosterUpload("poster", 0)),
+            ("item design", m => m.OpenEquipUpload()), ("next item design", m => m.BeginUpload()),
+            ("set", m => m.SetCurrentUpload(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind })), ("clear", m => m.SetCurrentUpload(null)),
+            ("in dialog", m => m.ShowUploadInDialog(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind })),
+        };
+        Assert.Multiple(() =>
+        {
+            foreach (bool accepted in new[] { false, true })
+                foreach (var (name, run) in opens)
+                {
+                    var p = new PaidUploads();
+                    int windows = 0;
+                    p.M.GuildId = () => 7;
+                    p.M.WeddingEnabled = () => true;
+                    p.M.BlueprintFeatureOn = () => true;
+                    p.M.ToggleDialog = _ => windows++;
+                    p.M.CloseDialog = _ => windows++;
+                    p.Make();
+                    if (accepted) p.Accept();
+                    var paid = p.M.Current;
+                    p.Open = false;
+                    run(p.M);
+                    Assert.That((p.M.Current == paid, windows), Is.EqualTo((true, 0)), $"{name}, accepted {accepted}");
+                    if (p.M.Current != paid) continue;
+                    if (!accepted) p.Accept();
+                    p.AnswerPosts();
+                    Assert.That(p.Money, Is.EqualTo((500, 1)), $"{name}, accepted {accepted}");
+                }
+        });
+    }
+
+    [Test]
+    public void ASecondMakeWhileTheFirstIsLockedPaysNothing()
+    {
+        var p = new PaidUploads();
+        p.Make();
+        p.M.StartUpload();
+        p.Accept();
+        p.M.StartUpload();
+        p.CloseWindow();
+        p.M.StartUpload();
+        p.AnswerPosts();
+        Assert.That(p.Money, Is.EqualTo((500, 1)));
+    }
+
+    [TestCase(false), TestCase(true)]
+    public void AServerChangeEndsTheUploadTheOldServerTook(bool accepted)
+    {
+        // the staged item is the old session's: a confirm on the next server would name nothing, and the lock must not stay
+        var p = new PaidUploads();
+        p.Make();
+        if (accepted) p.Accept();
+        p.M.OnServerLeft();
+        Assert.That((p.M.Locked, p.M.Current), Is.EqualTo((false, (UgcUploadCtrl)null)));
+        p.CloseWindow();
+        p.AnswerPosts();
+        Assert.That(p.Items, Is.EqualTo(0));
+        Assert.That(p.M.OpenEquipUpload(), Is.True);
+    }
+
+    [Test]
+    public void AServerChangeLeavesADirectUploadAndAnUnsentDesign()
+    {
+        var p = new PaidUploads();
+        p.M.OnServerLeft();
+        Assert.That(p.M.Current, Is.Not.Null);
+
         var (m, files) = Manager();
-        int cancelled = 0, confirmed = 0;
-        Action<string> lateAnswer = null;
-        m.CancelPosts = () => cancelled++;
-        m.SendUpload = _ => { };
-        m.SendConfirm = _ => confirmed++;
-        m.Post = (_, done) => { lateAnswer = done; return true; };
-
-        Assert.That(m.OpenEquipUpload(), Is.True);
-        files.Add("a.png", 1, (512, 512), folder: UgcManager.FolderOf(1));
-        m.RefreshLocalFiles(1);
-        m.Current.Kind = 1;
-        m.Current.Viewer = new UgcItemViewer(m, 1, 11300001, 1);
+        files.Add("a.png", 1, (64, 64));
+        m.OpenProfileUpload();
+        m.RefreshLocalFiles(UgcManager.ProfileKind);
         m.Current.File = m.GetFile(0);
-        Assert.That(m.SendItemUpload(1, 1, "A", 0, 0), Is.EqualTo(1));
-        Assert.That(m.OnUploadAccepted(1, 10, "10"), Is.EqualTo(0));
-        Assert.That(lateAnswer, Is.Not.Null);
+        files.Data[m.GetFile(0).ThumbnailDir.Replace('/', '\\')] = new byte[] { 1, 2, 3 };
+        Action<string> answer = null;
+        var keys = new List<string>();
+        m.Post = (_, done) => { answer = done; return true; };
+        m.SendProfileKey = keys.Add;
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+        m.OnServerLeft();
+        Assert.That(m.Locked, Is.True);
+        answer("data/profiles/avatar/200/x.png");
+        Assert.That(keys, Has.Count.EqualTo(1));
+    }
 
-        // Dialog closes mid-upload: cancels HTTP post and unlocks; late answer sends no confirm
-        m.OnUploadResult(UgcManager.EquipDialogId);
-        Assert.That((cancelled, m.Locked, m.Current), Is.EqualTo((1, false, (UgcUploadCtrl)null)));
-        lateAnswer("item/ms2/01/11300001/10.m2u");
-        Assert.That(confirmed, Is.EqualTo(0));
+    [Test]
+    public void ALogoutDropsTheRunningUploadAndItsLateAnswer()
+    {
+        // the connection goes with the scene: no confirm could be sent
+        var p = new PaidUploads();
+        p.Make();
+        p.Accept();
+        p.M.CancelAll();
+        Assert.That((p.Cancelled, p.M.Locked, p.M.Current), Is.EqualTo((1, false, (UgcUploadCtrl)null)));
+        p.AnswerPosts();
+        Assert.That(p.Items, Is.EqualTo(0));
     }
 
     [Test]

@@ -1888,12 +1888,14 @@ public partial class HudScene : Node, IUiStageHost
             Action<Ms2.Net.Packets.UgcMessage> onUgcBanner = m => Ugc().ApplyBannerPacket(m);
             Action<int, int> onOpenBanner = (bannerId, fieldId) => OpenUgcBanner(bannerId, fieldId);
             Action<long, long> onVersionTime = (serverTime, bonus) => upperHudSide?.SetVersionText(serverTime, bonus);
+            Action onServerLeft = () => ugc?.OnServerLeft();
+            live.ServerLeft += onServerLeft;
             live.UgcUploadAnswer += onUgcAnswer;
             live.BlueprintUploadCreated += onBlueprintCreated;
             live.UgcBannerMessage += onUgcBanner;
             live.OpenUgcBannerRequested += onOpenBanner;
             live.VersionTimeReceived += onVersionTime;
-            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
+            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null));

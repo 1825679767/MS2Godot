@@ -196,5 +196,21 @@ public class UgcBannerUploadFlowTests
         Assert.That(h.Mgr.Current, Is.SameAs(ctrl));
     }
 
+    [TestCase(false), TestCase(true)]
+    public void ClosingTheBannerWindowKeepsThePaidBooking(bool accepted)
+    {
+        // the booking's price goes at Mode 1; CUgcManager::OnUploadResult (@0x141880ec0, ugcmanager_4.cpp:960-985) leaves a
+        // running post alone. Before the server's answer (type 0) keeping it is a deviation
+        var h = new Harness();
+        var ctrl = h.Open();
+        Assert.That(h.Mgr.StartUpload(), Is.EqualTo(0));
+        if (accepted) Assert.That(h.Mgr.OnUploadAccepted(UgcManager.BannerKind, 77, "banner"), Is.EqualTo(0));
+        h.Mgr.OnUploadResult(UgcManager.BannerDialogId);
+        if (!accepted) Assert.That(h.Mgr.OnUploadAccepted(UgcManager.BannerKind, 77, "banner"), Is.EqualTo(0));
+        h.Answer("banner/ms2/77.m2u");
+        Assert.That(h.Confirmed, Is.EqualTo(new[] { ctrl }));
+        Assert.That((h.Sent.Count, h.Posted.Count), Is.EqualTo((1, 1)));
+    }
+
     static void UploadError(UgcManager m, byte kind, byte error) => m.OnUploadError(kind, error);
 }
