@@ -193,7 +193,7 @@ public partial class BagWindowDriver : Node
         string[] plates = { "export_icon_enchant", "export_icon_unlimited", "export_slot_itemcount", "export_icon_item_season" };
         var late = pics.Late.Except(plates).ToList();
         Check(late.Count == 0, "pictures flattened at the open: " + string.Join(", ", late.Take(8)));
-        var fresh = Ms2Godot.Ui.Native.NativeWindowArt.Take(null, Field<UiAssets>("assets"), "uiinventorydialog");
+        var fresh = Ms2Godot.Ui.Native.NativeWindowArt.Finish(null, Field<UiAssets>("assets"), "uiinventorydialog");
         Ms2Godot.Ui.Native.BagCanvas.Ask(fresh.Pictures);
         fresh.EndReads();
         var made = pics.Made.ToDictionary(p => p.Name, p => p.Picture);

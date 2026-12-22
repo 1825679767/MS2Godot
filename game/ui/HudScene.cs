@@ -6665,7 +6665,7 @@ public partial class HudScene : Node, IUiStageHost
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null)
         {
-            bagArt ??= Native.NativeWindowArt.Take(bagArtStarted, assets, BagMovie);
+            bagArt ??= Native.NativeWindowArt.Finish(bagArtStarted, assets, BagMovie);
             bagArtStarted = null;
             m.View.ShowNative(new Native.BagCanvas(native, assets, bagArt, m.View.ResolveImage));
         }

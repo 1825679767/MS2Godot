@@ -312,6 +312,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         Rests(Field, frame => pics.Get(Field, frame, SearchPlace));
         pics.Get(Field, 0);
         foreach (var symbol in BagSlotLook.Symbols) pics.Get(symbol, 0);
+        pics.Get(Clock, 1);
 
         // the frame each state of a part rests at
         void Rests(string symbol, Action<int> get)
@@ -710,7 +711,7 @@ public sealed class NativeWindowArt
         Task.Run(() => new NativeWindowArt(assets, movie, ask));
 
     /// <summary>The art for the window that opens now: the worker's (waited for, or run here when no worker took it yet), else made here.</summary>
-    public static NativeWindowArt Take(Task<NativeWindowArt> started, UiAssets assets, string movie)
+    public static NativeWindowArt Finish(Task<NativeWindowArt> started, UiAssets assets, string movie)
     {
         NativeWindowArt art = null;
         if (started != null)
