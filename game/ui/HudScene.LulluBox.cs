@@ -9,8 +9,9 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// UIItemLulluBoxDialog (0x4f2b, <see cref="ItemLulluBoxDialogController"/>), the Lullu box OpenItemBoxLullu and
 /// OpenItemBoxLulluSimple open (@0x140d22390: GetItemUseDialog(0x4f2b), open: nothing; else SetBoxItemId and open). Live only.
-/// The server's ItemScript mode 0 goes to it while it is open (its vfunc_79). STILL-OPEN: the shop link box's dialog 0x4ec1
-/// and the item break dialog 0x4e8d are not in this HUD.
+/// The server's ItemScript mode 0 goes to it while it is open (its vfunc_79). Its links open their windows
+/// (OpenDialog, an open one stays): the item break button dialog 0x4e8d (OnOpenItemBreak @0x140e9c1e0,
+/// uiitemlulluboxdialog.cpp:325) and the shop link box's yes dialog 0x4ec1, the Merat market (@0x140e9c260, :341).
 /// </summary>
 public partial class HudScene
 {
@@ -36,7 +37,12 @@ public partial class HudScene
             Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             ShowBox = box => MessageBoxQueue.Show(box),
-            OpenDialog = id => GD.Print($"lullu box: dialog 0x{id:x} is not in this HUD"),
+            OpenDialog = id =>
+            {
+                if (id == ItemLulluBoxDialogController.ShopLinkDialogId) OpenMeratMarket();
+                else if (id == ItemLulluBoxDialogController.ItemBreakDialogId) OpenInteractDialog("ItemBreakDialog", "");
+                else GD.Print($"lullu box: dialog 0x{id:x} is not in this HUD");
+            },
             ToggleShopTab = tab => ToggleShopTab(tab),
             ReplaceWords = lulluWords ??= SidePopupWords(),
             ActionKeyDown = ActionKeyDown,

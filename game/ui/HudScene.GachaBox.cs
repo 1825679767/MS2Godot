@@ -11,7 +11,7 @@ namespace Ms2Godot.Ui;
 /// (@0x140d25e10: GetItemUseDialog(0x4f8b), open: nothing; else SetBoxItemId and open). Live only. The server's ItemScript
 /// mode 5 goes to it while it is open (its vfunc_79). Its sounds play by handle (<see cref="FieldAudio.PlayUiHandle"/>): the
 /// rolling sound's event loops, so it plays until the idle state's restart or the unload stops it.
-/// STILL-OPEN: the shop link box's dialog 0x4ec1 (the Merat market).
+/// The shop link box's yes opens dialog 0x4ec1, the Merat market (@0x140c42fd0, uiitemgachaboxdialog.cpp:483: OpenDialog).
 /// </summary>
 public partial class HudScene
 {
@@ -37,7 +37,11 @@ public partial class HudScene
             PlaySound = key => FieldAudio.Instance?.PlayUiHandle(key) ?? 0,   // the rolling sound's handle, stopped by state and unload
             StopSound = handle => FieldAudio.Instance?.StopUi(handle),
             ShowBox = box => MessageBoxQueue.Show(box),
-            OpenDialog = id => GD.Print($"gacha box: dialog 0x{id:x} is not in this HUD"),
+            OpenDialog = id =>
+            {
+                if (id == ItemGachaBoxDialogController.ShopLinkDialogId) OpenMeratMarket();
+                else GD.Print($"gacha box: dialog 0x{id:x} is not in this HUD");
+            },
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 0),
