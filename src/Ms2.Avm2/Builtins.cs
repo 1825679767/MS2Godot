@@ -577,8 +577,7 @@ static class Builtins
                     (s, x, y) => { double dx = Rt.ToNumber(x); return Rt.Num(Pick(dx, Rt.ToNumber(y), max)); }),
             });
         }
-        var rnd = new Random(12345);
-        Runtime.Method(m.Traits, "random", (s, a) => rnd.NextDouble());
+        Runtime.Method(m.Traits, "random", (s, a) => rt.Random.NextDouble());   // @0x142429fb0
     }
 
     // ---- errors -------------------------------------------------------------------------------------------------

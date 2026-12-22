@@ -40,6 +40,8 @@ public sealed partial class Runtime
     /// <summary>Unimplemented things the code reached: "flash.display.MovieClip.foo", "class flash.net.Socket", ...</summary>
     public readonly Dictionary<string, int> Missing = new();
     public readonly List<string> Errors = new();
+    /// <summary>What Math.random draws from: the process's generator, as in the client. A test sets a seeded one.</summary>
+    public AsRandom Random = AsRandom.Shared;
     public Action<string> Trace = s => { };
     /// <summary>The shared objects getLocal handed out, by name (the client has one VM, so this is its scope).</summary>
     internal readonly Dictionary<string, Flash.AsSharedObject> SharedObjects = new();
