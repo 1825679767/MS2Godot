@@ -2646,7 +2646,8 @@ public partial class HudScene : Node, IUiStageHost
     /// strips and the shown state stay, as in the client); the loading screen's StartProgress (the move's cover); UnloadBackgroundMovie (the
     /// background movie is the login's here, none in a field); FUN_141ad9dc0 (uiservice.cpp:626) =
     /// GFxMovieDamage::UnloadExpiredFonts (@0x140b61ce0), whose UIDamageText::ClearAll is <see cref="DamageText.ClearAll"/>
-    /// (its font expiry has no counterpart); the cutscene's ClearTalks (no cutscene dialog here); FUN_141adbcd0(0) =
+    /// (its font expiry has no counterpart); the cutscene's ClearTalks (:1329,
+    /// <see cref="Ms2.Ui.Hud.CutSceneCinematic.ClearTalks"/>: the queued lines, the shown one and its voice); FUN_141adbcd0(0) =
     /// UISwfEntityManager::SetEnabled(false) (uiswfentitymanager.cpp:794, m_0a, the hide-UI key's state:
     /// <see cref="MovieLayers.SetHudHidden"/>); m_b120 = 1 (a SetMode is deferred while it is set,
     /// uiservice.cpp:1375; no mode change is ported).</item>
@@ -2670,6 +2671,7 @@ public partial class HudScene : Node, IUiStageHost
         ResetPvpObserverForFieldExit();              // UIPvPObserverDialog::vfunc_67: clear UIDamageText observer mode on field leave
         TargetBar?.RemoveAllBuffDisplays();          // FUN_141adb900 -> UIUpperHpBar FUN_141b4d0a0
         damageText?.ClearAll();                      // FUN_141ad9dc0 -> UIDamageText::ClearAll
+        cinematicLive?.Cinematic?.ClearTalks();      // FUN_141adb900 (uiservice.cpp:1329): the old field's cutscene lines and their voice
         RoomTimerMapChange();
         MovieLayerHost.Layers.SetHudHidden(false);   // FUN_141adb900 (uiservice.cpp:1330): FUN_141adbcd0(0)
         int fieldAt = -1;

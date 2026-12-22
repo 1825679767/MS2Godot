@@ -396,7 +396,9 @@ public sealed class CutSceneCinematic
 
     // ---- talks ------------------------------------------------------------------------------------------------------
 
-    void ClearTalks()
+    /// <summary>UICutSceneCinematic::ClearTalks (@0x141908690, uicutscenecinematic.cpp:359-370): the shown line hidden, the queued
+    /// ones dropped and the talk's voice stopped. From the server's clear packet and from a field's unload (uiservice.cpp:1329).</summary>
+    public void ClearTalks()
     {
         Pane?.HideScript();
         Talks.Clear();
