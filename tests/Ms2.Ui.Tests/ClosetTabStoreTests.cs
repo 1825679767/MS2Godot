@@ -51,6 +51,7 @@ public class ClosetTabStoreTests
         Assert.That(s.All.Select(t => t.Index), Is.EqualTo(new[] { 1, 4 }), "in index order");
         Assert.That((s.NameOf(Key), s.NameOf(Key + 1), s.NameOf(Key + 2)), Is.EqualTo(("four", "one", "")));
         s.Receive(Tab(4, 0, "new"));
+        Assert.That((s.Find(0), s.NameOf(0)), Is.EqualTo(((ClosetTab)null, "")), "id 0 is no shortcut (FindTab, uiclosetdialog.cpp:1473)");
         Assert.That((s.Count, s.NameOf(Key), s.At(4).Name), Is.EqualTo((2, "", "new")));
     }
 

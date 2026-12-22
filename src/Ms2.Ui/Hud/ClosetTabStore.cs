@@ -63,9 +63,11 @@ public sealed class ClosetTabStore
     /// <summary>ReceiveTab (@0x140bddcf0): the server's tab replaces the one at its index.</summary>
     public bool Receive(WardrobeTab t) => t != null && Put(ClosetTab.From(t));
 
-    /// <summary>FindTab (@0x140be0da0): the first tab with info that has the shortcut key id, null for none.</summary>
+    /// <summary>FindTab (@0x140be0da0): the first tab with info that has the shortcut key id, null for none and for id 0, a tab
+    /// without a shortcut (uiclosetdialog.cpp:1473).</summary>
     public ClosetTab Find(long keyId)
     {
+        if (keyId == 0) return null;
         for (int i = 0; i < tabs.Count; i++)
             if (tabs.Values[i] is { HasInfo: true } t && t.KeyId == keyId) return t;
         return null;
@@ -87,7 +89,7 @@ public sealed class ClosetTabStore
     /// <summary>RequestById (@0x140be1910): the tab of a shortcut key id is put on, with the window open or closed. False when
     /// no tab has the id or <see cref="Apply"/> sends nothing.</summary>
     public bool RequestById(long keyId, bool inBattle, Action battleNotice, Action<IOutPacket> send) =>
-        keyId != 0 && Find(keyId) is { } t && Apply(t, inBattle, battleNotice, send);
+        Find(keyId) is { } t && Apply(t, inBattle, battleNotice, send);
 
     /// <summary>ResetTabs (@0x140be18a0): the game session ended.</summary>
     public void Clear() => tabs.Clear();
