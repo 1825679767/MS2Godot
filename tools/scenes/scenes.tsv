@@ -3,7 +3,8 @@
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
 #          live-script (needs a server its own script stops and starts: always skipped here),
 #          display>=WxH or display<WxH (the display's size; else skipped with the size),
-#          wm (a window manager on the display: X11 has no full screen without one; else skipped)
+#          wm (a window manager on the display: X11 has no full screen without one; else skipped),
+#          headless (runs without the display: the check opens windows of sizes the display cannot hold)
 #   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
 #          "Failed loading resource" line in its log
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
@@ -72,3 +73,4 @@ shadow_option	-		--options-file @OPTS@
 wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
 update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
+full_screen_layers	headless
