@@ -48,6 +48,43 @@ public class GameOptionReapplyTests
         }));
     }
 
+    static GraphicOptionPage.DisplayState DisplayOf(GameOption.Graphic g, int monitor = -1) =>
+        new(g.ScreenMode, g.ResolutionIndex, g.Width, g.Height, monitor);
+
+    /// <summary>An imported display the player does not keep: the window and the stored option are the ones before it, the
+    /// other imported options stay.</summary>
+    [Test]
+    public void AnImportedDisplayGoesBack()
+    {
+        var (before, h) = Setup();
+        var g = h.Opt.GraphicOption;
+        g.ScreenMode = 0;
+        g.ResolutionIndex = 2;
+        (g.Width, g.Height) = (1280, 720);
+        g.Brightness = before.GraphicOption.Brightness + 1;
+        Apply(h, before);
+        var prev = DisplayOf(before.GraphicOption);
+        Assert.That(GameOptionReapply.DisplayChanged(prev, DisplayOf(g)), Is.True);
+        h.Windows.Clear();
+        h.Log.Clear();
+
+        GameOptionReapply.RevertWindow(h, prev);
+        Assert.That(h.Windows.Single(), Is.EqualTo(new WindowRequest(false, false, 1024, 768)));
+        Assert.That(DisplayOf(h.Opt.GraphicOption), Is.EqualTo(prev));
+        Assert.That(h.Opt.GraphicOption.Brightness, Is.EqualTo(before.GraphicOption.Brightness + 1));
+        Assert.That(h.Log, Does.Contain("save"));
+    }
+
+    [Test]
+    public void OnlyAVisibleDisplayChangeIsAskedAbout()
+    {
+        var was = new GraphicOptionPage.DisplayState(1, 3, 1280, 720, 0);
+        Assert.That(GameOptionReapply.DisplayChanged(was, was with { ResolutionIndex = 5 }), Is.False, "another list's row of the same size");
+        Assert.That(GameOptionReapply.DisplayChanged(was, was with { ScreenMode = 2 }), Is.True);
+        Assert.That(GameOptionReapply.DisplayChanged(was, was with { Height = 800 }), Is.True);
+        Assert.That(GameOptionReapply.DisplayChanged(was, was with { Monitor = 1 }), Is.True);
+    }
+
     [Test]
     public void SameOptionsTouchNeitherTheWindowNorTheFile()
     {

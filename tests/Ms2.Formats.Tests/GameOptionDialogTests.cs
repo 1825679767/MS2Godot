@@ -1582,7 +1582,9 @@ public class GameOptionDialogTests
         h.Log.Clear();
         h.Windows.Clear();
 
-        d.CloseForReload();
+        var pending = page.PendingRevert;
+        Assert.That(d.CloseForReload(), Is.EqualTo(pending), "the display the player last confirmed");
+        Assert.That(d.CloseForReload(), Is.Null);
         Assert.That(h.Log, Does.Contain("close"));
         h.Opt = new GameOption(2);
         h.Opt.GraphicOption.ScreenMode = 1;

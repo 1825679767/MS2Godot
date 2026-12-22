@@ -65,7 +65,9 @@ public static class SettingsBackupHost
     /// reloads <see cref="Settings"/>, <see cref="GameOptions"/>, and <see cref="KeyTable.Game"/>, puts the window, graphics
     /// and sound options in force, and notifies any open HUD. An open options dialog closes once the files are there: its pages
     /// are those of the replaced files. An import that fails throws and leaves the dialog and its unsaved changes as they are.
-    /// Once the files are written it does not throw: a part that cannot be put in force waits for a restart.
+    /// Once the files are written it does not throw: a part that cannot be put in force waits for a restart. After a changed
+    /// display (<see cref="SettingsImportResult.DisplayBefore"/>) the caller asks whether to keep it, else
+    /// <see cref="RevertDisplay"/>.
     /// </summary>
     public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
     {
@@ -82,6 +84,7 @@ public static class SettingsBackupHost
         var optionHost = CurrentOptionHost();
         var optionsBefore = GameOptions.Current;
         bool mouseControlBefore = GameOptions.MouseControl.Value;
+        var displayBefore = DisplayNow();
         int languageBefore = GameOptions.Language, voiceBefore = GameOptions.Voice;
         var own = new ExperimentalOptions();
         // path tracing: the run keeps the value it started with, the option shows the stored one
@@ -105,7 +108,9 @@ public static class SettingsBackupHost
         Apply(() => optionHost?.Movie?.ReloadAfterImport());
         Apply(() =>
         {
-            optionHost?.Dialog?.CloseForReload();
+            // a display the player has not confirmed yet is not one to go back to
+            if (optionHost?.Dialog?.CloseForReload() is { } unanswered)
+                displayBefore = unanswered with { Monitor = unanswered.Monitor ?? displayBefore.Monitor };
         });
 
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
@@ -149,7 +154,27 @@ public static class SettingsBackupHost
         });
 
         Apply(() => LayoutImported?.Invoke());
-        return result with { Waits = waits };
+        var displayNow = DisplayNow();
+        bool changed = optionHost != null ? GameOptionReapply.DisplayChanged(displayBefore, displayNow) : displayBefore.Monitor != displayNow.Monitor;
+        return result with { Waits = waits, DisplayBefore = changed ? displayBefore : null };
+    }
+
+    static GraphicOptionPage.DisplayState DisplayNow()
+    {
+        var g = GameOptions.Current.GraphicOption;
+        return new GraphicOptionPage.DisplayState(g.ScreenMode, g.ResolutionIndex, g.Width, g.Height, Settings.Monitor);
+    }
+
+    /// <summary>Puts the display back as it was before an import: the monitor, then the window, in force and stored.</summary>
+    public static void RevertDisplay(GraphicOptionPage.DisplayState before)
+    {
+        if (before.Monitor is int monitor && monitor != Settings.Monitor)
+        {
+            var err = Settings.SaveMonitor(monitor);
+            if (err != Error.Ok) GD.PushWarning($"settings-backup: the monitor is not saved ({err})");
+            ScreenMode.SetMonitor(monitor);
+        }
+        if (CurrentOptionHost() is { } host) GameOptionReapply.RevertWindow(host, before);
     }
 
     /// <summary>Puts the reloaded language to use as the options dialog's Language tab does (<see cref="GameOptionHost.SwitchLanguage"/>):

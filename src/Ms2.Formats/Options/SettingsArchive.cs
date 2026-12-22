@@ -72,6 +72,9 @@ public sealed record SettingsImportResult(
 {
     /// <summary>What the imported settings still wait for; set by the game after it put the others in force.</summary>
     public SettingsWait Waits { get; init; }
+    /// <summary>The display until the import, when the imported one is another: the player is asked to keep it, else it goes
+    /// back to this. Null when the display stayed as it was.</summary>
+    public GraphicOptionPage.DisplayState? DisplayBefore { get; init; }
 }
 
 /// <summary>

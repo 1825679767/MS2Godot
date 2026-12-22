@@ -1136,11 +1136,19 @@ public sealed class GameOptionDialog
     /// <summary>Ours: the stored options are about to be replaced from outside (a settings import). The pages' unsaved
     /// changes and a display question's revert belong to the old ones and are dropped, and an open dialog closes, so
     /// nothing old is saved over the new ones.</summary>
-    public void CloseForReload()
+    /// <returns>The display a question still open would have gone back to; null when none was.</returns>
+    public GraphicOptionPage.DisplayState? CloseForReload()
     {
         DropAllChanges();
-        foreach (var p in pages.Values) (p as GraphicOptionPage)?.ForgetRevert();
+        GraphicOptionPage.DisplayState? unanswered = null;
+        foreach (var p in pages.Values)
+        {
+            if (p is not GraphicOptionPage graphic) continue;
+            unanswered ??= graphic.PendingRevert;
+            graphic.ForgetRevert();
+        }
         if (!Host.IsClosed) Close();
+        return unanswered;
     }
 }
 
@@ -2774,17 +2782,11 @@ public sealed class GraphicOptionPage : OptionPage
         revertTo = null;
         if (Active) ReadControls();
         if (prev.Monitor is int monitor) Extras?.RestoreChoice(MonitorKey, monitor);
-        var g = Global;
-        if (g.ScreenMode != prev.ScreenMode || g.ResolutionIndex != prev.ResolutionIndex || g.Width != prev.Width || g.Height != prev.Height)
-        {
-            var req = Host.Modes.Switch(g, prev.ScreenMode, prev.ResolutionIndex, out _);
-            if (req != null) Host.ApplyWindow(req.Value);
-        }
-        g.ScreenMode = State.ScreenMode = prev.ScreenMode;
-        g.ResolutionIndex = State.ResolutionIndex = prev.ResolutionIndex;
-        g.Width = State.Width = prev.Width;
-        g.Height = State.Height = prev.Height;
-        Host.SaveGameSettings();
+        State.ScreenMode = prev.ScreenMode;
+        State.ResolutionIndex = prev.ResolutionIndex;
+        State.Width = prev.Width;
+        State.Height = prev.Height;
+        GameOptionReapply.RevertWindow(Host, prev);
         if (Active) FillControls();
     }
 

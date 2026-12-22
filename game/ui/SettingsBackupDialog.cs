@@ -25,6 +25,12 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
     FileDialog fileDialog;
     ConfirmationDialog confirmDialog;
     string pendingImportPath;
+    HBoxContainer mainRow, keepRow;
+    Label keepLabel;
+    Button keepButton;
+    GraphicOptionPage.DisplayState? revertTo;   // the display before the import while the question is up
+    double keepLeft;
+    int keepShown;
 
     public SettingsBackupDialog(Mode mode)
     {
@@ -40,7 +46,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
     {
         if (Engine.GetMainLoop() is not SceneTree tree || tree.Root == null) return null;
         if (tree.Root.GetNodeOrNull<SettingsBackupDialog>(NodeName) is { } existing)
-            existing.QueueFree();
+            existing.Leave();
         var dlg = new SettingsBackupDialog(mode);
         tree.Root.AddChild(dlg);
         return dlg;
@@ -148,9 +154,24 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         buttons.AddChild(actionButton);
 
         var closeBtn = new Button { Text = "Close" };
-        closeBtn.Pressed += QueueFree;
+        closeBtn.Pressed += Leave;
         buttons.AddChild(closeBtn);
         root.AddChild(buttons);
+        mainRow = buttons;
+
+        // the display question after an import, in place of the buttons
+        keepRow = new HBoxContainer { Visible = false };
+        keepRow.AddThemeConstantOverride("separation", 8);
+        keepLabel = new Label { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        keepRow.AddChild(keepLabel);
+        keepButton = new Button { Text = "Keep" };
+        keepButton.Pressed += KeepDisplay;
+        keepRow.AddChild(keepButton);
+        var revertButton = new Button { Text = "Revert" };
+        revertButton.Pressed += RevertDisplay;
+        keepRow.AddChild(revertButton);
+        root.AddChild(keepRow);
+        SetProcess(false);
 
         fileDialog = new FileDialog
         {
@@ -357,11 +378,79 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
                 + $"Backup saved to:\n{res.BackupPath}"
                 + (waits.Length > 0 ? "\n" + waits : ""),
                 isError: false);
+            if (res.DisplayBefore is { } before) AskKeepDisplay(before);
         }
         catch (Exception ex)
         {
             SetStatus("Import failed: " + ex.Message, isError: true);
         }
+    }
+
+    /// <summary>The imported display waits for the player's answer, as one picked in the options does
+    /// (<see cref="GraphicOptionPage.KeepDisplayQuestion"/>): this screen may not show it.</summary>
+    public bool AskingDisplay => revertTo != null;
+
+    void AskKeepDisplay(GraphicOptionPage.DisplayState before)
+    {
+        revertTo = before;
+        keepLeft = GraphicOptionPage.KeepDisplaySeconds;
+        keepShown = -1;
+        mainRow.Visible = false;
+        keepRow.Visible = true;
+        UpdateKeepLabel();
+        keepButton.GrabFocus();
+        SetProcess(true);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (revertTo == null) { SetProcess(false); return; }
+        keepLeft -= delta;
+        if (keepLeft <= 0) { RevertDisplay(); return; }
+        UpdateKeepLabel();
+    }
+
+    void UpdateKeepLabel()
+    {
+        int s = (int)Math.Ceiling(keepLeft);
+        if (s == keepShown) return;   // the text only when the second changes
+        keepShown = s;
+        keepLabel.Text = GraphicOptionPage.KeepDisplayQuestion + " Back in " + s.ToString(CultureInfo.InvariantCulture) + " s.";
+    }
+
+    /// <summary>The question's yes.</summary>
+    public void KeepDisplay()
+    {
+        revertTo = null;
+        EndKeep();
+    }
+
+    /// <summary>The question's no, Esc, the end of its countdown, or the dialog or the game closing under it.</summary>
+    public void RevertDisplay()
+    {
+        if (revertTo is not { } before) return;
+        revertTo = null;
+        EndKeep();
+        SettingsBackupHost.RevertDisplay(before);
+        SetStatus("Settings imported. The display was put back.", isError: false);
+    }
+
+    void EndKeep()
+    {
+        SetProcess(false);
+        keepRow.Visible = false;
+        mainRow.Visible = true;
+    }
+
+    void Leave()
+    {
+        RevertDisplay();
+        QueueFree();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) RevertDisplay();
     }
 
     void SetStatus(string text, bool isError)
@@ -377,7 +466,8 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
             GetViewport()?.SetInputAsHandled();
-            QueueFree();
+            if (AskingDisplay) RevertDisplay();
+            else Leave();
         }
     }
 }

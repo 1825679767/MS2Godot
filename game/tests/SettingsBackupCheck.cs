@@ -399,12 +399,74 @@ public partial class SettingsBackupDriver : Node
             Fail("cross-character import did not write 5555/9999/MessengerDialog*.xml");
         GD.Print($"settings-backup-check: cross-char 5555/9999 files={crossChar?.RestoredCharacterFiles.Count} backup2={crossChar?.BackupPath}");
 
+        // 7) The import dialog asks to keep an imported display; without an answer the one before comes back.
+        await CheckDisplayQuestion(exportZip);
+
         if (File.Exists(exportZip)) File.Delete(exportZip);
         hud.QueueFree();
         await Frames(5);
         if (otherLanguage >= 0 && (!GameOptions.ApplyPendingLanguage() || GameOptions.Language != otherLanguage))
             Fail("the imported language is not used from the next scene on");
         Done(null);
+    }
+
+    async System.Threading.Tasks.Task CheckDisplayQuestion(string archive)
+    {
+        const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        static string Shown()
+        {
+            var g = GameOptions.Current.GraphicOption;
+            var size = ((SceneTree)Engine.GetMainLoop()).Root.Size;
+            var stored = System.Xml.Linq.XDocument.Load(GameOptions.FilePath).Descendants("graphic").FirstOrDefault()?.ToString() ?? "";
+            return $"{size.X}x{size.Y} option {g.ScreenMode} {g.Width}x{g.Height} file {stored.GetHashCode()}";
+        }
+        SettingsBackupDialog Import()
+        {
+            var dialog = SettingsBackupDialog.OpenImport();
+            typeof(SettingsBackupDialog).GetField("pendingImportPath", Own).SetValue(dialog, archive);
+            typeof(SettingsBackupDialog).GetMethod("RunConfirmedImport", Own).Invoke(dialog, null);
+            return dialog;
+        }
+
+        var g = GameOptions.Current.GraphicOption;
+        ScreenMode.Modes.Adopt(g, new WindowRequest(false, false, 1024, 768));
+        GameOptions.Save();
+        ApplyLive(g);
+        await Frames(10);
+        string small = Shown();
+        foreach (string answer in new[] { "Esc", "nothing", "quit", "Keep" })
+        {
+            var dialog = Import();
+            await Frames(10);
+            string imported = Shown();
+            if (imported == small) Fail($"display question ({answer}): the imported window is not in force: {imported}");
+            if (!dialog.AskingDisplay) { Fail($"display question ({answer}): the changed display is not asked about"); continue; }
+            Shot("d_display_question.png");
+            ulong asked = Time.GetTicksMsec();
+            if (answer == "Esc") dialog._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
+            else if (answer == "quit") dialog.Notification((int)Node.NotificationWMCloseRequest);
+            else if (answer == "Keep") dialog.KeepDisplay();
+            else
+            {
+                while (dialog.AskingDisplay && Time.GetTicksMsec() - asked < 25000) await Frames(1);
+                ulong waited = Time.GetTicksMsec() - asked;
+                if (waited < (GraphicOptionPage.KeepDisplaySeconds - 2) * 1000UL) Fail($"display question: gone after {waited} ms, before its countdown");
+            }
+            await Frames(10);
+            if (dialog.AskingDisplay) Fail($"display question ({answer}): still up");
+            string after = Shown(), expected = answer == "Keep" ? imported : small;
+            GD.Print($"settings-backup-check: display question {answer}: before [{small}], imported [{imported}], after [{after}]");
+            if (after != expected) Fail($"display question ({answer}): [{after}] instead of [{expected}]");
+            dialog.QueueFree();
+            await Frames(5);
+        }
+
+        // the same display again: nothing to ask
+        var same = Import();
+        await Frames(10);
+        if (same.AskingDisplay) Fail("display question: asked about a display that stayed as it was");
+        same.QueueFree();
+        await Frames(5);
     }
 
     void Done(string fail)

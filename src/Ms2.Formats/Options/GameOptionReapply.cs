@@ -39,6 +39,28 @@ public static class GameOptionReapply
         return save;
     }
 
+    /// <summary>Whether the player sees another display: the mode, the size or the monitor. The row alone is only the size's
+    /// place in this computer's list.</summary>
+    public static bool DisplayChanged(GraphicOptionPage.DisplayState before, GraphicOptionPage.DisplayState now) =>
+        before.ScreenMode != now.ScreenMode || before.Width != now.Width || before.Height != now.Height || before.Monitor != now.Monitor;
+
+    /// <summary>Puts the window back as it was stored before a change and saves it (the display keep question's no). The
+    /// monitor is the caller's.</summary>
+    public static void RevertWindow(IGameOptionDialogHost host, GraphicOptionPage.DisplayState prev)
+    {
+        var g = host.Options.GraphicOption;
+        if (g.ScreenMode != prev.ScreenMode || g.ResolutionIndex != prev.ResolutionIndex || g.Width != prev.Width || g.Height != prev.Height)
+        {
+            var req = host.Modes.Switch(g, prev.ScreenMode, prev.ResolutionIndex, out _);
+            if (req != null) host.ApplyWindow(req.Value);
+        }
+        g.ScreenMode = prev.ScreenMode;
+        g.ResolutionIndex = prev.ResolutionIndex;
+        g.Width = prev.Width;
+        g.Height = prev.Height;
+        host.SaveGameSettings();
+    }
+
     static bool ApplyGraphic(IGameOptionDialogHost host, GameOption.Graphic was, GameOption.Graphic g, bool fresh, int desktopWidth, int desktopHeight,
         GraphicOptionTable qualityTable)
     {
