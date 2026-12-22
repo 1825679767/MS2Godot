@@ -127,8 +127,8 @@ public partial class ProfileImagePartRaceCheck : Node
             Action<bool> onDone = ok => results.Add(ok);
             string url = $"{host}/data/profiles/avatar/1/{testName}";
 
-            fetch.Invoke(svc, new object[] { host, dir, "data/profiles/avatar/1/" + testName, url, testName, cache, onDone, false });
-            fetch.Invoke(svc, new object[] { host, dir, "data/profiles/avatar/1/" + testName, url, testName, cache, onDone, false });
+            fetch.Invoke(svc, new object[] { host, dir, "data/profiles/avatar/1/" + testName, url, testName, cache, onDone, null, false });
+            fetch.Invoke(svc, new object[] { host, dir, "data/profiles/avatar/1/" + testName, url, testName, cache, onDone, null, false });
 
             var partPaths = new List<string>();
             for (int i = 0; i < svc.GetChildCount(); i++)
@@ -157,7 +157,7 @@ public partial class ProfileImagePartRaceCheck : Node
                 File.WriteAllBytes(zeroGlobal, Array.Empty<byte>());
                 var zeroResults = new List<bool>();
                 Action<bool> onZero = ok => zeroResults.Add(ok);
-                fetch.Invoke(svc, new object[] { host, roUserDir, "data/profiles/avatar/1/" + zeroName, $"{host}/data/profiles/avatar/1/{zeroName}", zeroName, roCache, onZero, false });
+                fetch.Invoke(svc, new object[] { host, roUserDir, "data/profiles/avatar/1/" + zeroName, $"{host}/data/profiles/avatar/1/{zeroName}", zeroName, roCache, onZero, null, false });
                 HttpRequest zeroReq = null;
                 for (int i = 0; i < svc.GetChildCount(); i++)
                     if (svc.GetChild(i) is HttpRequest r && r.DownloadFile.StartsWith(roUserDir, StringComparison.Ordinal)) zeroReq = r;
@@ -176,7 +176,7 @@ public partial class ProfileImagePartRaceCheck : Node
                 File.WriteAllBytes(validGlobal, png);
                 var validResults = new List<bool>();
                 Action<bool> onValid = ok => validResults.Add(ok);
-                fetch.Invoke(svc, new object[] { host, roUserDir, "data/profiles/avatar/1/" + validName, $"{host}/data/profiles/avatar/1/{validName}", validName, roCache, onValid, false });
+                fetch.Invoke(svc, new object[] { host, roUserDir, "data/profiles/avatar/1/" + validName, $"{host}/data/profiles/avatar/1/{validName}", validName, roCache, onValid, null, false });
                 HttpRequest validReq = null;
                 for (int i = 0; i < svc.GetChildCount(); i++)
                     if (svc.GetChild(i) is HttpRequest r && r.DownloadFile.StartsWith(roUserDir, StringComparison.Ordinal) && r != zeroReq) validReq = r;
@@ -199,7 +199,7 @@ public partial class ProfileImagePartRaceCheck : Node
             abortCache = new LruCache<string, ImageTexture>(8, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
             var abortResults = new List<bool>();
             Action<bool> onAbort = ok => abortResults.Add(ok);
-            fetch.Invoke(abortSvc, new object[] { host, dir, "data/profiles/avatar/1/" + abortName, $"{host}/data/profiles/avatar/1/{abortName}", abortName, abortCache, onAbort, false });
+            fetch.Invoke(abortSvc, new object[] { host, dir, "data/profiles/avatar/1/" + abortName, $"{host}/data/profiles/avatar/1/{abortName}", abortName, abortCache, onAbort, null, false });
             HttpRequest abortReq = null;
             for (int i = 0; i < abortSvc.GetChildCount(); i++)
                 if (abortSvc.GetChild(i) is HttpRequest r) abortReq = r;
