@@ -98,7 +98,12 @@ public static class UiGenerator
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dllPath)));
         string tmp = dllPath + ".tmp";
         HashSet<string> lost;
-        using (var fs = File.Create(tmp)) lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs, inMemoryReferences: inMemoryReferences);
+        try
+        {
+            using var fs = File.Create(tmp);
+            lost = Compile(blocks, fs, res, sourceDir, progress, assemblyDirs, inMemoryReferences: inMemoryReferences);
+        }
+        catch { File.Delete(tmp); throw; }
         if (lost == null) { File.Delete(tmp); return res; }
         // the finished file appears at once, on the disk and with its sum, so a stopped build or a power cut leaves no half assembly
         FileSum.Publish(tmp, dllPath);
