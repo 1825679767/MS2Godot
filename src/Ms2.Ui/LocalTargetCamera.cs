@@ -589,7 +589,7 @@ public sealed class LocalTargetCamera
                     var rot = shown.Rotation;
                     if (rot != placed.Rotation)
                     {
-                        var (x, y, z) = CameraMath.RotationLerp(t, (rot.X, rot.Y, rot.Z), (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
+                        var (x, y, z) = CameraMath.RotationEase(t, (rot.X, rot.Y, rot.Z), (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
                         rot = new Vector3(x, y, z);
                     }
                     shown = new CameraPose(shown.Position + t * (placed.Position - shown.Position), rot);

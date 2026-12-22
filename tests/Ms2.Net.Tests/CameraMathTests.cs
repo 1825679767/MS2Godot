@@ -44,6 +44,30 @@ public class CameraMathTests {
         Assert.That(CameraMath.Euler(0, 0, 1000, 0, 0, 0, 0, 0, 1), Is.EqualTo((0f, 0f, 0f)));
     }
 
+    [Test] public void RotationEaseIsRotationLerpWithTheHorizonKept() {
+        // over every pair of upright views (pitch -80..80, 30 degrees of yaw apart): the same step as RotationLerp, or that
+        // step rolled half a turn where RotationLerp's picture is upside down; never upside down itself
+        Span<double> l = stackalloc double[9], e = stackalloc double[9];
+        int same = 0, turned = 0;
+        for (int p0 = -80; p0 <= 80; p0 += 20) for (int p1 = -80; p1 <= 80; p1 += 20) for (int yaw = 0; yaw < 360; yaw += 30) for (float t = 0.05f; t < 1f; t += 0.15f) {
+            var a = View(20, p0); var b = View(20 + yaw, p1);
+            var lerp = CameraMath.RotationLerp(t, a, b); var ease = CameraMath.RotationEase(t, a, b);
+            CameraMath.FromEuler(lerp.X, lerp.Y, lerp.Z, l); CameraMath.FromEuler(ease.X, ease.Y, ease.Z, e);
+            Assert.That(e[7], Is.GreaterThan(-1e-4), $"{p0} {p1} {yaw} {t}");
+            if (l[7] < -1e-4) { turned++; for (int r = 0; r < 9; r += 3) { Assert.That(e[r], Is.EqualTo(l[r]).Within(1e-4)); Assert.That(e[r + 1], Is.EqualTo(-l[r + 1]).Within(1e-4)); } }
+            else if (l[7] > 1e-4) { same++; Assert.That(ease, Is.EqualTo(lerp)); }
+        }
+        Assert.That(turned, Is.GreaterThan(0)); Assert.That(same, Is.GreaterThan(turned));
+        // a camera that is upside down itself is left alone
+        var rolled = (135.000183f, 90f, 0f);
+        Assert.That(CameraMath.RotationEase(0.3f, rolled, rolled), Is.EqualTo(CameraMath.RotationLerp(0.3f, rolled, rolled)));
+
+        static (float X, float Y, float Z) View(double yaw, double pitch) {
+            double y = yaw * Math.PI / 180, p = pitch * Math.PI / 180;
+            return CameraMath.Euler(-Math.Sin(y) * Math.Cos(p), -Math.Cos(y) * Math.Cos(p), -Math.Sin(p), 0, 0, 0);
+        }
+    }
+
     [Test] public void TheFramesCameraFieldAllocatesNothing() {
         // Field.Show computes this every frame (the sync record's camera field)
         double sink = 0;

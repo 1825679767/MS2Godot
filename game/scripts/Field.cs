@@ -2530,13 +2530,15 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     /// <summary>The shown camera <paramref name="t"/> of the way to the placed one at <paramref name="eye"/>: the rotation goes
-    /// the same share by its view and up axes (CCameraMode::FUN_140afdec0).</summary>
+    /// the same share by its view and up axes (CCameraMode::FUN_140afdec0), the horizon kept as
+    /// <see cref="Ms2.Net.CameraMath.RotationEase"/> does.</summary>
     static Transform3D Toward(Transform3D shown, Transform3D placed, float t, Vector3 eye)
     {
         var view = (shown.Basis.Z + t * (placed.Basis.Z - shown.Basis.Z)).Normalized();
         var up = (shown.Basis.Y + t * (placed.Basis.Y - shown.Basis.Y)).Normalized();
         var side = up.Cross(view).Normalized();
         up = view.Cross(side).Normalized();
+        if (Ms2.Net.CameraMath.LostHorizon(shown.Basis.Y.Y, placed.Basis.Y.Y, up.Y)) { up = -up; side = -side; }
         return new Transform3D(new Basis(side, up, view), eye);
     }
 
