@@ -350,9 +350,11 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         try
         {
             var res = SettingsBackupHost.ImportNow(pendingImportPath, acct, chr);
+            string waits = Ms2.Formats.Options.SettingsWaits.Text(res.Waits);
             SetStatus(
                 $"Imported settings ({res.ImportedKeybinds.Count} keybinds, {res.RestoredCharacterFiles.Count} character files).\n"
-                + $"Backup saved to:\n{res.BackupPath}",
+                + $"Backup saved to:\n{res.BackupPath}"
+                + (waits.Length > 0 ? "\n" + waits : ""),
                 isError: false);
         }
         catch (Exception ex)

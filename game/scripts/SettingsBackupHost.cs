@@ -79,12 +79,20 @@ public static class SettingsBackupHost
         optionHost?.Dialog?.CloseForReload();
         var optionsBefore = GameOptions.Current;
         bool mouseControlBefore = GameOptions.MouseControl.Value;
+        int languageBefore = GameOptions.Language, voiceBefore = GameOptions.Voice;
+        var own = new ExperimentalOptions();
+        // path tracing: the run keeps the value it started with, the option shows the stored one
+        var laterBefore = SettingsWaits.Snapshot(key => key == "path_tracing" ? Settings.PathTracing : own.Get(key));
 
         var result = SettingsArchive.Import(sourcePath, options);
 
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
+        if (result.RestoredGameOptionXml) GameOptions.PickImportedLanguage();
         Settings.ReloadFromDisk();
         GameOptions.ReloadAfterImport();
+        var waits = SettingsWaits.OfOptions(laterBefore, own.Get, key => own.Shown(key) && own.Lock(key) == null)
+            | SwitchLanguage(optionHost, languageBefore, voiceBefore);
+        result = result with { Waits = waits };
         Net.CameraShakes.SyncOption();
         if (optionHost != null) ScreenMode.ReapplyOptions(optionHost, optionsBefore, mouseControlBefore);
 
@@ -105,6 +113,22 @@ public static class SettingsBackupHost
 
         LayoutImported?.Invoke();
         return result;
+    }
+
+    /// <summary>Puts the reloaded language to use as the options dialog's Language tab does (<see cref="GameOptionHost.SwitchLanguage"/>):
+    /// at once at login and character select, at the next scene change in the field. The voice waits for a restart.</summary>
+    static SettingsWait SwitchLanguage(GameOptionHost host, int runningLanguage, int runningVoice)
+    {
+        if (!GameOptions.KeepRunningLanguage(runningLanguage, runningVoice, out int language, out int voice)) return SettingsWait.None;
+        var wait = voice != runningVoice ? SettingsWait.Restart : SettingsWait.None;
+        if (language == runningLanguage) return wait;
+        var kind = host?.SwitchLanguage(language) ?? LanguageSwitch.Restart;
+        return kind switch
+        {
+            LanguageSwitch.Now => wait,
+            LanguageSwitch.NextScene => wait | SettingsWait.NextScene,
+            _ => wait | SettingsWait.Restart,
+        };
     }
 
     /// <summary>

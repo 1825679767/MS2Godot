@@ -107,6 +107,11 @@ public partial class SettingsBackupDriver : Node
         // saves the one it started with, and this check exports a saved one.
         ScreenMode.ApplyRequest(new WindowRequest(false, false, 1280, 720));
 
+        // The run's language; another one the data offers (none on data with one language) is what the archive holds.
+        if (GameOptions.LanguagePickNeeded) GameOptions.ConfirmLanguage(GameOptions.PreselectedLanguage);
+        int runLanguage = GameOptions.Language;
+        int otherLanguage = GameOptions.OfferedLanguages.Where(l => l != runLanguage).DefaultIfEmpty(-1).First();
+
         // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live in their own section
         //     on Graphics (the page the lobby opens on), not on Experimental.
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
@@ -178,6 +183,8 @@ public partial class SettingsBackupDriver : Node
         cfg.Load(Settings.UserConfig);
         cfg.SetValue("alerts", "alert_desktop", true);
         cfg.SetValue("render", "day_night", true);
+        bool updateCheck = !Ms2.Formats.Options.ExperimentalOptionPage.DefaultOf("update_check");
+        cfg.SetValue("updates", "update_check", updateCheck);
         cfg.SetValue("ui", "original_reward_toasts", true);
         cfg.SetValue("ui", "system_cursor", true);
         cfg.SetValue("ui", "tooltip_delay", Ms2.Ui.TooltipDelay.Smooth);
@@ -195,6 +202,7 @@ public partial class SettingsBackupDriver : Node
         var graphic = GameOptions.Current.GraphicOption;
         ScreenMode.Modes.Adopt(graphic, new WindowRequest(false, false, 1280, 720));
         graphic.MultisamplingIndex = 2;
+        if (otherLanguage >= 0) GameOptions.Current.LanguageOption.LanguageIndex = otherLanguage;
         GameOptions.Save();
         ApplyLive(graphic);
         string appliedBefore = Applied();
@@ -260,6 +268,7 @@ public partial class SettingsBackupDriver : Node
         if (Directory.Exists(SettingsBackupHost.ConfigRootPath)) Directory.Delete(SettingsBackupHost.ConfigRootPath, recursive: true);
         Settings.ReloadFromDisk();
         GameOptions.ReloadAfterImport();
+        if (GameOptions.LanguagePickNeeded || GameOptions.Language != runLanguage) GameOptions.ConfirmLanguage(runLanguage);
         KeyTable.Game.ClearAllBindings();
         MoveTo(inv, 40f, 40f);
         hud.ReloadLayoutAfterImport();
@@ -309,6 +318,14 @@ public partial class SettingsBackupDriver : Node
         if (!Settings.OriginalRewardToasts || !toasts.OriginalToasts)
             Fail($"original_reward_toasts not restored (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
         CheckUiOptions("after import", true);
+        // what cannot be in force yet is kept for later and named to the player
+        GD.Print($"settings-backup-check: waits={imported.Waits} language={GameOptions.Language} waiting={GameOptions.PendingLanguage} saved={GameOptions.Current.LanguageOption.LanguageIndex} run={runLanguage} other={otherLanguage} pathTracing={Settings.PathTracing} next={Settings.PathTracingNextStart}");
+        if (Settings.UpdateCheck != updateCheck || !imported.Waits.HasFlag(SettingsWait.Restart)) Fail("the update check option is not restored with a restart notice");
+        if (!imported.Waits.HasFlag(SettingsWait.NextMap)) Fail("day and night came back without the next map notice");
+        if (GameOptions.Language != runLanguage) Fail("the language changed under the strings in use");
+        if (imported.Waits.HasFlag(SettingsWait.NextScene) != (otherLanguage >= 0)) Fail("the language notice does not follow the imported language");
+        if (otherLanguage >= 0 && (GameOptions.PendingLanguage != otherLanguage || GameOptions.Current.LanguageOption.LanguageIndex != otherLanguage))
+            Fail("the imported language does not wait for the next scene");
         if (GameOptions.Current.SoundOption.MainSoundStep != 3)
             Fail($"GameOption.xml MainSoundStep not restored ({GameOptions.Current.SoundOption.MainSoundStep})");
         if (!KeyTable.Game.TryGetBinding(kbKey, out var kbRestored) || kbRestored.Code != kbAction)
@@ -336,6 +353,8 @@ public partial class SettingsBackupDriver : Node
         if (File.Exists(exportZip)) File.Delete(exportZip);
         hud.QueueFree();
         await Frames(5);
+        if (otherLanguage >= 0 && (!GameOptions.ApplyPendingLanguage() || GameOptions.Language != otherLanguage))
+            Fail("the imported language is not used from the next scene on");
         Done(null);
     }
 

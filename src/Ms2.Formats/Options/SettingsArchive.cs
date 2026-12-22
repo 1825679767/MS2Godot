@@ -64,7 +64,11 @@ public sealed record SettingsImportResult(
     IReadOnlyList<string> RestoredAccountFiles,
     IReadOnlyList<string> RestoredCharacterFiles,
     ulong? TargetAccountId,
-    ulong? TargetCharacterId);
+    ulong? TargetCharacterId)
+{
+    /// <summary>What the imported settings still wait for; set by the game after it put the others in force.</summary>
+    public SettingsWait Waits { get; init; }
+}
 
 /// <summary>
 /// Pure-C# settings export and import (no Godot dependency): bundles sanitized <c>settings.cfg</c> (without
