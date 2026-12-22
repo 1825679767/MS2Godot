@@ -30,11 +30,12 @@ public sealed class GameOptionLocale
         return index < 0 || index >= Rows.Count ? null : Rows[index];
     }
 
-    /// <summary>GetLanguageId @0x140651920 (localepath.cpp:445): language code to enum, 0 for an unknown code. The client
-    /// compares "FR)" for FR, so FR maps to 0.</summary>
+    /// <summary>GetLanguageId @0x140651920 (localepath.cpp:445): language code to enum, 0 for an unknown code.
+    /// DELIBERATE DEPARTURE: the client compares "FR)" (:451), so its option rows give French the index of Korean, and picking
+    /// French picks Korean; here FR is 4, as in SetLanguageByCode.</summary>
     public static int GetLanguageId(string code) => code.ToUpperInvariant() switch
     {
-        "KR" => 0, "JP" => 1, "EN" => 2, "CN" => 3, "FR)" => 4, "DE" => 5, "PT" => 6, "ES" => 7, _ => 0,
+        "KR" => 0, "JP" => 1, "EN" => 2, "CN" => 3, "FR" => 4, "DE" => 5, "PT" => 6, "ES" => 7, _ => 0,
     };
 
     /// <summary>GetLanguageFromLangId @0x1406518d0 (localepath.cpp:433): the NA region's pick from the Windows UI language id.
