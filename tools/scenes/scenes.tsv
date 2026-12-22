@@ -71,3 +71,4 @@ pad_rebind_hold	-		--options-file @OPTS@
 shadow_option	-		--options-file @OPTS@
 wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
+update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
