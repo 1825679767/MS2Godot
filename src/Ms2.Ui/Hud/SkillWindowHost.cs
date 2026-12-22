@@ -34,6 +34,12 @@ public sealed class SkillWindowHost : NativeWindowHost
         controller.Native = Window;
     }
 
+    /// <summary>Without the window the controller is as after its movie's unload: what it still sends the released host does nothing.</summary>
+    public override void Release()
+    {
+        if (controller.Native == Window) controller.Native = null;
+    }
+
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes =>
         (SkillWindow.Width, SkillWindow.Height, SkillWindow.BarWidth, SkillWindow.BarHeight);
 
