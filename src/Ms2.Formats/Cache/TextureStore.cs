@@ -8,8 +8,8 @@ namespace Ms2.Formats.Cache;
 /// <summary>
 /// Textures converted for a device that cannot show the client's block-compressed ones, one file each, made once per
 /// install. A file is named by the hash of the texture file's own bytes, so it can never be another version's and equal
-/// files in several archives share one. The folder stays under a size limit: past it the files least recently used go
-/// first (a file used again gets a new time once a day). A file that is missing or damaged reads as null and is converted again.
+/// files in several archives share one. The folder stays under a size limit, checked at the start and as files are
+/// written: past it the files least recently used go first (a file used again gets a new time once a day). A file that is missing or damaged reads as null and is converted again.
 /// </summary>
 public sealed class TextureStore
 {
@@ -33,6 +33,9 @@ public sealed class TextureStore
 
     readonly string dir;
     readonly long limit;
+    readonly object trimming = new();
+    /// <summary>The bytes the folder holds, as far as is known: what the last <see cref="Trim"/> left and what was written since.</summary>
+    long held;
 
     public TextureStore(string dir, long limit)
     {
@@ -79,7 +82,8 @@ public sealed class TextureStore
         return t;
     }
 
-    /// <summary>Writes the converted texture of <paramref name="key"/> (any thread); throws as a file write does.</summary>
+    /// <summary>Writes the converted texture of <paramref name="key"/> (any thread) and trims the folder when that takes it past
+    /// its limit; throws as a file write does.</summary>
     public void Write(string key, in Texture t)
     {
         if (t.Bytes.Length != LengthOf(t.Width, t.Height, t.Mipmaps, t.Layout))
@@ -96,8 +100,12 @@ public sealed class TextureStore
             int n = LZ4Codec.Encode(t.Bytes, buf.AsSpan(Head), LZ4Level.L00_FAST);
             if (n < 0) throw new InvalidOperationException("LZ4 encode failed");
             CacheFile.Write(PathOf(key), Version + key, buf.AsSpan(0, Head + n));
+            Interlocked.Add(ref held, Head + n);
         }
         finally { ArrayPool<byte>.Shared.Return(buf); }
+        if (Interlocked.Read(ref held) <= limit || !Monitor.TryEnter(trimming)) return;   // another thread trims
+        try { Trim(); }
+        finally { Monitor.Exit(trimming); }
     }
 
     static Texture? Unpack(ReadOnlySpan<byte> body)
@@ -111,33 +119,55 @@ public sealed class TextureStore
     }
 
     /// <summary>
-    /// Removes the unfinished files of processes that are gone and, when the folder is over its limit, the files least
+    /// Removes the unfinished files of processes that are gone (or older than <see cref="CacheStore.TmpMaxAge"/>) and, when the folder is over its limit, the files least
     /// recently used until it is at nine tenths of it; the bytes removed.
     /// </summary>
     public long Trim()
     {
+        lock (trimming)
+        {
+            Interlocked.Exchange(ref held, 0);
+            long removed = Trim(out long left);
+            // files that cannot be removed do not make every later write look through the folder again
+            Interlocked.Add(ref held, Math.Min(left, limit / 10 * 9));
+            return removed;
+        }
+    }
+
+    static readonly EnumerationOptions all = new() { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+
+    long Trim(out long total)
+    {
+        total = 0;
         if (!Directory.Exists(dir)) return 0;
         var files = new List<FileInfo>();
-        long total = 0, removed = 0;
-        foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories))
+        long removed = 0;
+        foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", all))
         {
             int tmp = f.Name.IndexOf(CacheFile.TmpMark, StringComparison.Ordinal);
             if (tmp >= 0)
             {
-                if (CacheFile.TmpPid(f.Name.AsSpan(tmp + CacheFile.TmpMark.Length), out int pid) && !CacheStore.Running(pid)) removed += Delete(f);
+                if (CacheFile.TmpPid(f.Name.AsSpan(tmp + CacheFile.TmpMark.Length), out int pid) && CacheStore.Leftover(f.FullName, pid)) removed += Delete(f);
             }
-            else if (f.Extension == Extension) { files.Add(f); total += f.Length; }
+            else if (f.Extension == Extension && SizeOf(f) is var n and > 0) { files.Add(f); total += n; }
         }
         if (total <= limit) return removed;
         files.Sort((a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
         foreach (var f in files)
         {
             if (total <= limit / 10 * 9) break;
-            long n = Delete(f);
-            total -= n;
-            removed += n;
+            long gone = Delete(f);
+            total -= gone;
+            removed += gone;
         }
         return removed;
+    }
+
+    /// <summary>The file's length, 0 when it is gone by now (another copy of the game trims the same folder).</summary>
+    static long SizeOf(FileInfo f)
+    {
+        try { return f.Length; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 
     static long Delete(FileInfo f)

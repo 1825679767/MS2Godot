@@ -98,5 +98,26 @@ public class TextureStoreTests
         File.WriteAllBytes(mine, new byte[7]);
         Assert.That(store.Trim(), Is.EqualTo(7));
         Assert.That((File.Exists(gone), File.Exists(mine), store.Read(key) != null), Is.EqualTo((false, true, true)));
+
+        // a process id is used again: after a day the unfinished file is nobody's, whoever has the id now
+        File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddDays(-2));
+        Assert.That(store.Trim(), Is.EqualTo(7));
+        Assert.That((File.Exists(mine), store.Read(key) != null), Is.EqualTo((false, true)));
+    }
+
+    /// <summary>One long session stays under the limit too, not only the next start; several threads write at once.</summary>
+    [Test]
+    public void WritesKeepTheFolderUnderItsLimit()
+    {
+        long one = TextureStore.LengthOf(64, 64, false, TextureStore.Layout.Etc2Rgba8), limit = one * 20;
+        var store = new TextureStore(dir, limit);
+        store.Trim();
+        Parallel.For(0, 100, new ParallelOptions { MaxDegreeOfParallelism = 4 },
+            i => store.Write(TextureStore.KeyOf(new[] { (byte)i }), Make(64, 64, false, TextureStore.Layout.Etc2Rgba8, i)));
+        long held = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+        // a write that ends while another thread trims is counted for the next one
+        Assert.That(held, Is.InRange(limit / 2, limit + 4 * (one + 200)));
+        store.Write(TextureStore.KeyOf(new byte[] { 200, 1 }), Make(64, 64, false, TextureStore.Layout.Etc2Rgba8, 7));
+        Assert.That(store.Read(TextureStore.KeyOf(new byte[] { 200, 1 })), Is.Not.Null, "the newest stays");
     }
 }
