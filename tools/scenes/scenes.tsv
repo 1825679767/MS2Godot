@@ -64,3 +64,9 @@ language_pick	-	NO_LOAD_ERRORS=1	--options-file @OPTS@ ;; --options-file @OPTS@ 
 language_tables	-	NO_LOAD_ERRORS=1	--options-file @OPTS@
 window_compare	-		--rounds 1 --heavy 1	
 cut_scene_movie_subtitle	-		--movie=common/KiliansTruth.usm ;; --movie=common/Customize_Intro.usm
+display_keep	-		--options-file @OPTS@
+no_sequence_motion	-		--options-file @OPTS@
+pad_radial	-		--options-file @OPTS@
+pad_rebind_hold	-		--options-file @OPTS@
+shadow_option	-		--options-file @OPTS@
+wheel_key	-		--options-file @OPTS@
