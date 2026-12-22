@@ -132,22 +132,20 @@ public class DragBarCensusTests
         int movies = 0, withBar = 0, withSelf = 0;
         var barName = new System.Text.RegularExpressions.Regex("^m_(?!setup)\\w*dragBar$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var cache = new Dictionary<string, SwfMovie>();
+        var unread = new UnreadFiles();
         SwfMovie Full(string k)   // an import is a library movie; the layout needs its full parse
         {
             if (cache.TryGetValue(k, out var hit)) return hit;
-            SwfMovie lib = null;
-            try { if (packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e) lib = SwfMovie.Parse(packs.Read("Resource/Gfx", e)); }
-            catch (FormatException) { }   // a pack-reader limitation
-            return cache[k] = lib;
+            return cache[k] = packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e
+                ? unread.Read(k, () => SwfMovie.Parse(packs.Read("Resource/Gfx", e))) : null;
         }
         var placed = new System.Text.RegularExpressions.Regex("\"name\":\\s*\"m_(?!setup)\\w*dragBar\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         foreach (var e in packs.List("Resource/Gfx").Where(e => e.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase)))
         {
             var name = Path.GetFileNameWithoutExtension(e);
             if (!name.StartsWith("ui", StringComparison.OrdinalIgnoreCase)) continue;
-            SwfMovie m;
-            try { m = SwfMovie.Parse(packs.Read("Resource/Gfx", e)); }
-            catch (FormatException) { continue; }
+            var m = unread.Read(name, () => SwfMovie.Parse(packs.Read("Resource/Gfx", e)));
+            if (m == null) continue;
             movies++;
             // the bar: the movie's own ABC names an m_*dragBar member, or the laid out movie (imported library symbols included) has a
             // child placed under that name (the dialogs that have no member for it)
@@ -180,6 +178,7 @@ public class DragBarCensusTests
         Assert.That(derived, Is.Not.Empty, $"movies with an unbound drag bar ({movies} ui movies, {withBar} with a bar, {withSelf} binding it in AS3)");
         TestContext.Out.WriteLine($"{movies} ui movies, {withBar} with a bar, {withSelf} binding it in AS3, unbound: {string.Join(", ", derived)}");
         var missing = derived.Where(n => !tested.Contains(Key(n)) && !TestedElsewhere.Keys.Contains(Key(n)) && !NotBound.Keys.Select(Key).Contains(Key(n))).ToList();
+        unread.Check();
         Assert.That(missing, Is.Empty, "movies with a drag bar and no AS3 setupDragBar call that no test drags and no allow-list entry (NotBound, TestedElsewhere) names");
     }
 

@@ -50,8 +50,7 @@ public class ItemKfmSelfBoneIdleSweepTests
                 if (kfm?.ByName("Idle_A") is { } s)
                 {
                     string kfEntry = entry[..(entry.LastIndexOf('/') + 1)] + Path.GetFileName(s.KfPath.Replace('\\', '/')).ToLowerInvariant();
-                    try { idle = packs.Exists(archive, kfEntry) ? KfAnimation.Read(spec, packs.Read(archive, kfEntry), s.Name) : null; }
-                    catch (Exception) { }    // an unreadable kf plays nothing
+                    if (packs.Exists(archive, kfEntry)) idle = items.Unread.Read(kfEntry, () => KfAnimation.Read(spec, packs.Read(archive, kfEntry), s.Name));
                 }
                 idles[kfmName] = idle;
             }
@@ -76,6 +75,7 @@ public class ItemKfmSelfBoneIdleSweepTests
             $"{onWeapons} of them on weapons; on a moved attach node: {moved.Count}" +
             (moved.Count > 0 ? ": " + string.Join(" | ", moved.Take(12)) : "") +
             (keyed.Count > 0 ? "; keyed: " + string.Join(" | ", keyed.Take(12)) : ""));
+        items.Unread.Check();
         Assert.That(withIdle, Is.GreaterThan(0), "worn kfm models with self bones play an Idle_A");
         Assert.That(keyed, Is.Not.Empty, "worn Idle_A clips key self nodes (11300558's Bip01 Head, 11050025's Point01)");
         Assert.That(moved, Is.Empty, "a keyed self node whose attach node a dummy or a body mesh moves: its clip needs placing");

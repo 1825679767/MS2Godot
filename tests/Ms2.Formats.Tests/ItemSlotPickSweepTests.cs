@@ -30,13 +30,12 @@ public class ItemSlotPickSweepTests
         using var packs = new PackSet(DataSets.Dir());
         var sets = new Dictionary<string, List<string>>();
         var bad = new List<string>();
+        var unread = new UnreadFiles();
         int n = 0, unnamed = 0;
         for (int prefix = 100; prefix < 1000; prefix++)
         {
             string xmlEntry = $"itemmodel/{prefix}.xml";
-            XDocument x = null;
-            try { x = packs.Exists("Xml", xmlEntry) ? PackXml.Parse(packs.Read("Xml", xmlEntry)) : PerFileTable.ItemModels(packs, prefix); }
-            catch (System.Xml.XmlException) { }
+            var x = unread.Read(xmlEntry, () => packs.Exists("Xml", xmlEntry) ? PackXml.Parse(packs.Read("Xml", xmlEntry)) : PerFileTable.ItemModels(packs, prefix));
             foreach (var im in x?.Descendants("ItemModel") ?? Enumerable.Empty<XElement>())
             {
                 n++;
@@ -57,6 +56,7 @@ public class ItemSlotPickSweepTests
         TestContext.Progress.WriteLine($"{DataSets.Var}: {n} item models, {unnamed} with an unnamed group");
         foreach (var (k, l) in sets.OrderByDescending(p => p.Value.Count))
             TestContext.Progress.WriteLine($"  {k}: {l.Count} [{string.Join(",", l.Take(6))}]");
+        unread.Check();
         Assert.That(n, Is.GreaterThan(0));
         Assert.That(sets, Is.Not.Empty, "the data has multi-slot models (CL+PA overalls, RH+LH weapons)");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));

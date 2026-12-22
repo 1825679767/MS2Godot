@@ -157,6 +157,7 @@ public class GuideConditionReadSweepTests
         var typeReads = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
         var readCount = new SortedDictionary<string, int[]>();
         var unknown = new List<string>();
+        var threw = new UnreadFiles();   // a condition that throws makes no read after it
         int[] total = new int[sets.Count], stubbed = new int[sets.Count];
         for (int si = 0; si < sets.Count; si++)
         {
@@ -175,7 +176,7 @@ public class GuideConditionReadSweepTests
                 for (int p = 0; p < 2; p++)
                 {
                     var w = new RecordingWorld(p == 1);
-                    try { c.Check(new GuideManager(w)); } catch (Exception) { }
+                    try { c.Check(new GuideManager(w)); } catch (Exception x) { threw.Add(type, x); }
                     reads.UnionWith(w.Reads);
                     c.Reset();
                 }
@@ -207,6 +208,7 @@ public class GuideConditionReadSweepTests
         Assert.Multiple(() =>
         {
             Assert.That(unknown, Is.Empty, "condition types the client's registry has but GuideCondition.Create does not");
+            threw.Check();
             Assert.That(readCount.Keys.Where(r => !gives.Contains(r) && !StillOpen.ContainsKey(r)), Is.Empty,
                 "reads the game files make that the live world does not give and StillOpen does not list");
             Assert.That(StillOpen.Keys.Where(gives.Contains), Is.Empty, "StillOpen lists a read the live world now gives");

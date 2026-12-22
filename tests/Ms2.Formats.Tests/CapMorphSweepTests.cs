@@ -57,8 +57,7 @@ public class CapMorphSweepTests
                     assets++;
                     if (!nifs.TryGetValue(e, out var nif))
                     {
-                        try { nif = NifFile.Load(spec, packs.Read(ItemArchive, e)); } catch (Exception) { nif = null; }
-                        nifs[e] = nif;
+                        nifs[e] = nif = items.Unread.Read(e, () => NifFile.Load(spec, packs.Read(ItemArchive, e)));
                     }
                     if (nif == null) continue;
                     var B = nif.Blocks;
@@ -97,8 +96,7 @@ public class CapMorphSweepTests
                         for (int t = 1; t < ips.Length; t++)
                             if (ips[t] >= 0 && B[(int)ips[t]].IntOr("Data", -1) >= 0)
                                 bad.Add($"{what}: target {t} has keyed weights [{kinds}], ModelMesh.CapMorph is not kept for it");
-                        ModelData md = null;
-                        try { md = ModelData.Load(nif); } catch (Exception) { }
+                        var md = items.Unread.Read(e, () => ModelData.Load(nif));
                         if (md?.Meshes.FirstOrDefault(m => m.Block == i) is not { CapMorph: { } cm })
                             bad.Add($"{what}: ModelData.Load keeps no CapMorph for block {i}");
                         else if (cm.Base == null || cm.Deltas.Length != mod.IntOr("Num Targets", 0) - 1)
@@ -108,6 +106,7 @@ public class CapMorphSweepTests
             }
         TestContext.Progress.WriteLine($"{DataSets.Var}: {caps} cap models, {assets} assets, {named} \"Editable Mesh\" nodes, {morphed} with a morph");
         foreach (var l in found) TestContext.Progress.WriteLine("  " + l);
+        items.Unread.Check();
         Assert.That(caps, Is.GreaterThan(0));
         Assert.That(found, Is.Not.Empty, "the data has a cap with an \"Editable Mesh\" morph (11300050, the junior evil horn)");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));

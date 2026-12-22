@@ -56,20 +56,21 @@ public class EffectAttachSweepTests
         int xmls = 0, swooshes = 0, swooshOnBody = 0, swooshOnPart = 0, swooshOnNeither = 0;
         var swooshPartOn = new Dictionary<string, int>(StringComparer.Ordinal);
         var nifNodes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var unread = new UnreadFiles();
         HashSet<string> NodesOf(string nif)
         {
             string entry = nif.Replace('\\', '/').ToLowerInvariant();
             if (nifNodes.TryGetValue(entry, out var set)) return set;
             set = new HashSet<string>(StringComparer.Ordinal);
             if (packs.Exists(effectArchive, entry))
-                try { foreach (var b in ModelData.Load(NifFile.Load(spec, packs.Read(effectArchive, entry))).Bones) set.Add(b.FileName ?? b.Name); }
-                catch (Exception) { }    // an unreadable nif names no node
+                foreach (var b in unread.Read(entry, () => ModelData.Load(NifFile.Load(spec, packs.Read(effectArchive, entry))))?.Bones ?? new())
+                    set.Add(b.FileName ?? b.Name);
             return nifNodes[entry] = set;
         }
         foreach (var entry in packs.List("Xml").Where(e => e.StartsWith("effect/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(e => e, StringComparer.Ordinal))
         {
-            List<EffectPart> list;
-            try { list = EffectTable.Parse(PackXml.Parse(packs.Read("Xml", entry))); } catch { continue; }
+            var list = unread.Read(entry, () => EffectTable.Parse(PackXml.Parse(packs.Read("Xml", entry))));
+            if (list == null) continue;
             xmls++;
             foreach (var p in list)
             {
@@ -186,6 +187,9 @@ public class EffectAttachSweepTests
             .Select(g => $"{(g.Key.ApplyWorldTransform ? "world" : "plain")}{(g.Key.ApplyLocalScale ? " local scale" : "")} {g.Count()}");
         TestContext.Out.WriteLine($"{DataSets.Var}: npc rows with a model {npcRows.Count}, scaled {scaled.Count}; their dummies: {string.Join(", ", modes)}");
 
+        unread.Check();
+        items.Unread.Check();
+
         // the data, held here: every type 2 part finds its node on every item whose idle effect it is; the weapons without a
         // Point01 node (a type 3 / 4 part makes none on them) are the shields (left hand, 141xxxxx) and GMS2's throwing knife
         // model 13400000
@@ -222,6 +226,9 @@ public class EffectAttachSweepTests
         readonly Dictionary<int, Dictionary<int, XElement>> models = new();
         readonly Dictionary<string, ModelData> nifs = new(StringComparer.Ordinal);
 
+        /// <summary>The item data, kfms and nifs that could not be read: a sweep checks it at its end.</summary>
+        public readonly UnreadFiles Unread = new();
+
         public ItemModels(PackSet packs, NifSpec spec) { this.packs = packs; this.spec = spec; }
 
         /// <summary>item id -> its characterIdle effect, as an Xml pack entry (effect/....xml); fills the preset redirects.</summary>
@@ -230,8 +237,8 @@ public class EffectAttachSweepTests
             var idle = new Dictionary<int, string>();
             foreach (var entry in packs.List("Xml").Where(e => (e.StartsWith("itemdata/", StringComparison.Ordinal) || e.StartsWith("item/", StringComparison.Ordinal)) && e.EndsWith(".xml", StringComparison.Ordinal)))
             {
-                XDocument x;
-                try { x = PackXml.Parse(packs.Read("Xml", entry)); } catch (System.Xml.XmlException) { continue; }
+                var x = Unread.Read(entry, () => PackXml.Parse(packs.Read("Xml", entry)));
+                if (x == null) continue;
                 bool perFile = entry.StartsWith("item/", StringComparison.Ordinal);
                 var rows = perFile ? new[] { x.Root } : x.Root?.Elements("item") ?? Enumerable.Empty<XElement>();
                 foreach (var e in rows)
@@ -264,7 +271,7 @@ public class EffectAttachSweepTests
 
         /// <summary>The Item pack entry of a nif asset, or of a kfm asset's nif (its name is not a .nif: the kfm of that name in
         /// the Item pack, whose nif sits beside it, as EquipApplier.AttachKfm reads it); null when the kfm is missing or
-        /// unreadable.</summary>
+        /// unreadable (then it is in <see cref="Unread"/>).</summary>
         public string Entry(string asset)
         {
             const string prefix = "Data/Resource/Model/Item/";
@@ -274,8 +281,8 @@ public class EffectAttachSweepTests
             string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
             string kfmEntry = kfmName.Length > 0 ? packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm") : null;
             if (kfmEntry == null) return null;
-            try { return kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant(); }
-            catch (Exception) { return null; }    // an unreadable kfm has no model
+            return Unread.Read(kfmEntry, () => kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)]
+                + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant());
         }
 
         /// <summary>The loaded model of <see cref="Entry"/>, or null.</summary>
@@ -285,7 +292,7 @@ public class EffectAttachSweepTests
             if (nifs.TryGetValue(entry, out var md)) return md;
             md = null;
             if (packs.Exists(ItemArchive, entry))
-                try { md = ModelData.Load(NifFile.Load(spec, packs.Read(ItemArchive, entry))); } catch (Exception) { }    // an unreadable nif has no node
+                md = Unread.Read(entry, () => ModelData.Load(NifFile.Load(spec, packs.Read(ItemArchive, entry))));
             return nifs[entry] = md;
         }
 

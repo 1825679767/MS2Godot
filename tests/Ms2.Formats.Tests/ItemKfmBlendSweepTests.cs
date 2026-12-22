@@ -55,6 +55,7 @@ public class ItemKfmBlendSweepTests
             $"default nonsync: {string.Join(", ", defaults.Select(kv => $"{kv.Key} x{kv.Value}"))}");
         TestContext.Out.WriteLine($"{DataSets.Var}: sequence pairs by transition: {string.Join(", ", byType.Select(kv => $"{kv.Key} {kv.Value}"))}");
         TestContext.Out.WriteLine($"{DataSets.Var}: {firstBlend.Count} kfm files with a BLEND; first: {string.Join(" | ", firstBlend.Values.Take(8))}");
+        items.Unread.Check();
         Assert.That(seen.Count(kv => kv.Value != null), Is.GreaterThan(0), "items wear kfm models (capes, weapons)");
         Assert.That(byType.GetValueOrDefault("Blend"), Is.GreaterThan(0), "worn kfm models change sequences with a BLEND (11300136: Idle_A to Attack_Idle_A)");
     }

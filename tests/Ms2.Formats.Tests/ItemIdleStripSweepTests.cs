@@ -76,6 +76,7 @@ public class ItemIdleStripSweepTests
             }
         TestContext.Progress.WriteLine($"{DataSets.Var}: {swooshes} swoosh parts ({slot0} in slot 0), {chaos} chaoslight parts, " +
             $"{wearers.Count} items; trail nodes on the item model {onModel}, on a hung nif part {onPart}");
+        items.Unread.Check();
         Assert.That(swooshes, Is.GreaterThan(0), "the data has item idle swooshes (the seahorse hat, the khanjar daggers)");
         Assert.That(chaos, Is.GreaterThan(0), "the data has item idle chaoslights (the guide weapons)");
         Assert.That(missing, Is.Empty, string.Join("\n", missing.Take(20)));

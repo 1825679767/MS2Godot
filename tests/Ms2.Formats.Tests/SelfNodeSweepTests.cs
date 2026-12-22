@@ -92,6 +92,7 @@ public class SelfNodeSweepTests
         var want = new SortedSet<string>((gms2 ? DrawNothingGms2 : DrawNothing).Keys, StringComparer.Ordinal);
         TestContext.Progress.WriteLine($"{DataSets.Var}: {assets} nif assets ({meshless} with no mesh, {whole} draw the whole file), {dropping} leave {dropped} meshes out, " +
             $"{kept} meshes drawn; {files.Count} item files, {nothing.Count} draw nothing: {string.Join(", ", nothing)}");
+        items.Unread.Check();
         Assert.That(assets, Is.GreaterThan(5000));
         Assert.That(dropping, Is.GreaterThan(1000), "dresses and suits name one nif from several slots, each slot draws its own meshes");
         Assert.That(twice, Is.Empty, string.Join("\n", twice.Take(20)));
@@ -157,6 +158,7 @@ public class SelfNodeSweepTests
                 }
             }
         TestContext.Out.WriteLine($"{DataSets.Var}: {named} effect node names; {onNode} are an empty node in a nif asset's self nodes ({withControllers} in a nif with controllers), {outside} a node outside them; moved {moved.Count}");
+        items.Unread.Check();
         Assert.That(onNode, Is.GreaterThan(0), "item effects hang on nif nodes (the caps' CP nodes)");
         Assert.That(moved, Is.Empty, string.Join("\n", moved.Take(20)));
     }
@@ -208,6 +210,7 @@ public class SelfNodeSweepTests
         TestContext.Out.WriteLine($"{DataSets.Var}: own-skeleton root assets by slot: {string.Join(", ", bySlot.Select(kv => $"{kv.Key} {kv.Value}"))}");
         TestContext.Out.WriteLine($"{DataSets.Var}: kfm weapon assets by target -> attach node: {string.Join(", ", kfmTargets.Select(kv => $"{kv.Key} {kv.Value} (first {kfmFirst[kv.Key]})"))}");
         foreach (var w in weapons) TestContext.Out.WriteLine($"{DataSets.Var}: weapon {w}");
+        items.Unread.Check();
         Assert.That(bySlot.Values.Sum(), Is.GreaterThan(0), "caps keep their own skeleton (the bunny ears)");
         Assert.That(weapons, Is.EquivalentTo(DataSets.Var == "MS2_GMS2_DATA" ? OwnWeaponsGms2 : OwnWeapons));
     }

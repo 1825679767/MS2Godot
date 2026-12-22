@@ -95,6 +95,7 @@ public class OwnMoveSpeedTests {
         var run = new SortedDictionary<long, List<float>>();
         var swim = new SortedDictionary<long, List<float>>();
         int files = 0;
+        var unread = new UnreadFiles();
         foreach (var path in Directory.GetFiles(dir, "*.msb").OrderBy(p => p)) {
             var f = MsbFile.Read(path);
             if (set == "kms2" && f.Build < 2520) continue;
@@ -106,12 +107,12 @@ public class OwnMoveSpeedTests {
                     try {
                         var st = PlayerStat.Read(new ByteReader(p.Data));
                         if (st.Values.TryGetValue(PcStat.MovementSpeed, out var v)) stat = v[2];
-                    } catch { }
+                    } catch (Exception e) { unread.Add($"{Path.GetFileName(path)} stat", e); }
                     continue;
                 }
                 if (p.Opcode != 0x12) continue;
                 UserSyncOut u;
-                try { u = UserSyncOut.Read(new ByteReader(p.Data), profile); } catch { continue; }
+                try { u = UserSyncOut.Read(new ByteReader(p.Data), profile); } catch (Exception e) { unread.Add($"{Path.GetFileName(path)} user sync", e); continue; }
                 foreach (var (rec, tick) in u.Records) {
                     if (stat > 0 && prev is { } q && rec.State == last && tick > q.Tick && tick - q.Tick <= 1000
                         && rec.State is RemotePcStates.StateWalk or RemotePcStates.StateSwim) {
@@ -131,6 +132,7 @@ public class OwnMoveSpeedTests {
         TestContext.Out.WriteLine($"{set}: {files} session logs; run {Line(run)}");
         TestContext.Out.WriteLine($"{set}: swim {Line(swim)}");
         Assert.That(files, Is.GreaterThan(0));
+        unread.Check();
         // every movement speed with 100+ run steps: the median run step is StateWalk's run speed (350) times CalcMsiR of the stat,
         // the 1.7 clip included (GMS2 stats 250 and 400)
         int checkedRows = 0;

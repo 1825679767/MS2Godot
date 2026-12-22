@@ -265,6 +265,7 @@ public class NightGlowTests
         var flats = new FlatLibrary(packs);
         var idx = AssetIndex.For(packs);
         var models = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);   // map model entry -> gives a glow light
+        var unread = new UnreadFiles();
         foreach (var (name, field) in new[] { ("Tria", 2000001), ("Ellinia", 2000023), ("Kerning", 2000100) })
         {
             var xblock = FieldData.Document(packs).Root!.Elements("fieldData").Select(e => FieldData.FromEntry(packs, e)).Single(f => f?.Id == field).XBlock;
@@ -278,15 +279,8 @@ public class NightGlowTests
                 if (NightGlow.LampModel(a, en)) { lamps++; continue; }
                 if (!models.TryGetValue(en, out bool gives))
                 {
-                    gives = false;
-                    try
-                    {
-                        foreach (var m in ModelData.Load(NifFile.Load(spec, packs.Read(a, en))).Meshes)
-                            if (NightGlow.LightTexture(m) is var (tex, alpha) && Texels(packs, tex, alpha) is { } lit && NightLamps.Glows(lit))
-                                gives = true;
-                    }
-                    catch (Exception) { }
-                    models[en] = gives;
+                    gives = models[en] = unread.Read(en, () => ModelData.Load(NifFile.Load(spec, packs.Read(a, en))).Meshes.Any(m =>
+                        NightGlow.LightTexture(m) is var (tex, alpha) && Texels(packs, tex, alpha) is { } lit && NightLamps.Glows(lit)));
                 }
                 if (!gives) continue;
                 glows++;
@@ -295,6 +289,7 @@ public class NightGlowTests
             TestContext.Progress.WriteLine($"{DataSets.Var} {name}: {lamps} lamps, {glows} glowing objects ({kinds} models)");
             Assert.That(glows, Is.GreaterThan(5), name);
         }
+        unread.Check();
         bool Gives(string file) => models.Single(m => Path.GetFileName(m.Key).Equals(file, StringComparison.OrdinalIgnoreCase)).Value;
         Assert.That(Gives("co_fi_struc_station_a01.nif"), Is.True, "the taxi station's sign");
         Assert.That(Gives("el_fi_prop_woodbox_b01.nif") && Gives("el_fi_prop_chimney_a01.nif") && Gives("el_fi_prop_gem_a01.nif"), Is.True);
@@ -312,6 +307,7 @@ public class NightGlowTests
         var flats = new FlatLibrary(packs);
         var idx = AssetIndex.For(packs);
         var placed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var unread = new UnreadFiles();
         foreach (var x in FieldData.Document(packs).Root!.Elements("fieldData"))
         {
             var fd = FieldData.FromEntry(packs, x);
@@ -336,9 +332,8 @@ public class NightGlowTests
         var forms = new Dictionary<string, NightGlowForm[]>();
         foreach (var en in placed.Keys)
         {
-            ModelData md;
-            try { md = ModelData.Load(NifFile.Load(spec, packs.Read(NightGlow.Archive, en))); }
-            catch (Exception) { continue; }
+            var md = unread.Read(en, () => ModelData.Load(NifFile.Load(spec, packs.Read(NightGlow.Archive, en))));
+            if (md == null) continue;
             var f = NightGlow.Forms(NightGlow.Archive, en, md.Meshes);
             forms[en] = f;
             models[en] = f.Contains(NightGlowForm.Whole) ? NightGlowForm.Whole : f.Contains(NightGlowForm.Bright) ? NightGlowForm.Bright : NightGlowForm.None;
@@ -348,6 +343,7 @@ public class NightGlowTests
             + $"painted {Count(NightGlowForm.Bright)}; self-lit {Count(NightGlowForm.None)}; painted: "
             + string.Join(", ", models.Where(m => m.Value == NightGlowForm.Bright).OrderByDescending(m => placed[m.Key]).Select(m => $"{Path.GetFileNameWithoutExtension(m.Key)} {placed[m.Key]}")));
 
+        unread.Check();
         string kerning = forms.Keys.Single(k => Path.GetFileName(k).Equals("ke_fi_prop_light_a01.nif", StringComparison.OrdinalIgnoreCase));
         Assert.That(forms[kerning].Count(f => f == NightGlowForm.Whole), Is.EqualTo(1));
         Assert.That(forms[kerning].Count(f => f == NightGlowForm.Bright), Is.Zero);

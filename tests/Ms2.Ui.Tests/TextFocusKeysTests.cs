@@ -134,6 +134,7 @@ public class TextFocusKeysTests
         int movies = 0, fields = 0, exempt = 0, refused = 0, offStageFields = 0, lateFields = 0;
         var bad = new List<string>();
         var names = new List<string>();
+        var threw = new UnreadFiles();
         foreach (var key in packs.List("Resource/Gfx").Where(n => n.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase))
                      .Select(n => Path.GetFileNameWithoutExtension(n)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -146,7 +147,7 @@ public class TextFocusKeysTests
                 if (!p.Start()) continue;
                 for (int i = 0; i < 10; i++) p.Tick();
             }
-            catch (Exception) { continue; }
+            catch (Exception e) { threw.Add(key, e); continue; }
             var inputs = new List<AsTextField>();
             void Walk(AsDisplayObject o)
             {
@@ -156,7 +157,7 @@ public class TextFocusKeysTests
             Walk(p.Stage);
             // fields a movie makes after its start (a timer, a load that finishes later): a second read after more ticks
             int atStart = inputs.Count;
-            try { for (int i = 0; i < 110; i++) p.Tick(); } catch (Exception) { }
+            try { for (int i = 0; i < 110; i++) p.Tick(); } catch (Exception e) { threw.Add(key, e); }
             Walk(p.Stage);
             lateFields += inputs.Count - atStart;
             if (inputs.Count == 0) continue;
@@ -186,5 +187,6 @@ public class TextFocusKeysTests
         TestContext.Out.WriteLine(string.Join(" ", names));
         Assert.That(bad, Is.Empty);
         Assert.That(movies, Is.GreaterThan(5), "the sweep found the movies");
+        threw.Check();
     }
 }

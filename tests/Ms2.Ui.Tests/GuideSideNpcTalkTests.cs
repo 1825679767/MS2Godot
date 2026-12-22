@@ -87,6 +87,7 @@ public class GuideSideNpcTalkTests
         var typeCount = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var hookCount = new SortedDictionary<string, int>();
         var unknown = new List<string>();
+        var threw = new UnreadFiles();   // an action that throws calls no hook after it
         foreach (var e in Actions())
         {
             string type = (string)e.Attribute("type") ?? "";
@@ -95,7 +96,7 @@ public class GuideSideNpcTalkTests
             try { a = GuideAction.Create(e); }
             catch (GuideLoadException) { unknown.Add(type); continue; }
             var w = new HookWorld();
-            try { a.Start(new GuideManager(w)); } catch (Exception) { }
+            try { a.Start(new GuideManager(w)); } catch (Exception x) { threw.Add(type, x); }
             foreach (var h in w.Hooks) hookCount[h] = hookCount.GetValueOrDefault(h) + 1;
         }
         TestContext.Progress.WriteLine($"guide action entries ({DataSets.Name}): {typeCount.Values.Sum()}; "
@@ -105,6 +106,7 @@ public class GuideSideNpcTalkTests
         Assert.Multiple(() =>
         {
             Assert.That(unknown, Is.Empty, "action types GuideAction.Create does not know");
+            threw.Check();
             Assert.That(typeCount.GetValueOrDefault("SideNpcTalk"), Is.GreaterThan(0), "the data carries side NPC talks");
             Assert.That(hookCount.Keys.Where(h => !gives.Contains(h) && !StillOpen.ContainsKey(h)), Is.Empty,
                 "hooks the game files' actions call that the live world does not give and StillOpen does not list");

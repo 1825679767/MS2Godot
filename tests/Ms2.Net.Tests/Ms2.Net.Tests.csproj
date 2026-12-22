@@ -24,6 +24,7 @@
     <Compile Include="../Shared/Alloc.cs" Link="Alloc.cs" />
     <Compile Include="../Shared/OldTextKeyPasses.cs" Link="OldTextKeyPasses.cs" />
     <Compile Include="../Shared/DataSets.cs" Link="DataSets.cs" />
+    <Compile Include="../Shared/UnreadFiles.cs" Link="UnreadFiles.cs" />
     <Using Include="Ms2Godot.Tests" />
   </ItemGroup>
 </Project>

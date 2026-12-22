@@ -55,8 +55,7 @@ public class HairMorphSweepTests
                     assets++;
                     if (!nifs.TryGetValue(e, out var nif))
                     {
-                        try { nif = NifFile.Load(spec, packs.Read(ItemArchive, e)); } catch (Exception) { nif = null; }
-                        nifs[e] = nif;
+                        nifs[e] = nif = items.Unread.Read(e, () => NifFile.Load(spec, packs.Read(ItemArchive, e)));
                     }
                     if (nif == null) continue;
                     var B = nif.Blocks;
@@ -98,10 +97,7 @@ public class HairMorphSweepTests
                             if (ips[t] >= 0 && B[(int)ips[t]].IntOr("Data", -1) >= 0)
                                 bad.Add($"{what}: target {t} has keyed weights, ModelMesh.HairMorph is not kept for it");
                         if (!loaded.TryGetValue(e, out var md))
-                        {
-                            try { md = ModelData.Load(nif); } catch (Exception) { md = null; }
-                            loaded[e] = md;
-                        }
+                            loaded[e] = md = items.Unread.Read(e, () => ModelData.Load(nif));
                         if (md?.Meshes.FirstOrDefault(m => m.Block == i) is not { HairMorph: { } hm })
                             bad.Add($"{what}: ModelData.Load keeps no HairMorph for block {i}");
                         else if (hm.Base == null || hm.Deltas.Length != mod.IntOr("Num Targets", 0) - 1 || hm.Deltas.Any(d => d?.Length != hm.Base.Length))
@@ -114,6 +110,7 @@ public class HairMorphSweepTests
         TestContext.Progress.WriteLine($"{DataSets.Var}: {hairs} hair models, {assets} assets, {named} HR-named meshes; "
             + $"{models.Count} hair models with an HR morph ({scaled} take the packet scale); morph meshes by name: "
             + string.Join(", ", byName.Select(kv => $"{kv.Key} {kv.Value}")));
+        items.Unread.Check();
         Assert.That(hairs, Is.GreaterThan(0));
         Assert.That(byName.Keys, Is.EquivalentTo(new[] { "HR0:0", "HR1:1", "HR:0" }), "the data has morphs on all three names");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));

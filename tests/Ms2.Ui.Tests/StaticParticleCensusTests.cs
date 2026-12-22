@@ -32,6 +32,7 @@ public class StaticParticleCensusTests
         var flats = new FlatLibrary(packs);
         var assets = new AssetIndex(packs);
         var systems = new Dictionary<string, (string Entry, int Systems)>(StringComparer.OrdinalIgnoreCase);
+        var unread = new UnreadFiles();
         int fields = 0, statics = 0;
         // by group: trigger-drawn loaded hidden, trigger-drawn loaded shown, other shown, other hidden
         var count = new Dictionary<string, int>();
@@ -61,13 +62,12 @@ public class StaticParticleCensusTests
                     var (archive, entry) = assets.Resolve(llid);
                     int n = 0;
                     if (archive != null && entry != null)
-                        try
+                        n = unread.Read(entry, () =>
                         {
                             var nif = NifFile.Load(spec, packs.Read(archive, entry));
-                            if (nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem"))
-                                n = EffectScene.Load(nif).Systems.Count(d => d.Emitters.Count > 0);
-                        }
-                        catch (Exception) { }
+                            return nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem")
+                                ? EffectScene.Load(nif).Systems.Count(d => d.Emitters.Count > 0) : 0;
+                        });
                     systems[llid] = s = (entry, n);
                 }
                 if (s.Systems == 0) continue;
@@ -117,6 +117,7 @@ public class StaticParticleCensusTests
                                            $"models {string.Join(", ", models[g])}");
         TestContext.Progress.WriteLine($"  trigger objects by map: {string.Join(", ", perMap.Select(kv => $"{kv.Key} x{kv.Value}"))}");
         TestContext.Progress.WriteLine($"  instancings run: {run.Count}, {runCopies} copies: {string.Join(", ", run)}; not run: {notRunInstancings} instancings no trigger mesh or rope switches ({notRunEvery} every frame, {notRunCube} cube only), {notRunLone} lone or batch-of-one shown entities");
+        unread.Check();
         Assert.That(run.Any(r => r.StartsWith("02000331", StringComparison.OrdinalIgnoreCase) && r.Contains("eff_light_footprint.nif", StringComparison.OrdinalIgnoreCase)), Is.True,
                     "the footprints of 02000331 are not in a run instancing");
         Assert.That(perMap.Keys.Any(k => k.StartsWith("02000331", StringComparison.Ordinal) && k.Contains("eff_light_footprint.nif", StringComparison.OrdinalIgnoreCase)), Is.True,

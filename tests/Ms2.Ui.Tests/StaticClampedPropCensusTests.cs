@@ -26,6 +26,7 @@ public class StaticClampedPropCensusTests
         var flats = new FlatLibrary(packs);
         var assets = new AssetIndex(packs);
         var clips = new Dictionary<string, (string Entry, KfAnimation Anim)>(StringComparer.OrdinalIgnoreCase);
+        var unread = new UnreadFiles();
         int fields = 0, statics = 0, held = 0, appInit = 0;
         var maps = new SortedSet<string>();
         var models = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -46,8 +47,7 @@ public class StaticClampedPropCensusTests
                     var (archive, entry) = assets.Resolve(llid);
                     KfAnimation anim = null;
                     if (archive != null && entry != null)
-                        try { anim = KfAnimation.FromControllers(NifFile.Load(spec, packs.Read(archive, entry)), loopWhenAnyLoops: true); }
-                        catch (Exception) { }
+                        anim = unread.Read(entry, () => KfAnimation.FromControllers(NifFile.Load(spec, packs.Read(archive, entry)), loopWhenAnyLoops: true));
                     clips[llid] = c = (entry, anim);
                 }
                 if (c.Anim == null || KfCycle.Of(c.Anim.Cycle) != KfCycle.Run.Clamp) continue;
@@ -60,6 +60,7 @@ public class StaticClampedPropCensusTests
         TestContext.Progress.WriteLine($"{variable}: {fields} fields, {statics} static model entities, {held} with a clamped APP_TIME clip " +
                                        $"(held at its end) on {maps.Count} maps, {appInit} clamped with an APP_INIT controller; " +
                                        $"{models.Count} models: {string.Join(", ", models)}");
+        unread.Check();
         Assert.That(models.Any(m => m.EndsWith("eff_light_footprint.nif", StringComparison.OrdinalIgnoreCase)), Is.True,
                     "the footprint model is not among the static clamped props");
     }
