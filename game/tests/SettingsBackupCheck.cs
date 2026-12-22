@@ -303,7 +303,7 @@ public partial class SettingsBackupDriver : Node
         // 3) Export to a zip outside user:// (in shotDir parent or temp).
         string exportZip = Path.Combine(
             string.IsNullOrEmpty(shotDir) ? Path.GetTempPath() : shotDir,
-            "d_exported_settings.zip");
+            $"d_exported_settings-{System.Environment.ProcessId}.zip");   // two runs at once share the temp folder, and each deletes its own
         var exported = SettingsBackupHost.ExportNow(exportZip, AcctA, CharA);
         GD.Print($"settings-backup-check: exported files={exported.FileCount} keys={exported.KeybindCount} charFiles={exported.CharacterFileCount} to {exportZip}");
         if (exported.KeybindCount < 100) Fail($"expected >100 keybinds exported, got {exported.KeybindCount}");
