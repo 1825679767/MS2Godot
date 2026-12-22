@@ -99,6 +99,11 @@ for s in "${scenes[@]}"; do
     [ $rc = 0 ] || break
   done
   secs=$(( $(date +%s) - start ))
+  # rc 2 with a "<check>: SKIP <reason>" line: the scene cannot run in this setup (e.g. path tracing is off in the engine settings)
+  why=; [ $rc != 2 ] || why=$(grep -a -m1 -o -E ': SKIP .*' "$tmp/run-$run.out" | cut -c8-200)
+  if [ -n "$why" ]; then
+    printf 'SKIP\t%s\trc=2\t%s s\t%s\n' "$s" "$secs" "$why" | tee -a "$out/results.tsv"; continue
+  fi
   if [ $rc = 0 ]; then st=PASS; elif [ $rc = 124 ]; then st=TIMEOUT; fails=$((fails + 1)); else st=FAIL; fails=$((fails + 1)); fi
   note=
   [ $rc = 0 ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)
