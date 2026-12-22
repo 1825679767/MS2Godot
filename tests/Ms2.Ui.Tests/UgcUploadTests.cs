@@ -747,6 +747,58 @@ public class UgcUploadTests
     }
 
     [Test]
+    public void NoOpenReplacesALockedUpload()
+    {
+        // SetCurrentUpload (@0x141882450, ugcmanager_4.cpp:1263-1267) asserts while m_bLocked: every open keeps the paid upload
+        var opens = new (string Name, Action<UgcManager> Run)[]
+        {
+            ("profile", m => m.OpenProfileUpload()), ("wedding", m => m.OpenWeddingProfileUpload()),
+            ("guild mark", m => m.OpenGuildMarkUpload()), ("guild poster", m => m.OpenGuildPosterUpload("poster", 0)),
+            ("item design", m => m.OpenEquipUpload()), ("next item design", m => m.BeginUpload()),
+            ("set", m => m.SetCurrentUpload(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind })), ("clear", m => m.SetCurrentUpload(null)),
+            ("in dialog", m => m.ShowUploadInDialog(new UgcUploadCtrl { Kind = UgcManager.BlueprintKind })),
+        };
+        Assert.Multiple(() =>
+        {
+            foreach (bool accepted in new[] { false, true })
+                foreach (var (name, run) in opens)
+                {
+                    var p = new PaidUploads();
+                    int windows = 0;
+                    p.M.GuildId = () => 7;
+                    p.M.WeddingEnabled = () => true;
+                    p.M.BlueprintFeatureOn = () => true;
+                    p.M.ToggleDialog = _ => windows++;
+                    p.M.CloseDialog = _ => windows++;
+                    p.Make();
+                    if (accepted) p.Accept();
+                    var paid = p.M.Current;
+                    p.Open = false;
+                    run(p.M);
+                    Assert.That((p.M.Current == paid, windows), Is.EqualTo((true, 0)), $"{name}, accepted {accepted}");
+                    if (p.M.Current != paid) continue;
+                    if (!accepted) p.Accept();
+                    p.AnswerPosts();
+                    Assert.That(p.Money, Is.EqualTo((500, 1)), $"{name}, accepted {accepted}");
+                }
+        });
+    }
+
+    [Test]
+    public void ASecondMakeWhileTheFirstIsLockedPaysNothing()
+    {
+        var p = new PaidUploads();
+        p.Make();
+        p.M.StartUpload();
+        p.Accept();
+        p.M.StartUpload();
+        p.CloseWindow();
+        p.M.StartUpload();
+        p.AnswerPosts();
+        Assert.That(p.Money, Is.EqualTo((500, 1)));
+    }
+
+    [Test]
     public void ALogoutDropsTheRunningUploadAndItsLateAnswer()
     {
         // the connection goes with the scene: no confirm could be sent

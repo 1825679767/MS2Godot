@@ -773,15 +773,13 @@ public sealed class UgcManager
         }
         int dialog = banner.Ad == 1 ? BannerDialogId : banner.Ad == 0 ? UploadDialogId : 0;
         if (dialog == 0) return false;
-        if (DialogOpen(dialog)) return false;
+        if (Locked || DialogOpen(dialog)) return false;   // SetCurrentUpload
         if (dialog != UploadDialogId) CloseDialog?.Invoke(UploadDialogId);
         if (dialog != EquipDialogId) CloseDialog?.Invoke(EquipDialogId);
         if (dialog != BannerDialogId) CloseDialog?.Invoke(BannerDialogId);
         var ctrl = new UgcUploadCtrl { Kind = BannerKind, User = User(), Dialog = dialog };
         ctrl.Viewer = new BannerUploadViewer(this, bannerId);
-        // SetCurrentUpload (ugcmanager_4.cpp:1263-1267) asserts while m_bLocked: the open stops before the toggle
-        if (Locked) return false;
-        Current = ctrl;
+        if (!SetCurrentUpload(ctrl)) return false;
         ToggleDialog?.Invoke(dialog);
         return true;
     }
@@ -880,14 +878,13 @@ public sealed class UgcManager
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(UploadAction)) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(0x4e69);
         CloseDialog?.Invoke(0x4e70);
         var user = User();
         var ctrl = new UgcUploadCtrl { Kind = ProfileKind, User = user, Dialog = UploadDialogId };
         ctrl.Viewer = new ProfileUploadViewer(this, user);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -900,14 +897,13 @@ public sealed class UgcManager
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(UploadAction)) return;
         if (!WeddingEnabled()) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         var user = User();
         var ctrl = new UgcUploadCtrl { Kind = WeddingProfileKind, User = user, Dialog = UploadDialogId };
         ctrl.Viewer = new WeddingProfileUploadViewer(this, user);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -920,15 +916,14 @@ public sealed class UgcManager
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
         if (BlockedWithBox(GuildMarkAction)) return;
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         long guildId = GuildId();
         if (guildId == 0) return;
         var ctrl = new UgcUploadCtrl { Kind = GuildMarkKind, User = User(), Dialog = UploadDialogId };
         ctrl.Viewer = new GuildMarkUploadViewer(this, guildId);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>
@@ -939,15 +934,14 @@ public sealed class UgcManager
     public void OpenGuildPosterUpload(string name, int index)
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
-        if (DialogOpen(UploadDialogId)) return;
+        if (Locked || DialogOpen(UploadDialogId)) return;   // SetCurrentUpload
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
         long guildId = GuildId();
         if (guildId == 0) return;
         var ctrl = new UgcUploadCtrl { Kind = GuildPosterKind, User = User(), Dialog = UploadDialogId };
         ctrl.Viewer = new GuildPosterUploadViewer(this, guildId, name, index);
-        Current = ctrl;
-        ToggleDialog?.Invoke(UploadDialogId);
+        if (SetCurrentUpload(ctrl)) ToggleDialog?.Invoke(UploadDialogId);
     }
 
     /// <summary>FUN_14088db30 / FUN_14088db90 (ugccubecategorytable.cpp:477): the kinds the game server takes first (1, 2,
@@ -960,7 +954,7 @@ public sealed class UgcManager
     /// </summary>
     public bool OpenEquipUpload()
     {
-        if (DialogOpen(EquipDialogId)) return false;
+        if (Locked || DialogOpen(EquipDialogId)) return false;   // SetCurrentUpload
         CloseDialog?.Invoke(UploadDialogId);
         CloseDialog?.Invoke(0x4e70);
         return BeginUpload();
@@ -974,12 +968,20 @@ public sealed class UgcManager
     {
         if (BlockedWithBox(UploadAction)) return false;
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return false; }
-        Current = new UgcUploadCtrl { Kind = 0, Dialog = EquipDialogId, User = User() };
-        return true;
+        return SetCurrentUpload(new UgcUploadCtrl { Kind = 0, Dialog = EquipDialogId, User = User() });
     }
 
-    /// <summary>SetCurrentUpload (the blueprint dialog's own upload becomes the current one, or null clears it).</summary>
-    public void SetCurrentUpload(UgcUploadCtrl ctrl) => Current = ctrl;
+    /// <summary>
+    /// SetCurrentUpload (@0x141882450, ugcmanager_4.cpp:1263-1267): asserts "UgcManager is locked" while m_bLocked, so an
+    /// upload that is out (its price may be paid) is never replaced. The opens ask for the lock before they close another
+    /// dialog; the client's assert comes after. False: refused.
+    /// </summary>
+    public bool SetCurrentUpload(UgcUploadCtrl ctrl)
+    {
+        if (Locked) return false;
+        Current = ctrl;
+        return true;
+    }
 
     /// <summary>
     /// ShowUploadInDialog (@0x141880490): no upload gives false; mode 1 notice 0x2e7 and false; the feature 0xe9 off false;
@@ -991,11 +993,12 @@ public sealed class UgcManager
         if (ctrl == null) return false;
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return false; }
         if (!BlueprintFeatureOn()) return false;
+        if (Locked) return false;   // SetCurrentUpload
         CloseDialog?.Invoke(UploadDialogId);
         if (DialogOpen(UploadDialogId)) return false;
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
-        Current = ctrl;
+        if (!SetCurrentUpload(ctrl)) return false;
         ctrl.Dialog = UploadDialogId;
         ToggleDialog?.Invoke(UploadDialogId);
         return true;

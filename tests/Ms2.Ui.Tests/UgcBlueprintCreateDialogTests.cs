@@ -192,6 +192,34 @@ public class UgcBlueprintCreateDialogTests
     }
 
     [GameData]
+    [Test] public void ClosingTheWindowLeavesALockedUploadAloneAndDropsAnUnsentOne() {
+        // the client's UnlockUpload and SetCurrentUpload pair (ugcmanager_4.cpp:1236-1267): a locked upload is the server's
+        foreach (bool sent in new[] { true, false })
+        {
+            var r = new Rig();
+            var up = r.C.Upload;
+            r.M.SetCurrentUpload(up);
+            up.File = new UgcUploadFile();
+            if (sent) Assert.That(r.M.StartUpload(), Is.EqualTo(0));
+            r.C.Close();
+            Assert.That((r.M.Locked, r.M.Current == up), Is.EqualTo((sent, sent)), $"sent {sent}");
+        }
+    }
+
+    [GameData]
+    [Test] public void TheTermsAskForNoCubeWhileAnotherUploadIsLocked() {
+        // the creation takes its price at once, and its image could not go while the other upload is out
+        var r = new Rig();
+        var other = new UgcUploadCtrl { Kind = UgcManager.BlueprintKind, Viewer = new UgcBlueprintImageViewer(r.M), File = new UgcUploadFile() };
+        r.M.SetCurrentUpload(other);
+        Assert.That(r.M.StartUpload(), Is.EqualTo(0));
+        r.Type("My");
+        r.C.OnCreateClick();
+        r.Terms[0].Callback(0, r.Terms[0]);
+        Assert.That((r.Sent.Count, r.M.Current == other), Is.EqualTo((0, true)));
+    }
+
+    [GameData]
     [Test] public void TheCreateButtonNeedsTheNameTheIconAndTheImage() {
         var r = new Rig();
         object Enabled() { r.C.Tick(); return r.C.Host.Get(r.C.Host.Child("m_create"), "enabled"); }
