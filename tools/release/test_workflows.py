@@ -134,6 +134,10 @@ esac
         self.assertNotIn("continue-on-error", steps[check[0]])
         self.assertNotIn("if:", steps[publish[0]])    # an if: with always() would publish after a failed check
 
+    def test_the_publish_input_names_the_ci_condition(self):
+        publish = block(block(block(block(workflow("client.yml"), "on"), "workflow_dispatch", 2), "inputs", 4), "publish", 6)
+        self.assertIn("if CI passed for the commit", value(publish, "description"))
+
     def test_the_release_job_may_read_the_ci_runs(self):
         self.assertIn("actions: read", block(self.release, "permissions", 4))
 

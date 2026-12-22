@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the pre-release (off: the archives stay workflow artifacts)"
+        description: "Publish the pre-release, if CI passed for the commit (off: the archives stay workflow artifacts)"
         type: boolean
         default: false
 
