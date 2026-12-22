@@ -107,6 +107,8 @@ public partial class HudScene
         {
             case "save": closet.OnSave(); return true;
             case "puton": closet.OnPutOn(); return true;
+            case "rename": closet.OnTabMenu(); return true;
+            case "inputkey": closet.OnInputKey(); return true;
             default: return true;
         }
     }
