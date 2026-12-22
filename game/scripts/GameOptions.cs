@@ -144,13 +144,16 @@ public static class GameOptions
         bool has = u != null;
         ulong account = has ? (ulong)u.AccountId : 0, character = has ? (ulong)u.CharacterId : 0;
         if (characterDoc != null && has == loadedHas && account == loadedAccount && character == loadedCharacter) return;
-        loadedHas = has; loadedAccount = account; loadedCharacter = character;
         var f = Folders();
-        accountPath = f == null ? null : System.IO.Path.Combine(f.Value.Account, "AccountOption.xml");
-        characterPath = f == null ? null : System.IO.Path.Combine(f.Value.Character, "CharacterOption.xml");
-        accountDoc = ReadOrDefault(accountPath, "table/default/defaultaccountoption.xml");
-        bool freshCharacter = characterPath == null || !System.IO.File.Exists(characterPath);
-        characterDoc = ReadOrDefault(characterPath, "table/default/defaultcharacteroption.xml");
+        string newAccountPath = f == null ? null : System.IO.Path.Combine(f.Value.Account, "AccountOption.xml");
+        string newCharacterPath = f == null ? null : System.IO.Path.Combine(f.Value.Character, "CharacterOption.xml");
+        bool freshCharacter = newCharacterPath == null || !System.IO.File.Exists(newCharacterPath);
+        var newAccountDoc = ReadOrDefault(ref newAccountPath, "table/default/defaultaccountoption.xml");
+        var newCharacterDoc = ReadOrDefault(ref newCharacterPath, "table/default/defaultcharacteroption.xml");
+        // the ids, the paths and the documents change together: never one character's documents under another one's path
+        loadedHas = has; loadedAccount = account; loadedCharacter = character;
+        accountPath = newAccountPath; accountDoc = newAccountDoc;
+        characterPath = newCharacterPath; characterDoc = newCharacterDoc;
         accountCommunity = new GameOption.AccountCommunity();
         accountCommunity.Load(accountDoc);
         var blindList = new Ms2.Ui.BlindList
@@ -184,13 +187,26 @@ public static class GameOptions
     }
 
     /// <summary>IsOptionFileMissingOrOutdated then the user file, else the file deleted and the default read
-    /// (gameoption.cpp:1760-1768, :1788-1796).</summary>
-    static XDocument ReadOrDefault(string path, string entry)
+    /// (gameoption.cpp:1760-1768, :1788-1796). A file that is there but cannot be read is kept: the default is used and
+    /// <paramref name="path"/> becomes null, so nothing is written over it until the files are read again.</summary>
+    static XDocument ReadOrDefault(ref string path, string entry)
     {
-        XDocument d = path == null ? null : ReadFile(path);
+        bool unread = false;
+        XDocument d = path == null ? null : GameOption.ReadFile(path, out unread);
         if (d != null && GameOption.IsCurrent(d)) return d;
-        if (path != null && System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        if (unread)
+        {
+            GD.PushWarning($"options: {System.IO.Path.GetFileName(path)} could not be read; the defaults are used and the file is left as it is");
+            path = null;
+        }
+        else if (path != null) DeleteOutdated(path);
         return ReadDefault(entry) ?? new XDocument(new XElement("ms2"));
+    }
+
+    static void DeleteOutdated(string path)
+    {
+        try { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
 
     static XDocument ReadDefault(string entry)
@@ -226,7 +242,7 @@ public static class GameOptions
 
     static void Write(string path, XDocument d)
     {
-        if (path == null) { GD.Print("options: no character chosen, " + "the account and character files are not written"); return; }
+        if (path == null) { GD.Print("options: no character chosen or its file could not be read, so the file is not written"); return; }
         try { GameOption.WriteFile(path, d); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
@@ -263,7 +279,7 @@ public static class GameOptions
     public static void PickImportedLanguage()
     {
         EnsureLoaded();
-        if (askLanguage || languageFromArgument || ReadFile(FilePath) is not { } file || !GameOption.IsCurrent(file)) return;
+        if (askLanguage || languageFromArgument || GameOption.ReadFile(FilePath, out _) is not { } file || !GameOption.IsCurrent(file)) return;
         var imported = new GameOption.Language(region);
         imported.Load(file);
         if (Array.IndexOf(offered, imported.LanguageIndex) >= 0) RecordPick(region, imported.LanguageIndex);
@@ -448,7 +464,9 @@ public static class GameOptions
         System.Threading.Interlocked.Increment(ref Loads);
         XDocument doc = null;
         var path = FilePath;
-        var user = ReadFile(path);
+        var user = GameOption.ReadFile(path, out bool unread);
+        if (unread) GD.PushWarning("options: GameOption.xml could not be read; the defaults are used and the file is left as it is");
+        fileUnread = unread;
         bool fromDefault = user == null || !GameOption.IsCurrent(user);
         PackSet packs = null;
         try
@@ -462,7 +480,7 @@ public static class GameOptions
         {
             if (fromDefault)
             {
-                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                if (!unread) DeleteOutdated(path);
                 if (packs != null && packs.Exists("Xml", DefaultEntry)) doc = Parse(packs.Read("Xml", DefaultEntry));
             }
             else doc = user;
@@ -562,8 +580,7 @@ public static class GameOptions
         finally { (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = shown; }
         accountCommunity.Save(accountDoc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        WriteGameFile();
         // the Language tab's change is this data set's pick from now on (not while the pick is still to be asked or --language rules)
         if (!askLanguage && !languageFromArgument && Array.IndexOf(offered, o.LanguageOption.LanguageIndex) >= 0)
             RecordPick(region, o.LanguageOption.LanguageIndex);
@@ -639,15 +656,17 @@ public static class GameOptions
     {
         GameOption.SetOptionVersion(doc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        WriteGameFile();
         Write(accountPath, accountDoc);
     }
 
-    static XDocument ReadFile(string path)
+    static bool fileUnread;   // GameOption.xml is there but could not be read at the last load: it is not written over
+
+    static void WriteGameFile()
     {
-        try { return System.IO.File.Exists(path) ? Parse(System.IO.File.ReadAllBytes(path)) : null; }
-        catch (XmlException) { return null; }
+        if (fileUnread) { GD.PushWarning("options: GameOption.xml could not be read, so it is not written"); return; }
+        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
 
     static XDocument Parse(byte[] bytes) => PackXml.Parse(bytes);

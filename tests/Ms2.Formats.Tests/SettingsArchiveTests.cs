@@ -166,6 +166,49 @@ public sealed class SettingsArchiveTests
         Assert.That(File.ReadAllText(Path.Combine(configRoot, "5555", "9999", "CharacterOption.xml")), Does.Contain("gamepad use=\"1\""));
     }
 
+    /// <summary>The keys in force are the entered character's: the backup before an import onto another character holds that
+    /// character's stored keys, also when the archive names the character.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheBackupOfAnotherCharacterDoesNotHoldTheKeysInForce(bool named)
+    {
+        string userRoot = Path.Combine(workDir, "user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        SeedUserDir(userRoot, 5555, 9999);
+        var stored = new List<KeyBindEntry> { new(0x12, 1, 777777, 0, 1) };
+        File.WriteAllText(Path.Combine(configRoot, "5555", "9999", SettingsArchive.KeybindsXmlEntry), SettingsArchive.SerializeKeybindsXml(stored));
+        string zipPath = Path.Combine(workDir, "char-export.zip");
+        SettingsArchive.Export(zipPath, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, 5555, 9999, SampleKeybinds()));
+
+        var inForce = new List<KeyBindEntry> { new(0x11, 1, 999999, 0, 1), new(0x13, 1, 999998, 0, 1) };
+        KeyBindEntry[] BackupKeys((ulong, ulong)? owner)
+        {
+            var imp = SettingsArchive.Import(zipPath, new SettingsImportOptions(cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"),
+                named ? 5555 : null, named ? 9999 : null, inForce) { KeybindsOwner = owner });
+            Assert.That((imp.TargetAccountId, imp.TargetCharacterId), Is.EqualTo(((ulong?)5555, (ulong?)9999)));
+            using var zip = ZipFile.OpenRead(imp.BackupPath);
+            using var r = new StreamReader(zip.GetEntry(SettingsArchive.KeybindsXmlEntry)!.Open());
+            return SettingsArchive.ParseKeybindsXml(r.ReadToEnd()).ToArray();
+        }
+
+        Assert.That(BackupKeys((1001, 2002)), Is.EqualTo(stored));
+        Assert.That(BackupKeys((5555, 9999)), Is.EqualTo(inForce));
+        Assert.That(BackupKeys(null), Is.EqualTo(inForce));
+    }
+
+    [Test]
+    public void TheKeysInForceAreOnlyTheEnteredCharactersOwn()
+    {
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2002, (1001, 2002)), Is.True);
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2003, (1001, 2002)), Is.False);
+        Assert.That(SettingsArchive.KeysInForceAreOf(1002, 2002, (1001, 2002)), Is.False);
+        Assert.That(SettingsArchive.KeysInForceAreOf(null, null, (1001, 2002)), Is.True, "no character named: the shared set");
+        Assert.That(SettingsArchive.KeysInForceAreOf(1001, 2002, null), Is.True, "nobody in the game");
+    }
+
     [Test]
     public void RejectsTraversalAndCorruptArchives()
     {
@@ -297,6 +340,56 @@ public sealed class SettingsArchiveTests
         Assert.That(mergedGameOpt, Does.Contain("UserName=\"bob_login\""), "target login username preserved");
         Assert.That(mergedGameOpt, Does.Contain("WorldName=\"BobWorld\""), "target connect world preserved");
         Assert.That(mergedGameOpt, Does.Not.Contain("alice_secret_login"));
+    }
+
+    /// <summary>A second export into the same folder leaves none of the first one's files that it does not write itself, so the
+    /// import brings back the second character's settings only; a file no export wrote stays.</summary>
+    [Test]
+    public void ASecondExportIntoAFolderReplacesTheFirst()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config"), folder = Path.Combine(workDir, "export");
+        SeedUserDir(userRoot, 1001, 2002);
+        SeedUserDir(userRoot, 1001, 3003);
+        string second = Path.Combine(configRoot, "1001", "3003");
+        File.Delete(Path.Combine(second, "InventoryDialog.xml"));
+        SettingsExportOptions Of(ulong chr, List<KeyBindEntry> keys) =>
+            new(Path.Combine(userRoot, "settings.cfg"), Path.Combine(configRoot, "GameOption.xml"), configRoot, 1001, chr) { Keybinds = keys };
+        string[] Files() => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+
+        SettingsArchive.Export(folder, Of(2002, SampleKeybinds()));
+        Assert.That(Files(), Does.Contain("character/InventoryDialog.xml").And.Contain("keybinds.xml").And.Contain("settings.cfg"));
+        File.WriteAllText(Path.Combine(folder, "character", "notes.txt"), "mine");
+        File.WriteAllText(Path.Combine(folder, "character", "Own.xml"), "<ms2/>");
+        File.Delete(Path.Combine(userRoot, "settings.cfg"));
+        SettingsArchive.Export(folder, Of(3003, null));
+        Assert.That(Files(), Is.EqualTo(new[]
+        {
+            "GameOption.xml", "account/AccountOption.xml", "character/CharacterOption.xml", "character/MessengerDialog.xml", "character/Own.xml",
+            "character/keySetting_0.xml", "character/notes.txt", "manifest.json",
+        }));
+        File.Delete(Path.Combine(folder, "character", "notes.txt"));
+        File.Delete(Path.Combine(folder, "character", "Own.xml"));
+        var seen = SettingsArchive.Inspect(folder);
+        Assert.That((seen.Valid, seen.Error), Is.EqualTo((true, (string)null)));
+    }
+
+    /// <summary>A manifest that names files outside the folder, or cannot be read, deletes nothing.</summary>
+    [Test]
+    public void TheManifestInTheFolderNamesOnlyFilesOfAnExport()
+    {
+        string userRoot = Path.Combine(workDir, "user"), configRoot = Path.Combine(userRoot, "Config"), folder = Path.Combine(workDir, "export");
+        SeedUserDir(userRoot, 1001, 2002);
+        var options = new SettingsExportOptions(Path.Combine(userRoot, "settings.cfg"), Path.Combine(configRoot, "GameOption.xml"), configRoot, 1001, 2002);
+        Directory.CreateDirectory(folder);
+        string outside = Path.Combine(workDir, "outside.xml"), other = Path.Combine(folder, "other.xml");
+        File.WriteAllText(outside, "<ms2/>");
+        File.WriteAllText(other, "<ms2/>");
+        foreach (string manifest in new[] { "{\"CharacterFiles\":[\"../../outside.xml\",\"../other.xml\",null,\"\"]}", "not json", "null" })
+        {
+            File.WriteAllText(Path.Combine(folder, "manifest.json"), manifest);
+            SettingsArchive.Export(folder, options);
+            Assert.That((File.Exists(outside), File.Exists(other)), Is.EqualTo((true, true)), manifest);
+        }
     }
 
     [Test]

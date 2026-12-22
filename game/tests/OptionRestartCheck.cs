@@ -22,7 +22,6 @@ public partial class OptionRestartCheck : Node
     /// <summary>Fields the client does not keep across a restart (gameoptionstruct.cpp), and why.</summary>
     static readonly Dictionary<string, string> ByDesign = new()
     {
-        ["Camera.CameraFovStepMouseMode"] = "read from the file, never written (:1161)",
         ["Connect.CharName"] = "cleared once written (:2903)",
         ["Connect.SaveUserName"] = "never written; the login dialog sets it from the stored id",
         ["Graphic.AdvancedEffect"] = "read, never written (:1983)",
@@ -37,6 +36,7 @@ public partial class OptionRestartCheck : Node
     static readonly Dictionary<string, object> InRange = new()
     {
         ["Interface.UIScale"] = 1.1f,
+        ["Camera.CameraFovStepMouseMode"] = 101,
         ["Battle.GiveDamage"] = 3,
         ["Battle.TakeDamage"] = 3,
         ["Battle.OtherDamageForm"] = 3,

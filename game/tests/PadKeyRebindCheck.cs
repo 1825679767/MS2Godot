@@ -209,19 +209,18 @@ public partial class PadKeyRebindDriver : Node
         await Frames(30);
         Shot("keys_gamepad_page");
 
-        // the Camera tab's Controller section: its "Pad buttons..." entry opens the gamepad key page on its tab
+        // the gamepad tab's "Pad buttons..." entry opens the gamepad key page on its tab
         dialog.OnKey(true);
         Check(await Until(() => !hud.KeyOptionsReadyScripted(), 300), "Escape closes the dialog again");
         await Frames(10);
-        var camera = dialog.Page((int)OwnOptionTab.Camera);
-        int camIndex = 1;
-        while (dialog.GetPageByIndex(camIndex) is { } cp && !ReferenceEquals(cp, camera)) camIndex++;
-        typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { camIndex });
-        Check(await Until(() => camera is { Active: true } && ReferenceEquals(dialog.GetPageByIndex(dialog.Tab), camera), 600), $"the camera page opens (tab {camIndex})");
-        Check(dialog.ExtrasOf(OwnOptionTab.Camera)?.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl) == true,
-            "the camera page lists the pad buttons entry");
+        var gamepad = dialog.PageOf(OwnOptionTab.GamePad);
+        int padIndex = dialog.Pages.ToList().IndexOf(gamepad) + 1;   // the client's page number, as OpenGameOption takes it
+        typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { padIndex });
+        Check(await Until(() => gamepad is { Active: true } && ReferenceEquals(dialog.GetPageByIndex(dialog.Tab), gamepad), 600), $"the gamepad options page opens (tab {padIndex})");
+        Check(dialog.ExtrasOf(OwnOptionTab.GamePad)?.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == ExperimentalOptionPage.PadKeysControl) == true,
+            "the gamepad options page lists the pad buttons entry");
         await Frames(30);
-        Shot("camera_pad_buttons");
+        Shot("gamepad_options_page");
         Check(dialog.Call("OnOwnAction", ExperimentalOptionPage.PadKeysControl), "the pad buttons entry is taken");
         Check(await Until(() => dialog.Page(12) is { Active: true } pad && ReferenceEquals(dialog.GetPageByIndex(dialog.Tab), pad), 600),
             $"the pad buttons entry opens the gamepad key page (tab {dialog.Tab})");

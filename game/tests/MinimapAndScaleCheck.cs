@@ -270,8 +270,7 @@ public partial class MinimapAndScaleDriver : Node
         if (vpLink == null) { Fail("could not locate clickable link run hit in chat TextNode"); return; }
 
         // Hover the link -> Interact cursor + HoveredLink span + TextNode underline
-        SendMouseMove(vpLink.Value);
-        await Frames(5);
+        await Hover(vpLink.Value, () => cursor.GetCursorType() == (int)CursorDelegate.Interact);
         if (cursor.GetCursorType() != (int)CursorDelegate.Interact)
             Fail($"link hover cursor expected Interact (11), got {cursor.GetCursorType()}");
         if (cursor.HintVisible)
@@ -288,8 +287,7 @@ public partial class MinimapAndScaleDriver : Node
         if (cursor.GetCursorType() != (int)CursorDelegate.Hand || CursorDelegate.HoveredLink.Field != null || (tn != null && tn.HasHoverUnderline))
             Fail("NotificationWMMouseExit did not restore Hand cursor and clear link hover");
 
-        SendMouseMove(vpLink.Value);
-        await Frames(4);
+        await Hover(vpLink.Value, () => cursor.GetCursorType() == (int)CursorDelegate.Interact);
         if (cursor.GetCursorType() != (int)CursorDelegate.Interact || tn?.HasHoverUnderline != true)
             Fail("re-hovering link after mouse exit did not restore Interact/underline");
         movie.View._Notification((int)Node.NotificationWMWindowFocusOut);
@@ -427,6 +425,18 @@ public partial class MinimapAndScaleDriver : Node
     {
         Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = btn, Pressed = true });
         Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = btn, Pressed = false });
+    }
+
+    /// <summary>Holds the mouse at <paramref name="pos"/> until <paramref name="reached"/>, at most 60 frames: the display's
+    /// own pointer may send a motion between two frames too (the window opens under it), which takes the hover away.</summary>
+    async System.Threading.Tasks.Task Hover(Vector2 pos, Func<bool> reached)
+    {
+        for (int i = 0; i < 60; i++)
+        {
+            SendMouseMove(pos);
+            await Frames(2);
+            if (reached()) return;
+        }
     }
 
     static void SendMouseMove(Vector2 pos) =>

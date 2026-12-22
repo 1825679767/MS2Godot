@@ -35,8 +35,7 @@ public sealed record WorldChampionSeason(uint Season, long Start, long End, byte
         long start = r.ReadLong(), end = r.ReadLong();
         byte maxStep = r.ReadByte(), step = r.ReadByte();
         int field = r.ReadInt();
-        int count = r.ReadInt();
-        var rewards = new uint[System.Math.Max(0, count)];
+        var rewards = new uint[r.ReadCount(4, "WorldChampion reward")];
         for (int i = 0; i < rewards.Length; i++) rewards[i] = (uint)r.ReadInt();
         return new WorldChampionSeason(season, start, end, maxStep, step, field, rewards);
     }

@@ -302,6 +302,9 @@ public sealed partial class GameTables
         GuildDonateMeso = k.Int("guildDonateMeso", GuildDonateMeso);
         ShopBuyConfirmPrice = k.UInt("ShopBuyConfirmPrice", ShopBuyConfirmPrice);
         ShopSellConfirmPrice = k.UInt("ShopSellConfirmPrice", ShopSellConfirmPrice);
+        foreach (var (key, rank) in new[] { ("SellPriceNormalMax", 1), ("SellPriceRareMax", 2), ("SellPriceEliteMax", 3),
+            ("SellPriceExcellentMax", 4), ("SellPriceLegendaryMax", 5), ("SellPriceArtifactMax", 6) })
+            sellPriceMax[rank] = k.UInt(key, sellPriceMax[rank]);
         ExtendAutoFishMaxCount = k.UInt("extendAutoFishMaxCount", ExtendAutoFishMaxCount);
         ExtendAutoPlayInstrumentMaxCount = k.UInt("extendAutoPlayInstrumentMaxCount", ExtendAutoPlayInstrumentMaxCount);
         GuildCreateMinLevel = k.Int("GuildCreateMinLevel", GuildCreateMinLevel);
@@ -794,6 +797,25 @@ public sealed partial class GameTables
     float enchantScrollRecipeFactor = 1f;
     /// <summary>CGloabalFactor::GetMultiControlFactor(3, rank) (gloabalfactor.cpp:189): the equipmentSellPrice rate, 1 when none.</summary>
     public float EquipmentSellRate(int rank) => equipmentSellRates.TryGetValue(rank, out var v) ? v : 1f;
+
+    readonly uint[] sellPriceMax = new uint[7];
+    /// <summary>Client::Constants SellPriceNormalMax .. SellPriceArtifactMax (Define defaults 0u,
+    /// unit_1402ab440_constantsblocks.cpp:1185-1207) by rank 1 .. 6; 0 for another rank.</summary>
+    public uint SellPriceMax(int rank) => rank >= 1 && rank < sellPriceMax.Length ? sellPriceMax[rank] : 0;
+
+    /// <summary>
+    /// CItemData::GetSellPrice (@0x14053ea00, itemdata.cpp:1508), what one item of <paramref name="rarity"/> sells for: the item's own
+    /// price; an equipment item without a skin and without a price takes its rank's constant (<see cref="SellPriceMax"/>) from level
+    /// 57, and every equipment price is multiplied by the rank's rate in float and cut. No stat of the seller is in it.
+    /// </summary>
+    public long SellPrice(Items.ItemData data, int rarity)
+    {
+        if (data == null) return 0;
+        long price = data.PropertySellPrice(rarity);
+        if (!data.IsEquipItem) return price;
+        if (price == 0 && !data.HasSkinType && (ushort)data.LevelLimit >= 0x39) price = SellPriceMax(rarity);
+        return (long)(price * EquipmentSellRate(rarity));
+    }
     /// <summary>Table/itemGemstoneUpgrade.xml (CItemGemStoneUpgradeTable); empty without data.</summary>
     public readonly Items.GemstoneUpgradeTable GemstoneUpgrades = Ms2.Ui.Items.GemstoneUpgradeTable.Empty;
     /// <summary>Table/masteryReceipe.xml (CMasteryTable's recipes); empty without data.</summary>

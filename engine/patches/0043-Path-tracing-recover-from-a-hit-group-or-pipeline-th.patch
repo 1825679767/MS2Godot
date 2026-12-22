@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 03:00:48 -0600
+Subject: [PATCH] Path tracing: recover from a hit group or pipeline that
+ failed to build
+
+Two failures of the background pipeline build were never recovered from:
+
+- A material shader whose ray tracing variant did not compile kept its own hit
+  group slot, which never becomes ready, so each of its surfaces was left out of
+  the scene and counted as waiting for ever. With a quarter of the view waiting,
+  every frame was rasterized. The slot is now marked failed for all variants and
+  its materials look it up again and get the default hit group, as they already
+  do when the shader cannot be preprocessed. The lookup of a known source gave
+  the failed slot to the second material too; it gives the default one now.
+- A failed pipeline or shader binding table left the variant marked as up to date,
+  so shaders added since then waited until another new shader came along. The
+  variant stays dirty and is built again after 60 traced views, doubling with
+  each failure in a row up to 3840, and does not count as compiling in between.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../scene_shader_raytracing.cpp               | 16 +++++++--
+ .../scene_shader_raytracing.h                 | 24 ++++++++++++-
+ .../rendering/test_render_raytracing.cpp      | 36 +++++++++++++++++++
+ 3 files changed, 72 insertions(+), 4 deletions(-)
+
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
+index abfb191..d60cc14 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.cpp
+@@ -541,7 +541,7 @@ uint32_t SceneShaderRaytracing::_register_slot(uint32_t /*p_shader_id*/, RID p_m
+ 
+ 	HashMap<SourceHash128, uint32_t, SourceHash128Hasher>::Iterator it = source_hash_to_slot.find(hash);
+ 	if (it != source_hash_to_slot.end()) {
+-		return it->value;
++		return hit_group_slots[it->value].resolve(it->value);
+ 	}
+ 
+ 	// New slot: preprocess here; heavy compile is on worker.
+@@ -583,6 +583,7 @@ uint32_t SceneShaderRaytracing::_register_slot(uint32_t /*p_shader_id*/, RID p_m
+ 		PipelineBundle &bundle = kv.value;
+ 		_bundle_resize_for_slots(bundle);
+ 		bundle.dirty = true;
++		bundle.retry_after = 0; // Something new to build: do not wait for the next try of a failed rebuild.
+ 	}
+ 
+ 	return slot_index;
+@@ -709,7 +710,8 @@ bool SceneShaderRaytracing::is_compiling() {
+ 	}
+ 	for (const KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
+ 		// A variant no view traces is not rebuilt (_start_next_build_if_idle), so it is not waited on either.
+-		if (kv.value.dirty && kv.value.last_used > 0) {
++		// Nor is one whose last rebuild failed, until its next try.
++		if (kv.value.wants_rebuild()) {
+ 			return true;
+ 		}
+ 	}
+@@ -1615,6 +1617,7 @@ void SceneShaderRaytracing::_finalize_pipeline_build(PipelineBuildTask *p_task)
+ 	if (p_task->failed) {
+ 		WARN_PRINT(vformat("RT: pipeline rebuild failed for variant 0x%x: %s",
+ 				p_task->rt_flags, p_task->error));
++		bundle.rebuild_failed(use_serial);
+ 		return;
+ 	}
+ 
+@@ -1633,6 +1636,10 @@ void SceneShaderRaytracing::_finalize_pipeline_build(PipelineBuildTask *p_task)
+ 			bundle.per_hg_states[i] = HGState::Ready;
+ 		} else if (si.needs_compile) {
+ 			bundle.per_hg_states[i] = HGState::Failed;
++			// The same source fails in every variant. Materials look their slot up again and get the default one, like
++			// after a failed preprocess; left on this slot, their surfaces would wait for it for ever.
++			hit_group_slots[i].state = HGState::Failed;
++			ready_version++;
+ 		}
+ 	}
+ 
+@@ -1643,6 +1650,7 @@ void SceneShaderRaytracing::_finalize_pipeline_build(PipelineBuildTask *p_task)
+ 	if (new_sbt.is_null()) {
+ 		WARN_PRINT(vformat("RT: hit_sbt_create failed for variant 0x%x.", p_task->rt_flags));
+ 		RD::get_singleton()->free_rid(p_task->new_pipeline);
++		bundle.rebuild_failed(use_serial);
+ 		return;
+ 	}
+ 	RD::get_singleton()->set_resource_name(new_sbt, String("RT Hit SBT [flags=") + itos(p_task->rt_flags) + "]");
+@@ -1652,6 +1660,7 @@ void SceneShaderRaytracing::_finalize_pipeline_build(PipelineBuildTask *p_task)
+ 		WARN_PRINT(vformat("RT: hit_sbt_range_alloc failed for variant 0x%x.", p_task->rt_flags));
+ 		RD::get_singleton()->free_rid(new_sbt);
+ 		RD::get_singleton()->free_rid(p_task->new_pipeline);
++		bundle.rebuild_failed(use_serial);
+ 		return;
+ 	}
+ 
+@@ -1674,6 +1683,7 @@ void SceneShaderRaytracing::_finalize_pipeline_build(PipelineBuildTask *p_task)
+ 	bundle.hit_sbt = new_sbt;
+ 	bundle.live_hg_count = n;
+ 	bundle.live_ready_mask = p_task->new_ready_mask;
++	bundle.rebuild_succeeded();
+ 	ready_version++;
+ }
+ 
+@@ -1690,7 +1700,7 @@ void SceneShaderRaytracing::_start_next_build_if_idle() {
+ 	// traces (the default one made at init) would hold the lane while the visible one waits.
+ 	KeyValue<uint32_t, PipelineBundle> *next = nullptr;
+ 	for (KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
+-		if (kv.value.dirty && kv.value.initial_pipeline_built && kv.value.last_used > 0 && (!next || kv.value.last_used > next->value.last_used)) {
++		if (kv.value.initial_pipeline_built && kv.value.wants_rebuild() && (!next || kv.value.last_used > next->value.last_used)) {
+ 			next = &kv;
+ 		}
+ 	}
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
+index 99f63cb..fc61ee3 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h
+@@ -489,7 +489,7 @@ public:
+ 		Empty,
+ 		Pending, // Preprocessed; SPIR-V compile not done for this bundle yet.
+ 		Ready, // Per-HG RID valid; next rebuild will publish.
+-		Failed, // Permanent compile failure for this slot in this bundle.
++		Failed, // Permanent compile failure: materials of this slot use the default hit group.
+ 	};
+ 
+ 	// Append-only by source hash. Index 0 = default HG.
+@@ -497,6 +497,9 @@ public:
+ 		SourceHash128 source_hash;
+ 		HGState state = HGState::Empty;
+ 		CustomShaderEntry entry;
++
++		// The slot a material with this source traces with: its own, or the default one once the source failed.
++		uint32_t resolve(uint32_t p_index) const { return state == HGState::Failed ? 0 : p_index; }
+ 	};
+ 
+ 	LocalVector<HitGroupSlot> hit_group_slots;
+@@ -519,7 +522,26 @@ public:
+ 		bool dirty = false;
+ 		bool initial_pipeline_built = false;
+ 		uint64_t last_used = 0; // use_serial when a view last traced with it; 0 = never (no hit group rebuild).
++		uint32_t rebuild_failures = 0; // In a row.
++		uint64_t retry_after = 0; // A failed rebuild runs again once last_used gets here.
++
++		bool wants_rebuild() const { return dirty && last_used > 0 && last_used >= retry_after; }
++
++		// The rebuild left the old pipeline in place: try again later, less often each time.
++		void rebuild_failed(uint64_t p_use_serial) {
++			dirty = true;
++			retry_after = p_use_serial + rebuild_retry_delay(++rebuild_failures);
++		}
++
++		void rebuild_succeeded() {
++			rebuild_failures = 0;
++			retry_after = 0;
++		}
+ 	};
++
++	// Traced views to wait after p_failures failed rebuilds in a row: 60, doubling up to 3840.
++	static uint32_t rebuild_retry_delay(uint32_t p_failures) { return 60u << MIN(MAX(p_failures, 1u) - 1u, 6u); }
++
+ 	uint64_t use_serial = 0;
+ 
+ 	HashMap<uint32_t, PipelineBundle> pipeline_bundles;
+diff --git a/tests/servers/rendering/test_render_raytracing.cpp b/tests/servers/rendering/test_render_raytracing.cpp
+index be14944..6af851b 100644
+--- a/tests/servers/rendering/test_render_raytracing.cpp
++++ b/tests/servers/rendering/test_render_raytracing.cpp
+@@ -419,6 +419,42 @@ TEST_CASE("[RenderRaytracing] Execution reordering needs both the setting and th
+ 	CHECK(SceneShaderRaytracing::ser_flag(false, true) == SceneShaderRaytracing::RT_FLAG_NONE);
+ }
+ 
++TEST_CASE("[RenderRaytracing] A material whose hit group failed to compile uses the default one") {
++	SceneShaderRaytracing::HitGroupSlot slot;
++	slot.state = SceneShaderRaytracing::HGState::Ready;
++	CHECK(slot.resolve(7) == 7);
++	slot.state = SceneShaderRaytracing::HGState::Failed;
++	CHECK(slot.resolve(7) == 0);
++}
++
++TEST_CASE("[RenderRaytracing] A failed pipeline rebuild runs again, less often each time") {
++	SceneShaderRaytracing::PipelineBundle bundle;
++	bundle.last_used = 100;
++	CHECK_FALSE(bundle.wants_rebuild());
++
++	bundle.rebuild_failed(100);
++	CHECK_FALSE(bundle.wants_rebuild());
++	bundle.last_used = 159;
++	CHECK_FALSE(bundle.wants_rebuild());
++	bundle.last_used = 160;
++	CHECK(bundle.wants_rebuild());
++
++	bundle.rebuild_failed(160);
++	bundle.last_used = 279;
++	CHECK_FALSE(bundle.wants_rebuild());
++	bundle.last_used = 280;
++	CHECK(bundle.wants_rebuild());
++
++	bundle.dirty = false;
++	bundle.rebuild_succeeded();
++	CHECK_FALSE(bundle.wants_rebuild());
++	bundle.dirty = true;
++	CHECK(bundle.wants_rebuild());
++
++	CHECK(SceneShaderRaytracing::rebuild_retry_delay(7) == 3840);
++	CHECK(SceneShaderRaytracing::rebuild_retry_delay(1000) == 3840);
++}
++
+ TEST_CASE("[RenderRaytracing] A freed bindless texture slot stays free and is listed once") {
+ 	const RID white = RID::from_uint64(1), kept = RID::from_uint64(2), gone = RID::from_uint64(3);
+ 	BindlessBlock::TextureTable table;
+-- 
+2.56.1
+

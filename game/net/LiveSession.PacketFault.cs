@@ -20,6 +20,7 @@ public partial class LiveSession
     /// <summary>The packets that came since the last frame, in arrival order.</summary>
     void DrainGame()
     {
+        while (game != null && game.Faults.TryDequeue(out var fault)) PacketFault(fault);
         if (NetDelayMs > 0 || NetJitterMs > 0) { DrainGameDelayed(); return; }
         while (game != null && game.Incoming.TryDequeue(out var p))
         {
@@ -77,10 +78,12 @@ public partial class LiveSession
     }
 
     /// <summary>Handle's catch: the packet's warning (its handling stopped at the throw; the session goes on).</summary>
-    void PacketFault(RawPacket p, ProtocolProfile profile, System.Exception ex)
+    void PacketFault(RawPacket p, ProtocolProfile profile, System.Exception ex) => PacketFault(InboundFault.Describe(p, profile, ex));
+
+    void PacketFault(string text)
     {
         PacketFaults++;
-        LastPacketFault = "live: " + InboundFault.Describe(p, profile, ex);
+        LastPacketFault = "live: " + text;
         GD.PushWarning(LastPacketFault);
     }
 }

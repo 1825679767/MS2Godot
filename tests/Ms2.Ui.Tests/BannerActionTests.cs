@@ -212,7 +212,7 @@ public sealed class BannerActionTests
     public void ResetPath_DisconnectResetsBannerAction()
     {
         string live = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.cs"));
-        int idx = live.IndexOf("if (game.IsClosed)", StringComparison.Ordinal);
+        int idx = live.IndexOf("if (game.IsDrained)", StringComparison.Ordinal);
         Assert.That(idx, Is.GreaterThan(0));
         string block = live.Substring(idx, Math.Min(300, live.Length - idx));
         Assert.That(block, Does.Contain("ResetBannerAction();"));

@@ -186,28 +186,25 @@ public sealed partial class MinimapController
         }
     }
 
-    /// <summary>vfunc_buddy_10 (@0x141a385e0, :1616-1643).</summary>
+    /// <summary>vfunc_buddy_10 (@0x141a385e0, :1616-1643). DELIBERATE DEPARTURE: the client takes the mark of this field away only
+    /// when the new home is on this field too or there is none, so a friend who moved from here to another map kept a house on
+    /// this minimap; here the mark always goes first, and so does the entry under the field left.</summary>
     void BuddyMoved(long id, int oldField)
     {
         if (Buddies.FindById(id) is not { } b) return;
         int field = b.HomeMapId;
-        if (field > 0)
-        {
-            if (field == FieldId)
-            {
-                RemoveBuddyMark(id);
-                AddBuddyHome(b);
-            }
-            else AddPortalHome(field, id);
-            if (oldField > 0) RemovePortalHome(oldField, id);
-        }
-        else if (!RemoveBuddyMark(id) && oldField > 0) RemovePortalHome(oldField, id);
+        RemoveBuddyMark(id);
+        if (oldField > 0) RemovePortalHome(oldField, id);
+        if (field == FieldId) AddBuddyHome(b);
+        else if (field > 0) AddPortalHome(field, id);
     }
 
-    /// <summary>RemoveBuddyHome (@0x141a3f9f0, :3738-3752): the friend's mark goes, else its entry under the home field.</summary>
+    /// <summary>RemoveBuddyHome (@0x141a3f9f0, :3738-3752): the friend's mark goes and its entry under the home field. (The
+    /// client leaves the entry when there was a mark; a field with a portal back to itself has both, BuildBuddyHomes.)</summary>
     void RemoveBuddyHome(long id)
     {
         if (Buddies.FindById(id) is not { } b || b.HomeMapId <= 0) return;
-        if (!RemoveBuddyMark(id)) RemovePortalHome(b.HomeMapId, id);
+        RemoveBuddyMark(id);
+        RemovePortalHome(b.HomeMapId, id);
     }
 }

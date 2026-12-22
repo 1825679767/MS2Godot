@@ -323,6 +323,45 @@ The check's log can also show `header != String(shader_file_header)` or `br != v
 on passing runs and with patch 0040 as well. A shader reads its cache file while another one with the same code writes
 it. The engine then compiles that shader again, so the result is right.
 
+### 10. A window resize draws with the new size on the old swap chain (patch 0046)
+
+`RenderingDevice::draw_list_begin_for_screen()` took its draw area, viewport and scissor from the size of the surface,
+not from the swap chain whose image it draws on. With the separate render thread, the main thread can write a new
+surface size (`window_set_size()`, or a window manager that resizes the window) after the render thread has acquired an
+image. When the window grew, the frame then drew outside the image and its framebuffer. On an NVIDIA GPU that is a
+lost device ("Vulkan device was lost", Xid 13 "WIDTH CT Violation" in the kernel log), at the start of the game when a
+window manager resizes the new window, or on a later resize.
+
+Three more places read or wrote the same size during a resize:
+
+- The Vulkan driver made the framebuffers with the surface size and the images with the size of the swap chain.
+- The drivers cleared the "needs resize" mark at the end of the resize, so a size that arrived during it was lost until
+  the next one.
+- The drivers wrote the size they had used back into the surface, over a newer one from the main thread.
+
+The fix: each swap chain keeps the size it was made with, and `swap_chain_get_size()` gives it to the draw area. The
+surface size is read once per resize and not written back, the Vulkan framebuffers have the size of the images, and the
+mark is cleared before the size is read. A window with no size (minimized) skips the frame as before. The cost is
+one virtual call per screen draw. Vulkan, D3D12 and Metal have the same change; only Vulkan was compiled and run. The
+draw area code is the same on Godot's master branch as of 2026-12-22. On `safe` both sides run on the main thread, so the
+bug cannot happen there.
+
+Repro: `engine/repro/resize` gives the window a new random size every frame and minimizes it once a second. On Mesa's
+software Vulkan (lavapipe) the fault only crashes the process, so use that to see the bug:
+
+`VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json engine/repro/run.sh <godot> resize separate 6 <out dir>`
+
+| Run | Without 0046, separate | With 0046, separate | safe |
+|---|---|---|---|
+| Repro on lavapipe with the validation layer, 5 s | 6 of 8 crash, with framebuffer and render area errors | 0 of 12 crash, no such error (4 hang, see below) | 0 of 8 crash |
+| Repro on an RTX 3060, 5 s six times and 60 s once | not run | 0 of 7 fail | 0 of 3 fail |
+| Repro on an RTX 3060, 5 ms pause between acquire and draw | 1 of 1 loses the device | 0 of 60, about 1400 frames with another size | |
+| Start of the game with a window manager | 1 of 48 loses the device (2 of 13 in the full screen check) | 0 of 200 | 0 of 52 (without 0046) |
+
+A lavapipe run can also hang: Mesa's X11 swap chain waits for good for a present. The longer the run, the likelier. It
+is not this bug: runs of 20 s hang as often without the patch on `safe` as with it on either model, in the same call.
+No run on the RTX 3060 hung.
+
 ### Results
 
 `engine/repro/run.sh` on Linux (X11, Vulkan), the official 4.8-rc2 build against the patched build. A run fails when it

@@ -296,16 +296,6 @@ public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag
     /// type 1 (RideOnActionUseItem) with nonzero item id and look uid (CUgcItemLook m_n18).</summary>
     public bool HasUploadedLook => Type == 1 && ItemId != 0 && Look != null && Look.Uid != 0;
 
-    public static RideOnAction Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
-
-    /// <summary>The ride action for a profile. GMS2 (upstream RideOnAction.WriteTo): type, ride id, object id, then the subclass fields, without
-    /// the flag byte the KMS2 client reads after the object id.</summary>
-    public static RideOnAction Read(ByteReader r, ProtocolProfile profile) {
-        byte type = r.ReadByte();
-        if (type > 3) throw new PacketLayoutException($"ride action type {type}");
-        return ReadBody(r, type, profile);
-    }
-
     static RideOnAction ReadBody(ByteReader r, byte type, ProtocolProfile profile) {
         int rideId = r.ReadInt(), obj = r.ReadInt(); bool flag = !profile.IsGms2 && r.ReadBool();
         int itemId = 0; long uid = 0; int extra = 0; short es = 0; UgcLook look = null;
@@ -314,8 +304,9 @@ public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag
         return new RideOnAction(type, rideId, obj, flag, itemId, uid, extra, es, look);
     }
 
-    /// <summary>ReadRideOnAction (@0x14077deb0, rideonaction.cpp:46) as OnResponseRide uses it: a type above 3 has no case,
-    /// reads as null and nothing after the type byte is read. GMS2 has no m_b28 byte, as in <see cref="Read"/>.</summary>
+    /// <summary>ReadRideOnAction (@0x14077deb0, rideonaction.cpp:46) as OnResponseRide and OnAddUser use it: a type above 3 has no
+    /// case, reads as null and nothing after the type byte is read. GMS2 (upstream RideOnAction.WriteTo) has no flag byte after the
+    /// object id.</summary>
     public static RideOnAction TryRead(ByteReader r, ProtocolProfile profile) {
         byte type = r.ReadByte();
         return type > 3 ? null : ReadBody(r, type, profile);
@@ -349,6 +340,9 @@ public sealed class FieldAddUser {
     public byte CubeMode; public CubeItemInfo CubeItem; public int CraftMode;
     public SkinColor Skin; public string Picture;
     public List<EquipItem> Equips = new(); public List<EquipItem> Outfit2 = new(); public List<EquipItem> Badges = new();
+    /// <summary>The player's four-slot item holder (PCItemCooldowns::ReadFromStream @0x140c860b0, pcitemcooldowns.cpp:45), by slot;
+    /// null where the slot is empty. Nothing in the client was found that shows another player's.</summary>
+    public readonly EquipItem[] HeldItems = new EquipItem[4];
     public long SkinTabStart, SkinTabEnd;
     public short BuffCount;
     /// <summary>The revival end tick, revival count and revival flag after the buffs (scenestategame.cpp:11280-11281).</summary>
@@ -390,8 +384,11 @@ public sealed class FieldAddUser {
         foreach (var sk in f.Book.Skills) f.Skills.Add((sk.SkillId, sk.Level, sk.Changed, sk.Learned));
         f.Position = r.ReadVec3(); f.Rotation = r.ReadVec3();
         r.ReadByte();
-        if (r.ReadByte() != 0x23) throw new PacketLayoutException("player stats count");
-        for (int i = 0; i < 3; i++) f.Stats[i] = (r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadInt());
+        var stats = PcStat.ReadRows(r, r.ReadByte());   // PC::vfunc_91, the same body as the Stat packet's
+        for (int i = 0; i < 3; i++) {
+            long Of(byte stat) => stats.TryGetValue(stat, out var v) ? v[i] : 0;
+            f.Stats[i] = (Of(PcStat.Health), (int) Of(PcStat.AttackSpeed), (int) Of(PcStat.MovementSpeed), (int) Of(PcStat.MountSpeed), (int) Of(PcStat.JumpHeight));
+        }
         f.InBattle = r.ReadBool();
         f.CubeMode = r.ReadByte();
         f.CubeItem = CubeItemInfo.Read(r);
@@ -399,7 +396,7 @@ public sealed class FieldAddUser {
         f.Skin = new SkinColor(r.ReadRgba(), r.ReadRgba());
         f.Picture = r.ReadUnicodeString();
         if (r.ReadBool()) {
-            f.Ride = RideOnAction.Read(r, profile);
+            f.Ride = RideOnAction.TryRead(r, profile);   // an unknown type is no ride; the passengers follow either way (scenestategame.cpp:11203-11213)
             f.Passengers = new (int, byte)[r.ReadByte()];
             for (int i = 0; i < f.Passengers.Length; i++) f.Passengers[i] = (r.ReadInt(), r.ReadByte());
         }
@@ -414,7 +411,7 @@ public sealed class FieldAddUser {
             for (int i = 0; i < n; i++) { var it = ItemReader.ReadEquip(b, profile); it.Variant = 2; f.Outfit2.Add(it); }   // SetVariant(2), scenestategame.cpp:11263
             b.ExpectEnd("FieldAddUser equips");
         }
-        using (var b = r.ReadDeflated()) { b.ReadByte(); b.ExpectEnd("FieldAddUser unknown block"); }
+        using (var b = r.ReadDeflated()) ReadHeldItems(b, f.HeldItems, profile);
         using (var b = r.ReadDeflated()) {
             int n = b.ReadByte();
             for (int i = 0; i < n; i++) f.Badges.Add(ItemReader.ReadBadge(b, profile));
@@ -433,5 +430,24 @@ public sealed class FieldAddUser {
         f.WeddingState = r.ReadShort();
         r.ExpectEnd("FieldAddUser");
         return f;
+    }
+
+    /// <summary>
+    /// PCItemCooldowns::ReadFromStream @0x140c860b0 (pcitemcooldowns.cpp:45): u8 count, then per entry i32 item id, i64 uid, i16 slot,
+    /// i32 rarity and the item body; a later entry of a slot replaces the earlier one. A slot of 4 or more ends the read there and the
+    /// rest of the block stays unread (<c>if (nSlot >= 4) break;</c>). STILL-OPEN: no GMS2 packet with an entry was seen, its body is
+    /// read in that profile's item layout.
+    /// </summary>
+    static void ReadHeldItems(ByteReader b, EquipItem[] slots, ProtocolProfile profile) {
+        int n = b.ReadByte();
+        for (int i = 0; i < n; i++) {
+            int id = b.ReadInt(); long uid = b.ReadLong(); short slot = b.ReadShort(); int rarity = b.ReadInt();
+            if (slot >= slots.Length) return;
+            if (slot < 0) throw new PacketLayoutException($"FieldAddUser held item slot {slot}");
+            var it = ItemReader.ReadItem(b, id, rarity, profile);
+            it.Uid = uid;
+            slots[slot] = it;
+        }
+        b.ExpectEnd("FieldAddUser held items");
     }
 }

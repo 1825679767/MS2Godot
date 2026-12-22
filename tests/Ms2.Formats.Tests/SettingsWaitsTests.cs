@@ -43,9 +43,9 @@ public class SettingsWaitsTests
     public void EachWaitHasItsOwnLine()
     {
         Assert.That(SettingsWaits.Text(SettingsWait.None), Is.Empty);
-        var one = new[] { SettingsWait.NextMap, SettingsWait.NextScene, SettingsWait.Restart }.Select(SettingsWaits.Text).ToArray();
+        var one = new[] { SettingsWait.NextMap, SettingsWait.NextScene, SettingsWait.NextEntry, SettingsWait.Restart }.Select(SettingsWaits.Text).ToArray();
         Assert.That(one, Is.All.Not.Empty);
         Assert.That(one, Is.Unique);
-        Assert.That(SettingsWaits.Text(SettingsWait.NextMap | SettingsWait.NextScene | SettingsWait.Restart).Split('\n'), Is.EqualTo(one));
+        Assert.That(SettingsWaits.Text(SettingsWait.NextMap | SettingsWait.NextScene | SettingsWait.NextEntry | SettingsWait.Restart).Split('\n'), Is.EqualTo(one));
     }
 }

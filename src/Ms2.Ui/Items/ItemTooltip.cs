@@ -654,8 +654,7 @@ public sealed partial class ItemTooltip
     /// with the grouped amount and the meso icon). An install item needs a housing row: a sellable one shows its sell price
     /// in the row's money type; else, when the row is priced and is not a maid already owned (ItemHousing::FUN_140549470),
     /// common string 0x6f9 ("Price") and the row's price after the SaleHousing events (CGameRule::FUN_14047bc50,
-    /// <see cref="UiModel.HousingSalePrice"/>). Not ported: an equipment item without a price from level 57 (its rank's
-    /// Client::Constants price, the array at m_a020, whose names are not recovered); the member is left out there.
+    /// <see cref="UiModel.HousingSalePrice"/>). The price is CItem::GetSellPrice (<see cref="GameTables.SellPrice"/>).
     /// </summary>
     public void SetSellPrice(Item item)
     {
@@ -666,7 +665,7 @@ public sealed partial class ItemTooltip
             if (Tables.Housing?.Get(d.Id) is not { } h) return;
             if (sellable)
             {
-                Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + PaymentText(h.MoneyType, SellPrice(item), true);
+                Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + PaymentText(h.MoneyType, Tables.SellPrice(d, item.Rarity), true);
                 return;
             }
             if (!HousingPriced(h, item)) return;
@@ -675,17 +674,8 @@ public sealed partial class ItemTooltip
             return;
         }
         if (!sellable) return;
-        long sell = SellPrice(item);
-        if (d.IsEquipItem)
-        {
-            if (!d.HasSkinType && sell == 0 && (ushort)d.LevelLimit >= 0x39) return;
-            sell = (long)(sell * Tables.EquipmentSellRate(item.Rarity));              // float math as the client
-        }
-        Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + MesoText(sell);  // 0x587
+        Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + MesoText(Tables.SellPrice(d, item.Rarity));  // 0x587
     }
-
-    /// <summary>CItem::GetSellPrice (item.cpp:1235) = CItemData::GetSellPrice(rarity) (itemdata.cpp).</summary>
-    static long SellPrice(Item item) => item.Data.PropertySellPrice(item.Rarity);
 
     /// <summary>ItemHousing::FUN_140549470 (@0x140549470, itemdatastruct.cpp:1537): a priced row, and for a maid
     /// (CItemData::HasMaidId) none owned yet (FUN_141901d20, <see cref="UiModel.CubeOwnedCount"/>).</summary>

@@ -417,4 +417,48 @@ public class StreamerModeWindowNameTests
         log.RefreshStreamerMode();
         Assert.That(log.Logs.First(l => l.Msg.Contains(First)).Msg, Is.EqualTo(plain));
     }
+
+    [Test]
+    [GameData]
+    public void NoticesPrintedBeforeTheSwitchHideTheirNames()
+    {
+        bool on = false;
+        var m = Model(() => on);
+        var log = new MessengerBrowser { Model = m, ServerTime = () => 200 };
+        const string club = "Night Owls", guild = "Harbour";
+        log.AddSystemLine(m.ShownName(First) + " joined the party. <a href='event:x," + First + "'>" + First + "</a>", TalkKind.SystemNotice);
+        log.AddSystemLine(m.ShownGroup(club) + " and " + m.ShownGuild(guild), TalkKind.SystemNotice);
+        log.AddSystemLine("$MyPCName rests", TalkKind.SystemNotice);
+        log.AddItemDropNotice(Second, 15000001, 3, 7);
+        log.AddSystemLine("No names here", TalkKind.SystemNotice);
+        var plain = log.Logs.Select(l => l.Msg).ToArray();
+        Assert.That(plain[0], Does.Contain(First + " joined"));
+        on = true;
+        log.RefreshStreamerMode();
+        var hidden = log.Logs.Select(l => l.Msg).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(hidden[0], Does.Contain(m.ShownName(First) + " joined").And.Contain("event:x," + First + "'>" + m.ShownName(First) + "<"),
+                "the drawn name is hidden, the link keeps what it sends");
+            Assert.That(hidden[1], Does.Not.Contain(club).And.Not.Contain(guild));
+            Assert.That(hidden[2], Does.Not.Contain(Own));
+            Assert.That(hidden[3], Does.Not.Contain(Second).And.Contain(m.ShownName(Second)));
+            Assert.That(hidden[4], Is.EqualTo(plain[4]));
+        });
+        on = false;
+        log.RefreshStreamerMode();
+        Assert.That(log.Logs.Select(l => l.Msg), Is.EqualTo(plain));
+    }
+
+    [Test]
+    public void DrawingANameWithTheModeOffAllocatesNothing()
+    {
+        var names = new StreamerNames();
+        string[] shown = { First, Second, Own };
+        void Round() { foreach (string n in shown) { names.Label(n, false, false); names.GroupLabel(n, false); names.GuildLabel(n, false); } }
+        for (int i = 0; i < 100; i++) Round();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Round();
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
 }

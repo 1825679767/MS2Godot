@@ -10,13 +10,17 @@
 #   SCENES_WRAP        a command put in front of each Godot run (e.g. the machine's heavy-slot script)
 #   MS2_PERF_SYNCCHECK when set (here or in a scene's row), a scene whose full syncs logged differences fails (rc 3)
 #   MS2_SCENES_SERVER  ip:port of a login server, with MS2_RETRY_ACCOUNT=user:password: runs the live scenes; else skipped
-# Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11.
+# Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11, and a
+# window manager on it (e.g. openbox) for the full screen steps of native_res_ui and screen_mode; without one those are skipped.
 set -u
 tree=$(cd "$(dirname "$0")/../.." && pwd)
 game=$tree/game
 [ -n "${MS2_DATA:-}" ] || { echo "run-all: set MS2_DATA" >&2; exit 2; }
 [ -n "${DISPLAY:-}" ] || { echo "run-all: set DISPLAY to your own Xvnc" >&2; exit 2; }
 export MS2_NIFXML=${MS2_NIFXML:-$tree/external/nifxml/nif.xml}
+# each scene gets a session bus of its own: without one libdbus falls back to the user's bus, and a native file dialog
+# opens on the user's desktop
+command -v dbus-run-session >/dev/null || { echo "run-all: dbus-run-session is needed (package dbus)" >&2; exit 2; }
 out=${SCENES_OUT:-$(dirname "$tree")/tmp/scenes-$(date +%H%M%S)}
 tmo=${SCENES_TIMEOUT:-600}
 mkdir -p "$out"
@@ -25,20 +29,29 @@ dw=${size%x*}; dh=${size#*x}; [ -n "$size" ] || { dw=0; dh=0; size=unknown; }
 echo "run-all: display $DISPLAY $size, data $MS2_DATA, out $out"
 : > "$out/results.tsv"
 
-# the scenes.tsv row of a scene: sets need, env, args, limit (empty when the scene has no row)
+# with a window manager on the display, full screen must work: the checks then fail where they would skip its steps
+unset MS2_SCENES_WM
+if command -v xprop >/dev/null && xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+  export MS2_SCENES_WM=1
+fi
+
+# the scenes.tsv row of a scene: sets need, env, args, limit, engine (empty when the scene has no row)
 row() {
-  need=-; env=; args=; limit=
+  need=-; env=; args=; limit=; engine=
   local line; line=$(awk -F'\t' -v s="$1" '$1==s' "$tree/tools/scenes/scenes.tsv" | head -1)
   [ -n "$line" ] || return 0
   need=$(printf '%s' "$line" | awk -F'\t' '{print $2}')
   env=$(printf '%s' "$line" | awk -F'\t' '{print $3}')
   args=$(printf '%s' "$line" | awk -F'\t' '{print $4}')
   limit=$(printf '%s' "$line" | awk -F'\t' '{print $5}')
+  engine=$(printf '%s' "$line" | awk -F'\t' '{print $6}')
 }
 # why a scene is not run here (prints the reason), or nothing
 skip_reason() {
   case $1 in
-    live-script) echo "live: its script stops and starts the servers between steps, so it does not run in the list"; return;;
+    wm) if command -v xprop >/dev/null && ! xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+            echo "the display has no window manager, so it has no full screen"; fi; return;;
+    live-script) echo "live: needs a server and its own script beside it (servers stopped between steps, or keys typed from outside), so it does not run in the list"; return;;
     live) if [ -z "${MS2_SCENES_SERVER:-}" ] || [ -z "${MS2_RETRY_ACCOUNT:-}" ]; then
             echo "live: needs a login server (MS2_SCENES_SERVER=ip:port, MS2_RETRY_ACCOUNT=user:password), none given"; fi; return;;
     display\>=*) local w=${1#display>=}; local mw=${w%x*} mh=${w#*x}
@@ -72,11 +85,12 @@ for s in "${scenes[@]}"; do
     # and an address alone is not the live mode: it takes a ticket or MS2_LIVE_ACCOUNT (LiveSession.CommandLineLogin), else the
     # scene logs in to the offline list and passes with no server
     e=${env//@TMP@/$tmp}
+    drv="--display-driver x11"; [ "$need" != headless ] || drv=--headless
     if [ "$need" = live ]; then a="$a --ip=${MS2_SCENES_SERVER%:*} --port=${MS2_SCENES_SERVER#*:}"; e="MS2_LIVE_ACCOUNT=$MS2_RETRY_ACCOUNT $e"; fi
     # the wrapper goes outside the limit: a wait for a heavy slot is not the scene's run time
     # shellcheck disable=SC2086
-    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=x11 \
-        DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono --display-driver x11 --audio-driver Dummy --resolution 1280x720 \
+    ( cd "$game" && ${SCENES_WRAP:-} timeout "$lim" dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+        DOTNET_ROLL_FORWARD=Major DRI_PRIME=0 $e godot-mono $drv $engine --audio-driver Dummy --resolution 1280x720 \
         --position 0,0 --log-file "$tmp/godot-$run.log" --path . "res://tests/$s.tscn" ${a:+-- $a} > "$tmp/run-$run.out" 2>&1 )
     rc=$?
     # NO_LOAD_ERRORS=1 in a scene's env: an engine "Failed loading resource" line in its log fails the scene, even when the
@@ -93,6 +107,12 @@ for s in "${scenes[@]}"; do
     [ $rc = 0 ] || break
   done
   secs=$(( $(date +%s) - start ))
+  # rc 2 with a "<check>: SKIP <reason>" line: the scene cannot run in this setup (e.g. path tracing is off in the engine settings),
+  # unless it printed a failure as well
+  why=; [ $rc != 2 ] || grep -a -q -E ': FAIL' "$tmp/run-$run.out" || why=$(grep -a -m1 -o -E ': SKIP .*' "$tmp/run-$run.out" | cut -c8-200)
+  if [ -n "$why" ]; then
+    printf 'SKIP\t%s\trc=2\t%s s\t%s\n' "$s" "$secs" "$why" | tee -a "$out/results.tsv"; continue
+  fi
   if [ $rc = 0 ]; then st=PASS; elif [ $rc = 124 ]; then st=TIMEOUT; fails=$((fails + 1)); else st=FAIL; fails=$((fails + 1)); fi
   note=
   [ $rc = 0 ] || note=$(grep -a -m1 -i -E 'FAIL|Exception|error' "$tmp/run-$run.out" | cut -c1-200)

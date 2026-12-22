@@ -45,7 +45,7 @@ public sealed class FieldAddNpc {
         n.MaidUid = r.ReadLong(); n.Talkable = r.ReadBool(); n.Level = r.ReadInt(); n.Unknown = r.ReadInt();
         if (layout.IsBoss) {
             n.BossEffect = r.ReadUnicodeString();
-            n.BossSkills = new (int, short)[r.ReadInt()];
+            n.BossSkills = new (int, short)[r.ReadCount(6, "FieldAddNpc boss skill")];
             for (int i = 0; i < n.BossSkills.Length; i++) n.BossSkills[i] = (r.ReadInt(), r.ReadShort());
             n.BossValue = r.ReadInt();
         }
@@ -204,7 +204,7 @@ public sealed class NpcControl {
     /// reader for it): a field's npcs move in one of these several times a second.</summary>
     public static void ReadBlocks(ByteReader r, Func<int, bool> isBossObject, List<NpcSync> blocks) {
         int n = (ushort) r.ReadShort();
-        blocks.EnsureCapacity(blocks.Count + n);
+        blocks.EnsureCapacity(blocks.Count + r.Room(n, 2));
         for (int i = 0; i < n; i++) {
             int size = (ushort) r.ReadShort();
             if (size > r.Available) throw new System.IO.InvalidDataException($"NpcControl block of {size} bytes with {r.Available} left");

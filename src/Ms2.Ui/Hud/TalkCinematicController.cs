@@ -1170,7 +1170,8 @@ public sealed class TalkCinematicController : UiController
     /// CQuestAcceptCinematicComponent::vfunc_2 (cinematiccomponent.cpp:533): nothing for a quest already active; a quest with
     /// unrequire groups (m_require.m_unrequireGroup) first asks with a type 1 box of s_alliance_quest_unreq_group_warn
     /// (:540-547) and accepts only on its first button (OnMsgBoxResult, :561: any other button ends the talk with
-    /// SendNpcTalkMode0); else SendQuestAccept at once.
+    /// SendNpcTalkMode0); else SendQuestAccept at once. DELIBERATE DEPARTURE: the client sends the accept of an answer given
+    /// after the talk ended (:577 checks no talk); here such an answer does nothing, as the npc is no longer talked to.
     /// </summary>
     void QuestAccept(TalkContent c)
     {
@@ -1181,6 +1182,7 @@ public sealed class TalkCinematicController : UiController
         {
             ShowBox(MessageBoxQueue.CreateWithCallback(MessageBoxData.CommonByKey("s_alliance_quest_unreq_group_warn") ?? "", 1, (button, _) =>
             {
+                if (!Talking) return true;
                 if (button != 0) EndTalk();
                 else SendAccept(quest, redirect);
                 return true;

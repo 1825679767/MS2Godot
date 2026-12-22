@@ -143,6 +143,26 @@ public class SidePopupTalkTests
         }
     }
 
+    /// <summary>CQuestManager::OnQuest modes 0x22 / 0x23 (questmanager_2.cpp:1159-1171): the alliance's own picture and text.</summary>
+    [Test]
+    [GameData]
+    public void AnAlliancesAcceptAllAndCompleteAllHaveTheirPictureAndText()
+    {
+        New();
+        var texts = new HashSet<string>();
+        foreach (int alliance in tables.Fame.AllianceIds)
+            foreach (bool complete in new[] { false, true })
+            {
+                var p = SidePopupTalkController.AllianceAllParam(tables, complete, alliance);
+                string what = $"alliance {alliance}, complete {complete}";
+                Assert.That((p.Kind, p.Duration, p.Script, p.Name, p.Sound), Is.EqualTo((0, 3000, "", "", "")), what);
+                Assert.That(p.Icon, Is.Not.Empty, what);
+                Assert.That(p.Text, Is.Not.Empty.And.Not.Contains("{0}"), what);
+                texts.Add(p.Text);
+            }
+        TestContext.Progress.WriteLine($"alliance popup texts: {texts.Count}");
+    }
+
     [Test]
     [GameData]
     public void AFieldWarWithoutARowShowsNothing()

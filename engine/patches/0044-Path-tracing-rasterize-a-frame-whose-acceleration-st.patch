@@ -1,0 +1,171 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 03:01:18 -0600
+Subject: [PATCH] Path tracing: rasterize a frame whose acceleration structures
+ failed to build
+
+When the acceleration structure batch of a frame fails (out of video memory, for
+example), the path tracer has nothing to trace. The frame then went on without a
+trace and without the raster passes the path tracer replaces, so it showed the
+sky and the transparent surfaces only. Such a frame is rasterized now, like one
+that still waits for its hit groups.
+
+The failure also never ended. A bottom level structure is queued for its build
+once, when it is made; after a failed build it stayed unbuilt, and each later top
+level build that references it was refused. The unbuilt ones are kept and added
+to the next batch, unless that batch has them already or they are gone.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../render_forward_clustered_pt.cpp           |  4 +++-
+ .../forward_clustered/render_raytracing.cpp   | 18 +++++++++++++++++-
+ .../forward_clustered/render_raytracing.h     | 16 ++++++++++++++++
+ servers/rendering/rendering_device.cpp        |  5 +++++
+ servers/rendering/rendering_device.h          |  3 +++
+ .../rendering/test_render_raytracing.cpp      | 19 +++++++++++++++++++
+ 6 files changed, 63 insertions(+), 2 deletions(-)
+
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered_pt.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered_pt.cpp
+index cd076f0..5aab59c 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered_pt.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered_pt.cpp
+@@ -309,10 +309,12 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const
+ 
+ 	RD::get_singleton()->draw_command_end_label();
+ 
+-	if ((rt_state && raytracing->is_frame_incomplete()) || raytracing->shader->is_pipeline_unavailable()) {
++	if ((rt_available && (!rt_state || raytracing->is_frame_incomplete())) || raytracing->shader->is_pipeline_unavailable()) {
+ 		// Most of the view still waits on its hit groups (first use on a cold pipeline cache): tracing it would draw an
+ 		// empty or sky-only frame. Rasterize this frame instead; the compile carries on and tracing resumes once ready.
+ 		// The cull skipped positional shadows for the path tracer, so this frame has directional shadows only.
++		// Same when the acceleration structures could not be built (no rt_state: out of video memory, say): with nothing
++		// to trace the opaque scene would be missing. Their builds are tried again with the next frame.
+ 		// Same when the driver could not build the ray tracing pipeline at all (pathtracing_is_used is false from the
+ 		// next frame on).
+ 		if (rb_data.is_valid()) {
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_raytracing.cpp b/servers/rendering/renderer_rd/forward_clustered/render_raytracing.cpp
+index 2bded16..02dcf9a 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_raytracing.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_raytracing.cpp
+@@ -3675,7 +3675,23 @@ Error RenderRaytracing::build_acceleration_structures(RTViewportState *p_state,
+ 	};
+ 
+ 	// The batch waits for the captures and merges writing its inputs; _render_scene() orders its readers after it.
+-	const Error err = RD::get_singleton()->acceleration_structure_build_batch(p_dirty_blas_list, p_dirty_blas_update_list, tlas_builds);
++	const LocalVector<RID> *builds = &p_dirty_blas_list;
++	const auto is_unbuilt = [](RID p_blas) { return RD::get_singleton()->blas_is_unbuilt(p_blas); };
++	if (!unbuilt_blas_list.is_empty()) {
++		rt_add_unbuilt_blases(unbuilt_blas_list, p_dirty_blas_list, p_dirty_blas_update_list, is_unbuilt, blas_build_scratch);
++		builds = &blas_build_scratch;
++		unbuilt_blas_list.clear();
++	}
++	const Error err = RD::get_singleton()->acceleration_structure_build_batch(*builds, p_dirty_blas_update_list, tlas_builds);
++	if (err != OK) {
++		for (const LocalVector<RID> *list : { builds, &p_dirty_blas_update_list }) {
++			for (const RID &blas : *list) {
++				if (is_unbuilt(blas)) {
++					unbuilt_blas_list.push_back(blas);
++				}
++			}
++		}
++	}
+ 	ERR_FAIL_COND_V_MSG(err != OK, err, "Acceleration structure build failed; skipping path tracing for this frame.");
+ 	return OK;
+ }
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_raytracing.h b/servers/rendering/renderer_rd/forward_clustered/render_raytracing.h
+index a458d7a..f8c3dc0 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_raytracing.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_raytracing.h
+@@ -291,6 +291,18 @@ inline RT_MaterialData rt_material_data_default() {
+ 	return d;
+ }
+ 
++// r_builds: p_dirty, then those of p_unbuilt that are still unbuilt and in neither list of this frame (a BLAS may be in a
++// batch only once). p_is_unbuilt(RID).
++template <typename IsUnbuilt>
++void rt_add_unbuilt_blases(const LocalVector<RID> &p_unbuilt, const LocalVector<RID> &p_dirty, const LocalVector<RID> &p_dirty_updates, IsUnbuilt p_is_unbuilt, LocalVector<RID> &r_builds) {
++	r_builds = p_dirty;
++	for (const RID &blas : p_unbuilt) {
++		if (p_is_unbuilt(blas) && !r_builds.has(blas) && !p_dirty_updates.has(blas)) {
++			r_builds.push_back(blas);
++		}
++	}
++}
++
+ // Low bits of RT_GeometryData::material_index holding the RTMaterialTable index.
+ static constexpr uint32_t RT_MATERIAL_INDEX_MASK = (1u << RT_MaterialData::TEXTURE_INDEX_BITS) - 1;
+ 
+@@ -1493,6 +1505,10 @@ class RenderRaytracing {
+ 	void _prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, const RTInstanceArrays &p_instances, const String &p_name, LocalVector<RD::AccelerationStructureInstance> &r_instances);
+ 	// Prepares and builds r_tlas on its own, tracked by RD.
+ 	Error _build_one_tlas(RID &r_tlas, uint32_t &r_max_instances, const RTInstanceArrays &p_instances, const String &p_name);
++	// BLASes whose build failed. The caches queue a BLAS once, when they make it, so it is built again from here; until
++	// then every TLAS that references it fails.
++	LocalVector<RID> unbuilt_blas_list;
++	LocalVector<RID> blas_build_scratch;
+ 	// Builds the dirty BLASes and both TLASes in one batch, behind a full barrier. Nothing may read them before the
+ 	// next untracked_barrier(). On error the TLASes are invalidated and must not be traced this frame.
+ 	Error build_acceleration_structures(RTViewportState *p_state, const LocalVector<RID> &p_dirty_blas_list, const LocalVector<RID> &p_dirty_blas_update_list);
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index 315cb4f..efdbdb2 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -899,6 +899,11 @@ Error RenderingDevice::_tlas_batch_add(RID p_tlas, Span<AccelerationStructureIns
+ 	return OK;
+ }
+ 
++bool RenderingDevice::blas_is_unbuilt(RID p_blas) {
++	const AccelerationStructure *blas = acceleration_structure_owner.get_or_null(p_blas);
++	return blas != nullptr && blas->type == RDD::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL && blas->invalidated;
++}
++
+ // Records BLAS builds, BLAS refits and then TLAS builds as one untracked command, behind a full barrier: the builds wait
+ // for every command recorded before them. Nothing tracks what they build, so the caller orders the commands using it
+ // with untracked_barrier(). The structures don't reference each other either, so rebuilding a BLAS doesn't invalidate
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index 62c13a8..42e118f 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -1483,6 +1483,9 @@ public:
+ 		Span<AccelerationStructureInstance> instances;
+ 	};
+ 
++	// True for a BLAS that exists and was never built: its builds failed, or none ran yet.
++	bool blas_is_unbuilt(RID p_blas);
++
+ 	Error acceleration_structure_build_batch(Span<RID> p_blas_builds, Span<RID> p_blas_refits, Span<TLASBuild> p_tlas_builds);
+ 
+ 	struct AccelerationStructureScratchUsage {
+diff --git a/tests/servers/rendering/test_render_raytracing.cpp b/tests/servers/rendering/test_render_raytracing.cpp
+index 6af851b..d70ba60 100644
+--- a/tests/servers/rendering/test_render_raytracing.cpp
++++ b/tests/servers/rendering/test_render_raytracing.cpp
+@@ -455,6 +455,25 @@ TEST_CASE("[RenderRaytracing] A failed pipeline rebuild runs again, less often e
+ 	CHECK(SceneShaderRaytracing::rebuild_retry_delay(1000) == 3840);
+ }
+ 
++TEST_CASE("[RenderRaytracing] A BLAS whose build failed is built again, once per batch") {
++	const RID built = RID::from_uint64(1), dirty = RID::from_uint64(2), refit = RID::from_uint64(3), waiting = RID::from_uint64(4);
++	LocalVector<RID> unbuilt;
++	for (const RID &blas : { built, dirty, refit, waiting }) {
++		unbuilt.push_back(blas);
++	}
++	LocalVector<RID> dirty_list;
++	dirty_list.push_back(dirty);
++	LocalVector<RID> refit_list;
++	refit_list.push_back(refit);
++
++	LocalVector<RID> builds;
++	builds.push_back(built); // Left over from the last frame.
++	rt_add_unbuilt_blases(unbuilt, dirty_list, refit_list, [&](RID p_blas) { return p_blas != built; }, builds);
++	REQUIRE(builds.size() == 2);
++	CHECK(builds[0] == dirty);
++	CHECK(builds[1] == waiting);
++}
++
+ TEST_CASE("[RenderRaytracing] A freed bindless texture slot stays free and is listed once") {
+ 	const RID white = RID::from_uint64(1), kept = RID::from_uint64(2), gone = RID::from_uint64(3);
+ 	BindlessBlock::TextureTable table;
+-- 
+2.56.1
+

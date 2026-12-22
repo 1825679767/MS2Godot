@@ -196,6 +196,29 @@ public class CutSceneCinematicPaneTests
         Assert.That(r.Events, Is.EqualTo(new[] { "voice k", "voiceStop 1" }));
     }
 
+    /// <summary>CUIService's field unload clears the talks (uiservice.cpp:1329 -> uicutscenecinematic.cpp:359-370): the shown
+    /// line, the queued ones and the voice do not run on over the next field.</summary>
+    [Test]
+    public void AFieldChangeDropsTheShownAndTheQueuedLines()
+    {
+        var r = new Rig();
+        r.C.SoundLength = _ => 5000;
+        foreach (string key in new[] { "$first$", "$second$" })
+            r.Send(w => { w.WriteByte(6); w.WriteInt(5); w.WriteString(""); w.WriteUnicodeString(key); w.WriteInt(1000); w.WriteByte(0); });
+        r.C.Update(r.Now);
+        Assert.That(r.C.CurrentTalk, Is.Not.Null);
+        r.C.ClearTalks();
+        Assert.That(r.C.CurrentTalk, Is.Null);
+        r.Now += 20000; r.C.Update(r.Now);
+        Assert.That(r.C.CurrentTalk, Is.Null, "the queued line does not show on the next field");
+        Assert.That(r.Events, Is.EqualTo(new[] { "voice first", "voiceStop 1" }));
+
+        string swap = HudSource.Body("HudScene.cs", "SwapField()");
+        int clear = swap.IndexOf("cinematicLive?.Cinematic?.ClearTalks();", StringComparison.Ordinal);
+        Assert.That(clear, Is.GreaterThan(0), "the hud clears the talks at a field change");
+        Assert.That(clear, Is.LessThan(swap.IndexOf("SetHudHidden(false)", StringComparison.Ordinal)));
+    }
+
     [Test]
     public void ABalloonKeepsItsPacketLengthAndLeavesItsVoicePlaying()
     {

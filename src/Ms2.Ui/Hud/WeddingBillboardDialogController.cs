@@ -96,6 +96,7 @@ public sealed class WeddingBillboardDialogController : UiController
         var sorted = tickets.OrderBy(t => t.Ticket.Time).ThenByDescending(t => Halls.Merat(t.Ticket.PackageId, t.Ticket.HallId)).ToList();
         tickets.Clear();
         tickets.AddRange(sorted);
+        Page = Math.Min(Page, LastPage);      // a shorter list than the one before
         ShowPage();
     }
 
@@ -113,11 +114,15 @@ public sealed class WeddingBillboardDialogController : UiController
         return false;
     }
 
+    /// <summary>The page of the last ticket. The client's bound is size / 12 (uiweddingbillboarddialog.cpp), an empty page after a
+    /// full last one.</summary>
+    int LastPage => Math.Max(0, tickets.Count - 1) / PageSize;
+
     void MovePage(int step)
     {
         Page += step;
         if (Page < 0) Page = 0;
-        if (Page > tickets.Count / PageSize) Page = tickets.Count / PageSize;
+        if (Page > LastPage) Page = LastPage;
         ShowPage();
     }
 
@@ -128,8 +133,11 @@ public sealed class WeddingBillboardDialogController : UiController
     }
 
     /// <summary>
-    /// FUN_140fc3680 (@0x140fc3680): m_nextPage is enabled when the page reaches the last ticket and m_prevPage on the first page (the exe's
-    /// SetEnabled arguments as they are), m_page shows the page number; with a local player m_list is refilled with the page's
+    /// FUN_140fc3680 (@0x140fc3680): m_nextPage and m_prevPage are enabled or not, m_page shows the page number.
+    /// DELIBERATE DEPARTURE: the exe enables m_nextPage on the last page and m_prevPage on the first one
+    /// (uiweddingbillboarddialog.cpp:258-262, the comparisons the wrong way round: the movie's buttons take no click while
+    /// disabled, so the tickets after the twelfth could never be seen); here each is enabled while there is a page to go to, as on
+    /// the black market's (uiblackmarketpagemeso.cpp:378). The pages count from 1 in the text, where the exe's start at 0. With a local player m_list is refilled with the page's
     /// tickets that are public or the player's own (weddingSN, date, groomName, brideName, weddingHall) and m_notice is shown while
     /// it is empty.
     /// </summary>
@@ -138,9 +146,9 @@ public sealed class WeddingBillboardDialogController : UiController
         if (Host?.Entity == null) return;
         int first = Page * PageSize;
         int end = Math.Clamp(first + PageSize, 0, tickets.Count);
-        if (Host.Child("m_nextPage") is { } next) Host.Set(next, "enabled", end == tickets.Count);
-        if (Host.Child("m_prevPage") is { } prev) Host.Set(prev, "enabled", first == 0);
-        if (Host.Child("m_page") is { } pageText) Host.Set(pageText, "text", Page.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (Host.Child("m_nextPage") is { } next) Host.Set(next, "enabled", end < tickets.Count);
+        if (Host.Child("m_prevPage") is { } prev) Host.Set(prev, "enabled", first > 0);
+        if (Host.Child("m_page") is { } pageText) Host.Set(pageText, "text", (Page + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
         shown.Clear();
         if (LocalName() is not { } me) return;
         bool empty = true;

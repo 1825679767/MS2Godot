@@ -34,12 +34,16 @@ public partial class BagCanUseWiringCheck : Node
     static int PlainItemId()
     {
         var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        // the KMS data holds its items in itemdata/<group>.xml, the GMS2 data one file an item
         var perFile = new Regex(@"^itemdata/(\d+)\.xml$");
+        var perItem = new Regex(@"^item/\d+/\d+/(\d+)\.xml$");
+        static bool Plain(int id) => LiveSession.ItemDataOf(id) is { IsPetItem: false, HasMaidId: false };
         foreach (var entry in packs.List("Xml"))
         {
+            if (perItem.Match(entry) is { Success: true } one && int.Parse(one.Groups[1].Value) is int i && Plain(i)) return i;
             if (!perFile.IsMatch(entry)) continue;
             foreach (var e in Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", entry)).Root.Elements("item"))
-                if (int.TryParse((string)e.Attribute("id"), out int id) && LiveSession.ItemDataOf(id) is { IsPetItem: false, HasMaidId: false }) return id;
+                if (int.TryParse((string)e.Attribute("id"), out int id) && Plain(id)) return id;
         }
         return 0;
     }

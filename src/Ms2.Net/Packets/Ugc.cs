@@ -37,7 +37,7 @@ public abstract record UgcMessage(byte Mode) {
             case 0x15: {
                 int n = r.ReadInt();
                 var map = new SortedDictionary<long, int>();
-                var entries = new List<UgcCostEntry>(Math.Max(0, n));
+                var entries = new List<UgcCostEntry>(r.Room(n, 12));
                 for (int i = 0; i < n; i++) {
                     long k = r.ReadLong(); int pct = r.ReadInt();
                     map[k] = pct;
@@ -194,11 +194,11 @@ public sealed record UgcBannersLoaded(
     public new static UgcBannersLoaded Read(ByteReader r, ProtocolProfile profile = null)
     {
         int nImages = r.ReadInt();
-        var images = new List<UgcBannerRollingImage>(Math.Max(0, nImages));
+        var images = new List<UgcBannerRollingImage>(r.Room(nImages, 1));
         for (int i = 0; i < nImages; i++)
             if (r.ReadByte() != 0) images.Add(UgcBannerRollingImage.Read(r));
         int nBanners = r.ReadInt();
-        var regs = new List<(long, UgcRegistBanner)>(Math.Max(0, nBanners));
+        var regs = new List<(long, UgcRegistBanner)>(r.Room(nBanners, 9));
         for (int i = 0; i < nBanners; i++)
         {
             long id = r.ReadLong();
@@ -206,12 +206,12 @@ public sealed record UgcBannersLoaded(
             regs.Add((id, has != 0 ? UgcRegistBanner.Read(r, profile) : null));
         }
         int nReserves = r.ReadInt();
-        var res = new List<(long, IReadOnlyList<UgcReserveBannerEntry>)>(Math.Max(0, nReserves));
+        var res = new List<(long, IReadOnlyList<UgcReserveBannerEntry>)>(r.Room(nReserves, 12));
         for (int i = 0; i < nReserves; i++)
         {
             long id = r.ReadLong();
             int nHours = r.ReadInt();
-            var hours = new List<UgcReserveBannerEntry>(Math.Max(0, nHours));
+            var hours = new List<UgcReserveBannerEntry>(r.Room(nHours, 8));
             for (int j = 0; j < nHours; j++)
             {
                 ulong key = (ulong)r.ReadLong();
@@ -243,7 +243,7 @@ public sealed record UgcReserveBannerList(long BannerId, IReadOnlyList<UgcReserv
     {
         long id = r.ReadLong();
         int count = r.ReadInt();
-        var list = new List<UgcReserveBannerEntry>(Math.Max(0, count));
+        var list = new List<UgcReserveBannerEntry>(r.Room(count, 8));
         for (int i = 0; i < count; i++)
         {
             ulong key = (ulong)r.ReadLong();
@@ -262,7 +262,7 @@ public sealed record UgcReserveBannersConfirmed(long BannerId, IReadOnlyList<ulo
     {
         long id = r.ReadLong();
         int count = r.ReadInt();
-        var list = new List<ulong>(Math.Max(0, count));
+        var list = new List<ulong>(r.Room(count, 8));
         for (int i = 0; i < count; i++) list.Add((ulong)r.ReadLong());
         return new UgcReserveBannersConfirmed(id, list);
     }

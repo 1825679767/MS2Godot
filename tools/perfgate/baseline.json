@@ -8,9 +8,9 @@
   },
   "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "added": {
-    "field.install.jit_methods": 10,
-    "field.session.jit_methods": 10,
-    "open.options.": 3,
+    "field.install.jit_methods": 4,
+    "field.session.jit_methods": 4,
+    "open.options.": 4,
     "gpu.open.options.": 3,
     "open.inventory.": 4
   },
@@ -36,9 +36,9 @@
       "worst": 9961
     },
     "field.install.jit_methods": {
-      "min": 9027,
-      "max": 9064,
-      "limit": 9283
+      "min": 9180,
+      "max": 9203,
+      "limit": 9411
     },
     "field.install.jit_ms": {
       "median": 1210.238,
@@ -86,9 +86,9 @@
       "worst": 9907
     },
     "field.session.jit_methods": {
-      "min": 9015,
-      "max": 9024,
-      "limit": 9214
+      "min": 9149,
+      "max": 9195,
+      "limit": 9425
     },
     "field.session.jit_ms": {
       "median": 1202.186,
@@ -1921,19 +1921,19 @@
       "worst": 0
     },
     "open.options.install.jit_all_methods": {
-      "median": 136,
-      "median_max": 147,
-      "worst": 147
+      "median": 113,
+      "median_max": 126,
+      "worst": 126
     },
     "open.options.install.jit_methods": {
-      "min": 133,
-      "max": 134,
-      "limit": 143
+      "min": 112,
+      "max": 112,
+      "limit": 120
     },
     "open.options.install.jit_ms": {
-      "median": 11.61,
-      "median_max": 13.329,
-      "worst": 13.329
+      "median": 12.466,
+      "median_max": 38.315,
+      "worst": 38.315
     },
     "open.options.install.kept_objects": {
       "min": 4,
@@ -1941,14 +1941,14 @@
       "limit": 68
     },
     "open.options.install.main_bytes": {
-      "min": 16052360,
-      "max": 16052776,
-      "limit": 16374248
+      "min": 16420608,
+      "max": 16435160,
+      "limit": 16778416
     },
     "open.options.install.ms": {
-      "median": 66.461,
-      "median_max": 77.027,
-      "worst": 77.027
+      "median": 96.348,
+      "median_max": 257.082,
+      "worst": 257.082
     },
     "open.options.install.nodes": {
       "min": 390,
@@ -1961,14 +1961,14 @@
       "limit": 538
     },
     "open.options.install.total_bytes": {
-      "median": 16193808,
-      "median_max": 16194176,
-      "worst": 16194176
+      "median": 16562036,
+      "median_max": 16576528,
+      "worst": 16576528
     },
     "open.options.install.wrappers_kept": {
-      "min": 445,
-      "max": 445,
-      "limit": 468
+      "min": 435,
+      "max": 435,
+      "limit": 457
     },
     "open.options.repeat.atlas_main_reads": {
       "min": 0,
@@ -1996,34 +1996,34 @@
       "limit": 2
     },
     "open.options.repeat.jit_all_methods": {
-      "median": 21,
-      "median_max": 39,
-      "worst": 81
+      "median": 16,
+      "median_max": 22,
+      "worst": 72
     },
     "open.options.repeat.jit_methods": {
       "min": 0,
-      "max": 2,
-      "limit": 12
+      "max": 1,
+      "limit": 10
     },
     "open.options.repeat.jit_ms": {
       "median": 0,
       "median_max": 0,
-      "worst": 0.322
+      "worst": 0.184
     },
     "open.options.repeat.kept_objects": {
-      "min": 1,
+      "min": 0,
       "max": 1,
-      "limit": 17
+      "limit": 18
     },
     "open.options.repeat.main_bytes": {
-      "min": 9337032,
-      "max": 9464952,
-      "limit": 9782172
+      "min": 9729656,
+      "max": 9866792,
+      "limit": 10201264
     },
     "open.options.repeat.ms": {
-      "median": 36.782,
-      "median_max": 38.411,
-      "worst": 80.283
+      "median": 52.214,
+      "median_max": 76.238,
+      "worst": 112.91
     },
     "open.options.repeat.nodes": {
       "min": 389,
@@ -2036,9 +2036,9 @@
       "limit": 535
     },
     "open.options.repeat.total_bytes": {
-      "median": 9369544,
-      "median_max": 9369880,
-      "worst": 9464952
+      "median": 9775136,
+      "median_max": 9776496,
+      "worst": 9866792
     },
     "open.options.repeat.wrappers_kept": {
       "min": 433,
@@ -2076,34 +2076,34 @@
       "limit": 2
     },
     "open.options.session.jit_all_methods": {
-      "median": 136,
-      "median_max": 139,
-      "worst": 139
+      "median": 115.25,
+      "median_max": 117.5,
+      "worst": 121
     },
     "open.options.session.jit_methods": {
-      "min": 133,
-      "max": 134,
-      "limit": 143
+      "min": 112,
+      "max": 113,
+      "limit": 122
     },
     "open.options.session.jit_ms": {
-      "median": 11.312,
-      "median_max": 11.556,
-      "worst": 11.668
+      "median": 19.084,
+      "median_max": 33.342,
+      "worst": 52.203
     },
     "open.options.session.kept_objects": {
-      "min": 4,
+      "min": 3,
       "max": 4,
-      "limit": 68
+      "limit": 69
     },
     "open.options.session.main_bytes": {
-      "min": 16051752,
-      "max": 16052488,
-      "limit": 16374274
+      "min": 16420608,
+      "max": 16426856,
+      "limit": 16761642
     },
     "open.options.session.ms": {
-      "median": 59.049,
-      "median_max": 59.61,
-      "worst": 61.806
+      "median": 150.214,
+      "median_max": 225.586,
+      "worst": 361.545
     },
     "open.options.session.nodes": {
       "min": 390,
@@ -2111,19 +2111,19 @@
       "limit": 406
     },
     "open.options.session.objects": {
-      "min": 522,
+      "min": 521,
       "max": 522,
-      "limit": 538
+      "limit": 539
     },
     "open.options.session.total_bytes": {
-      "median": 16193612,
-      "median_max": 16193888,
-      "worst": 16193888
+      "median": 16562346,
+      "median_max": 16565100,
+      "worst": 16568224
     },
     "open.options.session.wrappers_kept": {
-      "min": 445,
-      "max": 445,
-      "limit": 468
+      "min": 435,
+      "max": 435,
+      "limit": 457
     },
     "open.quest.install.atlas_main_reads": {
       "min": 0,

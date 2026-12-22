@@ -8,8 +8,9 @@ namespace Ms2.Video.Tests;
 /// <summary>Every movie of the movie archives, read through the shared demux: which carry a subtitle stream, and whether each cue is one
 /// the cut scene pane can show (channel 0, the channel the player selects; an end after its start; a key the Flash translator knows,
 /// NiGFxLocalizeManager::LoadStringTables @0x1422eb940 loading usmSubtitleText.xml). One known gap: the GMS2 data plays
-/// KiliansTruth.usm (trigger 52000199, PlaySceneMovie) but its string tables have no KiliansTruth_caption keys, so the client's
-/// translator leaves each cue's key as the text (FontTranslator::Translate @0x1422f9d10) and ours does the same.</summary>
+/// KiliansTruth.usm (trigger 52000199, PlaySceneMovie) but its string tables have no KiliansTruth_caption keys, so the client
+/// shows each cue's raw key over the movie (FontTranslator::Translate @0x1422f9d10 sets no result for a key it lacks). Ours differs on
+/// purpose: a cue without a caption shows nothing (CutSceneMovieController.Subtitle).</summary>
 [DataFixture]
 public class UsmSubtitleListTests
 {

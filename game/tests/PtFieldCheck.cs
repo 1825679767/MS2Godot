@@ -21,8 +21,13 @@ namespace Ms2Godot.Tests;
 /// The buffer and video memory are printed, not checked (the engine's acceleration structures are its own);</item>
 /// <item>resize: the window 1280x720 to 1600x900 and back: FAIL unless the encode starts its history again at each size
 /// (<see cref="PtEncode.Restarts"/>);</item>
+/// <item>wait: the field's first traced frame, at most 300 s after the last change (the hit shaders and pipelines compile on
+/// a first run);</item>
 /// <item>toggles: path tracing off, on and off in one frame, five times, then on again: FAIL when more encode passes hold
 /// GPU resources once the render thread has run than before (a pass released before its render-thread setup ran);</item>
+/// <item>compile: with the field traced, a new blended shader every 10 frames, whose raster pipelines compile in the
+/// background: FAIL when no compile was seen, when a frame was not traced, or when the encode missed a traced frame
+/// (more than two of the 120: the counters are read at the frame's edges) or started its history again;</item>
 /// <item>light burst: effect lights started, dimmed and ended as a skill burst does, for <c>--pt-burst=s</c> (4) seconds:
 /// FAIL when the path tracer's copies of the field's lights make more Godot light nodes than lights were started.</item>
 /// </list>
@@ -42,7 +47,7 @@ public partial class PtFieldCheck : Node
 /// <summary>The run's driver, at the tree root so it outlives the scene change to the HUD.</summary>
 public partial class PtFieldDriver : Node
 {
-    enum Step { Start, Raster, Traced, Resize, Toggles, Burst, Done }
+    enum Step { Start, Raster, Traced, Wait, Resize, Toggles, Compile, Burst, Done }
 
     const double TextureSlackMb = 10;
     int swaps = 10;
@@ -142,6 +147,19 @@ public partial class PtFieldDriver : Node
                     return;
                 }
                 CheckTraced();
+                step = Step.Wait;
+                t = 0;
+                return;
+            case Step.Wait:
+                // the engine rasterizes until the traced hit shaders and pipelines of the field are built
+                if (PathTracer.Read(GetViewport(), PathTracer.Counter.Traced) != 1)
+                {
+                    if (t < 300) return;
+                    Fail($"the field was not traced within {t:F0} s (not ready {PathTracer.NotReady()}, pending surfaces {PathTracer.Read(GetViewport(), PathTracer.Counter.PendingSurfaces)}, instances {PathTracer.Read(GetViewport(), PathTracer.Counter.TlasInstances)})");
+                    Finish();
+                    return;
+                }
+                GD.Print(FormattableString.Invariant($"pt field: traced {t:F1} s after the last change settled"));
                 step = Step.Resize;
                 t = 0;
                 frames = 0;
@@ -172,6 +190,12 @@ public partial class PtFieldDriver : Node
                 if (frames < 40) return;
                 GD.Print($"pt field: encode passes live before toggles {liveBefore}, after {PtEncode.Live}");
                 if (PtEncode.Live != liveBefore) Fail($"toggles: {PtEncode.Live} encode passes hold GPU resources, {liveBefore} before");
+                step = Step.Compile;
+                t = 0;
+                frames = 0;
+                return;
+            case Step.Compile:
+                if (t < 3 || !Compile()) return;   // traced again after the toggles
                 step = Step.Burst;
                 t = 0;
                 burstAt = 0;
@@ -182,6 +206,52 @@ public partial class PtFieldDriver : Node
                 Burst();
                 return;
         }
+    }
+
+    int compiling, rasterized, encodedBefore;
+
+    /// <summary>120 frames with new blended shaders on every 10th up to the 100th; true when they are over.</summary>
+    bool Compile()
+    {
+        if (frames == 0) { restartsBefore = PtEncode.Restarts; encodedBefore = PtEncode.Encoded; }
+        if (frames % 10 == 0 && frames < 100)
+            for (int i = 0; i < 8; i++) AddBlendedShader(i);
+        if (PathTracer.PipelinesCompiling) compiling++;
+        if (PathTracer.Read(GetViewport(), PathTracer.Counter.Traced) != 1) rasterized++;
+        if (++frames < 120) return false;
+        int stopped = PtEncode.Restarts - restartsBefore, encoded = PtEncode.Encoded - encodedBefore;
+        GD.Print($"pt field: compile seen on {compiling} of {frames} frames, {rasterized} rasterized, {encoded} encoded (not ready {PathTracer.NotReady()}), encode started again {stopped} times");
+        if (compiling == 0) Fail("compile: no compile was seen, the step proves nothing");
+        if (rasterized > 0) Fail($"compile: {rasterized} frames were rasterized");
+        if (encoded < frames - rasterized - 2) Fail($"compile: {frames - rasterized} frames were traced and {encoded} encoded");
+        if (stopped > 0) Fail($"compile: the encode stopped on a traced frame, its history started again {stopped} times");
+        return true;
+    }
+
+    readonly long run = DateTime.UtcNow.Ticks % 1000000;
+    int shaders;
+
+    /// <summary>A small quad in view with a shader of its own. Its source differs in every run: a source the driver's
+    /// disk cache knows compiles between two frames and the step would see nothing.</summary>
+    void AddBlendedShader(int place)
+    {
+        var camera = GetViewport().GetCamera3D();
+        string seed = FormattableString.Invariant($"{run}.0 + {++shaders}.0");
+        var quad = new MeshInstance3D
+        {
+            Mesh = new QuadMesh { Size = new Vector2(10, 10) },
+            MaterialOverride = new ShaderMaterial
+            {
+                Shader = new Shader
+                {
+                    Code = "shader_type spatial;\nrender_mode unshaded, blend_add;\nvoid fragment() {\n" +
+                        "float v = " + seed + ";\nfor (int i = 0; i < 24; i++) v = fract(sin(v * 12.9898 + UV.x) * 43758.5453) + cos(v + UV.y);\n" +
+                        "ALBEDO = vec3(abs(v) * 0.01);\nALPHA = 0.01;\n}",
+                },
+            },
+        };
+        CurrentField(GetTree()).AddChild(quad);
+        quad.GlobalPosition = camera.GlobalPosition - camera.GlobalBasis.Z * 300 + camera.GlobalBasis.X * (place * 12 - 42);
     }
 
     void Swap()

@@ -46,6 +46,7 @@ public sealed record MaidRecord(byte Mode, long Value18, long Uid, long Time38, 
         int mood = r.ReadInt(), level = r.ReadInt(), exp = r.ReadInt();
         long expire = r.ReadLong();
         int count = r.ReadInt();
+        if (count > r.Available / 8) throw new PacketLayoutException($"maid list count {count}");
         var list = new int[Math.Max(0, count)];
         for (int i = 0; i < list.Length; i++) list[i] = (int)r.ReadLong();
         return new MaidRecord(mode, v18, uid, t38, t40, v28, item, maid, v4c, mood, level, exp, expire, list, MaidProfile.Read(r));

@@ -159,6 +159,17 @@ public sealed class ClientSession {
     public static ResponseVersion Answer(ResponseVersion plain, ExtensionSet offer) =>
         offer.IsEmpty ? plain : plain with { Request = ExtensionSet.Implemented };
 
+    /// <summary>A keepalive or reconnect packet this session could not read: it is dropped and the connection goes on. Raised on the
+    /// network thread; <see cref="PacketReceived"/> still gets the packet, whose owner reads it on its own.</summary>
+    public event Action<RawPacket, Exception> PacketFault;
+
+    /// <summary>One packet's read on its own: ProcessReceivedPackets @0x141538f80 (networkservice.cpp:557) drops the packet it cannot
+    /// read and goes on with the next. Only the read is in here: a send that fails still ends the connection.</summary>
+    bool TryRead<T>(RawPacket p, Func<ByteReader, T> read, out T value) {
+        try { value = read(p.Reader()); return true; }
+        catch (Exception e) { value = default; PacketFault?.Invoke(p, e); return false; }
+    }
+
     /// <summary>Reads the server hello, answers it with ResponseVersion, then loops until the stream ends or the token is cancelled.</summary>
     public async Task RunAsync(CancellationToken ct = default, ResponseVersion hello = null) {
         var hs = await channel.ReadHandshakeAsync(ct);
@@ -174,36 +185,36 @@ public sealed class ClientSession {
             lock (OpcodeCounts) OpcodeCounts[p.Opcode] = OpcodeCounts.GetValueOrDefault(p.Opcode) + 1;
             if (channel.Profile.TryInbound(p.Opcode, out var op)) switch (op) {
                 case Inbound.Ping:
-                    channel.Out.DiscardAcked(Ping.Read(p.Reader()).Sequence);   // OnPingRequest (networkservice.cpp:876): the acked copies go
+                    if (TryRead(p, Ping.Read, out var ping)) channel.Out.DiscardAcked(ping.Sequence);   // OnPingRequest (networkservice.cpp:876): the acked copies go
                     await channel.SendAsync(new Pong(ReceivedCount), ct);
                     break;
                 case Inbound.ReconnectUnk:
-                    ReceivedCount = ReconnectUnk.Read(p.Reader()).ServerSequence;   // CGameSocket::ProcessPacket (gamesocket.cpp:320): m_sequence = ReadInt32()
+                    if (TryRead(p, ReconnectUnk.Read, out var unk)) ReceivedCount = unk.ServerSequence;   // CGameSocket::ProcessPacket (gamesocket.cpp:320): m_sequence = ReadInt32()
                     break;
                 case Inbound.FinalizeReconnect: {
-                    var rr = RetransmitRequest.Read(p.Reader());
+                    if (!TryRead(p, RetransmitRequest.Read, out var rr)) break;
                     ReceivedCount = rr.ServerSequence;                              // CGameSocket::ProcessPacket (gamesocket.cpp:321): m_sequence = first i32
                     await channel.RetransmitAsync(rr.Sequence, ct);                 // OnRetransmitRequest (networkservice.cpp:884)
                     break;
                 }
                 case Inbound.Gvg:
-                    if (GvgOptions.FindReconnection(p.Reader()) is { } ro) { Manager?.SetOptions(ro); channel.SetReconnectOptions(ro); }   // OnGvg kind 43 (:820)
+                    if (TryRead(p, GvgOptions.FindReconnection, out var ro) && ro != null) { Manager?.SetOptions(ro); channel.SetReconnectOptions(ro); }   // OnGvg kind 43 (:820)
                     break;
                 case Inbound.Reconnect:
-                    if (Manager != null) Manager.OnPacket(ReconnectNotice.Read(p.Reader()));   // OnReconnect (networkservice.cpp:871) -> OnReconnectPacket
+                    if (Manager != null && TryRead(p, ReconnectNotice.Read, out var notice)) Manager.OnPacket(notice);   // OnReconnect (networkservice.cpp:871) -> OnReconnectPacket
                     break;
                 case Inbound.RequestKey:
                     // OnRequestKey (networkservice.cpp:859): while reconnecting the answer is the reconnect request, not a ResponseKey
                     if (Manager is { IsReconnecting: true }) { Manager.SendRequest(); answered = true; }
                     break;
                 case Inbound.RequestHeartbeat:
-                    await Send(new ResponseHeartbeat(TickRequest.Read(p.Reader()).Tick, ElapsedMs), ct);
+                    if (TryRead(p, TickRequest.Read, out var beat)) await Send(new ResponseHeartbeat(beat.Tick, ElapsedMs), ct);
                     break;
                 case Inbound.RequestClientTickSync:
-                    await Send(new ResponseClientTickSync(TickRequest.Read(p.Reader()).Tick, ElapsedMs), ct);
+                    if (TryRead(p, TickRequest.Read, out var sync)) await Send(new ResponseClientTickSync(sync.Tick, ElapsedMs), ct);
                     break;
                 case Inbound.ResponseTimeSync:
-                    if (ApplyTimeSync(p.Reader())) await Send(NextTimeSyncRequest(), ct);
+                    if (TryRead(p, ApplyTimeSync, out bool again) && again) await Send(NextTimeSyncRequest(), ct);
                     break;
             }
             if (!answered) PacketReceived?.Invoke(p);

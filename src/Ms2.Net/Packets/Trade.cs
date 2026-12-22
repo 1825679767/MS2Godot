@@ -20,7 +20,8 @@ namespace Ms2.Net.Packets;
 /// 9 OnTradeItemRemoved (:592): u8 mine, i32 the trade slot, i64 the uid;
 /// 10 FUN_14185d4f0 (:612): u8 the side (1 = mine), i64 the mesos;
 /// 11 OnTradeConfirm (:623) and 12 FUN_14185d610 (:635): u8 mine;
-/// 13 FUN_14185d720 (:654) and 14 FUN_14185d750 (:660): nothing.
+/// 13 FUN_14185d720 (:654) and 14 FUN_14185d750 (:660): nothing. The server writes one more byte after 13 (which side's
+/// confirmation completed), and the client leaves it unread.
 /// The handlers of 8-13 read only while the trade dialog is open (the caller drops the message otherwise).
 /// </summary>
 public sealed record TradeMessage(byte Code) {
@@ -42,8 +43,8 @@ public sealed record TradeMessage(byte Code) {
     public EquipItem Item { get; init; }
 
     /// <summary>OnTrade's read: every known code is read to its end (ExpectEnd), except code 8 with an item the item data
-    /// does not know, whose body is left unread as the client leaves it (it returns at :577); other codes are not read
-    /// past the code.</summary>
+    /// does not know, whose body is left unread as the client leaves it (it returns at :577); code 13 may have one byte
+    /// more, which is dropped (:654); other codes are not read past the code.</summary>
     public static TradeMessage Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
     /// <summary>Code 8's item body is read in the profile's layout.</summary>
@@ -53,7 +54,9 @@ public sealed record TradeMessage(byte Code) {
         switch (c) {
             case 0: m = new(c) { Name = r.ReadUnicodeString(), Id = r.ReadLong() }; break;
             case 1: m = new(c) { Flag = r.ReadByte(), Name = r.ReadUnicodeString(), ItemId = r.ReadInt(), Level = (ushort)r.ReadInt() }; break;
-            case 2: case 13: case 14: m = new(c); break;
+            case 2: case 14: m = new(c); break;
+            // FUN_14185d720 (:654) reads nothing; the server adds the side that confirmed, which is read and dropped.
+            case 13: m = new(c); if (r.Available > 0) r.ReadByte(); break;
             case 4: m = new(c) { Name = r.ReadUnicodeString() }; break;
             case 5: m = new(c) { Id = r.ReadLong() }; break;
             case 6: m = new(c) { Flag = r.ReadByte() }; break;

@@ -445,9 +445,10 @@ public static class ItemReader {
         return it;
     }
 
-    /// <summary>The equip slot as the GMS2 server names it (upstream EquipPacketHelper.WriteEquip: the EquipSlot name, a unicode string).</summary>
+    /// <summary>The equip slot as the GMS2 server names it (upstream EquipPacketHelper.WriteEquip: the EquipSlot name, a unicode
+    /// string). A name we do not know is <see cref="EquipSlot.Unknown"/>, as the KMS byte of no slot is: the item is not shown, the others are.</summary>
     public static EquipSlot ParseSlotName(string name) =>
-        Enum.TryParse<EquipSlot>(name, out var slot) && Enum.IsDefined(slot) ? slot : throw new InvalidDataException($"unknown equip slot name \"{name}\"");
+        Enum.TryParse<EquipSlot>(name, out var slot) && Enum.IsDefined(slot) ? slot : EquipSlot.Unknown;
 
     /// <summary><see cref="ReadEquip(ByteReader)"/> for a profile. GMS2 (upstream EquipPacketHelper.WriteEquip, Item.WriteTo): the slot is a
     /// unicode name and the body is the GMS2 body. KMS2 is the untouched original.</summary>

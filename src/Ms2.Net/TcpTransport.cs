@@ -49,11 +49,37 @@ public sealed class TcpTransport : IDisposable {
     /// <summary>Received packets in arrival order; TryDequeue from the consumer thread.</summary>
     public ConcurrentQueue<RawPacket> Incoming { get; } = new();
 
+    /// <summary>The warnings of the packets dropped before the owner saw them (<see cref="ClientSession.PacketFault"/>, the entry's own
+    /// reads), for the owner to print; no more than <see cref="MaxFaults"/> wait, <see cref="LastFault"/> is always the newest.</summary>
+    public ConcurrentQueue<string> Faults { get; } = new();
+    public const int MaxFaults = 32;
+    public string LastFault { get; private set; }
+
+    internal void NoteFault(RawPacket p, Exception e) {
+        LastFault = InboundFault.Describe(p, Profile, e);
+        if (Faults.Count < MaxFaults) Faults.Enqueue(LastFault);
+    }
+
+    /// <summary>The next received packet. <paramref name="ended"/>: there is none and none will come. The connection's end is looked at
+    /// before the queue: the read loop queues its last packet and then closes, so a queue looked at first could be empty and the
+    /// connection closed right after with that packet unread.</summary>
+    public bool TryNext(out RawPacket p, out bool ended) => TryTake(Incoming, () => IsClosed, out p, out ended);
+
+    public static bool TryTake<T>(ConcurrentQueue<T> queue, Func<bool> closed, out T item, out bool ended) {
+        bool last = closed();
+        bool any = queue.TryDequeue(out item);
+        ended = last && !any;
+        return any;
+    }
+
     /// <summary>The read loop's error when it ended on its own (stream closed by the peer, socket error, bad frame); null while open, after a
     /// clean Dispose, and when Dispose raced the error (the loop then ends by cancellation or a disposed socket, which is not a failure).
     /// <see cref="IsClosed"/> is true after either, and as soon as Dispose is called.</summary>
     public Exception Failure { get; private set; }
     public bool IsClosed => Volatile.Read(ref closed) != 0;
+    /// <summary>Closed, with every packet and every warning taken: the owner has nothing left to handle before the close. The end is
+    /// looked at first, as in <see cref="TryNext"/>.</summary>
+    public bool IsDrained => IsClosed && Incoming.IsEmpty && Faults.IsEmpty;
     /// <summary>The connection closed because a reconnect gave up (<see cref="ReconnectGaveUp"/> already carried its 0x465 code).</summary>
     public bool ReconnectEnded { get; private set; }
     public event Action Closed;
@@ -85,6 +111,7 @@ public sealed class TcpTransport : IDisposable {
         connected = true;
         Loss.Reset();   // a new socket: its counters start from zero
         session.PacketReceived += Incoming.Enqueue;
+        session.PacketFault += NoteFault;
         var mine = session;
         run = Task.Run(() => RunAsync(mine));
     }

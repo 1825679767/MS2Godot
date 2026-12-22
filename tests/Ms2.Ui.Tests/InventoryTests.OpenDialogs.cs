@@ -196,7 +196,7 @@ public partial class InventoryTests
         var model = NewModel(); model.HasLocalPlayer = true;
         if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
         var (_, c) = OneItemBag(model, Listable(WearId, 65));
-        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var notices = new List<string>(); c.NoticeText += notices.Add;
         var given = new List<(long Uid, object Slot)>(); c.BlackMarketRegister = (it, slot) => given.Add((it.Uid, slot));
         model.ListOpenDialog(BlackMarketDialogController.UiId);
         string slotName = c.SlotNameOfItem(WearId);
@@ -215,6 +215,25 @@ public partial class InventoryTests
         var boxes = new List<MessageBoxData>(); c2.ShowBox = boxes.Add;
         Assert.That(c2.CanRegisterToBlackMarket(c2.FindItem(66)), Is.False, "a locked item: the lock box, no listing");
         Assert.That(boxes, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>A scripted run's pick for the register page looks over the bag's items: what it passes over raises no notice and no lock box.</summary>
+    [Test]
+    [GameData]
+    public void ThePickOfAListableItemPassesOverTheOthersSilently()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var locked = Listable(WearId, 67); locked.LockState = 1;
+        foreach (var (record, id) in new[] { (Wear(WearId, 65), 0), (locked, 0), (Listable(WearId, 66), WearId) })
+        {
+            var (_, c) = OneItemBag(model, record);
+            var notices = new List<string>(); c.NoticeText += notices.Add;
+            var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+            Assert.That(c.FirstRegisterableItemId(), Is.EqualTo(id), $"item {record.Uid}");
+            Assert.That((notices.Count, boxes.Count), Is.EqualTo((0, 0)), $"item {record.Uid}");
+        }
     }
 
     /// <summary>Case 5 (invenslot.cpp:992-998, :2032-2039): the my info dialog at the head, on its tab 1, with feature 0x8e: a skin
@@ -254,7 +273,7 @@ public partial class InventoryTests
         var model = NewModel(); model.HasLocalPlayer = true;
         if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
         var (_, c) = OneItemBag(model, Wear(WearId, 64));
-        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var notices = new List<string>(); c.NoticeText += notices.Add;
         var play = new PlayInstrumentDialogController();
         c.InstrumentDialog = () => play;
         model.ListOpenDialog(PlayInstrumentDialogController.UiId);

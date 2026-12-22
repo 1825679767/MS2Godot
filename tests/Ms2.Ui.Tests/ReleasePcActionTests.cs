@@ -112,7 +112,7 @@ public class ReleasePcActionTests
         const string clear = "ReleasePc.Clear()";
         Assert.That(Between(live, "void DropOwnPc()", "\n    }\n", "field change"), Does.Contain(clear), "field change");
         Assert.That(reset, Does.Contain("r.Register(nameof(ReleasePc), () => ReleasePc.Clear())"), "session reset");
-        Assert.That(Between(live, "if (game.IsClosed)", "\n", "connection lost"), Does.Contain(clear), "connection lost");
+        Assert.That(Between(live, "if (game.IsDrained)", "\n", "connection lost"), Does.Contain(clear), "connection lost");
         Assert.That(Between(live, "if (m.ObjectId == selfObject) { ServerMoves++", "\n", "server move"), Does.Contain(clear), "own server move");
         Assert.That(Between(live, "void OwnDeathState()", "\n    }\n", "death"), Does.Contain(clear), "own death");
         Assert.That(Between(live, "game.Is(p, Inbound.Revival)", "Inbound.RevivalConfirm", "revival"), Does.Contain(clear), "own revival");

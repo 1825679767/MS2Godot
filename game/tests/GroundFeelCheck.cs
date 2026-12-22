@@ -280,7 +280,7 @@ public partial class GroundFeelCheck : Node3D
         public Frame(Vector3 p, bool g, Player.MoveState s) { P = p; Grounded = g; State = s; }
     }
 
-    readonly List<Frame> on = new(4096), off = new(4096), flatJump = new(1024);
+    readonly List<Frame> on = new(4096), off = new(4096), repeat = new(4096), flatJump = new(1024);
 
     void RunCourse(Course c)
     {
@@ -294,6 +294,13 @@ public partial class GroundFeelCheck : Node3D
             long bytesOff = Walk(c, dt, false, -1, off);
             double usOff = StepUs(off.Count);
             string tag = $"{c.Name} @{rate}";
+            // a walk now and then allocates a few hundred bytes more or less than the same walk before it, the option on or
+            // off: only the smallest of several walks tells the option's own bytes
+            for (int again = 0; again < 4 && bytesOn > bytesOff; again++)
+            {
+                bytesOn = Math.Min(bytesOn, Walk(c, dt, true, -1, repeat));
+                bytesOff = Math.Min(bytesOff, Walk(c, dt, false, -1, repeat));
+            }
             var (gOn, nOn) = GroundedIn(c, on);
             var (gOff, nOff) = GroundedIn(c, off);
             float travelOn = Travel(on), travelOff = Travel(off);

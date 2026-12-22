@@ -134,6 +134,10 @@ public partial class SettingsBackupDriver : Node
         // the page's clip loads after the movie opened
         if (!await Until(() => LobbyButton("m_exportSettings") && LobbyButton("m_importSettings"), 300))
             Fail("lobby: Settings backup buttons missing on Graphics tab");
+        foreach (string name in new[] { "m_bugReportCopy", "m_openLogFolder", "m_openScreenshotFolder" })
+            if (!LobbyButton(name)) Fail($"lobby: {name} missing on Graphics tab");
+        // the picture shows them: they are at the bottom of the page
+        lobbyOpts.Host.Movie.Host.Set(lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_scrollBar"), "position", 10000.0);
         await Frames(10);
         Shot("d_options_backup_lobby.png");
         lobbyOpts.Close();
@@ -299,7 +303,7 @@ public partial class SettingsBackupDriver : Node
         // 3) Export to a zip outside user:// (in shotDir parent or temp).
         string exportZip = Path.Combine(
             string.IsNullOrEmpty(shotDir) ? Path.GetTempPath() : shotDir,
-            "d_exported_settings.zip");
+            $"d_exported_settings-{System.Environment.ProcessId}.zip");   // two runs at once share the temp folder, and each deletes its own
         var exported = SettingsBackupHost.ExportNow(exportZip, AcctA, CharA);
         GD.Print($"settings-backup-check: exported files={exported.FileCount} keys={exported.KeybindCount} charFiles={exported.CharacterFileCount} to {exportZip}");
         if (exported.KeybindCount < 100) Fail($"expected >100 keybinds exported, got {exported.KeybindCount}");
@@ -405,6 +409,10 @@ public partial class SettingsBackupDriver : Node
 
         // 6) Import the same archive onto ANOTHER character (5555/9999) and verify remapping works.
         // A part that fails to apply is named as waiting for a restart: the files are the imported ones by then.
+        // The played character has another action on kbKey than the archive: its keys are not the other character's.
+        long ownAction = KeyTable.FirstQuickSlotAction + 3;
+        var archiveBinds = KeyTable.Game.ExportBindings();
+        KeyTable.Game.ApplyImportedBindings(archiveBinds.Select(b => b.Key == kbKey ? new KeyBindEntry(kbKey, 1, ownAction, 0, 1) : b).ToList(), sendToServer: false);
         static void Broken() => throw new InvalidOperationException("a layout that fails (this check's own)");
         SettingsBackupHost.LayoutImported += Broken;
         SettingsImportResult crossChar = null;
@@ -418,6 +426,22 @@ public partial class SettingsBackupDriver : Node
         if (!Directory.EnumerateFiles(otherCharDir, "*.xml").Any(f =>
                 Path.GetFileName(f).StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase)))
             Fail("cross-character import did not write 5555/9999/MessengerDialog*.xml");
+        if (!KeyTable.Game.TryGetBinding(kbKey, out var ownKept) || ownKept.Code != ownAction)
+            Fail($"an import for another character changed the keys of the played one (got {ownKept.Code}, expected {ownAction})");
+        string waitingKeys = Path.Combine(otherCharDir, SettingsArchive.PendingKeybindsFileName);
+        if (!File.Exists(waitingKeys) || !SettingsArchive.ParseKeybindsXml(File.ReadAllText(waitingKeys)).Any(b => b.Key == kbKey && b.Code == kbAction))
+            Fail("the other character's imported keys do not wait for its next entry");
+        if (crossChar?.Waits.HasFlag(SettingsWait.NextEntry) != true) Fail("the player is not told that the other character's keys wait");
+        if (File.Exists(Path.Combine(SettingsBackupHost.ConfigRootPath, AcctA.ToString(), CharA.ToString(), SettingsArchive.PendingKeybindsFileName)))
+            Fail("the import for the played character left keys waiting");
+        string otherZip = exportZip + ".other.zip";
+        SettingsBackupHost.ExportNow(otherZip, AcctB, CharB);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(otherZip))
+        using (var reader = new StreamReader(zip.GetEntry(SettingsArchive.KeybindsXmlEntry).Open()))
+            if (SettingsArchive.ParseKeybindsXml(reader.ReadToEnd()).Any(b => b.Key == kbKey && b.Code == ownAction))
+                Fail("the export of another character holds the keys of the played one");
+        File.Delete(otherZip);
+        KeyTable.Game.ApplyImportedBindings(archiveBinds, sendToServer: false);
         GD.Print($"settings-backup-check: cross-char 5555/9999 files={crossChar?.RestoredCharacterFiles.Count} backup2={crossChar?.BackupPath}");
 
         // 7) The import dialog asks to keep an imported display; without an answer the one before comes back.

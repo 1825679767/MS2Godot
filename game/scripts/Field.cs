@@ -1616,6 +1616,20 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
     }
 
+    /// <summary>Number of map copies the visible static shadow-caster cells draw (tests): cells built late, by a level change after
+    /// a load without shadows, may split one place's copies over two cells, never their number.</summary>
+    public int VisibleStaticShadowCopies
+    {
+        get
+        {
+            if (staticShadowNodes == null) return 0;
+            int n = 0;
+            for (int i = 0; i < staticShadowNodes.Count; i++)
+                if (IsInstanceValid(staticShadowNodes[i]) && staticShadowNodes[i].Visible) n += staticShadowNodes[i].Multimesh?.InstanceCount ?? 0;
+            return n;
+        }
+    }
+
     /// <summary>
     /// Applies a graphics shadow-level change live on the active field without a field change (CMainSystem::ApplyFrameLimit
     /// @0x141474450 -> SetFrameLimit @0x141610410 -> FUN_141610490 @0x141610490): updates FieldShadows.Level, character/NPC/mount

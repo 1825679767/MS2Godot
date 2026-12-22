@@ -29,7 +29,8 @@ namespace Ms2Godot.Tests;
 /// MS2_PLAN_OFF: no plan layer (the failing-before shape: an imported plan draws nothing).
 /// MS2_PLAN_PERF=N: a plan of N cubes in an area-30 house of height 10, its file read and full build timed (ms, bytes),
 /// then one place (ms, bytes) and the idle frames. MS2_SHOT_DIR: a shot of the plan (window size).
-/// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check holds, else 1.
+/// Needs MS2_DATA and MS2_NIFXML (or local.cfg), and a display: a headless run cannot tell where the copies stand and says so.
+/// Quits with 0 when every check holds, else 1.
 /// </summary>
 public partial class HouseLayoutCheck : Node3D
 {
@@ -325,6 +326,8 @@ public partial class HouseLayoutCheck : Node3D
     void VerifyCopies()
     {
         if (cubes.PlanRoot == null) { Expect(false, "no plan root"); return; }
+        // the headless renderer keeps no instance transforms: every copy reads (0, 0, 0) there
+        bool drawn = DisplayServer.GetName() != "headless";
         int checkedCopies = 0;
         foreach (var n in cubes.PlanRoot.GetChildren())
         {
@@ -339,7 +342,7 @@ public partial class HouseLayoutCheck : Node3D
                 // the slots in use (a swap-remove keeps the capacity, shows the first VisibleInstanceCount)
                 int shown = mmi.Multimesh.VisibleInstanceCount;
                 Expect(shown >= 0 && shown <= mmi.Multimesh.InstanceCount, $"Plan{item}: {shown} shown of {mmi.Multimesh.InstanceCount}");
-                for (int i = 0; i < shown; i++)
+                for (int i = 0; drawn && i < shown; i++)
                 {
                     var at = mmi.Multimesh.GetInstanceTransform(i).Origin;
                     bool hit = false;
@@ -349,7 +352,7 @@ public partial class HouseLayoutCheck : Node3D
                 }
             }
         }
-        GD.Print($"house layout: {checkedCopies} mesh copies checked");
+        GD.Print(drawn ? $"house layout: {checkedCopies} mesh copies checked" : "house layout: SKIPPED where the mesh copies stand: the headless renderer keeps no transforms");
         VerifySlots();
     }
 

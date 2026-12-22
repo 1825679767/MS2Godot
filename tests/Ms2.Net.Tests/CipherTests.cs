@@ -39,6 +39,17 @@ public sealed class FakeServer {
         return e.Buffer.AsSpan(0, e.Length).ToArray();
     }
 
+    /// <summary>A ServerEnter body that reads in this server's profile: an entry fails without one.</summary>
+    public void OwnEnter(ByteWriter w) {
+        w.WriteInt(7); w.WriteLong(20000000000); w.WriteShort(1); w.WriteLong(100); w.WriteLong(50); w.WriteLong(9);
+        for (int i = 0; i < 14; i++) w.WriteLong(i);
+        w.WriteUnicodeString("pic"); w.WriteByte(0);
+        if (profile.IsGms2) w.WriteByte(0);
+        w.WriteShort(1); w.WriteInt(2000001); w.WriteShort(0);
+        w.WriteLong(0);
+        for (int i = 0; i < (profile.IsGms2 ? 5 : 4); i++) w.WriteUnicodeString("");
+    }
+
     public (ushort op, byte[] body) Read(byte[] frame) {
         int n = Recv.TryDecrypt(new System.Buffers.ReadOnlySequence<byte>(frame), out var r);
         Assert.That(n, Is.EqualTo(frame.Length));
