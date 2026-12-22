@@ -264,14 +264,16 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
-        var block = text.Rich(style, html, field.Size.X, box);
-        var room = field.Size - new Vector2(4, 4);
+        // the block is laid out in the field's own units
+        var own = field.Size / t.Scale;
+        var block = text.Rich(style, html, own.X, box);
+        var room = own - new Vector2(4, 4);
         float shrink = 1, lower = 0;
         if (TextSizePolicy.ShouldAutoShrink(style.Grown, style.Multiline, style.Wrap, false, false, block.Count))
             shrink = Math.Clamp((float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight), 1 / style.Grown, 1);
         if (middle) lower = Math.Max(0, (room.Y - block.Height * shrink) / 2);
-        bool over = block.Height * shrink > field.Size.Y - 3 || !style.Wrap && block.Width * shrink > field.Size.X - 3;
-        text.Draw(over ? l.Cut(TextPainter.TextRect(field, Vector2.One)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower);
+        bool over = block.Height * shrink > own.Y - 3 || !style.Wrap && block.Width * shrink > own.X - 3;
+        text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower, t.Scale);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
