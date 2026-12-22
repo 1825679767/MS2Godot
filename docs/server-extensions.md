@@ -55,7 +55,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 3 | Own movement correction by the server (reserved, see below) | Fork | Retail movement sends, no corrections |
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
-| 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
+| 6 | Smaller packets: the server's packets come as one compressed stream (see below) | Fork compresses; client unpacks | Plain packets |
 | 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
@@ -63,8 +63,6 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 
 Notes for the later items:
 
-- **Compression (bit 6)** must be agreed before the first compressed packet: the fork only compresses after it has read the
-  request block, which comes before any game packet.
 - **Balance tables (bit 9).** The client checks a table version so a stock server or an older fork leaves the client's data alone.
 
 ## Login by HTTPS ticket (bit 8)
@@ -177,6 +175,34 @@ itself, so after a restart the script editor could not show it.
   empty box over a script they never showed. To clear a script there, save one that holds only a comment.
 - Client on a server without bit 10: the editor's text is kept for each project id; for a stored script it has not seen the box
   says so with its size, a save of typed text over it asks first, and an unchanged box sends nothing.
+
+## Smaller packets (bit 6, PacketCompression)
+
+On a slow or mobile line the packets of a map entry and of a crowded town arrive sooner. Everything above the connection reads the same
+packets in the same order as without the bit.
+
+- Server to client only: extension command 9, then `varint size of the plain bytes, deflated bytes`. The plain bytes are one or more
+  packets, each `varint length, packet` with its opcode first. A varint has 7 bits a byte, low ones first, the top bit set on all but
+  the last byte.
+- The deflated bytes of all frames of a connection are one raw deflate stream, so a frame can point back to what earlier frames said;
+  that is most of the gain. Each frame ends with a sync flush, and the `00 00 FF FF` every such flush ends with is left out: the
+  reader puts it back. A new connection (a channel or field server, a resumed session) starts a new stream.
+- The packet is made before the retail cipher, which runs over it like over any packet. The original client and a connection without the
+  bit get the retail frames, byte for byte.
+- The server puts into one frame what already waits to be sent, up to about 64 KB, and never waits for more. Plain packets may come
+  between the frames at any time: a packet of a few bytes alone, one longer than a frame may be, and everything before the login.
+- Offered on game connections only. What the client sends is small and stays plain, so the server never unpacks anything.
+- Never compressed: packets with a secret (GameToGame, GameToLogin, NewsNotification, Reconnect, extension command 5). The length of a
+  compressed text tells how much of it the stream has seen, and other players' chat is in the same stream.
+- Limits: a frame's plain size is 1 to 1,048,576 bytes and is checked before anything is unpacked. A size outside that, fewer bytes than
+  the size, more behind them, or packet lengths that do not fit end the connection: the stream cannot go on. With session resume (bit 5)
+  the client comes back on a new connection with a new stream; without it that is a lost connection as today.
+- When the server cannot compress it logs it and goes on with plain packets on that connection.
+- The packet counts of the retail Ping and of the session resume count the packets in a frame, never the frame.
+
+Measured on recordings of the original servers (KMS2 and GMS2, server to client): 21 to 25 % of the bytes are left when packets due
+within 5 ms share a frame, 29 to 38 % when each has its own; a map entry shrinks to about a quarter. Differences between packets instead of whole ones ("delta packets") gained nothing on top of the shared
+stream, so there are none.
 
 ## Logout (bit 1, reserved)
 

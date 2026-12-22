@@ -100,8 +100,35 @@ public sealed class MapleChannel {
         }
     }
 
-    /// <summary>Decrypts one frame from what is buffered, if it is complete.</summary>
+    PacketInflater inflater;
+    readonly Queue<RawPacket> unpacked = new();
+
+    /// <summary>
+    /// The connection agreed on the extension PacketCompression: a frame with the command Compressed is read as the packets in it, one by
+    /// one and in their order among the plain ones. Off (every stock server), such a frame is a packet like any other. Set by the read
+    /// loop, and off again when it ends.
+    /// </summary>
+    public bool Unpacks {
+        get => inflater != null;
+        set {
+            if (value == Unpacks) return;
+            inflater?.Dispose();
+            inflater = value ? new PacketInflater() : null;
+        }
+    }
+
+    /// <summary>The next packet of what is buffered: one of an unpacked frame, else one decrypted frame, if it is complete.</summary>
     public bool TryRead(out RawPacket pkt) {
+        while (true) {
+            if (unpacked.TryDequeue(out pkt)) return true;
+            if (!TryReadFrame(out pkt)) return false;
+            if (inflater == null || pkt.Body.Length == 0 || pkt.Body[0] != (byte) ExtensionCommand.Compressed
+                || pkt.Opcode != Profile.Number(Inbound.Extension)) return true;
+            inflater.Unpack(pkt.Body.AsMemory(1), unpacked);
+        }
+    }
+
+    bool TryReadFrame(out RawPacket pkt) {
         pkt = default;
         if (dec == null) throw new InvalidOperationException("handshake not read");
         int n = dec.TryDecrypt(new ReadOnlySequence<byte>(buf, 0, have), out var reader);

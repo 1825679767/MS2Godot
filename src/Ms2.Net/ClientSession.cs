@@ -199,6 +199,12 @@ public sealed class ClientSession {
         await channel.SendAsync(answer, ct);
         Interlocked.Exchange(ref offeredBits, (long) hs.Offer.Bits);
         Interlocked.Exchange(ref extensionBits, (long) hs.Offer.Intersect(answer.Request).Bits);
+        channel.Unpacks = Extensions.Has(ServerExtension.PacketCompression);
+        try { await ReadLoop(hs, ct); }
+        finally { channel.Unpacks = false; }
+    }
+
+    async Task ReadLoop(Handshake hs, CancellationToken ct) {
         while (!ct.IsCancellationRequested) {
             var p = await channel.ReadPacketAsync(ct);
             ReceivedCount++;

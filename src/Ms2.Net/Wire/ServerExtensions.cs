@@ -14,6 +14,9 @@ public enum ServerExtension {
     /// <summary>Session resume: the server keeps a character whose connection broke in the field for a while and takes the player back
     /// for a proof made from exchanged keys (extension command SessionResume), through the original client's own reconnect packets.</summary>
     SessionResume = 5,
+    /// <summary>Smaller packets: the server's packets come as one compressed stream once the character is logged in (extension command
+    /// Compressed); <see cref="MapleChannel"/> unpacks them, so everything above it reads the packets as ever.</summary>
+    PacketCompression = 6,
     /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
     /// there, never into a game packet (Ms2.Net.WebLogin).</summary>
     WebLogin = 8,
@@ -28,8 +31,8 @@ public readonly record struct ExtensionSet(ulong Bits) {
 
     /// <summary>The extensions this client build has: what it asks a server that offers extensions for.</summary>
     public static readonly ExtensionSet Implemented =
-        Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.SessionResume, ServerExtension.WebLogin,
-            ServerExtension.DesignLabScript);
+        Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.SessionResume,
+            ServerExtension.PacketCompression, ServerExtension.WebLogin, ServerExtension.DesignLabScript);
 
     public bool IsEmpty => Bits == 0;
 

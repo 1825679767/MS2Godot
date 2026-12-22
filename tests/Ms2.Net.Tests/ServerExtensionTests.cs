@@ -43,8 +43,8 @@ public class ServerExtensionTests {
     }
 
     [Test] public void UnknownBitsALongerArrayAndALaterVersionRead() {
-        // bits 0, 6 and 70: 70 is past what this build keeps, 6 is not defined; a later version adds 3 bytes after the bits
-        var bytes = Block(2, 10, 0x41, 0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0xAA, 0xBB, 0xCC);
+        // bits 0, 15 and 70: 70 is past what this build keeps, 15 is not defined; a later version adds 3 bytes after the bits
+        var bytes = Block(2, 10, 0x01, 0x80, 0, 0, 0, 0, 0, 0, 0x40, 0, 0xAA, 0xBB, 0xCC);
         Assert.That(ExtensionBlock.TryRead(bytes, out var set, out int used), Is.True);
         Assert.That(used, Is.EqualTo(18), "header and bits; the later fields are skipped");
         Assert.That(set.Has(ServerExtension.ChannelLoad), Is.True);
@@ -86,8 +86,8 @@ public class ServerExtensionTests {
         var w = new ByteWriter();
         answer.Write(w, ProtocolProfile.Kms2525);
         var bytes = w.ToArray();
-        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad, RemoteMotion, SessionResume, WebLogin and DesignLabScript, two bit bytes");
-        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x25, 0x05)));
+        Assert.That(bytes.Length, Is.EqualTo(18), "the request is what this client has: ChannelLoad, RemoteMotion, SessionResume, PacketCompression, WebLogin and DesignLabScript, two bit bytes");
+        Assert.That(bytes.AsSpan(8).ToArray(), Is.EqualTo(Block(1, 2, 0x65, 0x05)));
         Assert.That(ResponseVersion.Read(new ByteReader(bytes), ProtocolProfile.Kms2525), Is.EqualTo(answer));
         var garbage = bytes.Concat(new byte[] { 0 }).ToArray();
         Assert.Throws<InvalidDataException>(() => ResponseVersion.Read(new ByteReader(garbage), ProtocolProfile.Kms2525));
