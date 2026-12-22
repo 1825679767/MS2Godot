@@ -100,7 +100,55 @@ public sealed class TraitTable
 
     public IEnumerable<Binding> All => map.Values.SelectMany(x => x);
 
+    // The answers of earlier lookups, by the name's own objects: a multiname gives the same Local and Set on every use, so a
+    // repeat needs no string hash. A script that searches the display list by name asks the same few names of every child, and
+    // most of a scope chain's tables only ever answer "no". An answer of null is kept too; Set drops them all.
+    struct Answer { public string Local; public Ns[] Set; public Binding Binding; }
+    Answer[] answers;            // a power of two long; made at the FirstAnswers-th lookup (most tables are asked once or twice)
+    int asked;                   // lookups answered by Search since the array was made, or before there is one
+    const int FirstAnswers = 8, MaxAnswers = 256;
+
     public Binding Find(in Name n)
+    {
+        var local = n.Local;
+        if (local == null) return null;
+        var kept = answers;
+        if (kept != null && n.Set != null)
+        {
+            ref var e = ref kept[Place(local, n.Set) & (kept.Length - 1)];
+            if (ReferenceEquals(e.Local, local) && ReferenceEquals(e.Set, n.Set)) return e.Binding;
+        }
+        return FindNew(n);
+    }
+
+    static int Place(string s, Ns[] set)
+    {
+        int len = s.Length;
+        return len == 0 ? 0 : s[0] * 7 + s[len >> 1] * 31 + s[len - 1] * 3 + len * 5 + set.Length;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    Binding FindNew(in Name n)
+    {
+        var b = Search(n);
+        if (n.Set == null) return b;
+        if (asked < int.MaxValue) asked++;
+        if (asked < FirstAnswers) return b;
+        // room for the names the table is asked for: doubled while lookups keep missing the array
+        if (answers == null || (asked > answers.Length * 4 && answers.Length < MaxAnswers))
+        {
+            answers = new Answer[answers == null ? FirstAnswers : answers.Length * 2];
+            asked = FirstAnswers;
+        }
+        answers[Place(n.Local, n.Set) & (answers.Length - 1)] = new Answer { Local = n.Local, Set = n.Set, Binding = b };
+        return b;
+    }
+
+    /// <summary>Drops the kept answers: the next lookups run <see cref="Search"/> again (the tests' comparison without them).</summary>
+    internal void Forget() { answers = null; asked = 0; }
+
+    /// <summary>The lookup itself; <see cref="Find"/> gives the same answer.</summary>
+    internal Binding Search(in Name n)
     {
         if (n.Local == null || !map.TryGetValue(n.Local, out var arr)) return null;
         foreach (var b in arr)
@@ -122,6 +170,7 @@ public sealed class TraitTable
     /// <summary>Adds or replaces (override) the binding with the same namespace and local name.</summary>
     public void Set(Binding b)
     {
+        Forget();
         if (!map.TryGetValue(b.Local, out var arr)) { map[b.Local] = new[] { b }; return; }
         // a new array, never a write into the stored one: a subclass's table may share it (see the remarks)
         for (int i = 0; i < arr.Length; i++)
