@@ -57,14 +57,14 @@ public partial class DeviceTexturesCheck : Node
             var err = PackedBytes.LoadTexture(img, (byte[])file.Clone());
             string at = $"{archive}/{name} {plain.GetWidth()}x{plain.GetHeight()} {from}";
             if (err != Error.Ok) { bad.Add($"{at}: {err}"); continue; }
-            bool isOdd = (plain.GetWidth() & 3) != 0 || (plain.GetHeight() & 3) != 0;
-            if (isOdd || plain.GetWidth() * plain.GetHeight() <= 64 * 64)
+            if (plain.GetWidth() * plain.GetHeight() <= 64 * 64)
             {
-                if (isOdd) odd++; else small++;
+                small++;
                 if (img.GetFormat() != from) bad.Add($"{at}: converted to {img.GetFormat()}");
                 continue;
             }
             large++;
+            if ((plain.GetWidth() & 3) != 0 || (plain.GetHeight() & 3) != 0) odd++;
             var want = from == Image.Format.Dxt1 ? Image.Format.Etc2Rgb8 : Image.Format.Etc2Rgba8;
             if (img.GetFormat() != want || img.GetSize() != plain.GetSize() || img.GetMipmapCount() != plain.GetMipmapCount())
             { bad.Add($"{at}: came back {img.GetSize()} {img.GetFormat()} {img.GetMipmapCount()} levels for {plain.GetMipmapCount()}"); continue; }
@@ -103,7 +103,7 @@ public partial class DeviceTexturesCheck : Node
         long disk = new DirectoryInfo(ProjectSettings.GlobalizePath("user://textures")).EnumerateFiles("*.tex", SearchOption.AllDirectories).Sum(f => f.Length);
         psnr.Sort((x, y) => x.Db.CompareTo(y.Db));
         alpha.Sort();
-        GD.Print($"device textures: {all.Count} dds files, sample {large} converted, {small} small, {odd} odd-sized, {other} other");
+        GD.Print($"device textures: {all.Count} dds files, sample {large} converted, {odd} of them odd-sized, {small} small, {other} other");
         GD.Print($"device textures: BC {bc / 1048576.0:F1} MB, ETC2 {etc / 1048576.0:F1} MB, RGBA8 {rgba / 1048576.0:F1} MB, on disk {disk / 1048576.0:F1} MB");
         GD.Print($"device textures: {converted} conversions {Ms(DeviceTextures.ConvertTicks):F0} ms, {DeviceTextures.FromStore} store reads {Ms(DeviceTextures.ReadTicks):F0} ms");
         double At(double q) => psnr[(int)(q * (psnr.Count - 1))].Db;

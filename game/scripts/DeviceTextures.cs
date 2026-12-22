@@ -11,8 +11,7 @@ namespace Ms2Godot;
 /// The client's block-compressed textures (BC1, BC2, BC3) on a device that has no BC formats, as nearly every phone's: each is
 /// made ETC2 of the same size in memory (DXT1 as RGB, DXT3 and DXT5 as RGBA) the first time it is read and kept per install
 /// (<see cref="TextureStore"/>, user://textures). Without it the engine uploads such a texture as RGBA8, 4 to 8 times the memory.
-/// A texture of up to 64x64 stays that way (a file each costs more than the memory), as does one whose side is no multiple of 4
-/// (the encoder would resize it). A device with BC, every desktop, asks once and does nothing else.
+/// A texture of up to 64x64 stays that way (a file each costs more than the memory). A device with BC, every desktop, asks once and does nothing else.
 /// </summary>
 public static class DeviceTextures
 {
@@ -29,7 +28,6 @@ public static class DeviceTextures
 
     static readonly Lazy<bool> convert = new(Needed);
     static readonly Lazy<TextureStore> store = new(Open);
-    static volatile bool noEncoder;
     static long pending;
 
     /// <summary>What the conversion did in this run, for the load's log line and the tests.</summary>
@@ -71,15 +69,17 @@ public static class DeviceTextures
     /// </summary>
     public static void Fit(Image image, ReadOnlySpan<byte> file)
     {
-        if (!convert.Value || noEncoder || !DdsPixels.IsBlockCompressed(file)) return;
+        if (!convert.Value || !DdsPixels.IsBlockCompressed(file)) return;
         int w = image.GetWidth(), h = image.GetHeight();
-        if ((w & 3) != 0 || (h & 3) != 0 || (long)w * h <= SmallPixels) return;
+        if ((long)w * h <= SmallPixels) return;
         TextureStore.Layout layout;
+        Etc2FromBc.Source from;
         switch (image.GetFormat())
         {
             // the engine samples a DXT1 texture's alpha as 1 on every device, so its one-bit alpha has nothing to keep
-            case Image.Format.Dxt1: layout = TextureStore.Layout.Etc2Rgb8; break;
-            case Image.Format.Dxt3 or Image.Format.Dxt5: layout = TextureStore.Layout.Etc2Rgba8; break;
+            case Image.Format.Dxt1: (layout, from) = (TextureStore.Layout.Etc2Rgb8, Etc2FromBc.Source.Bc1); break;
+            case Image.Format.Dxt3: (layout, from) = (TextureStore.Layout.Etc2Rgba8, Etc2FromBc.Source.Bc2); break;
+            case Image.Format.Dxt5: (layout, from) = (TextureStore.Layout.Etc2Rgba8, Etc2FromBc.Source.Bc3); break;
             default: return;
         }
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -91,7 +91,7 @@ public static class DeviceTextures
             Interlocked.Add(ref ReadTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
             return;
         }
-        if (!Encode(image, layout, out var bytes)) return;
+        var bytes = Etc2FromBc.Convert(image.GetData(), from);
         Interlocked.Increment(ref Converted);
         var made = new TextureStore.Texture(w, h, image.HasMipmaps(), layout, bytes);
         Set(image, made);
@@ -106,24 +106,6 @@ public static class DeviceTextures
     }
 
     static Image.Format FormatOf(TextureStore.Layout l) => l == TextureStore.Layout.Etc2Rgb8 ? Image.Format.Etc2Rgb8 : Image.Format.Etc2Rgba8;
-
-    /// <summary>The image as ETC2, every mip level; false when this build has no encoder.</summary>
-    static bool Encode(Image image, TextureStore.Layout layout, out byte[] bytes)
-    {
-        bytes = null;
-        using var plain = (Image)image.Duplicate();
-        if (plain.Decompress() != Error.Ok) return false;
-        var err = plain.CompressFromChannels(Image.CompressMode.Etc2, layout == TextureStore.Layout.Etc2Rgb8 ? Image.UsedChannels.Rgb : Image.UsedChannels.Rgba);
-        if (err == Error.Ok && plain.GetFormat() == FormatOf(layout))
-        {
-            bytes = plain.GetData();
-            Etc2Refine.Run(image.GetData(), bytes, layout == TextureStore.Layout.Etc2Rgb8 ? 8 : 16);
-            return true;
-        }
-        noEncoder = true;
-        EngineCalls.WarnOnce("etc2 encoder", $"textures: no ETC2 encoder in this engine build ({err}), uploaded as RGBA8");
-        return false;
-    }
 
     static void Keep(string key, TextureStore.Texture t)
     {

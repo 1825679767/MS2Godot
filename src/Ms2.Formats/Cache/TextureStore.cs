@@ -26,7 +26,7 @@ public sealed class TextureStore
     public readonly record struct Texture(int Width, int Height, bool Mipmaps, Layout Layout, byte[] Bytes);
 
     /// <summary>Part of every key: a change of the encoder or of the file's layout makes every file another one.</summary>
-    const string Version = "etc2-1";
+    const string Version = "etc2-2";
 
     const string Extension = ".tex";
     const int Head = 1 + 1 + 4 + 4 + 4;
