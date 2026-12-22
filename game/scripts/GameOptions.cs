@@ -309,7 +309,12 @@ public static class GameOptions
         pendingLanguage = -1;
         if (language == index) return true;
         language = index;
-        if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null) Ui.UiAssets.FollowLanguage(PackSet.Shared(data));
+        if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null)
+        {
+            var packs = PackSet.Shared(data);
+            Ui.UiAssets.FollowLanguage(packs);
+            TextTables.Follow(packs);
+        }
         LanguageSwitched?.Invoke();
         return true;
     }

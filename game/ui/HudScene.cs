@@ -3508,8 +3508,7 @@ public partial class HudScene : Node, IUiStageHost
         try
         {
             var perf = PerfLog.On && fieldMissions == null ? new PerfLog.Steps("field missions") : null;
-            fieldMissions ??= FieldMissions.LoadEnabled(assets.Packs, new GameStrings(assets.Packs, assets.Language).Languages, data.Locale, data.FeaturesOn,
-                                                 questTable?.Words);     // the same languages, locale and features: its tables
+            fieldMissions ??= TextTables.Missions.Get(assets.Packs, assets.Language);
             perf?.Step("load");
             perf?.Done();
         }
@@ -3699,18 +3698,15 @@ public partial class HudScene : Node, IUiStageHost
         questLog.Step(10);
     }
 
-    static QuestTable questTable;           // the quest log's tables, read when the log first lists (QuestDataTable, CQuestUIData)
+    QuestTable questTable;                  // the quest log's tables, taken when the log first lists (QuestDataTable, CQuestUIData)
 
     /// <summary>
     /// The session's quest tables (<see cref="questTable"/>), read once for every dialog that asks (the quest log, the
-    /// achievements, mail, fame, mastery, the fishing book, the side popups): from the per-install cache
-    /// (<see cref="DataCache.Quests"/>), so the first of them to open does not parse the quest XML.
+    /// achievements, mail, fame, mastery, the fishing book, the side popups): the ones the npc dialogs read
+    /// (<see cref="TextTables.Quests"/>), from the per-install cache, so the first of them to open does not parse the quest XML.
+    /// The scene keeps the ones it took: a language change shows from the next scene, and this one is whole until it goes.
     /// </summary>
-    QuestTable SessionQuestTable() => questTable ??= DataCache.Quests(assets.Packs, SessionQuestConfig());
-
-    /// <summary>The load settings of <see cref="SessionQuestTable"/> (read on the main thread: the strings' languages).</summary>
-    DataCache.QuestConfig SessionQuestConfig() => new()
-    { Languages = new GameStrings(assets.Packs, assets.Language).Languages, Locale = data.Locale, FeaturesOn = data.FeaturesOn };
+    QuestTable SessionQuestTable() => questTable ??= TextTables.Quests.Get(assets.Packs, assets.Language);
     static Dictionary<int, (int Continent, int Region)> fieldCodes;
 
     /// <summary>
@@ -3925,7 +3921,7 @@ public partial class HudScene : Node, IUiStageHost
         else GD.Print($"level-up guide: reward of quest {quest} not sent (offline)");
     }
 
-    static FieldMissions fieldMissions;     // the quest and description tables, read once (6,780 quest files)
+    FieldMissions fieldMissions;            // the quest and description tables (TextTables.Missions)
     static FieldMeta fieldMeta;
 
 
@@ -3934,7 +3930,7 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog worldMap;
     Ms2.Ui.WorldMap.WorldMapQuests worldMapQuests;      // the quest lines; its npc field table is read once, the character's state each open
     Ms2.Ui.Hud.WorldMapController worldMapSide;     // kept between opens, as the client keeps the dialog (the island indices)
-    static Ms2.Ui.WorldMap.WorldMapTable worldMapTable;    // WorldMapManager, read once
+    Ms2.Ui.WorldMap.WorldMapTable worldMapTable;    // WorldMapManager (WindowTables.WorldMap: one per string language)
     static Ms2.Ui.WorldMap.FieldMissionTable fieldMissionTable;    // CFieldMissionTable, read once
     UiAssets.ImageReadAhead worldMapTileReads;    // the open's tile files read on a worker (WorldMapController.TilesQueued)
 

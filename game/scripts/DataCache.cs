@@ -122,31 +122,35 @@ public static class DataCache
         public IReadOnlyCollection<string> FeaturesOn;
 
         /// <summary>What the HUD and the NPC dialogs load with (read on the main thread: the options are Godot's).</summary>
-        public static QuestConfig Current(PackSet packs) => new()
+        public static QuestConfig Current(PackSet packs) => Of(packs, GameOptions.StringLanguage);
+
+        /// <summary><see cref="Current"/> with the language given (any thread).</summary>
+        public static QuestConfig Of(PackSet packs, string language) => new()
         {
-            Languages = new GameStrings(packs, GameOptions.StringLanguage).Languages,
-            Language = GameOptions.StringLanguage,
+            Languages = new GameStrings(packs, language).Languages,
+            Language = language,
             Locale = Ms2.Ui.LobbyFeatures.LocaleOf(packs),
             FeaturesOn = Ms2.Ui.LobbyFeatures.Enabled(packs),
         };
     }
 
-    static readonly Dictionary<string, QuestTable> questTables = new(System.StringComparer.Ordinal);
+    // weak: TextTables.Quests holds the one of the language in use, and the one of a language left goes with its last reader
+    static readonly Dictionary<string, System.WeakReference<QuestTable>> questTables = new(System.StringComparer.Ordinal);
 
     /// <summary>
     /// The quest tables, from the cache when it holds this load (else parsed and cached); the outcome goes to the perf log.
-    /// One table per data folder and load settings for the process: the NPC dialogs and the HUD's dialogs ask with the same
-    /// settings and share it (the table is read-only once loaded), so entering a field reads it once, not once per asker.
+    /// One table per data folder and load settings while it is in use: the NPC dialogs and the HUD's dialogs share it through
+    /// <see cref="TextTables.Quests"/> (the table is read-only once loaded), so entering a field reads it once, not once per asker.
     /// </summary>
     public static QuestTable Quests(PackSet packs, QuestConfig c)
     {
         string key = packs.DataDir + "\n" + QuestTable.CacheConfigEnabled(c.Languages, c.Locale, c.FeaturesOn);
         lock (questTables)
         {
-            if (questTables.TryGetValue(key, out var had)) return had;
+            if (questTables.TryGetValue(key, out var weak) && weak.TryGetTarget(out var had)) return had;
             var t = QuestTable.LoadEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, Store(packs.DataDir), out var outcome);
             Log(outcome);
-            questTables[key] = t;
+            questTables[key] = new(t);
             return t;
         }
     }

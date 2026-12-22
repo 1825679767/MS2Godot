@@ -17,7 +17,7 @@ public partial class HudScene
     MailListController mail;            // its C++ side, kept between opens
     MovieDialog mailMovie;              // the movie, from open until OnEndClose
     static MailBook offlineMails;
-    static MailTexts mailTexts;         // CSystemMailContent and the text helpers, read once
+    MailTexts mailTexts;                // CSystemMailContent and the text helpers over this scene's character and language
     bool mailsWatched;
 
     bool MailOpen => mail != null && !mail.IsClosed;

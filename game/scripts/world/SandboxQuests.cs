@@ -16,11 +16,17 @@ public sealed class SandboxQuests : IQuestContext
     readonly Dictionary<int, QuestRecord> records = new();
     long clock;
 
-    public QuestRules Rules { get; }
+    public QuestRules Rules { get; private set; }
+    QuestTable table;
 
-    public SandboxQuests(QuestTable table)
+    public SandboxQuests(QuestTable table) => Use(table);
+
+    /// <summary>The rules read this table from now on (the client's quest data of another string language); the records stay.</summary>
+    public void Use(QuestTable quests)
     {
-        Rules = new QuestRules(table, this);
+        if (ReferenceEquals(table, quests)) return;
+        table = quests;
+        Rules = new QuestRules(quests, this);
     }
 
     /// <summary>Quest mode 2: start the quest when the client's vfunc_1 lets it start. <paramref name="conditionsMet"/>

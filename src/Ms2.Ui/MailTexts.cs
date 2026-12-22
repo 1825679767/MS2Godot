@@ -16,9 +16,11 @@ public sealed class MailTexts
     /// <summary>One CSystemMailContent: the template a system mail's content names by id.</summary>
     public sealed record SystemMail(int Id, string Sender, string Subject, string Content);
 
-    readonly Dictionary<int, SystemMail> system;
+    readonly IReadOnlyDictionary<int, SystemMail> rows;     // as in the file, shared
+    readonly Func<string, string> objectWords;
+    readonly Dictionary<int, SystemMail> system = new();    // those asked for, with the object words
 
-    MailTexts(Dictionary<int, SystemMail> system) => this.system = system;
+    MailTexts(IReadOnlyDictionary<int, SystemMail> rows, Func<string, string> objectWords) => (this.rows, this.objectWords) = (rows, objectWords);
 
     /// <summary>GetStringCommonByKey.</summary>
     public Func<string, string> CommonByKey = _ => "";
@@ -77,14 +79,10 @@ public sealed class MailTexts
         return raw;
     }
 
-    public static MailTexts Load(PackSet packs, string[] languages, string locale, Func<string, string> objectWords)
-    {
-        var raw = Rows(packs, languages, locale);
-        var map = new Dictionary<int, SystemMail>(raw.Count);
-        foreach (var (id, m) in raw)
-            map[id] = new SystemMail(id, objectWords(m.Sender), objectWords(m.Subject), objectWords(m.Content));
-        return new MailTexts(map);
-    }
+    /// <summary>The templates of the languages, with <paramref name="objectWords"/> for the reserved words. The client replaces the
+    /// words of every template at its one load; here a set is made per scene, so each template gets them when it is first asked for.</summary>
+    public static MailTexts Load(PackSet packs, string[] languages, string locale, Func<string, string> objectWords) =>
+        new(Rows(packs, languages, locale), objectWords);
 
     static string Fill(string had, string later) =>
         (had.Length == 0 || Ms2.Formats.World.GameStrings.IsUntranslated(had)) && later.Length > 0
@@ -92,7 +90,7 @@ public sealed class MailTexts
             ? later : had;
 
     /// <summary>An empty set (no template), for tests and a missing file.</summary>
-    public static MailTexts Empty() => new(new Dictionary<int, SystemMail>());
+    public static MailTexts Empty() => new(new Dictionary<int, SystemMail>(), s => s);
 
     /// <summary>One language's file root: found is false when the file is missing or does not parse (LoadXmlFile fails).</summary>
     static XElement Root(PackSet packs, string lang, string file, out bool found)
@@ -110,7 +108,13 @@ public sealed class MailTexts
     }
 
     /// <summary>CSystemMailContent::GetMail: null for an id with no template (0 included).</summary>
-    public SystemMail GetMail(int id) => system.TryGetValue(id, out var m) ? m : null;
+    public SystemMail GetMail(int id)
+    {
+        if (system.TryGetValue(id, out var had)) return had;
+        return rows.TryGetValue(id, out var m)
+            ? system[id] = new SystemMail(id, objectWords(m.Sender), objectWords(m.Subject), objectWords(m.Content))
+            : null;
+    }
 
     /// <summary>
     /// The text part of CMailInfo::Read (mailattachitem.cpp:630-670), in place:

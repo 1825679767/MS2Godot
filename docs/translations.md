@@ -100,5 +100,12 @@ only, not from loose files.
 ## When a language change shows
 
 Options > Language switches the client's text without a restart on the login screen and at character select: the
-screen rebuilds in the new language. In the field the new language applies from the next visit to character select or
-the login screen, and the client says so. A voice language change still needs a restart.
+screen rebuilds in the new language, and so does everything the next field shows (quests, npc talks and names, items and
+item sets, trophies, mail, the maps, field missions, loading tips, key names). In the field the new language applies from
+the next visit to character select or the login screen, and the client says so; until then the field stays in the old
+language as a whole.
+
+The tables that were in use are read again in the background right after the switch. A screen that needs one before it is
+ready waits for that read; it never shows the old language.
+
+A voice language change still needs a restart.

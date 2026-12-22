@@ -75,8 +75,7 @@ public sealed partial class NpcTalk : Node
     /// <summary>For the live run's talk-dialog step: the select page's choice, as the movie's onselect gives it.</summary>
     internal bool SelectForCheck(int index) => side != null && side.OnCallback("onselect", new object[] { index });
 #endif
-    static NpcScriptTable scripts;
-    static GameTables tables;
+    GameTables tables;                 // the language's tables, taken once per field
     static System.Collections.Generic.Dictionary<int, int> continentShadows;
 
     /// <summary>CFieldData::GetShadowContinent (fielddata.cpp:817) for the field <paramref name="mapId"/>: its continent's
@@ -91,7 +90,6 @@ public sealed partial class NpcTalk : Node
         }
         catch { return 0; }
     }
-    static QuestTable questTable;
     static QuestScriptTable questScripts;
     static SandboxQuests sandboxQuests;
     int flags;                         // the talk type of the server's last mode 1 / 2 (NpcTalkType)
@@ -228,48 +226,33 @@ public sealed partial class NpcTalk : Node
     }
     public NpcTalk() { }
 
-    static System.Threading.Tasks.Task<NpcScriptTable> scriptsRead;
-    static readonly object scriptsGate = new();
-
-    static NpcScriptTable NewScripts(PackSet packs, string language) => NpcScriptTable.Load(packs, language);
-
     /// <summary>Builds the npc script table on a worker while the field builds: the first talk check (the talk key's
     /// FindTalkable, the mouse pick) reads it, and its build (every script file and the script strings) takes about half a
     /// second, so it does not run on that frame. A read that fails is built again by that check, as before.</summary>
-    public static void PrefetchScripts(PackSet packs)
-    {
-        string language = GameOptions.StringLanguage;
-        lock (scriptsGate)
-            if (scripts == null && scriptsRead == null)
-                scriptsRead = System.Threading.Tasks.Task.Run(() => NewScripts(packs, language));
-    }
+    public static void PrefetchScripts(PackSet packs) => TextTables.Prefetch(TextTables.NpcScripts, packs);
 
     /// <summary>FUN_1401aa6a0: the npc's "title name" from the shared script table.</summary>
     internal static string NpcDisplayName(PackSet packs, int npcId) => Scripts(packs).NpcDisplayName(npcId);
 
-    static NpcScriptTable Scripts(PackSet packs)
-    {
-        if (scripts is { } done) return done;
-        System.Threading.Tasks.Task<NpcScriptTable> read;
-        lock (scriptsGate) read = scriptsRead;
-        NpcScriptTable table = null;
-        if (read != null)
-            try { table = read.GetAwaiter().GetResult(); } catch { }
-        table ??= NewScripts(packs, GameOptions.StringLanguage);
-        lock (scriptsGate) { scripts ??= table; scriptsRead = null; }
-        return scripts;
-    }
+    static NpcScriptTable Scripts(PackSet packs) => TextTables.NpcScripts.Get(packs, GameOptions.StringLanguage);
 
-    /// <summary>The client's quest data (QuestDataTable), loaded once.</summary>
-    public static QuestTable ClientQuests(PackSet packs)
-    {
-        return questTable ??= DataCache.Quests(packs, DataCache.QuestConfig.Current(packs));
-    }
+    /// <summary>The client's quest data (QuestDataTable), loaded once per string language.</summary>
+    public static QuestTable ClientQuests(PackSet packs) => TextTables.Quests.Get(packs, GameOptions.StringLanguage);
 
     static QuestScriptTable QuestScripts(PackSet packs) =>
         questScripts ??= new QuestScriptTable(packs, (p, c, k) => FeatureElements.Collect(packs, p, c, k));
 
-    SandboxQuests Records => sandboxQuests ??= new SandboxQuests(ClientQuests(packs));
+    // the records are the character's, kept over a language change; their rules read the language's table
+    SandboxQuests Records
+    {
+        get
+        {
+            var table = ClientQuests(packs);
+            if (sandboxQuests == null) sandboxQuests = new SandboxQuests(table);
+            else sandboxQuests.Use(table);
+            return sandboxQuests;
+        }
+    }
 
     /// <summary>The character's quest records as the client's checks read them: the live session's, else the sandbox's.</summary>
     IQuestContext QuestContext => live != null ? LiveQuests : Records;
@@ -365,10 +348,8 @@ public sealed partial class NpcTalk : Node
         return Rules.CanStart(quest, npc) == true ? 0x5d9 : 0x5d8;
     }
 
-    static NpcQuestMarks questMarks;
-
-    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once.</summary>
-    public static NpcQuestMarks QuestMarks(PackSet packs) => questMarks ??= new NpcQuestMarks(ClientQuests(packs));
+    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language.</summary>
+    public static NpcQuestMarks QuestMarks(PackSet packs) => TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
 
     /// <summary>
     /// CQuestManager::GetNpcQuestState for the npc on the character's records (the live session's, else the sandbox's): the

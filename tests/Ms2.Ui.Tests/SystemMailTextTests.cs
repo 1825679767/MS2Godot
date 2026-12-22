@@ -62,6 +62,27 @@ public class SystemMailTextTests
         }
     }
 
+    /// <summary>A scene makes its own set (its character, its language): the words of a template are replaced when the template is
+    /// asked for, once, not for every template of the file when the set is made.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ATemplateGetsItsWordsWhenItIsAskedFor(string variable)
+    {
+        var packs = TestData.Packs(DataOf(variable));
+        int calls = 0;
+        var languages = new GameStrings(packs, "en").Languages;
+        string locale = LobbyFeatures.LocaleOf(packs);
+        var texts = MailTexts.Load(packs, languages, locale, s => { calls++; return "<" + s + ">"; });
+        Assert.That(calls, Is.Zero, "making the set");
+        var (id, row) = MailTexts.Rows(packs, languages, locale).First();
+        var m = texts.GetMail(id);
+        Assert.That((m.Id, m.Sender, m.Subject, m.Content), Is.EqualTo((id, "<" + row.Sender + ">", "<" + row.Subject + ">", "<" + row.Content + ">")));
+        Assert.That(texts.GetMail(id), Is.SameAs(m));
+        Assert.That(calls, Is.EqualTo(3), "sender, subject and content, once");
+        Assert.That(texts.GetMail(0), Is.Null);
+    }
+
     /// <summary>The mailbox path: a kind 101 mail whose content is the id gets the template in the fields the list row
     /// (sender, title) and the reading pane (sender, title, content) show.</summary>
     [GameData]
