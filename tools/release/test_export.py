@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/release/export.sh with a stand-in for the Godot editor (Linux): python3 -I tools/release/test_export.py"""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,12 +14,13 @@ eng=$(dirname "$0")
 for a in "$@"; do
     case "$a" in
         --import) echo import >> "$eng/calls"; echo "ERROR: Error importing 'res://icon.svg'."; exit "$IMPORT_RC" ;;
-        --export-release) echo export >> "$eng/calls" ;;
+        --export-release|--export-debug) echo export >> "$eng/calls"; cp "$(dirname "$0")/../repo/game/export_presets.cfg" "$eng/presets.used" ;;
     esac
     out=$a
 done
-mkdir -p "$eng/editor_data/mono/build_logs/1_ExportRelease"
-echo "GC: Satori stand-in" > "$eng/editor_data/mono/build_logs/1_ExportRelease/msbuild_log.txt"
+case "$out" in *.apk) log=1_ExportDebug; gc=stock ;; *) log=1_ExportRelease; gc=Satori ;; esac
+mkdir -p "$eng/editor_data/mono/build_logs/$log"
+echo "GC: $gc stand-in" > "$eng/editor_data/mono/build_logs/$log/msbuild_log.txt"
 echo exe > "$out"
 """
 PRESETS = '[preset.0]\n\nname="Linux"\n\n[preset.0.options]\n\ncustom_template/debug=""\ncustom_template/release=""\n'
@@ -32,7 +34,8 @@ class ExportTest(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "tools", "release"))
         os.makedirs(os.path.join(self.root, "game"))
         os.makedirs(self.eng)
-        shutil.copy(os.path.join(HERE, "export.sh"), os.path.join(self.root, "tools", "release"))
+        for n in ("export.sh", "android-preset.cfg"):
+            shutil.copy(os.path.join(HERE, n), os.path.join(self.root, "tools", "release"))
         self.presets = os.path.join(self.root, "game", "export_presets.cfg")
         with open(self.presets, "w") as f:
             f.write(PRESETS)
@@ -42,12 +45,12 @@ class ExportTest(unittest.TestCase):
         with open(editor, "w") as f:
             f.write(EDITOR)
         os.chmod(editor, 0o755)
-        for n in ("godot.linuxbsd.template_release.x86_64.mono", "._sc_"):
+        for n in ("godot.linuxbsd.template_release.x86_64.mono", "android_debug.apk", "._sc_"):
             open(os.path.join(self.eng, n), "w").close()
 
-    def export(self, import_rc):
+    def export(self, import_rc, platform="linux"):
         env = {k: v for k, v in os.environ.items() if k not in ("MS2_GC", "MS2_ANDROID_MODE")}
-        r = subprocess.run(["bash", os.path.join(self.root, "tools", "release", "export.sh"), "linux", self.eng, self.out],
+        r = subprocess.run(["bash", os.path.join(self.root, "tools", "release", "export.sh"), platform, self.eng, self.out],
                            capture_output=True, text=True, env={**env, "IMPORT_RC": str(import_rc)})
         with open(os.path.join(self.eng, "calls")) as f:
             calls = f.read().split()
@@ -70,6 +73,21 @@ class ExportTest(unittest.TestCase):
                 self.assertIn(f"import failed (rc {rc}", r.stderr)
                 self.assertIn("Error importing 'res://icon.svg'", r.stderr)   # the end of its log
                 self.assertEqual([], os.listdir(self.out))
+
+    def test_the_android_preset_is_there_for_an_android_export_only(self):
+        r, calls = self.export(0, "android")
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertEqual(["import", "export"], calls)
+        with open(os.path.join(self.eng, "presets.used")) as f:
+            used = f.read()
+        self.assertIn('name="Android"', used)
+        self.assertIn(f'[preset.2.options]\n\ncustom_template/debug="{self.eng}/android_debug.apk"'.replace("\n\n", "\n"), used)
+
+    def test_the_shared_list_has_desktop_presets_only(self):
+        """The editor's Export All is off for everybody who cannot export every preset of the list."""
+        with open(os.path.join(HERE, "..", "..", "game", "export_presets.cfg")) as f:
+            platforms = re.findall(r'(?m)^platform="(.*)"$', f.read())
+        self.assertEqual(["Linux", "Windows Desktop"], platforms)
 
 
 if __name__ == "__main__":

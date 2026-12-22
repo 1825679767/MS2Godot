@@ -14,7 +14,7 @@
 # Android (a pilot, not a release): <engine dir> holds the Linux editor and the Android .NET templates built from the patched
 # engine (android_debug.apk, android_release.apk: scons platform=android module_mono_enabled=yes for arm64 and x86_64, then
 # gradle generateGodotMonoTemplates); its editor_data/editor_settings-4.8.tres names the Android SDK, the JDK 17 and the debug
-# keystore. MS2_ANDROID_MODE=debug (default) signs with the debug keystore and keeps the test hooks; release needs the
+# keystore. The preset is tools/release/android-preset.cfg, added for the run. MS2_ANDROID_MODE=debug (default) signs with the debug keystore and keeps the test hooks; release needs the
 # GODOT_ANDROID_KEYSTORE_RELEASE_* variables. The game data is never in the APK (Settings.cs: the app's external files folder).
 #
 # Environment: MS2_GC, MS2_SATORI_DIR (the Satori files, engine/satori/fetch.sh), passed on to the publish; MS2_ANDROID_MODE.
@@ -53,6 +53,8 @@ restore() {
 trap restore EXIT
 # Python: python3, or python where only that answers (the Windows runner)
 py=python3; "$py" -c '' 2> /dev/null || py=python
+# the Android preset is not in the shared list: there it turns off the editor's Export All for everyone without the Android SDK
+[ "$platform" != android ] || { echo; grep -v '^;' "$root/tools/release/android-preset.cfg"; } >> "$presets" || exit 2
 "$py" -I - "$presets" "[$section.options]" "$(native "$eng/$template")" <<'PY' || exit 2
 import re, sys
 path, head, tp = sys.argv[1:4]
