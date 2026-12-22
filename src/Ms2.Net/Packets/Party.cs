@@ -516,7 +516,7 @@ public sealed partial class PartyBook {
     public BattleRecordManager BattleRecords { get; set; }
 
     /// <summary>ClearParty (:425), with ClearVote; ClearPartyGroups (:430).</summary>
-    void Clear() { foreach (var m in members) PreloadPlayer?.Invoke(m.CharacterId); members.Clear(); BattleRecords?.ClearPartyGroups(); PartyId = 0; ObservedName = ""; LeaderId = 0; SurvivalSquadRegistered = false; SearchBits = 0; Vote = null; }
+    void Clear() { foreach (var m in members) if (m.User != null) PreloadPlayer?.Invoke(m.CharacterId); members.Clear(); BattleRecords?.ClearPartyGroups(); PartyId = 0; ObservedName = ""; LeaderId = 0; SurvivalSquadRegistered = false; SearchBits = 0; Vote = null; }
 
     /// <summary>leaderName (partymanager.h:131): the name of the member the own camera watches, "" for none. Cleared by
     /// ClearParty (:432).</summary>
