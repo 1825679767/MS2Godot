@@ -162,6 +162,8 @@ public static class Hook
     public const string MSEARCH_OUT = "MS2_MSEARCH_OUT";
     public const string NOGLOW = "MS2_NOGLOW";
     public const string NOPARTICLES = "MS2_NOPARTICLES";
+    /// <summary>1 = act as a device without BC texture formats, as a phone (<see cref="DeviceTextures"/>).</summary>
+    public const string NO_BC = "MS2_NO_BC";
     public const string NOSHADOW = "MS2_NOSHADOW";
     public const string PERF = "MS2_PERF";
     public const string PERF_FX = "MS2_PERF_FX";
@@ -318,6 +320,7 @@ public static class Hook
     public const string MSEARCH_OUT = null;
     public const string NOGLOW = null;
     public const string NOPARTICLES = null;
+    public const string NO_BC = null;
     public const string NOSHADOW = null;
     public const string PERF = null;
     public const string PERF_FX = null;

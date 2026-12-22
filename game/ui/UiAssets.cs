@@ -1136,7 +1136,7 @@ public static class DdsLoader
         {
             var img = new Image();
             err = img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(d));
-            if (err == Error.Ok && !img.IsEmpty()) return img;
+            if (err == Error.Ok && !img.IsEmpty()) { DeviceTextures.Fit(img, d); return img; }
             img.Dispose();
             if (err == Error.Ok) err = Error.FileCorrupt;
         }
