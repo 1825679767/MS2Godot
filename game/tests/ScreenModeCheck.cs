@@ -11,7 +11,9 @@ namespace Ms2Godot.Tests;
 /// for the A/B proof (no panel, no bars). Quits with 0 when every step's window covers the screen in the full modes.
 /// With --steps w1280x720,f1920x1080,w1920x1080 (window w, full screen f, full window m, of w x h) and --hold ms it runs just those
 /// steps and reports each one's frame rate and frame time; a framed window that reaches past the work area, or one that runs at
-/// under half the frame rate of the first window step, fails (GitHub issue #10: the window came back from full screen at 2 fps).
+/// under half the frame rate of the first window step (a larger window is allowed the time its extra pixels take), fails
+/// (GitHub issue #10: the window came back from full screen at 2 fps). On a display that has no full screen
+/// (<see cref="FullScreenProbe"/>) the full modes' steps are left out and named; the windowed steps still run.
 /// </summary>
 public partial class ScreenModeCheck : Node
 {
@@ -32,7 +34,8 @@ public partial class ScreenModeCheck : Node
 
     (string Name, WindowRequest Req)[] steps = Steps;
     string shots;
-    int step = -1, failures;
+    readonly FullScreenProbe probe = new();
+    int step = -1, failures, skipped;
     ulong due, holdMs = 3000, stepStart, stepFrames;
     readonly List<(string Name, double Fps, double Ms)> rates = new();
 
@@ -47,7 +50,6 @@ public partial class ScreenModeCheck : Node
             if (a[i] == "--hold") holdMs = ulong.Parse(a[i + 1]);
         }
         if (shots != null) Directory.CreateDirectory(shots);
-        due = Time.GetTicksMsec() + 2000;
     }
 
     static (string, WindowRequest) Parse(string t)
@@ -57,17 +59,29 @@ public partial class ScreenModeCheck : Node
         return (t, new WindowRequest(t[0] == 'f', t[0] == 'm', w, h));
     }
 
-    double slowest, windowedFps; int slow;
+    double slowest, windowedFps, windowedPixels; int slow;
 
     public override void _Process(double delta)
     {
+        if (!probe.Done)
+        {
+            probe.Step();
+            if (!probe.Done) return;
+            due = Time.GetTicksMsec() + 2000;
+            if (!probe.Works)
+            {
+                skipped = steps.Count(s => s.Req.Borderless);
+                steps = steps.Where(s => !s.Req.Borderless).ToArray();
+                if (skipped > 0) GD.Print($"screen mode: {skipped} full screen steps {FullScreenProbe.SkipText}");
+            }
+        }
         if (delta > slowest) slowest = delta;
         if (delta > 0.1) slow++;
         if (Time.GetTicksMsec() < due) return;
         if (step >= 0) Report();
         if (++step >= steps.Length)
         {
-            GD.Print($"screen mode: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
+            GD.Print($"screen mode: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures{(skipped > 0 ? $", {skipped} steps skipped" : "")}");
             SetProcess(false);
             GetTree().Quit(failures == 0 ? 0 : 1);
             return;
@@ -100,10 +114,11 @@ public partial class ScreenModeCheck : Node
             var outer = w.GetSizeWithDecorations();
             if (outer.X > work.Size.X || outer.Y > work.Size.Y)
             { failures++; GD.Print($"screen mode: FAIL [{name}] the framed window is {outer}, past the work area {work.Size}"); }
-            // and it runs as fast as the first window of the run did
-            double fps = rates[^1].Fps;
-            if (windowedFps == 0) windowedFps = fps;
-            else if (windowedFps >= 20 && fps < windowedFps * 0.5)
+            // and it runs as fast as the first window of the run did; a larger one may cost as much more as it has more
+            // pixels (a software display copies every frame: 25 fps at 1280 x 720 was 8 at 1920 x 1080)
+            double fps = rates[^1].Fps, pixels = (double)real.X * real.Y;
+            if (windowedFps == 0) { windowedFps = fps; windowedPixels = pixels; }
+            else if (windowedFps >= 20 && fps < windowedFps * 0.5 * Math.Min(1.0, windowedPixels / pixels))
             { failures++; GD.Print($"screen mode: FAIL [{name}] {fps:0.0} fps, the window ran at {windowedFps:0.0} fps before"); }
         }
         if (shots != null)

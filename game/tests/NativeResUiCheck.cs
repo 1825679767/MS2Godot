@@ -14,10 +14,12 @@ namespace Ms2Godot.Tests;
 /// stays), the layout stays w x h, and a click at a screen pixel lands at the same layout point as with the option off. The
 /// option is then switched off and on again live (<see cref="ScreenMode.ApplyUiNativeRes"/>), each step checked the same way.
 /// A screen no larger than the content (<see cref="UiRaster.DrawsNative"/>) keeps the stretched image with the option on.
+/// A display that has no full screen (<see cref="FullScreenProbe"/>) cannot show any of it: the check says so and ends with 0.
 /// A loading screen (text, panels, masks) stays open for the shots. Quits with 0 when every step holds, else 1.
 /// </summary>
 public partial class NativeResUiCheck : Node
 {
+    readonly FullScreenProbe display = new();
     int frames, failures, step;
     LoadingMovie movie;
     System.Action endPixels;
@@ -46,6 +48,10 @@ public partial class NativeResUiCheck : Node
         screen = DisplayServer.ScreenGetSize(DisplayServer.GetPrimaryScreen());
         if (DisplayServer.GetName() == "headless") { GD.Print("native res ui: FAIL needs a display"); GetTree().Quit(1); return; }
         if (shots != null) DirAccess.MakeDirRecursiveAbsolute(shots);
+    }
+
+    void Begin()
+    {
         Settings.UiNativeRes = !startOff;
         ScreenMode.ApplyRequest(new WindowRequest(false, true, size.X, size.Y));
         endPixels = ScreenMode.UseWindowPixels(GetWindow());
@@ -53,6 +59,20 @@ public partial class NativeResUiCheck : Node
 
     public override void _Process(double delta)
     {
+        if (!display.Done)
+        {
+            display.Step();
+            if (!display.Done) return;
+            if (!display.Works)
+            {
+                GD.Print("native res ui: " + FullScreenProbe.SkipText);
+                SetProcess(false);
+                GetTree().Quit(0);
+                return;
+            }
+            Begin();
+            return;
+        }
         var root = GetTree().Root;
         frames++;
         if (frames == 3)

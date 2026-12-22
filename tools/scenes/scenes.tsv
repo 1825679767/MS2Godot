@@ -2,7 +2,8 @@
 # Columns (tab separated): scene, needs, env, args, limit
 #   needs: - (nothing), live (a login server: MS2_SCENES_SERVER=ip:port and MS2_RETRY_ACCOUNT=user:password; else skipped),
 #          live-script (needs a server its own script stops and starts: always skipped here),
-#          display>=WxH or display<WxH (the display's size; else skipped with the size)
+#          display>=WxH or display<WxH (the display's size; else skipped with the size),
+#          wm (a window manager on the display: X11 has no full screen without one; else skipped)
 #   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
 #          "Failed loading resource" line in its log
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
@@ -29,6 +30,7 @@ key_preset_move	-		--options-file @OPTS@
 rt_ao	-		--field 02000001_tw_tria --no-npcs --dir @TMP@ --label off --ao off --still ;; --field 02000001_tw_tria --no-npcs --dir @TMP@ --label on --ao on --still --ref @TMP@/off.png --dark 568,152,32,32 --open 496,616,32,32 ;; --field 02000001_tw_tria --dir @TMP@ --label npcs --ao on --still --min-capsules 2
 quality_shot	-	MS2_SCREEN_AA=smaa MS2_ANISOTROPIC=16	--options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --want-ssaa smaa --want-af 16 --timed 30 --steps base:;off:aa=off,af=4	900
 screen_mode	-		--options-file @OPTS@
+native_res_ui	wm		
 window_row	display<2560x1440		--options-file @OPTS@
 hud_resize	display>=1920x1080		
 # delete_character: no --steps, so the run is the login and the list (each step names one of the account's characters)

@@ -10,7 +10,8 @@
 #   SCENES_WRAP        a command put in front of each Godot run (e.g. the machine's heavy-slot script)
 #   MS2_PERF_SYNCCHECK when set (here or in a scene's row), a scene whose full syncs logged differences fails (rc 3)
 #   MS2_SCENES_SERVER  ip:port of a login server, with MS2_RETRY_ACCOUNT=user:password: runs the live scenes; else skipped
-# Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11.
+# Needs an X display of at least 1920x1080 (hud_resize) and below 2560x1440 (window_row), on your own Xvnc with x11, and a
+# window manager on it (e.g. openbox) for the full screen steps of native_res_ui and screen_mode; without one those are skipped.
 set -u
 tree=$(cd "$(dirname "$0")/../.." && pwd)
 game=$tree/game
@@ -41,6 +42,8 @@ row() {
 # why a scene is not run here (prints the reason), or nothing
 skip_reason() {
   case $1 in
+    wm) if command -v xprop >/dev/null && ! xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+            echo "the display has no window manager, so it has no full screen"; fi; return;;
     live-script) echo "live: its script stops and starts the servers between steps, so it does not run in the list"; return;;
     live) if [ -z "${MS2_SCENES_SERVER:-}" ] || [ -z "${MS2_RETRY_ACCOUNT:-}" ]; then
             echo "live: needs a login server (MS2_SCENES_SERVER=ip:port, MS2_RETRY_ACCOUNT=user:password), none given"; fi; return;;
