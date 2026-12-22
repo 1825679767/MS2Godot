@@ -13,9 +13,10 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// On-display check for web links in chat (res://tests/chat_web_link_check.tscn; needs MS2_SHELL_OPEN_LOG, so nothing
 /// opens a real browser): enters the HUD, adds a player's chat line with an address, clicks the address in the chat
-/// window's movie and checks that the confirm box shows the whole address, that Cancel opens nothing and OK hands the
-/// address to the system browser (the shell-open log) once. Then the option off draws the line as plain text and a
-/// click asks nothing. --out DIR saves the line, the box and the line without links. The window size comes from the
+/// window's movie and checks that the confirm box shows the site and the whole address, that Cancel, the Enter key and the
+/// Escape key open nothing and OK hands the address to the system browser (the shell-open log) once. The box of the longest
+/// address that becomes a link stays on the screen. Then the option off draws the line as plain text and a click asks
+/// nothing. --out DIR saves the line, the boxes and the line without links. The window size comes from the
 /// options file (--options-file). Quits with 0 when all of that holds, else 1.
 /// </summary>
 public partial class ChatWebLinkCheck : Node
@@ -66,6 +67,17 @@ public partial class ChatWebLinkDriver : Node
         return true;
     }
 
+    /// <summary>A key pressed and let go, as the window gives it.</summary>
+    async System.Threading.Tasks.Task Press(Key key)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down });
+            await Frames(3);
+        }
+        await Frames(20);
+    }
+
     public override async void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
@@ -98,12 +110,35 @@ public partial class ChatWebLinkDriver : Node
         await Frames(20);
         var asked = MessageBoxQueue.Current();
         if (!asked.Msg.Contains(System.Net.WebUtility.HtmlEncode(Address), StringComparison.Ordinal)) Fail($"the box does not show the whole address: '{asked.Msg}'");
+        if (!asked.Msg.Contains("Site: guide.example\n", StringComparison.Ordinal)) Fail($"the box does not show the site: '{asked.Msg}'");
         if (Opened().Length != 0) Fail("something opened before the answer");
         Shot("weblink_confirm.png");
         MessageBoxQueue.Layer.OnClick(1, asked.Id, "", null);
         await Frames(20);
         if (!MessageBoxQueue.IsIdle) Fail("Cancel left the box up");
         if (Opened().Length != 0) Fail("Cancel opened the address");
+
+        // Enter leaves the box alone, Escape closes it; neither opens anything
+        ClickAddress(chat);
+        if (!await Until(() => MessageBoxQueue.Current() != null, 120)) { Done("a click after Cancel showed no box"); return; }
+        await Frames(20);
+        await Press(Key.Enter);
+        if (MessageBoxQueue.IsIdle) Fail("Enter answered the box");
+        if (Opened().Length != 0) Fail("Enter opened the address");
+        await Press(Key.Escape);
+        if (!MessageBoxQueue.IsIdle) Fail("Escape left the box up");
+        if (Opened().Length != 0) Fail("Escape opened the address");
+        MessageBoxQueue.Clear(0);
+        await Frames(5);
+
+        // the longest address, with the longest site
+        string longest = "https://" + string.Concat(Enumerable.Repeat(new string('w', 60) + ".", 4)) + "example/";
+        longest += new string('W', ChatWebLinks.MaxLength - longest.Length);
+        MessageBoxQueue.ShowMessageBox(ChatWebLinks.ConfirmText(ChatWebLinks.Check(longest)), 1, null, "");
+        await Frames(30);
+        Shot("weblink_longest.png");
+        MessageBoxQueue.Clear(0);
+        await Frames(20);
 
         // OK opens it once
         ClickAddress(chat);

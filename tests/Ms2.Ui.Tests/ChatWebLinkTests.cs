@@ -270,6 +270,151 @@ public class ChatWebLinkMovieTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The message box layer with its real movie, as the queue's layer until disposed.</summary>
+    sealed class BoxLayer : IDisposable
+    {
+        readonly MessageBoxController before = MessageBoxQueue.Layer;
+        public readonly MessageBoxController Box = new() { PlaySound = _ => { } };
+        public readonly UiHost Host;
+
+        public BoxLayer(UiModel m)
+        {
+            var (rt, p) = TestData.Movies(TestData.Packs(DataSets.Dir())).Open(Box.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            Host = new UiHost(p, Box, m);
+            Assert.That(Host.Load(), Is.True, string.Join("; ", rt.Errors));
+            MessageBoxQueue.Layer = Box;
+            MessageBoxQueue.Clear(0);
+        }
+
+        public void Tick() { for (int i = 0; i < 20; i++) Host.Player.Tick(); }
+
+        public void Dispose()
+        {
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Layer = before;
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void EnterDoesNotAnswerTheBoxAndEscapeCancelsIt([Values] bool buttonTexts)
+    {
+        var texts = MessageBoxData.CommonByKey;
+        try
+        {
+            MessageBoxData.CommonByKey = buttonTexts ? k => k : _ => "";   // without the texts the box still has a Cancel
+            EnterAndEscape();
+        }
+        finally { MessageBoxData.CommonByKey = texts; }
+    }
+
+    static void EnterAndEscape()
+    {
+        var (c, h, m, _, _) = HudTests.ChatWindow();
+        var opened = new List<string>();
+        m.OpenExternalWeb = opened.Add;
+        using var layer = new BoxLayer(m);
+        c.Browser.OnUserChat(Line($"look {Typed} now"));
+        c.Browser.Process();
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        ClickOn(h, Typed);
+        layer.Tick();
+        Assert.That(layer.Box.IsIdle, Is.False);
+        layer.Box.ProcessKey("enter");
+        layer.Tick();
+        Assert.That(opened, Is.Empty, "Enter opens nothing");
+        Assert.That(layer.Box.IsIdle, Is.False, "the box stays");
+        layer.Box.ProcessAction(KeyTable.ConfirmAction);
+        layer.Box.ProcessAction(KeyTable.InteractAction);
+        layer.Tick();
+        Assert.That(opened, Is.Empty);
+        Assert.That(layer.Box.IsIdle, Is.False);
+        layer.Box.ProcessKey("escape");
+        layer.Tick();
+        Assert.That(layer.Box.IsIdle, Is.True, "Escape closes it");
+        Assert.That(opened, Is.Empty);
+    }
+
+    /// <summary>The box draws the address character for character: nothing in it is read as markup or as a text code.</summary>
+    [Test]
+    [GameData]
+    public void TheBoxDrawsTheAddressCharacterForCharacter()
+    {
+        var (_, _, m, _, _) = HudTests.ChatWindow();
+        using var layer = new BoxLayer(m);
+        foreach (string typed in new[] { "https://example.com/it's?a=1&b=<b>x</b>&amp;c=\"2\"", "https://example.com/$item:1$/{0}/[b]%0A%3Cbr%3E", "https://example.com/#&lt;br&gt;" })
+        {
+            string target = ChatWebLinks.Check(typed);
+            Assert.That(target, Is.Not.Null, typed);
+            var box = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
+            box.SetButtonLabels("OK", "Cancel", "");
+            MessageBoxQueue.Show(box);
+            layer.Tick();
+            var field = TooltipTests.TextFields(layer.Host.Player.Stage).First(t => (t.Text ?? "").Contains("Open this address"));
+            Assert.That(field.Text.Replace('\r', '\n').TrimEnd(), Is.EqualTo("Open this address in your web browser?\n\nSite: example.com\n\n" + target));
+            MessageBoxQueue.Clear(0);
+            layer.Tick();
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void ASecondClickWhileTheBoxIsOpenAsksNoSecondTime()
+    {
+        var (c, h, m, _, _) = HudTests.ChatWindow();
+        using var layer = new BoxLayer(m);
+        c.Browser.OnUserChat(Line($"look {Typed} now"));
+        c.Browser.Process();
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        ClickOn(h, Typed);
+        var first = MessageBoxQueue.Current();
+        ClickOn(h, Typed);
+        Assert.That(MessageBoxQueue.Current(), Is.SameAs(first));
+        Assert.That(MessageBoxQueue.Count, Is.EqualTo(0), "no second box waits");
+        // another box over it: the first still waits, so a click adds none
+        MessageBoxQueue.Show(new MessageBoxData(0) { Msg = "notice" });
+        ClickOn(h, Typed);
+        Assert.That(MessageBoxQueue.Count, Is.EqualTo(1));
+        MessageBoxQueue.Clear(0);
+        layer.Tick();
+        ClickOn(h, Typed);
+        Assert.That(MessageBoxQueue.Current()?.Msg, Does.Contain("Site: example.com"), "once it is gone a click asks again");
+    }
+
+    /// <summary>The longest address a link can carry is drawn whole in the box: the text field holds every line and the
+    /// buttons and the box stay on a 1280x720 stage.</summary>
+    [Test]
+    [GameData]
+    public void TheLongestAddressIsDrawnWholeInTheBox()
+    {
+        var (_, _, m, _, _) = HudTests.ChatWindow();
+        using var layer = new BoxLayer(m);
+        string start = "https://" + string.Join(".", Enumerable.Repeat(new string('w', 60), 4)) + ".example/";
+        foreach (string target in new[] { start + new string('W', Math.Max(0, ChatWebLinks.MaxLength - start.Length)), "https://example.com/" + new string('W', ChatWebLinks.MaxLength - 20) })
+        {
+            var box = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
+            box.SetButtonPreset(2);
+            MessageBoxQueue.Show(box);
+            layer.Tick();
+            var field = TooltipTests.TextFields(layer.Host.Player.Stage).First(t => (t.Text ?? "").Contains("Open this address"));
+            var clip = (AsDisplayObject)layer.Box.MovieBox();
+            var ok = ((AsDisplayObject)layer.Host.Child("m_button0", clip)).GetBounds(null);
+            var text = field.GetBounds(null);
+            var last = field.getCharBoundaries(field.Text.TrimEnd().Length - 1);
+            TestContext.Out.WriteLine($"{target.Length} chars: {field.numLines} lines, text {field.textHeight}, field {text.X},{text.Y} {text.W}x{text.H}, ok {ok.X},{ok.Y} {ok.W}x{ok.H}, last char {last?.y}+{last?.height}, scroll {field.maxScrollV}");
+            Assert.That(field.Text, Does.EndWith(target));
+            Assert.That(field.maxScrollV, Is.EqualTo(1), "no line is scrolled out");
+            Assert.That(last, Is.Not.Null);
+            var (_, bottom) = field.LocalToGlobal(last.x, last.y + last.height);
+            Assert.That(bottom, Is.LessThanOrEqualTo(ok.Y), "the last line is above the buttons");
+            Assert.That(text.Y, Is.GreaterThanOrEqualTo(0));
+            Assert.That(ok.Y + ok.H, Is.LessThanOrEqualTo(720));
+            MessageBoxQueue.Clear(0);
+            layer.Tick();
+        }
+    }
+
     [Test]
     [GameData]
     public void TheOptionOffDrawsTheLineAsTextAndAClickAsksNothing()

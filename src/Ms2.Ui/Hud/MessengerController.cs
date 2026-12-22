@@ -1392,13 +1392,18 @@ public sealed class MessengerController : UiController
     static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
 
     /// <summary>A click on a web address in a chat line (<see cref="ChatWebLinks"/>, our own addition): an OK / Cancel box
-    /// with the full address; only OK opens it in the system browser. A field that is not an http or https address opens
-    /// no box.</summary>
+    /// with the site and the full address; only its OK button opens it in the system browser. Enter does not answer it (the
+    /// box takes keys while a text field has the focus, so the Enter of a chat line being typed would open the page);
+    /// Escape cancels. A field <see cref="ChatWebLinks.Check"/> does not take opens no box, nor does a click while the box
+    /// of an earlier one is open or waits.</summary>
     void ConfirmWebLink(string field)
     {
-        if (ChatWebLinks.Address(field) is not { } target) return;
-        var box = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
+        if (MessageBoxQueue.Contains(Browser.WebLinkBox) || ChatWebLinks.Address(field) is not { } target) return;
+        var box = Browser.WebLinkBox = MessageBoxQueue.Create(1, ChatWebLinks.ConfirmText(target), null, "");
         box.SetButtonPreset(2);
+        // without a second label the movie gives Escape to the first button, which opens the page
+        if (box.Btn0.Length == 0 || box.Btn1.Length == 0) box.SetButtonLabels("OK", "Cancel", "");
+        box.EnterAllowed = false;
         box.Callback = (button, _) =>
         {
             if (button == 0) Model?.OpenExternalWeb?.Invoke(target);

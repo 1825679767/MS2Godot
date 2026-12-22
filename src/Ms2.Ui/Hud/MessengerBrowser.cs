@@ -217,6 +217,9 @@ public sealed class MessengerBrowser
         WebLinks = on;
         RefreshStreamerMode();
     }
+    /// <summary>The confirm box of the last clicked web address, shown, queued or answered: all chat windows ask one at a
+    /// time (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    internal MessageBoxData WebLinkBox;
     /// <summary>Plain text of the chat line at the last right-click that opened <see cref="OpenUserMenu"/>.</summary>
     public string LastMenuLineText { get; set; }
     /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
