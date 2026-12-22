@@ -1,0 +1,290 @@
+using Ms2.Avm2.Flash;
+
+namespace Ms2.Ui.Hud;
+
+/// <summary>What of a buff icon has to be drawn again.</summary>
+[Flags]
+public enum BuffIconMark
+{
+    None = 0,
+    /// <summary>Its place, its alpha or whether it shows.</summary>
+    Place = 1,
+    /// <summary>The step of its appearing.</summary>
+    Appear = 2,
+    /// <summary>The used time over the picture, and the border.</summary>
+    Ring = 4,
+    Picture = 8,
+    /// <summary>The time left and the count.</summary>
+    Texts = 16,
+    All = Place | Appear | Ring | Picture | Texts,
+}
+
+/// <summary>The border of a buff icon.</summary>
+public enum BuffBorder { None, Yellow, Red }
+
+/// <summary>One icon of a <see cref="BuffStrip"/>, as values: what the movie's icon gets from <see cref="BuffEffect"/> through its
+/// clips and text fields. Setting a value to what it is costs nothing.</summary>
+public sealed class BuffIcon
+{
+    /// <summary>The icon's edge, and that of the rectangle its tooltip belongs to.</summary>
+    public const int Size = 40;
+    /// <summary>The first and the last frame of the used time: 3 degrees a frame, none on the first.</summary>
+    public const int RingFirst = 30, RingLast = 150;
+
+    readonly BuffIconRow row;
+    internal readonly Func<AsTooltip> Tooltip;
+    /// <summary>Its place in the row's list (a freed one is taken again) and its rank in it: a later icon is drawn over an earlier one.</summary>
+    public readonly int Slot, Order;
+
+    internal BuffIcon(BuffIconRow row, int slot, int order, Func<AsTooltip> tooltip)
+    {
+        this.row = row;
+        Slot = slot;
+        Order = order;
+        Tooltip = tooltip;
+    }
+
+    public bool Debuff => row.Debuffs;
+
+    int x, y, frame = 1;
+    double alpha = 1;
+    bool visible = true;
+    string picture, text = "", count = "";
+    BuffBorder border;
+
+    public int X => x;
+    public int Y => y;
+
+    public void MoveTo(int nx, int ny)
+    {
+        if (nx == x && ny == y) return;
+        x = nx;
+        y = ny;
+        row.Placed(this);
+    }
+
+    public bool Visible
+    {
+        get => visible;
+        set { if (visible != value) { visible = value; row.Placed(this); } }
+    }
+
+    public double Alpha
+    {
+        get => alpha;
+        set { if (alpha != value) { alpha = value; row.Mark(Slot, BuffIconMark.Place); } }
+    }
+
+    /// <summary>The frame of the icon's timeline, from 1: below <see cref="RingFirst"/> it appears, from there the used time grows.</summary>
+    public int Frame
+    {
+        get => frame;
+        set
+        {
+            value = Math.Clamp(value, 1, RingLast);
+            if (value == frame) return;
+            var mark = BuffIconMark.None;
+            if (value < RingFirst || frame < RingFirst) mark |= BuffIconMark.Appear;
+            if (value >= RingFirst || frame >= RingFirst) mark |= BuffIconMark.Ring;
+            frame = value;
+            row.Mark(Slot, mark);
+        }
+    }
+
+    /// <summary>The used part of the time in degrees, clockwise from the top.</summary>
+    public int UsedDegrees => Math.Clamp(frame - RingFirst, 0, 120) * 3;
+
+    public BuffBorder Border
+    {
+        get => border;
+        set { if (border != value) { border = value; row.Mark(Slot, BuffIconMark.Ring); } }
+    }
+
+    public string Picture
+    {
+        get => picture;
+        set { if (picture != value) { picture = value; row.Mark(Slot, BuffIconMark.Picture); } }
+    }
+
+    public string Text
+    {
+        get => text;
+        set { if (text != value) { text = value; row.Mark(Slot, BuffIconMark.Texts); } }
+    }
+
+    public string Count
+    {
+        get => count;
+        set { if (count != value) { count = value; row.Mark(Slot, BuffIconMark.Texts); } }
+    }
+
+    public void Remove() => row.Remove(this);
+}
+
+/// <summary>The buffs or the debuffs of a strip: the icons by slot, the place all of them count from, and the marks.</summary>
+public sealed class BuffIconRow
+{
+    readonly BuffStrip strip;
+    readonly List<BuffIcon> slots = new();
+    readonly List<BuffIconMark> marks = new();
+    int order;
+
+    internal BuffIconRow(BuffStrip strip, bool debuffs) { this.strip = strip; Debuffs = debuffs; }
+
+    public bool Debuffs { get; }
+    public int X { get; private set; }
+    public int Y { get; private set; }
+    /// <summary>The row's own place changed.</summary>
+    public bool Moved { get; private set; } = true;
+    /// <summary>How many slots there are, free ones too.</summary>
+    public int Count => slots.Count;
+    /// <summary>The icon of a slot, null for a free one.</summary>
+    public BuffIcon this[int slot] => slots[slot];
+
+    internal void MoveTo(int x, int y)
+    {
+        if (X == x && Y == y) return;
+        X = x;
+        Y = y;
+        Moved = true;
+        strip.Place();
+    }
+
+    internal BuffIcon Add(Func<AsTooltip> tooltip)
+    {
+        int slot = slots.IndexOf(null);
+        if (slot < 0) { slot = slots.Count; slots.Add(null); marks.Add(BuffIconMark.None); }
+        if (order == int.MaxValue) order = 0;
+        var icon = new BuffIcon(this, slot, ++order, tooltip);
+        slots[slot] = icon;
+        Mark(slot, BuffIconMark.All);
+        strip.Place();
+        return icon;
+    }
+
+    internal void Remove(BuffIcon icon)
+    {
+        if (slots[icon.Slot] != icon) return;
+        slots[icon.Slot] = null;
+        Mark(icon.Slot, BuffIconMark.All);
+        strip.Gone(icon);
+    }
+
+    internal void Placed(BuffIcon icon)
+    {
+        Mark(icon.Slot, BuffIconMark.Place);
+        strip.Place();
+    }
+
+    internal void Mark(int slot, BuffIconMark mark)
+    {
+        marks[slot] |= mark;
+        strip.MarkIcons();
+    }
+
+    internal void MarkAll()
+    {
+        Moved = true;
+        for (int i = 0; i < marks.Count; i++) marks[i] = BuffIconMark.All;
+    }
+
+    /// <summary>The marks of a slot; they are off after it.</summary>
+    public BuffIconMark Take(int slot)
+    {
+        var m = marks[slot];
+        marks[slot] = BuffIconMark.None;
+        return m;
+    }
+
+    /// <summary>Whether the row moved; the mark is off after it.</summary>
+    public bool TakeMoved()
+    {
+        bool m = Moved;
+        Moved = false;
+        return m;
+    }
+
+    /// <summary>The shown icon at a point of the strip, the one drawn last when two are.</summary>
+    internal BuffIcon At(double x, double y)
+    {
+        x -= X;
+        y -= Y;
+        BuffIcon best = null;
+        for (int i = 0; i < slots.Count; i++)
+            if (slots[i] is { Visible: true } c && x >= c.X && y >= c.Y && x < c.X + BuffIcon.Size && y < c.Y + BuffIcon.Size
+                && (best == null || c.Order > best.Order)) best = c;
+        return best;
+    }
+}
+
+/// <summary>
+/// The buff and debuff icons over the quick bar without the movie's icons (ours): <see cref="BuffEffectManager"/> puts the same
+/// values here that it puts on the movie's clips. The debuffs lie over the buffs, as the movie's two containers do.
+/// </summary>
+public sealed class BuffStrip : NativeHudPart
+{
+    protected override int TooltipId => -1;
+
+    public BuffIconRow Buffs { get; }
+    public BuffIconRow Debuffs { get; }
+    /// <summary>Icons moved, came or went since the hit area was drawn.</summary>
+    bool placed;
+
+    public BuffStrip(UiHost host, object clip) : base(host, clip)
+    {
+        Buffs = new BuffIconRow(this, debuffs: false);
+        Debuffs = new BuffIconRow(this, debuffs: true);
+    }
+
+    /// <summary>A new icon, over those there are.</summary>
+    public BuffIcon Add(bool debuff, Func<AsTooltip> tooltip) => (debuff ? Debuffs : Buffs).Add(tooltip);
+
+    public void MoveBuffs(int x, int y) { Buffs.MoveTo(x, y); Settle(); }
+    public void MoveDebuffs(int x, int y) { Debuffs.MoveTo(x, y); Settle(); }
+
+    internal void Place() { placed = true; Mark(); }
+
+    internal void MarkIcons() => Mark();
+
+    internal void Gone(BuffIcon icon)
+    {
+        HideTip(icon);
+        Place();
+    }
+
+    /// <summary>The hit area after a layout: once for all icons that moved in it.</summary>
+    public void Settle()
+    {
+        if (!placed) return;
+        placed = false;
+        HitsChanged();
+    }
+
+    public override void MarkAll()
+    {
+        Buffs.MarkAll();
+        Debuffs.MarkAll();
+        Mark();
+    }
+
+    protected override void AddHits(AsGraphics g)
+    {
+        AddHits(g, Buffs);
+        AddHits(g, Debuffs);
+    }
+
+    static void AddHits(AsGraphics g, BuffIconRow row)
+    {
+        for (int i = 0; i < row.Count; i++)
+            if (row[i] is { Visible: true } c) g.drawRect(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size);
+    }
+
+    protected override object At(double x, double y) => Debuffs.At(x, y) ?? Buffs.At(x, y);
+
+    protected override (AsTooltip Tip, RectD Of) Tip(object at)
+    {
+        var c = (BuffIcon)at;
+        var row = c.Debuff ? Debuffs : Buffs;
+        return (c.Tooltip(), new RectD(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size));
+    }
+}

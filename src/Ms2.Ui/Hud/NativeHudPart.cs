@@ -1,0 +1,109 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+
+namespace Ms2.Ui.Hud;
+
+/// <summary>
+/// A part of the main display drawn by the engine inside a movie that still runs (ours). It is one empty sprite of the movie's
+/// stage, so its place, its depth and who gets the mouse stay what the movie says; the sprite's only content is its hit area, the
+/// rectangles where the part draws something (a click beside them goes through, as beside the movie's own pictures). What it shows
+/// is plain values with marks; a canvas draws them and asks for nothing while no mark is set.
+/// </summary>
+public abstract class NativeHudPart : IDrawn
+{
+    protected readonly UiHost Host;
+    readonly AsGraphics hits;
+    bool inside;
+    object tipOf;
+
+    /// <summary>The part's object on the movie's stage.</summary>
+    public AsSprite Root { get; }
+
+    public Action Changed { get; set; }
+    public bool Dirty { get; private set; }
+
+    /// <summary>The number the part's tooltip goes by. The movie's own tooltips count up from 1, so a part takes one below 0.</summary>
+    protected abstract int TooltipId { get; }
+
+    /// <summary>Makes the part's sprite as the last child of <paramref name="clip"/>.</summary>
+    protected NativeHudPart(UiHost host, object clip)
+    {
+        Host = host;
+        Root = (AsSprite)host.RT.Construct(host.RT.GetClass("flash.display.Sprite"), Array.Empty<object>());
+        hits = Root.graphics;
+        host.Invoke(clip, "addChild", Root);
+        Listen("rollOver", () => { inside = true; Over(); });
+        Listen("mouseMove", () => { inside = true; Over(); });
+        Listen("rollOut", () => { inside = false; HideTip(); });
+    }
+
+    void Listen(string type, Action then) =>
+        Host.Invoke(Root, "addEventListener", type, new AsPlainFunction(Host.RT, new NativeMethod(type, (_, _) => { then(); return Rt.Undef; })));
+
+    /// <summary>Takes the part off the stage.</summary>
+    public virtual void Remove()
+    {
+        HideTip();
+        if (Root.Parent != null) Host.Invoke(Root.Parent, "removeChild", Root);
+    }
+
+    /// <summary>Something of the part has to be drawn again.</summary>
+    protected void Mark()
+    {
+        if (Dirty) return;
+        Dirty = true;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The canvas has drawn what was marked.</summary>
+    public void Drawn() => Dirty = false;
+
+    public abstract void MarkAll();
+
+    /// <summary>Adds the rectangles the part takes the mouse in.</summary>
+    protected abstract void AddHits(AsGraphics g);
+
+    /// <summary>What is under the point of the part's own space, null for nothing with a tooltip.</summary>
+    protected abstract object At(double x, double y);
+
+    /// <summary>The tooltip of what <see cref="At"/> found, and the rectangle it belongs to.</summary>
+    protected abstract (AsTooltip Tip, RectD Of) Tip(object at);
+
+    /// <summary>What is shown moved, came or went: a new hit area, and the tooltip follows a mouse that stands still.</summary>
+    protected void HitsChanged()
+    {
+        hits.clear();
+        hits.beginFill(0, 0);
+        AddHits(hits);
+        hits.endFill();
+        if (inside) Over();
+    }
+
+    void Over()
+    {
+        var (x, y) = Root.GlobalToLocal(Host.Player.MouseX, Host.Player.MouseY);
+        var at = At(x, y);
+        if (ReferenceEquals(at, tipOf)) return;
+        HideTip();
+        if (at == null) return;
+        tipOf = at;
+        var (tip, of) = Tip(at);
+        if (tip == null) return;
+        var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
+        Host.Player.External?.Invoke("Tooltip", new[] { "createTooltip", Rt.Box(TooltipId), Host.ToAs(tip),
+            Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
+    }
+
+    /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves).</summary>
+    protected void HideTip(object of)
+    {
+        if (ReferenceEquals(of, tipOf)) HideTip();
+    }
+
+    void HideTip()
+    {
+        if (tipOf == null) return;
+        tipOf = null;
+        Host.Player.External?.Invoke("Tooltip", new[] { "destroyTooltip", Rt.Box(TooltipId) });
+    }
+}

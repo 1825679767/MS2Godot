@@ -1,0 +1,252 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// The own buff bar drawn by the engine (<see cref="BuffStrip"/>) beside the movie's: two bars get the same buffs at the same
+/// times, and every icon's values, its tooltip and what takes the mouse have to be the same.
+/// </summary>
+public partial class BuffBarGuardTests
+{
+    /// <summary>The movie's bar and the native one, driven together.</summary>
+    sealed class Pair
+    {
+        public readonly Bar Movie = new(), Native = new();
+        public readonly List<(string Call, string What)> MovieTips = new(), NativeTips = new();
+        public BuffStrip Strip => Native.C.BuffStrip;
+
+        public Pair()
+        {
+            Native.C.NativeBuffs = true;
+            Record(Movie, MovieTips);
+            Record(Native, NativeTips);
+        }
+
+        static void Record(Bar b, List<(string, string)> to)
+        {
+            var next = b.P.External;
+            b.P.External = (ev, a) =>
+            {
+                if (Rt.ToString(ev) == "Tooltip")
+                    to.Add((Rt.ToString(a[0]), string.Join(" | ", a.Skip(2).Select(Show))));
+                return next(ev, a);
+            };
+        }
+
+        static string Show(object o) => o is AsObject a
+            ? string.Join(",", new[] { "x", "y", "width", "height", "tooltip", "text", "onDelay", "offDelay", "tooltipAlign", "maxWidth" }
+                .Select(k => k + "=" + Rt.ToString(a.GetDynamic(k))))
+            : Rt.ToString(o);
+
+        public void Do(Action<Bar> what) { what(Movie); what(Native); }
+
+        public void Mouse(double x, double y)
+        {
+            Do(b => { var (gx, gy) = ((AsDisplayObject)b.H.Child("m_effectManager")).LocalToGlobal(x, y); b.P.MouseMove(gx, gy); b.Run(1); });
+        }
+
+        static AsBitmap Bitmap(AsDisplayObject o)
+        {
+            if (o is AsBitmap b) return b;
+            if (o is AsContainer c)
+                foreach (var k in c.Children)
+                    if (Bitmap(k) is { } found) return found;
+            return null;
+        }
+
+        public void Same(string when)
+        {
+            Same(when + ", buffs", Movie.Buffs, Strip.Buffs);
+            Same(when + ", debuffs", Movie.Debuffs, Strip.Debuffs);
+            Assert.That(Native.Buffs.Children, Is.Empty, "the movie makes no icon of its own beside the strip");
+            Assert.That(Native.Debuffs.Children, Is.Empty);
+        }
+
+        void Same(string when, AsContainer movie, BuffIconRow row)
+        {
+            var icons = Enumerable.Range(0, row.Count).Select(i => row[i]).Where(i => i != null).OrderBy(i => i.Order).ToList();
+            Assert.That(icons, Has.Count.EqualTo(movie.Children.Count), when);
+            Assert.That((row.X, row.Y), Is.EqualTo(((int)movie.x, (int)movie.y)), when);
+            for (int i = 0; i < icons.Count; i++)
+            {
+                var (m, n) = (movie.Children[i], icons[i]);
+                string at = $"{when}, icon {i}";
+                Assert.That(n.Visible, Is.EqualTo(m.visible), at + " visible");
+                Assert.That(n.Alpha, Is.EqualTo(m.alpha).Within(0.01), at + " alpha");
+                Assert.That(n.Frame, Is.EqualTo((int)Movie.Frame(m)), at + " frame");
+                Assert.That(n.Text, Is.EqualTo(Movie.Text(m, "m_textField")), at + " time left");
+                Assert.That(n.Count, Is.EqualTo(Movie.Text(m, "m_textCountField")), at + " count");
+                Assert.That(n.Border.ToString().ToLowerInvariant(), Is.EqualTo(Rt.ToString(Movie.H.Get(Movie.H.Get(m, "m_buffBorder"), "currentLabel"))), at + " border");
+                Assert.That(Bitmap(m)?.bitmapData?.Source, Does.EndWith(n.Picture.Split('/', '\\')[^1]).IgnoreCase, at + " picture");
+                if (m.visible) Assert.That((n.X, n.Y), Is.EqualTo(((int)m.x, (int)m.y)), at + " place");
+            }
+        }
+    }
+
+    static AdditionalLevelData NoRing() =>
+        Levels().First(l => l.ShowIcon(true) && l.IsBuff && l.DurationTick > 0 && l.IsHideBuffIcon);
+
+    [Test]
+    [GameData]
+    public void NativeIconsHoldWhatTheMoviesIconsHold()
+    {
+        var p = new Pair();
+        var (buff, debuff, still) = (Ring(), Ring(debuff: true), NoRing());
+        p.Do(b =>
+        {
+            b.Add(1, buff, 1000, 11000);
+            b.Add(2, debuff, 1000, 3500);
+            b.Add(3, debuff, 1000, 91000, caster: 2);
+            b.Add(4, still, 1000, 61000);
+            b.Add(5, buff, 1000, 1000);          // no span: no ring
+        });
+        p.Do(b => b.Run(2));
+        p.Same("appearing");
+        for (int i = 0; i < 40; i++)
+        {
+            p.Do(b => { b.Server += 66; b.Run(2); });
+            p.Same($"step {i}");
+        }
+        p.Do(b => b.Modify(1, buff, 4000, 200000, 7, 1));
+        p.Do(b => b.Run(2));
+        p.Same("changed");
+        p.Do(b => { b.Remove(1); b.Remove(3); b.Run(1); b.Add(6, buff, b.Server, b.Server + 4000); b.Add(1, debuff, b.Server, b.Server + 9000); b.Run(2); });
+        p.Same("removed and added");
+        p.Do(b => { b.C.SetExpiringPulse(true); b.Server += 2000; b.Run(3); });
+        p.Same("pulse");
+        p.Do(b => { b.C.SetGamePadMode(true); b.Run(1); });
+        p.Same("pad");
+        p.Do(b => { for (int k = 20; k < 45; k++) b.Add(k, buff, b.Server, b.Server + 60000); b.Run(3); });
+        p.Same("more than fit");
+        Assert.That(p.Native.C.Effects.BuffOverflow, Is.GreaterThan(0));
+        Assert.That(p.Native.C.Effects.BuffOverflow, Is.EqualTo(p.Movie.C.Effects.BuffOverflow));
+        var (n, m) = (p.Native.C.Effects.BuffOverflowBadge, p.Movie.C.Effects.BuffOverflowBadge);
+        Assert.That((n.text, n.Parent.x, n.Parent.y, n.visible), Is.EqualTo((m.text, m.Parent.x, m.Parent.y, m.visible)));
+        Assert.That(n.Format.font?.ToString(), Is.EqualTo(m.Format.font?.ToString()), "the badge has the icon text's look on both sides");
+    }
+
+    [Test]
+    [GameData]
+    public void NativeTooltipsAreTheMovies()
+    {
+        var p = new Pair();
+        p.Do(b => { b.Add(1, Ring(), 1000, 100000); b.Add(2, Ring(), 1000, 50000); b.Add(3, Ring(debuff: true), 1000, 100000); b.Run(30); });
+        string[] Made(List<(string Call, string What)> l) => l.Where(c => c.Call == "createTooltip").Select(c => c.What).ToArray();
+        void Check(string when, int made, bool shown)
+        {
+            Assert.That(Made(p.MovieTips), Has.Length.EqualTo(made), when);
+            Assert.That(Made(p.NativeTips), Is.EqualTo(Made(p.MovieTips)), when);
+            foreach (var l in new[] { p.MovieTips, p.NativeTips })
+                if (l.Count > 0) Assert.That(l[^1].Call, Is.EqualTo(shown ? "createTooltip" : "destroyTooltip"), when);
+        }
+        p.Mouse(-375, 8);
+        Check("over the first", 1, true);
+        p.Mouse(-370, 11);
+        Check("within it", 1, true);
+        p.Mouse(-333, 8);
+        Check("over the second", 2, true);
+        p.Mouse(92, 8);
+        Check("over the debuff", 3, true);
+        p.Mouse(92, -200);
+        Check("off", 3, false);
+        p.Mouse(-375, 8);
+        Check("on again", 4, true);
+        // the second icon moves under the mouse that stands still
+        p.Do(b => { b.Remove(1); b.Run(1); b.P.MouseRetest(false); b.Run(1); });
+        Check("the hovered one ended", 5, true);
+        p.Do(b => { b.Remove(2); b.Run(1); b.P.MouseRetest(false); b.Run(1); });
+        Check("none left there", 5, false);
+    }
+
+    [Test]
+    [GameData]
+    public void NativeIconsTakeTheMouseOnlyWhereTheyAre()
+    {
+        var p = new Pair();
+        p.Do(b => { b.Add(1, Ring(), 1000, 100000); b.Add(2, Ring(), 1000, 100000); b.Add(3, Ring(debuff: true), 1000, 100000); b.Run(30); });
+        AsInteractiveObject At(Bar b, double x, double y)
+        {
+            var (gx, gy) = ((AsDisplayObject)b.H.Child("m_effectManager")).LocalToGlobal(x, y);
+            return b.P.MouseTarget(gx, gy);
+        }
+        bool Icon(Bar b, double x, double y)
+        {
+            for (AsDisplayObject o = At(b, x, y); o != null; o = o.Parent)
+                if (o == b.H.Child("m_effectManager")) return true;
+            return false;
+        }
+        foreach (var (x, y, on) in new[] { (-375, 8, true), (-333, 8, true), (-291, 8, false), (-375, -40, false), (92, 8, true), (134, 8, false) })
+        {
+            Assert.That(Icon(p.Movie, x, y), Is.EqualTo(on), $"movie at {x},{y}");
+            Assert.That(Icon(p.Native, x, y), Is.EqualTo(on), $"native at {x},{y}");
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void TheIconsChangeSidesWhileBuffsRun()
+    {
+        var p = new Pair();
+        var seen = new List<bool>();
+        p.Native.C.BuffStripChanged = (_, on) => seen.Add(on);
+        p.Do(b => { b.Add(1, Ring(), 1000, 11000); b.Add(2, Ring(debuff: true), 1000, 21000); b.Run(20); b.Server += 3000; b.Run(5); });
+        p.Same("native");
+        int children = ((AsContainer)p.Native.H.Child("m_effectManager")).Children.Count;
+        p.Native.C.NativeBuffs = false;
+        p.Do(b => { b.Server += 500; b.Run(4); });
+        Assert.That(p.Strip, Is.Null);
+        Assert.That(((AsContainer)p.Native.H.Child("m_effectManager")).Children, Has.Count.EqualTo(children - 1), "the strip's object is off the stage");
+        Assert.That(p.Native.Buffs.Children, Has.Count.EqualTo(1));
+        Assert.That(p.Native.Debuffs.Children, Has.Count.EqualTo(1));
+        Assert.That(p.Native.Frame(p.Native.Buffs.Children[0]), Is.EqualTo(p.Movie.Frame(p.Movie.Buffs.Children[0])));
+        Assert.That(p.Native.Text(p.Native.Buffs.Children[0], "m_textField"), Is.EqualTo(p.Movie.Text(p.Movie.Buffs.Children[0], "m_textField")));
+        p.Native.C.NativeBuffs = true;
+        p.Do(b => { b.Server += 500; b.Run(4); });
+        p.Same("native again");
+        Assert.That(seen, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test]
+    [GameData]
+    public void ARunningNativeBarAllocatesNothingAndAStillOneMarksNothing()
+    {
+        var b = new Bar();
+        b.C.NativeBuffs = true;
+        var strip = b.C.BuffStrip;
+        for (int k = 1; k <= 12; k++) b.Add(k, Ring(debuff: k > 8), 1000, (uint)(1000 + 4000 * k));
+        b.Add(20, NoRing(), 1000, 1000000);
+        b.Run(30);
+        int marked = 0;
+        void Take()
+        {
+            foreach (var row in new[] { strip.Buffs, strip.Debuffs })
+                for (int i = 0; i < row.Count; i++) if (row.Take(i) != BuffIconMark.None) marked++;
+            strip.Drawn();
+        }
+        long bytes = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            b.Tick += 16;
+            b.Server += 16;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            b.C.UpdateEffects();
+            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+            Take();
+        }
+        Assert.That(marked, Is.GreaterThan(0));
+        Assert.That(bytes, Is.LessThan(200), "bytes over 200 frames");
+        // the clock stands: nothing changes, so nothing is asked to be drawn
+        for (int i = 0; i < 10; i++) { b.Tick += 200; b.C.UpdateEffects(); }
+        Take();
+        marked = 0;
+        for (int i = 0; i < 100; i++) { b.Tick += 16; b.C.UpdateEffects(); }
+        Take();
+        Assert.That(marked, Is.Zero);
+        Assert.That(strip.Dirty, Is.False);
+    }
+}

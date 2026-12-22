@@ -228,8 +228,37 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         effects = new BuffEffectManager(Host, Model, clip) { TooltipAlign = 5, Max = 0x15, Columns = 7, Up = true, TickMs = () => TickMs(), IsUpperTargetId = id => IsUpperTargetId(id) };
         effects.SetExpiringPulse(ExpiringPulse);
         UpdateEffectPositions();
+        ApplyNativeBuffs();
         foreach (var b in pendingBuffs.Values.ToList()) AddBuffEffect(b);
         pendingBuffs.Clear();
+    }
+
+    bool nativeBuffs;
+    /// <summary>Whether the engine draws the buff icons (ours) and not the movie. It may change while buffs run.</summary>
+    public bool NativeBuffs
+    {
+        get => nativeBuffs;
+        set { nativeBuffs = value; ApplyNativeBuffs(); }
+    }
+    /// <summary>The buff icons the engine draws, null while the movie draws its own.</summary>
+    public BuffStrip BuffStrip => effects?.Strip;
+    /// <summary>A strip came to be drawn (true), or is going (false).</summary>
+    public Action<BuffStrip, bool> BuffStripChanged;
+
+    void ApplyNativeBuffs()
+    {
+        if (effects == null || nativeBuffs == (effects.Strip != null)) return;
+        if (nativeBuffs)
+        {
+            var strip = new BuffStrip(Host, Host.Child("m_effectManager"));
+            effects.SetStrip(strip);
+            BuffStripChanged?.Invoke(strip, true);
+            return;
+        }
+        var old = effects.Strip;
+        effects.SetStrip(null);
+        BuffStripChanged?.Invoke(old, false);
+        old.Remove();
     }
 
     /// <summary>UpdateEffectPositions @0x1419f21b0: the buffs at (-395, -12) and the debuffs at (0x48, -12); with the expanded
