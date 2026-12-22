@@ -1387,9 +1387,12 @@ public sealed class ModelBuilder
     /// <summary>Each field form and its lamp-shadow form, both ways.</summary>
     static readonly Dictionary<Shader, Shader> lampTwin = new();
     static readonly HashSet<Shader> lampForms = new();
-    /// <summary>The instance ids of the materials made in a field form (<see cref="TrackFieldMaterial"/>), which
-    /// <see cref="LampShadowForm"/> moves between the two forms.</summary>
-    static readonly List<ulong> fieldMaterials = new();
+    /// <summary>The materials made in a field form (<see cref="TrackFieldMaterial"/>), which <see cref="LampShadowForm"/>
+    /// moves between the two forms. Weak references, not instance ids: the last reference of a material can go on the
+    /// finalizer or the render thread, the engine still finds its id while it is being destroyed there, and
+    /// IsInstanceIdValid / InstanceFromId make a C# object for what they find, which ends the process on a half destroyed
+    /// one. A material that an engine object holds keeps its C# object alive, so its weak reference holds as long.</summary>
+    static readonly List<WeakReference<ShaderMaterial>> fieldMaterials = new();
     static int fieldMaterialsLive;
 
     /// <summary>
@@ -1425,7 +1428,7 @@ public sealed class ModelBuilder
         if (formDone) return;
         while (formCursor < fieldMaterials.Count && budget > 0)
         {
-            if (GodotObject.InstanceFromId(fieldMaterials[formCursor++]) is ShaderMaterial sm && sm.Shader is { } sh
+            if (FieldMaterialAlive(fieldMaterials[formCursor++], out var sm) && sm.Shader is { } sh
                 && lampForms.Contains(sh) != lampShadowForm && lampTwin.TryGetValue(sh, out var twin))
             {
                 sm.Shader = twin;
@@ -1433,7 +1436,7 @@ public sealed class ModelBuilder
             }
         }
         if (formCursor < fieldMaterials.Count) return;
-        fieldMaterials.RemoveAll(id => !GodotObject.IsInstanceIdValid(id));
+        fieldMaterials.RemoveAll(static w => !FieldMaterialAlive(w, out _));
         fieldMaterialsLive = fieldMaterials.Count;
         formDone = true;
     }
@@ -1444,12 +1447,16 @@ public sealed class ModelBuilder
     internal static void TrackFieldMaterial(ShaderMaterial sm)
     {
         if (sm.Shader == null || !lampTwin.ContainsKey(sm.Shader)) return;
-        fieldMaterials.Add(sm.GetInstanceId());
+        fieldMaterials.Add(new WeakReference<ShaderMaterial>(sm));
         // not while a change is under way (StepLampShadowForm's place in the list)
         if (fieldMaterials.Count < 2 * fieldMaterialsLive + 1024 || !formDone) return;
-        fieldMaterials.RemoveAll(id => !GodotObject.IsInstanceIdValid(id));
+        fieldMaterials.RemoveAll(static w => !FieldMaterialAlive(w, out _));
         fieldMaterialsLive = fieldMaterials.Count;
     }
+
+    /// <summary>The material of a <see cref="fieldMaterials"/> entry; false once it is collected or disposed.</summary>
+    static bool FieldMaterialAlive(WeakReference<ShaderMaterial> entry, out ShaderMaterial sm) =>
+        entry.TryGetTarget(out sm) && GodotObject.IsInstanceValid(sm);
 
     static readonly Dictionary<Shader, string> fieldForms = new();
 
