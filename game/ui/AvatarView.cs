@@ -36,7 +36,11 @@ public sealed partial class AvatarView : Node
     /// on the main view only (PostProcessingService::CreateGlowClick @0x1416a92e0): no glow pass twin draws in a model view
     /// (a model built while a field wants the glow pass has them, ModelBuilder.AddGlowTwin).
     /// </summary>
-    public const uint ModelViewMask = ~Field.ShimmerLayer & GlowPass.MainMask;
+    public const uint ModelViewMask = (~Field.ShimmerLayer & GlowPass.MainMask) | WindowLayer;
+
+    /// <summary>The cull mask bit of a model view's camera: through it the effect and line shaders light by the view's own
+    /// pair instead of the field's (WINDOW_LAYER, EffectInstance's LightDecl and line_lit). No mesh has the bit.</summary>
+    public const uint WindowLayer = 1u << 22;
 
     const float Near = 10f, Far = 100000f, TargetHeight = CharTargetHeight, EyeDistance = 190f;
     /// <summary>The character camera's target height above the feet (the target a <c>targetDrop</c> is measured from).</summary>
