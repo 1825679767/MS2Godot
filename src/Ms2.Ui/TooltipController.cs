@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui;
 
@@ -25,7 +26,11 @@ public sealed class TooltipController : UiController, ITooltipMovie
     readonly Dictionary<AsDisplayObject, int> held = new();   // tooltips the delay option keeps hidden: their show timer
 
     /// <summary>How many tooltips the delay option keeps hidden on a timer now.</summary>
-    public int Held => held.Count;
+    public int Held => held.Count + (Native?.Shown.Count(t => t.Timer >= 0) ?? 0);
+
+    /// <summary>The item tooltips the client draws itself; null leaves every tooltip to the movie. They share the movie's ids, delay,
+    /// Esc and placement.</summary>
+    public ItemTooltips Native { get; set; }
 
     /// <summary>The ids of the tooltips shown, oldest first.</summary>
     public IReadOnlyList<object> Open => open;
@@ -57,6 +62,8 @@ public sealed class TooltipController : UiController, ITooltipMovie
         if (Is(method, "createTooltip"))
         {
             if (args.Length < 3) return;
+            if (Native?.Takes(args[1]) == true) { CreateNative(args[0], (IReadOnlyDictionary<string, object>)args[1], args[2]); return; }
+            DropNative(args[0]);
             CreateTooltip(args[0], Copy(args[1]), Copy(args[2]));
         }
         else if (Is(method, "destroyTooltip"))
@@ -97,6 +104,55 @@ public sealed class TooltipController : UiController, ITooltipMovie
         }
     }
 
+    /// <summary>The same for an item tooltip the client draws: the movie's own one of this id goes, and a native one is made anew.</summary>
+    void CreateNative(object id, IReadOnlyDictionary<string, object> data, object rect)
+    {
+        var rt = Host.Player.RT;
+        int mode = TooltipDelay.Mode;
+        double wait = mode == TooltipDelay.Classic ? 0 : TooltipDelay.Wait(mode, AnotherShown(id) ? 0 : rt.TimerMs - lastCloseMs) ?? 0;
+        if (Find(id) < 0) open.Add(id);
+        else if (!DropNative(id)) { Closed(id); Host.Invoke(root, "destroyTooltip", id); }
+        var r = rect as IReadOnlyDictionary<string, object>;
+        var tip = Native.Add(id, data, (Side("x"), Side("y"), Side("width"), Side("height")), Host.Player.StageW, Host.Player.StageH, wait <= 0);
+        if (wait > 0)
+            tip.Timer = rt.AddTimeout(new AsPlainFunction(rt, new NativeMethod("tooltipDelay", (_, _) => { Native?.Show(tip); return null; })),
+                (uint)wait, Array.Empty<object>(), false);
+
+        double Side(string name) => r != null && r.TryGetValue(name, out object v) && Rt.ToNumber(v) is var n && !double.IsNaN(n) ? n : 0;
+    }
+
+    /// <summary>Takes the native tooltip of <paramref name="id"/> off, false when there is none.</summary>
+    bool DropNative(object id)
+    {
+        if (Native?.Find(id) is not { } tip) return false;
+        StopTimer(tip);
+        if (tip.Visible && TooltipDelay.Mode != TooltipDelay.Classic) lastCloseMs = Host.Player.RT.TimerMs;
+        return Native.Remove(tip);
+    }
+
+    void StopTimer(ItemTip tip)
+    {
+        if (tip.Timer >= 0) Host.Player.RT.ClearTimeout(tip.Timer);
+        tip.Timer = -1;
+    }
+
+    /// <summary>The mouse over the native tooltips (stage units); a pinned one closes by its button.</summary>
+    public void NativeMouse(double x, double y, bool down, bool up)
+    {
+        if (Native?.Mouse(x, y, down, up) is { } closed) DestroyTooltip(closed.Id);
+    }
+
+    /// <summary>The native tooltips go to the movie: the player took the original ones back, or a picture of them is missing.</summary>
+    public void NativeToMovie()
+    {
+        if (Native == null || Native.Shown.Count == 0) return;
+        var tips = new List<ItemTip>(Native.Shown);
+        foreach (var tip in tips) DropNative(tip.Id);
+        foreach (var tip in tips)
+            CreateTooltip(tip.Id, Host.ToAs(tip.Data), Host.ToAs(new Dictionary<string, object>
+                { ["x"] = tip.Owner.X, ["y"] = tip.Owner.Y, ["width"] = tip.Owner.W, ["height"] = tip.Owner.H }));
+    }
+
     /// <summary>The tooltip delay option on a new tooltip (<see cref="TooltipDelay"/>): no wait shows one the movie hid for
     /// its onDelay at once; a wait hides one the movie showed at once until a movie timer <paramref name="ms"/> later
     /// (one hidden by the movie already waits <paramref name="ms"/> on its own timer).</summary>
@@ -119,6 +175,8 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// still hidden for its onDelay, does not count.</summary>
     bool AnotherShown(object id)
     {
+        if (Native != null)
+            foreach (var t in Native.Shown) if (t.Visible && !ItemTooltips.Same(t.Id, id)) return true;
         if (root is not AsContainer r) return false;
         double own = Rt.ToNumber(id);
         for (int i = 0; i < r.numChildren; i++)
@@ -204,7 +262,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         int i = Find(id);
         if (i >= 0) open.RemoveAt(i);
-        if (root == null) return;
+        if (root == null || DropNative(id)) return;
         Closed(id);
         Host.Invoke(root, "destroyTooltip", id);
     }
@@ -218,6 +276,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
             foreach (var id in open) Host.Invoke(root, "destroyTooltip", id);
         open.Clear();
         StopHeld();
+        Native?.Clear();
         lastCloseMs = double.NegativeInfinity;
         return any;
     }
@@ -228,7 +287,10 @@ public sealed class TooltipController : UiController, ITooltipMovie
     public void DelayModeChanged()
     {
         lastCloseMs = double.NegativeInfinity;
-        if (TooltipDelay.Mode == TooltipDelay.Smooth || held.Count == 0) return;
+        if (TooltipDelay.Mode == TooltipDelay.Smooth) return;
+        if (Native != null)
+            for (int i = 0; i < Native.Shown.Count; i++) { StopTimer(Native.Shown[i]); Native.Show(Native.Shown[i]); }
+        if (held.Count == 0) return;
         foreach (var (t, timer) in held)
         {
             Host.Player.RT.ClearTimeout(timer);
@@ -243,7 +305,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         if (TooltipDelay.Mode == TooltipDelay.Classic || root == null) return;
         for (int i = open.Count - 1; i >= 0; i--)
-            if (TooltipById(open[i]) is not { visible: true }) DestroyTooltip(open[i]);
+            if (Native?.Find(open[i]) is { } tip ? !tip.Visible : TooltipById(open[i]) is not { visible: true }) DestroyTooltip(open[i]);
         StopHeld();
         lastCloseMs = double.NegativeInfinity;
     }
@@ -251,6 +313,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// <summary>Every delay timer stops; the tooltips stay as they are.</summary>
     void StopHeld()
     {
+        if (Native != null) foreach (var t in Native.Shown) StopTimer(t);
         if (held.Count == 0) return;
         foreach (var (_, timer) in held) Host.Player.RT.ClearTimeout(timer);
         held.Clear();

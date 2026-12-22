@@ -72,6 +72,7 @@ public partial class TooltipPlacementCheck : Node
         }
         (double X, double Y, double W, double H) Bounds(int id)
         {
+            if (layer.Items.Tips.Find(id) is { } own) return (own.X, own.Y, own.Layout.Width, own.Layout.Height);
             var t = layer.Controller.TooltipById(id);
             var h = layer.Controller.Host;
             return (Rt.ToNumber(h.Get(t, "x")), Rt.ToNumber(h.Get(t, "y")), Rt.ToNumber(h.Invoke(t, "getRealW")), Rt.ToNumber(h.Invoke(t, "getRealH")));

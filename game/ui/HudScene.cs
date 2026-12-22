@@ -6733,6 +6733,7 @@ public partial class HudScene : Node, IUiStageHost
             bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
     }
 
+    bool tooltipArtAsked;
     bool bagArtBroken;      // the player's UI packs lack a part of the native bag
 
     /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
@@ -7897,6 +7898,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

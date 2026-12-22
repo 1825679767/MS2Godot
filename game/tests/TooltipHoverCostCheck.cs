@@ -12,8 +12,8 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Measured scene (res://tests/tooltip_hover_cost.tscn, needs the game data): a fast pointer sweep over a bag of gear, each
-/// hover a compare tooltip pair in the tooltip layer's movie (CommonTooltip), made and destroyed as a hover over a bag cell
-/// does. Prints, per frame of the sweep, the time in the tooltip movie's calls (the script side), the process time of the
+/// hover a compare tooltip pair, made and destroyed as a hover over a bag cell does (by the client, or by the tooltip movie
+/// with --window-ui=classic). Prints, per frame of the sweep, the time in the tooltip movie's calls (the script side), the process time of the
 /// frame (the calls plus the view build), the bytes allocated on the main thread and the collections, against frames of no
 /// hover. Quits with 0.
 /// </summary>
@@ -49,7 +49,7 @@ public partial class TooltipHoverCostCheck : Node
         {
             await Frame();
             UiHost.Tooltips.Call("createTooltip", new object[] { 1, Data(0), rect });
-            bool up = layer.Controller.Open.Count > 0;
+            bool up = layer.Controller.Open.Count > 0 || layer.Items.Tips.Shown.Count > 0;
             UiHost.Tooltips.Call("destroyTooltip", new object[] { 1 });
             if (up) break;
         }

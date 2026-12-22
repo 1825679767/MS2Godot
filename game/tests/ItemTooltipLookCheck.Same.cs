@@ -1,0 +1,164 @@
+using System.Globalization;
+using Godot;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Ui;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+public partial class ItemTooltipLookCheck
+{
+    int nextId = 20000;
+    readonly List<string> wrong = new();
+    TooltipLayer tips;
+
+    void Expect(bool ok, string what)
+    {
+        if (ok) return;
+        wrong.Add(what);
+        if (wrong.Count <= 60) GD.Print("item tooltip same: FAIL " + what);
+    }
+
+    int Put(IDictionary<string, object> data, int align, (double X, double Y, double W, double H) owner, bool close = false)
+    {
+        var d = new Dictionary<string, object>(data);
+        if (align >= 0) d["tooltipAlign"] = align; else d.Remove("tooltipAlign");
+        if (close) d["closeButton"] = true;
+        UiHost.Tooltips.Call("createTooltip", new object[] { ++nextId, d, new Dictionary<string, object> { ["x"] = owner.X, ["y"] = owner.Y, ["width"] = owner.W, ["height"] = owner.H } });
+        return nextId;
+    }
+
+    static void Take(int id) => UiHost.Tooltips.Call("destroyTooltip", new object[] { id });
+
+    /// <summary>Where a shown tooltip lies and its size, whoever draws it.</summary>
+    (double X, double Y, double W, double H)? Lies(int id)
+    {
+        if (tips.Items.Tips.Find(id) is { } own) return (own.X, own.Y, own.Layout.Width, own.Layout.Height);
+        if (tips.Controller.TooltipById(id) is not AsDisplayObject o) return null;
+        double Num(string m) => Rt.ToNumber(tips.Controller.Host.Invoke(o, m));
+        return (o.x, o.y, Num("getRealW"), Num("getRealH"));
+    }
+
+    static bool Near((double X, double Y, double W, double H)? a, (double X, double Y, double W, double H)? b, double by) =>
+        a is { } p && b is { } q && Math.Abs(p.X - q.X) <= by && Math.Abs(p.Y - q.Y) <= by && Math.Abs(p.W - q.W) <= by && Math.Abs(p.H - q.H) <= by;
+
+    static string Text((double X, double Y, double W, double H)? r) => r is { } b
+        ? string.Create(CultureInfo.InvariantCulture, $"{b.X:0.#},{b.Y:0.#} {b.W:0.#}x{b.H:0.#}") : "none";
+
+    /// <summary>--same: the original tooltip and ours lie at the same place with the same size, for every sample at one place and for
+    /// some at every align and owner place; an open one follows the font, the text size, the interface size and the window; a pinned one
+    /// goes with its button and changes hands with the option; nothing is drawn again while nothing changes.</summary>
+    async Task Same(TooltipLayer layer, string only)
+    {
+        tips = layer;
+        bool original = Settings.OriginalInventory;
+        var stage = layer.Controller.Host.Player;
+        int cases = 0, bad = 0;
+        void Pair(Sample s, int align, (double X, double Y, double W, double H) owner)
+        {
+            (double X, double Y, double W, double H)? At(bool movie)
+            {
+                Settings.OriginalInventory = movie;
+                int id = Put(s.Data, align, owner);
+                Expect(layer.Items.Tips.Shown.Count == (movie ? 0 : 1), $"{s.Name}: drawn by the wrong side (original {movie})");
+                var at = Lies(id);
+                Take(id);
+                return at;
+            }
+            var (theirs, ours) = (At(true), At(false));
+            cases++;
+            if (Near(theirs, ours, 1.01)) return;
+            bad++;
+            Expect(false, $"{s.Name} align {align} owner {Text(owner)}: original {Text(theirs)}, ours {Text(ours)}");
+        }
+        foreach (var s in samples)
+        {
+            if (!only.Split(',').Any(s.Name.Contains)) continue;
+            // the original gives these long texts, which no item has, less room than they need, and measures two lines as one
+            if (s.Name is "long_designOrgItemName" or "long_itemCreateTime" or "long_notExchange" or "item_emoticon"
+                or "fill_02" or "fill_04") continue;       // the movie loses the one box that has to go to the second column
+            Pair(s, 3, (300, 200, 40, 40));
+            if (cases % 8 == 0) await Frames(1);
+        }
+        GD.Print($"item tooltip same: {cases} samples, {bad} apart");
+        (cases, bad) = (0, 0);
+        double[] xs = { 0, 0.3, 0.5, 0.7, 1 }, ys = { 0, 0.35, 0.7, 1 };
+        foreach (var name in new[] { "bare", "bag_gear", "all_parts", "box_many", "compare", "item_package" })
+        {
+            if (samples.FirstOrDefault(s => s.Name == name) is not { } s) { Expect(false, "no sample " + name); continue; }
+            for (int align = -1; align <= 9; align++)
+            {
+                foreach (double x in xs)
+                    foreach (double y in ys) Pair(s, align, (Math.Round(x * (stage.StageW - 60)), Math.Round(y * (stage.StageH - 50)), 60, 50));
+                await Frames(1);
+            }
+        }
+        GD.Print($"item tooltip same: {cases} places, {bad} apart");
+
+        // an open one follows what changes under it
+        Settings.OriginalInventory = false;
+        var gear = samples.First(s => s.Name == "bag_gear");
+        var window = GetWindow().Size;
+        (int size, bool font, int scale) = (Settings.TextSize, Settings.ReadableFont, Settings.UiScale);
+        void Scale(int percent) { Settings.UiScale = percent; Ms2Godot.Ui.UiScale.SetExtraScale(percent); }
+        foreach (var (what, change, back) in new (string, Action, Action)[]
+                 {
+                     ("text size", () => Settings.TextSize = 150, () => Settings.TextSize = size),
+                     ("font", () => Settings.ReadableFont = !font, () => Settings.ReadableFont = font),
+                     ("interface size", () => Scale(130), () => Scale(scale)),
+                     ("window", () => GetWindow().Size = new Vector2I(1024, 768), () => GetWindow().Size = window),
+                 })
+            foreach (bool restore in new[] { false, true })
+            {
+                var owner = (stage.StageW - 60.0, stage.StageH - 50.0, 60.0, 50.0);
+                int open = Put(gear.Data, 5, owner);
+                await Frames(3);
+                if (restore) back(); else change();
+                await Frames(12);
+                var kept = Lies(open);
+                int fresh = Put(gear.Data, 5, owner);
+                var made = Lies(fresh);
+                Expect(Near(kept, made, 0.01), $"{what} (back {restore}): the open tooltip lies at {Text(kept)}, a new one at {Text(made)}");
+                Expect(kept is { } k && k.X >= 0 && k.Y >= 0 && k.X + k.W <= stage.StageW + 0.5 && (k.Y + k.H <= stage.StageH + 0.5 || k.H > stage.StageH),
+                    $"{what} (back {restore}): {Text(kept)} is not on the stage {stage.StageW:0}x{stage.StageH}");
+                Take(open); Take(fresh);
+                await Frames(2);
+            }
+
+        // still: nothing is laid out, filled or run
+        int still = Put(gear.Data, 5, (300, 200, 40, 40));
+        await Frames(4);
+        int fills = layer.Items.Fills;
+        await Frames(60);
+        Expect(layer.Items.Fills == fills, $"a still tooltip was drawn {layer.Items.Fills - fills} times in 60 frames");
+        Expect(!layer.Items.IsProcessing(), "a still tooltip runs every frame");
+        Take(still);
+        Expect(layer.Items.Tips.Shown.Count == 0, "the tooltip stays after its owner took it away");
+
+        // a pinned one: its button, and the option
+        int pin = Put(gear.Data, 5, (300, 200, 40, 40), true);
+        await Frames(2);
+        Settings.OriginalInventory = true; TooltipLayer.OriginalWindowsChanged();
+        await Frames(2);
+        Expect(layer.Items.Tips.Shown.Count == 0 && Lies(pin) != null, "a pinned tooltip did not go to the movie with the option");
+        Take(pin);
+        Settings.OriginalInventory = false; TooltipLayer.OriginalWindowsChanged();
+        pin = Put(gear.Data, 5, (300, 200, 40, 40), true);
+        await Frames(2);
+        if (layer.CloseButtonPoint() is { } at)
+        {
+            foreach (bool down in new[] { true, false })
+            {
+                Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+                Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = down });
+                await Frames(2);
+            }
+            Expect(Lies(pin) == null, "the pinned tooltip's button did not close it");
+        }
+        else Expect(false, "a pinned tooltip has no button");
+        Settings.OriginalInventory = original;
+        GD.Print($"item tooltip same: {(wrong.Count == 0 ? "ok" : wrong.Count + " failed")}");
+        GetTree().Quit(wrong.Count == 0 ? 0 : 1);
+    }
+}

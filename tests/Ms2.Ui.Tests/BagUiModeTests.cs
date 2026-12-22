@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
-/// <summary>The bag window switch: argument over setting over the native window.</summary>
+/// <summary>The switch of the windows drawn without their movies: argument over setting over native.</summary>
 public class BagUiModeTests
 {
     [TestCase(null, BagUiMode.Native)]
@@ -21,6 +21,16 @@ public class BagUiModeTests
         Assert.That(BagUi.Mode(["--path", ".", "--bag-ui=native"], "classic"), Is.EqualTo(BagUiMode.Native));
         Assert.That(BagUi.Mode(["--bag-ui=CLASSIC"], "native"), Is.EqualTo(BagUiMode.Classic));
         Assert.That(BagUi.Mode(["--bag-ui=classic", "--bag-ui=native"], "classic"), Is.EqualTo(BagUiMode.Native), "the last one");
+    }
+
+    [Test]
+    public void TheSwitchHasOneArgumentForAllWindowsAndKeepsTheBagsOwn()
+    {
+        Assert.That(BagUi.Mode(["--window-ui=classic"], "native"), Is.EqualTo(BagUiMode.Classic));
+        Assert.That(BagUi.Mode(["--window-ui=classic", "--bag-ui=native"], null), Is.EqualTo(BagUiMode.Native), "the last one");
+        Assert.That(BagUi.Value("--window-ui=x"), Is.EqualTo("x"));
+        Assert.That(BagUi.Value("--bag-ui=x"), Is.EqualTo("x"));
+        Assert.That(BagUi.Value("--windowed"), Is.Null);
     }
 
     [Test]
