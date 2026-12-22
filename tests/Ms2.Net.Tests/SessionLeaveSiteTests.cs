@@ -114,7 +114,7 @@ public class SessionLeaveSiteTests
         Assert.That(Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.Migration.cs")), "void OnGameToGame("), Does.Contain("gameGeneration++"));
         var live = File.ReadAllText(Path.Combine(game, "net", "LiveSession.cs"));
         Assert.That(Block(live, "public System.Threading.Tasks.Task SendRequestQuitAndDisconnect()"), Does.Contain("gameGeneration++"));
-        var closed = live.Split('\n').Single(l => l.Contains("if (game.IsClosed && game.Incoming.IsEmpty)", StringComparison.Ordinal));
+        var closed = live.Split('\n').Single(l => l.Contains("if (game.IsDrained)", StringComparison.Ordinal));
         Assert.That(closed, Does.Not.Contain("gameGeneration"), "the closed transport's own give-up must still run");
     }
 

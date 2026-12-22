@@ -124,4 +124,31 @@ public class ChannelSessionTests {
         var e = Assert.ThrowsAsync<TimeoutException>(() => Enter(400, srv => new[] { srv.Frame(Inbound.RequestFieldEnter, w => w.WriteByte(0)) }));
         Assert.That(e.Message, Does.Contain("a packet was dropped").And.Contain(nameof(Inbound.RequestFieldEnter)));
     }
+
+    /// <summary>A packet that did not read, and then the connection's end: the owner still has the packet's warning to take before it
+    /// handles the close.</summary>
+    [Test] public async Task TheWarningOfABadLastPacketIsTakenBeforeTheClose() {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try {
+            var srv = new FakeServer(5, 6);
+            var accept = listener.AcceptTcpClientAsync();
+            using var game = new TcpTransport();
+            var closed = new TaskCompletionSource();
+            game.Closed += () => closed.TrySetResult();
+            await game.ConnectAsync("127.0.0.1", ((IPEndPoint) listener.LocalEndpoint).Port);
+            using (var client = await accept) {
+                var s = client.GetStream();
+                await s.WriteAsync(srv.HelloFrame);
+                await ReadFrame(s, srv);   // ResponseVersion
+                await s.WriteAsync(srv.Frame(Inbound.RequestHeartbeat));   // no body
+            }
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            while (game.Incoming.TryDequeue(out _)) { }
+            Assert.That((game.IsClosed, game.IsDrained), Is.EqualTo((true, false)));
+            Assert.That(game.Faults.TryDequeue(out var fault), Is.True);
+            Assert.That(fault, Does.Contain(nameof(Inbound.RequestHeartbeat)));
+            Assert.That(game.IsDrained, Is.True);
+        } finally { listener.Stop(); }
+    }
 }

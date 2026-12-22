@@ -77,6 +77,9 @@ public sealed class TcpTransport : IDisposable {
     /// <see cref="IsClosed"/> is true after either, and as soon as Dispose is called.</summary>
     public Exception Failure { get; private set; }
     public bool IsClosed => Volatile.Read(ref closed) != 0;
+    /// <summary>Closed, with every packet and every warning taken: the owner has nothing left to handle before the close. The end is
+    /// looked at first, as in <see cref="TryNext"/>.</summary>
+    public bool IsDrained => IsClosed && Incoming.IsEmpty && Faults.IsEmpty;
     /// <summary>The connection closed because a reconnect gave up (<see cref="ReconnectGaveUp"/> already carried its 0x465 code).</summary>
     public bool ReconnectEnded { get; private set; }
     public event Action Closed;
