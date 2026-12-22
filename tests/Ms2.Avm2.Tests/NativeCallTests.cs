@@ -120,11 +120,12 @@ public class NativeCallTests
         var p = (NativeProbe)rt.Construct(cls, Array.Empty<object>());
         var five = Name.Public("five");
         var args = new object[] { "over", "f", Rt.Box(true), Rt.Box(2), Rt.Box(false) };
-        rt.CallProperty(p, five, args);
+        // past the one array a class's trait table makes for its kept answers after some lookups (TraitTable.Find)
+        for (int i = 0; i < 20; i++) rt.CallProperty(p, five, args);
         long a0 = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++) rt.CallProperty(p, five, args);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - a0, Is.LessThan(100), "under a byte a call (the reflection call made 64 B a call)");
-        Assert.That(p.Fives, Is.EqualTo(101));
+        Assert.That(p.Fives, Is.EqualTo(120));
     }
 
     /// <summary>
