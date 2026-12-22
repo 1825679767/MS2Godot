@@ -13,12 +13,17 @@ public static class GameMakerText
 
     /// <summary>The name box is empty where a name is needed (a first save, a rename): nothing is sent.</summary>
     public const string NameNeeded = "Type a project name in the box first.";
+    /// <summary>Save between a Load and its answer: nothing is sent.</summary>
+    public const string StillLoading = "The project is still loading. Try again in a moment.";
     /// <summary>The list line when the account holds no project.</summary>
     public const string NoProjects = "No projects saved yet.";
     /// <summary>The Start question when cubes were placed or removed since the last save or load.</summary>
     public const string StartDropsCubes = "Start puts the saved project back and removes the cubes you placed since the last save. Start anyway?";
     /// <summary>The Load question under the same condition.</summary>
     public const string LoadDropsCubes = "Loading replaces the cubes in this room, and the ones you placed since the last save are lost. Load anyway?";
+    /// <summary>The Load question when the held project is loaded again over script text that was not saved, alone or with the cubes'.</summary>
+    public const string LoadDropsText = "Loading this project again puts its saved script back, and the script text you did not save is lost. Load anyway?";
+    public const string LoadDropsBoth = "Loading replaces the cubes in this room and puts the saved script back. The cubes and the script text you did not save are lost. Load anyway?";
     /// <summary>The question before a project is deleted.</summary>
     public const string DeleteAsk = "Delete this project? This cannot be undone.";
 
@@ -130,6 +135,19 @@ public static class GameMakerText
     public const string NoErrors = "No script errors.", ErrorsHead = "Script errors:";
     /// <summary>The editor opens on a project that is held: a first save needs a name (the console's box).</summary>
     public const string EditorNeedsProject = "Save or load a project in the console first, then open the script.";
+    /// <summary>Save or Run while the console is closed (it opens again at the next entry of the lab): nothing is sent.</summary>
+    public const string EditorNeedsConsole = "The console is closed, so nothing was sent. Enter your design lab again to open it.";
+    /// <summary>Save with no change since the last save or load: nothing is sent.</summary>
+    public const string EditorNothingChanged = "The script has no changes to save.";
+    static string Size(int bytes) => bytes < 0 ? "" : $" ({bytes} bytes)";
+    /// <summary>The editor's line for a project whose stored script this client has not seen.</summary>
+    public static string EditorUnknown(int bytes) => $"The saved script of this project{Size(bytes)} is not loaded here, so the box is empty.";
+    /// <summary>The editor's line when the stored script is another one than the text in the box was made from.</summary>
+    public const string EditorForeign = "The project's saved script is not the text in the box.";
+    /// <summary>The questions before a save replaces a stored script the player has not seen, or removes it.</summary>
+    public static string ReplaceUnknownAsk(int bytes) => $"This project already has a saved script{Size(bytes)} that this window does not show. Replace it with the text in the box?";
+    public const string ReplaceForeignAsk = "The project's saved script changed after you started typing. Replace it with the text in the box?";
+    public const string EraseAsk = "The new script is empty. Remove the project's saved script?";
     /// <summary>The editor's Save and Open file buttons.</summary>
     public const string OpenFile = "Open file";
     /// <summary>The editor's button that runs the typed script now (the console's script path).</summary>
