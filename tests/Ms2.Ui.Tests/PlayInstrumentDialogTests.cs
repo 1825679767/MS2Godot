@@ -133,6 +133,25 @@ public class PlayInstrumentDialogTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void An_imported_page_is_not_overwritten_by_the_open_dialog(string set)
+    {
+        var folder = new MemoryFolder();
+        var r = Open(set, folder: folder);
+        r.C.SaveTransform();
+        string file = folder.Files.Keys.Single();
+        folder.Files[file] = folder.Files[file].Replace("lastRadioIndex=\"0\"", "lastRadioIndex=\"1\"");
+        r.C.ReloadAfterImport();
+        r.C.SaveTransform();
+        Assert.That(folder.Files[file], Does.Contain("lastRadioIndex=\"1\""), "the page of the replaced file");
+        r.Host.Set(r.Child("m_tab"), "selectedIndex", 1);
+        r.C.SaveTransform();
+        r.Host.Set(r.Child("m_tab"), "selectedIndex", 0);
+        r.C.SaveTransform();
+        Assert.That(folder.Files[file], Does.Contain("lastRadioIndex=\"0\""), "the player's own pick after it");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void Loads_with_the_octave_and_the_slot_count_of_the_instrument(string set)
     {
         var r = Open(set, slotCount: 2, defaultOctave: "o5");
