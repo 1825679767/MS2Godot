@@ -2637,11 +2637,13 @@ public partial class LiveSession : Node
             catch (System.Net.Sockets.SocketException e)
             {
                 GD.PushWarning($"live: game connect failed, socket error {(int)e.SocketErrorCode}: {e.Message}");
+                HandOverFailed();
                 return new EnterResult(EnterEnd.ConnectFailed, (int)e.SocketErrorCode);
             }
             catch (MoveRefusedException e)
             {
                 GD.PushWarning("live: enter failed: " + e.Message);
+                HandOverFailed();
                 return new EnterResult(EnterEnd.MoveRefused, e.Error);
             }
             NoteGameEndpoint(GameClient.HostOf(go.Address, host), go.Port);
@@ -2667,7 +2669,12 @@ public partial class LiveSession : Node
             TakeEntry();
             return new EnterResult(EnterEnd.Entered);
         }
-        catch (Exception ex) { GD.PushWarning("live: enter failed: " + ex.Message); return new EnterResult(EnterEnd.Failed); }
+        catch (Exception ex)
+        {
+            GD.PushWarning("live: enter failed: " + ex.Message);
+            if (leavingLogin) HandOverFailed();   // else no LoginToGame came: the login connection is as it was
+            return new EnterResult(EnterEnd.Failed, DisconnectCode(ex));
+        }
         finally { Busy = false; }
     }
 

@@ -41,9 +41,9 @@ public sealed class ClientSession {
 
     long UnixNow => UnixClock != null ? UnixClock() : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-    int serverTickBase, localTickBase, timeSyncSeq;
+    int serverTickOffset, timeSyncSeq;   // offset = m_iServerTickBase - m_dwLocalTickBase, one word: the game thread reads it while the net thread sets the next
     /// <summary>True once the server has sent a time sync (SetServerTickBase has been called).</summary>
-    volatile bool hasServerTick;   // written last by the net thread, after the two bases
+    volatile bool hasServerTick;   // written last by the net thread, after the offset
     public bool HasServerTick => hasServerTick;
 
     /// <summary>
@@ -51,7 +51,7 @@ public sealed class ClientSession {
     /// OnTimeSyncResponse (networkservice.cpp, SetServerTickBase mainsystem.cpp:350) from the tick the server sends
     /// (kms2525 TimeSyncPacket.cs writes Environment.TickCount). Before the first sync it is the elapsed time.
     /// </summary>
-    public int ServerTick => HasServerTick ? ElapsedMs - localTickBase + serverTickBase : ElapsedMs;
+    public int ServerTick => HasServerTick ? unchecked(ElapsedMs + serverTickOffset) : ElapsedMs;
 
     /// <summary>m_tServerTimeBase - m_tLocalTimeBase: both are time() in the CMainSystem ctor (mainsystem.cpp:167-170), so 0 until a sync.</summary>
     long serverTimeOffset;
@@ -114,7 +114,7 @@ public sealed class ClientSession {
                 else Latency.Reset();                     // SetServerTickBase(time, 0, 0, 0)
                 Interlocked.Exchange(ref serverTimeOffset, serverTime - UnixNow);   // SyncServerTime
                 MsTime.SetTimeZone(zone, flag);           // CMsTime::SetTimeZone(zone, flag) (networkservice.cpp:756-779)
-                serverTickBase = time; localTickBase = ElapsedMs; hasServerTick = true;   // volatile write publishes the bases
+                serverTickOffset = unchecked(time - ElapsedMs); hasServerTick = true;   // volatile write publishes the first offset
                 return cmd == 1;
             }
             case 2:

@@ -88,13 +88,14 @@ public sealed class PetManager
     /// </summary>
     public int GetCountByKey(int key) => counts.TryGetValue(key, out int v) ? v : 0;
 
-    /// <summary>Resets summoned pet state, loot flags, collected counts, and pet bag (used on disconnect / return to login).</summary>
+    /// <summary>Resets summoned pet state, loot flags, collected counts, and pet bag and the own pet's auto-use options (return to character select, disconnect, return to login).</summary>
     public void Reset()
     {
         SummonUid = 0;
         Auto = 1;
         Loot = null;
         Info = null;
+        Options = Array.Empty<PetOption>();
         counts.Clear();
         Inventory.ResetSlots(0);
     }

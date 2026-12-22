@@ -157,6 +157,60 @@ public class SessionResetTests
         Assert.That(ran, Is.EqualTo(new[] { "alpha", "beta" }));
     }
 
+    /// <summary>A step that throws does not keep the later ones from running; its name and error reach the owner, or the caller when none listens.</summary>
+    [Test]
+    public void AResetStepThatThrowsDoesNotStopTheLaterOnes()
+    {
+        var reg = new SessionResetRegistry();
+        var ran = new List<string>();
+        reg.Register("first", () => ran.Add("first"));
+        reg.Register("broken", () => throw new InvalidOperationException("broken step"));
+        reg.Register("last", () => ran.Add("last"));
+
+        Assert.That(() => reg.ResetAll(), Throws.Exception, "an error nobody listens for is not swallowed");
+        Assert.That(ran, Is.EqualTo(new[] { "first", "last" }));
+    }
+
+    [Test]
+    public void AFailedResetStepIsReportedWithItsName()
+    {
+        var reg = new SessionResetRegistry();
+        int later = 0;
+        var failed = new List<(string Name, string Error)>();
+        reg.Register("broken", () => throw new InvalidOperationException("broken step"));
+        reg.Register("last", () => later++);
+        reg.Failed = (name, e) => failed.Add((name, e.Message));
+
+        reg.ResetAll();
+        Assert.That(failed, Is.EqualTo(new[] { ("broken", "broken step") }));
+        Assert.That(later, Is.EqualTo(1));
+    }
+
+    /// <summary>The books' clears end an open dialog without its close: no flag stays for the next character, nothing is sent.</summary>
+    [Test]
+    public void DialogBooksClearTheirOpenFlagsAndSendNothing()
+    {
+        int sent = 0;
+        var breaks = new ItemBreakManager { Send = _ => sent++, DialogOpen = true, BreakInProgress = true, CanSendOptions = true };
+        var enchant = new ItemEnchantBook { Send = _ => sent++, IsOpen = true };
+        var scroll = new EnchantScrollBook { Send = _ => sent++, IsOpen = true };
+        var locks = new ItemLockBook { Send = _ => sent++, DialogOpen = true, Mode = 1 };
+
+        breaks.Clear();
+        enchant.Clear();
+        scroll.Clear();
+        locks.Clear();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(breaks.DialogOpen || breaks.BreakInProgress || breaks.CanSendOptions, Is.False, "item break");
+            Assert.That(enchant.IsOpen, Is.False, "enchant");
+            Assert.That(scroll.IsOpen, Is.False, "enchant scroll");
+            Assert.That(locks.DialogOpen, Is.False, "item lock");
+            Assert.That(sent, Is.Zero, "packets of a session that is gone");
+        });
+    }
+
     [Test]
     public void AllSessionCachesClearCleanlyAcrossTwoCycles()
     {

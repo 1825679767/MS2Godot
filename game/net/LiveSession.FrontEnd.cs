@@ -22,7 +22,7 @@ public partial class LiveSession
         MoveRefused,
         /// <summary>The login connection was gone (<see cref="EnterResult.Code"/>: the socket error, 0 for a clean close).</summary>
         Dropped,
-        /// <summary>Anything else: no answer in time, the game connection lost before the field.</summary>
+        /// <summary>Anything else: no answer in time, the game connection lost before the field; the code is that connection's.</summary>
         Failed,
     }
 
@@ -43,6 +43,9 @@ public partial class LiveSession
     /// move, not a loss.</summary>
     bool leavingLogin;
 
+    /// <summary>The socket error that ended the login connection, 0 for a clean close or while it is open.</summary>
+    public int LoginCloseCode => Ms2.Ui.FrontEndConnection.CodeOf(login?.Failure);
+
     /// <summary>The session's login connection from now on, watched for a close (<see cref="OnLoginClosed"/>).</summary>
     void UseLogin(TcpTransport t)
     {
@@ -52,20 +55,42 @@ public partial class LiveSession
     }
 
     /// <summary>
+    /// A start that failed after its LoginToGame. The client never comes back from there: ConnectTo closed the login socket
+    /// itself (networkservice.cpp:465-471), CSceneStateMulti retries the game server five times, 10 s apart, and then shows
+    /// box 0x20f/7 and ends the process (CSceneStateMulti::OnUpdate @0x14174e150, scenestatemulti.cpp:393-424). Here the
+    /// character list is still up, so the hand-over is taken back: the login connection is the session's again (a socket error
+    /// on it is a loss once more) and a game connection already taken goes. The server ends the login connection with a good
+    /// LoginToGame, so it is mostly gone by now; who shows the list asks <see cref="LoginConnected"/>.
+    /// </summary>
+    void HandOverFailed()
+    {
+        leavingLogin = false;
+        if (game is not { } g) return;
+        game = null;
+        entry = null;
+        gameGeneration++;   // its late events are not the next start's
+        g.Dispose();
+    }
+
+    /// <summary>
     /// CGameSocket::OnClose (gamesocket.cpp:221-236) for the login connection: only a close with a socket error on the
     /// session's connection reaches the window service (0x465); a clean close by the server (error 0) and our own close
-    /// (Dispose: no failure) only log, as the client's else branch does.
+    /// (Dispose: no failure) only log, as the client's else branch does. Decided on the main thread, where a start's end is.
     /// </summary>
     void OnLoginClosed(TcpTransport t)
     {
         if (t.Failure == null) return;
-        int code = Ms2.Ui.FrontEndConnection.CodeOf(t.Failure);
-        if (code == 0 || leavingLogin)
+        Callable.From(() =>
         {
-            GD.Print($"live: login connection closed ({t.Failure.Message}), no socket error: nothing is shown, as in the client");
-            return;
-        }
-        GD.Print($"live: login connection lost, socket error {code} ({t.Failure.Message})");
-        Callable.From(() => { if (login == t) LoginConnectionLost?.Invoke(code); }).CallDeferred();
+            if (login != t) return;
+            int code = Ms2.Ui.FrontEndConnection.CodeOf(t.Failure);
+            if (code == 0 || leavingLogin)
+            {
+                GD.Print($"live: login connection closed ({t.Failure.Message}), no socket error or the move's own close: nothing is shown, as in the client");
+                return;
+            }
+            GD.Print($"live: login connection lost, socket error {code} ({t.Failure.Message})");
+            LoginConnectionLost?.Invoke(code);
+        }).CallDeferred();
     }
 }

@@ -91,6 +91,46 @@ public class ReconnectSessionTests {
         listener.Stop();
     }
 
+    /// <summary>The owner closes the transport while a reconnect is connecting: the socket that opens after it is closed again, and no
+    /// session runs on it.</summary>
+    [Test] public async Task ASocketAReconnectOpensAfterDisposeIsClosed() {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint) listener.LocalEndpoint).Port;
+        var srv = new FakeServer(5, 6);
+        var accept = listener.AcceptTcpClientAsync();
+        var t = new TcpTransport { InGame = () => true };
+        await t.ConnectAsync("127.0.0.1", port);
+        var first = await accept;
+        var s = first.GetStream();
+        await s.WriteAsync(srv.HelloFrame);
+        await ReadFrame(s, srv);   // ResponseVersion
+        await s.WriteAsync(srv.Frame(Inbound.Gvg, w => {
+            w.WriteInt(1); w.WriteInt(43);
+            var o = new int[ReconnectionOptions.Count];
+            o[ReconnectionOptions.Enabled] = 1; o[ReconnectionOptions.BufferLimit] = 100000; o[ReconnectionOptions.GiveUpSeconds] = 30;
+            o[ReconnectionOptions.MaxAttempts] = 5; o[ReconnectionOptions.RetryDelaySeconds] = 1;
+            foreach (var v in o) w.WriteInt(v);
+        }));
+        await s.WriteAsync(srv.Frame(Inbound.Reconnect, w => { w.WriteByte(ReconnectNotice.KindContext); w.WriteInt(1); w.WriteString("127.0.0.1"); w.WriteInt(port); }));
+        await WaitFor(() => t.Reconnection.Context.Mode == 1);
+        var before = t.Session;
+        int shown = 0;
+        // the first notice is the begin's, the second the attempt's own, right before it connects
+        t.ReconnectProgress += (_, _) => { if (Interlocked.Increment(ref shown) == 2) t.Dispose(); };
+
+        var accept2 = listener.AcceptTcpClientAsync();
+        first.Close();
+        using var second = await accept2.WaitAsync(TimeSpan.FromSeconds(10));
+        int read = -1;
+        try { read = await second.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (IOException) { read = 0; }        // closed with a reset
+        catch (TimeoutException) { }             // left open
+        listener.Stop();
+        Assert.That(read, Is.Zero, "the new socket is left open");
+        Assert.That(t.Session, Is.SameAs(before), "a session runs on the new socket");
+    }
+
     /// <summary>
     /// CGameSocket::ProcessPacket (gamesocket.cpp:320-321): op 7 (ReconnectUnk) sets m_sequence = ReadInt32(), and op 8
     /// (FinalizeReconnect) sets m_sequence to the first ReadInt32(), so the next Pong carries the restored sequence + 1.

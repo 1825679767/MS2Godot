@@ -204,6 +204,8 @@ public class PetManagerTests
         Assert.That(m.Options, Is.EqualTo(new[] { new PetOption(2, 20f, 6), new PetOption(9, 0f, 0) }));
         m.OnResponsePet(OptionsOf(PetResponseKind.Info, Me, new PetOption(3, 30f, 7)), h);
         Assert.That(m.Options, Is.EqualTo(new[] { new PetOption(3, 30f, 7) }), "OnPetInfo reads them too");
+        m.Reset();
+        Assert.That(m.Options, Is.Empty, "the next character starts without them");
     }
 
     [Test]

@@ -430,8 +430,9 @@ public sealed class ItemEnchantBook
         Shown = null;
     }
 
-    /// <summary>Clears cached enchant selection and state without sending a packet (full session reset on return to login).</summary>
-    public void Clear() { Shown = null; Reset(); }
+    /// <summary>Clears cached enchant selection and state, the open dialog included, without sending a packet (the session's or the
+    /// character's leave): an <see cref="IsOpen"/> left on would keep the next results from the inventory.</summary>
+    public void Clear() { IsOpen = false; Shown = null; Reset(); }
 
     void Reset()
     {

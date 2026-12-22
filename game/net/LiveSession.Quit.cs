@@ -203,7 +203,16 @@ public partial class LiveSession
     /// partymanager.cpp:425-441, with the battle records' party groups), the guild (CGuildManager::FUN_1413b5f90,
     /// guildmanager.cpp:236-255), the group chats (CGroupChatManager::FUN_14137e190, groupchatmanager.cpp:388) and the clubs and
     /// club invites (CClubClientManager::ClearClubsAndInvites @0x140b14c50, uiscenegame.cpp:216) and personal rankings
-    /// (CGameRankingCli::ClearPersonal, uiscenegame.cpp:215). The client keeps the rest
+    /// (CGameRankingCli::ClearPersonal, uiscenegame.cpp:215). It also closes the open dialogs (CUIService::FUN_141ada610,
+    /// uiservice.cpp:1142 → CloseClosableDialogs, :1496), and each dialog's close drops what its manager holds for it: the trade
+    /// partner (UITradeDialogEx::vfunc_67, uitradedialogex.cpp:150-165), the item lock, break, enchant and scroll dialogs' items and
+    /// the guild search. Ours close with the HUD's scene leave, which comes after this, so <see cref="DropDialogState"/> does that here.
+    /// It resets the closet dialog's tabs (UISceneGame::vfunc_49 @0x141ac74f0, uiscenegame.cpp:230-231 → UIClosetDialog::ResetTabs
+    /// @0x140be18a0, uiclosetdialog.cpp:1608-1613): the server sends only the tabs a character has, so another's would stay. The skin
+    /// items go with the PCs that wear them. The summoned pet's uid is the own PC's: the next own PC's FieldAddUser sets it again, to
+    /// 0 without a pet (CSceneStateGame, scenestategame.cpp:11295 → SetSummonUid). Until that one the client reads the old uid;
+    /// ours is dropped with the PC. STILL-OPEN: the uid in our own FieldAddUser is not read, the summon's own packet sets it.
+    /// The client keeps the rest
     /// (the item, quest, key table, trophy and other managers): the next entry's load packets replace them.
     /// </summary>
     void LeaveCharacter()
@@ -224,12 +233,30 @@ public partial class LiveSession
         chosen = null;
         Party.ClearPartyAndRecruitment();
         Guilds.LeaveGame();
+        DropDialogState();
+        ClosetTabs.Clear();
+        SkinItems.Clear();
+        Pets.Reset();
         GroupChats.Clear();
         clubs?.Clear();
         gameRanking?.ClearPersonal();
         Furnishing.Clear();
         StoredFurnishing.Clear();
         Mastery.Clear();   // resets g_143ab3150 + Loaded in-place so the next character reloads mastery exp and counts
+    }
+
+    /// <summary>
+    /// What the open dialogs' closes clear in the session's books. Nothing is sent: the closes' packets (trade mode 7, the lock and
+    /// break resets) are for a game session that has ended or is ending, and the server drops its side with it.
+    /// </summary>
+    void DropDialogState()
+    {
+        trades?.Reset();
+        LockBook.Clear();
+        BreakManager.Clear();
+        EnchantBook.Clear();
+        ScrollBook.Clear();
+        Guilds.ClearSearchResults();
     }
 
     /// <summary>The map OnGameToLogin's FUN_141bbc580 starts the loading screen for (networkservice.cpp:935).</summary>

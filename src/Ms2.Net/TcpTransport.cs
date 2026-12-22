@@ -19,7 +19,8 @@ public sealed class TcpTransport : IDisposable {
     int closed, disposed;
     OutPacketBuffer carry;
     string lastHost = ""; int lastPort;
-    volatile bool wantAttempt, driving, connected;
+    volatile bool wantAttempt, connected;
+    readonly SoloLoop driver;
 
     /// <summary>The reconnection manager this connection reports to (TSingleton CReconnectionManagerCli): the server's options and context land here, a dropped game connection is taken back through it.</summary>
     public ReconnectionManager Reconnection { get; }
@@ -38,6 +39,7 @@ public sealed class TcpTransport : IDisposable {
     /// <param name="lossTimer">false: <see cref="Loss"/> has no 1 s timer, the caller feeds <see cref="TcpLossMonitor.SampleNow"/> (tests).</param>
     public TcpTransport(bool lossTimer) {
         Reconnection = new ReconnectionManager(new ReconnectHost(this));
+        driver = new SoloLoop(() => Volatile.Read(ref disposed) == 0 && Volatile.Read(ref closed) == 0 && Reconnection.IsReconnecting, DriveAsync);
         Loss = new TcpLossMonitor(() => Volatile.Read(ref tcp)?.Client, lossTimer);
     }
 
@@ -108,27 +110,19 @@ public sealed class TcpTransport : IDisposable {
         if (!m.ShouldReconnect(ReconnectionManager.ErrorSocketClosed)) return false;
         m.Begin(ReconnectionManager.ErrorSocketClosed);
         if (!m.IsReconnecting) return false;
-        StartDriver();
+        driver.Start();
         return true;
     }
 
     /// <summary>The main loop's part: the once-a-second Tick and the 0x46b attempt message (windowservice.cpp:558-578).</summary>
-    void StartDriver() {
-        if (driving) return;
-        driving = true;
-        _ = Task.Run(async () => {
-            try {
-                while (Volatile.Read(ref disposed) == 0 && Volatile.Read(ref closed) == 0 && Reconnection.IsReconnecting) {
-                    Reconnection.Tick();
-                    if (wantAttempt) {
-                        wantAttempt = false;
-                        if (!InGame()) Reconnection.OnFailed(ReconnectionManager.ErrorNotInGame);
-                        else if (!Reconnection.TryConnect() && Reconnection.IsReconnecting) Reconnection.OnFailed(ReconnectionManager.ErrorConnectFailed);
-                    }
-                    await Task.Delay(100);
-                }
-            } finally { driving = false; }
-        });
+    async Task DriveAsync() {
+        Reconnection.Tick();
+        if (wantAttempt) {
+            wantAttempt = false;
+            if (!InGame()) Reconnection.OnFailed(ReconnectionManager.ErrorNotInGame);
+            else if (!Reconnection.TryConnect() && Reconnection.IsReconnecting) Reconnection.OnFailed(ReconnectionManager.ErrorConnectFailed);
+        }
+        await Task.Delay(100);
     }
 
     /// <summary>The reconnect gave up (window message 0x465): the connection is closed for the owner now.</summary>
@@ -157,10 +151,14 @@ public sealed class TcpTransport : IDisposable {
                 using var wait = new CancellationTokenSource(GameClient.MoveConnectWaitMs);
                 try { next.ConnectAsync(host, port, wait.Token).AsTask().GetAwaiter().GetResult(); }
                 catch { next.Dispose(); throw; }
-                try { t.tcp.Dispose(); } catch { }
+                var old = t.tcp;
                 Volatile.Write(ref t.tcp, next);
-                t.Attach(new MapleChannel(next.GetStream(), t.carry));
-                return true;
+                try {
+                    // Dispose sets the flag before it closes tcp: it either closes this socket or is seen here
+                    if (Volatile.Read(ref t.disposed) != 0) { next.Dispose(); return false; }
+                    t.Attach(new MapleChannel(next.GetStream(), t.carry));
+                    return true;
+                } finally { try { old.Dispose(); } catch { } }   // after the attach: the old read loop then ends as a replaced one, not as a failed attempt
             } catch (Exception) { return false; }
         }
         public void Close() { try { t.tcp.Dispose(); } catch { } }

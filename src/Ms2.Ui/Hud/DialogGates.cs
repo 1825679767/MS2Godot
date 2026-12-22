@@ -217,9 +217,12 @@ public static class DialogGates
     /// <summary>
     /// Context-aware overload of <see cref="CloseClosable(IReadOnlyList{UiController})"/>: evaluates each dialog's
     /// <see cref="UiController.IsReopenedAtFieldEnter"/> against <paramref name="ctx"/> (CUIService::FUN_141ad9e50,
-    /// uiservice.cpp:714-790) so dialogs whose reopen condition does not hold are closed on field unload.
+    /// uiservice.cpp:714-790) so dialogs whose reopen condition does not hold are closed on the field unload and the scene leave.
+    /// With <paramref name="failed"/>, a dialog whose close throws is told there and the later dialogs still close; without it the
+    /// error is thrown at once.
     /// </summary>
-    public static int CloseClosable(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
+    public static int CloseClosable(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx,
+        Action<UiController, Exception> failed = null)
     {
         int n = 0;
         for (int i = dialogs.Count - 1; i >= 0; i--)
@@ -227,7 +230,8 @@ public static class DialogGates
             if (i >= dialogs.Count) continue;
             var d = dialogs[i];
             if (!d.IsDialogEntity || d.IsReopenedAtFieldEnter(in ctx)) continue;
-            if (d.CloseAtSceneLeave()) n++;
+            try { if (d.CloseAtSceneLeave()) n++; }
+            catch (Exception e) when (failed != null) { failed(d, e); }
         }
         return n;
     }
