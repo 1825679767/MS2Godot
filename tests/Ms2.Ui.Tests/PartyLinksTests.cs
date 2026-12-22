@@ -98,7 +98,7 @@ public class PartyLinksTests
         rec.Links.Handle("dungeonRoom,1,2");
         Assert.That(rec.Opened, Is.EqualTo(new[] { 20000001 }));
         rec.Links.OpenRoom = null;
-        Assert.DoesNotThrow(() => rec.Links.Handle("dungeonRoom,5"), "no room dialog yet: nothing happens");
+        Assert.DoesNotThrow(() => rec.Links.Handle("dungeonRoom,5"), "no room dialog: nothing happens");
     }
 
     [TestCase(true)]

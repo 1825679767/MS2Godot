@@ -12,8 +12,6 @@ namespace Ms2.Ui.Hud;
 /// "dungeonRoom,room" (open the dungeon room dialog), "joinPartyDungeonHelper,party,leader,room" (:2365),
 /// "joinPartyDungeonMember,party,leader,room" (:2407) and "inviteParty,name" (SendPartyMode1). A link with another part count does
 /// nothing. The numbers are _wtoi (FUN_140718200).
-/// STILL-OPEN: "dungeonRoom" needs UIDungeonRoomDialog (0x4ebd), which this client does not have (<see cref="OpenRoom"/> is null
-/// and the link does nothing).
 /// </summary>
 public sealed class PartyLinks
 {
@@ -45,7 +43,7 @@ public sealed class PartyLinks
     /// <summary>The own character's DungeonRecordManagerCli::GetRecord(room) as the server sent it; null = no record for the room
     /// (the client then reads a new zeroed one).</summary>
     public Func<int, DungeonRoomRecord> RecordOf = _ => null;
-    /// <summary>UIDungeonRoomDialog::OpenRoom; null = no such dialog (STILL-OPEN).</summary>
+    /// <summary>UIDungeonRoomDialog::OpenRoom (0x4ebd); null = no host, the link does nothing.</summary>
     public Action<int> OpenRoom;
 
     /// <summary>HandlePartyLink: the link's parts (the text split on ","); nothing for an empty list or an unknown name.</summary>

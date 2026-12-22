@@ -8,9 +8,8 @@ namespace Ms2.Ui.Hud;
 /// CPartyManager::OnPartyInvite @0x14162c8b0 (partymanager.cpp:968) after its reads: the refuse option answers 0x14, a PvP
 /// point 0x15; otherwise a yes / no box (type 1) of common string 0x2b7 (s_msg_party_invite) with the inviter's name, the tag
 /// "partyinvite_{kind}", no listener, made modaless, not blocking (FUN_141a02460) and not answered by Enter (FUN_141a024a0),
-/// shown now (FUN_140d73c60). Its buttons go to <see cref="MessageBoxController"/>'s HandlePartyinviteButton.
-/// STILL-OPEN: the box's 20 s timer (SetTimer(0x14, 1, common 0x2b8 s_msg_popup_time)) and the timed-out answer 12 wait
-/// for the box timer port.
+/// shown now (FUN_140d73c60), with the 20 s timer (SetTimer(0x14, 1, common 0x2b8 s_msg_popup_time)). Its buttons, and the timer's
+/// end (answer 12, timed out), go to <see cref="MessageBoxController"/>'s HandlePartyinviteButton.
 /// </summary>
 public static class PartyInviteBox
 {
