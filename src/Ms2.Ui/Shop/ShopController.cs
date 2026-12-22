@@ -891,6 +891,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         sortKind = 0;
     }
 
+    /// <summary>A movie freed without a close (a scene change) runs this alone; the kept controller then holds nothing of it.</summary>
+    protected internal override void OnUnload()
+    {
+        shop = null;
+        talk = null;
+    }
+
     /// <summary>
     /// CUIService::RequestCloseDialog(0x4e3b) (@0x141adc690, uidialog.cpp:620 vfunc_68): runs vfunc_67 only (<see cref="Close"/>),
     /// so a purchase box or a market bill that is open stays. <see cref="CloseShop"/> (the Escape key's close) is the one that closes those.

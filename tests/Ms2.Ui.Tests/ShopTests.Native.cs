@@ -74,6 +74,12 @@ public partial class ShopTests
 
     static (UiHost, ShopController, ShopWindow) LoadNative(int shopType, ShopProduct[] products)
     {
+        var (h, c, n) = LoadNativeHost(shopType, products);
+        return (h, c, n.Window);
+    }
+
+    static (UiHost, ShopController, ShopWindowHost) LoadNativeHost(int shopType, ShopProduct[] products)
+    {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
         var n = new ShopWindowHost(c);
         n.Player.StageW = 1280; n.Player.StageH = 720;
@@ -85,7 +91,7 @@ public partial class ShopTests
         c.ReadProducts(products);
         for (int i = 0; i < 5; i++) { n.Player.Tick(); c.Process(); }
         Assert.That(n.Player.RT.Errors, Is.Empty);
-        return (h, c, n.Window);
+        return (h, c, n);
     }
 
     /// <summary>The movie lists <paramref name="rows"/>, passed as the controller passes its own.</summary>
@@ -240,5 +246,40 @@ public partial class ShopTests
             bool has = w.HasPreview(new ShopRow(kind, 5, 20000000, [("showPreview", preview)]));
             Assert.That(shown, Is.EqualTo(has ? new[] { ("m_preview", button.X, button.Y) } : []), $"recipe {recipe}, preview {preview}");
         }
+    }
+
+    // the window's objects stay in this frame: the test keeps only the controller and weak references
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (ShopController C, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative(int shopType)
+    {
+        var (h, c, n) = LoadNativeHost(shopType, ThirtyTwo());
+        n.Reset();
+        h.Unload();
+        h.Release();
+        n.Release();
+        return (c, new WeakReference(n.Window), new WeakReference(n.Player), new WeakReference(n.Player.RT));
+    }
+
+    [Test, GameData]
+    public void AClosedNativeShopsControllerKeepsNoWindow([Values(0, 1, 2, 3, 4)] int type)
+    {
+        Packs();
+        var (c, window, player, runtime) = ClosedNative(type);
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            Assert.That(window.IsAlive, Is.False, "the window");
+            Assert.That(player.IsAlive, Is.False, "its player");
+            Assert.That(runtime.IsAlive, Is.False, "and its runtime");
+            // what the game still tells a closed shop's controller
+            Assert.That(() => c.RefreshPremium(), Throws.Nothing);
+            Assert.That(() => c.UpdateGachaCoin(), Throws.Nothing);
+            Assert.That(() => c.ReadRepurchaseStart(0), Throws.Nothing);
+            Assert.That(() => c.ReadRepurchaseRemoval(1), Throws.Nothing);
+            Assert.That(() => c.ReadProducts(Products()), Throws.Nothing);
+            Assert.That(() => c.GameEventChanged(1, "NpcShopTalk", 0), Throws.Nothing);
+            Assert.That(() => c.RequestClose(), Throws.Nothing);
+            Assert.That(() => c.Process(), Throws.Nothing);
+        });
     }
 }

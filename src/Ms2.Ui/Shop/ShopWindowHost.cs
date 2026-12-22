@@ -156,4 +156,9 @@ public sealed class ShopWindowHost : NativeWindowHost
 
     string Text(string key) => string.IsNullOrEmpty(key) ? null : Localize(key);
     object Ask(string name, AsObject row = null) => controller.GetTooltip(new object[] { name, row });
+
+    public override void Release()
+    {
+        if (controller.Native == Window) controller.Native = null;
+    }
 }
