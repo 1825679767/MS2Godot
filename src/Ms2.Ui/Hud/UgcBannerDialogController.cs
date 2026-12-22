@@ -272,12 +272,15 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
         Host.Invoke(Host.Entity, "buildUGCFiles", Manager.FileCount, (object)Manager.Rows(16, 0));
     }
 
-    /// <summary>RefreshTimeReserve (@0x141b359b0, uiugcbannerdialog.cpp:557-568).</summary>
+    public override void OnStreamerModeChanged() => RefreshTimeReserve();
+
+    /// <summary>RefreshTimeReserve (@0x141b359b0, uiugcbannerdialog.cpp:557-568). With streamer mode on the hours' owners are labels.</summary>
     public void RefreshTimeReserve()
     {
         if (Host?.Entity == null) return;
         selectedDate = openDate.AddHours(dayOffset * 24 + checkTime);
         var arr = Manager.BuildTimeReserveRows(BannerId, selectedDate.Date, pickedHours);
+        if (IsStreamerMode) foreach (var row in arr) row["name"] = ShownName((string)row["name"]);
         Host.Invoke(Host.Entity, "buildTimeReserve", dayOffset, (object)arr, MinDayOffset, MaxDayOffset);
     }
 

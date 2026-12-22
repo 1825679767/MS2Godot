@@ -69,6 +69,7 @@ public sealed class GuildFlagTooltipController : UiController
         int score = image.DisplayScore(type);
         int rank = image.Rank(type);
         if (string.IsNullOrEmpty(caption)) return;
+        caption = type is 1 or 3 ? ShownGuild(caption) : ShownName(caption);   // the guild's name, or a character's
         showing = true;
         Host.SetVisible(Host.Entity, true);                     // pEntity->vfunc_3(1)
         switch (type)

@@ -65,10 +65,10 @@ public sealed class WeddingInvitationDialogController : UiController
         var t = Manager.GetTicket(Now());
         string hall = HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)));
         string date = YearMonthDayHour(t.Time);
-        Shown = (t.Groom, t.Bride, hall, date);
+        Shown = (ShownName(t.Groom), ShownName(t.Bride), hall, date);
         Host.Invoke("setData", Host.Obj(
             ("invitation", Str("s_wedding_invitation_message")),
-            ("groom", t.Groom), ("bride", t.Bride), ("hall", hall), ("date", date)));
+            ("groom", Shown.Groom), ("bride", Shown.Bride), ("hall", hall), ("date", date)));
     }
 
     public override bool OnCallback(string name, object[] args)
@@ -89,7 +89,7 @@ public sealed class WeddingInvitationDialogController : UiController
         if (Host?.Entity == null) return;
         guests.Clear();
         guests.AddRange(picked);
-        Receiver = string.Join("; ", picked.Select(g => g.Name));
+        Receiver = string.Join("; ", picked.Select(g => ShownName(g.Name)));
         Host.Invoke("setReceiver", new object[] { Receiver });
     }
 

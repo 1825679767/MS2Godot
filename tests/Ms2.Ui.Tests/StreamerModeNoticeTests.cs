@@ -206,4 +206,21 @@ public class StreamerModeNoticeTests
         }
         return (drawn, sent);
     }, First);
+
+    [Test, GameData]
+    public void TheQuizEventsBoxesNameTheHostWithALabel() => OffAndOn("the quiz event's boxes", on =>
+    {
+        var model = Model(on);
+        var rules = new UgcOxRules(First, 5000, 30, 70);
+        var drawn = new List<string>();
+        var answers = new List<string>();
+        void Show(MessageBoxData b) { drawn.Add(b.Title + "\n" + b.Msg); b.Callback(0, b); }
+        var home = new HomeVisitState(HasLocalPlayer: true, OwnCharId: 1, IsDead: false, InHomeField: false, IsPlotMode1: false, FieldHomeReturnable: true,
+            HoldsLift: false, CurStateId: 1, CurSubState: -1);
+        Func<string, string> text = k => k == UgcOxTexts.MoveHomeConfirmKey ? "{name}" : k == UgcOxTexts.RuleKey ? "{name} {entryFee}" : k;
+        UgcOxHostCommands.TryRequestMoveHome(home, 987, 2, rules, model.Tables.Common, text, _ => { }, () => true, a => answers.Add("home " + a), Show, model.ShownName);
+        UgcOxHostCommands.OnMove(new UgcOxMove(62000001, 7, 987, rules), 1, text, () => true, () => 5000, _ => { }, (m, p) => answers.Add($"field {m} {p}"), Show, model.ShownName);
+        Assert.That(answers, Is.EqualTo(new[] { "home 987", "field 62000001 7" }));
+        return (drawn, answers);
+    }, First);
 }

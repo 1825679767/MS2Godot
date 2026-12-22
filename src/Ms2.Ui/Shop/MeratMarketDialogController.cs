@@ -1342,7 +1342,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 {
                     string local = PlayerName();
                     if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
-                    string seller = Rt.ToString(args[3]) ?? "";
+                    string seller = RealName(Rt.ToString(args[3]));
                     if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
                         Notice(Common(Ms2.Ui.Hud.UserReportData.SelfProductNotice));
                     else

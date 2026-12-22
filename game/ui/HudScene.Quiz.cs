@@ -242,7 +242,7 @@ public partial class HudScene
     void OnUgcOxCreateConfirm(UgcOxRules r)
     {
         if (!hudModel.HasLocalPlayer) return;
-        MessageBoxQueue.Show(UgcOxBox(UgcOxTexts.Rules(QuizCommon(UgcOxTexts.RuleKey), r), QuizCommon(UgcOxTexts.CreateConfirmKey), (button, _) =>
+        MessageBoxQueue.Show(UgcOxBox(UgcOxTexts.Rules(QuizCommon(UgcOxTexts.RuleKey), r with { Name = hudModel.ShownName(r.Name) }), QuizCommon(UgcOxTexts.CreateConfirmKey), (button, _) =>
         {
             if (button != 0) return true;
             SendUgcOx(new UgcOxRequest(UgcOxRequest.SubCreateConfirmed));
@@ -256,7 +256,7 @@ public partial class HudScene
     /// (FUN_140dff700: OK checks the meso balance against the fee, then moves).</summary>
     void OnUgcOxMove(Net.LiveSession live, UgcOxMove m) =>
         UgcOxHostCommands.OnMove(m, live.OwnAccountId, QuizCommon, () => hudModel.HasLocalPlayer, () => hudModel.Player.Mesos,
-            msg => SystemNoticeText(msg), live.SendRequestMoveFieldMode0);
+            msg => SystemNoticeText(msg), live.SendRequestMoveFieldMode0, shownName: hudModel.ShownName);
 
     /// <summary>Subs 0xd-0xf @0x140e00b40: the prize dialog opened and set (<see cref="OnUgcOxStage"/>), the host dialog's round, the
     /// entrants' massive event stage, then the host's or the entrants' view.</summary>
@@ -342,7 +342,8 @@ public partial class HudScene
             {
                 if (hudModel.HasLocalPlayer && Net.LiveSession.Instance is { } l)
                     l.PortalAction.SendMode2(0, 0, 0, acc, "");
-            });
+            },
+            shownName: hudModel.ShownName);
     }
 
     /// <summary>FUN_140e00f00 @0x140e00f00.</summary>

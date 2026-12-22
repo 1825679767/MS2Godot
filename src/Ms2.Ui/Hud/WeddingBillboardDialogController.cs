@@ -150,7 +150,7 @@ public sealed class WeddingBillboardDialogController : UiController
                 string date = ClientFormat.Format(Model.Tables.Common("s_common_year_month_day_hour") ?? "", time.Year, time.Month, time.Day, time.Hour);
                 string hall = HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)));
                 var row = Host.Obj(("weddingSN", ((ulong)sn).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("date", date),
-                    ("groomName", t.Groom), ("brideName", t.Bride), ("weddingHall", hall));
+                    ("groomName", ShownName(t.Groom)), ("brideName", ShownName(t.Bride)), ("weddingHall", hall));
                 if (!Rt.IsNullish(dp)) Host.Invoke(dp, "push", row);
                 shown.Add(sn);
                 empty = false;

@@ -483,7 +483,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         var (stage, cur, max, hp, shield) = Values(e, a);
         bool timer = !(a.IsNpc && a.Tag4);
         var args = Host.Obj(("id", IdText(a.ObjectId)), ("prev", (double)max), ("cur", (double)cur), ("max", (double)a.MaxHp),
-            ("strName", a.Name), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
+            ("strName", a.IsPc ? ShownName(a.Name) : a.Name), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
             ("tagName", shield), ("jobCode", (uint)(a.IsPc ? a.SubJob : 0)), ("step", stage), ("hpText", hp));
         e.Id = a.ObjectId;
         e.Hp = cur;

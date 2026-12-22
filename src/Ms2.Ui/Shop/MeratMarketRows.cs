@@ -68,7 +68,7 @@ public static class MeratMarketRows
             ["itemName"] = ProductName(p, model) is { Length: > 0 } pn ? pn : (u.Title ?? ""),
             ["iconPath"] = data?.IconPath ?? "",
             ["saleState"] = (int)u.State,
-            ["seller"] = u.SellerName ?? "",
+            ["seller"] = model.ShownName(u.SellerName),
             ["sellerCharSN"] = u.User?.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0",
             ["soldOut"] = u.State == 3,
             ["saleCount"] = u.SalesCount,
@@ -160,13 +160,13 @@ public static class MeratMarketRows
     }
 
     /// <summary>BuildSellerRow (@0x1412ef5b0, uimeratmarketdialog.cpp:1648): one row of the bookmarked sellers list.</summary>
-    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption)
+    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption, UiModel model)
     {
         if (bm == null) return null;
         return new Dictionary<string, object>
         {
             ["id"] = bm.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["name"] = bm.Name ?? "",
+            ["name"] = model.ShownName(bm.Name),
             ["url"] = bm.Url ?? "",
             ["tooltip"] = tooltipCaption ?? "",
         };

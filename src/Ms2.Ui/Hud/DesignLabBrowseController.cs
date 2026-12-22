@@ -181,7 +181,7 @@ public sealed class DesignLabBrowseController : UiController
                 string rating = GameMakerText.Rating(e.RatingCount, e.Average100);
                 Host.Invoke(dp, "push", Host.Obj(
                     ("mailSN", e.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    ("sender", MessengerController.Escape(e.Author)),
+                    ("sender", MessengerController.Escape(ShownName(e.Author))),
                     ("content", MessengerController.Escape(GameMakerText.EntryName(e))),
                     ("date", rating),
                     ("dateTooltip", rating),
@@ -241,7 +241,7 @@ public sealed class DesignLabBrowseController : UiController
         }
         Host.Invoke("setMailInfo", Host.Obj(
             ("state", "normal"),
-            ("sender", MessengerController.Escape(e.Author)),
+            ("sender", MessengerController.Escape(ShownName(e.Author))),
             ("title", MessengerController.Escape(GameMakerText.EntryName(e))),
             ("date", GameMakerText.Date(e.Published)),
             ("content", string.Join("<br>", GameMakerText.EntryLines(e).Select(MessengerController.Escape))),

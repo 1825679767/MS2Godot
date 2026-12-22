@@ -99,7 +99,7 @@ public sealed class DungeonClosingPhotoDialogController : UiController
             var charInfo = Host.Child("m_charInfo", info);
             if (charInfo != null)
             {
-                SetText(Host.Child("m_charName", charInfo), e.Actor.Name);
+                SetText(Host.Child("m_charName", charInfo), ShownName(e.Actor.Name));
                 SetFrame(Host.Child("m_jobMovie", charInfo), "_" + e.Actor.SubJob.ToString(CultureInfo.InvariantCulture));
             }
             var rank = Host.Child("m_rank", info);

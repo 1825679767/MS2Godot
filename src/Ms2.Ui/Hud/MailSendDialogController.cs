@@ -90,9 +90,10 @@ public sealed class MailSendDialogController : UiController
         // the title and content fields take html: a player's quoted text is shown as typed, so its markup draws no link
         // (the receiver field takes plain text)
         Func<string, string> quote = MailListController.IsPlayerText(m.Kind) ? MessengerController.Escape : s => s;
-        string sender = quote(m.Sender), title = quote(m.Title), content = quote(m.Content);
+        string shown = MailListController.IsPlayerText(m.Kind) ? ShownName(m.Sender) : m.Sender;
+        string sender = quote(shown), title = quote(m.Title), content = quote(m.Content);
         Host.Invoke("setData", Host.Obj(
-            ("receiver", m.Sender),
+            ("receiver", shown),
             ("title", FormatId(0x805, new object[] { title })),
             ("content", FormatId(0x806, new object[] { sender, DateText(m.SentTime), title, content }))));
     }
@@ -153,13 +154,23 @@ public sealed class MailSendDialogController : UiController
         return FilterText(s);
     }
 
-    string ContentText() => FilterText(Convert.ToString(Host.Invoke("getContent")) ?? "");
+    string ContentText() => FilterText(RealQuote(Convert.ToString(Host.Invoke("getContent")) ?? ""));
+
+    /// <summary>The quoted sender of a reply as the receiver gets it: in streamer mode the quote on screen names a label, the mail sent the
+    /// player (only the first place, the quote's own line).</summary>
+    string RealQuote(string content)
+    {
+        if (reply is not { } m || !IsStreamerMode || !MailListController.IsPlayerText(m.Kind) || string.IsNullOrEmpty(m.Sender)) return content;
+        string shown = ShownName(m.Sender);
+        int at = content.IndexOf(shown, StringComparison.Ordinal);
+        return at < 0 ? content : string.Concat(content.AsSpan(0, at), m.Sender, content.AsSpan(at + shown.Length));
+    }
 
     /// <summary>OnSend (@0x1419ed1c0, uimaillistdialog.cpp:1583): the checks in the client's order, then the send. Returns the packet sent (null when refused).</summary>
     public MailSendRequest OnSend()
     {
         if (Host?.Entity == null) return null;
-        string receiver = ReceiverText(), title = TitleText(), content = ContentText();
+        string receiver = RealName(ReceiverText()), title = TitleText(), content = ContentText();
         if (title.Length == 0) { Notice(EmptyTitleNotice); return null; }
         if (content.Length == 0) { Notice(EmptyContentNotice); return null; }
         if (title.Length > TitleMax || content.Length > ContentMax) { Notice(LimitNotice); return null; }
@@ -182,7 +193,12 @@ public sealed class MailSendDialogController : UiController
         var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
         if (typed.Length > 0)
             foreach (var n in Names())
-                if (n.ToLowerInvariant().Contains(typed, StringComparison.Ordinal)) Host.Invoke(dp, "push", Host.Obj(("label", n)));
+            {
+                string shown = ShownName(n);   // a label in streamer mode: found by the name or by the label, sent as the name
+                if (n.ToLowerInvariant().Contains(typed, StringComparison.Ordinal)
+                    || !ReferenceEquals(shown, n) && shown.ToLowerInvariant().Contains(typed, StringComparison.Ordinal))
+                    Host.Invoke(dp, "push", Host.Obj(("label", shown)));
+            }
         Host.Invoke(input, "setCandidates", dp);
     }
 }

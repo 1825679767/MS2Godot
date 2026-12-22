@@ -363,7 +363,7 @@ public sealed class HouseMarkController : UiController
     {
         if (m.Clip == null || PcPosition() == null || Address(m.Group) is not { } a) return;
         m.LastAddress = a;
-        Host.Invoke(m.Clip, "setAddress", (double)a.State, a.Map ?? "", "", a.Owner ?? "", a.Price ?? "", a.Item ?? "", a.Address ?? "");
+        Host.Invoke(m.Clip, "setAddress", (double)a.State, a.Map ?? "", "", ShownName(a.Owner), a.Price ?? "", a.Item ?? "", a.Address ?? "");
     }
 
     /// <summary>The system sound an opened popup plays (<see cref="ShowPopup"/>).</summary>

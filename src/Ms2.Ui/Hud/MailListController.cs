@@ -212,7 +212,7 @@ public sealed class MailListController : UiController
                 // fields as html, so markup in them would draw as a live link. The client escapes typed text the same
                 // way (texttohtml.cpp:708) and its opener checks no host (uicommon.cpp:704-710), so only the server's
                 // own text may carry a link.
-                sender = MessengerController.Escape(sender);
+                sender = MessengerController.Escape(ShownName(sender));
                 title = MessengerController.Escape(title);
                 content = MessengerController.Escape(content);
             }
@@ -268,8 +268,8 @@ public sealed class MailListController : UiController
         var tables = Model.Tables;
         int field = tables.WeddingHalls.FieldId(package, hall, WeddingHallTable.IsNight(time));
         var tm = Ms2.Net.MsTime.LocalTm(time);
-        members.Add(("groom", groom));
-        members.Add(("bride", bride));
+        members.Add(("groom", ShownName(groom)));
+        members.Add(("bride", ShownName(bride)));
         members.Add(("date", Ms2.Quest.ClientFormat.Format(tables.Common("s_common_year_month_day_hour") ?? "", tm.Year, tm.Month, tm.Day, tm.Hour)));
         members.Add(("hall", tables.MapName(field) ?? ""));
         members.Add(("cancelMail", cancelMail));
@@ -485,7 +485,7 @@ public sealed class MailListController : UiController
                 else if (IsPlayerText(m.Kind))
                 {
                     // the row's sender and title are html too: a player's are shown as typed, as on the mail page
-                    sender = MessengerController.Escape(sender);
+                    sender = MessengerController.Escape(ShownName(sender));
                     title = MessengerController.Escape(title);
                 }
                 Host.Invoke(dp, "push", Host.Obj(
@@ -741,7 +741,7 @@ public sealed class MailListController : UiController
                 {
                     float x = args.Length > 2 ? (float)Rt.ToNumber(args[2]) : 0;
                     float y = args.Length > 3 ? (float)Rt.ToNumber(args[3]) : 0;
-                    SenderMenuRequested?.Invoke(Str(1), x, y);
+                    SenderMenuRequested?.Invoke(RealName(Str(1)), x, y);
                 }
                 return false;
             case "onbuyad":

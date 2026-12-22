@@ -541,7 +541,7 @@ public sealed class BlueprintMarketDialogController : UiController
                 {
                     string local = PlayerName();
                     if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
-                    string seller = Rt.ToString(args[3]) ?? "";
+                    string seller = RealName(Rt.ToString(args[3]));
                     if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
                         Notice(Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice) ?? "");
                     else
