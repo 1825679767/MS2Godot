@@ -25,7 +25,7 @@ public sealed class ClosetTab
 /// tabs live in the game session and every open works on the same objects.
 /// <para>
 /// ResetTabs (@0x140be18a0) empties them; its one caller is UISceneGame::vfunc_49 (@0x141ac74f0, uiscenegame.cpp:211-230), the
-/// end of the game scene: <see cref="Clear"/> is in the session reset.
+/// end of the game scene: <see cref="Clear"/> is in the character's leave and in the session reset.
 /// </para>
 /// </summary>
 public sealed class ClosetTabStore

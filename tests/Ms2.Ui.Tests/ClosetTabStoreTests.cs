@@ -81,6 +81,17 @@ public class ClosetTabStoreTests
         Assert.That(Source("net", "LiveSession.SessionReset.cs"), Does.Contain("ClosetTabs.Clear()"));
     }
 
+    /// <summary>UISceneGame::vfunc_49 (uiscenegame.cpp:211-230) runs at the return to character select too, which keeps the session:
+    /// the server sends the next character's own tabs only, so one left there kept its name, shortcut and items.</summary>
+    [Test]
+    public void TheReturnToCharacterSelectEmptiesTheTabs()
+    {
+        string quit = Source("net", "LiveSession.Quit.cs").Replace("\r\n", "\n");
+        var leave = Regex.Match(quit, @"void LeaveCharacter\(\)\n    \{\n(?<b>.*?)\n    \}\n", RegexOptions.Singleline);
+        Assert.That(leave.Success, "LiveSession.LeaveCharacter not found");
+        Assert.That(leave.Groups["b"].Value, Does.Match(@"(?m)^\s+ClosetTabs\.Clear\(\);"));
+    }
+
     /// <summary>The session holds the tabs, the HUD reads their names for its whole life, and the window works on the session's
     /// objects.</summary>
     [Test]
