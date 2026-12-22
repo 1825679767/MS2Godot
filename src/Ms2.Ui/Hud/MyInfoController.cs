@@ -506,8 +506,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_96 (@0x141333420): the titles sorted by name (qsort CompareTitleNames, wcscmp); the local player's
-    /// list is a "no title" row (id 0) and each title with a name, the shown title selected (its sorted position + 1),
-    /// disabled without titles, min(n + 1, 5) menu rows; another player's is its one title, disabled.</summary>
+    /// list is a "no title" row (id 0) and each title with a name, the shown title selected, disabled without titles, at
+    /// most 5 menu rows; another player's is its one title, disabled. Ours: the client selects the sorted position + 1 and sizes
+    /// the menu by all titles, which is off by the titles without a name; here both go by the rows shown.</summary>
     void Titles()
     {
         var sorted = info.Titles.OrderBy(id => Model.Tables.TitleName((int)id), StringComparer.Ordinal).ToList();
@@ -518,17 +519,18 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (info.IsLocal)
         {
             Host.Invoke(dp, "push", Host.Obj(("label", Model.Tables.TitleName(0)), ("id", 0)));
-            int selected = 0;
-            for (int i = 0; i < sorted.Count; i++)
+            int selected = 0, rows = 1;
+            foreach (uint id in sorted)
             {
-                string label = Model.Tables.TitleName((int)sorted[i]);
+                string label = Model.Tables.TitleName((int)id);
                 if (label.Length == 0) continue;
-                Host.Invoke(dp, "push", Host.Obj(("label", label), ("id", sorted[i])));
-                if (sorted[i] == (uint)info.Title) selected = i + 1;
+                Host.Invoke(dp, "push", Host.Obj(("label", label), ("id", id)));
+                if (id == (uint)info.Title) selected = rows;
+                rows++;
             }
             Host.Set(menu, "selectedIndex", selected);
             if (sorted.Count == 0) Host.Set(menu, "enabled", false);
-            Host.Set(menu, "menuRowCount", (uint)Math.Min(sorted.Count + 1, 5));
+            Host.Set(menu, "menuRowCount", (uint)Math.Min(rows, 5));
         }
         else
         {
@@ -556,14 +558,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         }
         rows.Add(new(0, Model.Tables.TitleName(0)));
         int selected = 0;
-        for (int i = 0; i < sorted.Count; i++)
+        foreach (uint id in sorted)
         {
-            string label = Model.Tables.TitleName((int)sorted[i]);
+            string label = Model.Tables.TitleName((int)id);
             if (label.Length == 0) continue;
-            rows.Add(new(sorted[i], label));
-            if (sorted[i] == (uint)info.Title) selected = i + 1;
+            if (id == (uint)info.Title) selected = rows.Count;
+            rows.Add(new(id, label));
         }
-        Native.SetTitles(rows, selected, Math.Min(sorted.Count + 1, 5), sorted.Count > 0);
+        Native.SetTitles(rows, selected, Math.Min(rows.Count, 5), sorted.Count > 0);
     }
 
     /// <summary>
@@ -1279,7 +1281,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// for the local record): FUN_1409c3860, then itemBothEquip (asitemslot.cpp:1386: a skin item with a layer-0 item at its
     /// slot, or another item with a layer-1 one; read from the record's maps here, the local player's equipment in the
     /// client); grayColor for a two-handed item in LH or a suit in PA; disable for the local record's layer-2 slots while the
-    /// title layer is not active.
+    /// title layer is not active. Ours: another player's items have the no-drag flag 0x400; the client lets them be dragged onto
+    /// the own bag, where they take off or change the own ones.
     /// </summary>
     object EquipBinding(int slot)
     {

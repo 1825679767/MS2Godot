@@ -255,4 +255,26 @@ public partial class MyInfoTests
             Assert.That(() => c.Close(), Throws.Nothing);
         });
     }
+    /// <summary>A title without a name has no row: the shown title stays the selected one.</summary>
+    [Test, GameData]
+    public void ATitleWithoutANameDoesNotMoveTheSelection()
+    {
+        Packs();
+        var tables = NewModel().Tables;
+        uint nameless = (uint)Enumerable.Range(90000000, 1000).First(i => tables.TitleName(i, 0).Length == 0);
+        uint[] named = Enumerable.Range(10000001, 5000).Where(i => tables.TitleName(i, 0).Length > 0).Take(3).Select(i => (uint)i).ToArray();
+        var me = UiFixture.Character();
+        me.Titles.Clear(); me.Titles.Add(nameless); foreach (var id in named) me.Titles.Add(id);
+        foreach (uint shown in named)
+        {
+            me.Title = (int)shown;
+            string name = tables.TitleName((int)shown, 0);
+            var (n, _, _, _) = LoadNative(c => c.Record = () => me.ToPcInfo(0));
+            Assert.That(n.Window.TitleText, Is.EqualTo(name));
+            var (h, _, _, _) = Load(c => c.Record = () => me.ToPcInfo(0));
+            var menu = h.Child("m_title");
+            Assert.That(Rt.ToString(h.Get(h.Invoke(h.Get(menu, "dataProvider"), "requestItemAt", h.Get(menu, "selectedIndex")), "label")), Is.EqualTo(name), "movie");
+        }
+    }
+
 }
