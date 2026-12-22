@@ -6,12 +6,13 @@ namespace Ms2Godot.Ui.Native;
 /// <summary>
 /// A looping clip whose moving pictures show through a masking shape (the shine over a tooltip's item type mark). A canvas item can
 /// clip to a rectangle only, so each frame's picture is cut to the shape as a polygon here; the frames are slices of one canvas item
-/// that the renderer plays, with no work per frame on our side.
+/// that the renderer plays, with no work per frame on our side. A moving picture no mask covers is drawn whole.
 /// </summary>
 public sealed class NativeSweep
 {
     public sealed class Part
     {
+        /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
         public Vector2[] Mask;
         public NativePicture Picture;
         public bool Add;
@@ -22,8 +23,9 @@ public sealed class NativeSweep
     public int Frames;
     public double Fps;
 
-    /// <summary>Issues every frame into <paramref name="layer"/>.</summary>
-    public void Draw(DrawLayer layer)
+    /// <summary>Issues every frame into <paramref name="layer"/>, moved by <paramref name="at"/>; with <paramref name="add"/> only the
+    /// parts of that blend mode.</summary>
+    public void Draw(DrawLayer layer, Vector2 at = default, bool? add = null)
     {
         double length = Frames / Fps;
         for (int f = 0; f < Frames; f++)
@@ -31,13 +33,22 @@ public sealed class NativeSweep
             bool sliced = false;
             foreach (var part in Parts)
             {
-                if (f >= part.Frames.Length) continue;
+                if (f >= part.Frames.Length || add is { } only && part.Add != only) continue;
                 var (xf, mul) = part.Frames[f];
                 if (mul.A <= 0) continue;
                 foreach (var q in part.Picture.Quads)
                 {
                     if (q.Tex == null) continue;
                     var to = q.Turned ? xf * q.Xf : xf;
+                    if (part.Mask == null)
+                    {
+                        Slice();
+                        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
+                        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
+                        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
+                        layer.Pages.Add(q.Tex);
+                        continue;
+                    }
                     var corners = new[] { to * q.Dst.Position, to * new Vector2(q.Dst.End.X, q.Dst.Position.Y), to * q.Dst.End, to * new Vector2(q.Dst.Position.X, q.Dst.End.Y) };
                     foreach (var piece in Geometry2D.IntersectPolygons(corners, part.Mask))
                     {
@@ -47,12 +58,18 @@ public sealed class NativeSweep
                         var uvs = new Vector2[piece.Length];
                         for (int i = 0; i < piece.Length; i++)
                             uvs[i] = (q.Src.Position + (back * piece[i] - q.Dst.Position) / q.Dst.Size * q.Src.Size) / size;
-                        if (!sliced) RenderingServer.CanvasItemAddAnimationSlice(layer.Id, length, f / Fps, (f + 1) / Fps);
-                        sliced = true;
+                        if (at != Vector2.Zero) for (int i = 0; i < piece.Length; i++) piece[i] += at;
+                        Slice();
                         RenderingServer.CanvasItemAddPolygon(layer.Id, piece, new[] { mul * q.Mul }, uvs, q.Tex.GetRid());
                         layer.Pages.Add(q.Tex);
                     }
                 }
+            }
+
+            void Slice()
+            {
+                if (!sliced) RenderingServer.CanvasItemAddAnimationSlice(layer.Id, length, f / Fps, (f + 1) / Fps);
+                sliced = true;
             }
         }
     }
@@ -62,7 +79,7 @@ public sealed partial class NativePictures
 {
     readonly Dictionary<string, NativeSweep> sweeps = new();
 
-    /// <summary>The symbol's masked moving pictures. A mask is taken as its outline's hull.</summary>
+    /// <summary>The symbol's moving pictures, those under a mask with its shape. A mask is taken as its outline's hull.</summary>
     public NativeSweep Sweep(string symbol)
     {
         if (!sweeps.TryGetValue(symbol, out var s)) sweeps[symbol] = s = ReadSweep(symbol);
@@ -80,11 +97,11 @@ public sealed partial class NativePictures
         foreach (var c in Kids(sym))
         {
             if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
-            if (c.Id < 0 || mask == null || c.Depth > until) { Fail(symbol + ": no mask"); continue; }
+            if (c.Id < 0) { Fail(symbol + ": a part of another movie"); continue; }
             var picture = new NativePicture();
             new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
             if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
-            var frames = new (Transform2D, Color)[Math.Min(s.Frames, c.Last + 1)];
+            var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
             var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
             int next = 0;
             for (int i = 0; i < frames.Length; i++)
@@ -97,7 +114,7 @@ public sealed partial class NativePictures
                 }
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = mask, Picture = picture, Add = c.Add, Frames = frames });
+            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames });
         }
         return s;
     }
