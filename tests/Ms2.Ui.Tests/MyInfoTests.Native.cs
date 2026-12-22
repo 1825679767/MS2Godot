@@ -181,6 +181,28 @@ public partial class MyInfoTests
         Assert.That(n.Player.RT.Errors, Is.Empty);
     }
 
+    /// <summary>A window opens over the resting mouse and closes again: the worn item under the mouse has its tooltip back,
+    /// though the mouse did not move.</summary>
+    [Test, GameData]
+    public void TheTooltipComesBackWhenAWindowOverTheMouseCloses()
+    {
+        Packs();
+        var (n, _, c, _) = LoadNative();
+        var p = n.Player;
+        int tips = 0;
+        var ext = p.External;
+        p.External = (id, args) => { if (id == "Tooltip" && "createTooltip".Equals(args[0])) tips++; return ext(id, args); };
+        int worn = Enumerable.Range(0, n.Window.SlotCount).First(i => c.ItemIn(n.Window.Binding(i)) != 0);
+        var (x, y) = OnStage(n, worn);
+        p.MouseMove(x, y); p.Tick();
+        var on = n.Window.Hover;
+        Assert.That((on.Part, on.Index, tips), Is.EqualTo((CharacterSpot.Slot, worn, 1)));
+        p.MouseRetest(true); p.Tick();
+        Assert.That(n.Window.Hover, Is.Not.EqualTo(on), "covered");
+        p.MouseRetest(false); p.Tick();
+        Assert.That((n.Window.Hover, tips), Is.EqualTo((on, 2)));
+    }
+
     [Test, GameData]
     public void ATabOfTheNativeWindowShowsItsBag()
     {
