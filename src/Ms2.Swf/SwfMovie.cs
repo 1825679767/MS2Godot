@@ -345,6 +345,7 @@ public sealed class SwfMovie
 
     void ReadSprite(SwfReader r)
     {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();   // a damaged movie can nest sprites as deep as it is long
         int id = r.U16();
         var c = Register(id, CharKind.Sprite, 39);
         c.Timeline = new Timeline { FrameCount = r.U16() };

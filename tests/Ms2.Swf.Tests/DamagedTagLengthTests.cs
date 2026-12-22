@@ -79,6 +79,24 @@ public class DamagedTagLengthTests
         });
     }
 
+    /// <summary>Sprites in sprites without an end: refused, as no catch stops a thread that is out of stack.</summary>
+    [Test]
+    public void SpritesNestedAsDeepAsTheFileAreRefusedNotAStackOverflow()
+    {
+        // each level is a sprite tag that holds the rest of the file: 6 bytes of header, an id and a frame count
+        const int Levels = 200_000, Level = 10;
+        var o = new MemoryStream(); var w = new BinaryWriter(o);
+        for (int i = 0; i < Levels; i++)
+        {
+            w.Write((ushort)(DefineSprite << 6 | 63)); w.Write((Levels - i) * Level - 6);
+            w.Write((ushort)1); w.Write((ushort)1);
+        }
+        w.Flush();
+        var m = Parse(Movie(Label("kept"), o.ToArray()));
+        Assert.That(m.Problems, Has.Some.Contains(nameof(InsufficientExecutionStackException)));
+        Assert.That(m.Stats[FrameLabel].Parsed, Is.EqualTo(1));
+    }
+
     [Test]
     public void TheReaderRefusesANegativeAndAnOverflowingLength()
     {
