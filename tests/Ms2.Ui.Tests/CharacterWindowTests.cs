@@ -250,6 +250,25 @@ public class CharacterWindowTests
         Assert.That(c.Take(), Is.Empty, "the worn title again");
     }
 
+    /// <summary>A new record of the player (a changed item, a level) fills the window again: an open list with the same titles stays
+    /// open where it was scrolled to, other titles close it.</summary>
+    [Test]
+    public void TheOpenTitleListStaysThroughAnUpdateWithTheSameTitles()
+    {
+        var c = new Win();
+        CharacterTitle[] Titles(int n) => Enumerable.Range(0, n).Select(i => new CharacterTitle((uint)i * 100, "t" + i)).ToArray();
+        c.I.SetTitles(Titles(10), 0, 5, true);
+        c.OpenTitles();
+        c.W.TitleBar.MoveTo(3);
+        c.I.SetTitles(Titles(10), 1, 5, true);
+        Assert.That((c.W.TitlesOpen, c.W.FirstTitle, c.W.SelectedTitle), Is.EqualTo((true, 3, 1)));
+        c.Click(RowX, RowY(1));
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onTitleChange(400)" }));
+        c.OpenTitles();
+        c.I.SetTitles(Titles(9), 1, 5, true);
+        Assert.That(c.W.TitlesOpen, Is.False);
+    }
+
     [Test]
     public void APressElsewhereClosesTheTitleListAndADisabledOneStaysClosed()
     {

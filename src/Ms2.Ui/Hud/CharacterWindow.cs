@@ -529,10 +529,12 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     void ICharacterWindow.SetTitles(IReadOnlyList<CharacterTitle> list, int selected, int rows, bool on)
     {
+        bool same = TitlesOpen && on && titleRows == Math.Max(1, rows) && titles.SequenceEqual(list);
         titles = list.ToArray();
         SelectedTitle = selected >= 0 && selected < titles.Length ? selected : -1;
         titleRows = Math.Max(1, rows);
         titlesOn = on;
+        if (same) { Mark(CharacterDirty.Title | CharacterDirty.TitleList); return; }     // the player is choosing: the list stays where it is
         CloseTitles();
         TitleBar.Place(ListX + ListWidth - ListBar, ListY, ListBar, ListArrow, TitleListHeight - 2 * ListArrow);
         TitleBar.SetRows(titles.Length, ShownTitles);
