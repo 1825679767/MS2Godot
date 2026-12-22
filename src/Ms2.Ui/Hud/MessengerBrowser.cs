@@ -1146,7 +1146,6 @@ public sealed class MessengerBrowser
             ShowSystemNotice?.Invoke(ClientFormat.Format(t.Common("s_guild_chat_mega_phone"), megaName, megaText), SystemTextController.GuildMegaphone, false);
             SystemSound?.Invoke(GuildMegaphoneSound);
         }
-        uint fontSize = (uint)GlobalScreen.FontSize;
         string localName = Model?.HasLocalPlayer == true ? Model.Player.Name : null;
         WeddingChatHall wed = null;
         if (type == 0x19)
@@ -1162,6 +1161,7 @@ public sealed class MessengerBrowser
             {
                 Tables = t, LocalName = localName, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText, StreamerMode = streamer,
             };
+            uint fontSize = (uint)GlobalScreen.FontSize;      // now: a line drawn again after SetFontSize keeps the new size
             if (type == 0x19) return wed != null ? ChatHtml.WeddingLine(c, m, wed, text, fontSize) : "";
             return ChatHtml.Line(c, m, text, fontSize);
         }
