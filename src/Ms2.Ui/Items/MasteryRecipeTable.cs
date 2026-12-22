@@ -67,6 +67,7 @@ public sealed class MasteryRecipeTable
 
     readonly PackSet packs;
     readonly XDocument doc, masteryDoc, differentialDoc;
+    readonly string locale;                                // the data's (LobbyFeatures.LocaleOf): which client's Lua chunk it carries
     Dictionary<int, Recipe> recipes;
     Dictionary<int, List<(int RecipeId, int Count)>> byIngredient;
     SortedDictionary<int, GradeRow>[] mastery;
@@ -75,11 +76,16 @@ public sealed class MasteryRecipeTable
 
     public static readonly MasteryRecipeTable Empty = new((PackSet)null);
 
-    public MasteryRecipeTable(PackSet packs) { this.packs = packs; }
+    public MasteryRecipeTable(PackSet packs)
+    {
+        this.packs = packs;
+        locale = LobbyFeatures.LocaleOf(packs);
+    }
 
     /// <summary>A table read from documents (tests); every row is available.</summary>
-    public MasteryRecipeTable(XDocument doc, XDocument masteryDoc = null, XDocument differentialDoc = null)
+    public MasteryRecipeTable(XDocument doc, XDocument masteryDoc = null, XDocument differentialDoc = null, string locale = "KR")
     {
+        this.locale = locale;
         this.doc = doc ?? new XDocument();
         this.masteryDoc = masteryDoc;
         this.differentialDoc = differentialDoc;
@@ -250,7 +256,7 @@ public sealed class MasteryRecipeTable
         var r = Find(id);
         if (r == null) return 3;
         int held = gathered != null && gathered.TryGetValue(id, out int h) ? h : 0;
-        double p = LuaGatheringSuccessProp((uint)held, r.HighPropLimit, r.NormalPropLimit, myHome ? 1 : 0);
+        double p = LuaGatheringSuccessProp((uint)held, r.HighPropLimit, r.NormalPropLimit, locale, myHome ? 1 : 0);
         if (Math.Abs((float)p - 0.0f) < 1e-06f) return 3;              // IsNearlyEqual
         double high = myHome ? r.HighPropLimit : r.HighPropLimit * 0.2;
         double normal = myHome ? r.NormalPropLimit : r.NormalPropLimit * 0.2;
@@ -324,9 +330,11 @@ public sealed class MasteryRecipeTable
     /// 0.7111) * 100, 0 when below 0. When <paramref name="myHome"/> is 0 (another player's house, matching server
     /// MasteryManager.GatherSuccessRate / Lua.CalcGatheringObjectSuccessRate), high and normal are scaled by 0.2
     /// without rounding; the original client unconditionally passes 1.
+    /// The GMS2 chunk (<paramref name="locale"/> NA) has 0.3 in the place of 0.35 and no count at which the chance is cut to 0.
     /// </summary>
-    public static double LuaGatheringSuccessProp(uint held, uint high, uint normal, int myHome = 1)
+    public static double LuaGatheringSuccessProp(uint held, uint high, uint normal, string locale, int myHome = 1)
     {
+        bool gms2 = locale == "NA";
         double cur = held, h = high, n = normal;
         if (myHome == 0)
         {
@@ -336,10 +344,10 @@ public sealed class MasteryRecipeTable
         double last = Math.Floor(1.7780938833570414 * (n * 10 / 3 - 5) / 10 / Math.Sqrt(1 / 0.7111) + h) + 1;
         double r;
         if (cur < h) r = 100;
-        else if (cur == last) r = 0;
+        else if (!gms2 && cur == last) r = 0;
         else
         {
-            double k = (n / 0.9 * 0.35 - 0.5) / 1.406;
+            double k = (n / 0.9 * (gms2 ? 0.3 : 0.35) - 0.5) / 1.406;
             double w = (3 * k * 2 - k) / 2;
             r = (1 - 1 / (w * w) / 0.7111 * (cur - h) * (cur - h)) * 100;
         }
