@@ -175,6 +175,22 @@ public class RemoteMotionTests
     }
 
     [Test]
+    public void ACopyWhoseRecordWentOutAsTheMountsIsForgotten()
+    {
+        // the player mounts between the copy and its record: the next foot record comes after the dismount
+        var (_, st) = Standing(playout: false);
+        st.ReceiveEarly(Rec(RemotePcStates.StateJump, 0x21, P, 0));
+        st.Update(Dt);
+        st.RideOn(new RemotePcStates(new RemotePcStatesTests.Body { Position = P }), 100, 100);
+        st.Update(Dt);
+        st.RideOff(true, 100, 100);
+        st.Update(Dt);
+        int before = st.Queued;
+        st.Receive(Rec(RemotePcStates.StateJump, 0x21, P, 0.1f));
+        Assert.That(st.Queued, Is.EqualTo(before + 1), "a new jump, not the old copy's record");
+    }
+
+    [Test]
     public void ACopyTheHitRefusedLeavesTheRecordToBePlayed()
     {
         var (_, st) = Standing(playout: false);

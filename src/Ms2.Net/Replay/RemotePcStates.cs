@@ -1023,6 +1023,7 @@ public sealed class RemotePcStates
     {
         FlushHeld();                             // the held records came before this packet (playout)
         smooth.Clear();                              // the rider is drawn on the seat
+        early = null;                                // its record comes as the mount's, if at all
         Ridee = ridee;
         ServerState(StateRide, hp, hpMax);
     }
@@ -1033,6 +1034,7 @@ public sealed class RemotePcStates
     {
         FlushHeld();                             // the held records came before this packet (playout)
         Ridee = null;
+        early = null;
         ServerState(ground ? StateIdle : StateFall, hp, hpMax);
     }
 
