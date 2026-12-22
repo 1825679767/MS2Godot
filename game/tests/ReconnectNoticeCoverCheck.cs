@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Check (res://tests/reconnect_notice_cover.tscn, game data): a connection lost during a map change shows the reconnect
 /// notice over the loading screen, under the mouse cursor, and a click on its Cancel answers there; with the screen gone the
-/// notice is back in its own place under the message box. Quits with 0 when all hold, else 1.
+/// notice is back in its own place under the message box. In an npc talk it is drawn while the connection is held.
+/// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class ReconnectNoticeCoverCheck : Node
 {
@@ -39,6 +40,7 @@ public partial class ReconnectNoticeCoverDriver : Node
     void Call(string name, params object[] args) => typeof(HudScene).GetMethod(name, Private).Invoke(hud, args);
     MovieDialog Notice => Get("reconnectNotify") as MovieDialog;
     int NoticeLayer => ((CanvasLayer)Get("reconnectNotifyLayer")).Layer;
+    bool NoticeDrawn => ((CanvasLayer)Get("reconnectNotifyLayer")).Visible && Notice?.View is { Visible: true };
 
     void Is(bool ok, string what)
     {
@@ -142,6 +144,20 @@ public partial class ReconnectNoticeCoverDriver : Node
             Is(NoticeLayer == UiCanvasOrder.Dialogs, $"with the screen gone the notice is back in its place ({NoticeLayer})");
             await Frames(10);
             Is(await Cancels(), "a click on Cancel answers over the field");
+
+            // an npc talk hides the movie layer of the notice (MovieLayers.EnterTalk)
+            if (Notice == null) Call("ShowReconnectNotify", 3, 3);
+            MovieLayerHost.Layers.EnterTalk();
+            await Frames(20);
+            Is(NoticeDrawn, "the notice is drawn in a talk whose connection is lost");
+            Is(await Cancels(), "a click on Cancel answers in the talk");
+            if (Notice == null) Call("ShowReconnectNotify", 3, 3);
+            InputBlock.ConnectionHeld = () => false;   // a server without the session resume: the client's own rule
+            await Frames(2);
+            Is(!NoticeDrawn, "without a held connection the talk hides it, as in the client");
+            MovieLayerHost.Layers.LeaveTalk();
+            await Frames(2);
+            Is(NoticeDrawn && NoticeLayer == UiCanvasOrder.Dialogs, "after the talk it is drawn in its own place");
         }
         catch (Exception e) { Is(false, e.ToString()); }
         Finish();
