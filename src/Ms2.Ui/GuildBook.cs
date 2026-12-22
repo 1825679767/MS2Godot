@@ -75,8 +75,8 @@ public sealed class GuildBook
     public int DonateMeso = 10000;
     /// <summary>DAT_143ab2898: the local player's meso.</summary>
     public Func<long> Mesos = () => 0;
-    /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). STILL-OPEN: the game
-    /// events are read but not kept, so 0.</summary>
+    /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). The host reads
+    /// <see cref="GuildGameEvents.FundRate"/>.</summary>
     public Func<int> FundEventRate = () => 0;
     /// <summary>Client::Constants GuildNameLengthMin and GuildCreateMinLevel.</summary>
     public int NameLengthMin = 2, CreateMinLevel;

@@ -57,6 +57,7 @@ public partial class HudScene
         // CGameEventValueGuildSkillSale / GuildPersonalSkillSale GetRate (gameevent.cpp:3205-3262): the game events' rates
         book.GuildSkillSaleRate = () => guildEvents?.SkillSaleRate ?? 0;
         book.GuildPersonalSkillSaleRate = () => guildEvents?.PersonalSkillSaleRate ?? 0;
+        book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;

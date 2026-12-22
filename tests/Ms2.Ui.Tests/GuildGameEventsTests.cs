@@ -20,10 +20,15 @@ public class GuildGameEventsTests
         Assert.That((g.SkillSaleRate, g.PersonalSkillSaleRate, g.ExpRate, g.ExpEventRunning), Is.EqualTo((0, 0, 0, false)));
         g.Apply(Start(0, new GuildSkillSaleEvent(1, 2500), new GuildPersonalSkillSaleEvent(2, 1000), new GuildExpEvent(3, 5000)));
         Assert.That((g.SkillSaleRate, g.PersonalSkillSaleRate, g.ExpRate, g.ExpEventRunning), Is.EqualTo((2500, 1000, 5000, true)));
+        g.Apply(Start(0, new GuildFundEvent(4, 3000)));
+        Assert.That(g.FundRate, Is.EqualTo(3000));
         g.Apply(Removed(2));
         Assert.That((g.SkillSaleRate, g.PersonalSkillSaleRate, g.ExpRate), Is.EqualTo((2500, 0, 5000)));
         g.Apply(Removed(1, 3));
         Assert.That((g.SkillSaleRate, g.ExpRate, g.ExpEventRunning), Is.EqualTo((0, 0, false)));
+        Assert.That(g.FundRate, Is.EqualTo(3000), "still held");
+        g.Apply(Removed(4));
+        Assert.That(g.FundRate, Is.Zero);
     }
 
     [Test]
@@ -64,11 +69,11 @@ public class GuildGameEventsTests
     public void AGameSceneClearEndsTheHeldEventsAndTellsTheDialog()
     {
         var g = new GuildGameEvents();
-        g.Apply(Start(0, new GuildSkillSaleEvent(1, 2500), new GuildPersonalSkillSaleEvent(2, 1000), new GuildExpEvent(3, 5000)));
+        g.Apply(Start(0, new GuildSkillSaleEvent(1, 2500), new GuildPersonalSkillSaleEvent(2, 1000), new GuildExpEvent(3, 5000), new GuildFundEvent(4, 3000)));
         var told = new List<bool>();
         g.ExpEventChanged += told.Add;
         g.GameEventManagerClear();
-        Assert.That((g.SkillSaleRate, g.PersonalSkillSaleRate, g.ExpRate), Is.EqualTo((0, 0, 0)));
+        Assert.That((g.SkillSaleRate, g.PersonalSkillSaleRate, g.ExpRate, g.FundRate), Is.EqualTo((0, 0, 0, 0)));
         Assert.That(told, Is.EqualTo(new[] { false }));
         g.GameEventManagerClear();
         Assert.That(told.Count, Is.EqualTo(1), "nothing held: nothing told");
