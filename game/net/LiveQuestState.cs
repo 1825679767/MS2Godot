@@ -73,17 +73,30 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     /// <summary>m_selector: 0 from the ctor; only the SetQuestSeed user command (usercommandcli.cpp @0x14136d970) sets another.</summary>
     public int? Selector => 0;
     public int? Level => PlayerLevel;
-    public int? GearScore => null;
+    /// <summary>vfunc_o10_5 (@0x1416c98f0): the gear score of the own proxy (m_c8), 0 without one; null when no source is given.</summary>
+    public Func<int?> GearScoreSource { get; init; }
+    public int? GearScore => GearScoreSource?.Invoke();
     /// <summary>The character's job code (the field's own FieldAddUser); null when not known.</summary>
     public int? JobGroup { get => JobSource != null ? JobSource() : jobGroup; init => jobGroup = value; }
     /// <summary>vfunc_o10_7 (PC::GetSubJob): the user block's job of the character, asked again at each use; null when not given.</summary>
     public Func<int?> SubJobSource { get; init; }
     public int? SubJob => SubJobSource?.Invoke();
-    public long? CharacterTime => null;
-    public bool? InGuild => null;
-    public int? GuildLevel => null;
-    public int? GuildNpcLevel => null;
-    public long? GuildMemberTime => null;
+    /// <summary>vfunc_o10_8 (@0x1416c9b90): the time the character was made (the login's "timeCreate", which AddMyPlayer puts in the PC);
+    /// null when no source is given.</summary>
+    public Func<long?> CharacterTimeSource { get; init; }
+    public long? CharacterTime => CharacterTimeSource?.Invoke();
+    /// <summary>vfunc_o10_9 (@0x1416c9a20): CGuildManager::IsInGuild; null when no source is given.</summary>
+    public Func<bool?> InGuildSource { get; init; }
+    public bool? InGuild => InGuildSource?.Invoke();
+    /// <summary>vfunc_o10_10 (@0x1416c9a50): the guild's exp, as CGuildXmlData::GetLevelByExp reads it; null when no source is given.</summary>
+    public Func<int?> GuildLevelSource { get; init; }
+    public int? GuildLevel => GuildLevelSource?.Invoke();
+    /// <summary>vfunc_o10_11 (@0x1416c9a80): the level of the guild's npc of kind 6; null when no source is given.</summary>
+    public Func<int?> GuildNpcLevelSource { get; init; }
+    public int? GuildNpcLevel => GuildNpcLevelSource?.Invoke();
+    /// <summary>vfunc_o10_12 (@0x1416c9ab0): the own member row's join time, 0 without the row; null when no source is given.</summary>
+    public Func<long?> GuildMemberTimeSource { get; init; }
+    public long? GuildMemberTime => GuildMemberTimeSource?.Invoke();
     /// <summary>CQuestManager::vfunc_o10_1 (@0x1416c9760, questmanager_2.cpp:398-404): trophy held with state 3; null when unset.</summary>
     public Func<uint, bool?> AchievementDoneSource { get; init; }
     /// <summary>CQuestManager::vfunc_o10_0 (@0x1416c9810, questmanager_2.cpp:408-411): CAchieveManager::IsGradeCleared; null when unset.</summary>
@@ -97,7 +110,10 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     /// <summary>vfunc_o10_14 (questmanager_2.cpp:509-514): the own mastery grade of the type; null when no source is given.</summary>
     public Func<int, int?> MasteryGradeSource { get; init; }
     public int? MasteryGrade(int type) => MasteryGradeSource?.Invoke(type);
-    public int? DungeonRecord(uint dungeon) => null;
+    /// <summary>vfunc_o10_15 (@0x1416c9c70): the dungeon record's total clears (GetRoomValue5c), 0 for a dungeon without a record; null when
+    /// no source is given.</summary>
+    public Func<uint, int?> DungeonRecordSource { get; init; }
+    public int? DungeonRecord(uint dungeon) => DungeonRecordSource?.Invoke(dungeon);
     /// <summary>vfunc_o10_16 (questmanager_2.cpp:527-530): CMyCharacter::GetDungeonEnterState(id), the table the FieldEntrance packet fills
     /// (0 for a dungeon it does not name); null when no source is given. A quest's enterDungeon needs it under 10 (QuestRules).</summary>
     public Func<uint, int?> DungeonEnterStateSource { get; init; }
@@ -105,8 +121,12 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     /// <summary>vfunc_o10_17 (questmanager_2.cpp:532-535): the record manager's CanClaimHelperReward, 1 or 0; null without the record
     /// book or its room table (DungeonRecordBook.HelperRewardFlag).</summary>
     public int? DungeonHelperReward(uint dungeon) => HelperRewardSource?.Invoke(dungeon);
-    public int? MentoringRole => null;
-    public bool? Vip => null;
+    /// <summary>vfunc_o10_18 (@0x1416c9da0): the own mentoring role, 0 without the own character; null when no source is given.</summary>
+    public Func<int?> MentoringRoleSource { get; init; }
+    public int? MentoringRole => MentoringRoleSource?.Invoke();
+    /// <summary>vfunc_o10_19 (@0x1416c9dd0): PC::IsVip, the premium time is past the server's; null when no source is given.</summary>
+    public Func<bool?> VipSource { get; init; }
+    public bool? Vip => VipSource?.Invoke();
     /// <summary>vfunc_o10_20 (CanAcceptQuest's equipment require): whether one of the items is worn, from the own character's gear and
     /// outfit (LiveSession.WearsAny, CQuestManager::FUN_1416d3af0 over CEquipment::CollectShownItems); null when no source is given.</summary>
     public Func<uint[], bool> EquipmentSource { get; init; }

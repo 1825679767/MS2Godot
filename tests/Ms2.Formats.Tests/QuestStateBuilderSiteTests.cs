@@ -37,7 +37,7 @@ public class QuestStateBuilderSiteTests
         string state = File.ReadAllText(Path.Combine(GameDir(), "net", "LiveQuestState.cs"));
         string builder = File.ReadAllText(Path.Combine(GameDir(), "net", Builder));
         var sources = Regex.Matches(state, @"public Func<[^=;]*?> (\w+Source) \{ get; init; \}").Select(m => m.Groups[1].Value).ToList();
-        Assert.That(sources, Has.Count.GreaterThan(10), "the state's sources");
+        Assert.That(sources, Has.Count.GreaterThan(15), "the state's sources");
         Assert.That(sources.Where(s => !Regex.IsMatch(builder, $@"\b{s}\s*=")), Is.Empty, "inputs the builder leaves unknown");
     }
 

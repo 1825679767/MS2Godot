@@ -64,12 +64,17 @@ public partial class LiveSession
         new(Quests, table, GameSession, CharacterId, 0, null, f => QuestMapGraph.SharedMeta(packs).ParentFields.TryGetValue(f, out int p) ? p : null)
         {
             LevelSource = () => Me.User?.Level ?? 0, JobSource = () => Me.User?.JobCode, SubJobSource = () => Me.User?.Job,
-            FieldSource = () => FieldId,
+            FieldSource = () => FieldId, GearScoreSource = () => (int)Me.GearScore, CharacterTimeSource = () => Me.User?.CreationTime,
             FameGradeSource = a => QuestTables(packs).Fame.GetGradeByPoint(a, Fame.GetFamePoints(a)),
             MasteryGradeSource = t => MasteryGradeOf(t),
+            InGuildSource = () => Guilds.InGuild, GuildLevelSource = () => QuestTables(packs).GuildLevelByExp(Guilds.Info?.Exp ?? 0),
+            GuildNpcLevelSource = () => Guilds.NpcLevel(6),
+            GuildMemberTimeSource = () => Me.User?.Name is { } own ? Guilds.FindMemberByName(own)?.Fc8 ?? 0 : null,
+            DungeonRecordSource = id => DungeonRecords.Peek(id)?.TotalClears ?? 0,
             HelperRewardSource = DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = QuestDungeonEnterState,
             AchievementDoneSource = id => Achieves.Find((int)id)?.State == 3,
             AchievementGradeClearedSource = (id, g) => Achieves.IsGradeCleared((int)id, g),
+            MentoringRoleSource = () => Mentoring.LocalRole(), VipSource = () => Me.PremiumTime > ServerTime,   // pc.cpp:2209
             StampSource = HasStamp, EquipmentSource = WearsAny,
         };
 
